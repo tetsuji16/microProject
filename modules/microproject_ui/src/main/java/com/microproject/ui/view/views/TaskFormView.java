@@ -6,15 +6,14 @@
 package com.microproject.ui.view.views;
 
 import java.awt.BorderLayout;
-import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.GridLayout;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.text.FieldPosition;
 import java.text.NumberFormat;
-import java.text.ParseException;
+import java.util.List;
+import java.util.Objects;
 import java.util.ResourceBundle;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -28,15 +27,15 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
 
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Duration;
-import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
+import com.microproject.field.FieldConverter;
 import com.microproject.field.FieldParseException;
 import com.microproject.i18n.Messages;
 import com.microproject.model.assignment.Assignment;
@@ -45,7 +44,10 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.TaskSheetScheduleWorkflow;
+import com.microproject.node.model.NodeModel;
+import com.microproject.undo.ScheduleEdit;
 import com.microproject.node.Node;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -69,9 +71,13 @@ public final class TaskFormView extends JPanel implements BaseView {
 	private final DefaultTableModel predecessors;
 
 	// Editing support
-	private final UndoController undoController;
+	private static final Logger LOG = Logger.getLogger(TaskFormView.class.getName());
+	private final String[] initial = new String[TASK_FIELDS.length];
+	private final Object[] expected = new Object[TASK_FIELDS.length];
+	private Node editingRow;
+	private long editingId;
+	private boolean rendering;
 	private final DocumentFrame documentFrame;
-	private UndoController.Session editSession;
 	private Task editingTask;
 	private boolean accepting;
 	private JButton okButton;
@@ -84,7 +90,6 @@ public final class TaskFormView extends JPanel implements BaseView {
 		super(new BorderLayout(0, 6));
 		this.project = project;
 		this.documentFrame = documentFrame;
-		this.undoController = project.getUndoController();
 		setName(ACTION_TASK_FORM);
 		setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
@@ -95,12 +100,12 @@ public final class TaskFormView extends JPanel implements BaseView {
 			JLabel label = new JLabel(Messages.getString(TASK_FIELDS[i]));
 			JTextField input = new JTextField(8);
 			input.setName(TASK_FIELDS[i]);
-			input.setEditable(true); // Make editable for Task Form
+			input.setEditable(true);
 			label.setLabelFor(input);
 			fieldList.add(label);
 			fields[i] = input;
 			// Add input verifier for validation
-			addFieldVerifier(input, TASK_FIELDS[i]);
+			addFieldVerifier(input, i);
 			// Track edits via document listener
 			input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
 				@Override public void insertUpdate(javax.swing.event.DocumentEvent e) { onFieldEdited(); }
@@ -130,16 +135,20 @@ public final class TaskFormView extends JPanel implements BaseView {
 		buttonPanel.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
 		buttonPanel.add(Box.createHorizontalGlue());
 
-		okButton = new JButton(Messages.getString("TaskForm.button.ok"));
+		okButton = new JButton(label("TaskForm.button.ok"));
+		okButton.setName("TaskForm.button.ok");
 		okButton.addActionListener(e -> onOk());
 		buttonPanel.add(okButton);
 
-		nextButton = new JButton(Messages.getString("TaskForm.button.next"));
+		nextButton = new JButton(label("TaskForm.button.next"));
+		nextButton.setName("TaskForm.button.next");
 		nextButton.addActionListener(e -> onNext());
 		buttonPanel.add(Box.createHorizontalStrut(6));
 		buttonPanel.add(nextButton);
 
-		cancelButton = new JButton(Messages.getString("TaskForm.button.cancel"));
+		cancelButton = new JButton(label("TaskForm.button.cancel"));
+		cancelButton.setName("TaskForm.button.cancel");
+		cancelButton.setVerifyInputWhenFocusTarget(false);
 		cancelButton.addActionListener(e -> onCancel());
 		buttonPanel.add(Box.createHorizontalStrut(6));
 		buttonPanel.add(cancelButton);
@@ -167,60 +176,85 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return new JScrollPane(table);
 	}
 
-	private void addFieldVerifier(JTextField textField, String fieldId) {
-		textField.setInputVerifier(new InputVerifier() {
-			@Override
-			public boolean verify(JComponent input) {
-				if (!isEnabled()) return true;
-				String text = ((JTextField) input).getText();
-				Field field = Configuration.getFieldFromId(fieldId);
-				if (field == null) return true;
+	private FieldContext context() {
+		FieldContext context = new FieldContext();
+		context.setTaskSheetUpdate(true);
+		context.setDurationDefaultsResolver(project::getDurationDefaults);
+		return context;
+	}
+
+	private static Object currentValue(Task task, Field field, FieldContext context) {
+		// The raw duration drops explicit display units (e.g. 1d vs 8h).
+		return field.isDuration() && task instanceof NormalTask normal
+			? normal.getDurationForDisplay() : field.getValue(task, context);
+	}
+
+	private boolean changed(int index) {
+		return !Objects.equals(initial[index], fields[index].getText());
+	}
+
+	private Object validateDraft(int index, Field field, FieldContext context) throws FieldParseException {
+		String text = fields[index].getText();
+		Object value = field.isBoolean() ? field.parseYesNo(text) : text;
+		// Compare durations and dates in the same units and representation
+		// used by Field.setValue, rather than comparing text to a typed value.
+		if (field.isDuration() || field.isDate())
+			value = FieldConverter.convert(value, field.getDisplayType(), context);
+		field.validateValue(value, context);
+		return value;
+	}
+
+	private void addFieldVerifier(JTextField input, int index) {
+		input.setInputVerifier(new InputVerifier() {
+			@Override public boolean verify(JComponent component) {
+				if (editingTask == null || !changed(index)) return true;
 				try {
-					// Use a FieldContext with task sheet rules for schedule fields
-					FieldContext context = new FieldContext();
-					if (TaskSheetScheduleWorkflow.isScheduleField(fieldId)) {
-						context.setTaskSheetUpdate(true);
-					}
-					context.setDurationDefaultsResolver(project::getDurationDefaults);
-					field.setText(editingTask, text, context);
+					validateDraft(index, Configuration.getFieldFromId(TASK_FIELDS[index]), context());
+					input.setToolTipText(null);
 					return true;
-				} catch (FieldParseException e) {
-					input.setToolTipText(e.getMessage());
+				} catch (FieldParseException failure) {
+					input.setToolTipText(failure.getMessage());
 					return false;
 				}
 			}
 
-			@Override
-			public boolean shouldYieldFocus(JComponent input) {
-				if (!verify(input)) {
-					JOptionPane.showMessageDialog(TaskFormView.this,
-						((JTextField) input).getToolTipText(),
-						Messages.getString("Message.invalidInput"),
-						JOptionPane.ERROR_MESSAGE);
-					return false;
-				}
+			// Allow moving away from an invalid draft, especially to correct or cancel it.
+			@Override public boolean shouldYieldFocus(JComponent source, JComponent target) {
+				verify(source);
 				return true;
 			}
 		});
 	}
 
 	public void showSelection(Node row) {
-		// If there are uncommitted edits, prompt before switching
+		if (accepting || rendering) return;
 		if (hasUncommittedEdits && editingTask != null) {
-			if (row == null || row.getImpl() != editingTask) {
-				if (!promptDiscardChanges()) {
-					return; // User chose to continue editing
-				}
-				// User chose to discard - rollback and continue
-				rollbackEdits();
+			if (sameTask(row) || !promptDiscardChanges()) {
+				updateButtonState();
+				return;
 			}
 		}
+		load(row);
+	}
 
+	private void load(Node row) {
+		rendering = true;
+		try {
+			render(row);
+		} finally {
+			rendering = false;
+		}
+	}
+
+	private void render(Node row) {
 		Task task = row != null && !row.isVoid() && row.getImpl() instanceof Task selected ? selected : null;
 		rowState.setText(task == null ? label("TaskForm.selectTask") : task.getId() + "  " + task.getName());
 		for (int i = 0; i < fields.length; i++) {
 			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
-			fields[i].setText(task == null || field == null ? "" : field.getText(task, null));
+			fields[i].setText(task == null || field == null ? "" : field.getText(task, context()));
+			fields[i].setToolTipText(null);
+			initial[i] = fields[i].getText();
+			expected[i] = task == null || field == null ? null : currentValue(task, field, context());
 		}
 		assignments.setRowCount(0);
 		predecessors.setRowCount(0);
@@ -246,115 +280,153 @@ public final class TaskFormView extends JPanel implements BaseView {
 		}
 
 		editingTask = task;
+		editingRow = task == null ? null : row;
+		editingId = task == null ? 0 : task.getUniqueId();
 		hasUncommittedEdits = false;
 		updateButtonState();
 	}
 
 	private boolean promptDiscardChanges() {
-		int result = JOptionPane.showConfirmDialog(this,
-			Messages.getString("TaskForm.discardChanges"),
-			Messages.getString("TaskForm.discardChanges.title"),
-			JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-		return result == JOptionPane.YES_OPTION;
+		String[] options = { javax.swing.UIManager.getString("OptionPane.yesButtonText"),
+			javax.swing.UIManager.getString("OptionPane.noButtonText") };
+		return JOptionPane.showOptionDialog(this, label("TaskForm.discardChanges"),
+			label("TaskForm.discardChanges.title"), JOptionPane.YES_NO_OPTION,
+			JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
 	}
 
-	private void beginEditSession() {
-		if (editSession != null || editingTask == null) return;
-		editSession = undoController.beginSession();
+	private boolean sameTask(Node row) {
+		return row != null && !row.isVoid() && row.getImpl() == editingTask && editingTask != null
+			&& editingTask.getUniqueId() == editingId;
 	}
 
-	private void endEditSession(boolean accept) {
-		if (editSession == null) return;
-		try {
-			if (accept) editSession.commit(); else editSession.rollback();
-		} catch (RuntimeException failure) {
-			// Log but don't crash
-		} finally {
-			editSession = null;
-		}
+	private Node selectedRow() {
+		if (documentFrame == null) return editingRow;
+		SpreadSheet sheet = getTopSpreadSheet();
+		if (sheet == null || documentFrame.getActiveBottomView() != this) return null;
+		int lead = sheet.getSelectionModel().getLeadSelectionIndex();
+		int index = lead >= 0 && lead < sheet.getRowCount() && sheet.isRowSelected(lead) ? lead : sheet.getSelectedRow();
+		return index < 0 || index >= sheet.getRowCount() ? null : sheet.getNodeAtViewRow(index);
 	}
 
-	private void rollbackEdits() {
-		endEditSession(false);
-		hasUncommittedEdits = false;
-		// Refresh the display with original values
-		if (editingTask != null) {
-			for (int i = 0; i < fields.length; i++) {
-				Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
-				fields[i].setText(field == null ? "" : field.getText(editingTask, null));
-			}
-		}
+	private boolean writable() {
+		return editingTask instanceof NormalTask task && sameTask(editingRow)
+			&& task.getOwningProject() == project && task.getProject() == project
+			&& !project.isReadOnly() && !task.isReadOnly() && !task.hasHistoricalFlatSchedule()
+			&& !editingRow.isInSubproject() && project.getTaskModel().search(task) == editingRow
+			&& project.getUndoController() != null;
 	}
 
 	private void onOk() {
-		if (!commitPendingEdits()) return;
+		if (!hasUncommittedEdits || accepting) return;
 		accepting = true;
+		boolean[] committed = { false };
+		long revision = project.getMutationState().revision();
 		try {
-			// Apply the field changes
-			applyFieldChanges();
-			endEditSession(true);
-			hasUncommittedEdits = false;
+			CollaborationSession session = project.getCollaborationSession();
+			if (!writable() || !sameTask(selectedRow())) {
+				rowState.setText(Messages.getString("Message.readOnlyTask"));
+				return;
+			}
+			// Acquire the lease outside the project mutation barrier. A veto or invalid
+			// draft releases only a newly acquired lease, not a pre-existing one.
+			boolean accepted = session == null ? commit(null, committed)
+				: session.runWithTaskEditLock(editingTask, () -> commit(session, committed), () -> committed[0]);
+			if (!accepted) return;
+		} catch (RuntimeException failure) {
+			LOG.log(Level.WARNING, "Task form update failed", failure);
+			if (!committed[0] || project.getMutationState().revision() == revision) {
+				rowState.setText(Messages.getString("Message.invalidInput"));
+				return;
+			}
 		} finally {
 			accepting = false;
+			updateButtonState();
 		}
-		updateButtonState();
+		load(selectedRow());
+	}
+
+	private boolean commit(CollaborationSession session, boolean[] committed) {
+		try {
+			project.runAtomicModelCommand(mark -> {
+				// Never enter while another operation has deferred the scheduler.
+				// Its final calculation would run outside this rollback boundary.
+				if (project.getMultipleTransactionManager().getDepth() != 0
+					|| !writable() || !sameTask(selectedRow()) || project.getCollaborationSession() != session)
+					throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
+				FieldContext context = context();
+				Object[] values = new Object[fields.length];
+				boolean schedule = false;
+				for (int i = 0; i < fields.length; i++) {
+					Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
+					if (field == null || !Objects.deepEquals(expected[i], currentValue(editingTask, field, context)))
+						throw new FieldParseException(Messages.getString("Message.invalidInput"));
+					if (!changed(i)) continue;
+					if (field.isReadOnly(editingRow, project.getTaskModel(), context))
+						throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
+					Object value = validateDraft(i, field, context);
+					if (Objects.deepEquals(value, expected[i])) continue;
+					// Date-only formats omit the time of day. An alternative spelling
+					// of the displayed date should not move the task to a default hour.
+					if (field.isDate() && !initial[i].isBlank()
+						&& value.equals(FieldConverter.convert(initial[i], field.getDisplayType(), context))) continue;
+					values[i] = value;
+					schedule |= TaskSheetScheduleWorkflow.isScheduleField(TASK_FIELDS[i]);
+				}
+				if (java.util.Arrays.stream(values).allMatch(Objects::isNull)) return false;
+				apply(values, schedule, context);
+				mark.run();
+				committed[0] = true;
+				return true;
+			}, Boolean.TRUE::equals, result -> result);
+			return true;
+		} catch (FieldParseException invalid) {
+			rowState.setText(invalid.getMessage());
+			return false;
+		}
+	}
+
+	private void apply(Object[] values, boolean schedule, FieldContext context) throws FieldParseException {
+		// A duration or date can change other tasks. Capture the exact schedule once,
+		// not per field. Scalar-only edits use their ordinary model history.
+		String oldName = editingTask.getName();
+		NormalTask task = (NormalTask) editingTask;
+		boolean oldEffort = task.isEffortDriven();
+		ProjectTaskSnapshot before = schedule ? ProjectTaskSnapshot.capture(project) : null;
+		var states = schedule ? ProjectTaskSnapshot.captureCalculationStates(project) : null;
+		context.setNoDirty(true);
+		try {
+			for (int i = 0; i < fields.length; i++) {
+				if (values[i] == null) continue;
+				Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
+				if (field.isReadOnly(editingRow, project.getTaskModel(), context))
+					throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
+				boolean scheduled = TaskSheetScheduleWorkflow.isScheduleField(TASK_FIELDS[i]);
+				project.getTaskModel().setFieldValue(field, editingRow, this, values[i], context,
+					scheduled ? NodeModel.EVENT : NodeModel.NORMAL);
+			}
+			if (schedule)
+				ScheduleEdit.postExactProjectSnapshotEdit(project, before, states,
+					ProjectTaskSnapshot.captureCalculationStates(project), this, List.of(editingTask));
+			editingTask.setDirty(true);
+		} catch (FieldParseException | RuntimeException | Error failure) {
+			if (before != null) {
+				before.restoreExact(project, this);
+				states.forEach(Task::setCalculationStateCount);
+			}
+			if (!Objects.equals(oldName, editingTask.getName())) editingTask.setName(oldName);
+			if (oldEffort != task.isEffortDriven()) task.setEffortDriven(oldEffort);
+			throw failure;
+		} finally {
+			context.setNoDirty(false);
+		}
 	}
 
 	private void onNext() {
-		if (hasUncommittedEdits) {
-			if (!commitPendingEdits()) return;
-			accepting = true;
-			try {
-				applyFieldChanges();
-				endEditSession(true);
-				hasUncommittedEdits = false;
-			} finally {
-				accepting = false;
-			}
-		}
-		// Move to next task in the top view
-		moveToNextTask();
-		updateButtonState();
+		if (!hasUncommittedEdits && sameTask(selectedRow())) moveToNextTask();
 	}
 
 	private void onCancel() {
-		if (hasUncommittedEdits) {
-			rollbackEdits();
-		}
-		// Clear selection
-		showSelection(null);
-	}
-
-	private boolean commitPendingEdits() {
-		// Verify any pending text field edits
-		for (JTextField field : fields) {
-			if (field.getInputVerifier() != null && !field.getInputVerifier().shouldYieldFocus(field)) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	private void applyFieldChanges() {
-		if (editingTask == null) return;
-		// Apply field changes using Field.setText
-		for (int i = 0; i < fields.length; i++) {
-			String fieldId = TASK_FIELDS[i];
-			Field field = Configuration.getFieldFromId(fieldId);
-			if (field != null) {
-				String text = fields[i].getText();
-				try {
-					FieldContext context = new FieldContext();
-					if (TaskSheetScheduleWorkflow.isScheduleField(fieldId)) {
-						context.setTaskSheetUpdate(true);
-					}
-					context.setDurationDefaultsResolver(project::getDurationDefaults);
-					field.setText(editingTask, text, context);
-				} catch (FieldParseException e) {
-					// Invalid input - should have been caught by verifier
-				}
-			}
-		}
+		load(selectedRow());
 	}
 
 	private void moveToNextTask() {
@@ -369,10 +441,14 @@ public final class TaskFormView extends JPanel implements BaseView {
 					break;
 				}
 			}
-			if (currentRow >= 0 && currentRow < sheet.getRowCount() - 1) {
-				// Select next row
-				sheet.setRowSelectionInterval(currentRow + 1, currentRow + 1);
-				// The selection listener will call showSelection with the new task
+			if (currentRow < 0) return;
+			for (int i = currentRow + 1; i < sheet.getRowCount(); i++) {
+				Node row = sheet.getNodeAtViewRow(i);
+				if (row != null && !row.isVoid() && row.getImpl() instanceof Task) {
+					sheet.setRowSelectionInterval(i, i);
+					sheet.scrollRectToVisible(sheet.getCellRect(i, 0, true));
+					return;
+				}
 			}
 		}
 	}
@@ -385,23 +461,21 @@ public final class TaskFormView extends JPanel implements BaseView {
 	}
 
 	private void updateButtonState() {
-		boolean hasTask = editingTask != null;
-		boolean readOnly = hasTask && (editingTask.isReadOnly() || editingTask.getOwningProject() == null);
-		okButton.setEnabled(hasTask && !readOnly && hasUncommittedEdits);
-		nextButton.setEnabled(hasTask && !readOnly);
-		cancelButton.setEnabled(hasTask || hasUncommittedEdits);
-		for (JTextField field : fields) {
-			field.setEnabled(hasTask && !readOnly);
+		boolean editable = writable();
+		okButton.setEnabled(editable && hasUncommittedEdits && sameTask(selectedRow()));
+		nextButton.setEnabled(editingTask != null && !hasUncommittedEdits);
+		cancelButton.setEnabled(hasUncommittedEdits);
+		for (int i = 0; i < fields.length; i++) {
+			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
+			fields[i].setEnabled(editable && field != null && !field.isReadOnly(editingRow, project.getTaskModel(), context()));
 		}
 	}
 
-	// Called when a field is edited
 	public void onFieldEdited() {
-		if (editingTask != null && !editingTask.isReadOnly()) {
-			hasUncommittedEdits = true;
-			beginEditSession();
-			updateButtonState();
-		}
+		if (rendering || accepting || editingTask == null) return;
+		hasUncommittedEdits = false;
+		for (int i = 0; i < fields.length; i++) hasUncommittedEdits |= changed(i);
+		updateButtonState();
 	}
 
 	@Override public UndoController getUndoController() { return project.getUndoController(); }

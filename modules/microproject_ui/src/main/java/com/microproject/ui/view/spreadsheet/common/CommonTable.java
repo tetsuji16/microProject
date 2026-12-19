@@ -221,7 +221,6 @@ public class CommonTable extends Outline {
 		setAdaptedEditor(Double.class,new SimpleEditor(Double.class));
 		
        setAdaptedEditor(Date.class, new DateEditor());
-//       setAdaptedRenderer(Date.class, new DateRendererDecorator( new SimpleRenderer(), format)); // format will be used
        setAdaptedRenderer(Date.class,new DateRenderer());
        
        setAdaptedRenderer(Boolean.class,new YesNoRenderer());
@@ -232,7 +231,6 @@ public class CommonTable extends Outline {
 
 		setAdaptedRenderer(Duration.class,new SimpleRenderer());
 		setAdaptedEditor(Duration.class,new SimpleEditor(Duration.class));
-//		setDefaultEditor(Duration.class,new DefaultCellEditor(new JTextField()));
 		setAdaptedRenderer(Money.class,new SimpleRenderer(compact));
 		setAdaptedEditor(Money.class,new SimpleEditor(Money.class));
 		

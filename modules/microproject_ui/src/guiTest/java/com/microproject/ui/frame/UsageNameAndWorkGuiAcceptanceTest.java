@@ -281,6 +281,11 @@ class UsageNameAndWorkGuiAcceptanceTest {
 					assertTrue(usage.isDetailFieldVisible("Field.cost"));
 					assertEquals(1, ((TimeSpreadSheetModel) usage.getTimeSpreadSheet().getModel()).getRowMultiple());
 					assertTrue(usage.getAvailableDetailFields().stream().anyMatch(f -> "Field.work".equals(f.getId())));
+					usage.zoomOut();
+					assertEquals("Field.work", model.getFieldInViewColumn(0).getId());
+					assertEquals("Field.name", model.getFieldInViewColumn(1).getId());
+					assertEquals(saved.workWidth(), sheet.getColumnModel().getColumn(0).getPreferredWidth());
+					assertTrue(usage.isDetailFieldVisible("Field.cost"), "zoom preserves the restored detail selection");
 					return null;
 				});
 			}

@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.util;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.InputMethodListener;
@@ -58,13 +57,12 @@ import com.microproject.ui.view.spreadsheet.editor.SpinEditor;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.datatype.Hyperlink;
 import com.microproject.field.Field;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.field.ObjectRef;
 import com.microproject.field.Range;
 import com.microproject.field.StaticSelect;
-import com.microproject.options.CalendarOption;
-import com.microproject.options.EditOption;
 import com.microproject.model.task.AccessControlPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.i18n.Messages;
@@ -170,14 +168,15 @@ public class ComponentFactory {
 			((JTextField)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
 		else if (component instanceof JTextArea) 
 			((JTextArea)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
-		//		((JTextArea)component).setText(isMultipleValues ? "" : value.toString());
 		else if (component instanceof JCheckBox) 
 			((JCheckBox)component).setSelected(value == null ? false : ((Boolean)value).booleanValue());
 		else if (component instanceof ExtDateField) {
 			if (DateTime.getZeroDate().equals(value))
 				value = null;
 			((ExtDateField)component).setValue((value==null)?null:value);
-		} else if (component instanceof JComboBox)
+		} else if (component instanceof TaskCalendarCombo calendars)
+			calendars.refresh(value);
+		else if (component instanceof JComboBox)
 			((JComboBox)component).setSelectedItem(value);
 		else if (component instanceof JSpinner&&value!=null) {
 			((JSpinner)component).setValue(value);
@@ -185,7 +184,6 @@ public class ComponentFactory {
 				getSpinnerTextField((JSpinner)component).setText("");
 			} else {
 				// Keep the spinner editor in sync with the converted value until the escape-key restore path is fixed.
-//				getSpinnerTextField((JSpinner)component).setText(value.toString());
 			}
 		} else if (component instanceof LinkLabel) {
 			((LinkLabel)component).setHyperlink((Hyperlink) value);
@@ -201,14 +199,47 @@ public class ComponentFactory {
 		markComponentAsUnmodified(component);
 	}
 	
-//	component = valueHoldingComponent(component);
-
-
 	/**
 	 * 
 	 */
 	public ComponentFactory() {
 		super();
+	}
+
+	// The task's current calendar may not be a global option. Keep its object,
+	// not its display name, even when another definition has the same name.
+	private static final class TaskCalendarCombo extends JComboBox<Object> {
+		private final Field field;
+		private WorkingCalendar local;
+
+		TaskCalendarCombo(Field field) {
+			this.field = field;
+			setRenderer(new javax.swing.DefaultListCellRenderer() {
+				@Override public Component getListCellRendererComponent(javax.swing.JList<?> list,
+						Object item, int index, boolean selected, boolean focus) {
+					super.getListCellRendererComponent(list, item, index, selected, focus);
+					if (item != null && item == local)
+						setText(item + " (" + field.getName() + " #" + local.getUniqueId() + ")");
+					return this;
+				}
+			});
+		}
+
+		void refresh(Object current) {
+			FieldVerifier verifier = getInputVerifier() instanceof FieldVerifier v ? v : null;
+			boolean updating = verifier != null && verifier.isUpdating();
+			if (verifier != null) verifier.setUpdating(true);
+			try {
+				var model = new DefaultComboBoxModel<Object>(field.getOptions(null));
+				local = current instanceof WorkingCalendar calendar && model.getIndexOf(calendar) < 0
+					? calendar : null;
+				if (local != null) model.addElement(local);
+				model.setSelectedItem(current);
+				setModel(model);
+			} finally {
+				if (verifier != null) verifier.setUpdating(updating);
+			}
+		}
 	}
 
 	private static JComponent componentFor(final Field field, Object value, boolean readOnly) {
@@ -232,21 +263,13 @@ public class ComponentFactory {
 			d.getFormattedTextField().addActionListener(new FieldVerifier.VerifierListener());
 			component = d;
 			text = (JTextComponent) verifiedComponent(component);
-//			text.setEnabled(false);
 		} else if (field.getLookupTypes() != null) {
 			component = new LookupField(null);
 		} else if (field.hasOptions()) {
-			final JComboBox combo = new JComboBox(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
-//			if ("Field.accessControlPolicy".equals(field.getId())){
-//				combo.setInputVerifier(new InputVerifier(){
-//					@Override
-//					public boolean verify(JComponent input) {
-//						return Alert.okCancel(Messages.getString("Text.resetRoles"));
-//					}
-//				});
-//			}
+			final JComboBox combo = "Field.taskCalendar".equals(field.getId())
+				? new TaskCalendarCombo(field)
+				: new JComboBox(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
 			
-//			else 
 			combo.addActionListener(new FieldVerifier.VerifierListener());
 			component = combo;
 			// if the combo can change dynamically, need to rebuild the combo dynamically
@@ -263,7 +286,9 @@ public class ComponentFactory {
 					}
 
 					public void mousePressed(MouseEvent arg0) {
-						combo.setModel(new DefaultComboBoxModel(field.getOptions(null)));
+						if (combo instanceof TaskCalendarCombo calendars)
+							calendars.refresh(calendars.getSelectedItem());
+						else combo.setModel(new DefaultComboBoxModel(field.getOptions(null)));
 						combo.showPopup();
 					}
 
@@ -382,6 +407,13 @@ public class ComponentFactory {
 		} else {
 			value = field.getValue(objectRef,context);
 		}
+		if ("Field.finishDate".equals(field.getId()) && component instanceof ExtDateField dateField
+				&& objectRef.getObject() instanceof com.microproject.model.task.Project project
+				&& !com.microproject.options.CalendarOption.getInstance().isShowTimeInDates()
+				&& project.getCivilFinishDay() != null) {
+			var zone = dateField.getDateFormat().getTimeZone().toZoneId();
+			value = Date.from(project.getCivilFinishDay().day().atStartOfDay(zone).toInstant());
+		}
 		if (!readOnly && field.isDate() && value != null) {
 			if (!(value instanceof Date)) {
 				logger.warning("bad date");
@@ -441,7 +473,8 @@ public class ComponentFactory {
 
 	/** Creates field controls with a context dedicated to their local edit lifecycle. */
 	public static JComponent componentFor(Field field, ObjectRef objectRef, int flag, FieldContext editContext) {
-		Object value = getFieldValue(field,objectRef);
+		Object value = "Field.taskCalendar".equals(field.getId()) ? field.getValue(objectRef, context)
+			: getFieldValue(field,objectRef);
 		
 		boolean readOnly = (flag & READ_ONLY) != 0;
 		boolean sometimesReadOnly = (flag & SOMETIMES_READ_ONLY) != 0;
@@ -464,7 +497,6 @@ public class ComponentFactory {
 							if (newValue != value){
 								Integer oldValue=(Integer)field.getValue(objectRef, context);
 								try {
-									//testing=true;
 									if (AccessControlPolicy.Kind.fromCodeOrNull(oldValue) == AccessControlPolicy.Kind.RESTRICTED&&publicValue.equals(newValue)){
 										if(Alert.okCancel(Messages.getString("Text.resetRoles"))){
 											Project project=(Project)objectRef.getObject();
@@ -509,7 +541,6 @@ public class ComponentFactory {
 	public static ExtDateField createDateField(Field field) {
     	DateFormat format = DateFieldSupport.dateFormatFor(field);
 	    ExtDateField df = new ExtDateField(format);
-//	    df.setValue(new Date(date));
 	    df.getFormattedTextField().addPropertyChangeListener(new PropertyChangeListener() {
 
 			public void propertyChange(PropertyChangeEvent evt) {

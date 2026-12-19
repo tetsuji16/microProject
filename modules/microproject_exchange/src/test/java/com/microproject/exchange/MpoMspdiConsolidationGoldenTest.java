@@ -46,7 +46,7 @@ class MpoMspdiConsolidationGoldenTest {
 		Map.entry("mpo:changes/task-identities.json",
 			"002110d1d9da8da95128c8ade4ab33f62ab5a02b247bbc4a8d229a820d9a4b88"),
 		Map.entry("mpo:content.xml",
-			"be4315e8a2118c877aa49a394f5ff3ef1d5c430591eba8175c884e77a42616d6"),
+			"2fa4c35a01f53d4e53022ec5618ea718b27aa4ca670d07ec0fb551942ff54446"),
 		Map.entry("mpo:meta.xml",
 			"f707a5988d439d14a3dee96a86143f635ac537474fb1b92a57f9041570c4b206"),
 		Map.entry("mpo:microproject/assignment-leveling-splits.json",
@@ -74,7 +74,7 @@ class MpoMspdiConsolidationGoldenTest {
 		Map.entry("mpo:settings.xml",
 			"d4cafce40b45ca0550508c61ad15e3441d687d23779448cf83c8f50cc7fae8b4"),
 		Map.entry("mspdi",
-			"be4315e8a2118c877aa49a394f5ff3ef1d5c430591eba8175c884e77a42616d6")));
+			"2fa4c35a01f53d4e53022ec5618ea718b27aa4ca670d07ec0fb551942ff54446")));
 
 	@Test
 	void mpoAndMspdiBytesAreDeterministicAndMatchGolden() throws Exception {

@@ -45,12 +45,9 @@ import javax.swing.KeyStroke;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JCheckBox;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.SwingUtilities;
-import javax.swing.border.Border;
 
-import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuManager;

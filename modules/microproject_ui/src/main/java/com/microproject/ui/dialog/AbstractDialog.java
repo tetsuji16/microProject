@@ -39,22 +39,17 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.util.logging.Logger;
 
-import javax.swing.BoxLayout;
 import javax.swing.ComboBoxModel;
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JRadioButton;
 import javax.swing.JRootPane;
 import javax.swing.JScrollPane;
 import javax.swing.JToolTip;
 import javax.swing.KeyStroke;
-import javax.swing.plaf.ButtonUI;
-import javax.swing.plaf.basic.BasicButtonUI;
 
 
 import com.microproject.ui.help.HelpUtil;
@@ -66,7 +61,6 @@ import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.configuration.FieldDictionary;
-import com.microproject.configuration.Settings;
 import com.microproject.i18n.Messages;
 import com.microproject.util.BrowserControl;
 import com.microproject.ui.util.FlatUiSupport;

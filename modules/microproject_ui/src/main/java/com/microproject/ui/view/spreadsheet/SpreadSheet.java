@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import java.util.function.Function;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.KeyboardFocusManager;
@@ -111,7 +112,6 @@ import com.microproject.ui.view.views.RowHeights;
 import com.microproject.datatype.Hyperlink;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.ui.view.spreadsheet.renderer.SpreadSheetColumnHeaderRenderer;
@@ -1172,7 +1172,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		super.cleanUp();
 	}
-	public void setCache(NodeModelCache cache, ArrayList fieldArray, CellStyle cellStyle, ActionList actionList) {
+	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList) {
 		unregisterLayoutTarget();
 		
 		var oldColModel = getColumnModel();
@@ -1490,7 +1490,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return -1;
 	}
 
-	public void setFieldArray(ArrayList fieldArray) {
+	public void setFieldArray(ArrayList<Field> fieldArray) {
 		if (!SwingUtilities.isEventDispatchThread()) {
 			SwingUiDispatcher.runAndWait(() -> setFieldArray(fieldArray));
 			return;
@@ -1819,7 +1819,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		applyColumnSettings(fieldId, align.getSelectedIndex(), header.isSelected(), body.isSelected());
 	}
 
-	public void createDefaultColumnsFromModel(ArrayList fieldArray) {
+	public void createDefaultColumnsFromModel(ArrayList<Field> fieldArray) {
 			// Remove any current columns
 			TableColumnModel cm = getColumnModel();
 			while (cm.getColumnCount() > 0) {
@@ -2218,13 +2218,17 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				var node = model.getNode(row);
 				if (node != null && isOnIcon(e)) {
 					if (model.getCellProperties(node).isCompositeIcon()) {
-						finishCurrentOperations();
-						selection.getRowSelection().clearSelection();
-						boolean change = true;
-						if (!node.isFetched()) // for subprojects
-							change = node.fetch();
-						if (change)
-							model.changeCollapsedState(row);
+						// The first press already handled disclosure. Consume later presses
+						// without toggling it again or opening Task Information.
+						if (e.getClickCount() == 1) {
+							finishCurrentOperations();
+							selection.getRowSelection().clearSelection();
+							boolean change = true;
+							if (!node.isFetched()) // for subprojects
+								change = node.fetch();
+							if (change)
+								model.changeCollapsedState(row);
+						}
 						e.consume(); // prevent dbl click treatment below
 
 						// because editor may have already been

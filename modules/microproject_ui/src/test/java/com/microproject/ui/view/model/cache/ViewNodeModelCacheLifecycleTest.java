@@ -29,6 +29,109 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class ViewNodeModelCacheLifecycleTest {
 	@Test
+	void legacyBurstFromPreviousBindingCannotForceDuplicatePublicationInBothViews() throws Exception {
+		Project project = createProject();
+		NormalTask task = createTask(project, "Rebind");
+		ReferenceNodeModelCache reference = NodeModelCacheFactory.createTaskNodeModelCache(project,
+				project.getTaskModel());
+		ViewNodeModelCache table = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "rebound-table", null);
+		ViewNodeModelCache gantt = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "rebound-gantt", null);
+		AtomicInteger tableEvents = new AtomicInteger();
+		AtomicInteger ganttEvents = new AtomicInteger();
+		table.addNodeModelListener(event -> tableEvents.incrementAndGet());
+		gantt.addNodeModelListener(event -> ganttEvents.incrementAndGet());
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				// Hold the EDT so both generations share one pending delivery.
+				queueSchedule(reference, -1L);
+				reference.setModel(project.getTaskModel());
+				tableEvents.set(0);
+				ganttEvents.set(0);
+				reference.getGraphicNode(project.getTaskModel().search(task)).setDirty(true);
+				queueSchedule(reference, project.getMutationState().revision());
+			});
+			SwingUtilities.invokeAndWait(() -> { });
+			assertEquals(0, tableEvents.get(), "stale legacy request must not republish the table");
+			assertEquals(0, ganttEvents.get(), "stale legacy request must not republish the Gantt");
+			SwingUtilities.invokeAndWait(() -> queueSchedule(reference, -1L));
+			SwingUtilities.invokeAndWait(() -> { });
+			assertEquals(1, tableEvents.get(), "current legacy request must still refresh the table");
+			assertEquals(1, ganttEvents.get(), "current legacy request must still refresh the Gantt");
+		} finally {
+			table.close();
+			gantt.close();
+			reference.close();
+		}
+	}
+
+	private static void queueSchedule(ReferenceNodeModelCache reference, long revision) {
+		var event = new com.microproject.schedule.ScheduleEvent(reference,
+				com.microproject.schedule.ScheduleEvent.SCHEDULE);
+		event.setPublicationRevision(revision);
+		var submission = new java.util.concurrent.FutureTask<Void>(() -> reference.scheduleChanged(event), null);
+		new Thread(submission).start();
+		try {
+			submission.get(2, TimeUnit.SECONDS);
+		} catch (Exception failure) {
+			throw new AssertionError(failure);
+		}
+	}
+
+	@Test
+	void unrelatedFirstFactCannotConsumeTaskRevisionAndReentrantDuplicateCannotReinstall() throws Exception {
+		Project project = createProject();
+		NormalTask task = createTask(project, "Before");
+		AtomicInteger installs = new AtomicInteger();
+		ReferenceNodeModelCache reference = new ReferenceNodeModelCache(project.getTaskModel(), project,
+				NodeModelCache.TASK_TYPE) {
+			@Override
+			public void update(boolean reschedule) {
+				installs.incrementAndGet();
+				super.update(reschedule);
+			}
+		};
+		ViewNodeModelCache table = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "mixed-table", null);
+		ViewNodeModelCache gantt = (ViewNodeModelCache) NodeModelCacheFactory.getInstance()
+				.createFilteredCache(reference, "mixed-gantt", null);
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				var events = new com.microproject.document.ObjectEventManager();
+				events.addListener(reference);
+				events.beginBatch();
+				try (var mutation = project.getMutationState().begin()) {
+					events.fireUpdateEvent(this, project); // Not a TASK_TYPE fact.
+					task.setName("After");
+					events.fireUpdateEvent(this, task);
+					mutation.commit(true);
+				}
+				long revision = project.getMutationState().revision();
+				var duplicate = new com.microproject.schedule.ScheduleEvent(this,
+						com.microproject.schedule.ScheduleEvent.SCHEDULE);
+				duplicate.setPublicationRevision(revision);
+				AtomicInteger notifications = new AtomicInteger();
+				table.addNodeModelListener(event -> {
+					assertTrue(SwingUtilities.isEventDispatchThread());
+					assertEquals(revision, table.getVisibleNodes().getProjectionIndex().modelRevision());
+					assertEquals(revision, gantt.getVisibleNodes().getProjectionIndex().modelRevision());
+					if (notifications.incrementAndGet() == 1) reference.scheduleChanged(duplicate);
+				});
+				installs.set(0);
+				events.publishBatch(events.detachBatch(true), revision);
+				reference.scheduleChanged(duplicate);
+				assertEquals(1, notifications.get());
+				assertEquals(1, installs.get());
+			});
+		} finally {
+			table.close();
+			gantt.close();
+			reference.close();
+		}
+	}
+
+	@Test
 	void allBoundViewsInstallTheSameModelRevisionBeforeCacheListenersRun() throws Exception {
 		Project project = createProject();
 		NormalTask task = createTask(project, "Revision snapshot");

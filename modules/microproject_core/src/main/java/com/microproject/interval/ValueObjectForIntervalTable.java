@@ -209,8 +209,6 @@ public abstract class ValueObjectForIntervalTable implements NodeModelDataFactor
 			remove((ValueObjectForInterval) toRemove);
 		} catch (InvalidValueObjectForIntervalException e) {
 			return;
-//			Alert.error(e.getMessage());
-//			throw new NodeException(e);
 		}
 
 	}

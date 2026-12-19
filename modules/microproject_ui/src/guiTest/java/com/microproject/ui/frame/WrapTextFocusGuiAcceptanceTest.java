@@ -154,7 +154,7 @@ class WrapTextFocusGuiAcceptanceTest {
 			var gantt = doc.getGanttView().getGantt();
 			var node = gantt.getCache().getVisibleNodes().getElementAt(1);
 			int x = (int) gantt.getCoord().toX(node.getStart() + (node.getEnd() - node.getStart()) / 2);
-			double barY = ((GanttUI) gantt.getUI()).getBarY(1) + node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2;
+			double barY = ((GanttUI) gantt.getUI()).getBarY(1) + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).offset() + ((GanttUI) gantt.getUI()).getGanttRenderer().barShapeFor(node).height() / 2;
 			var hit = gantt.getUI().getNodeAt(x, barY);
 			var next = sheet.getCellRect(1, name, true);
 			boolean alignedHit = Math.abs(barY - (next.y + next.height / 2.0)) < 12

@@ -18,18 +18,22 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Element;
 
 import com.microproject.exchange.serialize.MSPDISerializer;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.calendar.WorkDay;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.schedule.ScheduleService;
+import com.microproject.schedule.SchedulingType;
 import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -65,6 +69,10 @@ class MspdiSplitRoundTripTest {
 		assertEquals(Integer.toString(EnterpriseResource.UNASSIGNED_ID), field(assignment, "ResourceUID"));
 		assertEquals("0", field(assignment, "WorkContour"));
 		assertEquals(original.getEnd(), MspdiProjectBoundary.parseWallTime(field(assignment, "Finish")));
+		assertRemainingRows(original, assignment, original.getRemainingWork());
+	}
+
+	private static void assertRemainingRows(NormalTask original, Element assignment, long expected) {
 		var rows = assignment.getElementsByTagNameNS(MSPDI, "TimephasedData");
 		assertTrue(rows.getLength() >= 3, "standard assignment rows carry work over all three task segments");
 		long remaining = 0L;
@@ -78,7 +86,96 @@ class MspdiSplitRoundTripTest {
 				"a row must carry no work in either task gap");
 			remaining += Duration.parse(field(data, "Value")).toMillis();
 		}
-		assertEquals(original.getRemainingWork(), remaining);
+		assertEquals(expected, remaining);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"1, FIXED_UNITS", "2, FIXED_UNITS", "1, FIXED_WORK", "2, FIXED_WORK"})
+	void namedWorkersKeepBothGapsAndIndividualWorkOverTwoXmlSaves(int workers, SchedulingType.Kind mode) throws Exception {
+		Project source = project(MONDAY, workers, mode, true);
+		NormalTask original = task(source);
+		assertEquals(3, segments(original).size());
+		assertEquals(40L * HOUR * workers, original.getWork(null));
+		byte[] embedded = MpoSidecarJson.serializeProjectXml(source);
+		assertEquals(0, MspdiProjectBoundary.parseSecureDocument(embedded)
+			.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
+		Project current = source;
+		for (int pass = 0; pass < 2; pass++) {
+			byte[] xml = export(current);
+			current = reopen(xml);
+			NormalTask restored = task(current);
+			assertSameSplit(original, restored);
+			assertEquals(mode.code(), restored.getSchedulingType());
+			var names = new java.util.TreeSet<String>();
+			for (Object raw : restored.getAssignments()) {
+				Assignment worker = (Assignment) raw;
+				names.add(worker.getResource().getName());
+				assertEquals(1D, worker.getUnits());
+				assertEquals(40L * HOUR, worker.getWork(null));
+				assertEquals(0L, worker.getActualWork(null));
+				assertEquals(40L * HOUR, worker.getRemainingWork());
+				var expected = original.getEffectiveWorkCalendar().getConcreteInstance();
+				var actual = worker.getEffectiveWorkCalendar().getConcreteInstance();
+				for (long day = original.getStart(); day < original.getEnd(); day += 24 * HOUR)
+					assertEquals(expected.getWorkDay(day).getWorkingHours(), actual.getWorkDay(day).getWorkingHours());
+			}
+			assertEquals(workers, names.size());
+			var assignments = MspdiProjectBoundary.parseSecureDocument(xml).getElementsByTagNameNS(MSPDI, "Assignment");
+			assertEquals(workers, assignments.getLength());
+			for (int i = 0; i < workers; i++) {
+				assertTrue(names.contains("Worker" + i));
+				Element assignment = (Element) assignments.item(i);
+				assertEquals(original.getEnd(), MspdiProjectBoundary.parseWallTime(field(assignment, "Finish")));
+				assertRemainingRows(original, assignment, 40L * HOUR);
+			}
+		}
+		assertEquals(2, original.getManualTaskSplitIntervals().size());
+	}
+
+	@Test
+	void unsplitWorkersKeepTheirExistingExport() throws Exception {
+		Project source = project(MONDAY, 2, SchedulingType.Kind.FIXED_UNITS, false);
+		assertTrue(task(source).getTaskSplitIntervals().isEmpty());
+		assertNoWorkerProjected(source);
+	}
+
+	@Test
+	void onePartTimeWorkerPreventsPartialProjectionOfTheOther() throws Exception {
+		Project source = project(MONDAY, 2);
+		((Assignment) task(source).getAssignments().iterator().next()).forceUnits(0.5D);
+		assertNoWorkerProjected(source);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void aCalendarOverrideInAGapDoesNotRedistributeWork(boolean onTask) throws Exception {
+		Project source = project(MONDAY, 2);
+		NormalTask task = task(source);
+		var calendar = WorkingCalendar.getInstanceBasedOn(source.getEffectiveWorkCalendar());
+		calendar.setName("Personal day off");
+		long tuesday = Instant.parse("2026-06-09T00:00:00Z").toEpochMilli();
+		calendar.addOrReplaceException(new WorkDay(tuesday, tuesday));
+		Assignment worker = (Assignment) task.getAssignments().iterator().next();
+		if (onTask) task.setWorkCalendar(calendar);
+		else worker.getResource().setWorkCalendar(calendar);
+		assertTrue(source.getEffectiveWorkCalendar().getConcreteInstance().getWorkDay(tuesday).isWorking());
+		assertFalse(worker.getEffectiveWorkCalendar().getConcreteInstance().getWorkDay(tuesday).isWorking());
+		assertNoWorkerProjected(source);
+	}
+
+	private static void assertNoWorkerProjected(Project source) throws Exception {
+		var standalone = MspdiProjectBoundary.parseSecureDocument(export(source))
+			.getElementsByTagNameNS(MSPDI, "Assignment");
+		var embedded = MspdiProjectBoundary.parseSecureDocument(MpoSidecarJson.serializeProjectXml(source))
+			.getElementsByTagNameNS(MSPDI, "Assignment");
+		assertEquals(2, standalone.getLength());
+		for (int i = 0; i < 2; i++) {
+			Element xml = (Element) standalone.item(i);
+			Element nativeRow = (Element) embedded.item(i);
+			assertEquals(field(nativeRow, "Finish"), field(xml, "Finish"));
+			assertEquals(nativeRow.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength(),
+				xml.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
+		}
 	}
 
 	@Test
@@ -98,11 +195,12 @@ class MspdiSplitRoundTripTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
-	void staffedOrAlreadyStartedTasksKeepTheExistingAssignmentExport(boolean staffed) throws Exception {
+	void alreadyStartedTasksKeepTheExistingAssignmentExport(boolean staffed) throws Exception {
 		Project source = project(MONDAY, staffed);
 		NormalTask task = task(source);
-		if (!staffed) task.setPercentComplete(0.25D);
-		assertTrue(staffed ? task.hasRealAssignments() : task.getActualWork(null) > 0L);
+		task.setPercentComplete(0.25D);
+		assertEquals(staffed, task.hasRealAssignments());
+		assertTrue(task.getActualWork(null) > 0L);
 		Element standalone = assignmentElement(export(source));
 		Element embedded = assignmentElement(MpoSidecarJson.serializeProjectXml(source));
 		for (String field : List.of("ResourceUID", "WorkContour", "Start", "Finish", "Work", "ActualWork", "RemainingWork"))
@@ -132,15 +230,23 @@ class MspdiSplitRoundTripTest {
 		assertEquals(before.getWork(null), after.getWork(null));
 		assertEquals(before.getActualWork(null), after.getActualWork(null));
 		assertEquals(before.getRemainingWork(), after.getRemainingWork());
-		assertFalse(after.hasRealAssignments());
+		assertEquals(before.hasRealAssignments(), after.hasRealAssignments());
 		assertEquals(before.getDurationMillis(), ((Assignment) after.getAssignments().iterator().next()).getDurationMillis(),
-			"the implicit assignment's duration, not just the visible task duration, excludes gaps");
+			"the assignment's duration, not just the visible task duration, excludes gaps");
 		assertEquals(segments(before), segments(after));
 		assertEquals(2, after.getImportedTaskSplitIntervals().size());
 		assertTrue(after.getManualTaskSplitIntervals().isEmpty(), "standalone XML describes shape, not native provenance");
 	}
 
 	private Project project(String date, boolean staffed) throws Exception {
+		return project(date, staffed ? 1 : 0);
+	}
+
+	private Project project(String date, int workers) throws Exception {
+		return project(date, workers, null, true);
+	}
+
+	private Project project(String date, int workers, SchedulingType.Kind mode, boolean split) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("mspdi split", undo), undo);
 		project.initialize(false, false);
@@ -151,12 +257,21 @@ class MspdiSplitRoundTripTest {
 		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		task.setName(TASK);
 		task.setDuration(40L * HOUR);
-		if (staffed) {
+		for (int i = 0; i < workers; i++) {
 			var resource = project.getResourcePool().newResourceInstance();
-			resource.setName("Worker");
+			resource.setName("Worker" + i);
 			AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, project);
 		}
 		project.recalculate();
+		if (workers > 1) {
+			task.setDuration(40L * HOUR);
+			project.recalculate();
+		}
+		if (mode != null) {
+			task.setSchedulingType(mode);
+			project.recalculate();
+		}
+		if (!split) return project;
 		var calendar = task.getEffectiveWorkCalendar();
 		long first = calendar.add(task.getStart(), 8L * HOUR, false);
 		long afterFirst = calendar.add(first, 8L * HOUR, false);

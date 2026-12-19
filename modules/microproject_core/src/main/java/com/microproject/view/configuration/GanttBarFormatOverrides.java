@@ -43,12 +43,16 @@ public final class GanttBarFormatOverrides implements Serializable {
 
 	private final Map<String, BarFormat> formats = new HashMap<>();
 
-	public BarFormat get(String viewName, long taskUniqueId) {
+	public synchronized BarFormat get(String viewName, long taskUniqueId) {
 		BarFormat format = formats.get(key(viewName, taskUniqueId));
 		return format == null ? BarFormat.automatic() : format;
 	}
 
 	public void set(String viewName, long taskUniqueId, BarFormat format) {
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> setCoordinated(viewName, taskUniqueId, format));
+	}
+
+	private synchronized void setCoordinated(String viewName, long taskUniqueId, BarFormat format) {
 		String key = key(viewName, taskUniqueId);
 		if (format == null || format.isAutomatic())
 			formats.remove(key);
@@ -56,7 +60,20 @@ public final class GanttBarFormatOverrides implements Serializable {
 			formats.put(key, format);
 	}
 
-	public boolean isEmpty() {
+	/** Immutable authored values for archive bytes and the matching save receipt. */
+	public synchronized Snapshot snapshot() {
+		return new Snapshot(formats);
+	}
+
+	public record Snapshot(Map<String, BarFormat> formats) {
+		public Snapshot { formats = Map.copyOf(formats); }
+		public boolean isEmpty() { return formats.isEmpty(); }
+		public BarFormat get(String viewName, long taskUniqueId) {
+			return formats.getOrDefault(key(viewName, taskUniqueId), BarFormat.automatic());
+		}
+	}
+
+	public synchronized boolean isEmpty() {
 		return formats.isEmpty();
 	}
 

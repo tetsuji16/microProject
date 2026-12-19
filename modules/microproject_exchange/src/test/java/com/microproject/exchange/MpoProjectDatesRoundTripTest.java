@@ -49,6 +49,46 @@ class MpoProjectDatesRoundTripTest {
 	Path temp;
 
 	@Test
+	void trackingPhysicalProgressIsEditableIndependentlyOfScheduledProgress() throws Exception {
+		Project project = createDurationPinProject();
+		Task task = project.findByUniqueId(101L);
+		task.setPhysicalPercentComplete(0.20D);
+		double scheduled = task.getPercentComplete();
+		long start = task.getStart();
+		long finish = task.getEnd();
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.physicalPercentComplete");
+		var context = taskSheetContext();
+		var model = project.getTaskModel();
+		var node = model.search(task);
+		assertTrue(field.isApplicable(task));
+		assertFalse(field.isApplicable(project));
+		assertFalse(field.isReadOnly(node, model, context));
+		assertEquals(0.20D, field.getValue(node, model, context));
+		var earlier = new MpoFileImporter();
+		earlier.setProject(project);
+		earlier.setFileName(temp.resolve("before-edit.mpo").toString());
+		earlier.exportFile();
+		assertTrue(earlier.confirmSavedState());
+
+		model.setFieldValue(field, node, this, "50%", context, com.microproject.node.model.NodeModel.NORMAL);
+		assertEquals(0.50D, task.getPhysicalPercentComplete());
+		assertFalse(earlier.markSavedAfterConfirmation(project));
+		assertTrue(project.needsSaving());
+		project.getUndoController().undo();
+		assertEquals(0.20D, task.getPhysicalPercentComplete());
+		project.getUndoController().redo();
+		assertEquals(0.50D, task.getPhysicalPercentComplete());
+		org.junit.jupiter.api.Assertions.assertThrows(com.microproject.field.FieldParseException.class, () ->
+			model.setFieldValue(field, node, this, "101%", context, com.microproject.node.model.NodeModel.NORMAL));
+		assertEquals(0.50D, task.getPhysicalPercentComplete());
+		Task reopened = saveAndReload(project).findByUniqueId(101L);
+		assertEquals(0.50D, field.getValue(reopened, context));
+		assertEquals(scheduled, reopened.getPercentComplete());
+		assertEquals(start, reopened.getStart());
+		assertEquals(finish, reopened.getEnd());
+	}
+
+	@Test
 	void durationPinIsStoredPerSerializedTaskUidAndRestored() throws Exception {
 		Project project = createDurationPinProject();
 		NormalTask first = (NormalTask) project.findByUniqueId(101L);

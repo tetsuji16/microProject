@@ -105,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           root="build/releases/v${{ steps.version.outputs.release_version }}"; mkdir -p "$root"
-          jpackage --type app-image --name microProject --app-version '${{ steps.version.outputs.release_version }}' --vendor 'microProject contributors' --description 'microProject desktop project management software' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --main-jar microproject_ui.jar --main-class com.microproject.ui.app.Main --dest "$root" --verbose
+          bash scripts/package_unix_app_image.sh "$root" --app-version '${{ steps.version.outputs.release_version }}' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --verbose
           test -x "$root/microProject/bin/microProject"
           (cd "$root" && zip -qr "microProject-${{ steps.version.outputs.release_version }}-linux-x64.zip" microProject)
       - name: Package macOS app image
@@ -117,7 +117,7 @@ jobs:
           # CFBundleVersion requires a positive first component; offset the semantic major for macOS metadata only.
           IFS=. read -r major minor patch <<< '${{ steps.version.outputs.base_version }}'
           macos_app_version="$((10#$major + 1)).$minor.$patch"
-          jpackage --type app-image --name microProject --app-version "$macos_app_version" --vendor 'microProject contributors' --description 'microProject desktop project management software' --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --main-jar microproject_ui.jar --main-class com.microproject.ui.app.Main --file-associations packaging/macos/file-associations/mpo.properties --dest "$root" --verbose
+          bash scripts/package_unix_app_image.sh "$root" --app-version "$macos_app_version" --input "build/releases/v${{ steps.version.outputs.release_version }}/jpackage-input" --file-associations packaging/macos/file-associations/mpo.properties --verbose
           test -d "$root/microProject.app"
           # The app must declare MPO documents for macOS to deliver Finder opens (#2267); check before and after archiving.
           python3 scripts/check_macos_document_types.py "$root/microProject.app"
@@ -142,14 +142,18 @@ jobs:
   windows-release:
     name: Build and verify Windows release
     runs-on: windows-latest
-    # Stable full GUI acceptance stays on the native desktop image used by PR smoke.
-    # Stable candidates run the full GUI locale/DPI matrix once, at publication.
-    timeout-minutes: 180
+    # Builds, packages and verifies the Windows release. The GUI acceptance gate runs
+    # in parallel on its own Windows runners (windows-gui-gate) and gates publication.
+    # Stable runs also install and check the staged packages (up to 15 minutes).
+    timeout-minutes: 90
     outputs:
       release_version: ${{ steps.version.outputs.release_version }}
       release_tag: ${{ steps.version.outputs.release_tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       notes_path: ${{ steps.assets.outputs.notes_path }}
+      source_sha: ${{ steps.package.outputs.source_sha }}
+      msi_sha256: ${{ steps.package.outputs.msi_sha256 }}
+      zip_sha256: ${{ steps.package.outputs.zip_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -226,60 +230,25 @@ jobs:
           "prerelease=$prerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Build, package, and verify
+        id: package
         shell: pwsh
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:CANDIDATE_SHA) { throw 'Packaging checkout differs from candidate SHA.' }
           .\gradlew.bat clean build packageWindowsAppImage packageWindowsMsi packageWindowsZip verifyPackagedFileImports "-PreleaseVersion=${{ steps.version.outputs.release_version }}" "-PreleaseChannel=${{ steps.version.outputs.prerelease == 'true' && 'beta' || 'stable' }}" --console=plain
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run Windows GUI acceptance gate
-        shell: pwsh
-        timeout-minutes: 110
-        run: |
-          $isStableCandidate = $false
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and '${{ inputs.release_channel }}' -eq 'stable') { $isStableCandidate = $true }
-          if ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME -like 'release/stable-*') { $isStableCandidate = $true }
-          $requestedSuite = '${{ inputs.gui_suite }}'
-          if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
-            $requestedSuite = if ($isStableCandidate) { 'full' } else { 'smoke' }
-          }
-          if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }
-          if ($isStableCandidate) {
-            .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite -StableReleaseGate
-          } else {
-            .\.github\scripts\run-gui-acceptance.ps1 -Suite $requestedSuite
-          }
-      - name: Capture GUI failure diagnostics
-        if: failure()
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $diagnostics = 'modules/microproject_ui/build/reports/guiTest-artifacts'
-          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
-          Get-Process java,javaw -ErrorAction SilentlyContinue |
-            Select-Object Id,ProcessName,CPU,StartTime,Path |
-            Out-File (Join-Path $diagnostics 'java-processes.txt')
-           $jcmd = Join-Path $env:JAVA_HOME 'bin/jcmd.exe'
-           if (-not (Test-Path -LiteralPath $jcmd)) { $jcmd = 'jcmd' }
-           Get-Process java,javaw -ErrorAction SilentlyContinue | ForEach-Object {
-             $dump = Join-Path $diagnostics ("thread-dump-$($_.Id).txt")
-             & $jcmd $_.Id Thread.print 2>&1 | Out-File $dump
-           }
-          Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match 'java|microProject' } |
-            Select-Object ProcessId,ParentProcessId,Name,CommandLine |
-            Out-File (Join-Path $diagnostics 'java-command-lines.txt')
-
-      - name: Upload GUI acceptance evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gui-acceptance-evidence-${{ github.run_id }}
-          if-no-files-found: warn
-          path: |
-            modules/microproject_ui/build/reports/tests/guiTest
-            modules/microproject_ui/build/test-results/guiTest
-            modules/microproject_ui/build/reports/guiTest-artifacts
+          # Record the original build bytes before a later step can stage or install anything.
+          $version = $env:RELEASE_VERSION
+          $msi = @(Get-ChildItem -LiteralPath "build/releases/v$version/msi" -File -Filter '*.msi')
+          if ($msi.Count -ne 1) { throw "Expected exactly one release MSI, got $($msi.Count)." }
+          $zip = Get-Item -LiteralPath "docs/downloads/microProject-$version-app-image.zip"
+          "source_sha=$head" >> $env:GITHUB_OUTPUT
+          "msi_sha256=$((Get-FileHash -LiteralPath $msi[0].FullName -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
+          "zip_sha256=$((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
 
       - name: Verify packaged contents and launch path
         shell: pwsh
@@ -350,12 +319,87 @@ jobs:
             "notes_path=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           }
 
+      - name: Verify the exact staged Windows distribution
+        if: ${{ steps.version.outputs.prerelease != 'true' }}
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          CANDIDATE_SHA: ${{ steps.package.outputs.source_sha }}
+          DISTRIBUTION_MSI_SHA256: ${{ steps.package.outputs.msi_sha256 }}
+          DISTRIBUTION_ZIP_SHA256: ${{ steps.package.outputs.zip_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest.msi')).FullName
+          $zip = (Get-Item -LiteralPath (Join-Path 'windows-assets' 'microProject-latest-app-image.zip')).FullName
+          $expectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-distribution-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          # Keep the checked ZIP bytes available to Expand-Archive but deny modifications while it reads.
+          $zipLock = [IO.File]::Open($zip, 'Open', 'Read', 'Read')
+          try {
+            $zipHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock))
+            if ($zipHash -cne $env:DISTRIBUTION_ZIP_SHA256) { throw 'Staged portable ZIP differs from the release build.' }
+            .\.github\scripts\test-windows-candidate-packages.ps1 `
+              -DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256 `
+              -ZipPath $zip -ExpectedUiJar $expectedUiJar -EvidenceDirectory $evidence
+          } finally {
+            $zipLock.Dispose()
+          }
+          # Distribution mode installed a pinned copy. Recheck the actual files still staged for upload.
+          if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -cne $env:DISTRIBUTION_MSI_SHA256 -or
+              (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -cne $env:DISTRIBUTION_ZIP_SHA256) {
+            throw 'Staged packages no longer match the verified release build.'
+          }
+
+      - name: Upload installed distribution evidence
+        if: ${{ always() && steps.version.outputs.prerelease == 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-distribution-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/windows-distribution-evidence/
+          if-no-files-found: warn
+
       - name: Upload Windows package artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release-assets-${{ github.run_id }}
           path: windows-assets/*
           if-no-files-found: error
+
+  # Decides which GUI suite the release gate runs. The gate itself runs in the
+  # windows-gui-gate workflow, which splits the full suite over several Windows
+  # runners at once (#2561).
+  gui-gate-plan:
+    name: Plan Windows GUI acceptance gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      suite: ${{ steps.plan.outputs.suite }}
+      stable: ${{ steps.plan.outputs.stable }}
+    steps:
+      - name: Choose GUI suite
+        id: plan
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $isStableCandidate = $false
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and '${{ inputs.release_channel }}' -eq 'stable') { $isStableCandidate = $true }
+          if ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME -like 'release/stable-*') { $isStableCandidate = $true }
+          $requestedSuite = '${{ inputs.gui_suite }}'
+          if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
+            $requestedSuite = if ($isStableCandidate) { 'full' } else { 'smoke' }
+          }
+          if ($isStableCandidate -and $requestedSuite -ne 'full') { throw 'Stable releases require gui_suite=full.' }
+          Write-Host "GUI gate suite=$requestedSuite stable=$isStableCandidate"
+          "suite=$requestedSuite" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "stable=$($isStableCandidate.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+  windows-gui-gate:
+    needs: gui-gate-plan
+    uses: ./.github/workflows/windows-gui-gate.yml
+    with:
+      suite: ${{ needs.gui-gate-plan.outputs.suite }}
+      stable_release_gate: ${{ needs.gui-gate-plan.outputs.stable == 'true' }}
 
   # The full soak stays required for stable publication, but runs on a separate
   # hosted Windows desktop so it cannot stall or contend with the functional leg.
@@ -405,8 +449,8 @@ jobs:
             modules/microproject_ui/build/reports/guiTest-artifacts
 
   release:
-    needs: [windows-release, windows-responsiveness-soak, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, unix-packages]
+    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -460,6 +504,27 @@ jobs:
               $package = @(Get-ChildItem -LiteralPath $packageDir -File -Filter "microProject-$version-$platform.zip" -ErrorAction SilentlyContinue)
               if ($package.Count -ne 1) { throw "Expected exactly one $platform package, found $($package.Count)" }
               Copy-Item $package[0].FullName "release-assets/$($package[0].Name)"
+            }
+          }
+
+      - name: Verify Windows package bytes before publication
+        shell: pwsh
+        env:
+          CANDIDATE_SHA: ${{ needs.windows-release.outputs.source_sha }}
+          EXPECTED_MSI_SHA256: ${{ needs.windows-release.outputs.msi_sha256 }}
+          EXPECTED_ZIP_SHA256: ${{ needs.windows-release.outputs.zip_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:CANDIDATE_SHA -cne $env:GITHUB_SHA) { throw 'Windows packages came from a different source SHA.' }
+          $expected = @{ '.msi' = $env:EXPECTED_MSI_SHA256; '.zip' = $env:EXPECTED_ZIP_SHA256 }
+          foreach ($extension in $expected.Keys) {
+            # Stage release assets already checked the exact Windows filenames; use
+            # them rather than treating a Linux/macOS ZIP as the Windows ZIP.
+            $package = @(Get-ChildItem -LiteralPath windows-assets -File -Filter "*$extension")
+            if ($package.Count -ne 1) { throw "Expected exactly one Windows $extension package." }
+            $final = Join-Path 'release-assets' $package[0].Name
+            if ((Get-FileHash -LiteralPath $final -Algorithm SHA256).Hash -cne $expected[$extension]) {
+              throw "Release asset $final does not match the verified Windows build."
             }
           }
 

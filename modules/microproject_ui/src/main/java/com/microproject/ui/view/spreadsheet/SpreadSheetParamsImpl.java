@@ -54,13 +54,6 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 	protected SpreadSheetColumnModel columnModel;
 	protected SpreadSheetRowHeaderColumnModel headerColumnModel;
 	protected int spreadSheetWidth=-1,idColMargin=2,colMargin=2;
-	//protected boolean printGantt;
-//	public SpreadSheetParamsImpl(){
-//		super();
-//		headerColumnModel=new SpreadSheetRowHeaderColumnModel();
-//		spreadsheetCategory=SpreadSheetCategories.taskSpreadsheetCategory;
-//		setFieldArray((SpreadSheetFieldArray) Dictionary.get(spreadsheetCategory,Messages.getString("Spreadsheet.Task.entry")));
-//	}
 	public SpreadSheetParamsImpl(SpreadSheetFieldArray fieldArray,List<Integer> colWidth,boolean printGantt){
 		super();
 		headerColumnModel=new SpreadSheetRowHeaderColumnModel();
@@ -99,13 +92,6 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 			cm.removeColumn(cm.getColumn(0));
 		}
 
-//		int index=0;
-//		for (Iterator i=fieldArray.iterator();i.hasNext();index++) {
-//			Field field=(Field)i.next();
-//			TableColumn c = new TableColumn(index);
-//			c.setHeaderValue(field.getName());
-//			cm.addColumn(c);
-//		}
 		for (int col=0;col<columnCount;col++) {
 			TableColumn c = new TableColumn(col);
 			c.setHeaderValue(""+col);
@@ -116,7 +102,6 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 
 
 	public Rectangle getSpreadSheetBounds(){
-		//return new Rectangle(0,configuration.getColumnHeaderHeight(),spreadSheetWidth,configuration.getRowHeight()*cache.getSize());
 		return new Rectangle(0,configuration.getColumnHeaderHeight(),spreadSheetWidth,getRowHeights().totalHeight(Math.min(cache.getSize(), getRowHeights().getRowCount())));
 	}
 	public Rectangle getDrawingBounds() {
@@ -124,7 +109,6 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 	}
 
 	public int getSpreadSheetWidth() {
-		//return isLeftPartVisible()?spreadSheetWidth:0;
 		return spreadSheetWidth;
 	}
 	public SpreadSheetColumnModel getColumnModel() {
@@ -268,7 +252,6 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 	}
 
 	public int getRowsPerPage(){
-//		int rowsPerPage=(printBounds.height-configuration.getColumnHeaderHeight()-configuration.getPrintFooterHeight())/configuration.getRowHeight();
 		int rowsPerPage=(printBounds.height-configuration.getColumnHeaderHeight()-configuration.getPrintFooterHeight())/getRowHeight();
 		if (rowsPerPage<=0){
 			logger.log(Level.WARNING, "Invalid rows per page computed: {0}", rowsPerPage);
@@ -294,7 +277,6 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 		if ((col==spLastCol||!isLeftPartVisible())&&spreadsheetBounds!=null){
 			int x=spreadsheetBounds.width;
 			int width=getPrintBounds().width-spreadsheetBounds.width;
-			//if (x+width>totalWidth) width=totalWidth-x;
 			if (width>totalWidth) width=totalWidth;
 			Rectangle ganttBounds=new Rectangle(0,spreadsheetBounds.y-configuration.getColumnHeaderHeight(),width,spreadsheetBounds.height);
 			if (ganttBounds.width==0) return null;

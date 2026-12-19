@@ -25,6 +25,8 @@ package com.microproject.exchange;
 
 import com.microproject.persistence.ResourceMappingForm;
 import com.microproject.persistence.FileImporter;
+import com.microproject.i18n.Messages;
+import com.microproject.port.SaveFailureFeedback;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -42,33 +44,16 @@ import java.util.Map;
 
 
 import com.microproject.exchange.mpx.MspImporter;
-import com.microproject.model.calendar.WorkCalendar;
-import com.microproject.schedule.ScheduleFrom;
 import com.microproject.model.task.Task;
-import com.microproject.model.task.TaskSnapshot;
-import com.microproject.configuration.CircularDependencyException;
-import com.microproject.node.Node;
-import com.microproject.node.NodeFactory;
 import com.microproject.job.Job;
 import com.microproject.job.JobRunnable;
-import com.microproject.options.CalendarOption;
-import com.microproject.model.assignment.Assignment;
-import com.microproject.model.assignment.AssignmentService;
-import com.microproject.model.calendar.CalendarService;
-import com.microproject.model.calendar.WorkingCalendar;
-import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.resource.Resource;
-import com.microproject.model.resource.ResourceImpl;
-import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
-import com.microproject.exchange.serialize.EnterpriseResourceData;
 import com.microproject.exchange.serialize.MSPDISerializer;
-import com.microproject.exchange.serialize.Serializer;
 import com.microproject.session.Session;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
-import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 
 import org.mpxj.writer.ProjectWriter;
@@ -119,7 +104,7 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	/** Completes native-only hydration after the archive has restored the effective schedules. */
-	void restoreNativeAssignmentSchedules() {
+	void restoreNativeAssignmentSchedules(java.util.Set<Long> historicalTaskIds) {
 		MspImporter importer = embeddedSnapshotImporter;
 		embeddedSnapshotImporter = null;
 		if (importer != null) {
@@ -127,6 +112,7 @@ public class MicrosoftImporter extends FileImporter {
 			importer.restoreNativeFixedMaterialBounds();
 			importer.restoreNativeStandardAssignmentActuals();
 			importer.restoreLegacyAggregates();
+			if (!historicalTaskIds.isEmpty()) importer.restoreHistoricalFlatRows(historicalTaskIds);
 		}
 	}
 
@@ -182,6 +168,7 @@ public class MicrosoftImporter extends FileImporter {
 
 	@Override
 	public void exportFile() throws Exception {
+		checkXlsxCcpmState(project, fileName);
 		File file = new File(fileName).getAbsoluteFile();
 		Path parent = file.toPath().getParent();
 		if (parent == null) throw new IOException("Cannot determine target directory: " + file);
@@ -196,6 +183,14 @@ public class MicrosoftImporter extends FileImporter {
 				}
 			}
 
+			if ("xlsx".equals(getFileExtension(fileName))) {
+				try {
+					XlsxExportPreflight.validate(tmpFile.toPath());
+				} catch (Exception unreadable) {
+					throw new XlsxReopenCheckFailure(unreadable);
+				}
+			}
+
 			if (!SafeFileReplace.replace(tmpFile, file)) {
 				throw new IOException("Failed to replace " + file + " with temporary file " + tmpFile);
 			}
@@ -204,6 +199,32 @@ public class MicrosoftImporter extends FileImporter {
 			if (!replaced) {
 				TemporaryCleanupQueue.deleteOrEnqueue(tmpFile.toPath());
 			}
+		}
+	}
+
+	private void checkXlsxCcpmState(Project source, String target) throws XlsxCcpmStateFailure {
+		if ("xlsx".equals(getFileExtension(target))
+				&& new com.microproject.schedule.ccpm.CriticalChainService().hasMpoOnlyState(source)) {
+			throw new XlsxCcpmStateFailure();
+		}
+	}
+
+	private static final class XlsxCcpmStateFailure extends IOException implements SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+		XlsxCcpmStateFailure() { super(Messages.getString("Message.xlsxExportCcpmState")); }
+		@Override public String userFacingMessage() { return getMessage(); }
+	}
+
+	/** The staged XLSX failed preflight; no replacement has taken place. */
+	private static final class XlsxReopenCheckFailure extends IOException implements SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+
+		XlsxReopenCheckFailure(Throwable cause) {
+			super(Messages.getString("Message.xlsxExportReopenCheckFailed"), cause);
+		}
+
+		@Override public String userFacingMessage() {
+			return getMessage();
 		}
 	}
 
@@ -381,6 +402,7 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	private void saveProjectOrThrow(Project project, OutputStream out, String targetFileName) throws Exception {
+		checkXlsxCcpmState(project, targetFileName);
 		String extension = getFileExtension(targetFileName);
 		if ("xlsx".equals(extension)) {
 			new MicroProjectXlsxWriter().writeMicroProjectProject(project, out);

@@ -157,8 +157,6 @@ public class CellUtility {
 		Color background=CellStyleRendering.background(format);
 		component.setBackground(SpreadsheetAppearanceSupport.resolveBodyBackground(background, 0));
 		component.setBorder(FlatUiSupport.tableCellBorder());
-//			if (!model.isRowEditable(row))
-//				component.setForeground(Color.GRAY);
 
 	}
 

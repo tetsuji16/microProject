@@ -8,12 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Locale;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -152,6 +156,72 @@ class DockableProjectToolViewTest {
 			.map(CriticalChainBufferHistory.Point::progressPercent).toList());
 		assertEquals(List.of(0D, 20D, 55D, 30D), rendered.stream()
 			.map(CriticalChainBufferHistory.Point::consumptionPercent).toList());
+	}
+
+	@Test
+	void rendersObservationTimeInTheDisplayZoneWithAnExplicitOffset() {
+		Instant observation = Instant.parse("2026-12-31T15:01:02Z");
+		assertEquals("2027/01/01 0:01:02 (UTC+09:00)",
+			com.microproject.ui.util.ObservationTimeDisplay.format(observation, Locale.JAPAN, ZoneId.of("Asia/Tokyo")));
+		assertEquals("Dec 31, 2026, 3:01:02 PM (UTC+00:00)",
+			com.microproject.ui.util.ObservationTimeDisplay.format(observation, Locale.US, ZoneId.of("GMT"))
+				.replace('\u202f', ' '));
+	}
+
+	@Test
+	void bufferChartSelectsEveryObservationEvenWhenTheLineCollapsesMarkers() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("overlap", undo), undo);
+			project.initialize(false, false);
+			CriticalChainBufferHistory history = project.getOrCreateTransientDocumentState(
+				CriticalChainBufferHistory.class, CriticalChainBufferHistory::new);
+			var first = point("2026-07-01T09:00:00Z", 0D, 0D);
+			var earlier = point("2026-07-02T09:00:00Z", 50D, 50D);
+			var latest = new CriticalChainBufferHistory.Point(Instant.parse("2026-07-03T09:00:00Z"),
+				"other", "other", 50D, 50D, "GREEN", "baseline");
+			// Imported out of order: two consecutive timestamps share a marker after sorting.
+			history.add(earlier);
+			history.add(first);
+			history.add(latest);
+			var chart = new CriticalChainBufferChartPanel(project);
+			chart.setSize(620, 420);
+			chart.showRecordedHistory();
+			var notified = new java.util.concurrent.atomic.AtomicReference<java.util.UUID>();
+			chart.setSelectionListener(notified::set);
+			chart.selectAt(64, 368);
+			assertEquals(first, chart.selectedPoint());
+			chart.selectAt(329, 199);
+			assertEquals(latest, chart.selectedPoint());
+			assertEquals(latest.observationId(), notified.get());
+			BufferedImage image = new BufferedImage(620, 420, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D graphics = image.createGraphics();
+			try { chart.paint(graphics); } finally { graphics.dispose(); }
+			assertEquals(CriticalChainBufferChartPanel.selectionColor().getRGB(), image.getRGB(329, 191),
+				"the selected ring must still be visible on the collapsed marker");
+			pressChartKey(chart, "LEFT");
+			assertEquals(earlier.observationId(), notified.get());
+			assertTrue(chart.getAccessibleContext().getAccessibleDescription().contains(com.microproject.ui.util.ObservationTimeDisplay.format(earlier.observedAt())));
+			pressChartKey(chart, "HOME");
+			pressChartKey(chart, "LEFT");
+			assertEquals(first, chart.selectedPoint());
+			pressChartKey(chart, "RIGHT");
+			assertEquals(earlier, chart.selectedPoint());
+			pressChartKey(chart, "END");
+			pressChartKey(chart, "RIGHT");
+			assertEquals(latest, chart.selectedPoint());
+			assertEquals(List.of(first, earlier, latest), history.points());
+			project.removeTransientDocumentState(CriticalChainBufferHistory.class);
+			chart.reloadHistory();
+			pressChartKey(chart, "END");
+			assertNull(chart.selectedPoint());
+			assertNull(notified.get());
+		});
+	}
+
+	private static void pressChartKey(CriticalChainBufferChartPanel chart, String key) {
+		Object binding = chart.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(key));
+		chart.getActionMap().get(binding).actionPerformed(new java.awt.event.ActionEvent(chart, 0, key));
 	}
 
 	private static CriticalChainBufferHistory.Point point(String observedAt, double progress, double consumption) {

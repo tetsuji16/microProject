@@ -162,16 +162,6 @@ public final class TaskSchedule implements Cloneable {
 	}
 
 	
-//
-//	void copyDatesFrom(TaskSchedule from) {
-//		start = from.start;
-//		finish = from.finish;
-//		if (task.isWbsParent())
-//			rawDuration = from.rawDuration;
-//		dependencyDate = from.dependencyDate;
-//		remainingDependencyDate = from.remainingDependencyDate;
-//	}
-	
 	public long getBegin() {
 		return forward ? start : -finish;
 	}
@@ -210,6 +200,19 @@ public final class TaskSchedule implements Cloneable {
 		dependencyDate = Dependency.NEEDS_CALCULATION;
 		childBound = 0L;
 	}
+	/** Restore the calculation caches as well as the displayed dates on transaction abort. */
+	public final void restoreCalculatedState(TaskSchedule saved) {
+		if (saved.task != task || saved.type != type) throw new IllegalArgumentException("Wrong schedule");
+		percentComplete = saved.percentComplete;
+		rawDuration = saved.rawDuration;
+		start = saved.start;
+		finish = saved.finish;
+		forward = saved.forward;
+		dependencyDate = saved.dependencyDate;
+		remainingDependencyDate = saved.remainingDependencyDate;
+		childBound = saved.childBound;
+	}
+
 	public void copyDatesAfterClone(TaskSchedule from) {
 		start = from.start;
 		finish = from.finish;
@@ -342,6 +345,17 @@ public final class TaskSchedule implements Cloneable {
 				newEnd = -currentSchedule.getBegin();
 			}
 			oldBegin = 0;
+		} else if (task instanceof NormalTask normal && !external && !unopenedSubproject
+				&& normal.getAssignments().size() == 1
+				&& normal.getAssignments().getFirst() instanceof com.microproject.model.assignment.Assignment row
+				&& row.hasHistoricalFlatWork()) {
+			// Preserve the historical schedule, including the summary's original
+			// duration. Propagate those anchors to dependencies in both passes;
+			// deriving them from the contradictory calendar would change the plan.
+			newBegin = context.forward ? row.getStart() : -row.getEnd();
+			newEnd = context.forward ? row.getEnd() : -row.getStart();
+			setBegin(newBegin);
+			setEnd(newEnd);
 		} else if (!external && !unopenedSubproject) {
 			if (context.taskReferenceKind == PredecessorTaskList.TaskReference.Kind.PARENT_END) {
 				assignDatesFromChildren(context);
@@ -511,13 +525,7 @@ public final class TaskSchedule implements Cloneable {
 
 				
 
-			//			if (context !=  null && context.pass == 3 && child.isReverseScheduled()) {
-//				
-			//				childSchedule = child.getSchedule(type.opposite());
-//			} else
 				childSchedule = child.getSchedule(scheduleType);
-//			if (assign && child.isReverseScheduled())
-//				childSchedule = childSchedule.getOppositeSchedule();
 
 			long childBegin = childSchedule.getBegin();
 			
@@ -619,7 +627,6 @@ public final class TaskSchedule implements Cloneable {
 			begin = Math.max(begin, context.boundary);
 		Task parent = task.getWbsParentTask();
 		
-		//boolean useSooner = (forward != task.hasDuration()); // shortcut: if forward and is milestone, use sooner, otherwise later.  And conversely, if reverse and isn't milestone, use sooner, othewise later
 		boolean useSooner = task.isMilestone();
 		
 		if (parent != null) {

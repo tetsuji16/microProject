@@ -52,7 +52,6 @@ import com.microproject.model.calendar.CalendarService;
 import com.microproject.model.calendar.HasCalendar;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
-import com.microproject.model.costing.CostRateTables;
 import com.microproject.model.costing.CostRateIndex;
 import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.resource.Resource;
@@ -82,6 +81,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	private transient AbstractContour importedActualWorkContour;
 	private transient AbstractContour importedRemainingWorkContour;
 	transient Assignment.ImportedAggregateWork importedAggregateWork;
+	transient Assignment.HistoricalFlatWork historicalFlatWork;
 	private static final AbstractContourBucket[] NO_WORK_BUCKETS = new AbstractContourBucket[0];
 
 	private WorkingCalendar actualExceptionsCalendar = null; // for when user enters actual work during non-work time of calendar
@@ -494,7 +494,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	}
 	
 	AbstractContourBucket[] getContour(Object type) {
-		if (importedAggregateWork != null && (type == HasTimeDistributedData.WORK
+		if ((importedAggregateWork != null || historicalFlatWork != null) && (type == HasTimeDistributedData.WORK
 				|| type == HasTimeDistributedData.ACTUAL_WORK || type == HasTimeDistributedData.REMAINING_WORK))
 			return NO_WORK_BUCKETS;
 		if (type == HasTimeDistributedData.ACTUAL_WORK && importedActualWorkContour != null)
@@ -1133,18 +1133,10 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	    ContourTypes.Kind workKind = ContourTypes.Kind.fromCode(workContourType);
 	    ContourTypes.Kind costKind = ContourTypes.Kind.fromCode(costContourType);
 	    if (workKind == ContourTypes.Kind.CONTOURED){
-//	    	try{
 	    		workContour  = PersonalContour.getInstance((AbstractContourBucket[])s.readObject());
-//	    	}catch(Exception e){
-//	    		workContour = StandardContour.getStandardContour(workContourType);
-//	    	}
 	    } else workContour = StandardContour.getStandardContour(workKind);
 	    if (costKind == ContourTypes.Kind.CONTOURED){
-//	    	try{
 		    	costContour  = PersonalContour.getInstance((AbstractContourBucket[])s.readObject());
-//	    	}catch(Exception e){
-//	    		costContour = StandardContour.getStandardContour(costContourType);
-//	    	}
 	    } else costContour = StandardContour.getStandardContour(costKind);
 	    
 	    if (version>=1){
@@ -1174,6 +1166,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		target.importedRemainingWorkContour = importedRemainingWorkContour == null ? null
 			: (AbstractContour) importedRemainingWorkContour.clone();
 		target.importedAggregateWork = importedAggregateWork;
+		target.historicalFlatWork = historicalFlatWork;
 		target.actualExceptionsCalendar = actualExceptionsCalendar;
 		target.intersectionCalendar = intersectionCalendar;
 		target.taskSchedule = taskSchedule;

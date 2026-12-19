@@ -53,7 +53,6 @@ import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasAssignments;
 import com.microproject.model.assignment.HasAssignmentsImpl;
-import com.microproject.model.assignment.TimeDistributedFields;
 import com.microproject.model.assignment.TimeDistributedFieldVisibility;
 import com.microproject.model.assignment.timesheet.TimesheetHelper;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
@@ -395,8 +394,7 @@ public class EnterpriseResource implements Resource {
 
 
 	public double getRemainingOvertimeCost() {
-		// TODO implement this
-		return -1;
+		return activeAssignments().stream().mapToDouble(Assignment::getRemainingOvertimeCost).sum();
 	}
 	public Date getCreated() {
 		return created;
@@ -410,9 +408,6 @@ public class EnterpriseResource implements Resource {
 	public long getUniqueId() {
 		return hasKey.getUniqueId();
 	}
-//	public void setNew(boolean isNew) {
-//		hasKey.setNew(isNew);
-//	}
 	/**
 	 * @param created
 	 */
@@ -962,9 +957,6 @@ public class EnterpriseResource implements Resource {
 		return !isLabor();
 	}
 
-//	public boolean isNew() {
-//		return hasKey.isNew();
-//	}
 	public boolean hasLaborAssignment() {
 			return isLabor() && !getAssignments().isEmpty();
 	}

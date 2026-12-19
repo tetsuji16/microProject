@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.microproject.datatype.Duration;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.model.task.NormalTask;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceLevelingService;
 import com.microproject.model.task.Project;
@@ -335,6 +334,14 @@ public final class CriticalChainService {
 			&& left.isLevelManuallyScheduledTasks() == right.isLevelManuallyScheduledTasks();
 	}
 
+	/** True when XLSX cannot preserve the project's current CCPM annotations. Does not create settings. */
+	public boolean hasMpoOnlyState(Project project) {
+		Settings settings = findSettings(project);
+		if ((settings != null && !sameSettings(settings, new Settings())) || findBaseline(project) != null) return true;
+		CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		return history != null && (!history.points().isEmpty() || !history.retractions().isEmpty());
+	}
+
 	/** Restores the mpo-only reference used to measure later schedule slippage. */
 	public void restoreBaseline(Project project, Baseline baseline) {
 		Objects.requireNonNull(project, "project");
@@ -610,13 +617,15 @@ public final class CriticalChainService {
 		boolean baselineMatches = baseline != null && Double.compare(baseline.bufferFraction(), settings.getBufferFraction()) == 0;
 		boolean projectBaselineMatches = baselineMatches && canMeasureProjectBuffer(project, baseline);
 		Buffer projectBuffer = buffer(projectBaselineMatches ? baseline.projectBufferMillis() : recommendedProjectBuffer,
-			projectBaselineMatches ? projectBufferConsumption(project, baseline.projectFinishMillis()) : 0L);
+			projectBaselineMatches ? workingDelay(project, baseline.projectFinishMillis(), currentProjectFinish(project)) : 0L);
 		Map<Long, Buffer> feedingBuffers = LinkedHashMap.newLinkedHashMap(feeding.size());
 		for (Map.Entry<Long, Long> entry : feeding.entrySet()) {
 			long planned = baselineMatches ? baseline.feedingBufferMillis().getOrDefault(entry.getKey(), entry.getValue()) : entry.getValue();
 			Task target = tasksById.get(entry.getKey());
-			long referenceStart = baselineMatches ? baseline.feedingTaskStartMillis().getOrDefault(entry.getKey(), target == null ? 0L : target.getStart()) : (target == null ? 0L : target.getStart());
-			feedingBuffers.put(entry.getKey(), buffer(planned, target == null ? 0L : Math.max(0L, target.getStart() - referenceStart), BufferKind.FEEDING));
+			Long referenceStart = baselineMatches ? baseline.feedingTaskStartMillis().get(entry.getKey()) : null;
+			long consumed = target == null || referenceStart == null ? 0L
+				: workingDelay(project, referenceStart, target.getStart());
+			feedingBuffers.put(entry.getKey(), buffer(planned, consumed, BufferKind.FEEDING));
 		}
 		return new Analysis(plan, ids, recommendedProjectBuffer, feeding, projectBuffer, feedingBuffers, resourcePredecessors, graphEdges, resourceBuffers);
 	}
@@ -628,12 +637,11 @@ public final class CriticalChainService {
 		return baseline != null && baseline.projectFinishMillis() > 0L && project.getEffectiveWorkCalendar() != null;
 	}
 
-	private static long projectBufferConsumption(Project project, long baselineFinish) {
-		long currentFinish = currentProjectFinish(project);
-		if (currentFinish <= baselineFinish) return 0L;
-		// The baseline budget is working duration. Measure delay on the same
-		// project-wide clock, not in elapsed time or on the last task's calendar.
-		return Math.max(0L, project.getEffectiveWorkCalendar().compare(currentFinish, baselineFinish, false));
+	// Both the project finish and feeding merge protect working-time budgets.
+	// Measure slippage on the project clock, not the host clock or a single task's calendar.
+	private static long workingDelay(Project project, long baseline, long current) {
+		if (baseline <= 0L || current <= baseline || project.getEffectiveWorkCalendar() == null) return 0L;
+		return Math.max(0L, project.getEffectiveWorkCalendar().compare(current, baseline, false));
 	}
 
 	private static long currentProjectFinish(Project project) {

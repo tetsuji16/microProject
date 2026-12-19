@@ -208,11 +208,36 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		canvas.refresh();
 	}
 
-	/** Shows the given tasks as callouts (or as plain bars) on the timeline. */
+	/** Applies callout style and any required timeline visibility as one Undo step. */
 	public void setCallouts(List<Task> targets, boolean callout) {
-		for (Task task : targets) settings.setCallout(task.getUniqueId(), callout);
-		if (callout) displayTasks(targets, true);
-		canvas.refresh();
+		record Before(Task task, boolean callout, boolean displayed) { }
+		if (project.isReadOnly()) return;
+		var changed = targets.stream()
+			.filter(task -> task.getOwningProject() == project && !task.isReadOnly())
+			.distinct()
+			.map(task -> new Before(task, settings.isCallout(task.getUniqueId()), task.isDisplayOnTimeline()))
+			.filter(old -> old.callout() != callout || (callout && !old.displayed()))
+			.toList();
+		if (changed.isEmpty()) return;
+		var change = ReversibleModelChange.changed(
+			() -> {
+				for (Before old : changed) {
+					settings.setCallout(old.task().getUniqueId(), old.callout());
+					old.task().setDisplayOnTimeline(old.displayed());
+				}
+				settingsChanged();
+				selectionListener.run();
+			},
+			() -> {
+				for (Before old : changed) {
+					settings.setCallout(old.task().getUniqueId(), callout);
+					if (callout) old.task().setDisplayOnTimeline(true);
+				}
+				settingsChanged();
+				selectionListener.run();
+			});
+		change.redo();
+		if (project.getUndoController() != null) SwingUndoAdapter.post(project.getUndoController().getEditSupport(), change);
 	}
 
 	/** Adds an empty timeline bar; the selected tasks move onto it. Returns the new bar's index. */

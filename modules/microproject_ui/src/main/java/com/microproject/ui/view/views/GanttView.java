@@ -71,6 +71,7 @@ import com.microproject.timescale.TimeScale;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
 import com.microproject.configuration.Dictionary;
+import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.view.configuration.BarStyles;
 import com.microproject.view.configuration.GraphicConfiguration;
@@ -152,6 +153,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText());
 		setResizeWeight(0.0);
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
+		GanttTimescaleKeys.install(this, this::cancelInitialProjectFit);
 		setNeedVoidBar(true);
 		//setScaled(true);
 	}
@@ -433,12 +435,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	 * @param name
 	 * @return old field array
 	 */
-	public ArrayList setColumns(String name){
-		ArrayList old = spreadSheet.getFieldArray();
+	public ArrayList<Field> setColumns(String name){
+		ArrayList<Field> old = spreadSheet.getFieldArray();
 		setColumns(SpreadsheetViewSupport.getTaskFields(name));
 		return old;
 	}
-	public void setColumns(ArrayList fields){
+	public void setColumns(ArrayList<Field> fields){
 		spreadSheet.setFieldArray(fields);
 		requestDividerBoundsEnforcement();
 	}
@@ -488,12 +490,14 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	public void scheduleChanged(ScheduleEvent evt) {
 		var eventType = evt.getType();
-		if (eventType == ScheduleEvent.SCHEDULE) {
-			//gantt.updateSize(); //done throught cache
-			refreshTaskPath();
-			return;
-		}
-		if (eventType == ScheduleEvent.ACTUAL) {
+		if (eventType == ScheduleEvent.SCHEDULE || eventType == ScheduleEvent.ACTUAL) {
+			if (eventType == ScheduleEvent.SCHEDULE)
+				refreshTaskPath();
+			// Schedule replay can restore the bar geometry without changing the projected rows.
+			// In that case the row cache does not request a paint, and the old bar remains
+			// on screen until a pointer event. Invalidate the view on the schedule event.
+			if (gantt != null)
+				gantt.repaint();
 			return;
 		}
 		if (eventType == ScheduleEvent.BASELINE) {
@@ -530,7 +534,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private double selectedTaskStart() {
 		if (spreadSheet == null)
 			return Double.NaN;
-		List impls = spreadSheet.getSelectedNodesImpl();
+		List<Object> impls = spreadSheet.getSelectedNodesImpl();
 		if (impls == null || impls.isEmpty() || !(impls.get(0) instanceof HasStartAndEnd interval) || interval.getStart() <= 0L)
 			return Double.NaN;
 		return interval.getStart();
@@ -969,12 +973,18 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	/** Centres the current system date in the chart; selection and model data are untouched. */
 	public boolean scrollToToday() {
+		if (!canScrollChart()) return false;
 		cancelInitialProjectFit();
 		return gantt != null && gantt.scrollToDate(System.currentTimeMillis());
 	}
 
+	/** Task Sheet reuses this view but hides the chart and its time axis. */
+	public boolean canScrollChart() {
+		return !isTaskSheet();
+	}
+
 	public boolean canScrollToTask() {
-		return true;
+		return canScrollChart();
 	}
 	public boolean canZoomToSelectedTasks() {
 		return spreadSheet != null && SelectedTasksTimescaleZoom.canZoom(spreadSheet.getSelectedNodesImpl());
@@ -995,8 +1005,9 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		return SelectedTasksTimescaleZoom.visibleRange(coord, ganttScrollPane);
 	}
 	public void scrollToTask() {
+		if (!canScrollChart()) return;
 		cancelInitialProjectFit();
-		List impls = spreadSheet.getSelectedNodesImpl();
+		List<Object> impls = spreadSheet.getSelectedNodesImpl();
 		if (impls.isEmpty() || !(impls.get(0) instanceof HasStartAndEnd interval)) {
 			return;
 		}

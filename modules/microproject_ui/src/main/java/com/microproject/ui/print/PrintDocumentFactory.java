@@ -33,7 +33,6 @@ import com.microproject.ui.export.svg.SVGRenderer;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
-import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.views.BaseView;

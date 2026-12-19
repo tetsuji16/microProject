@@ -67,26 +67,26 @@ final class GanttSelectionGeometrySupport {
 			return null;
 		}
 		double deltaX = x - x0;
-		double xStart = getSelectionStartForNode(node, coord, config);
+		double xStart = getSelectionStartForNode(node, coord, config, barShape().height());
 		if (state == PROGRESS_BAR_MOVE) {
 			double completedX = coord.toX(node.getCompleted());
 			return new Rectangle2D.Double(
 					xStart,
-					barY(node) + node.getGanttShapeOffset() + (node.getGanttShapeHeight() - config.getGanttProgressBarHeight()) / 2.0d,
+					barY(node) + barShape().offset() + (barShape().height() - config.getGanttProgressBarHeight()) / 2.0d,
 					completedX - xStart + deltaX,
 					config.getGanttProgressBarHeight());
 		}
 		double xEnd = (selectedIntervalIsFirst && state == BAR_MOVE)
-				? getSelectionEndForNode(node, coord, config)
-				: getSelectionEndForInterval(node, coord, config, selectedInterval);
+				? getSelectionEndForNode(node, coord, config, barShape().height())
+				: getSelectionEndForInterval(node, coord, config, selectedInterval, barShape().height());
 		double w = xEnd - xStart;
 		switch (state) {
 		case BAR_MOVE:
-			return new Rectangle2D.Double(xStart + deltaX, barY(node) + node.getGanttShapeOffset(), w, node.getGanttShapeHeight());
+			return new Rectangle2D.Double(xStart + deltaX, barY(node) + barShape().offset(), w, barShape().height());
 		case BAR_MOVE_START:
-			return new Rectangle2D.Double(xStart + deltaX, barY(node) + node.getGanttShapeOffset(), w - deltaX, node.getGanttShapeHeight());
+			return new Rectangle2D.Double(xStart + deltaX, barY(node) + barShape().offset(), w - deltaX, barShape().height());
 		case BAR_MOVE_END:
-			return new Rectangle2D.Double(xStart, barY(node) + node.getGanttShapeOffset(), w + deltaX, node.getGanttShapeHeight());
+			return new Rectangle2D.Double(xStart, barY(node) + barShape().offset(), w + deltaX, barShape().height());
 		default:
 			return null;
 		}
@@ -96,21 +96,21 @@ final class GanttSelectionGeometrySupport {
 		if (node == null || coord == null || ui == null || config == null) {
 			return null;
 		}
-		double xStart = getSelectionStartForNode(node, coord, config);
-		double xEnd = getSelectionEndForNode(node, coord, config);
-		return new Rectangle2D.Double(xStart, barY(node) + node.getGanttShapeOffset(), xEnd - xStart, node.getGanttShapeHeight());
+		double xStart = getSelectionStartForNode(node, coord, config, barShape().height());
+		double xEnd = getSelectionEndForNode(node, coord, config, barShape().height());
+		return new Rectangle2D.Double(xStart, barY(node) + barShape().offset(), xEnd - xStart, barShape().height());
 	}
 
 	double getSelectionStartForNode() {
-		return getSelectionStartForNode(node, coord, config);
+		return getSelectionStartForNode(node, coord, config, barShape().height());
 	}
 
 	double getSelectionEndForNode() {
-		return getSelectionEndForNode(node, coord, config);
+		return getSelectionEndForNode(node, coord, config, barShape().height());
 	}
 
 	double getSelectionEndForInterval() {
-		return getSelectionEndForInterval(node, coord, config, selectedInterval);
+		return getSelectionEndForInterval(node, coord, config, selectedInterval, barShape().height());
 	}
 
 	double getLinkOriginX() {
@@ -127,32 +127,36 @@ final class GanttSelectionGeometrySupport {
 		if (node == null || ui == null) {
 			return 0.0d;
 		}
-		return barY(node) + node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2.0d;
+		return barY(node) + barShape().offset() + barShape().height() / 2.0d;
 	}
 
-	static double getSelectionEndForNode(GraphicNode node, CoordinatesConverter coord, GraphicConfiguration config) {
+	private GanttRenderer.BarShape barShape() {
+		return ui.getGanttRenderer().barShapeFor(node);
+	}
+
+	static double getSelectionEndForNode(GraphicNode node, CoordinatesConverter coord, GraphicConfiguration config, double shapeHeight) {
 		if (isMilestoneNode(node)) {
-			return milestoneSelectionEnd(coord.toX(node.getStart()), node.getGanttShapeHeight(), config.getSelectionSquare());
+			return milestoneSelectionEnd(coord.toX(node.getStart()), shapeHeight, config.getSelectionSquare());
 		}
 		return CoordinatesConverter.adaptSmallBarEndX(coord.toX(node.getStart()), coord.toX(node.getEnd()), node, config);
 	}
 
-	static double getSelectionEndForInterval(GraphicNode node, CoordinatesConverter coord, GraphicConfiguration config, ScheduleInterval interval) {
+	static double getSelectionEndForInterval(GraphicNode node, CoordinatesConverter coord, GraphicConfiguration config, ScheduleInterval interval, double shapeHeight) {
 		if (node == null || coord == null || config == null || interval == null) {
 			return 0.0d;
 		}
 		if (interval != null && interval.getEnd() == interval.getStart() && isMilestoneNode(node)) {
-			return getMilestoneSelectionEnd(coord.toX(interval.getStart()), node, config);
+			return milestoneSelectionEnd(coord.toX(interval.getStart()), shapeHeight, config.getSelectionSquare());
 		}
 		return coord.toX(interval.getEnd());
 	}
 
-	static double getSelectionStartForNode(GraphicNode node, CoordinatesConverter coord, GraphicConfiguration config) {
+	static double getSelectionStartForNode(GraphicNode node, CoordinatesConverter coord, GraphicConfiguration config, double shapeHeight) {
 		double x = coord.toX(node.getStart());
 		if (!isMilestoneNode(node)) {
 			return x;
 		}
-		return milestoneSelectionStart(x, node.getGanttShapeHeight(), config.getSelectionSquare());
+		return milestoneSelectionStart(x, shapeHeight, config.getSelectionSquare());
 	}
 
 	static boolean isMilestoneNode(GraphicNode node) {
@@ -162,8 +166,8 @@ final class GanttSelectionGeometrySupport {
 		return ((Task) node.getNode().getImpl()).isMilestone();
 	}
 
-	static double getMilestoneSelectionEnd(double xCenter, GraphicNode node, GraphicConfiguration config) {
-		return milestoneSelectionEnd(xCenter, node.getGanttShapeHeight(), config.getSelectionSquare());
+	static double getMilestoneSelectionEnd(double xCenter, GraphicNode node, GraphicConfiguration config, double shapeHeight) {
+		return milestoneSelectionEnd(xCenter, shapeHeight, config.getSelectionSquare());
 	}
 
 	static double milestoneSelectionStart(double xCenter, double shapeHeight, double selectionSquare) {

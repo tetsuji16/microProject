@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.time;
 
+import java.util.function.Function;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Point;
@@ -43,7 +44,6 @@ import com.microproject.ui.view.spreadsheet.selection.SpreadSheetSelectionModel;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.field.Field;
-import com.microproject.view.configuration.ActionList;
 import com.microproject.view.configuration.CellStyle;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.model.task.Project;
@@ -55,7 +55,7 @@ import com.microproject.ui.util.FlatUiSupport;
  */
 public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponent{
 	protected Project project;
-	protected ArrayList fieldArray;
+	protected ArrayList<Field> fieldArray;
 	private SpreadSheet wrappedRowSource;
 
 	public void setWrappedRowSource(SpreadSheet source) {
@@ -114,13 +114,13 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		this.project=project;
 	}
 	
-	public void setCache(NodeModelCache cache, ArrayList fieldArray, CellStyle cellStyle, ActionList actionList){
+	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList){
 		var model = new TimeSpreadSheetModel(cache, fieldArray, cellStyle, actionList);
 		setModel(model,
 				new TimeSpreadSheetColumnModel(this));
 	}
 	
-	public void setFieldArray(ArrayList fieldArray){
+	public void setFieldArray(ArrayList<Field> fieldArray){
 		var model = (TimeSpreadSheetModel) getModel();
 		model.setFieldArray(fieldArray);
 		model.resetSelectedFieldArray();
@@ -129,10 +129,10 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	}
 	
 	
-	public void setSelectedFieldArray(ArrayList fieldArray){
+	public void setSelectedFieldArray(ArrayList<Field> fieldArray){
 		((TimeSpreadSheetModel)getModel()).setSelectedFieldArray(fieldArray);
 	}
-	public ArrayList getSelectedFieldArray() {
+	public ArrayList<Field> getSelectedFieldArray() {
 		return ((TimeSpreadSheetModel)getModel()).getSelectedFieldArray();
 	}
 	public void selectFieldArray(Field field){

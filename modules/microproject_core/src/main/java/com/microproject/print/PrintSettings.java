@@ -25,7 +25,7 @@ package com.microproject.print;
 
 import java.util.ArrayList;
 
-import com.microproject.view.configuration.SpreadSheetCategories;
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
@@ -121,10 +121,9 @@ public class PrintSettings implements WorkspaceSetting,Cloneable{
 	public void init(){
 		if (spreadsheetWorkspace != null) {
 			fieldArray = new SpreadSheetFieldArray();
-			fieldArray.setCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			fieldArray.setCategory(SpreadsheetCategoryIds.TASK);
 			fieldArray.restoreWorkspace(spreadsheetWorkspace, SavableToWorkspace.PERSIST);
 			fieldArray.setName("PrintSettings");
-			//Dictionary.add(fieldArray);
 		}
 
 	}

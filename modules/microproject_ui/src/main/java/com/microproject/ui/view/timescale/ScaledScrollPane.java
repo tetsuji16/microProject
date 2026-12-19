@@ -148,14 +148,9 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		FlatUiSupport.applyViewportSurface(getViewport());
 		getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
 		
-	    //JViewport mainVP=new JViewport();
-		//mainVP.setView((JComponent)main);
-		
 		timeScaleComponent=new TimeScaleComponent(coord);
 		
 		
-		//JViewport tsVP=new JViewport();
-		//tsVP.setView(timeScaleComponent);
 		setColumnHeaderView(/*tsVP*/timeScaleComponent);
 		
 		
@@ -200,22 +195,6 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 			}
 		});
 		
-//		These buttons don't size correctly with substancde layout. They aren't needed anyway
-//		Box zoom=new Box(BoxLayout.Y_AXIS);
-//		JButton zoomIn=new JButton(IconManager.getIcon("timescale.zoomIn.icon"));
-//		zoomIn.addActionListener(new ActionListener(){
-//			public void actionPerformed(ActionEvent e){
-//				coord.zoomIn();
-//			}
-//		});
-//		JButton zoomOut=new JButton(IconManager.getIcon("timescale.zoomOut.icon"));
-//		zoomOut.addActionListener(new ActionListener(){
-//			public void actionPerformed(ActionEvent e){
-//				coord.zoomOut();
-//			}
-//		});
-//		zoom.add(zoomIn);
-//		zoom.add(zoomOut);
 		setCorner(ScrollPaneConstants.UPPER_RIGHT_CORNER,new GradientCorner());
 	}
 	
@@ -362,7 +341,6 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	}
 	
 	protected JComponent emptyRowHeader=null;
-	//protected JComponent emptyCorner=null;
 	
 	public void activateEmptyRowHeader(boolean activate){
 		if (activate) activateEmptyRowHeader();
@@ -396,7 +374,6 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	        remove(getRowHeader());
 	        emptyRowHeader=null;
 	        
-	       // getCorner(JScrollPane.UPPER_LEFT_CORNER).remove(emptyCorner);
 	        /*remove(emptyCorner);
 	        emptyCorner=null;*/
 

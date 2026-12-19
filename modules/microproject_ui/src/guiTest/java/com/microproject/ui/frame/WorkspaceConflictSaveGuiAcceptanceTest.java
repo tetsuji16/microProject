@@ -209,7 +209,8 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		openMpoThroughBackstage(robot);
 		DocumentFrame initial = awaitDocument(mpo);
 		project = initial.getProject();
-		long projectId = project.getUniqueId();
+		Project closingProject = project;
+		long projectId = closingProject.getUniqueId();
 		GanttView initialView = awaitLaidOutGantt(initial);
 		Task selectedTask = onEdt(() -> project.getTaskList().stream()
 			.filter(candidate -> "viewport successor".equals(candidate.getName())).findFirst().orElseThrow());
@@ -279,8 +280,9 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> manager.closeDocumentWindow(initial));
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> manager.findFrameForProjectFile(mpo.toString()) == null),
 			"the Gantt viewport document did not close");
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ProjectFactory.getInstance().findFromId(projectId) == null),
-			"the closed Gantt viewport project remained in the shared portfolio");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> ProjectFactory.getInstance().findFromId(projectId) == null
+			&& !ProjectFactory.getInstance().hasPendingClose(closingProject)),
+			"the Gantt viewport project and its closing workspace publisher did not finish");
 		project = null;
 		CollaborationSession freshSession = new CollaborationSession(null, mpo.toString(), CollaborationUserIdentity.currentUserKey());
 		DocumentFrame.Workspace savedWorkspace;

@@ -63,7 +63,6 @@ import com.microproject.persistence.data.ProjectData;
 import com.microproject.i18n.Messages;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
-import com.microproject.util.Environment;
 import com.microproject.util.FilePathUtils;
 import com.microproject.util.OpenProjectFileIdentity;
 

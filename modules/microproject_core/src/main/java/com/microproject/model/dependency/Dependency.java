@@ -231,18 +231,12 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 
 	public void fireCreateEvent(Object eventSource) {
 		((Task)getSuccessor()).getMasterDocument().getObjectEventManager().fireCreateEvent(eventSource,this);
-//		if (isExternal())
-//			((Task)getPredecessor()).getMasterDocument().getObjectEventManager().fireCreateEvent(eventSource,this);
 	}
 	public void fireUpdateEvent(Object eventSource) {
 		((Task)getSuccessor()).getMasterDocument().getObjectEventManager().fireUpdateEvent(eventSource,this);
-//		if (isExternal())
-//			((Task)getPredecessor()).getMasterDocument().getObjectEventManager().fireUpdateEvent(eventSource,this);
 	}
 	public void fireDeleteEvent(Object eventSource) {
 		((Task)getSuccessor()).getMasterDocument().getObjectEventManager().fireDeleteEvent(eventSource,this);
-//		if (isExternal())
-//			((Task)getPredecessor()).getMasterDocument().getObjectEventManager().fireDeleteEvent(eventSource,this);
 	}
 
 
@@ -342,7 +336,8 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 				leadWithUnits = Math.round(((Task) getPredecessor()).getElapsedDuration() * fraction);
 				leadWithUnits = Duration.setAsElapsed(leadWithUnits); // put in elapsed  flag
 			} else {
-				leadWithUnits = Math.round(((Task) getPredecessor()).getDuration() * fraction);
+				// getDuration() also carries the estimated flag. Scale only working milliseconds.
+				leadWithUnits = Math.round(Duration.millis(((Task) getPredecessor()).getDuration()) * fraction);
 			}
 		}
 		return leadWithUnits;

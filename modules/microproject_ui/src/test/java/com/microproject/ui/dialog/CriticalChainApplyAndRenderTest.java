@@ -5,7 +5,6 @@
  ******************************************************************************/
 package com.microproject.ui.dialog;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -19,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -42,9 +42,8 @@ import com.microproject.undo.DataFactoryUndoController;
 
 /**
  * Reproduces the "new file -> add tasks -> apply CCPM -> open the CCPM graph"
- * flow and confirms a non-empty analysis is produced and the graph/buffer
- * panels render it without throwing.  A real desktop run must show the chain
- * network; an empty criticalTaskIds() here would mean the graph renders blank.
+ * flow and checks that a non-empty analysis produces visible network and buffer
+ * content. The buffer assertions exercise Swing painting, not desktop input.
  */
 class CriticalChainApplyAndRenderTest {
 	@Test
@@ -109,27 +108,6 @@ class CriticalChainApplyAndRenderTest {
 	}
 
 	@Test
-	void graphPanelRendersAppliedAnalysisWithoutException() throws Exception {
-		Project project = buildProjectWithTasksAndResources();
-		CriticalChainService service = new CriticalChainService();
-		CriticalChainService.Settings settings = service.settings(project);
-		settings.setEnabled(true);
-		settings.setBufferFraction(0.5);
-		CriticalChainService.Analysis applied = service.apply(project, null, settings);
-
-		CriticalChainGraphPanel panel = new CriticalChainGraphPanel(project);
-		assertDoesNotThrow(() -> panel.setAnalysis(applied));
-		BufferedImage image = new BufferedImage(400, 240, BufferedImage.TYPE_INT_ARGB);
-		panel.setSize(400, 240);
-		Graphics g = image.getGraphics();
-		try {
-			panel.paint(g);
-		} finally {
-			g.dispose();
-		}
-	}
-
-	@Test
 	void graphPanelUsesThemeTokensForDarkAndPreservesLightPalette() throws Exception {
 		MicroProjectThemeTokens originalTokens = MicroProjectTheme.tokens();
 		boolean wasDark = !originalTokens.appBackground().equals(MicroProjectThemeTokens.light().appBackground());
@@ -165,7 +143,7 @@ class CriticalChainApplyAndRenderTest {
 		}
 	}
 
-	private static BufferedImage paint(CriticalChainGraphPanel panel) {
+	private static BufferedImage paint(JComponent panel) {
 		BufferedImage image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
 		Graphics graphics = image.getGraphics();
 		try { panel.paint(graphics); } finally { graphics.dispose(); }
@@ -219,24 +197,71 @@ class CriticalChainApplyAndRenderTest {
 	}
 
 	@Test
-	void bufferChartPanelRendersAppliedAnalysisWithoutException() throws Exception {
+	void bufferChartDrawsAxesAndRecordedObservationsAtTheirPercentages() throws Exception {
 		Project project = buildProjectWithTasksAndResources();
-		CriticalChainService service = new CriticalChainService();
-		CriticalChainService.Settings settings = service.settings(project);
-		settings.setEnabled(true);
-		settings.setBufferFraction(0.5);
-		CriticalChainService.Analysis applied = service.apply(project, null, settings);
-
-		CriticalChainBufferChartPanel panel = new CriticalChainBufferChartPanel(project);
-		assertDoesNotThrow(() -> panel.setAnalysis(applied, true));
-		BufferedImage image = new BufferedImage(400, 240, BufferedImage.TYPE_INT_ARGB);
-		panel.setSize(400, 240);
-		Graphics g = image.getGraphics();
 		try {
-			panel.paint(g);
+			CriticalChainService service = new CriticalChainService();
+			CriticalChainService.Settings settings = service.settings(project);
+			settings.setEnabled(true);
+			settings.setBufferFraction(0.5);
+			CriticalChainService.Analysis applied = service.apply(project, null, settings);
+			SwingUtilities.invokeAndWait(() -> {
+				CriticalChainBufferChartPanel chart = new CriticalChainBufferChartPanel(project);
+				chart.setSize(620, 420);
+				chart.showRecordedHistory();
+				BufferedImage empty = paint(chart);
+				// Fixed-size plot: left/top (64, 30), right/bottom (594, 368).
+				// Sample between tick marks; require a distinct stroke against both sides.
+				assertAxisStroke(empty, 64, 150, 2, 0, "consumption axis");
+				assertAxisStroke(empty, 335, 368, 0, 2, "progress axis");
+
+				CriticalChainBufferHistory history = project.getOrCreateTransientDocumentState(
+					CriticalChainBufferHistory.class, CriticalChainBufferHistory::new);
+				history.add(new CriticalChainBufferHistory.Point(new UUID(0, 1),
+					Instant.parse("2026-03-01T00:00:00Z"), "a", "A", 40, 20, "GREEN", "b"));
+				history.add(new CriticalChainBufferHistory.Point(new UUID(0, 2),
+					Instant.parse("2026-03-02T00:00:00Z"), "a", "A", 75, 45, "GREEN", "b"));
+				chart.showRecordedHistory();
+				BufferedImage recorded = paint(chart);
+				// Compare to the same canvas with no history. These marker samples are
+				// four pixels above each expected center, off the connecting line.
+				assertTrue(changedPixels(empty, recorded, 276, 296, 1) > 0, "missing 40% / 20% marker");
+				assertTrue(changedPixels(empty, recorded, 462, 212, 1) > 0, "missing 75% / 45% marker");
+				assertTrue(changedPixels(empty, recorded, 369, 258, 1) > 0, "missing line between observations");
+				assertEquals(0, changedPixels(empty, recorded, 65, 365, 2), "history-only view adds an origin point");
+
+				// Setting an analysis is a separate entry point: a new, unstarted
+				// fixture has a real current point at 0% progress / 0% consumption.
+				chart.setAnalysis(applied, true);
+				assertTrue(changedPixels(recorded, paint(chart), 65, 365, 2) > 0,
+					"applied analysis does not draw its current point");
+			});
 		} finally {
-			g.dispose();
+			project.dispose();
 		}
+	}
+
+	private static void assertAxisStroke(BufferedImage image, int x, int y, int dx, int dy, String axis) {
+		int stroke = image.getRGB(x, y);
+		assertTrue(colorDistance(stroke, image.getRGB(x - dx, y - dy)) >= 90
+			&& colorDistance(stroke, image.getRGB(x + dx, y + dy)) >= 90, axis + " is not visible");
+	}
+
+	private static int colorDistance(int a, int b) {
+		int red = Math.abs((a >>> 16 & 255) - (b >>> 16 & 255));
+		int green = Math.abs((a >>> 8 & 255) - (b >>> 8 & 255));
+		int blue = Math.abs((a & 255) - (b & 255));
+		return Math.max(red, Math.max(green, blue));
+	}
+
+	private static int changedPixels(BufferedImage before, BufferedImage after, int x, int y, int radius) {
+		int result = 0;
+		for (int row = y - radius; row <= y + radius; row++) {
+			for (int column = x - radius; column <= x + radius; column++) {
+				if (before.getRGB(column, row) != after.getRGB(column, row)) result++;
+			}
+		}
+		return result;
 	}
 
 	@Test

@@ -23,13 +23,6 @@
  *******************************************************************************/
 package com.microproject.configuration;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.util.Locale;
-import java.util.Properties;
-import java.util.StringTokenizer;
 
 import com.microproject.i18n.Messages;
 import com.microproject.i18n.Symbols;

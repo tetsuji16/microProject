@@ -29,7 +29,6 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
 import com.microproject.undo.EditSupport;
 
@@ -212,8 +211,13 @@ public class AssignmentNodeModel extends DefaultNodeModel implements ObjectEvent
 
 
 	public void paste(Node parent,List<Node> nodes,int position,int actionType){
+		paste(parent, nodes, position, actionType, () -> { });
+	}
+
+	@Override
+	public void paste(Node parent,List<Node> nodes,int position,int actionType,Runnable committed){
 		ProjectMutationState.coordinated(() -> {
-			super.paste(parent, nodes, position, actionType);
+			super.paste(parent, nodes, position, actionType, committed);
 			List<Node> roots = new ArrayList<>(nodes.size());
 			HierarchyUtils.extractParents(nodes, roots);
 			List<Node> freeAssignments = new ArrayList<>();

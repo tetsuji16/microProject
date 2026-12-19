@@ -47,7 +47,6 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.FieldDictionary;
-import com.microproject.configuration.Settings;
 import com.microproject.field.HasExtraFields;
 import com.microproject.field.HasExtraFieldsImpl;
 import com.microproject.field.Field;
@@ -60,7 +59,6 @@ import com.microproject.model.task.ProjectType;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.DateTime;
-import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;
 
 public final class ProjectDialog extends FieldDialog { // extends FieldDialog for extra fields handling
@@ -251,7 +249,6 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 	// use property utils to copy to project like struts
 
 	JTextPane notes;
-//	DateComboBox startDateChooser;
 	ExtDateField startDateChooser;// = ComponentFactory.createDateField();
 	JTextField manager;
 	JTextField name;
@@ -289,7 +286,6 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 	protected void initControls() {
 		notes = new JTextPane(); // Notes are kept in a plain text pane until the scrollable wrapper is refactored.
 		notes.setAutoscrolls(true);
-//		startDateChooser = ComponentFactory.createDateComboBox();
 		startDateChooser = ComponentFactory.createDateField();
 		manager = new JTextField();
 		name = new JTextField();
@@ -305,7 +301,6 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		    	setDateLabel();
 		    }});
 		
-//		remote = new JCheckBox(Messages.getString("Text.newServerProject"));
 		projectType = new JComboBox(Configuration.getFieldFromId("Field.projectType").getOptions(null)); //$NON-NLS-1$
 		projectStatus = new JComboBox(Configuration.getFieldFromId("Field.projectStatus").getOptions(null)); //$NON-NLS-1$
 		expenseType = new JComboBox(Configuration.getFieldFromId("Field.expenseType").getOptions(null)); //$NON-NLS-1$
@@ -328,13 +323,11 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 			notes.setText(form.getNotes());
 			manager.setText(form.getManager());
 			name.setText(form.getName());
-//			startDateChooser.setDate(new Date(form.getStartDate()));
 			Date d = new Date(form.getStartDate());
 			Date zz = DateTime.gmtDate(d);
 			startDateChooser.setValue(d);
 			forward.setSelected(form.isForward());
 			resourcePool.setSelectedItem(form.getResourcePool() == null ? "" : form.getResourcePool());
-//			remote.setSelected(!form.isLocal());
 			projectType.setSelectedItem(Integer.valueOf(form.getProjectTypeKind().code()));
 			projectStatus.setSelectedItem(Integer.valueOf(form.getProjectStatusKind().code()));
 			expenseType.setSelectedItem(Integer.valueOf(form.getExpenseKind().code()));
@@ -351,14 +344,11 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 			}
 			form.setName(name.getText());
 			// make valid start
-//			long d = DateTime.gmt(startDateChooser.getDate()); // + startDateChooser.getDate().getTimezoneOffset() * 60000;
 			long d = DateTime.gmt((Date) startDateChooser.getValue()); // + startDateChooser.getDate().getTimezoneOffset() * 60000;
-			//		d = ((Date)startDateChooser.getValue()).getTime();
 			d = form.getCalendarDefaults().applyClock(d, forward.isSelected());
 			form.setStartDate(d);
 			form.setResourcePool(selectedResourcePool(resourcePool.getSelectedItem()));
 			form.setForward(forward.isSelected());
-//			form.setLocal(!remote.isSelected());
 			form.setProjectTypeKind(ProjectType.Kind.fromCode(projectType.getSelectedIndex())); // option ids are persisted codes
 			form.setProjectStatusKind(ProjectStatus.Kind.fromCode(projectStatus.getSelectedIndex()));
 			form.setExpenseKind(ExpenseType.Kind.fromCode(expenseType.getSelectedIndex()));
@@ -405,16 +395,6 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		builder.append(Messages.getString("Field.resourcePool"), resourcePool, 3); //$NON-NLS-1$
 		builder.nextLine(2);
 
-//		builder.nextLine(2);
-//		builder.append("Project Status:",projectStatus);
-//		builder.nextLine(2);
-//		builder.append("Project Type:",projectType);
-//		builder.nextLine(2);
-//		builder.append("Expense Type:",expenseType);
-//		builder.nextLine(2);
-//		builder.append("Division:",division);
-//		builder.nextLine(2);
-//		builder.append("Group:",group);
 		builder.nextLine(2);
 
 		FieldComponentMap map = createMap();

@@ -37,8 +37,6 @@ import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.List;
-import java.util.SortedSet;
-import java.util.TreeSet;
 import java.util.logging.Logger;
 
 
@@ -58,6 +56,7 @@ import com.microproject.field.CustomFieldsImpl;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
+import com.microproject.transaction.ProjectMutationState;
 import com.microproject.node.Node;
 import com.microproject.node.NodeList;
 import com.microproject.node.OutlineCollection;
@@ -795,6 +794,12 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	/**
 	 * @return
 	 */
+	/** Roll back a failed rename even when the public setter itself failed after writing. */
+	public final Runnable captureNameRollback() {
+		String saved = hasKey.getName();
+		return () -> hasKey.setName(saved);
+	}
+
 	public String getName() {
 		return hasKey.getName();
 	}
@@ -850,7 +855,18 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 * @param physicalPercentComplete The physicalPercentComplete to set.
 	 */
 	public void setPhysicalPercentComplete(double physicalPercentComplete) {
-		this.physicalPercentComplete = physicalPercentComplete;
+		ProjectMutationState.coordinated(() -> {
+			if (Double.compare(this.physicalPercentComplete, physicalPercentComplete) != 0)
+				physicalPercentCompleteRevision++;
+			this.physicalPercentComplete = physicalPercentComplete;
+		});
+	}
+
+	private transient long physicalPercentCompleteRevision;
+
+	/** Detects a physical-progress edit and reversal during a single save capture. */
+	public long physicalPercentCompleteRevision() {
+		return physicalPercentCompleteRevision;
 	}
 
 	public void markTaskAsNeedingRecalculation() {
@@ -1707,6 +1723,21 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
  	public abstract boolean hasDuration();
+	public final Runnable captureSchedulingRollback() {
+		var early = (TaskSchedule) earlySchedule.clone();
+		var late = (TaskSchedule) lateSchedule.clone();
+		var current = (TaskSchedule) getCurrentSchedule().clone();
+		int generation = calculationStateCount;
+		boolean marker = markerStatus;
+		return () -> {
+			earlySchedule.restoreCalculatedState(early);
+			lateSchedule.restoreCalculatedState(late);
+			getCurrentSchedule().restoreCalculatedState(current);
+			calculationStateCount = generation;
+			markerStatus = marker;
+		};
+	}
+
 	/**
 	 * @param markerStatus The markerStatus to set.
 	 */

@@ -51,13 +51,11 @@ import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.Node;
-import com.microproject.node.NodeBridge;
 import com.microproject.node.NodeFactory;
 import com.microproject.node.VoidNodeImpl;
 import com.microproject.node.hierarchy.HierarchyUtils;
 import com.microproject.node.hierarchy.MutableNodeHierarchy;
 import com.microproject.node.hierarchy.NodeHierarchy;
-import com.microproject.node.transform.sorting.NodeSorter;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.assignment.HasAssignments;
@@ -82,7 +80,6 @@ import com.microproject.undo.NodeImplChangeAndValueSetEdit;
 import com.microproject.undo.NodeImplChangeEdit;
 import com.microproject.undo.NodePasteEdit;
 import com.microproject.undo.NodeRelocationEdit;
-import com.microproject.undo.NodeUndoInfo;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Environment;
@@ -223,16 +220,32 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	public void paste(Node parent,List<Node> nodes,int position,int actionType){
-		//done in transfert handler
+		paste(parent, nodes, position, actionType, () -> { });
+	}
+
+	@Override
+	public void paste(Node parent,List<Node> nodes,int position,int actionType,Runnable outerCommitted){
 		if (nodes.isEmpty()) return;
-		runProjectMutation(actionType, markApplied -> {
-			markApplied.run();
-			hierarchy.paste(parent,nodes,position,this,actionType);
-			registerNodes(nodes);
-			//Undo
-			if (isUndo(actionType)) postEdit(new NodePasteEdit(this,parent,nodes,position));
-			return true;
-		});
+		Function<Runnable, Boolean> paste = markApplied -> {
+			boolean[] changed = {false};
+			hierarchy.paste(parent,nodes,position,this,actionType, accepted -> {
+				IdentityHashMap<Object, Node> preparedSearchIndex = new IdentityHashMap<>(searchIndex);
+				for (Node node : accepted) registerNodeSubtree(node, preparedSearchIndex);
+				UndoableEdit history = isUndo(actionType) ? new NodePasteEdit(this,parent,accepted,position) : null;
+				return () -> {
+					changed[0] = true;
+					markApplied.run();
+					outerCommitted.run();
+					searchIndex = preparedSearchIndex;
+					if (history != null) postEdit(history);
+				};
+			});
+			return changed[0];
+		};
+		if (dataFactory instanceof Project project && isEvent(actionType))
+			project.runPasteModelCommand(paste::apply, Boolean.TRUE::equals, result -> result);
+		else
+			paste.apply(() -> { });
 	}
 
 	@Override
@@ -913,19 +926,12 @@ public class DefaultNodeModel implements NodeModel {
 		}
 		Object oldValue=field.getValue(node,this,context);
 
-//		// this prevents the field from sending an update message.  However, ideally the field will send the message and the hiearchy event wont
-//		if (context != null)
-//			context.setUserObject(FieldContext.getNoUpdateInstance());
-
-
 		if (value == null && !isUndo(actionType))
 			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
 			field.restoreValue(node.getImpl(), eventSource, null, context);
 		else
 			field.setValue(node, this,eventSource, value, context);
 
-//		No longer sending update event
-//		if (isEvent(actionType)) hierarchy.fireUpdate(new Node[]{node});
 		// Field notifications are handled by the field implementation.
 
 		//Undo
@@ -1136,11 +1142,15 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	private void registerNodeSubtree(Node node) {
+		registerNodeSubtree(node, searchIndex);
+	}
+
+	private static void registerNodeSubtree(Node node, Map<Object, Node> index) {
 		if (node == null)
 			return;
-		searchIndex.put(node.getImpl(), node);
+		index.put(node.getImpl(), node);
 		for (Iterator<TreeNode> i = node.childrenIterator(); i.hasNext();) {
-			registerNodeSubtree((Node)i.next());
+			registerNodeSubtree((Node)i.next(), index);
 		}
 	}
 

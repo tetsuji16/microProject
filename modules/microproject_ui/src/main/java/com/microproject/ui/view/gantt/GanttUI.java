@@ -27,6 +27,7 @@ import java.awt.Point;
 
 import com.microproject.ui.view.graph.GraphUI;
 import com.microproject.ui.view.graph.GraphZone;
+import com.microproject.ui.view.model.cache.GraphicDependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.model.task.Task;
@@ -58,16 +59,31 @@ public class GanttUI extends GraphUI{
 
 
 
+	@Override
+	public GraphZone getLinkAt(double x, double y) {
+		var renderer = getGanttRenderer();
+		if (!renderer.prepareLinkHitTest()) return null;
+		return super.getLinkAt(x, y);
+	}
+
+	@Override
+	protected java.awt.Shape linkHitPath(GraphicDependency dependency) {
+		return getGanttRenderer().paintedLinkPath(dependency);
+	}
+
+
     public double getBarY(int row){
 		return ((Gantt)graph).getRowHeights().contentYOf(row)+config.getGanttBarYOffset();
     }
 
 	public GraphZone getNodeAt(double x,double y){
+		if (!getGanttRenderer().isBarProjectionCurrent()) return null;
 		int row=getRowAt(y);
 		if (row<0||row>=graph.getModel().getCache().getSize()) return null;
 		GraphicNode node=(GraphicNode)graph.getModel().getCache().getElementAt(row);
-		double y0=getBarY(row)+node.getGanttShapeOffset();//row*rowHeight+config.getGanttBarYOffset();
-		double h=node.getGanttShapeHeight();
+		var shape = getGanttRenderer().barShapeFor(node);
+		double y0=getBarY(row)+shape.offset();
+		double h=shape.height();
 		double delta=config.getSelectionSquare();
 		if (y<y0/*-delta*/||y>y0/*+delta*/+h) return null;
 		CoordinatesConverter coord=getCoord();
@@ -113,8 +129,9 @@ public class GanttUI extends GraphUI{
 				|| pointer.x < startX || pointer.x >= endX
 				|| coord.toTime(centerX) > node.getStart() + coord.toDuration(config.getSelectionProgress1())) return null;
 		int row = getRowAt(pointer.y);
-		double top = getBarY(row) + node.getGanttShapeOffset();
-		double centerY = top + node.getGanttShapeHeight() / 2.0d;
+		var shape = getGanttRenderer().barShapeFor(node);
+		double top = getBarY(row) + shape.offset();
+		double centerY = top + shape.height() / 2.0d;
 		if (!matchesNodeZone(centerX, (int) Math.round(centerY), node, PROGRESS_BAR_ZONE_ID)) return null;
 		int firstY = (int) Math.ceil(top);
 		// Prefer a pixel just inside the upper edge; never point to the

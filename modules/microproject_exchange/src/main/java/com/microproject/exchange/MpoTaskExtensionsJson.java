@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.mpxj.mspdi.DatatypeConverter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -188,7 +189,7 @@ final class MpoTaskExtensionsJson {
 
 	/**
 	 * Exact task values that MSPDI cannot carry (issue #2388): the task's own
-	 * expense type (NONE means inherited) and the full-precision custom numbers
+	 * expense type (NONE means inherited) and the full-precision custom costs, numbers
 	 * and durations.  Only non-default values are listed.
 	 */
 	static byte[] taskExactValuesJson(Project project, String taskIdentities) throws IOException {
@@ -200,6 +201,13 @@ final class MpoTaskExtensionsJson {
 			MpoTaskExtensionsJson::isDefaultExactValues, (task, node) -> {
 				ExpenseType.Kind expense = task.getExpenseKind();
 				if (expense != ExpenseType.Kind.NONE) node.put("expenseType", expense.code());
+				ObjectNode costs = null;
+				for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) {
+					double value = task.getCustomCost(i);
+					if (!needsExactCost(value)) continue;
+					if (costs == null) costs = node.putObject("costs");
+					costs.put(Integer.toString(i), value);
+				}
 				ObjectNode numbers = null;
 				for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) {
 					double value = task.getCustomNumber(i);
@@ -217,8 +225,19 @@ final class MpoTaskExtensionsJson {
 			});
 	}
 
+	// The MSPDI snapshot stores custom costs as cents, rounded to two fractional
+	// digits. Compare with the actual codec rather than guessing at tie rounding.
+	private static double projectedCost(double cost) {
+		return DatatypeConverter.parseCustomFieldCurrency(DatatypeConverter.printCustomFieldCurrency(cost)).doubleValue();
+	}
+
+	private static boolean needsExactCost(double cost) {
+		return cost != 0.0D && Double.isFinite(cost * 100.0D) && cost != projectedCost(cost);
+	}
+
 	private static boolean isDefaultExactValues(Task task) {
 		if (task.getExpenseKind() != ExpenseType.Kind.NONE) return false;
+		for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) if (needsExactCost(task.getCustomCost(i))) return false;
 		for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) if (task.getCustomNumber(i) != 0.0D) return false;
 		for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) if (task.getCustomDuration(i) != 0L) return false;
 		return true;
@@ -242,6 +261,12 @@ final class MpoTaskExtensionsJson {
 					} catch (IllegalArgumentException invalid) {
 						throw new IOException("Invalid MPO task expense type", invalid);
 					}
+					double[] costs = new double[CustomFieldsImpl.NUM_COST];
+					readIndexed(node.get("costs"), costs.length, (index, value) -> {
+						if (!value.isNumber() || !Double.isFinite(value.doubleValue() * 100.0D))
+							throw new IOException("Invalid MPO custom cost");
+						costs[index] = value.doubleValue();
+					});
 					double[] numbers = new double[CustomFieldsImpl.NUM_NUMBER];
 					boolean[] hasNumber = new boolean[CustomFieldsImpl.NUM_NUMBER];
 					long[] durations = new long[CustomFieldsImpl.NUM_DURATION];
@@ -261,6 +286,10 @@ final class MpoTaskExtensionsJson {
 					return task -> {
 						boolean wasDirty = task.isDirty();
 						task.setExpenseKind(expenseKind);
+						for (int i = 0; i < costs.length; i++) {
+							if (costs[i] != 0.0D && task.getCustomCost(i) == projectedCost(costs[i]))
+								task.setCustomCost(i, costs[i]);
+						}
 						for (int i = 0; i < numbers.length; i++) {
 							if (hasNumber[i] && Math.abs(task.getCustomNumber(i) - numbers[i])
 									<= NUMBER_PROJECTION_TOLERANCE + Math.ulp(Math.max(1.0D, Math.abs(numbers[i]))) * 8)

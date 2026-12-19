@@ -38,7 +38,6 @@ import java.text.AttributedCharacterIterator;
 import java.util.ArrayList;
 import java.util.EventListener;
 import java.util.EventObject;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
@@ -68,12 +67,12 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.plaf.UIResource;
 import javax.swing.plaf.basic.ComboPopup;
 import javax.swing.table.TableCellEditor;
-import javax.swing.table.TableModel;
 import javax.swing.text.JTextComponent;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Utilities;
 
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -104,13 +103,12 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.task.ProjectTaskKey;
 import com.microproject.configuration.Dictionary;
 import com.microproject.field.Field;
-import com.microproject.field.FieldParseException;
 import com.microproject.view.configuration.GraphicConfiguration;
+import com.microproject.view.configuration.SpreadSheetCategories;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.node.model.NodeModel;
-import com.microproject.util.ErrorLogger;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.workspace.SavableToWorkspace;
@@ -127,8 +125,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	 *
 	 */
 	private static final long serialVersionUID = 2541466281456673698L;
-	public static final String RESOURCE_CATEGORY="resourceSpreadsheet";
-	public static final String TASK_CATEGORY="taskSpreadsheet";
+	public static final String RESOURCE_CATEGORY=SpreadsheetCategoryIds.RESOURCE;
+	public static final String TASK_CATEGORY=SpreadsheetCategoryIds.TASK;
 	private static final String COMMIT_AND_MOVE_DOWN_ACTION = "spreadsheet.commitAndMoveDown";
 	private static final String COMPOSITION_PROPERTY = ImeTextInputSupport.COMPOSITION_PROPERTY;
 	private static final int RECONVERSION_FOCUS_TIMEOUT_MILLIS = 1000;
@@ -155,7 +153,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		FlatUiSupport.applyDataSurface(this);
 		putClientProperty("JTable.autoStartsEdit", Boolean.FALSE);
 		putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-		//setSurrendersFocusOnKeystroke(true); //has the side effect of selecting the first character of cell after ENTER keystroke
 		setAutoCreateColumnsFromModel(false);
 		// ETable installs F2 on its focused input map on macOS. It starts editing
 		// the lead column of an all-column row selection before the document root-pane
@@ -226,29 +223,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		}
 	}
 
-//	public void setModel(CommonSpreadSheetModel spreadSheetModel, DefaultTableColumnModel spreadSheetColumnModel) {
-//
-//		setModel(spreadSheetModel);
-//	    setColumnModel(spreadSheetColumnModel);
-//
-//	    selection = new SpreadSheetSelectionModel(this);
-//		selection.setRowSelection(new SpreadSheetListSelectionModel(selection,
-//				true));
-//		selection.setColumnSelection(new SpreadSheetListSelectionModel(
-//				selection, false));
-//		setSelectionModel(selection.getRowSelection());
-//		createDefaultColumnsFromModel();
-//		getColumnModel().setSelectionModel(selection.getColumnSelection());
-//
-//		registerEditors();
-//		initRowHeader(spreadSheetModel);
-//		initModel();
-//		initListeners();
-//
-//
-//
-//	}
-
 	//helper
 	public void setCache(NodeModelCache cache){
 		((CommonSpreadSheetModel)getModel()).setCache(cache);
@@ -263,8 +237,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (hasSelectionModel())
 			getSelection().clearActiveCell();
 		((SpreadSheetColumnModel)getColumnModel()).setFieldArray(fieldArray);
-//
-//		((CommonSpreadSheetModel)getModel()).setFieldArray(fieldArray);
 	}
 	public ArrayList<Field> getFieldArray() {
 		var model = getCommonSpreadSheetModel();
@@ -344,8 +316,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		setRowHeight(config.getRowHeight());
 		setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
 		setCellSelectionEnabled(true);
-		//setRowSelectionAllowed(true);
-		//setColumnSelectionAllowed(true);
 	}
 
 	protected void initListeners(){
@@ -560,6 +530,10 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return;
 		}
 		if (e != null && !isEditing()) {
+			if (handleTaskSheetReduceSelection(e)) {
+				e.consume();
+				return;
+			}
 			if (e.getID() == KeyEvent.KEY_PRESSED && moveActiveCellWithArrowKey(e)) {
 				e.consume();
 				return;
@@ -724,6 +698,30 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	private boolean isReconversionKey(KeyEvent e) {
 		return e.getKeyCode() == KeyEvent.VK_CONVERT && !e.isControlDown() && !e.isAltDown() && !e.isMetaDown();
+	}
+
+	/** Shift+Backspace is selection-only in Project's Windows Task Sheet. */
+	private boolean handleTaskSheetReduceSelection(KeyEvent event) {
+		if (!SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory())
+				|| !event.isShiftDown() || event.isControlDown() || event.isAltDown() || event.isMetaDown())
+			return false;
+		if (event.getID() == KeyEvent.KEY_TYPED)
+			return event.getKeyChar() == '\b'; // do not let the companion event clear the newly selected cell
+		if (event.getID() != KeyEvent.KEY_PRESSED || event.getKeyCode() != KeyEvent.VK_BACK_SPACE)
+			return false;
+		if (hasSelectionModel()) {
+			int row = getSelection().getActiveRow();
+			int column = getSelection().getActiveColumn();
+			if (row < 0 || row >= getRowCount() || !getSelectionModel().isSelectedIndex(row))
+				row = getSelectedRow();
+			if (column < 0 || column >= getColumnCount() || !getColumnModel().getSelectionModel().isSelectedIndex(column))
+				column = getSelectedColumn();
+			if (row >= 0 && column >= 0) {
+				changeSelection(row, column, false, false);
+				scrollRectToVisible(getCellRect(row, column, true));
+			}
+		}
+		return true;
 	}
 
 	private boolean isClearCellKey(KeyEvent e) {
@@ -1804,7 +1802,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         scrollPane.setRowHeader(vp);
         corner=new SpreadSheetCorner(this);
         scrollPane.setCorner(JScrollPane.UPPER_LEFT_CORNER,corner);
-        //scrollPane.setCorner(JScrollPane.LOWER_LEFT_CORNER,new GradientCorner());
 	}
 
     protected void configureEnclosingScrollPane() {
@@ -1819,8 +1816,6 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				FlatUiSupport.applyViewportSurface(viewport);
 
 				 //fix the mouse wheel scroll but introduces a middle useless vertical scrollbar
-//				scrollPane.setAutoscrolls(true);
-//				scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_ALWAYS);
 
 
      			configureScrollPaneHeaders(scrollPane);
@@ -1851,8 +1846,21 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
         return newNode;
 	}
 
+	private boolean committingCellEditor;
+
+	@Override
+	public void editingStopped(javax.swing.event.ChangeEvent event) {
+		boolean wasCommitting = committingCellEditor;
+		committingCellEditor = true;
+		try {
+			super.editingStopped(event);
+		} finally {
+			committingCellEditor = wasCommitting;
+		}
+	}
+
     public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
-    	if (isEditing()){
+		if (isEditing() && !committingCellEditor){
     		int row=getEditingRow();
     		int col=getEditingColumn();
     		TableCellEditor editor=getCellEditor();

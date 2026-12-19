@@ -39,6 +39,7 @@ import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.configuration.FieldDictionary;
+import com.microproject.field.Field;
 import com.microproject.document.ObjectEvent;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.Project;
@@ -94,7 +95,7 @@ public class ProjectInformationDialog extends InformationDialog {
 		FieldComponentMap map = createMap();
 		FormLayout layout = new FormLayout(
 			"max(50dlu;pref), 3dlu, 90dlu, 10dlu, p, 3dlu,max(90dlu;pref),60dlu", // extra padding on right is for estimated field //$NON-NLS-1$
-			FlatUiSupport.preferredFormRows(13) + ",fill:50dlu:grow"); //$NON-NLS-1$
+			FlatUiSupport.preferredFormRows(14) + ",fill:50dlu:grow"); //$NON-NLS-1$
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		CellConstraints cc = new CellConstraints();
@@ -153,6 +154,9 @@ public class ProjectInformationDialog extends InformationDialog {
 		builder.nextColumn(2);
 		map.append(builder,"Field.baseCalendar"); //$NON-NLS-1$
 		builder.nextLine(2);
+		// This checkbox owns its row. Its translated caption must not widen the label column for every row.
+		map.append(builder,"Field.newTasksManual", 7); //$NON-NLS-1$
+		builder.nextLine(2);
 		map.append(builder,"Field.priority"); //$NON-NLS-1$
 		map.append(builder,"Field.projectStatus"); //$NON-NLS-1$
 		builder.nextLine(2);
@@ -168,7 +172,7 @@ public class ProjectInformationDialog extends InformationDialog {
 		map.append(builder,"Field.risk"); //$NON-NLS-1$
 		builder.nextLine(2);
 
-		Collection extraFields = FieldDictionary.extractExtraFields(FieldDictionary.getInstance().getProjectFields(),false);
+		Collection<Field> extraFields = FieldDictionary.extractExtraFields(FieldDictionary.getInstance().getProjectFields(),false);
 		JComponent extra = createFieldsPanel(map, extraFields);
 		if (extra != null) {
 			builder.add(extra,cc.xyw(builder.getColumn(), builder
@@ -267,12 +271,5 @@ public class ProjectInformationDialog extends InformationDialog {
 		if (object != null)	
 			updateAll();
 	}	
-
-	public void onOk() {
-		if (!bind(false))
-			return;
-		setDialogResult(javax.swing.JOptionPane.OK_OPTION);
-		setVisible(false);
-	}
 
 }

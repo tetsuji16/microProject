@@ -330,9 +330,7 @@ public class ResourceInformationDialog extends InformationDialog {
 
 		availabilitySpreadsheet.setSpreadSheetCategory("availabilitySpreadsheet"); //$NON-NLS-1$
     	availabilitySpreadsheet.setCanSelectFieldArray(false);
-    	//availabilitySpreadsheet.setActions(new String[]{SpreadSheet.DELETE});
 
-//    	availabilitySpreadsheet.setHasRowPopup(false);
     	ResourceImpl resourceImpl=(ResourceImpl)object;
     	SpreadSheetUtils.createCollectionSpreadSheet(availabilitySpreadsheet
 				,(object==null)?new LinkedList():resourceImpl.getAvailabilityTable().getList()
@@ -363,7 +361,6 @@ public class ResourceInformationDialog extends InformationDialog {
     	if (object!=null){
     		ResourceImpl resourceImpl=(ResourceImpl)object;
     		NodeModel model=((SpreadSheetModel)availabilitySpreadsheet.getModel()).getCache().getModel();
-//    		availabilitySpreadsheet.clearActions();
     		availabilitySpreadsheet.setReadOnly(resourceImpl.isReadOnly());
     		availabilitySpreadsheet.setEnabled(!resourceImpl.isReadOnly());
 
@@ -384,11 +381,9 @@ public class ResourceInformationDialog extends InformationDialog {
 	   		}
 
 	   	};
-	   	//ss.setActions(new String[]{SpreadSheet.DELETE});
 
 		ss.setSpreadSheetCategory("costRates"); //$NON-NLS-1$
 		ss.setCanSelectFieldArray(false);
-//    	ss.setHasRowPopup(false);
 
     	return ss;
 
@@ -424,7 +419,6 @@ public class ResourceInformationDialog extends InformationDialog {
         	if (object!=null){
         		ResourceImpl resourceImpl=(ResourceImpl)object;
         		NodeModel model=((SpreadSheetModel)costTableSpreadsheets[i].getModel()).getCache().getModel();
-//        		costTableSpreadsheets[i].clearActions();
         		costTableSpreadsheets[i].setReadOnly(resourceImpl.isReadOnly());
         		costTableSpreadsheets[i].setEnabled(!resourceImpl.isReadOnly());
         		model.setMaster(resourceImpl.getGlobalResource().isMaster());

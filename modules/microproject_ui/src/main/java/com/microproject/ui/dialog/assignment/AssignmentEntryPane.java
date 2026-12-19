@@ -37,9 +37,9 @@ import javax.swing.table.TableCellRenderer;
 
 import org.apache.commons.collections4.Transformer;
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
-import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.editor.RateEditor;
 import com.microproject.ui.view.spreadsheet.renderer.RateRenderer;
@@ -75,7 +75,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 	Project project;
 	ResourceAssigner resourceAssigner;
 	List<NormalTask> taskList = new ArrayList<>(); // empty selection to start
-	public static final String spreadsheetCategory="assignmentEntrySpreadsheet";
+	public static final String spreadsheetCategory=SpreadsheetCategoryIds.ASSIGNMENT_ENTRY;
 	protected NodeModelCache cache;
 	private boolean replace;
 	

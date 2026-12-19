@@ -27,7 +27,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -40,7 +39,6 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.UIManager;
 import javax.swing.plaf.UIResource;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -93,8 +91,6 @@ public final class ResourceMappingDialog extends AbstractDialog {
 		editorCombo=new JComboBox();
 		associationTable=new AssociationTable();
 
-//		field1=new JComboBox(form.getMergeFields());
-//		field1.setSelectedItem(form.getMergeField());
 		field1=new JComboBox();
 
 		field1.addActionListener(new ActionListener(){
@@ -138,11 +134,9 @@ public final class ResourceMappingDialog extends AbstractDialog {
 			localProject.setSelected(form.isLocal());
 			setLocal(form.isLocal());
 
-			//associationTable.setModel(new AssociationTableModel());
 			AssociationTableModel tableModel=(AssociationTableModel)associationTable.getModel();
 			tableModel.update();
 		} else {
-			//associationTable.finishCurrentOperations();
 		}
 		return true;
 	}
@@ -213,19 +207,6 @@ public final class ResourceMappingDialog extends AbstractDialog {
 		return form.getSelectedResources();
 	}
 
-//	private void mapResources(String mpxFieldName){
-//		Map fieldMap=new Hashtable();
-//		for (Iterator i=form.getImportedResources().iterator();i.hasNext();){
-//
-//		}
-//		for (Iterator i=form.getImportedResources().iterator();i.hasNext();){
-//
-//		}
-//
-//	}
-
-
-
 	private class AssociationTable extends JTable {
 	    public AssociationTable() {
 	        super(new AssociationTableModel(),new AssociationTableColumnModel());
@@ -239,7 +220,6 @@ public final class ResourceMappingDialog extends AbstractDialog {
 	    }
 
 		protected void registerEditors(){
-			//setDefaultEditor(Date.class,new DateEditor());
 		}
 
 		public void setEnabled(boolean enabled) {
@@ -250,17 +230,6 @@ public final class ResourceMappingDialog extends AbstractDialog {
 
 
 
-
-
-//		public void finishCurrentOperations(){
-//			if (isEditing()){
-//				CellEditor editor=getCellEditor();
-//				if (editor!=null){
-//					editor.stopCellEditing();
-//
-//				}
-//			}
-//		}
 
 
 	}
@@ -351,7 +320,6 @@ public final class ResourceMappingDialog extends AbstractDialog {
 				tc.setHeaderValue(Messages.getString("ResourceMappingDialog.ProjectResources")); //$NON-NLS-1$
 				tc.setPreferredWidth(150);
 
-//				tc.setCellEditor(new ListComboBoxCellEditor(new DefaultComboBoxModel(form.getResources())));
 				tc.setCellEditor(new DefaultCellEditor(editorCombo));
 			}
 			tc.setCellRenderer(new DefaultTableCellRenderer(){

@@ -52,8 +52,7 @@ import com.microproject.document.Document;
 import com.microproject.field.CustomFields;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
-import com.microproject.view.configuration.HasIndicators;
-import com.microproject.view.configuration.HasResourceIndicators;
+import com.microproject.field.IndicatorSource;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
@@ -67,12 +66,11 @@ import com.microproject.model.key.HasKey;
 import com.microproject.model.task.AccessControlPolicy;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
-import com.microproject.util.Environment;
 /**
  * This class is used to hold resources assigned to a project.  Currently everything delegates to the global resource's values.
  * In the future, some fields such as costs and availability should be overridable on he porject level.
  */
-public class ResourceImpl implements Resource, HasAvailability, HasResourceIndicators {
+public class ResourceImpl implements Resource, HasAvailability, IndicatorSource {
 	static final long serialVersionUID = 9485792329492L;
 	private static ResourceImpl UNASSIGNED = null;
 	private static final AssignmentStatusMatcher IN_PROGRESS_MATCHER = new AssignmentStatusMatcher() {
@@ -163,11 +161,9 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 	}
 	public double getMaximumUnits() {
 		return getAvailabilityTable().getMaximumUnits();
-//		return globalResource.getMaximumUnits();
 	}
 	public void setMaximumUnits(double maxUnits) {
 		getAvailabilityTable().setMaximumUnits(maxUnits);
-		//		globalResource.setMaximumUnits(maxUnits);
 	}
 
 
@@ -684,7 +680,6 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 
 	public boolean isReadOnly(){
 		return false; //roles
-		//return globalResource.isReadOnly();
 	}
 
 	/**
@@ -709,12 +704,6 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 	public boolean isLabor() {
 		return globalResource.isLabor();
 	}
-//	public boolean isNew() { //TODO does this have its own ID and not the global resource id?
-//		return globalResource.isNew();
-//	}
-//	public void setNew(boolean isNew) {
-//		globalResource.setNew(isNew);
-//	}
 	public boolean hasLaborAssignment() {
 		return globalResource.hasLaborAssignment();
 	}
@@ -869,7 +858,6 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 	public boolean isReadOnly(Field f) {
 		// roles
 		boolean roleField="Field.userRole".equals(f.getId());
-		//if (roleField&&!isUser()) return true;
 		if (!roleField&&globalResource.isReadOnly()) return true;
 
 		if (!isUser())
@@ -950,7 +938,8 @@ public class ResourceImpl implements Resource, HasAvailability, HasResourceIndic
 	}
 
 
-	public HasIndicators getIndicators() {
+	@Override
+	public IndicatorSource getIndicators() {
 		return this;
 	}
 

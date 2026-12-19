@@ -123,7 +123,7 @@ class GanttBarTooltipGuiAcceptanceTest {
 			GanttUI ui = (GanttUI) gantt.getUI();
 			for (int row = 0; row < gantt.getCache().getSize(); row++) {
 				if (!(gantt.getCache().getElementAt(row) instanceof GraphicNode node) || node.getNode().getImpl() != task) continue;
-				int y = (int) Math.round(ui.getBarY(row) + node.getGanttShapeOffset() + node.getGanttShapeHeight() / 2);
+				int y = (int) Math.round(ui.getBarY(row) + ui.getGanttRenderer().barShapeFor(node).offset() + ui.getGanttRenderer().barShapeFor(node).height() / 2);
 				var coord = gantt.getCoord();
 				for (int i = 0; i < segments.size(); i++) {
 					var segment = segments.get(i);

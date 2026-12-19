@@ -76,7 +76,6 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.contrib.calendar.ContribIntervals;
 import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.dialog.ButtonPanel;
-import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.configuration.Settings;
@@ -147,6 +146,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     WorkingCalendar editedCalendar;
     boolean restrict;
 	private Project project;
+	// A task copy must not enter the global editor, even if the document closes
+	// or becomes read-only while the dialog is open.
+	private final WorkingCalendar taskCopy;
     /**
      * True while the scratch copy ({@code form}) holds edits not yet committed back to
      * {@code editedCalendar}. Per the MS Project "Change Working Time" spec (issue #353)
@@ -161,7 +163,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
     private void setEditable(boolean editable) {
     	notEditable.setVisible(!editable);
-    	caution.setVisible(editable);
+		caution.setVisible(editable && taskCopy == null);
     	sdCalendar.setEnabled(editable);
     	unknownWorkingTime.setEnabled(editable);
     	defaultWorkingTime.setEnabled(editable);
@@ -188,9 +190,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		super(owner, Messages.getString("ChangeWorkingTimeDialogBox.ChangeWorkingTime"), true); //$NON-NLS-1$
 		this.documentCalendars = documentCalendars;
 		this.project=project;
+		taskCopy = cal != null && cal.isTaskCopyFor(project) ? cal : null;
 		this.restrict = restrict;
 		this.undoController = undoController;
-//		ProjectFactory projectFactory = ((MainFrame)owner).getProjectFactory();
 		ProjectFactory projectFactory = GraphicManager.getInstance(this).getProjectFactory();
 		ArrayList<WorkingCalendar> projCals = projectFactory.getPortfolio().extractCalendars();
 		projectCalendars = new ArrayList<>();
@@ -230,6 +232,12 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		}
 	}
 	private void fillInCalendarNames() {
+		if (taskCopy != null) {
+			// Edit only the selected private assignment. No global bases or resource
+			// calendars can be staged in this transaction.
+			calendarType.setModel(new DefaultComboBoxModel(new Object[] { taskCopy }));
+			return;
+		}
 		CalendarService service = CalendarService.getInstance();
 		List<WorkingCalendar> baseCalendars = service.getBaseCalendars();
 		int capacity = baseCalendars.size() + projectCalendars.size()
@@ -377,12 +385,14 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		    	}
 		    }});
 
-		calendarType.setEnabled(!restrict);
+		calendarType.setEnabled(!restrict && taskCopy == null);
 		setEditable(isCalEditable(form.getCalendar()));
-		newCalendar.setVisible(!restrict);
+		newCalendar.setVisible(!restrict && taskCopy == null);
 	}
 
 	private boolean isCalEditable(WorkingCalendar cal) {
+		if (taskCopy != null)
+			return CalendarService.getInstance().canEditTaskCalendar(project, taskCopy);
 	    // form.getCalendar() is a scratch copy, so compare the original selected
 	    // calendar as well; otherwise project calendars become falsely read-only.
 	    boolean editable = projectCalendars.contains(cal) || projectCalendars.contains(editedCalendar)
@@ -455,7 +465,16 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		if (stagedCalendars.isEmpty()) return true;
 		CalendarService service = CalendarService.getInstance();
 		EditSupport editSupport = undoController == null ? null : undoController.getEditSupport();
-		service.commitCalendars(stagedCalendars, editSupport);
+		if (taskCopy != null) {
+			if (stagedCalendars.size() != 1 || !stagedCalendars.containsKey(taskCopy)) return false;
+			if (taskCopy.hasSameDefinition(stagedCalendars.get(taskCopy))) {
+				stagedCalendars.clear();
+				return true;
+			}
+			if (!service.commitTaskCalendars(project, stagedCalendars, editSupport)) return false;
+		} else {
+			service.commitCalendars(stagedCalendars, editSupport);
+		}
 		stagedCalendars.clear();
 		committed = true;
 		return true;
@@ -540,7 +559,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	private String formatTime(long time) {
 		GregorianCalendar cal = DateTime.calendarInstance();;
 		cal.setTimeInMillis(time);
-	//	cal.roll(GregorianCalendar.HOUR_OF_DAY,false);
 		return hourFormat.format(cal.getTime());
 	}
 	private long parseTime(String s) throws ParseException {
@@ -578,7 +596,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	static long parseTime(String s, DateFormat hourFormat) throws ParseException {
 		GregorianCalendar cal = DateTime.calendarInstance();;
 		cal.setTime(hourFormat.parse(s));
-	//	cal.roll(GregorianCalendar.HOUR_OF_DAY,true);
 		return cal.getTimeInMillis();
 	}
 	private void setWorkingHours(WorkingHours hours){
@@ -596,12 +613,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
 	    if (hours!=null){
             HasStartAndEnd interval;
-        //    int j=0;
             int intervals = hours.getIntervals().size();
             for (int j = 0; j < Settings.CALENDAR_INTERVALS; j++) {
-//            for (Iterator i=hours.getIntervals().iterator();i.hasNext();j++){
                 interval=(HasStartAndEnd)hours.getInterval(j);
-//				i.next();
                 if (interval!=null){
                     String startS=formatTime(interval.getStart());
                     timeStart[j].setText(startS);
@@ -670,12 +684,10 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	    }
 	    sdCalendar.setColorWeekDates(colorWeekDates);
 	    sdCalendar.setFlaggedWeekDates(flaggedWeekDates);
-	   // updateWorkingHours();
 	}
 
 	//stupid jdnc calendar use long[]
 	public long[] toLongArray(ArrayList<Long> list){
-	    //if (list.size()==0) return null;
 	    long[] array=new long[list.size()];
 	    int j=0;
 	    for (Iterator<Long> i=list.iterator();i.hasNext();j++) array[j]=i.next().longValue();
@@ -764,12 +776,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
 
 
-//	    JSplitPane settingsPanel=new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-//	    settingsPanel.setTopComponent(createSettingsPanel());
-//	    settingsPanel.setBottomComponent(new JPanel());
-//	    settingsPanel.setDividerSize(0);
 	    JSplitPane panel=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-//		panel.setLeftComponent(settingsPanel);
 		panel.setLeftComponent(createSettingsPanel());
 
 		calendarTabs = new JTabbedPane();
@@ -841,9 +848,6 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		builder.append(buttonPanel);
 		builder.nextLine();
 		builder.append(panel);
-
-//		builder.append(newCalendar);
-
 
 		return builder.getPanel();
 	}
