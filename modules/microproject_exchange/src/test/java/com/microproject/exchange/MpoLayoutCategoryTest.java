@@ -21,13 +21,13 @@ class MpoLayoutCategoryTest {
                 {"fields":[{"id":"Field.name","width":240,"manual":true},{"id":"Field.duration","width":88,"manual":false}]}""")
                 .getBytes(StandardCharsets.UTF_8);
         var project = newProject();
-        MpoSidecarJson.restoreLayout(project, bytes);
+        MpoViewStateJson.restoreLayout(project, bytes);
 
         var fields = project.getFieldArray();
         assertEquals("taskSpreadsheet", fields.getCategory());
         assertEquals("Field.name", fields.get(0).getId());
         assertEquals("Field.duration", fields.get(1).getId());
-        assertArrayEquals(bytes, MpoSidecarJson.layoutJson(project));
+        assertArrayEquals(bytes, MpoViewStateJson.layoutJson(project));
     }
 
     @Test
@@ -37,7 +37,7 @@ class MpoLayoutCategoryTest {
                 "/old-ccpm-samples/pre-history-standard-ja.mpo"))) {
             for (var entry = archive.getNextEntry(); entry != null; entry = archive.getNextEntry()) {
                 if (!entry.getName().equals("layout.json")) continue;
-                MpoSidecarJson.restoreLayout(project, archive.readAllBytes());
+                MpoViewStateJson.restoreLayout(project, archive.readAllBytes());
                 var fields = project.getFieldArray();
                 assertEquals("taskSpreadsheet", fields.getCategory());
                 assertEquals(11, fields.size());
