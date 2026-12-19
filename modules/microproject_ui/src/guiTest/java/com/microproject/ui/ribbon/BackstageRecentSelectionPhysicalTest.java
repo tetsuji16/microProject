@@ -10,6 +10,7 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.ribbon.backstage.BackstageHomePage;
 import com.microproject.ui.ribbon.backstage.BackstageOpenPage;
 import com.microproject.ui.testsupport.GuiRobot;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,7 +36,11 @@ class BackstageRecentSelectionPhysicalTest {
    var list=listRef.get();
    Robot robot=new GuiRobot();
    robot.setAutoDelay(60);
-   robot.waitForIdle();
+   GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, list, robot, true, "recent files");
+   SwingUtilities.invokeAndWait(() -> list.requestFocusInWindow());
+   GuiAcceptanceSupport.await(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() == list,
+    "recent list must own keyboard focus before physical input");
+   GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "recent list focus");
    SwingUtilities.invokeAndWait(() -> { assertTrue(list.isFocusOwner()); assertTrue(list.isSelectionEmpty()); });
    key(robot,KeyEvent.VK_ENTER);
    SwingUtilities.invokeAndWait(() -> assertEquals(0,calls.size()));
