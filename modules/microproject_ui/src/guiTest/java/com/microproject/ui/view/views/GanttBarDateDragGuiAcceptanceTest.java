@@ -2887,9 +2887,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 		logInsertFocusPixels(robot, sheet, other + 1, col, duration, "02-after-Enter-no-click");
 		int blank = other + 1;
 		assertTrue(readHistoryState(() -> blank < sheet.getRowCount()), "first insert row must be physically present");
-		clickCell(robot,sheet,blank,col);
-		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank,col)), "insert Name cell must be physically selected");
-		logInsertFocusPixels(robot, sheet, blank, col, duration, "03-empty-insert-selected");
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank,col)
+			&& sheet.getSelectedColumnCount() == 1), "Enter must select the first insert Name cell without a click");
 		qaPress(robot, KeyEvent.VK_F2);
 		GuiAcceptanceSupport.await(() -> onEdtValue(sheet::isEditing), "empty Name cell must edit");
 		for (int key : new int[] {78,69,87,84,65,83,75}) qaPress(robot,key);
@@ -2897,7 +2896,13 @@ class GanttBarDateDragGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !sheet.isEditing() && f.project.getTaskList().stream()
 			.anyMatch(task -> task.getName().equalsIgnoreCase("newtask"))), "editing placeholder must create actual task");
 		logInsertFocusPixels(robot, sheet, blank, col, duration, "04-new-task-after-Enter");
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isCellSelected(blank + 1,col)
+			&& sheet.getSelectedColumnCount() == 1), "committing the inserted task must advance to the next blank Name");
 		logInsertFocusPixels(robot, sheet, blank + 1, col, duration, "05-next-empty-no-click");
+		clickCell(robot,sheet,blank + 1,col);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> sheet.isRowSelected(blank + 1)
+			&& sheet.getSelectedColumnCount() == sheet.getColumnCount()), "mouse selects the full table row even for a placeholder");
+		logInsertFocusPixels(robot, sheet, blank + 1, col, duration, "05b-next-empty-mouse");
 		clickCell(robot,sheet,blank,col);
 		logInsertFocusPixels(robot, sheet, blank, col, duration, "06-new-task-selected");
 		Point chart = physicalChartProbe(sheet,blank,col);
@@ -2951,11 +2956,13 @@ class GanttBarDateDragGuiAcceptanceTest {
 			return;
 		}
 		assertEquals(highlight, name, "left Name selection must remain visible");
-		if (stage.equals("02-after-Enter-no-click") || stage.equals("03-empty-insert-selected")
-				|| stage.equals("05-next-empty-no-click")) {
+		if (stage.equals("02-after-Enter-no-click") || stage.equals("05-next-empty-no-click")
+				|| stage.equals("05b-next-empty-mouse")) {
+			boolean mouse = stage.equals("05b-next-empty-mouse");
 			assertTrue(readHistoryState(() -> cache.nodeAt(row).isVoid() && sheet.isCellSelected(row,col)
-				&& sheet.getSelectedColumnCount() == 1), "an empty insert row must select only its Name cell");
-			assertFalse(highlight.equals(duration), "other cells on the left must remain unselected");
+				&& sheet.getSelectedColumnCount() == (mouse ? sheet.getColumnCount() : 1)),
+				"keyboard should select Name only; mouse should select the full empty table row: " + stage);
+			assertEquals(mouse, highlight.equals(duration), "only mouse row selection also highlights Duration: " + stage);
 			Point control = physicalChartProbe(sheet,row - 1,col);
 			assertEquals(robot.getPixelColor(control.x,control.y), chart,
 				"blank insert row must not paint a calendar selection band");
