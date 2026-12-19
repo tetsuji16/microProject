@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 988ac895d6441fe7e7ef7eab85c448c71a157273
+          ref: d683263be4ae64087a28cf41a1e125f4fce869cc
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -114,6 +114,7 @@ jobs:
           		keys.keyPress(java.awt.event.KeyEvent.VK_O);
           		keys.keyRelease(java.awt.event.KeyEvent.VK_O);
           		keys.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+          		keys.delay(500);
           		var probe = new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-File",
           			System.getenv("OPEN_OWNER_PROBE"), Long.toString(ProcessHandle.current().pid()),
           			mainTitle.get(), secondaryTitle.get()).redirectErrorStream(true).start();
@@ -137,6 +138,12 @@ jobs:
           $index=$source.IndexOf($anchor,$start)
           $source=$source.Substring(0,$index)+$test+$source.Substring($index+$anchor.Length)
           Set-Content -Encoding utf8 $path $source
+          $path='modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java'
+          $source=Get-Content -Raw $path
+          $anchor='Frame owner = origin == null ? null : origin.dialogOwner();'
+          if([regex]::Matches($source,[regex]::Escape($anchor)).Count -ne 1){throw 'missing owner diagnostic anchor'}
+          $trace='System.out.println("OWNER_DIAG frame=" + (owner == null ? "null" : owner.getTitle()) + " showing=" + (owner != null && owner.isShowing()) + " active=" + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow());'
+          Set-Content -Encoding utf8 $path ($source.Replace($anchor,$anchor+$trace))
       - shell: pwsh
         run: |
           .\gradlew.bat installDist --console=plain
