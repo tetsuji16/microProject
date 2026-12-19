@@ -212,6 +212,9 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "the Project ribbon tab did not become selected");
 		AbstractButton save = RibbonGuiSupport.findVisibleOrExpand(robot, appWindow.window().getRibbonPanel(), "RibbonSaveBaseline");
 		WindowAcceptanceAssertions.clickComponent(robot, save);
+		// Save Baseline is a menu of Save Baseline and Clear Baseline; choose its Save Baseline item.
+		GuiAcceptanceSupport.await(() -> saveBaselineItem(save) != null, "the Save Baseline menu did not open its items");
+		WindowAcceptanceAssertions.clickComponent(robot, saveBaselineItem(save));
 		GuiAcceptanceSupport.await(() -> visibleBaselineDialog() != null, "Project > Save Baseline did not open its dialog");
 		BaselineDialog dialog = visibleBaselineDialog();
 		String ok = Messages.getString("ButtonText.OK");
@@ -222,6 +225,17 @@ class TaskSheetFieldContextSortGuiAcceptanceTest {
 		});
 		WindowAcceptanceAssertions.clickComponent(robot, okButton);
 		GuiAcceptanceSupport.await(() -> visibleBaselineDialog() == null, "the Save Baseline dialog did not close on OK");
+	}
+
+	private static AbstractButton saveBaselineItem(AbstractButton menu) {
+		return onEdt(() -> {
+			for (Window window : Window.getWindows())
+				for (Component component : flatten(window))
+					if (component instanceof AbstractButton button && button != menu && !(button instanceof javax.swing.JMenu)
+							&& button.isShowing() && "RibbonSaveBaseline".equals(button.getActionCommand()))
+						return button;
+			return null;
+		});
 	}
 
 	private static BaselineDialog visibleBaselineDialog() {
