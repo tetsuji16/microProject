@@ -81,6 +81,9 @@ jobs:
           Copy-Item -LiteralPath $zip.FullName -Destination 'windows-assets/microProject-latest-app-image.zip'
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Verify exact staged Windows distribution
+        shell: pwsh
+        timeout-minutes: 15
         env:
           CANDIDATE_SHA: cfe87d03fc91d20a5dcfc5457a6d6be3cea806b1
           DISTRIBUTION_MSI_SHA256: ${{ steps.package.outputs.msi_sha256 }}
