@@ -438,6 +438,8 @@ try {
       $preview = Send-ProbeCommand @('ccpm-task-level', $mode) 120
       if ($preview.status -cnotmatch '1 task\(s\) will change') { throw "No one-task preview: $($preview.status)" }
       Add-Fact 'preview with one change' $preview.status
+      Add-Check 'physical empty resource selection before Preview' 0 ([int]$preview.selectedResourcesBeforePreview)
+      if ($mode -ceq 'apply') { Add-Check 'physical empty resource selection before Apply' 0 ([int]$preview.selectedResourcesBeforeApply) }
       $snapshot = Wait-Snapshot { param($s) (Get-TaskRow $s $names[1]).startDate -ceq $expected }
       $null = Send-ProbeCommand @('backstage','saveAs','RibbonSaveProjectAs')
       if (Test-Path -LiteralPath $SavedPath) { throw 'Unexpected prior output.' }
@@ -471,6 +473,7 @@ try {
         $projectClockFinish = [DateTimeOffset]::Parse('2030-06-04T17:00:00+00:00').ToUnixTimeMilliseconds()
         Add-Check 'durable baseline finish (GMT-read project clock)' $projectClockFinish ([long]$baseline.GetAttribute('projectFinishMillis'))
         Add-Check 'durable baseline uses all resources' 'true' $baseline.GetAttribute('allResources')
+        Add-Check 'all-resources baseline has no explicit IDs' 0 ($baseline.SelectNodes('resourceIds/id').Count)
         Add-Check 'durable CCPM leveling type' 'false' $baseline.ParentNode.GetAttribute('levelAssignments')
       } else {
         Add-Check 'preview-only leaves no durable baseline' $true ($null -eq $baseline)
