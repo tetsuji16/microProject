@@ -352,9 +352,7 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			return;
 		}
 		AutoRecoveryStore.Entry entry = candidate.entry();
-		String title = entry.displayName() == null ? UsabilityStrings.text("recovery.untitled") : entry.displayName();
-		String message = java.text.MessageFormat.format(UsabilityStrings.text("recovery.prompt"), title,
-			formatSavedAt(entry.savedAt()));
+		String message = offerMessage(entry);
 		Object[] options = { withMnemonic(UsabilityStrings.text("recovery.recover"), KeyEvent.VK_R),
 			withMnemonic(UsabilityStrings.text("recovery.discard"), KeyEvent.VK_D),
 			withMnemonic(UsabilityStrings.text("recovery.later"), KeyEvent.VK_L) };
@@ -377,7 +375,49 @@ final class AutoRecoveryManager implements AutoSaveControl {
 				LOGGER.log(Level.WARNING, "Could not start recovery load", ex);
 			}
 		}
+		if (owner == captured && choice == 1 && !confirmDiscard(captured, entry)) {
+			// Cancel, Esc or closing the confirmation discards nothing; show the same offer again.
+			presentOffer(captured, candidate, queue, recovered, completed);
+			return;
+		}
 		finishOffer(captured, candidate, queue, recovered, null, owner == captured && choice == 1, completed);
+	}
+
+	/** Where the original document lives, as recorded; never the recovery snapshot's own folder. */
+	static String originDescription(AutoRecoveryStore.Entry entry) {
+		if (entry.originalDocumentName() == null) return UsabilityStrings.text("recovery.origin.unsaved");
+		String folder = entry.originalDocumentFolder();
+		return folder == null ? UsabilityStrings.text("recovery.origin.unknown") : folder;
+	}
+
+	private static String documentLabel(AutoRecoveryStore.Entry entry) {
+		if (entry.originalDocumentName() != null) return entry.originalDocumentName();
+		return entry.displayName() == null ? UsabilityStrings.text("recovery.untitled") : entry.displayName();
+	}
+
+	static String offerMessage(AutoRecoveryStore.Entry entry) {
+		return java.text.MessageFormat.format(UsabilityStrings.text("recovery.prompt"), documentLabel(entry),
+			originDescription(entry), formatSavedAt(entry.savedAt()));
+	}
+
+	static String discardMessage(AutoRecoveryStore.Entry entry) {
+		return java.text.MessageFormat.format(UsabilityStrings.text("recovery.discard.confirm"), documentLabel(entry),
+			originDescription(entry), formatSavedAt(entry.savedAt()));
+	}
+
+	/** Default is Cancel; only an explicit Discard answer returns true. */
+	private boolean confirmDiscard(Owner captured, AutoRecoveryStore.Entry entry) {
+		JButton discard = withMnemonic(UsabilityStrings.text("recovery.discard"), KeyEvent.VK_D);
+		JButton cancel = withMnemonic(UsabilityStrings.text("recovery.discard.cancel"), KeyEvent.VK_C);
+		Object[] options = { discard, cancel };
+		try {
+			return PopupDialogSupport.showOptionDialog(captured.manager().getFrame(), discardMessage(entry),
+				UsabilityStrings.text("recovery.discard.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+				null, options, cancel, JOptionPane.CLOSED_OPTION) == 0;
+		} catch (RuntimeException ex) {
+			LOGGER.log(Level.WARNING, "Could not present discard confirmation", ex);
+			return false;
+		}
 	}
 
 	private void finishOffer(Owner captured, OfferCandidate candidate, OfferQueue queue,

@@ -689,4 +689,37 @@ class AutoRecoveryStoreTest {
 		assertFalse(Files.exists(current));
 		assertFalse(Files.exists(entry.metadata()));
 	}
+
+	@Test
+	void sameNamedDocumentsFromDifferentFoldersAreDistinguishableAndLegacyEntriesStillRecover() throws Exception {
+		AutoRecoveryStore store = new AutoRecoveryStore(temporaryDirectory.resolve("recovery"));
+		Path first = store.newSnapshotPath(1L, true);
+		Path second = store.newSnapshotPath(2L, true);
+		Path legacy = store.newSnapshotPath(3L, true);
+		Path unsaved = store.newSnapshotPath(4L, true);
+		for (Path snapshot : new Path[] { first, second, legacy, unsaved }) Files.writeString(snapshot, "snapshot");
+		store.recordCompletedSnapshot(1L, "Plan", "C:\\work\\a\\Plan.mpo", Instant.now(), first);
+		store.recordCompletedSnapshot(2L, "Plan", "C:\\work\\b\\Plan.mpo", Instant.now(), second);
+		store.recordCompletedSnapshot(3L, "Plan", "Plan.mpo", Instant.now(), legacy);
+		store.recordCompletedSnapshot(4L, "Plan", null, Instant.now(), unsaved);
+		var entries = new java.util.HashMap<Long, AutoRecoveryStore.Entry>();
+		for (var entry : store.listRecoverable()) entries.put(entry.projectId(), entry);
+		assertEquals(4, entries.size());
+		assertEquals("Plan.mpo", entries.get(1L).originalDocumentName());
+		assertEquals("C:\\work\\a", entries.get(1L).originalDocumentFolder());
+		assertEquals("C:\\work\\b", entries.get(2L).originalDocumentFolder());
+		assertEquals("Plan.mpo", entries.get(3L).originalDocumentName());
+		assertEquals(null, entries.get(3L).originalDocumentFolder());
+		assertEquals(null, entries.get(4L).originalDocumentName());
+		assertEquals(null, entries.get(4L).originalDocumentFolder());
+		// The folder is never taken from the recovery snapshot's own location.
+		for (var entry : entries.values()) {
+			if (entry.originalDocumentFolder() != null)
+				assertFalse(entry.originalDocumentFolder().contains("recovery"));
+		}
+		// Discarding one confirmed generation leaves every other candidate in place.
+		store.discardGeneration(1L, entries.get(1L).snapshot());
+		assertEquals(3, store.listRecoverable().size());
+		assertTrue(Files.exists(second));
+	}
 }
