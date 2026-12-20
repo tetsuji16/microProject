@@ -100,11 +100,11 @@ public abstract class AbstractContour implements Cloneable{
 	 * Returns an array list containing elements of bucket array 
 	 * @return
 	 */
-	public ArrayList toArrayList() {
+	public ArrayList<AbstractContourBucket> toArrayList() {
 		if (contourBuckets == null)
 			return null;
 
-		ArrayList list = new ArrayList<>(contourBuckets.length);
+		ArrayList<AbstractContourBucket> list = new ArrayList<>(contourBuckets.length);
 		for (int i=0; i < contourBuckets.length; i++) {
 			list.add(contourBuckets[i]);
 		}
@@ -130,8 +130,8 @@ public abstract class AbstractContour implements Cloneable{
  * @param assignmentDuration
  * @return
  */
-	public LinkedList bucketsBetweenDurations(long start, long end, long assignmentDuration) {
-		LinkedList list = new LinkedList();
+	public LinkedList<AbstractContourBucket> bucketsBetweenDurations(long start, long end, long assignmentDuration) {
+		LinkedList<AbstractContourBucket> list = new LinkedList<>();
 		AbstractContourBucket bucket = null;
 		long currentEnd = 0;
 		long currentStart = 0;
