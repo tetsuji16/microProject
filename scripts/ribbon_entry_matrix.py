@@ -19,6 +19,7 @@ CONTROLS = POPUPS | {"button", "toggleButton", "splitButton", "checkBox", "editB
 EXPECT = {
     "COMMAND": ("dispatch once; assert output/model effect", "one more dispatch; assert only its intended effect"),
     "DIALOG": ("open one owned dialog; assert focused input", "after dismissal reopen once with current values"),
+    "DOCKED_PANE": ("show the pane in the active document without a new window", "hide the pane without changing the document"),
     "POPUP": ("open one popup; assert entries and pressed state", "check whether same-trigger click dismisses without redispatch and clears pressed state"),
     "TOGGLE_STATE": ("assert the actual feature is on and control checked", "assert feature off and control unchecked"),
     "EXCLUSIVE_VIEW": ("activate named view; assert exactly one view selected", "keep the current view and selection"),

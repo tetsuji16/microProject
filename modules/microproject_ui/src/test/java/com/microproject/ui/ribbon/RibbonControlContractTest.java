@@ -269,11 +269,13 @@ class RibbonControlContractTest {
 	}
 
 	@Test
-		void taskInspectorIsAButtonThatOpensADialog() {
-			SwingRibbonModel.RibbonButton inspector = button(model(Map.of()), "RibbonTaskInspector");
-			assertEquals(RibbonControlKind.BUTTON, inspector.getControlKind());
-			assertTrue(inspector.getItemIds().isEmpty());
-		}
+	void taskInspectorSeparatesTheDockedPaneFromItsDiagnosticMenu() {
+		SwingRibbonModel.RibbonButton inspector = button(model(Map.of()), "RibbonTaskInspector");
+		assertEquals(RibbonControlKind.SPLIT_BUTTON, inspector.getControlKind());
+		assertEquals(RibbonActivation.DOCKED_PANE, inspector.getActivation());
+		assertEquals(List.of("RibbonInspectTask", "RibbonShowTaskWarnings", "RibbonShowTaskSuggestions",
+			"RibbonShowIgnoredProblems"), inspector.getItemIds());
+	}
 
 	@Test
 	void clipboardInsertAndFindAreSplitButtonsWithTheirCommandsInThePopup() {

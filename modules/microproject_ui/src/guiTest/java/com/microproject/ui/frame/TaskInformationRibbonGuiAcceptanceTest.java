@@ -7982,7 +7982,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, rowForTask(sheet, successor), nameColumn(sheet));
 		clickAndAwaitSelected(robot, findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("TaskRibbonTask.title")), "Robot click did not select the Task ribbon tab");
-		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
+		AbstractButton inspectorLauncher = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
+		AbstractButton inspectorArrow = UiComponentWalker.flatten(inspectorLauncher).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> "microproject.ribbon.controlMenuButton.RibbonTaskInspector".equals(button.getName()))
+			.findFirst().orElseThrow(() -> new AssertionError("Inspect Task has no diagnostic dropdown"));
+		click(robot, inspectorArrow);
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(MenuSelectionManager.defaultManager().getSelectedPath())
+			.anyMatch(e -> e instanceof JPopupMenu popup && popup.isShowing()
+				&& "microproject.ribbon.controlMenu.RibbonTaskInspector".equals(popup.getName())), "Inspector menu did not open");
+		assertFalse(manager.getCurrentFrame().taskInspectorVisible(), "Opening the dropdown must not open the pane");
+		JPopupMenu inspectorMenu = (JPopupMenu) java.util.Arrays.stream(MenuSelectionManager.defaultManager().getSelectedPath())
+			.filter(e -> e instanceof JPopupMenu popup && "microproject.ribbon.controlMenu.RibbonTaskInspector".equals(popup.getName()))
+			.findFirst().orElseThrow();
+		assertEquals(4, inspectorMenu.getComponentCount());
+		assertTrue(inspectorMenu.getComponent(1) instanceof javax.swing.JCheckBoxMenuItem);
+		assertTrue(inspectorMenu.getComponent(2) instanceof javax.swing.JCheckBoxMenuItem);
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !inspectorMenu.isShowing(), "Escape did not dismiss the menu");
+		assertFalse(manager.getCurrentFrame().taskInspectorVisible());
+		click(robot, inspectorArrow);
+		GuiAcceptanceSupport.await(inspectorMenu::isShowing, "Inspector dropdown did not reopen");
+		click(robot, (JMenuItem) inspectorMenu.getComponent(0));
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().taskInspectorVisible()
 				&& manager.getCurrentFrame().getSelectedImpls(false).contains(successor),
 			"Inspect Task did not open its pane for the selected task");
@@ -8027,7 +8049,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		boolean assignmentUndoBefore = project.getUndoController().canUndo();
 		long[] assignmentScheduleBefore = { predecessor.getStart(), predecessor.getEnd(),
 			successor.getStart(), successor.getEnd() };
-		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
+		RibbonGuiSupport.clickSplitPrimary(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
 		GuiAcceptanceSupport.await(() -> !manager.getCurrentFrame().taskInspectorVisible(),
 			"the existing Task Inspector must close before opening it from an assignment row");
 		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame()
@@ -8045,7 +8067,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		AbstractButton inspectorButton = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
 		GuiAcceptanceSupport.await(inspectorButton::isEnabled,
 			"Task Inspector must remain enabled for a selected Task Usage assignment");
-		click(robot, inspectorButton);
+		RibbonGuiSupport.clickSplitPrimary(robot, inspectorButton);
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().taskInspectorVisible()
 				&& taskInspectorTitleContains("Inspector successor"),
 			"Task Inspector did not resolve the selected assignment row to its owning task");
