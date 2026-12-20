@@ -19,7 +19,7 @@ CONTROLS = POPUPS | {"button", "toggleButton", "splitButton", "checkBox", "editB
 EXPECT = {
     "COMMAND": ("dispatch once; assert output/model effect", "one more dispatch; assert only its intended effect"),
     "DIALOG": ("open one owned dialog; assert focused input", "after dismissal reopen once with current values"),
-    "POPUP": ("open one popup; assert entries and pressed state", "press the same trigger to close; pressed state clears"),
+    "POPUP": ("open one popup; assert entries and pressed state", "check whether same-trigger click dismisses without redispatch and clears pressed state"),
     "TOGGLE_STATE": ("assert the actual feature is on and control checked", "assert feature off and control unchecked"),
     "EXCLUSIVE_VIEW": ("activate named view; assert exactly one view selected", "keep the current view and selection"),
     "MODE": ("enter named mode; assert model and highlight", "assert the documented exit or repeat behavior"),
@@ -28,14 +28,24 @@ EXPECT = {
 
 
 def read_properties(path):
+    """Accept unescaped key=value properties with backslash newline continuation."""
     result = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        match = re.match(r"^\s*([^#!\s=]+)\s*=\s*(.*?)\s*$", line)
-        if match:
-            key, value = match.groups()
-            if key in result and result[key] != value:
-                raise ValueError(f"Duplicate declaration: {key}")
-            result[key] = value
+    lines = iter(enumerate(path.read_text(encoding="utf-8").splitlines(), 1))
+    for number, line in lines:
+        if not line.strip() or line.lstrip().startswith(("#", "!")):
+            continue
+        while line.endswith(chr(92)) and not line.endswith(chr(92) * 2):
+            next_line = next(lines, None)
+            if next_line is None:
+                raise ValueError(f"Unsupported properties syntax: {path}:{number}: unfinished continuation")
+            line = line[:-1] + next_line[1].lstrip(" \t")
+        match = re.fullmatch(r"[ \t]*([A-Za-z0-9_.-]+)[ \t]*=[ \t]*([^\\]*?)[ \t]*", line)
+        if match is None:
+            raise ValueError(f"Unsupported properties syntax: {path}:{number}")
+        key, value = match.groups()
+        if key in result and result[key] != value:
+            raise ValueError(f"Conflicting declaration: {key}")
+        result[key] = value
     return result
 
 
@@ -43,9 +53,10 @@ def matrix(props, cases):
     placements = collections.defaultdict(list)
     for tab in props["StandardRibbon"].split():
         for band in props[tab].split():
-            for entry in props[band].split():
+            for position, entry in enumerate(props[band].split(), 1):
                 command = entry.split(".", 1)[0]
                 placements[command].append({"route": "ribbon", "tab": tab, "band": band,
+                    "placement": entry, "position": position, "contextual_tab": props.get(tab + ".contextual") == "true",
                     "precondition": "matching contextual view" if props.get(tab + ".contextual") == "true" else "tab available"})
     for command in props["StandardRibbon.TaskBar"].split():
         placements[command].append({"route": "quick-access", "precondition": "top bar visible"})
@@ -103,14 +114,17 @@ def matrix(props, cases):
             "A declared route or linked use case is not executed-test evidence."]}
 
 
+def read_cases(path):
+    docs = path.read_text(encoding="utf-8")
+    return {m[1]: {"scenario": m[2].strip(), "oracle": m[3].strip()} for m in re.finditer(
+        r"^\| (Ribbon\w+) \| ([^|]+)\| ([^|]+)\|", docs, re.M)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    docs = CASES.read_text(encoding="utf-8")
-    cases = {m[1]: {"scenario": m[2].strip(), "oracle": m[3].strip()} for m in re.finditer(
-        r"^\| (Ribbon\w+) \| ([^|]+)\| ([^|]+)\|", docs, re.M)}
-    result = matrix(read_properties(MENU), cases)
+    result = matrix(read_properties(MENU), read_cases(CASES))
     payload = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
     if args.output:
         args.output.write_text(payload, encoding="utf-8")
