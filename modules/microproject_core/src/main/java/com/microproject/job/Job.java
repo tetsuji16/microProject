@@ -68,6 +68,7 @@ public class Job extends Thread {
 	protected Object monitorComponent;
 	private volatile Exception failureException;
 	private volatile String queueAdmissionKey;
+	private volatile boolean keptOnQueueCancel;
 
 	public Job(JobQueue jobQueue, String name,String title,boolean showProgress) {
 		this(jobQueue,name,title,showProgress,null);
@@ -122,6 +123,19 @@ public class Job extends Thread {
 	public String getQueueAdmissionKey() {
 		String key = queueAdmissionKey;
 		return key == null ? getName() : key;
+	}
+
+	/**
+	 * Marks work that writes user data, such as a save or an export. {@link JobQueue#cancel()}
+	 * then leaves it to run when it is admitted but still waiting for the critical section,
+	 * as it did before admitted waiters were cancelled.
+	 */
+	public void setKeptOnQueueCancel(boolean keptOnQueueCancel) {
+		this.keptOnQueueCancel = keptOnQueueCancel;
+	}
+
+	public boolean isKeptOnQueueCancel() {
+		return keptOnQueueCancel;
 	}
 
 
