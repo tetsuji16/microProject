@@ -393,7 +393,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 					if (field == null || !Objects.deepEquals(expected[i], currentValue(editingTask, field, context)))
 						throw new FieldParseException(Messages.getString("Message.invalidInput"));
 					if (!changed(i)) continue;
-					if (i >= STANDARD_FIELDS.length || field.isReadOnly(editingRow, project.getTaskModel(), context))
+					if (!supportsDraftField(i) || field.isReadOnly(editingRow, project.getTaskModel(), context))
 						throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
 					Object value = validateDraft(i, field, context);
 					if (Objects.deepEquals(value, expected[i])) continue;
@@ -402,7 +402,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 					if (field.isDate() && !initial[i].isBlank()
 						&& value.equals(FieldConverter.convert(initial[i], field.getDisplayType(), context))) continue;
 					values[i] = value;
-					schedule |= TaskSheetScheduleWorkflow.isScheduleField(taskFields[i]);
+					schedule |= snapshotScheduleField(taskFields[i]);
 				}
 				if (java.util.Arrays.stream(values).allMatch(Objects::isNull)) return false;
 				apply(values, schedule, context);
@@ -423,6 +423,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 		String oldName = editingTask.getName();
 		NormalTask task = (NormalTask) editingTask;
 		boolean oldEffort = task.isEffortDriven();
+		long oldDeadline = task.getDeadline();
 		ProjectTaskSnapshot before = schedule ? ProjectTaskSnapshot.capture(project) : null;
 		var states = schedule ? ProjectTaskSnapshot.captureCalculationStates(project) : null;
 		context.setNoDirty(true);
@@ -432,7 +433,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 				Field field = Configuration.getFieldFromId(taskFields[i]);
 				if (field.isReadOnly(editingRow, project.getTaskModel(), context))
 					throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
-				boolean scheduled = TaskSheetScheduleWorkflow.isScheduleField(taskFields[i]);
+				boolean scheduled = snapshotScheduleField(taskFields[i]);
 				project.getTaskModel().setFieldValue(field, editingRow, this, values[i], context,
 					scheduled ? NodeModel.EVENT : NodeModel.NORMAL);
 			}
@@ -447,6 +448,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 			}
 			if (!Objects.equals(oldName, editingTask.getName())) editingTask.setName(oldName);
 			if (oldEffort != task.isEffortDriven()) task.setEffortDriven(oldEffort);
+			if (oldDeadline != task.getDeadline()) task.setDeadline(oldDeadline);
 			throw failure;
 		} finally {
 			context.setNoDirty(false);
@@ -492,6 +494,18 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return null;
 	}
 
+	private boolean supportsDraftField(int index) {
+		if (index < STANDARD_FIELDS.length || "Field.deadline".equals(taskFields[index])) return true;
+		if (!"Field.constraintDate".equals(taskFields[index]) || editingTask == null) return false;
+		var kind = editingTask.getConstraintTypeKind();
+		return kind != com.microproject.schedule.ConstraintType.Kind.ASAP
+			&& kind != com.microproject.schedule.ConstraintType.Kind.ALAP;
+	}
+
+	private static boolean snapshotScheduleField(String id) {
+		return TaskSheetScheduleWorkflow.isScheduleField(id) || "Field.constraintDate".equals(id);
+	}
+
 	private void updateButtonState() {
 		boolean editable = writable();
 		okButton.setEnabled(editable && hasUncommittedEdits && sameTask(selectedRow()));
@@ -499,7 +513,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 		cancelButton.setEnabled(hasUncommittedEdits);
 		for (int i = 0; i < fields.length; i++) {
 			Field field = Configuration.getFieldFromId(taskFields[i]);
-			boolean writableField = editable && i < STANDARD_FIELDS.length && field != null
+			boolean writableField = editable && supportsDraftField(i) && field != null
 				&& !field.isReadOnly(editingRow, project.getTaskModel(), context());
 			fields[i].setEnabled(writableField || i >= STANDARD_FIELDS.length && editingTask != null && field != null);
 			fields[i].setEditable(writableField);

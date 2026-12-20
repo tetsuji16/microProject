@@ -67,7 +67,7 @@ class TaskFormDraftTest {
                     "Field.constraintDate", "Field.actualStart", "Field.actualFinish", "Field.percentComplete")) {
             JTextField input = find(form, JTextField.class, field);
             assertNotNull(input, field);
-            assertFalse(input.isEditable(), field);
+            assertEquals("Field.deadline".equals(field), input.isEditable(), field);
         }
         JTable successors = find(form, JTable.class, "TaskDetailsForm.successors");
         assertNotNull(successors);
@@ -78,6 +78,37 @@ class TaskFormDraftTest {
         assertEquals("", find(form, JTextField.class, "Field.deadline").getText());
         assertEquals(dirty, f.project().needsSaving());
         assertFalse(f.undo().canUndo());
+    }); }
+    @Test void detailsDeadlineSharesDraftConfirmationAndUndo() throws Exception { run(f -> {
+        var form = new TaskFormView(f.project(), null, true);
+        form.showSelection(f.row());
+        JTextField deadline = find(form, JTextField.class, "Field.deadline");
+        assertTrue(deadline.isEditable());
+        var sample = new NormalTask(f.project());
+        sample.setDeadline(f.task().getStart() + 7L * 86400000L);
+        var field = com.microproject.configuration.Configuration.getFieldFromId("Field.deadline");
+        String text = field.getText(sample, null);
+        assertFalse(text.isBlank());
+        long previous = f.task().getDeadline();
+        long taskStart = f.task().getStart();
+        long taskFinish = f.task().getEnd();
+        deadline.setText(text);
+        assertEquals(previous, f.task().getDeadline());
+        find(form, JButton.class, "TaskForm.button.cancel").doClick(0);
+        assertEquals(previous, f.task().getDeadline());
+        assertFalse(f.undo().canUndo());
+        deadline.setText(text);
+        find(form, JButton.class, "TaskForm.button.ok").doClick(0);
+        assertNotEquals(previous, f.task().getDeadline());
+        var confirmed = f.task().getDeadline();
+        assertEquals(text, field.getText(f.task(), null));
+        assertEquals(taskStart, f.task().getStart());
+        assertEquals(taskFinish, f.task().getEnd());
+        f.undo().undo();
+        assertEquals(previous, f.task().getDeadline());
+        assertFalse(f.undo().canUndo());
+        f.undo().redo();
+        assertEquals(confirmed, f.task().getDeadline());
     }); }
     @Test void focusIsNotOk() throws Exception { run(f -> {
         f.name().setText("Draft");
