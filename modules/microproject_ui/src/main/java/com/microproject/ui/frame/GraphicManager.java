@@ -4484,15 +4484,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			rememberReport(viewName);
 			if (!beforeViewSwitchRoute(viewName))
 				return;
-			// The four direct report-pane buttons are toggles. The same
-			// view IDs are also used by restore, Recent and View selectors;
-			// those routes must remain idempotent.
+			// Only physical Report-band chart controls are toggles. Restore,
+			// Recent, galleries and exclusive view selectors remain idempotent.
 			DocumentFrame frame = getCurrentFrame();
-			boolean toggleOff = e != null && e.getSource() instanceof javax.swing.AbstractButton button
-					&& !(button instanceof javax.swing.JMenuItem) && e.getActionCommand() != null
-					&& e.getActionCommand().equals(button.getActionCommand()) && frame.isActiveBottomView(viewName)
-				&& java.util.Set.of("RibbonHistogram", "RibbonCharts", "RibbonTaskUsage", "RibbonResourceUsage")
-					.contains(java.util.Objects.toString(e.getActionCommand(), ""));
+			boolean toggleOff = com.microproject.ui.ribbon.ReportChartPaneToggle.invokedBy(e)
+				&& frame.isActiveBottomView(viewName);
 			if (toggleOff) {
 				frame.deactivateBottomView();
 				setColorTheme(frame.getTopViewId());

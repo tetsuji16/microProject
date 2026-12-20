@@ -132,12 +132,17 @@ class ReportChartRibbonGuiAcceptanceTest {
 			}
 			return null;
 		}));
+		assertTrue(onEdt(() -> Boolean.TRUE.equals(frame.getMenuManager().getActionFromId(
+				com.microproject.ui.menu.MenuActionConstants.ACTION_DETAILS).getValue(javax.swing.Action.SELECTED_KEY))));
 		boolean dirtyBeforeNavigation = onEdt(project::isDirty);
 		// Category choices carry the same command ID as direct toggles but are selectors.
 		SwingUtilities.invokeAndWait(() -> {
-			var item = new javax.swing.JMenuItem();
+			var item = new javax.swing.JToggleButton(); // gallery cell, not the direct toggle
 			item.setActionCommand("RibbonHistogram");
-			manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM).actionPerformed(
+			var select = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM);
+			select.actionPerformed(new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED,
+					com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM));
+			select.actionPerformed(
 					new java.awt.event.ActionEvent(item, java.awt.event.ActionEvent.ACTION_PERFORMED, "RibbonHistogram"));
 		});
 		assertTrue(onEdt(() -> frame.getActiveBottomView() == histogram && histogram.isShowing()));
@@ -145,6 +150,16 @@ class ReportChartRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonHistogram");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null
 				&& !histogram.isShowing()), "second Histogram click did not close the lower pane");
+		assertFalse(onEdt(() -> Boolean.TRUE.equals(frame.getMenuManager().getActionFromId(
+				com.microproject.ui.menu.MenuActionConstants.ACTION_DETAILS).getValue(javax.swing.Action.SELECTED_KEY))));
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonCharts");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == chart && chart.isShowing()),
+				"Chart did not reopen after closing Histogram");
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonCharts");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null && !chart.isShowing()),
+				"second Chart click did not close the lower pane");
 		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
 		clickCommand(robot, "RibbonReport");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
