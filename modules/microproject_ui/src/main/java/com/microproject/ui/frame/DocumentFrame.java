@@ -2113,6 +2113,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	void refreshViewButtons(boolean enable) {
+		menuManager.setActionSelected(ACTION_TIMELINE, enable && isTimelineVisible());
 		if (enable)
 			refreshUndoButtons();
 		if (lastTopButton != null)

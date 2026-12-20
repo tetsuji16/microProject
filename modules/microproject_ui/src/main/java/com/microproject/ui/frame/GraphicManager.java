@@ -5681,7 +5681,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Enable and check state of the Timeline Format and Team Planner Format tabs. */
 	private void syncTimelineTeamPlannerRibbonState() {
-		getMenuManager().setActionSelected(ACTION_TIMELINE, getCurrentFrame() != null && getCurrentFrame().isTimelineVisible());
 		com.microproject.ui.dialog.TimelineDialogBox timeline = getActiveTimelineDialog();
 		com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
 		for (String action : new String[] { ACTION_TIMELINE_TEXT_STYLES, ACTION_TIMELINE_SET_DATE_RANGE, ACTION_TIMELINE_SHOW_TASK_DATES,
