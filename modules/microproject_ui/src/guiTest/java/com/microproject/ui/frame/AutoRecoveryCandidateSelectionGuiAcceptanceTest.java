@@ -29,6 +29,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.awt.Robot;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -50,6 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.application.AutoRecoveryStore;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.util.UiDispatch;
 
@@ -84,6 +89,24 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 
 	private static String sha256(Path file) throws Exception {
 		return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+	}
+
+	/** WINDOW_OPENED can precede focus; do not send real input to some other window. */
+	private static void escapeWhenFocused(JDialog dialog, Robot robot) {
+		Runnable escape = () -> {
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+		};
+		if (dialog.isFocused()) {
+			escape.run();
+		} else {
+			dialog.addWindowFocusListener(new WindowAdapter() {
+				@Override public void windowGainedFocus(WindowEvent event) {
+					dialog.removeWindowFocusListener(this);
+					escape.run();
+				}
+			});
+		}
 	}
 
 	/** Runs one startup offer; the script sees each dialog and answers it on the EDT. */
@@ -123,11 +146,13 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 		store.recordCompletedSnapshot(1L, "Plan", originalA.toString(), Instant.now(), snapshotA);
 		store.recordCompletedSnapshot(2L, "Plan", originalB.toString(), Instant.now(), snapshotB);
 
+		String snapshotHashA = sha256(snapshotA), snapshotHashB = sha256(snapshotB);
+		Robot robot = new GuiRobot();
 		String title = UsabilityStrings.text("recovery.title");
 		String discardTitle = UsabilityStrings.text("recovery.discard.title");
 		String discard = UsabilityStrings.text("recovery.discard");
 
-		// Run 1: Discard, then Cancel, Esc/close on the confirmation, then close the offer: nothing is removed.
+		// Run 1: cancel the confirmation by button, physical Esc, and window close in turn.
 		List<String> seen = new ArrayList<>();
 		int[] step = {0};
 		runOffer(store, temp.resolve("ws1"), dialog -> {
@@ -137,17 +162,24 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 				assertTrue(shown.contains("Plan.mpo") && (shown.contains(folderA.toString()) || shown.contains(folderB.toString())), shown);
 				assertFalse(shown.contains(temp.resolve("snapshots").toString()), "snapshot folder shown as origin");
 				step[0]++;
-				if (step[0] <= 2) button(dialog, discard).doClick();
+				if (step[0] <= 3) button(dialog, discard).doClick();
 				else dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
 			} else if (discardTitle.equals(dialog.getTitle())) {
 				assertTrue(shown.contains("Plan.mpo"), shown);
 				assertEquals(UsabilityStrings.text("recovery.discard.cancel"), dialog.getRootPane().getDefaultButton().getText());
 				if (step[0] == 1) button(dialog, UsabilityStrings.text("recovery.discard.cancel")).doClick();
+				else if (step[0] == 2) escapeWhenFocused(dialog, robot);
 				else dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
 			}
 		});
-		assertEquals(3, seen.size());
+		assertEquals(4, seen.size());
+		assertEquals(1L, seen.stream().distinct().count(), "cancel must return to the same recovery offer");
 		assertEquals(2, store.listRecoverable().size(), "cancel, close and Esc must not discard anything");
+
+		assertEquals(snapshotHashA, sha256(snapshotA));
+		assertEquals(snapshotHashB, sha256(snapshotB));
+		assertEquals(hashA, sha256(originalA));
+		assertEquals(hashB, sha256(originalB));
 
 		// Run 2: confirm Discard on the first shown candidate only; close the following offer.
 		String[] discardedFolder = new String[1];
@@ -170,6 +202,9 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 		assertEquals(1, left.size());
 		String keptFolder = discardedFolder[0].equals(folderA.toString()) ? folderB.toString() : folderA.toString();
 		assertEquals(keptFolder, left.getFirst().originalDocumentFolder());
+		boolean keptA = keptFolder.equals(folderA.toString());
+		assertEquals(keptA ? snapshotA : snapshotB, left.getFirst().snapshot());
+		assertEquals(keptA ? snapshotHashA : snapshotHashB, sha256(left.getFirst().snapshot()));
 		assertEquals(hashA, sha256(originalA));
 		assertEquals(hashB, sha256(originalB));
 	}
