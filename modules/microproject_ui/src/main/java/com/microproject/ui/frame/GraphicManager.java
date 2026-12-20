@@ -4488,7 +4488,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			// view IDs are also used by restore, Recent and View selectors;
 			// those routes must remain idempotent.
 			DocumentFrame frame = getCurrentFrame();
-			boolean toggleOff = e != null && frame.isActiveBottomView(viewName)
+			boolean toggleOff = e != null && !(e.getSource() instanceof javax.swing.JMenuItem) && frame.isActiveBottomView(viewName)
 				&& java.util.Set.of("RibbonHistogram", "RibbonCharts", "RibbonTaskUsage", "RibbonResourceUsage")
 					.contains(java.util.Objects.toString(e.getActionCommand(), ""));
 			if (toggleOff) {
