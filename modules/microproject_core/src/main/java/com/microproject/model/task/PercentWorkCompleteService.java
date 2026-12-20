@@ -174,7 +174,7 @@ final class PercentWorkCompleteService {
 	}
 
 	private static void collectLeafTasks(NormalTask task, List<NormalTask> leaves) {
-		Collection children = task.getWbsChildrenNodes();
+		Collection<Node> children = task.getWbsChildrenNodes();
 		if (children == null || children.isEmpty()) {
 			if (!task.isWbsParent())
 				leaves.add(task);

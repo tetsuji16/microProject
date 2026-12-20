@@ -38,7 +38,12 @@ public final class LegacyCcpmSampleCatalog {
 		// The path-comparison pair is from 3cb51b298; the standard sample from 5e463c763.
 		ENGLISH_PATH.forOriginal(4256, "579265f6888daf3d389ee6a51d8c287a1ae092bda2e0aa021ac9499605132ce5"),
 		JAPANESE_PATH.forOriginal(4399, "6e35da2bc9319fe1f42ea3569f2f86c455934a9a06ff3253dea3853d0d2b7c57"),
-		STANDARD.forOriginal(4938, "442053ca1135ecb799e454c83162195d9d405d16aa3bb427474e3421a184149b"));
+		STANDARD.forOriginal(4938, "442053ca1135ecb799e454c83162195d9d405d16aa3bb427474e3421a184149b"),
+		// The two f349ebd99 Japanese editions carry one original observation.
+		new Correction(4635, "48179b852221618e302cc808f36cf4fa2018ab98ffed57261d5bfa868bd85815",
+			"one-observation-path-ja", 4655, "628436606edc02597f9231c9ce7b8007e1d98648fdf80311eef465c1d4c4d794"),
+		new Correction(5174, "43b4369cc8a706834fa53780e262fc297f6f460b841c0b22617a5402829b220a",
+			"one-observation-standard-ja", 5152, "004a15e0959245622f36fd7d2ccb969227b537270fceb5548b0039cd809a7be0"));
 
 	private LegacyCcpmSampleCatalog() { }
 

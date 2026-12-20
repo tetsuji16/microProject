@@ -1,6 +1,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Locale;
@@ -178,6 +179,30 @@ class DocumentStatusBarTest {
 	}
 
 	@Test
+	void taskCellExtensionPreservesTheDocumentNoticeAndItsPosition() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			DocumentStatusBar bar = new DocumentStatusBar();
+			bar.setMessage("before history");
+			JLabel notice = bar.historyFeedbackLabel();
+			JLabel indicator = (JLabel) bar.getComponent(4);
+			assertEquals(Messages.getString("StatusBar.ExtendTaskSelection"), indicator.getText());
+			assertTrue(!indicator.isVisible());
+			bar.setSize(1600, 60);
+			bar.doLayout();
+			var original = notice.getBounds();
+			for (boolean active : new boolean[] { true, false }) {
+				bar.setTaskCellExtensionVisible(active);
+				bar.doLayout();
+				assertEquals(active, indicator.isVisible());
+				assertEquals(notice, bar.getComponent(2));
+				assertTrue(notice.isVisible());
+				assertEquals(original, notice.getBounds());
+				assertEquals("before history", notice.getText());
+			}
+		});
+	}
+
+	@Test
 	void japaneseStatusLabelsDescribeCountsAndZoomLevels() {
 		ResourceBundle japanese = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE);
 		assertEquals("選択中のタスク数: {0}", japanese.getString("StatusBar.SelectedTasks"));
@@ -208,6 +233,69 @@ class DocumentStatusBarTest {
 		for (int i = 0; i < 50; i++) selected.add(NodeFactory.getInstance().createVoidNode());
 		assertEquals(0, DocumentStatusBar.selectedTaskCount(selected));
 		assertEquals(0, DocumentStatusBar.selectedTaskCount(null));
+	}
+
+	@Test
+	void firstNameCellCommitHidesTaskGuide() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var sheet = fx.sheet();
+				assertTrue(sheet.editCellAt(0, 1, new java.awt.event.MouseEvent(sheet,
+					java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 0, 0, 2, false)));
+				var editor = (com.microproject.ui.view.spreadsheet.renderer.NameCellComponent) sheet.getEditorComponent();
+				((javax.swing.JTextField) editor.getTextComponent()).setText("First");
+				assertTrue(sheet.getCellEditor().stopCellEditing());
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertEquals("First", fx.project.getTaskList().getFirst().getName());
+				assertFalse(fx.frame.statusBar.getComponent(3).isVisible());
+			});
+		}
+	}
+
+	@Test
+	void taskGuideTracksRealInsertAndHistoryWithoutReplacingWarnings() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
+			JLabel guide = (JLabel) fx.frame.statusBar.getComponent(3);
+			boolean dirty = fx.project.isDirty();
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertTrue(guide.isVisible());
+				assertEquals("ja".equals(Locale.getDefault().getLanguage())
+					? "タスクを追加 → 依存関係を設定 → CCPMを確認"
+					: "Add tasks → Set dependencies → Check CCPM", guide.getText());
+				assertFalse(guide.isFocusable());
+				fx.frame.statusBar.setMessage("warning");
+				fx.frame.activateTaskSheetView();
+				assertTrue(guide.isVisible());
+				assertEquals("warning", ((JLabel) fx.frame.statusBar.getComponent(2)).getText());
+				assertEquals(dirty, fx.project.isDirty());
+			});
+			fx.undo.clear();
+			fx.run(com.microproject.ribbon.CommandId.INSERT);
+			assertEquals(1, fx.project.getTaskList().size());
+			HeadlessDocumentFixture.onEdt(() -> assertFalse(guide.isVisible()));
+			fx.undo();
+			HeadlessDocumentFixture.onEdt(() -> assertTrue(guide.isVisible()));
+			fx.redo();
+			HeadlessDocumentFixture.onEdt(() -> assertFalse(guide.isVisible()));
+		}
+	}
+
+	@Test
+	void taskGuideExcludesResourcesReadOnlyAndPopulatedProjects() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				JLabel guide = (JLabel) fx.frame.statusBar.getComponent(3);
+				fx.frame.activateResourceView();
+				assertFalse(guide.isVisible());
+				fx.project.setReadOnly(true);
+				fx.frame.activateGanttView();
+				assertFalse(guide.isVisible());
+			});
+		}
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Existing")) {
+			HeadlessDocumentFixture.onEdt(() -> assertFalse(fx.frame.statusBar.getComponent(3).isVisible()));
+		}
 	}
 
 	@Test
