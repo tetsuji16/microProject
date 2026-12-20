@@ -97,6 +97,27 @@ public final class AutoRecoveryStore {
 			// A newer original may have been saved by another process with different edits.
 			return !offered && Files.isRegularFile(snapshot);
 		}
+
+		/** The original document's file name, or null for an unsaved project. Never the snapshot's name. */
+		public String originalDocumentName() {
+			if (originalFileName == null || originalFileName.isBlank()) return null;
+			int cut = Math.max(originalFileName.lastIndexOf('/'), originalFileName.lastIndexOf('\\'));
+			String name = originalFileName.substring(cut + 1);
+			return name.isBlank() ? null : name;
+		}
+
+		/**
+		 * The folder the original document was saved in, taken only from the stored
+		 * metadata; null when it was not recorded (older entries or unsaved projects).
+		 * The recovery snapshot's own folder is never reported here.
+		 */
+		public String originalDocumentFolder() {
+			if (originalFileName == null || originalDocumentName() == null) return null;
+			int cut = Math.max(originalFileName.lastIndexOf('/'), originalFileName.lastIndexOf('\\'));
+			if (cut <= 0) return null;
+			String folder = originalFileName.substring(0, cut);
+			return folder.isBlank() ? null : folder;
+		}
 	}
 
 	private final Path directory;
