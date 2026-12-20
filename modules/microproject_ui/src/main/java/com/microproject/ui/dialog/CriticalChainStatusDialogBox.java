@@ -426,7 +426,10 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 			feedback.setText(UsabilityStrings.text("ccpm.analysisStale"));
 			return;
 		}
-		var result = new CriticalChainBufferHistoryService().record(project, pendingObservation);
+		var sample = pendingObservation;
+		var recorded = new CriticalChainBufferHistory.Point(Instant.now(), sample.actorId(), sample.actorName(),
+			sample.progressPercent(), sample.consumptionPercent(), sample.zone(), sample.baselineId());
+		var result = new CriticalChainBufferHistoryService().record(project, recorded);
 		if (!result.changed()) return;
 		pendingObservation = null;
 		recordObservation.setEnabled(false);
