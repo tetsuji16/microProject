@@ -244,6 +244,25 @@ public final class RibbonGuiSupport {
 		return result[0];
 	}
 
+	public static AbstractButton openAndFindLowerView(Robot robot, Component root, String itemId) throws Exception {
+		var picker = findVisibleOrExpand(robot, root, "RibbonDetailsViewPicker");
+		NetworkDiagramGuiSupport.click(robot, NetworkDiagramGuiSupport.screenBounds(picker));
+		String popupName = "microproject.ribbon.controlMenu.RibbonDetailsViewPicker";
+		var result = new java.util.concurrent.atomic.AtomicReference<AbstractButton>();
+		GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(() -> {
+			for (var entry : javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
+				if (entry instanceof javax.swing.JPopupMenu popup && popup.isShowing() && popupName.equals(popup.getName()))
+					for (Component child : popup.getComponents())
+						if (child instanceof AbstractButton item && item.isShowing()
+								&& (popupName + "." + itemId).equals(item.getName())) {
+							result.set(item);
+							return true;
+						}
+			return false;
+		}), "live lower-view option not found: " + itemId);
+		return result.get();
+	}
+
 	public static Component findCommand(Component root, String commandId) {
 		for (Component component : UiComponentWalker.flatten(root)) {
 			if (component instanceof AbstractButton button && commandId.equals(buttonId(button))) return button;

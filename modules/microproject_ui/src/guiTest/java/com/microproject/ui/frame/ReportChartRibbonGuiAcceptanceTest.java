@@ -167,7 +167,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window,
 				ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
 		click(robot, screenBounds(viewTab));
-		clickCommand(robot, "RibbonReportDetailGantt");
+		click(robot, screenBounds(RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt")));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& ((Component) frame.getReportView()).isShowing()
 				&& frame.getActiveBottomView() == frame.getGanttView()
@@ -249,7 +249,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& ((Component) frame.getActiveTopView()).isShowing()), "report A did not reopen");
 		if (!onEdt(viewTab::isSelected)) click(robot, screenBounds(viewTab));
-		clickCommand(robot, "RibbonReportDetailGantt");
+		click(robot, screenBounds(RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt")));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()),
 				"document A must have an active split before switching to document B");
 		var inactiveReportButton = GuiAcceptanceSupport.findShowingButtonByText(window,
