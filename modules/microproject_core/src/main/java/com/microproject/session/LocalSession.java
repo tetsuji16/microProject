@@ -514,6 +514,8 @@ public class LocalSession extends AbstractSession{
 	public Job getSaveProjectJob(final List<Project> projs,final SaveOptions opt){
 		final String title="Saving";
 		final Job job=new Job(jobQueue,"saveProject",title+"...",true);
+		// A window teardown that cancels the queue must not drop a save waiting its turn.
+		job.setKeptOnQueueCancel(true);
 		// The options object is shared by all child jobs below and is updated with
 		// the importer selected for the project currently being written.  Keep the
 		// caller's requested target separately: otherwise writing the master first
