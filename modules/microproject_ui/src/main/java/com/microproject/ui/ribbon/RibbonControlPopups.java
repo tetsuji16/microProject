@@ -536,7 +536,7 @@ final class RibbonControlPopups {
 				continue;
 			}
 			Action action = commandSource.createAction(itemId);
-			JMenuItem item = "TOGGLE".equalsIgnoreCase(text.apply(itemId + ".type"))
+			JMenuItem item = "checkBox".equals(text.apply(itemId + ".popupItem"))
 				? new javax.swing.JCheckBoxMenuItem(action) : new JMenuItem(action);
 			String itemText = text.apply(itemId + ".text");
 			item.setText(itemText == null ? itemId : itemText);
