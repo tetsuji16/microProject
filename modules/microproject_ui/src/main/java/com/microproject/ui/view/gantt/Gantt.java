@@ -167,7 +167,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		var coord = getCoord();
 		if (coord != null) {
 			coord.removeTimeScaleListener(this);
-			coord.removeTimeScaleListener((GanttModel) model);
 		}
 		super.cleanUp();
 	}
