@@ -147,7 +147,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	public static final String SCROLL_NEXT_PROPERTY = "MicroProject.ribbonScrollNext";
 	public static final String TAB_OVERFLOW_PROPERTY = "MicroProject.ribbonTabOverflow";
 	private static final int BAND_GAP = 8;
-	private static final int SURFACE_HORIZONTAL_INSET = 16;
 	private static final int SURFACE_TOP_INSET = 0;
 	private static final int SURFACE_BOTTOM_INSET = 6;
 	private static final int BAND_ROW_HORIZONTAL_INSET = 8;
@@ -164,6 +163,11 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private final RibbonBandFactory bandFactory;
 	private final RibbonTheme theme;
 	private final Map<String, Integer> bandHeights;
+	private record HeightGeometry(int width, java.awt.Font commandFont, java.awt.Font captionFont,
+		int surfaceHeight, int largeHeight, int inlineHeight, int titleHeight, int buttonInset,
+		int horizontalInset, java.awt.geom.AffineTransform deviceTransform) {}
+	private HeightGeometry measuredHeightGeometry;
+	private int provisionalBandHeight;
 	private final List<Consumer<RibbonDisplayMode>> displayModeListeners = new ArrayList<>();
 	private final List<AbstractButton> taskBarProxies = new ArrayList<>();
 	/** Set once the command controls were released; a retired ribbon must not rebuild its tab bodies on resize. */
@@ -277,7 +281,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			unregisterButtons(new ArrayList<>(tabBodies.values()));
 			tabBodies.clear();
 			tabBodyBuildWidths.clear();
-			bandHeights.clear();
+			// Inactive bodies rebuild lazily. Keep their measured height reservations so
+			// a UI refresh cannot move the document up until a taller tab is visited.
 			if (activeTabId != null) showTab(activeTabId);
 		} finally {
 			rebuildingDensity = wasRebuilding;
@@ -2092,13 +2097,15 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		// padding made the ribbon look tall even when every band contained only
 		// inline commands.
 		shell.setBorder(BorderFactory.createEmptyBorder(1, BAND_ROW_HORIZONTAL_INSET, 2, BAND_ROW_HORIZONTAL_INSET));
+		// Align the outer rounded panel with the tab strip, independent of button/group padding.
+		int outerInset = theme.horizontalInset();
 		JPanel surfaceInset = new JPanel(new BorderLayout());
 		surfaceInset.setOpaque(false);
 		surfaceInset.setBorder(BorderFactory.createEmptyBorder(
 			SURFACE_TOP_INSET,
-			SURFACE_HORIZONTAL_INSET,
+			outerInset,
 			SURFACE_BOTTOM_INSET,
-			SURFACE_HORIZONTAL_INSET));
+			outerInset));
 
 		JPanel bandRow = new OfficeRibbonSurfacePanel();
 		bandRow.setLayout(new GridBagLayout());
@@ -2107,7 +2114,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		// here repeated the same 8px on both sides, while the width calculation
 		// accounted for only one layer. Keep the row flush inside its shell.
 		bandRow.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
-		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), SURFACE_HORIZONTAL_INSET,
+		int availableBandWidth = RibbonBandLayoutPolicy.availableWidth(getWidth(), outerInset,
 			BAND_ROW_HORIZONTAL_INSET);
 
 		int tallestContent = 0;
@@ -2176,7 +2183,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			theme.surfaceHeight(),
 			tallestBand + 6);
 		int shellHeight = bandRowHeight + 3;
-		bandHeights.put(tabId, shellHeight + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET);
+		recordBandHeight(tabId, shellHeight + SURFACE_TOP_INSET + SURFACE_BOTTOM_INSET);
 		int requiredWidth = requiredWidth(bandPanels, bandRow);
 		bandRow.setPreferredSize(new Dimension(requiredWidth, bandRowHeight));
 		JComponent commandSurface = RibbonBandLayoutPolicy.needsViewport(availableBandWidth, requiredWidth)
@@ -2302,6 +2309,26 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return null;
 	}
 
+	private void recordBandHeight(String tabId, int height) {
+		if (getWidth() <= 0) {
+			// Pre-layout bodies help pack the window, but their unconstrained commands are
+			// not a height reservation for any real viewport.
+			provisionalBandHeight = Math.max(provisionalBandHeight, height);
+			return;
+		}
+		var configuration = getGraphicsConfiguration();
+		var geometry = new HeightGeometry(getWidth(), theme.buttonFont(), theme.bandTitleFont(),
+			theme.surfaceHeight(), theme.largeButtonHeight(), theme.inlineButtonHeight(), theme.bandTitleHeight(),
+			theme.buttonVerticalInset(), theme.horizontalInset(),
+			configuration == null ? null : configuration.getDefaultTransform());
+		if (!geometry.equals(measuredHeightGeometry)) {
+			// Width, typography and monitor scale can change natural group heights.
+			bandHeights.clear();
+			measuredHeightGeometry = geometry;
+		}
+		bandHeights.put(tabId, height);
+	}
+
 	private void updatePreferredHeight() {
 		if (displayMode == RibbonDisplayMode.AUTO_HIDE && !autoHideRevealed) {
 			setPreferredSize(new Dimension(0, 0));
@@ -2311,7 +2338,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			setPreferredSize(new Dimension(0, theme.tabHeight() + 1));
 			return;
 		}
-		int maxBodyHeight = bandHeights.values().stream().mapToInt(Integer::intValue).max().orElse(theme.surfaceHeight());
+		int maxBodyHeight = bandHeights.values().stream().mapToInt(Integer::intValue).max()
+			.orElse(Math.max(provisionalBandHeight, theme.surfaceHeight()));
 		setPreferredSize(new Dimension(0, theme.tabHeight() + maxBodyHeight + 1));
 	}
 
