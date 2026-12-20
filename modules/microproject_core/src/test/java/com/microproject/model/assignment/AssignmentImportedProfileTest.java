@@ -29,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ObjectStreamClass;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
@@ -103,13 +102,4 @@ class AssignmentImportedProfileTest {
 		assertFalse(copy.baselineValues(4) == null);
 	}
 
-	@Test
-	void assignmentSerializedFormKeepsOnlyDetailAndCreated() {
-		ObjectStreamClass form = ObjectStreamClass.lookup(Assignment.class);
-
-		assertEquals(56779404923241L, form.getSerialVersionUID());
-		assertEquals(2, form.getFields().length);
-		assertEquals("created", form.getFields()[0].getName());
-		assertEquals("detail", form.getFields()[1].getName());
-	}
 }

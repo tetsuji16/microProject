@@ -32,7 +32,15 @@ class WindowsDistributionGateTest(unittest.TestCase):
         self.assertIn("if: ${{ steps.version.outputs.prerelease != 'true' }}", check)
         self.assertIn("Join-Path 'windows-assets' 'microProject-latest.msi'", check)
         self.assertIn("Join-Path 'windows-assets' 'microProject-latest-app-image.zip'", check)
-        self.assertIn("-DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256", check)
+        # Only arguments on the executable's continued command line count. A comment or
+        # another step mentioning the case must not stand in for selecting it on the MSI.
+        call = re.search(r"(?m)^[ \t]*\.\\\.github\\scripts\\test-windows-candidate-packages\.ps1\b"
+                         r"(?:[^\r\n]*`\r?\n)*[^\r\n]*", check)
+        self.assertIsNotNone(call, "Missing installed-distribution verifier invocation")
+        args = re.sub(r"`\r?\n[ \t]*", " ", call.group()).split("#", 1)[0]
+        self.assertIn("-DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256", args)
+        self.assertIn("-RequireCanonicalAutoRecovery", args.split(),
+                      "The distributed MSI must exercise recovery followed by a fresh reopen")
         self.assertLess(check.index("$zipHash -cne $env:DISTRIBUTION_ZIP_SHA256"),
                         check.index("test-windows-candidate-packages.ps1"))
         self.assertIn("Staged packages no longer match the verified release build", check)

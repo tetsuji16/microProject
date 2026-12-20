@@ -89,6 +89,10 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			});
 		}
 		setFocusable(true);
+		addFocusListener(new java.awt.event.FocusAdapter() {
+			@Override public void focusGained(java.awt.event.FocusEvent event) { repaint(); }
+			@Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
+		});
 		addMouseListener(new MouseAdapter() {
 			@Override public void mousePressed(MouseEvent event) {
 				requestFocusInWindow();
@@ -217,6 +221,13 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			// Chart labels are painted directly on Graphics, so do not rely on the
 			// component's inherited font (which can differ across look and feels).
 			applyChartFont(g);
+			// The canvas has no standard Swing focus border. Keep the keyboard cue
+			// outside the plot so it stays distinct from the selected observation.
+			if (isFocusOwner() && getWidth() > 8 && getHeight() > 8) {
+				g.setColor(textColor());
+				g.setStroke(new java.awt.BasicStroke(2F));
+				g.drawRect(3, 3, getWidth() - 7, getHeight() - 7);
+			}
 			if (!historyOnly && (!enabled || analysis == null)) {
 				g.setColor(textColor());
 				g.drawString(UsabilityStrings.text("ccpm.bufferChartEmpty"), LEFT, TOP + 20);
