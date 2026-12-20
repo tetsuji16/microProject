@@ -23,7 +23,17 @@ final class Mpp14Binary {
 		return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
 	}
 
+	static double finite(double value) {
+		if (!Double.isFinite(value)) {
+			throw new IllegalArgumentException("Non-finite MPP14 numeric value");
+		}
+		return value;
+	}
+
 	static byte[] text(String value) {
+		if (value.indexOf('\0') >= 0 || !StandardCharsets.UTF_16LE.newEncoder().canEncode(value)) {
+			throw new IllegalArgumentException("Invalid MPP14 text: embedded NUL or malformed UTF-16");
+		}
 		return (value + "\0").getBytes(StandardCharsets.UTF_16LE);
 	}
 

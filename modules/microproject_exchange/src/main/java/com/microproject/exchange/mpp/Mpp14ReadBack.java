@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Objects;
+import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 
 import org.mpxj.MPXJException;
 import org.mpxj.ProjectFile;
@@ -56,6 +58,8 @@ final class Mpp14ReadBack {
 			if (actual == null) {
 				throw new IOException("Missing MPP14 " + key);
 			}
+			checkCustom(key, task::getText, actual::getText, task::getFlag, actual::getFlag,
+				task::getNumber, actual::getNumber);
 			check(key + " name", task.getName(), actual.getName());
 			check(key + " start", Mpp14Binary.timestamp(task.getStart()), Mpp14Binary.timestamp(actual.getStart()));
 			check(key + " finish", Mpp14Binary.timestamp(task.getFinish()), Mpp14Binary.timestamp(actual.getFinish()));
@@ -76,6 +80,8 @@ final class Mpp14ReadBack {
 			if (actual == null || !Objects.equals(resource.getName(), actual.getName())) {
 				throw new IOException("MPP14 resource mismatch for " + resource.getUniqueID());
 			}
+			checkCustom("resource " + resource.getUniqueID(), resource::getText, actual::getText,
+				resource::getFlag, actual::getFlag, resource::getNumber, actual::getNumber);
 		}
 		check("assignment count", source.getResourceAssignments().size(), read.getResourceAssignments().size());
 		for (var assignment : source.getResourceAssignments()) {
@@ -83,6 +89,29 @@ final class Mpp14ReadBack {
 			if (actual == null || !Objects.equals(assignment.getTaskUniqueID(), actual.getTaskUniqueID())
 				|| !Objects.equals(resourceId(assignment.getResourceUniqueID()), resourceId(actual.getResourceUniqueID()))) {
 				throw new IOException("MPP14 assignment mismatch for " + assignment.getUniqueID());
+			}
+			checkCustom("assignment " + assignment.getUniqueID(), assignment::getText, actual::getText,
+				assignment::getFlag, actual::getFlag, null, null);
+		}
+	}
+
+	private static void checkCustom(String key, IntFunction<String> text, IntFunction<String> savedText,
+			IntPredicate flag, IntPredicate savedFlag, IntFunction<Number> number, IntFunction<Number> savedNumber)
+			throws IOException {
+		for (int i = 1; i <= 30; i++) {
+			if (!Objects.equals(text.apply(i), savedText.apply(i))) {
+				throw new IOException("MPP14 text " + i + " mismatch for " + key);
+			}
+			if (i <= 20) {
+				check(key + " flag " + i, flag.test(i), savedFlag.test(i));
+				if (number != null) {
+					var expected = number.apply(i);
+					var actual = savedNumber.apply(i);
+					// MPXJ materializes absent MPP numeric fields as zero.
+					if (expected == null && actual != null && actual.doubleValue() == 0) continue;
+					check(key + " number " + i, expected == null ? null : expected.doubleValue(),
+						actual == null ? null : actual.doubleValue());
+				}
 			}
 		}
 	}

@@ -43,15 +43,15 @@ final class Mpp14Resources {
 			row.putShort(10, (short) 2);
 			row.putDouble(28, rate(resource.getStandardRate(), project));
 			row.putDouble(36, rate(resource.getOvertimeRate(), project));
-			row.putDouble(44, number(resource.getMaxUnits()) * 100);
+			row.putDouble(44, hundredths(resource.getMaxUnits()));
 			row.putDouble(52, work(resource.getWork(), project));
 			row.putDouble(60, work(resource.getActualWork(), project));
 			row.putDouble(68, work(resource.getBaselineWork(), project));
 			row.putDouble(76, work(resource.getOvertimeWork(), project));
-			row.putDouble(84, number(resource.getCostPerUse()) * 100);
+			row.putDouble(84, hundredths(resource.getCostPerUse()));
 			row.putDouble(92, work(resource.getRemainingWork(), project));
 			row.putDouble(100, work(resource.getRegularWork(), project));
-			row.putDouble(140, number(resource.getCost()) * 100);
+			row.putDouble(140, hundredths(resource.getCost()));
 			resources.add(row.array());
 			names.text(uid, 1, resource.getName());
 			names.text(uid, 2, resource.getInitials());
@@ -102,14 +102,14 @@ final class Mpp14Resources {
 				? EnterpriseResource.UNASSIGNED_ID : id(assignment.getResourceUniqueID()));
 			row.putInt(12, Mpp14Binary.timestamp(assignment.getStart()));
 			row.putInt(16, Mpp14Binary.timestamp(assignment.getFinish()));
-			row.putDouble(46, number(assignment.getUnits()) * 100);
+			row.putDouble(46, hundredths(assignment.getUnits()));
 			row.putDouble(54, work(assignment.getWork(), project));
 			row.putDouble(62, work(assignment.getActualWork(), project));
 			row.putDouble(70, work(assignment.getRegularWork(), project));
 			row.putDouble(78, work(assignment.getRemainingWork(), project));
-			row.putDouble(86, number(assignment.getCost()) * 100);
-			row.putDouble(94, number(assignment.getActualCost()) * 100);
-			row.putDouble(102, number(assignment.getRemainingCost()) * 100);
+			row.putDouble(86, hundredths(assignment.getCost()));
+			row.putDouble(94, hundredths(assignment.getActualCost()));
+			row.putDouble(102, hundredths(assignment.getRemainingCost()));
 			assignments.add(row.array());
 			int uid = assignment.getUniqueID();
 			for (int i = 1; i <= 30; i++) {
@@ -155,7 +155,7 @@ final class Mpp14Resources {
 				row.putShort(12, (short) relation.getType().getValue());
 				Duration lag = relation.getLag();
 				double minutes = lag == null ? 0 : lag.convertUnits(TimeUnit.MINUTES, project.getProjectProperties()).getDuration();
-				row.putInt(14, Math.toIntExact(Math.round(minutes * 10)));
+				row.putInt(14, Math.toIntExact(Math.round(Mpp14Binary.finite(minutes * 10))));
 				row.putShort(18, (short) 3);
 				links.add(row.array());
 			}
@@ -191,8 +191,8 @@ final class Mpp14Resources {
 		return value;
 	}
 
-	private static double number(Number value) {
-		return value == null ? 0 : value.doubleValue();
+	private static double hundredths(Number value) {
+		return value == null ? 0 : Mpp14Binary.finite(value.doubleValue() * 100);
 	}
 
 	private static double rate(Rate value, ProjectFile project) throws IOException {
@@ -200,7 +200,7 @@ final class Mpp14Resources {
 			return 0;
 		}
 		if (value.getAmount() == 0 || value.getUnits() == TimeUnit.HOURS) {
-			return value.getAmount();
+			return Mpp14Binary.finite(value.getAmount());
 		}
 		if (value.getUnits() == null) {
 			throw new IOException("Missing MPP resource rate unit");
@@ -213,10 +213,10 @@ final class Mpp14Resources {
 		if (!Double.isFinite(hours) || hours <= 0) {
 			throw new IOException("Invalid working hours for MPP rate conversion");
 		}
-		return value.getAmount() / hours;
+		return Mpp14Binary.finite(value.getAmount() / hours);
 	}
 
 	private static double work(Duration value, ProjectFile project) {
-		return value == null ? 0 : value.convertUnits(TimeUnit.MINUTES, project.getProjectProperties()).getDuration() * 1000;
+		return value == null ? 0 : Mpp14Binary.finite(value.convertUnits(TimeUnit.MINUTES, project.getProjectProperties()).getDuration() * 1000);
 	}
 }

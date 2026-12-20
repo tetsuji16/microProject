@@ -193,15 +193,15 @@ final class Mpp14Tasks {
 			return -1;
 		}
 		double minutes = value.convertUnits(TimeUnit.MINUTES, project.getProjectProperties()).getDuration();
-		return Math.toIntExact(Math.round(minutes * 10));
+		return Math.toIntExact(Math.round(Mpp14Binary.finite(minutes * 10)));
 	}
 
 	private static double work(Duration value, ProjectFile project) {
-		return value == null ? 0 : value.convertUnits(TimeUnit.MINUTES, project.getProjectProperties()).getDuration() * 1000;
+		return value == null ? 0 : Mpp14Binary.finite(value.convertUnits(TimeUnit.MINUTES, project.getProjectProperties()).getDuration() * 1000);
 	}
 
 	private static double currency(Number value) {
-		return value == null ? 0 : value.doubleValue() * 100;
+		return value == null ? 0 : Mpp14Binary.finite(value.doubleValue() * 100);
 	}
 
 }

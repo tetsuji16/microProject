@@ -80,6 +80,11 @@ row boundaries, dates, progress, dependency multiplicities and lag against the
 converted model. This decoder covers only our output layout. MPXJ then reads
 the bytes and checks task names, dates, parents, dependency endpoints and
 types, resource names and assignment identities against the converted model.
+It also checks Text1–30 and Flag1–20 on tasks, resources and assignments,
+and Number1–20 on tasks and resources. An unset number may read back as zero.
+The writer rejects embedded NULs and malformed UTF-16 in encoded text,
+and non-finite amounts in work, cost, rate and numeric custom fields, before
+writing the destination. This includes overflow during currency scaling.
 Those checks cannot detect losses during import or model conversion.
 `Mpp14ExportTest` also reopens edited output through microProject.
 The writer encodes scalar task and assignment baselines 0–10, selected custom

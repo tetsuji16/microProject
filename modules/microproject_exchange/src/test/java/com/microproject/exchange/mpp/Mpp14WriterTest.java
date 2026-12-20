@@ -28,6 +28,61 @@ import org.mpxj.mpp.MPPReader;
 
 class Mpp14WriterTest {
 	@Test
+	void rejectsLossyCustomTextBeforePublishing(@TempDir Path folder) {
+		for (String text : List.of("A\0B", "x\ud800")) {
+			var project = new ProjectFile();
+			var task = project.addTask();
+			task.setName("Task");
+			task.setText(30, text);
+			Path target = folder.resolve("invalid.mpp");
+			assertThrows(IOException.class, () -> new Mpp14Writer().write(project, target.toFile()));
+			assertFalse(Files.exists(target));
+		}
+	}
+
+	@Test
+	void rejectsNonFiniteValuesBeforePublishing() {
+		for (var value : List.of(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+			var project = new ProjectFile();
+			var task = project.addTask();
+			task.setName("Task");
+			task.setNumber(20, value);
+			var output = new ByteArrayOutputStream();
+			assertThrows(IOException.class, () -> new Mpp14Writer().write(project, output));
+			assertEquals(0, output.size());
+		}
+	}
+
+	@Test
+	void rejectsOverflowAfterScalingCurrency() {
+		var project = new ProjectFile();
+		var task = project.addTask();
+		task.setName("Cost");
+		task.setFixedCost(Double.MAX_VALUE);
+		var output = new ByteArrayOutputStream();
+		assertThrows(IOException.class, () -> new Mpp14Writer().write(project, output));
+		assertEquals(0, output.size());
+	}
+
+	@Test
+	void detectsChangedCustomFieldsEvenWhenIdentityIsIntact() throws IOException {
+		var project = new ProjectFile();
+		var task = project.addTask();
+		task.setName("Task");
+		task.setText(30, "日本語🌸");
+		var output = new ByteArrayOutputStream();
+		new Mpp14Writer().write(project, output);
+		task.setNumber(20, -12.5);
+		assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, output.toByteArray()));
+		task.setNumber(20, 0);
+		task.setFlag(20, true);
+		assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, output.toByteArray()));
+		task.setFlag(20, false);
+		task.setText(30, "Changed");
+		assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, output.toByteArray()));
+	}
+
+	@Test
 	void rejectsValidContainerWithChangedProgressOrBrokenRowIndex() throws Exception {
 		ProjectFile project = new ProjectFile();
 		var task = project.addTask();

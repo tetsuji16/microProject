@@ -31,7 +31,7 @@ final class Mpp14Variables {
 	}
 
 	void number(int uid, int field, double value) {
-		add(uid, field, Mpp14Binary.buffer(8).putDouble(value).array());
+		add(uid, field, Mpp14Binary.buffer(8).putDouble(Mpp14Binary.finite(value)).array());
 	}
 
 	void add(int uid, int field, byte[] value) {
