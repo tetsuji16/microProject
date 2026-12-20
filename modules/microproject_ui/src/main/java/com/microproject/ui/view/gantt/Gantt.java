@@ -390,8 +390,13 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		}
 		if (selectedDrawingId != 0 && pressed && drawingGesture == null
 				&& event.getKeyCode() == java.awt.event.KeyEvent.VK_DELETE) {
-			deleteSelectedDrawing();
-			return true;
+			var store = getProject() == null ? null : getProject().findGanttDrawings();
+			if (store != null && store.find(selectedDrawingId) != null) {
+				deleteSelectedDrawing();
+				return true;
+			}
+			// The selected drawing is gone (for example after Undo): drop the selection and let Delete act as usual.
+			selectDrawing(0);
 		}
 		return super.processKeyBinding(key, event, condition, pressed);
 	}
@@ -487,7 +492,8 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				preview.drawRect(rect.x, rect.y, rect.width, rect.height);
 			} finally { preview.dispose(); }
 		}
-		if (!isPaintingForPrint() && selectedDrawingId != 0 && getCache() != null && getCoord() != null) {
+		if (!isPaintingForPrint() && selectedDrawingId != 0 && getCache() != null && getCoord() != null
+				&& !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(getProject())) {
 			var store = getProject() == null ? null : getProject().findGanttDrawings();
 			var selected = store == null ? null : store.find(selectedDrawingId);
 			var box = selected == null ? null : GanttDrawingLayer.bounds(getCoord(),

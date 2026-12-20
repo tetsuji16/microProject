@@ -29,7 +29,10 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.undo.DataFactoryUndoController;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import javax.swing.JComponent;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -79,10 +82,35 @@ class GanttDrawingEditTest {
 				assertTrue(project.getGanttDrawings().isEmpty());
 				project.getUndoController().undo();
 				assertEquals(22, project.getGanttDrawings().find(drawing.id()).x());
+				// Delete on a selected drawing is consumed and removes it.
+				fire(view, MouseEvent.MOUSE_PRESSED, x + 12, y + 7);
+				fire(view, MouseEvent.MOUSE_RELEASED, x + 12, y + 7);
+				assertEquals(drawing.id(), view.getSelectedDrawingId());
+				assertTrue(pressDelete(view));
+				assertTrue(project.getGanttDrawings().isEmpty());
+				// A selection whose drawing has gone is dropped by Delete instead of acting on the missing drawing.
+				project.getUndoController().undo();
+				fire(view, MouseEvent.MOUSE_PRESSED, x + 12, y + 7);
+				fire(view, MouseEvent.MOUSE_RELEASED, x + 12, y + 7);
+				long selected = view.getSelectedDrawingId();
+				assertEquals(drawing.id(), selected);
+				project.runModelMutation(applied -> {
+					applied.run();
+					project.getGanttDrawings().remove(project, selected);
+					return true;
+				});
+				pressDelete(view);
+				assertEquals(0, view.getSelectedDrawingId());
 			} finally {
 				view.cleanUp(); cache.close(); ref.close();
 			}
 		});
+	}
+
+	private static boolean pressDelete(Gantt view) {
+		var event = new KeyEvent(view, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_DELETE,
+				KeyEvent.CHAR_UNDEFINED);
+		return view.processKeyBinding(KeyStroke.getKeyStrokeForEvent(event), event, JComponent.WHEN_FOCUSED, true);
 	}
 
 	private static void fire(Gantt view, int id, int x, int y) {
