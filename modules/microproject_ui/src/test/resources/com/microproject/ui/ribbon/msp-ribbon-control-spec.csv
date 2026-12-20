@@ -39,7 +39,7 @@ RibbonNotes,TaskNotes,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibb
 RibbonAddToTimeline,TaskAddToTimeline,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,Pressed when every selected task is on the timeline,AT,規則による割り当て
 RibbonTaskDetails,TaskDetailsDisplay,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,,TD,規則による割り当て
 RibbonAssignmentInformation,AssignmentInformation,BUTTON,DIALOG,BASELINE,TaskUsageFormatRibbonTask/AssignmentInformationRibbonBand,microProject extension; opens Assignment Information for selected assignment,,
-RibbonCustomFields,CustomFieldDialog,BUTTON,DIALOG,DOCUMENTED,ProjectRibbonTask/ProjectInfoRibbonBand,,CF,規則による割り当て
+RibbonCustomFields,CustomFieldDialog,BUTTON,DIALOG,DOCUMENTED,ProjectRibbonTask/ProjectInfoRibbonBand,,FI,規則による割り当て
 RibbonMarkOnTrack,UpdateAsScheduledMenu,SPLIT_BUTTON,COMMAND,DOCUMENTED,TaskRibbonTask/TaskTrackingRibbonBand,Mark on Track / Update Tasks,MT,規則による割り当て
 RibbonUpdateTasks,TasksUpdate,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskTrackingRibbonBand,,UT,規則による割り当て
 RibbonLink,TasksLink,BUTTON,COMMAND,DOCUMENTED,TaskRibbonTask/TaskTrackingRibbonBand,,LK,規則による割り当て
@@ -137,7 +137,7 @@ RibbonToggleProgressLine,ProgressLines,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask
 RibbonLabelResourceNames,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,LR,規則による割り当て
 RibbonLabelTaskName,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,LN,規則による割り当て
 RibbonGridlines,GridlinesMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,Gridlines / Progress Lines,GR,規則による割り当て
-RibbonToggleCriticalChain,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,CC,規則による割り当て
+RibbonToggleCriticalChain,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,R,規則による割り当て
 RibbonTimescale,Timescale,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatExtrasRibbonBand,,TM,規則による割り当て
 RibbonBarStyles,BarStylesFormat,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttStylesRibbonBand,,BS,規則による割り当て
 RibbonTextStyles,TextStyles,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,,TS,規則による割り当て
@@ -150,17 +150,17 @@ RibbonAlignLeft,AlignLeft,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumn
 RibbonAlignCenter,AlignCenter,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,,AC,規則による割り当て
 RibbonAlignRight,AlignRight,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,,AR,規則による割り当て
 RibbonWrapText,WrapText,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Microsoft Learn Application.WrapText,WT,Microsoft Learn Application.WrapText
-RibbonColumnSettings,ColumnSettingsMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Hide Column / Wrap Text / Field Settings,CS,規則による割り当て
+RibbonColumnSettings,ColumnSettingsMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/SheetColumnsRibbonBand,Hide Column / Wrap Text / Field Settings,U,規則による割り当て
 RibbonFormatBarStyles,FormatBarStylesMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Bar / Bar Styles,FB,規則による割り当て
-RibbonCriticalTasks,CriticalTasks,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,CT,規則による割り当て
-RibbonSlack,Slack,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,SK,規則による割り当て
+RibbonCriticalTasks,CriticalTasks,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,C,規則による割り当て
+RibbonSlack,Slack,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,S,規則による割り当て
 RibbonLateTasks,LateTasks,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,LT,規則による割り当て
 RibbonTaskPath,TaskPath,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,Predecessors / Driving Predecessors / Successors / Driven Successors / Remove Highlighting,TP,規則による割り当て
-RibbonShowBaseline,Baseline,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,SB,規則による割り当て
-RibbonSlippage,Slippage,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,SP,規則による割り当て
+RibbonShowBaseline,Baseline,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,H,規則による割り当て
+RibbonSlippage,Slippage,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/GanttBarStylesRibbonBand,,E,規則による割り当て
 RibbonGanttStyleGallery,GanttChartGallery,GALLERY,POPUP,DOCUMENTED,FormatRibbonTask/GanttStylesRibbonBand,Default / Blue / Green / Orange / Purple / Gray colour schemes,GG,規則による割り当て
 RibbonOutlineNumbers,OutlineNumbers,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetShowHideRibbonBand,,ON,規則による割り当て
-RibbonSummaryTasks,SummaryTasks,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetShowHideRibbonBand,,ST,規則による割り当て
+RibbonSummaryTasks,SummaryTasks,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetShowHideRibbonBand,,M,規則による割り当て
 RibbonProjectSummaryTask,ProjectSummaryTaskShow,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,FormatRibbonTask/SheetShowHideRibbonBand,,PT,規則による割り当て
 RibbonUsageDetailWork,UsageViewDetailWork,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskUsageFormatRibbonTask/TaskUsageDetailsRibbonBand,,,
 RibbonUsageDetailActualWork,UsageViewDetailActualWork,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskUsageFormatRibbonTask/TaskUsageDetailsRibbonBand,,,

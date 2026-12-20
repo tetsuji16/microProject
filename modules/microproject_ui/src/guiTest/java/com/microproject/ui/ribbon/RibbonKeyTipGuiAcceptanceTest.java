@@ -106,12 +106,12 @@ class RibbonKeyTipGuiAcceptanceTest {
     }
     @Test
     void altGFormatCriticalTasksMatchesMouse() throws Exception {
-        compareGanttToggle("CT", "RibbonCriticalTasks", true);
+        compareGanttToggle("C", "RibbonCriticalTasks", true);
     }
 
     @Test
     void altGFormatSlackMatchesMouse() throws Exception {
-        compareGanttToggle("SK", "RibbonSlack", false);
+        compareGanttToggle("S", "RibbonSlack", false);
     }
 
     private void compareGanttToggle(String tip, String command, boolean critical) throws Exception {
