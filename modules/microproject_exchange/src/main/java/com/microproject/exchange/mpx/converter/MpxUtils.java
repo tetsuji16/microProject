@@ -27,6 +27,7 @@ import java.math.BigInteger;
 
 import com.microproject.core.time.TimephasedType;
 import com.microproject.datatype.DurationDefaults;
+import com.microproject.exchange.normalize.ExternalDuration;
 import com.microproject.datatype.TimeUnit;
 import org.mpxj.Duration;
 
@@ -107,50 +108,6 @@ public class MpxUtils {
         return result != null ? result : TimephasedType.REMAINING_WORK;
     }
 
-    /**
-     * Number of minutes represented by one unit of the given MPXJ TimeUnit value
-     * (see {@code org.mpxj.TimeUnit.getValue()}).
-     *
-     * MPXJ TimeUnit is 0-based: MINUTES=0, HOURS=1, DAYS=2, WEEKS=3, MONTHS=4,
-     * PERCENT=5, YEARS=6, ELAPSED_MINUTES=7 ... ELAPSED_YEARS=12, ELAPSED_PERCENT=13,
-     * NULL=14. Elapsed variants use the same multipliers as their non-elapsed forms.
-     * PERCENT, NULL and unknown values fall back to minutes (1.0) so that malformed
-     * data never indexes out of bounds.
-     *
-     * @param timeUnitValue MPXJ TimeUnit value (0-based)
-     * @return minutes per unit
-     */
-    public static double minutesPerUnit(int timeUnitValue) {
-        switch (timeUnitValue) {
-            case 1:  // HOURS
-            case 8:  // ELAPSED_HOURS
-                return 60.0;
-            case 2:  // DAYS
-            case 9:  // ELAPSED_DAYS
-                return 1440.0;
-            case 3:  // WEEKS
-            case 10: // ELAPSED_WEEKS
-                return 10080.0;
-            case 4:  // MONTHS
-            case 11: // ELAPSED_MONTHS
-                return 43200.0;
-            case 6:  // YEARS
-            case 12: // ELAPSED_YEARS
-                return 518400.0;
-            default: // MINUTES(0), ELAPSED_MINUTES(7), PERCENT(5), ELAPSED_PERCENT(13), NULL(14), unknown
-                return 1.0;
-        }
-    }
-
-    /**
-     * Convert an MPXJ Duration to milliseconds, returning 0L for null.
-     */
-    public static long toMillis(Duration d) {
-        if (d == null)
-            return 0L;
-        return (long) (d.getDuration() * minutesPerUnit(d.getUnits().getValue()) * 60000.0);
-    }
-
     private static final org.mpxj.TimeUnitDefaultsContainer MPXJ_DEFAULTS = new org.mpxj.ProjectFile().getProjectProperties();
 
     /**
@@ -168,21 +125,7 @@ public class MpxUtils {
      * MinutesPerWeek; elapsed units retain their wall-clock length.
      */
     public static long toMillis(Duration duration, org.mpxj.TimeUnitDefaultsContainer defaults) {
-        if (duration == null)
-            return 0L;
-        org.mpxj.TimeUnit unit = duration.getUnits();
-        if (unit == org.mpxj.TimeUnit.PERCENT || unit == org.mpxj.TimeUnit.ELAPSED_PERCENT)
-            throw new IllegalArgumentException("Percent durations must be converted as percentages");
-        double millisValue;
-        if (defaults == null) {
-            millisValue = duration.getDuration() * minutesPerUnit(unit.getValue()) * 60_000.0d;
-        } else {
-            org.mpxj.Duration minutes = duration.convertUnits(org.mpxj.TimeUnit.MINUTES, defaults);
-            millisValue = minutes.getDuration() * 60_000.0d;
-        }
-        long millis = checkedDurationMillis(millisValue);
-        return unit != null && unit.isElapsed()
-            ? com.microproject.datatype.Duration.setAsElapsed(millis) : millis;
+        return ExternalDuration.toMillis(duration, defaults);
     }
 
     /**
@@ -190,17 +133,7 @@ public class MpxUtils {
      * meaning as a time span, so it is imported as no delay instead of failing the whole import.
      */
     public static long toDelayMillis(Duration duration, org.mpxj.TimeUnitDefaultsContainer defaults) {
-        if (duration != null && (duration.getUnits() == org.mpxj.TimeUnit.PERCENT
-                || duration.getUnits() == org.mpxj.TimeUnit.ELAPSED_PERCENT))
-            return 0L;
-        return toMillis(duration, defaults);
-    }
-
-    private static long checkedDurationMillis(double value) {
-        long maximum = (1L << 57) - 1L;
-        if (!Double.isFinite(value) || value < -maximum || value > maximum)
-            throw new IllegalArgumentException("MPXJ duration is outside the supported millisecond range");
-        return Math.round(value);
+        return ExternalDuration.toDelayMillis(duration, defaults);
     }
 
     /**
@@ -214,31 +147,11 @@ public class MpxUtils {
 
 	/** Encodes an MPXJ duration using the owning project's unit defaults. */
 	public static long toProjectDuration(org.mpxj.Duration duration, DurationDefaults defaults) {
-        if (duration == null)
-            return 0L;
-        return com.microproject.datatype.Duration.getInstance(duration.getDuration(), toProjectTimeUnit(duration.getUnits()), defaults);
+        return ExternalDuration.toProjectDuration(duration, defaults);
     }
 
     static int toProjectTimeUnit(org.mpxj.TimeUnit unit) {
-        if (unit == null)
-            return TimeUnit.MINUTES;
-        return switch (unit) {
-            case MINUTES -> TimeUnit.MINUTES;
-            case HOURS -> TimeUnit.HOURS;
-            case DAYS -> TimeUnit.DAYS;
-            case WEEKS -> TimeUnit.WEEKS;
-            case MONTHS -> TimeUnit.MONTHS;
-            case YEARS -> TimeUnit.YEARS;
-            case PERCENT -> TimeUnit.PERCENT;
-            case ELAPSED_MINUTES -> TimeUnit.ELAPSED_MINUTES;
-            case ELAPSED_HOURS -> TimeUnit.ELAPSED_HOURS;
-            case ELAPSED_DAYS -> TimeUnit.ELAPSED_DAYS;
-            case ELAPSED_WEEKS -> TimeUnit.ELAPSED_WEEKS;
-            case ELAPSED_MONTHS -> TimeUnit.ELAPSED_MONTHS;
-            case ELAPSED_YEARS -> TimeUnit.ELAPSED_YEARS;
-            case ELAPSED_PERCENT -> TimeUnit.ELAPSED_PERCENT;
-            default -> TimeUnit.MINUTES;
-        };
+        return ExternalDuration.projectTimeUnit(unit);
     }
 
     /** Maps one project unit to MPXJ without relying on coincidental enum ordinals. */

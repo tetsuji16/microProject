@@ -49,6 +49,7 @@ public class DocumentStatusBar extends JPanel {
 	private final JLabel zoomLabel = new JLabel();
 	private final JLabel selectionLabel = new JLabel();
 	private final JLabel modeLabel = new JLabel();
+	private final JLabel taskCellExtensionLabel = new JLabel(Messages.getString("StatusBar.ExtendTaskSelection"));
 
 	public DocumentStatusBar() {
 		setLayout(new FlowLayout(FlowLayout.LEFT, 16, 2));
@@ -56,9 +57,18 @@ public class DocumentStatusBar extends JPanel {
 		add(zoomLabel);
 		add(selectionLabel);
 		add(modeLabel);
+		// Keep the document notice in its original slot when F8 toggles.
+		taskCellExtensionLabel.setVisible(false);
+		add(taskCellExtensionLabel);
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
+	}
+
+	void setTaskCellExtensionVisible(boolean visible) {
+		taskCellExtensionLabel.setVisible(visible);
+		revalidate();
+		repaint();
 	}
 
 	public void setMode(String modeKey) {

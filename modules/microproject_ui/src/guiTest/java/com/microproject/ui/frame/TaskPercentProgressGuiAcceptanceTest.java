@@ -81,19 +81,18 @@ class TaskPercentProgressGuiAcceptanceTest {
 				NormalTask task = (NormalTask) node.getImpl();
 				int row = onEdt(() -> sheet.taskNodeToViewRow(node));
 				State original = onEdt(() -> state(task));
-				clickCell(window.robot(), sheet, row, 1);
-				onEdt(() -> {
-					sheet.changeSelection(row, percent, false, false);
-					sheet.scrollRectToVisible(sheet.getCellRect(row, percent, true));
-					assertTrue(sheet.editCellAt(row, percent, null));
-					sheet.getEditorComponent().requestFocusInWindow();
-					return null;
-				});
-				GuiAcceptanceSupport.await(sheet::isEditing, "actual tracking editor did not open");
 				Robot robot = window.robot();
+				clickCell(robot, sheet, row, percent);
+				key(robot, KeyEvent.VK_F2);
+				GuiAcceptanceSupport.await(() -> sheet.isEditing() && sheet.getEditorComponent() instanceof JTextComponent field
+					&& field.isFocusOwner(), "physical F2 did not focus the progress editor");
 				robot.keyPress(KeyEvent.VK_CONTROL);
 				key(robot, KeyEvent.VK_A);
 				robot.keyRelease(KeyEvent.VK_CONTROL);
+				robot.waitForIdle();
+				assertEquals(onEdt(() -> ((JTextComponent) sheet.getEditorComponent()).getText()),
+					onEdt(() -> ((JTextComponent) sheet.getEditorComponent()).getSelectedText()),
+					"physical Ctrl+A must select the existing percentage before replacement");
 				key(robot, KeyEvent.VK_5);
 				key(robot, KeyEvent.VK_0);
 				robot.waitForIdle();
@@ -105,9 +104,28 @@ class TaskPercentProgressGuiAcceptanceTest {
 				assertEquals(8L * HOUR, fromTable.remaining());
 				assertEquals(16L * HOUR, fromTable.work());
 
-				clickCommand(window, "RibbonTopBarUndo");
-				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "task-table Undo did not restore progress");
+				// Observe the edited cell on the desktop; do not click a ribbon or transfer focus
+				// between the edit and keyboard history. A correct model alone can hide stale text.
+				Point pointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+				int half = percentTextWidth(robot, sheet, row, percent);
+				historyKey(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "task-table Ctrl+Z did not restore progress");
 				assertEquals(original, onEdt(() -> state(task)));
+				int zero = percentTextWidth(robot, sheet, row, percent);
+				assertTrue(half >= zero + 3, "Ctrl+Z must remove the extra digit in 50% without a click: 50%="
+					+ half + " px, 0%=" + zero + " px");
+				historyKey(robot, KeyEvent.VK_Y);
+				GuiAcceptanceSupport.await(() -> task.getActualWork(null) == 8L * HOUR, "task-table Ctrl+Y did not restore 50%");
+				assertEquals(fromTable, onEdt(() -> state(task)));
+				int redone = percentTextWidth(robot, sheet, row, percent);
+				assertTrue(Math.abs(redone - half) <= 2 && redone >= zero + 3,
+					"Ctrl+Y must paint the extra digit again: before=" + half + ", zero=" + zero + ", Redo=" + redone);
+				historyKey(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "one more Ctrl+Z must return to zero");
+				int undone = percentTextWidth(robot, sheet, row, percent);
+				assertTrue(Math.abs(undone - zero) <= 2 && redone >= undone + 3,
+					"second Undo must remove that digit again: first zero=" + zero + ", second zero=" + undone);
+				assertEquals(pointer, java.awt.MouseInfo.getPointerInfo().getLocation(), "mouse must stay still during keyboard history");
 				clickCell(robot, sheet, row, 1);
 				clickCommand(window, "RibbonPercentComplete50");
 				GuiAcceptanceSupport.await(() -> task.getActualWork(null) == 8L * HOUR, "physical fixed Ribbon command did not commit");
@@ -198,6 +216,39 @@ class TaskPercentProgressGuiAcceptanceTest {
 		});
 		window.activate();
 		GuiAcceptanceSupport.awaitLaidOut(window.window(), "main project window did not finish layout");
+	}
+
+	private static void historyKey(Robot robot, int keyCode) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		try { key(robot, keyCode); }
+		finally { robot.keyRelease(KeyEvent.VK_CONTROL); }
+		robot.waitForIdle();
+	}
+
+	private static int percentTextWidth(Robot robot, SpreadSheet sheet, int row, int column) throws Exception {
+		robot.waitForIdle();
+		Rectangle screen = onEdt(() -> {
+			Rectangle cell = sheet.getCellRect(row, column, false);
+			cell.grow(-3, -2); // exclude both borders and the keyboard focus outline
+			assertTrue(sheet.getVisibleRect().contains(cell), "progress text must be fully visible");
+			Point origin = sheet.getLocationOnScreen();
+			cell.translate(origin.x, origin.y);
+			return cell;
+		});
+		var image = robot.createScreenCapture(screen);
+		// Font antialiasing and cell focus can move glyphs horizontally by two pixels.
+		// Measure their horizontal extent, not their absolute position or exact subpixel ink.
+		int left = screen.width;
+		int right = -1;
+		for (int y = 0; y < screen.height; y++) for (int x = 0; x < screen.width; x++) {
+			int rgb = image.getRGB(x, y);
+			if (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255) < 384) {
+				left = Math.min(left, x);
+				right = Math.max(right, x);
+			}
+		}
+		assertTrue(right >= left, "the rendered percent must contain text");
+		return right - left + 1;
 	}
 
 	private static void clickCommand(GuiProjectWindow window, String command) throws Exception {

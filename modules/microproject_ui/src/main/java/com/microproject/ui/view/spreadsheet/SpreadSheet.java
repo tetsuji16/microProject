@@ -1994,6 +1994,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			NodeModelCache currentCache = commonModel.getCache();
 			if (currentCache != null) {
 				currentCache.removeNodeModelListener(this);
+				// The replaced model no longer backs this sheet; leave it off the cache's listeners (#2736).
+				currentCache.removeNodeModelListener(commonModel);
 			}
 		}
 		if (spreadSheetModel.getCache() != null) {
@@ -2607,7 +2609,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		setRowHeaderSelectionActive(false);
 		if (getSelectionModel().isSelectedIndex(activeRow)
 				&& getColumnModel().getSelectionModel().isSelectedIndex(activeColumn))
-			getSelection().setActiveCell(activeRow, activeColumn);
+			setTaskCellRangeActiveCell(activeRow, activeColumn);
 		else
 			getSelection().clearActiveCell();
 	}
