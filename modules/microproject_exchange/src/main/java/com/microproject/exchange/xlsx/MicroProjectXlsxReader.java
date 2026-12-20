@@ -510,7 +510,19 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 			}
 			return ExternalDuration.xlsxPlainMillis(value); // plain millis
 		}
-		return ExternalDuration.parseXlsxLagText(stringCell(row, column));
+		String text = stringCell(row, column).trim();
+		// Older writers stored the encoded long as a text cell too; decode it the same way as a numeric cell.
+		if (text.matches("-?\\d{1,19}")) {
+			try {
+				long value = Long.parseLong(text);
+				if (Math.abs(value) >= ENCODED_LAG_THRESHOLD) {
+					return decodeEncodedLag(value);
+				}
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		return ExternalDuration.parseXlsxLagText(text);
 	}
 
 	/**

@@ -291,6 +291,7 @@ public class XlsxSupportTest {
 			writeRow(tasks, 5, 5.0, 5.0, null, "ElapsedSucc", null);
 			writeRow(tasks, 6, 6.0, 6.0, null, "TextMillisSucc", null);
 			writeRow(tasks, 7, 7.0, 7.0, null, "ElapsedYearSucc", null);
+			writeRow(tasks, 8, 8.0, 8.0, null, "EncodedTextSucc", null);
 			org.apache.poi.ss.usermodel.Sheet resources = workbook.createSheet("Resources");
 			writeRow(resources, 0, "UID", "ID", "Name", "Notes", "Group", "Email", "MaxUnits");
 			org.apache.poi.ss.usermodel.Sheet assignments = workbook.createSheet("Assignments");
@@ -303,6 +304,9 @@ public class XlsxSupportTest {
 			writeRow(deps, 4, 5.0, 1.0, 0.0, "2.0ed");           // elapsed
 			writeRow(deps, 5, 6.0, 1.0, 0.0, "-3600250");       // summary writer uses text cells
 			writeRow(deps, 6, 7.0, 1.0, 0.0, "1ey");
+			// older writers stored the encoded long (unit flags in bits 57+) as a text cell
+			writeRow(deps, 7, 8.0, 1.0, 0.0, String.valueOf(com.microproject.datatype.Duration.getInstance(2,
+					com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS)));
 			workbook.write(out);
 		}
 
@@ -323,6 +327,12 @@ public class XlsxSupportTest {
 		assertEquals(50.0, percentLag.getDuration(), 0.0001);
 		var textLag = byName.get("TextMillisSucc").getPredecessors().get(0).getLag();
 		assertEquals(-3_600_250L, com.microproject.exchange.normalize.ExternalDuration.toMillis(textLag, null));
+		org.mpxj.Duration encodedTextLag = byName.get("EncodedTextSucc").getPredecessors().get(0).getLag();
+		assertEquals(org.mpxj.TimeUnit.DAYS, encodedTextLag.getUnits());
+		// Same decoding as a numeric cell holding the encoded long: two working days, not about 2^57 ms.
+		assertEquals(com.microproject.datatype.Duration.millis(com.microproject.datatype.Duration.getInstance(2,
+				com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS)) / 60000.0,
+				encodedTextLag.getDuration(), 0.0001);
 		var yearLag = byName.get("ElapsedYearSucc").getPredecessors().get(0).getLag();
 		long yearMillis = com.microproject.datatype.Duration.millis(
 				com.microproject.exchange.normalize.ExternalDuration.toMillis(yearLag, null));
