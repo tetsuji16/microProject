@@ -6,6 +6,7 @@
 package com.microproject.exchange;
 
 import java.io.IOException;
+import com.microproject.exchange.normalize.ExternalDuration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -519,6 +520,7 @@ final class MpoTaskExtensionsJson {
 					Assignment assignment = (Assignment) value;
 					AssignmentLevelingSplitState state = assignment.getLevelingSplitState();
 					if (state == null) continue;
+					checkLevelingDurations(state.beforeDuration(), state.generatedDuration());
 					Integer uid = serializedAssignmentUids.get(assignment);
 					if (uid == null) throw new IOException("Missing canonical MSPDI assignment identity for leveling split");
 					ObjectNode node = assignments.addObject();
@@ -553,7 +555,8 @@ final class MpoTaskExtensionsJson {
 			long uid = integralLong(node.path("assignmentUid"), "assignmentUid");
 			long beforeDuration = integralLong(node.path("beforeDuration"), "beforeDuration");
 			long generatedDuration = integralLong(node.path("generatedDuration"), "generatedDuration");
-			if (uid <= 0L || beforeDuration < 0L || generatedDuration < 0L || !seen.add(Long.valueOf(uid)))
+			checkLevelingDurations(beforeDuration, generatedDuration);
+			if (uid <= 0L || !seen.add(Long.valueOf(uid)))
 				throw new IOException("Invalid or duplicate MPO assignment leveling identity");
 			Assignment assignment = findAssignmentByUniqueId(project, uid);
 			if (assignment == null) throw new IOException("MPO assignment leveling split references an unknown assignment uid=" + uid);
@@ -586,6 +589,11 @@ final class MpoTaskExtensionsJson {
 		}
 		for (AssignmentSplitReplacement replacement : replacements)
 			replacement.assignment().restoreLevelingSplitState(replacement.state());
+	}
+
+	private static void checkLevelingDurations(long before, long generated) throws IOException {
+		if (before < 0L || generated < 0L || !ExternalDuration.supportsMillis(before) || !ExternalDuration.supportsMillis(generated))
+			throw new IOException("Invalid or duplicate MPO assignment leveling identity");
 	}
 
 	static Assignment findAssignmentByUniqueId(Project project, long uniqueId) {
