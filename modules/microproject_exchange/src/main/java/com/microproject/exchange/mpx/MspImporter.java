@@ -229,6 +229,9 @@ public class MspImporter {
 		restoreImportedAssignmentScheduleDelays();
 		state.validatePostSchedule();
 
+		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
+			com.microproject.exchange.mpp.MppAssignmentFields.capturePlaceholders(project, mpxProjectFile);
+		}
 		progress.updateProgress(1f, "Completed");
 		return project;
 	}
@@ -1047,6 +1050,18 @@ public class MspImporter {
 		importTaskSnapshots(mpxTask, task);
 		if (importTaskWorkSplits && task instanceof NormalTask normalTask)
 			MpxTaskConverter.importWorkSplits(mpxTask, normalTask, state);
+		// Preserve the dates recorded in MPP when a single continuous work range
+		// is recalculated against a different imported calendar.
+		if (Integer.valueOf(9).equals(mpxProjectFile.getProjectProperties().getMppFileType())
+				&& task instanceof NormalTask imported && mpxTask.getStart() != null && mpxTask.getFinish() != null
+				&& mpxTask.getWorkSplits() != null && mpxTask.getWorkSplits().size() == 1) {
+			long start = com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(mpxTask.getStart());
+			long finish = com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(mpxTask.getFinish());
+			state.addPostScheduleValidation(() -> {
+				imported.getCurrentSchedule().setStart(start);
+				imported.getCurrentSchedule().setFinish(finish);
+			});
+		}
 		importAssignments(mpxTask, task);
 		matchDefaultAssignmentToImportedDuration(mpxTask, task);
 		// MS Project stores task % complete separately from assignment % work

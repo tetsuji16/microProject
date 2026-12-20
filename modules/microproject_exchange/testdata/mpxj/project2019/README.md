@@ -1,6 +1,6 @@
 # Project 2019 MPP14 compatibility fixtures
 
-These eight files are the generated MPP and companion MSPDI XML from MPXJ's
+The 21 MPP files and 19 companion MSPDI XML files are from MPXJ's
 pinned public test-data corpus. They are included under the upstream MPXJ
 repository's LGPL-2.1 license; the applicable license text is
 [`../LICENSE-LGPL-2.1.txt`](../LICENSE-LGPL-2.1.txt). The fixture files are not
@@ -14,6 +14,11 @@ MPXJ's `junit/GenerateTestData.bas` at that revision selects Project 2019 when
 MPP14 project and an MSPDI companion. The companion files report exact build
 `16.0.10730.20102`. This identifies the corpus as Project 2019-generated data;
 it is not a claim that Project 365 or Project 2024 generated these files.
+
+Upstream provides no paired XML for project-properties or project-valuelists.
+Mpp14CorpusTest compares selected fields in all 21 original and exported MPP
+files using MPXJ. It edits a task name where possible. It does not compare
+every XML file or validate lookup definitions, views, or formatting.
 
 The companion MSPDI files and upstream MPXJ tests provide an oracle independent
 of microProject's MPP reader. `MpxExportTrackingTest.project2019Mpp14FixturesMatchIndependentManifestAndMpoReload`

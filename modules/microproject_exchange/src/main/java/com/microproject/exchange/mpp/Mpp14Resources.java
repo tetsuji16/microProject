@@ -59,6 +59,16 @@ final class Mpp14Resources {
 			names.text(uid, 10, resource.getCode());
 			names.text(uid, 35, resource.getEmailAddress());
 			names.text(uid, 299, resource.getMaterialLabel());
+			for (int i = 1; i <= 30; i++) {
+				int key = i <= 2 ? 7 + i : i <= 5 ? 27 + i : i <= 10 ? 91 + i : 214 + i;
+				names.text(uid, key, resource.getText(i));
+			}
+			for (int i = 1; i <= 20; i++) {
+				Number value = resource.getNumber(i);
+				if (value != null) {
+					names.number(uid, i <= 5 ? 111 + i : 199 + i, value.doubleValue());
+				}
+			}
 		}
 		table(streams, "TBkndRsc", resources, 37, 188, 50, 50);
 		int resourceIndex = 0;
@@ -70,6 +80,13 @@ final class Mpp14Resources {
 				streams.get(path("TBkndRsc", "Fixed2Meta"))[16 + resourceIndex * 50 + 8] |= 0x10;
 			} else if (resource.getType() != ResourceType.NON_LABOR) {
 				streams.get(path("TBkndRsc", "FixedMeta"))[16 + resourceIndex * 37 + 12] |= 0x10;
+			}
+			byte[] meta = streams.get(path("TBkndRsc", "FixedMeta"));
+			for (int i = 1; i <= 20; i++) {
+				if (resource.getFlag(i)) {
+					int bit = i <= 10 ? 6 + i % 10 : i - 4;
+					setBit(meta, 16 + resourceIndex * 37 + (i <= 10 ? 19 : 24), bit);
+				}
 			}
 			resourceIndex++;
 		}
@@ -95,6 +112,9 @@ final class Mpp14Resources {
 			row.putDouble(102, number(assignment.getRemainingCost()) * 100);
 			assignments.add(row.array());
 			int uid = assignment.getUniqueID();
+			for (int i = 1; i <= 30; i++) {
+				details.text(uid, i <= 10 ? 87 + i : 207 + i, assignment.getText(i));
+			}
 			for (int slot = 0; slot <= 10; slot++) {
 				int workField = slot == 0 ? 16 : 280 + 9 * slot;
 				int startField = slot == 0 ? 146 : workField + 6;
@@ -111,6 +131,16 @@ final class Mpp14Resources {
 			}
 		}
 		table(streams, "TBkndAssn", assignments, 34, 110, 53, 48);
+		byte[] assignmentMeta = streams.get(path("TBkndAssn", "FixedMeta"));
+		int offset = 16;
+		for (ResourceAssignment assignment : project.getResourceAssignments()) {
+			for (int i = 1; i <= 20; i++) {
+				if (assignment.getFlag(i)) {
+					setBit(assignmentMeta, offset + (i <= 10 ? 20 : 25), i <= 10 ? i % 10 : i - 8);
+				}
+			}
+			offset += 34;
+		}
 		details.write(streams, path("TBkndAssn", ""));
 
 		List<byte[]> links = new ArrayList<>();
@@ -144,6 +174,10 @@ final class Mpp14Resources {
 		streams.put(path(name, "FixedMeta"), Mpp14Binary.fixedMeta(metaSize, rows.size(), rowSize));
 		streams.put(path(name, "Fixed2Data"), new byte[Math.multiplyExact(rows.size(), row2Size)]);
 		streams.put(path(name, "Fixed2Meta"), Mpp14Binary.fixedMeta(meta2Size, rows.size(), row2Size));
+	}
+
+	private static void setBit(byte[] data, int offset, int bit) {
+		data[offset + bit / 8] |= (byte) (1 << (bit % 8));
 	}
 
 	private static String path(String table, String stream) {

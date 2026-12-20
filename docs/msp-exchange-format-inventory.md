@@ -95,6 +95,14 @@ Run the standalone checks without installing Project:
 .\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*ProjectWriterFactoryTest" --console=plain
 ```
 
+Mpp14CorpusTest imports 21 Project 2019 files and compares original and
+exported MPP data through MPXJ. It checks task names (including Japanese
+edits), dates, progress, selected custom fields and assignment counts.
+Seven files have no ordinary tasks. Assignment text and flags and the
+distinction between missing rows and implicit unassigned work depend on
+in-memory import metadata that does not survive an MPO save and reload.
+These checks do not establish that Project Desktop accepts the output.
+
 The ten-generation regression begins with Project 2019's task-links MPP.
 At every generation it checks 16 user tasks (UID, scheduled start and finish,
 progress) and eight dependencies (endpoints, type and [lag in tenths of a

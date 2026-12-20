@@ -138,6 +138,15 @@ final class Mpp14Tasks {
 			}
 			for (int field = 1; field <= 10; field++) {
 				variable.date(uid, 264 + field, task.getDate(field));
+				int startField = field <= 5 ? 49 + field * 3 : 270 + field * 2;
+				variable.date(uid, startField, task.getStart(field));
+				variable.date(uid, startField + 1, task.getFinish(field));
+				Duration custom = task.getDuration(field);
+				if (custom != null) {
+					variable.integer(uid, field <= 3 ? 102 + field : 271 + field, tenths(custom, project));
+					variable.add(uid, field <= 3 ? 182 + field : 333 + field,
+						Mpp14Binary.buffer(2).putShort((short) Mpp14Properties.durationUnits(custom.getUnits())).array());
+				}
 				if (task.getCost(field) != null) {
 					variable.number(uid, field <= 3 ? 105 + field : 254 + field, currency(task.getCost(field)));
 				}

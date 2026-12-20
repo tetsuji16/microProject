@@ -66,6 +66,9 @@ public class MpxAssignmentConverter {
 			fromFixedMaterial(mpxAssignment, assignment, task, resource, state);
 			return;
 		}
+		if (snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null) {
+			com.microproject.exchange.mpp.MppAssignmentFields.capture(task.getProject(), assignment, mpxAssignment);
+		}
 		boolean customWorkContour = MpxjApi.hasCustomWorkContour(mpxAssignment);
 		int workContourType = customWorkContour ? 0 : MpxjApi.workContourId(mpxAssignment);
 		MpxImportState.RawMspdiAssignmentWork rawWork = customWorkContour || state.isNativeMpoSnapshot()
