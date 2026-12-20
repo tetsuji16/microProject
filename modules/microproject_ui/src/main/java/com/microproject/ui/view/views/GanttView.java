@@ -258,9 +258,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	private void applyBarStyle(boolean trackingStyle) {
 		currentBarStyleName = trackingStyle ? "Tracking" : DEFAULT_GANTT_BAR_STYLE;
-		// Both profiles use the registered task geometry; the renderer resolves
-		// individual formats from the selected profile, not a localized dictionary key.
-		if (gantt != null) gantt.setTrackingView(trackingStyle);
+		// A layout preset changes presentation, never which actual view owns task overrides.
+		if (gantt != null) gantt.setTrackingBarStyle(trackingStyle);
 	}
 
 	protected JScrollPane createLeftScrollPane() {
@@ -304,6 +303,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.setAnnotationPosition(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarTextPosition());
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());
 		gantt.setDefaultMilestoneShape(documentFrame.getGraphicManager().getPreferences().getDefaultMilestoneShape());
+		gantt.setTrackingView(tracking);
 		applyBarStyle(project.getGanttBarFormatOverrides().usesTracking(tracking));
 		gantt.setProgressLineEnabled(tracking ? trackingProgressLineEnabled : standardProgressLineEnabled);
 		gantt.setBarStyles((BarStyles) Dictionary.get(BarStyles.category, DEFAULT_GANTT_BAR_STYLE));
@@ -1089,7 +1089,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		}
 		this.tracking = tracking;
 		if (gantt != null) {
-			applyBarStyle(project.getGanttBarFormatOverrides().usesTracking(tracking));
+			gantt.setTrackingView(tracking);
+		applyBarStyle(project.getGanttBarFormatOverrides().usesTracking(tracking));
 			gantt.setProgressLineEnabled(tracking ? trackingProgressLineEnabled : standardProgressLineEnabled);
 		}
 		HelpUtil.addDocHelp(this,tracking ? "Tracking_Gantt_Chart":"Gantt_Chart");

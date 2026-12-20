@@ -379,6 +379,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return transform instanceof CommonTransform && ((CommonTransform) transform).isShowAssignments();
 	}
 
+	/** A compact current-schedule band leaves a visible gap above the existing baseline lane.
+	 * Keep the same date extents, centre line and pointer target in both layouts. */
+	private Rectangle2D trackingPaintBounds(Rectangle2D body) {
+		if (!(graphInfo instanceof Gantt chart) || !chart.isTrackingBarStyle()) return body;
+		double height = Math.min(body.getHeight(), Math.max(3d, body.getHeight() * 0.65d));
+		return new Rectangle2D.Double(body.getX(), body.getCenterY() - height / 2d, body.getWidth(), height);
+	}
+
 	void paintTaskCapsuleTrack(Graphics2D g2, Rectangle2D bounds, Color taskColor, Color accentColor,
 			double progressRatio, boolean hasIndividualColor) {
 		// A chosen middle color styles the task bar, not the progress overlay.
@@ -646,14 +654,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 						GanttShapePainter.paintSummary(g2, summaryBounds, statusColor, progressFillColor, accentColor,
 								progressRatio, palette, isTextureEnabled());
 					else if (GanttBarSupport.shouldUseModernCapsuleBar(format))
-						paintTaskCapsuleTrack(g2, barBounds, statusColor, accentColor, progressRatio,
+						paintTaskCapsuleTrack(g2, trackingPaintBounds(barBounds), statusColor, accentColor, progressRatio,
 								getIndividualBarFormat(node, format).getMiddleRgb() != null);
 					else
 						drawConfiguredShape(format.getMiddle(), g2, width, height, x, y, statusColor, accentColor, barBounds, true);
 
 					// draw middle before ends
 					if (shouldPaintProgressOverlay(node, format) && !(format != null && "Bar.summary".equals(format.getId()))){
-						double progressHeight = config.getGanttProgressBarHeight();
+						double progressHeight = Math.min(config.getGanttProgressBarHeight(), trackingPaintBounds(barBounds).getHeight());
 						Rectangle2D progressBounds = GanttBarSupport.progressOverlayBounds(x, y, width, progressHeight, progressRatio);
 						if (progressBounds != null) {
 							GanttShapePainter.paintCapsule(g2, progressBounds, progressFillColor, accentColor, false, palette, isTextureEnabled());

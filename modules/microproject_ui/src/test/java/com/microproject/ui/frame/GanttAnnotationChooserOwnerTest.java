@@ -203,15 +203,21 @@ class GanttAnnotationChooserOwnerTest {
 						return JOptionPane.OK_OPTION;
 					});
 					assertFalse(view.isTracking());
-					assertEquals("TrackingGantt", view.getGantt().getFormatViewName());
+					assertTrue(view.getGantt().isTrackingBarStyle());
+					assertEquals("Gantt", view.getGantt().getFormatViewName());
 					manager.showLayoutChooser(frame, panel -> {
 						var styles = (JComboBox<?>) panel.getComponent(3);
 						assertEquals("Tracking", styles.getSelectedItem());
 						styles.setSelectedItem("standard");
 						return JOptionPane.CANCEL_OPTION;
 					});
-					assertEquals("TrackingGantt", view.getGantt().getFormatViewName());
+					assertTrue(view.getGantt().isTrackingBarStyle());
+					assertEquals("Gantt", view.getGantt().getFormatViewName());
 					frame.activateTrackingGanttView();
+					assertEquals("TrackingGantt", view.getGantt().getFormatViewName());
+					view.setBarStyles("standard");
+					assertFalse(view.getGantt().isTrackingBarStyle());
+					assertEquals("TrackingGantt", view.getGantt().getFormatViewName());
 					frame.activateGanttView();
 					assertEquals("Tracking", view.getCurrentBarStyleName());
 				});
