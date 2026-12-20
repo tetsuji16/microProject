@@ -64,6 +64,7 @@ public class HelpUtil implements KeyEventDispatcher {
 		var manager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
 		manager.addKeyEventDispatcher(this);
 		manager.addPropertyChangeListener("activeWindow", event -> gesture.cancel());
+		manager.addPropertyChangeListener("focusOwner", event -> gesture.cancel());
 				
 	}
 	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
@@ -140,7 +141,7 @@ public class HelpUtil implements KeyEventDispatcher {
 			gesture.clear();
 			return false;
 		}
-		return gesture.dispatch(event, KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow(),
+		return gesture.dispatch(event, KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(),
 			HelpUtil::contextualHelpUrl, BrowserControl::displayURL);
 	}
 
