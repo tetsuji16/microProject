@@ -1,3 +1,6 @@
 # Exact existing exchange references to Swing/AWT (#1875).
 # exchange is a format adapter and must not gain new Swing/AWT references.
+# A new entry needs a reason line; an entry whose code has moved out must be removed
+# (verifyArchitectureBoundaries).
+
 # Empty: exchange must not reference Swing or AWT.
