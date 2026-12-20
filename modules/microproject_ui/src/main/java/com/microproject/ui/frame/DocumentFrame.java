@@ -316,7 +316,10 @@ public class DocumentFrame extends NamedFrame implements
 		if (timelineSplit != null) {
 			timelineFocus.detach();
 			remove(timelineSplit);
+			timelineSplit = null;
 		}
+		else if (taskInspectorSplit != null)
+			remove(taskInspectorSplit);
 		else if (mainView != null)
 			remove(mainView);
 		mainView = new MainView();
@@ -334,11 +337,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskInspectorSplit.setDividerSize(0);
 		taskInspectorSplit.setResizeWeight(0.0);
 		taskInspectorSplit.setDividerLocation(0);
-		timelineSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, null, taskInspectorSplit);
-		timelineSplit.setBorder(null);
-		timelineSplit.setDividerSize(0);
-		timelineSplit.setDividerLocation(0);
-		add(timelineSplit, BorderLayout.CENTER);
+		add(taskInspectorSplit, BorderLayout.CENTER);
 		add(statusBar, BorderLayout.SOUTH);
 		updateStatusBarZoom();
 
@@ -584,13 +583,23 @@ public class DocumentFrame extends NamedFrame implements
 		if (show && activeTopView instanceof GanttView view && view.getGantt() != null
 				&& view.getGantt().getInteractor() != null)
 			view.getGantt().getInteractor().cancelSplitMode();
-		timelineSplit.setTopComponent(show ? getTimelineView() : null);
-		timelineSplit.setDividerSize(show ? javax.swing.UIManager.getInt("SplitPane.dividerSize") : 0);
-		timelineSplit.setDividerLocation(show ? Math.min(200, Math.max(50, getHeight() / 3)) : 0);
+		if (show) {
+			remove(taskInspectorSplit);
+			timelineSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, getTimelineView(), taskInspectorSplit);
+			timelineSplit.setBorder(null);
+			timelineSplit.setDividerLocation(Math.min(200, Math.max(50, getHeight() / 3)));
+			add(timelineSplit, BorderLayout.CENTER);
+		} else {
+			remove(timelineSplit);
+			timelineSplit.setTopComponent(null);
+			timelineSplit.setBottomComponent(null);
+			timelineSplit = null;
+			add(taskInspectorSplit, BorderLayout.CENTER);
+		}
 		timelineFocus.track(show);
 		menuManager.setActionSelected(ACTION_TIMELINE, show);
-		timelineSplit.revalidate();
-		timelineSplit.repaint();
+		revalidate();
+		repaint();
 	}
 
 	void doCalendarViewDialog() {
