@@ -160,6 +160,7 @@ class TaskInspectorPanelTest {
 		designB.setName("Design");
 		project.connectTask(designB);
 		designB.setWbsParent(phaseB);
+		designB.setId(1234); // an ID of four digits is shown without a grouping separator
 		NormalTask unique = new NormalTask(project);
 		unique.setName("Unique predecessor");
 		project.connectTask(unique);
@@ -190,7 +191,7 @@ class TaskInspectorPanelTest {
 			assertTrue(a != null && b != null, "duplicate-name links must carry the hierarchy: " + renderedButtons(links));
 			assertTrue(!a.getText().equals(b.getText()), a.getText());
 			assertTrue(a.getText().contains("ID " + designA.getId()), a.getText());
-			assertTrue(b.getText().contains("ID " + designB.getId()), b.getText());
+			assertTrue(b.getText().contains("ID 1234,") || b.getText().contains("ID 1234、"), b.getText());
 			assertEquals(a.getToolTipText(), a.getAccessibleContext().getAccessibleName());
 			a.doClick();
 			panel.showTask(designA);

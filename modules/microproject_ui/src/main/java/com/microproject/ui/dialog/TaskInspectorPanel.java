@@ -182,7 +182,7 @@ public final class TaskInspectorPanel extends JPanel {
 			path.insert(0, parent.getName());
 		}
 		String wbs = predecessor.getWbs() == null ? "" : predecessor.getWbs();
-		String text = format("TaskInspector.PredecessorIdentity", predecessor.getId(), wbs,
+		String text = format("TaskInspector.PredecessorIdentity", Long.toString(predecessor.getId()), wbs,
 			path.length() == 0 ? Messages.getString("TaskInspector.TopLevel") : path.toString());
 		String document = null;
 		if (predecessor.isExternal()) document = predecessor.getExternalProjectFile();
