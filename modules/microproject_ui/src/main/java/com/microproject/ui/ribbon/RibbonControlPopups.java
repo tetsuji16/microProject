@@ -693,7 +693,11 @@ final class RibbonControlPopups {
 		});
 	}
 
-	private static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup) {
+	static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup) {
+		return popupToggle(trigger, popup, () -> popup.show(trigger, 0, trigger.getHeight()));
+	}
+
+	static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup, Runnable show) {
 		class Toggle implements ActionListener, PopupMenuListener {
 			private java.awt.event.MouseEvent dismissedBy;
 
@@ -731,7 +735,7 @@ final class RibbonControlPopups {
 					MenuSelectionManager.defaultManager().clearSelectedPath();
 					popup.setVisible(false);
 				} else if (trigger.isShowing() && trigger.isEnabled()) {
-					popup.show(trigger, 0, trigger.getHeight());
+					show.run();
 				}
 			}
 		}
