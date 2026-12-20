@@ -31,12 +31,14 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import javax.swing.JToolTip;
 import javax.swing.JViewport;
 import javax.swing.UIManager;
 import javax.swing.undo.AbstractUndoableEdit;
@@ -524,6 +526,21 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		graphics.setColor(edge.getRed() + edge.getGreen() + edge.getBlue() >= 384 ? Color.BLACK : Color.WHITE);
 		graphics.drawLine(marker.x, marker.y, marker.x, marker.y);
 		graphics.setColor(before);
+	}
+
+	// Observe only our own Swing-created tooltip, not menus or ad-hoc popups.
+	private transient WeakReference<JToolTip> swingTooltip;
+
+	@Override
+	public JToolTip createToolTip() {
+		JToolTip tip = super.createToolTip();
+		swingTooltip = new WeakReference<>(tip);
+		return tip;
+	}
+
+	JToolTip visibleSwingTooltip() {
+		JToolTip tip = swingTooltip == null ? null : swingTooltip.get();
+		return tip != null && tip.isShowing() && tip.getComponent() == this ? tip : null;
 	}
 
 	/** Task details on a bar; every other chart point keeps the chart-wide hint. */

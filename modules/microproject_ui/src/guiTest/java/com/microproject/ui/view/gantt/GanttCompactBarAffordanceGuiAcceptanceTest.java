@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractAction;
@@ -54,6 +55,7 @@ import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Task;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
@@ -308,7 +310,7 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 		importer.setFileName(copy.toString());
 		importer.importFile();
 		var project = importer.getProject();
-		Task source = project.getTaskList().stream().filter(t -> t.getId() == 6).findFirst().orElseThrow();
+		NormalTask source = (NormalTask) project.getTaskList().stream().filter(t -> t.getId() == 6).findFirst().orElseThrow();
 		Task target = project.getTaskList().stream().filter(t -> t.getId() == 7).findFirst().orElseThrow();
 		try (var ui = GuiProjectWindow.open(project)) {
 			var view = (GanttView) ui.manager().getCurrentFrame().getActiveTopView();
@@ -408,6 +410,33 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 				keyTap(robot, KeyEvent.VK_ESCAPE);
 				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> !hasLiveTooltip(gantt)),
 					"ordinary tooltip must still dismiss on Escape");
+
+				var unrelatedEscape = new AtomicInteger();
+				var localListener = new KeyAdapter() {
+					@Override public void keyPressed(KeyEvent event) {
+						if (event.getKeyCode() == KeyEvent.VK_ESCAPE && event.getModifiersEx() == 0) {
+							unrelatedEscape.incrementAndGet();
+							event.consume();
+						}
+					}
+				};
+				SwingUiDispatcher.runAndWait(() -> {
+					assertTrue(gantt.getInteractor().setSplitMode());
+					gantt.addKeyListener(localListener);
+				});
+				try {
+					assertTrue(SwingUiDispatcher.callAndWait(() -> gantt.isFocusOwner() && !hasLiveTooltip(gantt)));
+					keyTap(robot, KeyEvent.VK_ESCAPE);
+					GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "another local handler's Escape");
+					assertEquals(1, unrelatedEscape.get(), "the local consumer must receive the physical Esc");
+					assertTrue(SwingUiDispatcher.callAndWait(() -> gantt.getInteractor().isSplitMode()),
+						"an unrelated consumed Escape with no Gantt tooltip must not cancel Split");
+				} finally {
+					SwingUiDispatcher.runAndWait(() -> {
+						gantt.removeKeyListener(localListener);
+						gantt.getInteractor().cancelSplitMode();
+					});
+				}
 			} finally {
 				SwingUiDispatcher.runAndWait(() -> {
 					tips.setInitialDelay(originalInitial);

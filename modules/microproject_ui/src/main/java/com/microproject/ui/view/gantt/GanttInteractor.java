@@ -33,6 +33,8 @@ import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
@@ -1032,6 +1034,7 @@ public class GanttInteractor extends GraphInteractor{
 		splitArm = new Object();
 		focusManager.addPropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
 		focusManager.addKeyEventDispatcher(splitModeEscapeObserver);
+		getGraph().addHierarchyListener(splitModeVisibilityListener);
 		getGraph().requestFocusInWindow();
 		return true;
     }
@@ -1047,8 +1050,10 @@ public class GanttInteractor extends GraphInteractor{
 	 * chart default at once.
 	 */
 	public void cancelSplitMode() {
-		if (state != SPLIT)
+		if (state != SPLIT) {
+			removeSplitModeListeners();
 			return;
+		}
 		state = NOTHING_SELECTED;
 		selectedInterval = null;
 		removeSplitModeListeners();
@@ -1067,7 +1072,8 @@ public class GanttInteractor extends GraphInteractor{
 	 */
 	void splitModeFocusOwnerChanged(Object newOwner) {
 		if (state == SPLIT && newOwner instanceof Component owner && owner != getGraph()
-			&& !(owner instanceof AbstractButton) && owner != SwingUtilities.getRootPane(getGraph()))
+			&& !(owner instanceof AbstractButton && SwingUtilities.getRootPane(owner) == SwingUtilities.getRootPane(getGraph()))
+			&& owner != SwingUtilities.getRootPane(getGraph()))
 			cancelSplitMode();
 	}
 
@@ -1078,6 +1084,7 @@ public class GanttInteractor extends GraphInteractor{
 		if (keyboard != null) {
 			keyboard.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
 			keyboard.removeKeyEventDispatcher(splitModeEscapeObserver);
+			getGraph().removeHierarchyListener(splitModeVisibilityListener);
 		}
 	}
 
@@ -1087,10 +1094,12 @@ public class GanttInteractor extends GraphInteractor{
 	private boolean observeSplitEscape(KeyEvent event) {
 		if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_ESCAPE
 				&& event.getModifiersEx() == 0 && !event.isConsumed()
-				&& event.getComponent() == getGraph() && ownsFocusedSplit()) {
+				&& event.getComponent() instanceof Gantt chart && chart == getGraph() && ownsFocusedSplit()) {
+			JToolTip tip = chart.visibleSwingTooltip();
+			if (tip == null) return false;
 			Object arm = splitArm;
 			SwingUtilities.invokeLater(() -> {
-				if (splitArm == arm && event.isConsumed() && ownsFocusedSplit())
+				if (splitArm == arm && event.isConsumed() && !tip.isShowing() && ownsFocusedSplit())
 					cancelSplitMode();
 			});
 		}
@@ -1121,6 +1130,10 @@ public class GanttInteractor extends GraphInteractor{
 	private KeyboardFocusManager splitModeKeyboard;
 	private Object splitArm;
 	private final KeyEventDispatcher splitModeEscapeObserver = this::observeSplitEscape;
+	private final HierarchyListener splitModeVisibilityListener = event -> {
+		if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !getGraph().isShowing())
+			cancelSplitMode();
+	};
 
 	private static final String PERMANENT_FOCUS_OWNER = "permanentFocusOwner";
 	private final PropertyChangeListener splitModeFocusOwnerListener =
