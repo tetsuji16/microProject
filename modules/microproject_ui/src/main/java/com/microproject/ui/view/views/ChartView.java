@@ -65,10 +65,9 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 	MenuManager menuManager;
 	DocumentFrame documentFrame;
 	private ChartLegend chartLegend;
-	private final com.microproject.node.transform.ViewConfiguration filterConfiguration;
 
 	public com.microproject.node.transform.ViewConfiguration getFilterConfiguration() {
-		return filterConfiguration;
+		return chartInfo.getFilterConfiguration();
 	}
 	private Consumer<Object> transformerClosure;
 	/**
@@ -85,7 +84,6 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 		chartInfo = new ChartInfo();
 		chartInfo.setProject(documentFrame.getProject());
 		chartInfo.setMode(mode);
-		filterConfiguration = com.microproject.node.transform.ViewConfiguration.createLocalView(mode.getViewAction());
 		chartInfo.setChartView(this);
 		chartInfo.setCache(getCache());
 		setDeltaDivider(GraphicConfiguration.getInstance().getRowChartHeaderWidth());
@@ -213,7 +211,7 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 	NodeModelCache cache = null;
 	public NodeModelCache getCache() {
 		if (cache == null)
-			cache = new ViewNodeModelCache(documentFrame.getResourceNodeModelCache(), chartInfo.getMode().getViewAction(), transformerClosure, filterConfiguration);
+			cache = new ViewNodeModelCache(documentFrame.getResourceNodeModelCache(), chartInfo.getMode().getViewAction(), transformerClosure, getFilterConfiguration());
 		return cache;
 	}
 

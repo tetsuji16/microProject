@@ -1595,6 +1595,11 @@ public class DocumentFrame extends NamedFrame implements
 		activateTopView(getResourceView(),ACTION_RESOURCES);
 	}
 
+	/** Gantt, Tracking Gantt and Task Sheet share a component but not an active view. */
+	public boolean isStandardGanttViewActive() {
+		return ganttView != null && activeTopView == ganttView && ACTION_GANTT.equals(getTopViewId());
+	}
+
 	public void activateGanttView() {
 		getGanttView().setBarStyles("standard");
 		getGanttView().setTracking(false);
@@ -1668,6 +1673,11 @@ public class DocumentFrame extends NamedFrame implements
 			selectionListener.selectionChanged(lastSelectionEvent);
 	}
 
+	boolean isActiveBottomView(String viewName) {
+		return activeBottomView != null && activeBottomView == mainView.getBottomComponent()
+			&& viewName.equals(lastBottomButton);
+	}
+
 	public void deactivateBottomView() {
 		if (activeBottomView != null)
 			lastBottomViewName = lastBottomButton;
@@ -1696,7 +1706,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** The document-local logical filter pane, retained while the ribbon owns focus. */
 	ChartView getNamedFilterChart() {
-		return resourceGraphFocus.isActive() && activeBottomView instanceof ChartView chart ? chart : null;
+		return activeBottomView instanceof ChartView chart && resourceGraphFocus.isActive() ? chart : null;
 	}
 
 	/** The Resource Graph view while it is the active pane, otherwise null. */

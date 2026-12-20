@@ -155,7 +155,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	private void syncNamedFilter() {
 		if (filterComboBox == null)
 			return;
-		String id = chartInfo.getChartView().getFilterConfiguration().getTransform().getUserFilterId();
+		String id = chartInfo.getFilterConfiguration().getTransform().getUserFilterId();
 		for (int i = 0; i < filterComboBox.getItemCount(); i++) {
 			if (filterComboBox.getItemAt(i) instanceof CommonTransformFactory option && option.getId().equals(id)) {
 				if (!option.equals(filterComboBox.getSelectedItem()))
@@ -230,7 +230,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	void initControls() {
 		chartInfo.setAxisPanel(new AxisPanel(chartInfo));
 		filterComboBox=new TransformComboBox(null,MenuActionConstants.ACTION_CHOOSE_FILTER,TransformComboBoxModel.FILTER);
-		filterComboBox.setView(chartInfo.getChartView().getFilterConfiguration());
+		filterComboBox.setView(chartInfo.getFilterConfiguration());
 		filterComboBox.addActionListener(new ActionListener() {
 
 			public void actionPerformed(ActionEvent e) {
