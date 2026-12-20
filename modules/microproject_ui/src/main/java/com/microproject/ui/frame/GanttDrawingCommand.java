@@ -59,6 +59,8 @@ final class GanttDrawingCommand {
 		var add = new JRadioButton(menu.getString("RibbonGanttDrawings.add"), true);
 		var draw = new JRadioButton(menu.getString("RibbonGanttDrawings.drag"));
 		draw.setName("ganttDrawRectangle");
+		var line = new JRadioButton(menu.getString("RibbonGanttDrawings.dragLine"));
+		line.setName("ganttDrawLine");
 		var textBox = new JRadioButton(menu.getString("RibbonGanttDrawings.dragText"));
 		textBox.setName("ganttDrawTextBox");
 		var input = new JTextField(20);
@@ -67,20 +69,20 @@ final class GanttDrawingCommand {
 		textBox.addItemListener(e -> input.setEnabled(textBox.isSelected()));
 		var remove = new JRadioButton(menu.getString("RibbonGanttDrawings.remove"));
 		remove.setName("ganttDrawingRemove");
-		var group = new ButtonGroup(); group.add(add); group.add(remove); group.add(draw); group.add(textBox);
+		var group = new ButtonGroup(); group.add(add); group.add(remove); group.add(draw); group.add(line); group.add(textBox);
 		remove.setEnabled(choices.getItemCount() != 0);
 		choices.setEnabled(false);
 		remove.addItemListener(e -> choices.setEnabled(remove.isSelected()));
 		var label = new JLabel(menu.getString("RibbonGanttDrawings.select"));
 		label.setLabelFor(choices);
 		var panel = new JPanel(new GridLayout(0, 1)); panel.add(new JLabel(initial.task().getName()));
-		panel.add(add); panel.add(draw); panel.add(textBox); panel.add(input); panel.add(remove); panel.add(label); panel.add(choices);
+		panel.add(add); panel.add(draw); panel.add(line); panel.add(textBox); panel.add(input); panel.add(remove); panel.add(label); panel.add(choices);
 		if (PopupDialogSupport.showConfirmDialog(manager.getFrame(), panel, menu.getString("RibbonGanttDrawings.text"),
 				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
 		Target now = target(manager);
 		if (!initial.equals(now) || project.getMutationState().revision() != rev) return;
-		if (draw.isSelected() || textBox.isSelected()) {
-			var kind = draw.isSelected() ? GanttDrawing.Kind.RECTANGLE : GanttDrawing.Kind.TEXT_BOX;
+		if (draw.isSelected() || line.isSelected() || textBox.isSelected()) {
+			var kind = draw.isSelected() ? GanttDrawing.Kind.RECTANGLE : line.isSelected() ? GanttDrawing.Kind.LINE : GanttDrawing.Kind.TEXT_BOX;
 			String text = textBox.isSelected() ? input.getText() : "";
 			SwingUtilities.invokeLater(() -> {
 				if (initial.equals(target(manager))) now.chart().armDrawingGesture(
