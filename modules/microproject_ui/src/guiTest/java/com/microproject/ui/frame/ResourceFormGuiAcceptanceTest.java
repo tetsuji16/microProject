@@ -12,11 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
-import java.awt.event.InputEvent;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +24,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.collaboration.CollaborationSession;
+import com.microproject.collaboration.CollaborationUserIdentity;
 import com.microproject.configuration.Configuration;
 import com.microproject.datatype.Rate;
 import com.microproject.exchange.MpoFileImporter;
@@ -70,7 +67,7 @@ class ResourceFormGuiAcceptanceTest {
 		AssignmentService.getInstance().newAssignment(taskB, second, 1D, 0L, this);
 		project.recalculate();
 		Path file = temp.resolve("resource-form.mpo");
-		WorkspaceSetting saved;
+		WorkspaceSetting layout;
 		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
 			window.activate();
 			undo.discardAllEdits();
@@ -91,11 +88,27 @@ class ResourceFormGuiAcceptanceTest {
 			selectBlank(window, sheet);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> name(window).isEmpty()), "Blank selection must clear details");
 			assertEquals(history, undo.getEditNames(), "Viewing the form must not create Undo edits");
-			saved = roundTrip(onEdt(() -> window.manager().getCurrentFrame().createWorkspace(SavableToWorkspace.PERSIST)));
+			layout = onEdt(() -> window.manager().getCurrentFrame().createWorkspace(SavableToWorkspace.VIEW));
 			var exporter = new MpoFileImporter();
 			exporter.setProject(project);
 			exporter.setFileName(file.toString());
 			exporter.exportFile();
+		}
+		String user = CollaborationUserIdentity.currentUserKey();
+		var writer = new CollaborationSession(null, file.toString(), user);
+		try {
+			writer.loadWorkspace();
+			assertTrue(writer.saveWorkspace(layout));
+		} finally {
+			writer.stop();
+		}
+		WorkspaceSetting saved;
+		var reader = new CollaborationSession(null, file.toString(), user);
+		try {
+			saved = reader.loadWorkspace();
+			assertEquals("ResourceForm", ((DocumentFrame.Workspace) saved).getBottomViewName());
+		} finally {
+			reader.stop();
 		}
 		var importer = new MpoFileImporter();
 		importer.setFileName(file.toString());
@@ -105,7 +118,7 @@ class ResourceFormGuiAcceptanceTest {
 		try (GuiProjectWindow window = GuiProjectWindow.open(reopened)) {
 			window.activate();
 			onEdt(() -> {
-				window.manager().getCurrentFrame().restoreWorkspace(saved, SavableToWorkspace.PERSIST);
+				window.manager().getCurrentFrame().restoreWorkspace(saved, SavableToWorkspace.VIEW);
 				return null;
 			});
 			GuiAcceptanceSupport.await(() -> onEdt(() -> window.manager().getCurrentFrame().getMainView()
@@ -190,13 +203,5 @@ class ResourceFormGuiAcceptanceTest {
 			assertEquals(assignments, values);
 			return null;
 		});
-	}
-
-	private static WorkspaceSetting roundTrip(WorkspaceSetting workspace) throws Exception {
-		var bytes = new ByteArrayOutputStream();
-		try (var out = new ObjectOutputStream(bytes)) { out.writeObject(workspace); }
-		try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-			return (WorkspaceSetting) in.readObject();
-		}
 	}
 }
