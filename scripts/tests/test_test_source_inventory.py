@@ -28,6 +28,28 @@ class TestSourceInventoryTest(unittest.TestCase):
 				[("test", "test"), ("guiTest", "support-or-manual")],
 			)
 
+	def test_counts_qualified_jupiter_annotations_but_not_lookalikes(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules" / "core" / "src" / "test" / "java"
+			source.mkdir(parents=True)
+			(source / "Qualified.java").write_text(
+				"package p; class Qualified { "
+				"@org.junit.jupiter.params.ParameterizedTest void samples() {} "
+				"@org.junit.jupiter.api.Test void single() {} "
+				"// @org.junit.jupiter.api.TestFactory\n"
+				"}",
+				encoding="utf-8",
+			)
+			(source / "Utility.java").write_text(
+				"package p; class Utility { @other.Test void custom() {} }",
+				encoding="utf-8",
+			)
+			self.assertEqual(
+				[(row["classification"], row["junit_annotations"]) for row in inventory.test_sources(root)],
+				[("test", 2), ("support-or-manual", 0)],
+			)
+
 	def test_finds_missing_paths_and_duplicate_numbered_dynamic_names(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary)

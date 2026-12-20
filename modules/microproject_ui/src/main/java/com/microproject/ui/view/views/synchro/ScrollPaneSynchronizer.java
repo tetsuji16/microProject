@@ -332,7 +332,7 @@ public class ScrollPaneSynchronizer {
 
 	/**
 	 * Content x coordinate under the mouse cursor, or -1 when it cannot be
-	 * resolved (callers then fall back to left-edge anchored zoom).
+	 * resolved (callers then fall back to the viewport center).
 	 */
 	private int resolveWheelCursorX(JScrollPane scrollPane, MouseWheelEvent e) {
 		JViewport viewport = scrollPane.getViewport();
@@ -417,15 +417,20 @@ public class ScrollPaneSynchronizer {
 			return false;
 		}
 		Component view = viewport.getView();
-		if (!(view instanceof Gantt)) {
+		if (!(view instanceof Gantt gantt)) {
 			return false;
 		}
 
-		CoordinatesConverter coord = ((Gantt) view).getCoord();
+		CoordinatesConverter coord = gantt.getCoord();
 		if (coord == null) {
 			return true;
 		}
 
+		if (steps < 0 && cursorX >= 0 && coord.canZoomIn()) {
+			preferredAnchorDate = gantt.wheelZoomDate(viewport.getViewRect(), cursorX);
+			if (preferredAnchorDate != coord.toTime(cursorX))
+				cursorX = -1;
+		}
 		performZoomStep(scrollPane, coord, resolveZoomAnchor(viewport, coord, cursorX, preferredAnchorDate), steps < 0);
 		return true;
 	}
