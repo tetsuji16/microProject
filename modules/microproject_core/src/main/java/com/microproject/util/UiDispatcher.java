@@ -23,9 +23,25 @@
  *******************************************************************************/
 package com.microproject.util;
 
+import java.lang.reflect.InvocationTargetException;
+import java.util.concurrent.Semaphore;
+
 /** Application-provided callback dispatcher and UI-thread query. */
 public interface UiDispatcher {
 	void invokeLater(Runnable task);
 
 	boolean isDispatchThread();
+	/** Synchronous model work; callers without a desktop dispatcher run inline. */
+	default void invokeAndWait(Runnable task) throws InterruptedException, InvocationTargetException {
+		try {
+			task.run();
+		} catch (Throwable failure) {
+			throw new InvocationTargetException(failure);
+		}
+	}
+
+	/** Acquires one permit; desktop implementations may keep servicing UI events. */
+	default void awaitPermit(Semaphore semaphore) throws InterruptedException {
+		semaphore.acquire();
+	}
 }

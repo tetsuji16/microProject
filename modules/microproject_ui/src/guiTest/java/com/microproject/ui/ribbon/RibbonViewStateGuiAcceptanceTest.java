@@ -5,18 +5,27 @@
  ******************************************************************************/
 package com.microproject.ui.ribbon;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.AbstractButton;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
+import com.microproject.ui.view.gantt.Gantt;
 
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 
@@ -102,6 +111,139 @@ class RibbonViewStateGuiAcceptanceTest {
 		}
 	}
 
+	/**
+	 * Critical Tasks and Slack are check boxes of the Bar Styles group: the check mirrors the Gantt
+	 * flag the chart is drawn from, a re-click clears only that item, and neither the schedule nor the
+	 * Undo history changes.
+	 */
+	@Test
+	void criticalTasksAndSlackCheckBoxesFollowTheGanttDrawing() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(4)) {
+			fixture.restoreGanttView();
+			Project project = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getProject());
+			Task[] tasks = fixture.onEdt(() -> {
+				Task[] all = project.getTasks().toArray(new Task[0]);
+				// One critical chain (1 -> 2) and an independent, shorter path (3) with slack.
+				DependencyService.getInstance().newDependency(all[0], all[1], DependencyType.FS, 0L, project);
+				project.getUndoController().discardAllEdits();
+				return all;
+			});
+			String scheduleBefore = fixture.onEdt(() -> schedule(tasks));
+			List<String> namesBefore = fixture.onEdt(() -> java.util.Arrays.stream(tasks).map(Task::getName).toList());
+			var undoBefore = fixture.onEdt(() -> project.getUndoController().getUndoNames(10));
+			Gantt gantt = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getGanttView().getGantt());
+
+			AbstractButton critical = fixture.showCommand("RibbonCriticalTasks");
+			AbstractButton slack = fixture.showCommand("RibbonSlack");
+			assertNotNull(critical, "Critical Tasks must be shown on the Format tab");
+			assertNotNull(slack, "Slack must be shown on the Format tab");
+			assertTrue(fixture.onEdt(() -> critical.getIcon().getClass().getName())
+				.contains("CheckBox"), "Critical Tasks is not drawn as a check box");
+			assertTrue(fixture.onEdt(() -> slack.getIcon().getClass().getName()).contains("CheckBox"),
+				"Slack is not drawn as a check box");
+			assertChecks(fixture, gantt, critical, slack, true, false, "initial state");
+
+			fixture.click(slack);
+			assertChecks(fixture, gantt, critical, slack, true, true, "Slack on");
+			fixture.click(critical);
+			assertChecks(fixture, gantt, critical, slack, false, true, "Critical Tasks off");
+			fixture.click(critical);
+			assertChecks(fixture, gantt, critical, slack, true, true, "both on");
+			fixture.click(slack);
+			assertChecks(fixture, gantt, critical, slack, true, false, "re-click clears only Slack");
+			fixture.click(critical);
+			assertChecks(fixture, gantt, critical, slack, false, false, "re-click clears only Critical Tasks");
+
+			// With the input focus back in the sheet, use actual Alt sequences, without a pointer click
+			// between the final letter and the observed chart state.
+			AtomicInteger criticalCommands = new AtomicInteger();
+			AtomicInteger slackCommands = new AtomicInteger();
+			fixture.onEdt(() -> {
+				critical.addActionListener(e -> criticalCommands.incrementAndGet());
+				slack.addActionListener(e -> slackCommands.incrementAndGet());
+				return null;
+			});
+			fixture.clickRow(1);
+			formatKeyTip(fixture, KeyEvent.VK_C);
+			assertChecks(fixture, gantt, critical, slack, true, false, "keyboard enables critical tasks only");
+			formatKeyTip(fixture, KeyEvent.VK_S);
+			assertChecks(fixture, gantt, critical, slack, true, true, "keyboard enables slack only");
+			formatKeyTip(fixture, KeyEvent.VK_C);
+			assertChecks(fixture, gantt, critical, slack, false, true, "keyboard clears critical tasks only");
+			formatKeyTip(fixture, KeyEvent.VK_S);
+			assertChecks(fixture, gantt, critical, slack, false, false, "keyboard clears slack only");
+			assertEquals(2, criticalCommands.get(), "two keyboard activations must fire exactly two actions");
+			assertEquals(2, slackCommands.get(), "two keyboard activations must fire exactly two actions");
+
+			// Assistive technology can also invoke the same action without requiring focus.
+			fixture.onEdt(() -> slack.getAccessibleContext().getAccessibleAction().doAccessibleAction(0));
+			assertChecks(fixture, gantt, critical, slack, false, true, "accessible action on Slack");
+			fixture.onEdt(() -> slack.getAccessibleContext().getAccessibleAction().doAccessibleAction(0));
+			assertChecks(fixture, gantt, critical, slack, false, false, "second accessible action on Slack");
+
+			// Fit: both check boxes are fully inside the visible window at the current locale and scale.
+			for (AbstractButton box : new AbstractButton[] { critical, slack }) {
+				String bounds = fixture.onEdt(() -> {
+					java.awt.Rectangle onScreen = new java.awt.Rectangle(box.getLocationOnScreen(), box.getSize());
+					boolean inside = fixture.window.getBounds().contains(onScreen);
+					System.out.println("GUI-EVIDENCE " + box.getName() + " text=" + box.getText() + " bounds=" + onScreen
+						+ " preferred=" + box.getPreferredSize() + " locale=" + java.util.Locale.getDefault() + " inside=" + inside);
+					return inside + " " + onScreen;
+				});
+				assertTrue(bounds.startsWith("true"), box.getName() + " does not fit in the window: " + bounds);
+				assertTrue(fixture.onEdt(() -> box.getWidth() >= box.getPreferredSize().width),
+					box.getName() + " is narrower than its preferred size");
+			}
+			// A view switch and back keeps the check and the drawing together.
+			fixture.click(critical);
+			fixture.click(slack);
+			AbstractButton sheet = fixture.showCommand("RibbonTaskSheet");
+			fixture.click(sheet);
+			GuiAcceptanceSupport.await(() -> pressed(fixture, sheet), "Task Sheet did not activate");
+			fixture.restoreGanttView();
+			AbstractButton criticalAgain = fixture.showCommand("RibbonCriticalTasks");
+			AbstractButton slackAgain = fixture.showCommand("RibbonSlack");
+			assertChecks(fixture, gantt, criticalAgain, slackAgain, true, true, "after switching views");
+
+			assertEquals(scheduleBefore, fixture.onEdt(() -> schedule(tasks)), "task dates changed");
+			assertEquals(namesBefore, fixture.onEdt(() -> java.util.Arrays.stream(tasks).map(Task::getName).toList()),
+				"KeyTip characters must not overwrite task names");
+			assertEquals(undoBefore, fixture.onEdt(() -> project.getUndoController().getUndoNames(10)),
+				"Undo history changed");
+		}
+	}
+
+	private static String schedule(Task[] tasks) {
+		StringBuilder text = new StringBuilder();
+		for (Task task : tasks) text.append(task.getStart()).append('-').append(task.getEnd()).append(';');
+		return text.toString();
+	}
+
+	private static void assertChecks(RibbonCommandGuiFixture fixture, Gantt gantt, AbstractButton critical,
+			AbstractButton slack, boolean criticalOn, boolean slackOn, String step) throws Exception {
+		GuiAcceptanceSupport.await(() -> pressed(fixture, critical) == criticalOn && pressed(fixture, slack) == slackOn
+			&& drawn(fixture, gantt, true) == criticalOn && drawn(fixture, gantt, false) == slackOn,
+			step + ": checks critical=" + pressed(fixture, critical) + " slack=" + pressed(fixture, slack)
+				+ " drawing critical=" + drawn(fixture, gantt, true) + " slack=" + drawn(fixture, gantt, false)
+				+ ", expected " + criticalOn + "/" + slackOn);
+	}
+
+	private static void formatKeyTip(RibbonCommandGuiFixture fixture, int control) {
+		for (int key : new int[] { KeyEvent.VK_ALT, KeyEvent.VK_G, control }) {
+			fixture.robot.keyPress(key);
+			fixture.robot.keyRelease(key);
+			fixture.robot.waitForIdle();
+		}
+	}
+
+	private static boolean drawn(RibbonCommandGuiFixture fixture, Gantt gantt, boolean critical) {
+		try {
+			return fixture.onEdt(() -> critical ? gantt.isCriticalTasksVisible() : gantt.isSlackVisible());
+		} catch (Exception failure) {
+			throw new AssertionError(failure);
+		}
+	}
 	private static void assertChartScrolling(RibbonCommandGuiFixture fixture, boolean visible) throws Exception {
 		fixture.clickRow(1);
 		AbstractButton task = fixture.showCommand("RibbonScrollToTask");

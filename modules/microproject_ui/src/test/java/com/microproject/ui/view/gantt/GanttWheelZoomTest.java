@@ -20,6 +20,7 @@ import javax.swing.KeyStroke;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
@@ -86,6 +87,7 @@ class GanttWheelZoomTest {
 		try {
 			CoordinatesConverter coord = new CoordinatesConverter(gantt.getProject());
 			gantt.setCoord(coord);
+			assertEquals(java.util.List.of(gantt), java.util.Arrays.asList(coord.getTimeScaleListeners()));
 			assertTrue(coord.canZoomOut(), "default scale must allow zooming out for the test to be meaningful");
 
 			JScrollPane chartPane = chartPaneForTest(gantt);
@@ -200,6 +202,108 @@ class GanttWheelZoomTest {
 		} finally {
 			gantt.cleanUp();
 		}
+		});
+	}
+
+	@Test
+	void wheelZoomInKeepsTheNearestVisibleTaskEdgeOrTheDateInsideTheBar() {
+		onEdt(() -> {
+			Gantt gantt = newGantt();
+			Project project = gantt.getProject();
+			project.initialize(false, false);
+			var task = project.createScriptedTask();
+			task.setName("Visible task");
+			project.recalculate();
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "wheel-test", null);
+			try {
+				cache.update();
+				gantt.setCache(cache);
+				ZoomFixture fixture = scrolledFixture(gantt, 900);
+				var viewport = fixture.pane.getViewport();
+				long start = task.getStart();
+				long end = task.getEnd();
+				fixture.coord.zoomOut();
+				gantt.synchronizeViewportSize();
+				int left = (int) Math.round(fixture.coord.toX(start)) - 80;
+				viewport.setViewPosition(new java.awt.Point(left, 0));
+				assertEquals(left, viewport.getViewPosition().x);
+				dispatchCtrlWheel(fixture.pane, gantt, left + 10, -1);
+				assertDateAtViewportOffset(fixture, start, 80);
+
+				int blank = viewport.getViewPosition().x + 220;
+				double blankDate = fixture.coord.toTime(blank);
+				dispatchCtrlWheel(fixture.pane, gantt, blank, 1);
+				assertDateAtViewportOffset(fixture, blankDate, 220);
+
+				int finishOffset = (int) Math.round(fixture.coord.toX(end)) - viewport.getViewPosition().x;
+				assertTrue(finishOffset > 0 && finishOffset < 220);
+				dispatchCtrlWheel(fixture.pane, gantt, viewport.getViewPosition().x + 220, -1);
+				assertDateAtViewportOffset(fixture, end, finishOffset);
+
+				int middle = (int) Math.round(fixture.coord.toX((start + end) / 2));
+				int offset = middle - viewport.getViewPosition().x;
+				assertTrue(offset > 0 && offset < viewport.getWidth());
+				double date = fixture.coord.toTime(middle);
+				dispatchCtrlWheel(fixture.pane, gantt, middle, -1);
+				assertDateAtViewportOffset(fixture, date, offset);
+				assertEquals(start, task.getStart());
+				assertEquals(end, task.getEnd());
+			} finally {
+				gantt.cleanUp();
+				cache.close();
+				reference.close();
+			}
+		});
+	}
+
+	@Test
+	void wheelAnchorUsesOnlyVisibleIntervalsAndRetainsFractionalEdges() {
+		onEdt(() -> {
+			Gantt gantt = newGantt();
+			Project project = gantt.getProject();
+			project.initialize(false, false);
+			var task = project.createScriptedTask();
+			task.setName("Clipped task");
+			project.recalculate();
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, "wheel-edge", null);
+			try {
+				cache.update();
+				gantt.setCache(cache);
+				long start = task.getStart();
+				double millisPerPixel = (task.getEnd() - start) / 10.0;
+				assertTrue(millisPerPixel > 0);
+				// Project a real task onto exactly ten pixels, independent of the current scale and zone.
+				class TestScale extends CoordinatesConverter {
+					double edgeX;
+					TestScale(Project owner) { super(owner); }
+					@Override public double toX(double t) { return (t - start) / millisPerPixel + edgeX; }
+					@Override public double toTime(double x) { return start + (x - edgeX) * millisPerPixel; }
+				}
+				var scale = new TestScale(project);
+				gantt.setCoord(scale);
+				var visible = new java.awt.Rectangle(100, 0, 100, 60);
+				scale.edgeX = 90;
+				assertEquals(scale.toTime(110), gantt.wheelZoomDate(visible, 110), "touching left only");
+				scale.edgeX = 90.25;
+				assertEquals(task.getEnd(), gantt.wheelZoomDate(visible, 110), "fractional finish");
+				scale.edgeX = 199.75;
+				assertEquals(start, gantt.wheelZoomDate(visible, 110), "fractional start");
+				scale.edgeX = 200;
+				assertEquals(scale.toTime(110), gantt.wheelZoomDate(visible, 110), "touching right only");
+				scale.edgeX = 130;
+				assertEquals(start, gantt.wheelZoomDate(visible, 115), "visible row");
+				visible.y = 200;
+				assertEquals(scale.toTime(115), gantt.wheelZoomDate(visible, 115), "row outside viewport");
+				visible.y = 0;
+				scale.edgeX = 1.0e10;
+				assertEquals(scale.toTime(115), gantt.wheelZoomDate(visible, 115), "beyond integer range");
+			} finally {
+				gantt.cleanUp();
+				cache.close();
+				reference.close();
+			}
 		});
 	}
 

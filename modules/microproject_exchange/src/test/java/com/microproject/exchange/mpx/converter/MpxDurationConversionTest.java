@@ -91,6 +91,18 @@ public class MpxDurationConversionTest {
 	}
 
 	@Test
+	public void convertedMinutesCannotSpillIntoTheFirstDurationFlagBit() {
+		for (int sign : new int[] {-1, 1}) {
+			long outside = sign * 144_115_188_075_855_872L;
+			double minutes = outside / 60_000D;
+			assertEquals("MPXJ duration is outside the supported millisecond range",
+				assertThrows(IllegalArgumentException.class, () -> millis(minutes, TimeUnit.MINUTES)).getMessage());
+			double inside = Math.nextAfter(minutes, 0D);
+			assertEquals(Math.round(inside * 60_000D), millis(inside, TimeUnit.MINUTES));
+		}
+	}
+
+	@Test
 	public void percentIsRejectedAsATimeSpanAndIgnoredAsADelay() {
 		org.mpxj.Duration percent = org.mpxj.Duration.getInstance(50, TimeUnit.PERCENT);
 		assertThrows(IllegalArgumentException.class, () -> ExternalDuration.toMillis(percent, DEFAULTS));
@@ -113,4 +125,18 @@ public class MpxDurationConversionTest {
 			assertEquals(MpxUtils.toMpxTimeUnit(value.projectTimeUnit()), value.toMpxj().getUnits(), "unit " + unit);
 		}
 	}
+	@Test
+	public void mspdiAndMpxjUseTheSameElapsedYearAndMonth() {
+		for (var pair : java.util.List.of(
+				java.util.Map.entry("P1Y", TimeUnit.ELAPSED_YEARS),
+				java.util.Map.entry("P1M", TimeUnit.ELAPSED_MONTHS))) {
+			long expected = Duration.millis(millis(1, pair.getValue()));
+			assertEquals(expected, ExternalDuration.parseMspdiMillis(pair.getKey()).longValue());
+		}
+		assertEquals(31_536_000_000L, ExternalDuration.parseMspdiMillis("P1Y").longValue());
+		assertEquals(2_592_000_000L, ExternalDuration.parseMspdiMillis("P1M").longValue());
+		long precise = 3_661_125L;
+		assertEquals(precise, ExternalDuration.parseMspdiMillis(ExternalDuration.formatMspdiMillis(precise)).longValue());
+	}
+
 }

@@ -91,6 +91,61 @@ class LegacyCcpmPreHistorySampleTest {
 		assertEquals(originalTime, Files.getLastModifiedTime(original));
 	}
 
+	@ParameterizedTest
+	@CsvSource({
+		"one-observation-path-ja, path-comparison-ja, 11",
+		"one-observation-standard-ja, standard-20-ja, 20"
+	})
+	void exactJapaneseObservationEditionKeepsItsHistoryDuringCalendarRepair(String historical,
+			String approvedWithoutHistory, int taskCount) throws Exception {
+		byte[] raw = fixture(historical);
+		var recorded = entries(raw);
+		byte[] oldHistory = recorded.get(HISTORY);
+		assertTrue(oldHistory.length > 0);
+		var noHistory = entries(fixture(approvedWithoutHistory));
+		assertEquals(0, noHistory.get(HISTORY).length);
+		recorded.forEach((name, bytes) -> {
+			if (!name.equals(HISTORY)) assertArrayEquals(bytes, noHistory.get(name), name);
+		});
+
+		Path original = Files.write(directory.resolve("original.mpo"), raw);
+		var modified = Files.getLastModifiedTime(original);
+		var correction = LegacyCcpmSampleCatalog.detect(original).orElseThrow();
+		try (var fixed = correction.openCorrected()) {
+			assertArrayEquals(oldHistory, entries(fixed.readAllBytes()).get(HISTORY),
+				"corrected source archive preserves the publisher's history bytes");
+		}
+		Path copy = directory.resolve("copy.mpo");
+		LegacyCcpmSampleRepair.saveNewCopy(original, original.toRealPath(), correction, copy);
+		Project reopened = open(copy);
+		assertEquals(taskCount, tasks(reopened).size());
+		Path sourceWithoutHistory = Files.write(directory.resolve("approved-without-history.mpo"), fixture(approvedWithoutHistory));
+		Path fixedWithoutHistory = directory.resolve("fixed-without-history.mpo");
+		try (var fixed = LegacyCcpmSampleCatalog.detect(sourceWithoutHistory).orElseThrow().openCorrected()) {
+			Files.copy(fixed, fixedWithoutHistory);
+		}
+		assertEquals(tasks(open(fixedWithoutHistory)), tasks(reopened), "all tasks keep the publisher-corrected dates and progress");
+		assertEquals(LocalTime.of(8, 0), reopened.getDefaultStartTime());
+		assertEquals(LocalTime.of(17, 0), reopened.getDefaultFinishTime());
+		assertEquals(4 * 3_600_000L, reopened.getWorkCalendar().compare(at(12), at(8), false));
+		assertEquals(0, reopened.getWorkCalendar().compare(at(13), at(12), false));
+		assertEquals(4 * 3_600_000L, reopened.getWorkCalendar().compare(at(17), at(13), false));
+		var history = reopened.findTransientDocumentState(com.microproject.schedule.ccpm.CriticalChainBufferHistory.class);
+		assertNotNull(history);
+		assertEquals(1, history.points().size());
+		var point = history.points().getFirst();
+		assertEquals(java.time.Instant.parse("2026-08-31T00:00:00Z"), point.observedAt());
+		assertEquals("sample", point.actorId());
+		assertEquals("Sample", point.actorName());
+		assertEquals(0D, point.progressPercent());
+		assertEquals(0D, point.consumptionPercent());
+		assertEquals("GREEN", point.zone());
+		assertTrue(history.retractions().isEmpty());
+		assertFalse(LegacyCcpmSampleCatalog.detect(copy).isPresent());
+		assertArrayEquals(raw, Files.readAllBytes(original));
+		assertEquals(modified, Files.getLastModifiedTime(original));
+	}
+
 	@Test void sameXmlWithARealObservationMustNotSelectAnEmptyHistoryCorrection() throws Exception {
 		var historical = fixture("one-observation-path-en");
 		var old = entries(historical);

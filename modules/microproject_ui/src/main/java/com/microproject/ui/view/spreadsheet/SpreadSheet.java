@@ -327,19 +327,87 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				&& !model.getNode(convertRowIndexToModel(row)).isVoid();
 	}
 
+	public boolean supportsStackedCalendarDates() {
+		return wrapProject != null && SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory());
+	}
+
+	boolean measuresSecondaryCalendarDates() {
+		return supportsStackedCalendarDates() && com.microproject.ui.util.AlternativeCalendarDisplay
+			.hasAlternateCalendar(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT));
+	}
+
+	boolean isCalendarDateColumn(int viewColumn) {
+		return getModel() instanceof SpreadSheetModel model
+			&& model.getFieldInColumn(convertColumnIndexToModel(viewColumn)).isDate();
+	}
+
+	int measureSecondaryCalendarCell(int row, int column) {
+		if (!isRealWrapRow(row)) return 0;
+		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
+		return prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date
+			&& date.hasSecondaryLine() ? date.getPreferredSize().height + getRowMargin() : 0;
+	}
+
 	int measureWrappedCell(int row, int column) {
 		if (!isRealWrapRow(row)) return 0;
 		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
+		if (prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date && date.hasSecondaryLine()) return 0;
 		int height = com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel.height(
 				prepared, getCellRect(row, column, false).width, getLocale());
 		return height == 0 ? 0 : height + getRowMargin();
 	}
 
+	/** Row fill of the View &gt; Data Highlight; distinct from the selection colours and never part of the model. */
+	static final java.awt.Color HIGHLIGHT_BACKGROUND = new java.awt.Color(255, 235, 132);
+	private com.microproject.node.transform.ViewTransformer highlightSource;
+	private final Runnable highlightRepaint = () -> {
+		if (SwingUtilities.isEventDispatchThread()) repaint();
+		else SwingUtilities.invokeLater(this::repaint);
+	};
+
+	private com.microproject.node.transform.ViewTransformer highlightTransformer() {
+		com.microproject.node.transform.ViewTransformer source =
+				getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache view ? view.getViewTransformer() : null;
+		if (source != highlightSource && isDisplayable()) {
+			if (highlightSource != null) highlightSource.removeHighlightListener(highlightRepaint);
+			highlightSource = source;
+			if (source != null) source.addHighlightListener(highlightRepaint);
+		}
+		return source;
+	}
+
+	@Override
+	public void removeNotify() {
+		if (highlightSource != null) highlightSource.removeHighlightListener(highlightRepaint);
+		highlightSource = null;
+		super.removeNotify();
+	}
+
+	/**
+	 * Whether the task shown in view row {@code row} matches the selected View &gt; Data Highlight condition.
+	 * The row is resolved to its task at call time, so sorting, grouping and selection cannot move the mark.
+	 */
+	public boolean isTaskRowHighlighted(int row) {
+		com.microproject.node.transform.ViewTransformer transformer = highlightTransformer();
+		if (transformer == null || transformer.isNoneHighlight() || row < 0 || row >= getRowCount()
+				|| !(getModel() instanceof SpreadSheetModel model) || model.getRowMultiple() != 1)
+			return false;
+		GraphicNode graphic = model.getNode(convertRowIndexToModel(row));
+		Node node = graphic == null || graphic.isVoid() ? null : graphic.getNode();
+		return node != null && !(node instanceof ProjectSummaryRow)
+				&& node.getImpl() instanceof com.microproject.model.task.Task && transformer.isHighlighted(node);
+	}
+
 	@Override
 	public Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
 		Component prepared = super.prepareRenderer(renderer, row, column);
+		if (!isCellSelected(row, column) && isTaskRowHighlighted(row)) {
+			prepared.setBackground(HIGHLIGHT_BACKGROUND);
+			if (prepared instanceof javax.swing.JComponent component) component.setOpaque(true);
+		}
 		if (wrapProject == null || !(getColumnModel() instanceof SpreadSheetColumnModel columns)
-				|| !columns.isCellWrap(column) || !isRealWrapRow(row))
+				|| !columns.isCellWrap(column) || !isRealWrapRow(row)
+				|| prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date && date.hasSecondaryLine())
 			return prepared;
 		return wrappedCellRenderer.configure(prepared, true, getCellRect(row, column, false).width, getLocale());
 	}
@@ -1613,7 +1681,19 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		wrapProject = project;
 		wrapView = view;
 		wrapRows.attach();
+		bindSecondaryCalendarRows();
 		refreshCellWrap();
+	}
+
+	private boolean secondaryCalendarRowsBound;
+
+	private void bindSecondaryCalendarRows() {
+		if (secondaryCalendarRowsBound) return;
+		secondaryCalendarRowsBound = true;
+		com.microproject.ui.util.CalendarDisplayPreference.refreshWhileShowing(this, () -> {
+			wrapRows.invalidate();
+			repaint();
+		});
 	}
 
 	/** Re-measure after a project text-style edit that does not publish a table-model event. */

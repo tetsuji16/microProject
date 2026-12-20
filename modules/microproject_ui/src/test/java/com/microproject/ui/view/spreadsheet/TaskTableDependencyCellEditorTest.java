@@ -7,6 +7,7 @@ package com.microproject.ui.view.spreadsheet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -16,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.InputMethodEvent;
+import java.text.AttributedString;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -45,6 +48,7 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
+import com.microproject.ui.view.spreadsheet.editor.DependencySuggestionSupport;
 import com.microproject.ui.view.spreadsheet.editor.SpreadSheetCellEditorAdapter;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -858,6 +862,208 @@ class TaskTableDependencyCellEditorTest {
 		return (NormalTask) project.getTaskList().stream().filter(task -> name.equals(task.getName())).findFirst().orElseThrow();
 	}
 
+	@Test
+	void sameNamedTasksAreFilteredByWbsAndOnlyTheChosenIdIsLinkedWithNoModelChangeUntilCommit() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.a.setName("Design");
+				f.b.setName("Design");
+				f.c.setName("Follower");
+				f.a.setWbs("1.1");
+				f.b.setWbs("2.4");
+				f.cache.update();
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				JTextField field = f.open(f.c, "Field.predecessors");
+				var support = DependencySuggestionSupport.of(field);
+				assertNotNull(support);
+				field.setText("Design");
+				support.refresh();
+				assertEquals(List.of(f.a.getId(), f.b.getId()), support.candidates().stream().map(DependencySuggestionSupport.Candidate::id).toList());
+				assertNotEquals(support.candidates().get(0).wbs(), support.candidates().get(1).wbs());
+				assertTrue(support.candidates().get(1).label().contains("2.4"), "ID, WBS and name are all shown");
+				// A WBS fragment narrows the same list down to the intended task.
+				field.setText("2.4");
+				support.refresh();
+				assertEquals(List.of(f.b.getId()), support.candidates().stream().map(DependencySuggestionSupport.Candidate::id).toList());
+				assertTrue(support.candidates().stream().noneMatch(candidate -> candidate.id() == f.c.getId()), "the row's own task is never offered");
+				field.setText("Design");
+				support.refresh();
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
+				assertEquals(1, support.selectedIndex());
+				assertEquals("Design", field.getText(), "navigating the list does not touch the text");
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertEquals(Long.toString(f.b.getId()), field.getText());
+				assertFalse(support.isOpen());
+				assertNull(f.b.getSuccessorList().findRight(f.c));
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER)); // the editor's own Enter commits
+				assertFalse(sheetEditing(f));
+				assertNull(f.sheet.getLastException());
+				assertNotNull(f.b.getSuccessorList().findRight(f.c));
+				assertNull(f.a.getSuccessorList().findRight(f.c));
+				f.undo.undo();
+				assertNull(f.b.getSuccessorList().findRight(f.c));
+				assertFalse(f.undo.canUndo());
+				f.undo.redo();
+				assertNotNull(f.b.getSuccessorList().findRight(f.c));
+			}
+		});
+	}
+
+	@Test
+	void choosingACandidateReplacesOnlyTheItemAtTheCaretAndKeepsTypeLagAndOtherItems() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.a.setName("Design");
+				f.b.setName("Build");
+				f.c.setName("Follower");
+				f.cache.update();
+				f.undo.clear();
+				JTextField field = f.open(f.c, "Field.predecessors");
+				var support = DependencySuggestionSupport.of(field);
+				field.setText(f.b.getId() + "FF;DesignSS+1d");
+				field.setCaretPosition(field.getText().indexOf("Design") + 3);
+				support.refresh();
+				assertEquals(List.of(f.a.getId()), support.candidates().stream().map(DependencySuggestionSupport.Candidate::id).toList());
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertEquals(f.b.getId() + "FF;" + f.a.getId() + "SS+1d", field.getText());
+				f.sheet.getCellEditor().stopCellEditing();
+				assertNull(f.sheet.getLastException());
+				var first = f.c.getPredecessorList().findLeft(f.b);
+				var second = f.c.getPredecessorList().findLeft(f.a);
+				assertEquals(Kind.FF, ((Dependency) first).getDependencyKind());
+				assertEquals(Kind.SS, ((Dependency) second).getDependencyKind());
+				assertTrue(((Dependency) second).getLag() != 0L);
+				f.undo.undo();
+				assertNull(f.c.getPredecessorList().findLeft(f.b));
+				assertNull(f.c.getPredecessorList().findLeft(f.a));
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void escapeClosesTheListFirstTabAndEnterWithoutSelectionAdoptNothingAndImeCompositionBlocksTheList() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.a.setName("Design");
+				f.c.setName("Follower");
+				f.cache.update();
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				JTextField field = f.open(f.c, "Field.predecessors");
+				var support = DependencySuggestionSupport.of(field);
+				field.setText("Des");
+				support.refresh();
+				assertTrue(support.isOpen());
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ESCAPE));
+				assertFalse(support.isOpen());
+				assertEquals("Des", field.getText());
+				assertFalse(press(field, java.awt.event.KeyEvent.VK_ESCAPE), "the second Esc is left to the editor's own cancel");
+				assertTrue(sheetEditing(f));
+				// A composition in progress never opens the list or applies a candidate.
+				deliverComposition(field, 1);
+				field.setText("Desi");
+				support.refresh();
+				assertFalse(support.isOpen());
+				deliverComposition(field, 2);
+				support.refresh();
+				assertTrue(support.isOpen());
+				deliverComposition(field, 1);
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertEquals("Desi", field.getText());
+				deliverComposition(field, 2);
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+				assertNull(f.a.getSuccessorList().findRight(f.c));
+				// Plain typed ID input still commits through the existing route.
+				field.setText(Long.toString(f.a.getId()));
+				support.refresh();
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertNull(f.sheet.getLastException());
+				assertNotNull(f.a.getSuccessorList().findRight(f.c));
+			}
+		});
+	}
+
+	/** AWT listener-level coverage; the Windows Robot journey supplies the native composition. */
+	private static void deliverComposition(JTextField field, int committed) {
+		var event = new InputMethodEvent(field, InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+			new AttributedString("設計").getIterator(), committed, null, null);
+		for (var listener : field.getInputMethodListeners()) listener.inputMethodTextChanged(event);
+	}
+
+	@Test
+	void aCandidateThatWouldCloseACycleIsRejectedByTheExistingCommitAndLeavesTheModelAlone() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.a.setName("Design");
+				f.b.setName("Build");
+				f.cache.update();
+				f.explicit(f.a, f.b);
+				f.undo.clear();
+				long revision = f.project.getMutationState().revision();
+				JTextField field = f.open(f.a, "Field.predecessors");
+				var support = DependencySuggestionSupport.of(field);
+				field.setText("Build");
+				support.refresh();
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertEquals(Long.toString(f.b.getId()), field.getText());
+				assertEquals(revision, f.project.getMutationState().revision());
+				f.sheet.getCellEditor().stopCellEditing();
+				assertInstanceOf(FieldParseException.class, f.sheet.getLastException());
+				assertEquals(revision, f.project.getMutationState().revision());
+				assertFalse(f.undo.canUndo());
+			}
+		});
+	}
+
+	@Test
+	void aLinkChosenFromTheCandidateListSurvivesCurrentMpoSaveAndReload() throws Exception {
+		edt(() -> {
+			try (Fixture f = new Fixture()) {
+				f.a.setName("C7 predecessor A");
+				f.b.setName("C7 successor B");
+				f.c.setName("C7 predecessor C");
+				f.cache.update();
+				JTextField field = f.open(f.b, "Field.predecessors");
+				var support = DependencySuggestionSupport.of(field);
+				field.setText("predecessor A");
+				support.refresh();
+				assertEquals(1, support.candidates().size());
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
+				assertNull(f.sheet.getLastException());
+				Project reopened = roundTripCurrentMpo(f.project);
+				try {
+					Task a = c7Task(reopened, "C7 predecessor A");
+					Task b = c7Task(reopened, "C7 successor B");
+					Task c = c7Task(reopened, "C7 predecessor C");
+					assertNotNull(b.getPredecessorList().findLeft(a));
+					assertNull(b.getPredecessorList().findLeft(c));
+					assertEquals(1, b.getPredecessorList().size());
+				} finally {
+					reopened.dispose();
+				}
+			}
+		});
+	}
+	private static boolean press(JTextField field, int keyCode) {
+		Object name = field.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(javax.swing.KeyStroke.getKeyStroke(keyCode, 0));
+		javax.swing.Action action = name == null ? null : field.getActionMap().get(name);
+		if (action == null || !action.isEnabled()) return false;
+		action.actionPerformed(new java.awt.event.ActionEvent(field, java.awt.event.ActionEvent.ACTION_PERFORMED, null));
+		return true;
+	}
+
+	private static boolean sheetEditing(Fixture f) { return f.sheet.isEditing(); }
 	private static void edt(Checked action) throws Exception {
 		var failure = new AtomicReference<Exception>();
 		SwingUtilities.invokeAndWait(() -> {
