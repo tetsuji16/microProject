@@ -152,6 +152,25 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		assertEquals(UsabilityStrings.text("chrome.resetQuickAccess"), ((AbstractButton) optionsPopup.getComponent(7)).getText());
 		assertPopupFitsWindow(optionsPopup, frame);
 		capture(robot, "ribbon-display-options-popup");
+		click(robot, options);
+		awaitDisplayOptionsClosed("clicking Display Options again must close the menu, not replace it");
+		click(robot, options);
+		displayOptionsPopup();
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+		awaitDisplayOptionsClosed("Escape must dismiss Display Options without selecting a mode");
+		click(robot, options);
+		displayOptionsPopup();
+		var search = findComponent(chrome, OfficeChromePanel.SEARCH_FIELD_NAME);
+		click(robot, search);
+		awaitDisplayOptionsClosed("an outside click must dismiss Display Options");
+		GuiAcceptanceSupport.await(search::isFocusOwner, "outside target must retain focus");
+		assertEquals(RibbonDisplayMode.ALWAYS_SHOW, ribbon.getRibbonDisplayMode());
+		assertTrue(RibbonDisplayPreferences.loadQuickAccessVisible());
+		click(robot, options);
+		displayOptionsPopup();
+
 		click(robot, popupItem(UsabilityStrings.text("chrome.ribbonTabsOnly")));
 		GuiAcceptanceSupport.await(() -> ribbon.getRibbonDisplayMode() == RibbonDisplayMode.TABS_ONLY,
 			"title-bar display options did not switch to tabs-only mode");
@@ -508,6 +527,13 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		}
 		throw new AssertionError("Quick Access choice did not enter the visible scroll viewport: "
 			+ component.getName() + " (scroll=" + lastScrollValue[0] + "/" + lastScrollMaximum[0] + ")");
+	}
+
+	private static void awaitDisplayOptionsClosed(String message) throws Exception {
+		// The dismissed popup object may be replaced by a different visible one; inspect the live menu path.
+		GuiAcceptanceSupport.await(() -> Arrays.stream(MenuSelectionManager.defaultManager().getSelectedPath())
+			.noneMatch(entry -> entry instanceof JPopupMenu popup && popup.isShowing()
+				&& OfficeChromePanel.RIBBON_DISPLAY_OPTIONS_POPUP_NAME.equals(popup.getName())), message);
 	}
 
 	private static JPopupMenu displayOptionsPopup() throws Exception {
