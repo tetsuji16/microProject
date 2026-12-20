@@ -138,6 +138,10 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 			this(node, null, toggle, extend);
 		}
 	}
+	private final transient DurationChangeFeedback durationFeedback = new DurationChangeFeedback(this);
+
+	public DurationChangeFeedback durationFeedback() { return durationFeedback; }
+
 	public Gantt(Project project,String viewName) {
 		this(new GanttModel(project,viewName),project);
 	}
@@ -400,6 +404,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				preview.drawRect(rect.x, rect.y, rect.width, rect.height);
 			} finally { preview.dispose(); }
 		}
+		if (!isPaintingForPrint()) durationFeedback.paint(graphics);
 		if (isPaintingForPrint() || compactBarMarker == null) return;
 		// Revalidate the hover against the current scale/row after scrolling or
 		// editing. The shared Gantt data/print renderer never draws this cue.
