@@ -265,6 +265,15 @@ function Invoke-NativeFilePicker {
     }
     $script:children = @([LegacyMpoNativeDialog]::Children($picker.Handle))
     $confirmed = @(Select-LegacyFilenameEdit $script:children)
+    # Windows can return foreground to the owning frame while the native
+    # chooser initializes. Reacquire only from that verified same-process
+    # owner; never activate or send input over an unrelated foreground window.
+    $foreground = [LegacyMpoNativeDialog]::GetForegroundWindow()
+    if ($foreground -eq $picker.Owner -and
+        [LegacyMpoNativeDialog]::WindowPid($foreground) -eq $ProcessId -and
+        [LegacyMpoNativeDialog]::WindowPid($picker.Handle) -eq $ProcessId) {
+      [void][LegacyMpoNativeDialog]::SetForegroundWindow($picker.Handle)
+    }
     $ready = $matching[0].Visible -and $matching[0].Enabled -and $confirmed.Count -eq 1 -and
       $confirmed[0].Handle -eq $edit.Handle -and $confirmed[0].Parent -eq $edit.Parent -and
       [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)
@@ -287,7 +296,10 @@ function Invoke-NativeFilePicker {
       throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
     }
   }
-  if ($stable -lt 2) { throw "The '$Purpose' chooser and filename marker did not stabilize; refusing input." }
+  if ($stable -lt 2) {
+    $foreground = [LegacyMpoNativeDialog]::GetForegroundWindow()
+    throw "The '$Purpose' chooser and filename marker did not stabilize; refusing input. foreground=$foreground picker=$($picker.Handle) owner=$($picker.Owner)"
+  }
   & $requireFilenameFocus
   Set-Clipboard -Value $Path
   & $requireFilenameFocus

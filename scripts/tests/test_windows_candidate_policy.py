@@ -123,6 +123,20 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         ])
         self.assertNotIn("$savedBefore", journey)
 
+    def test_picker_reacquires_only_its_verified_owner_before_input(self):
+        journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
+        loop = journey.index("# Windows can return foreground")
+        owner = journey.index("$foreground -eq $picker.Owner", loop)
+        pid = journey.index("WindowPid($foreground) -eq $ProcessId", owner)
+        picker = journey.index("WindowPid($picker.Handle) -eq $ProcessId", pid)
+        activate = journey.index("SetForegroundWindow($picker.Handle)", picker)
+        ready = journey.index("::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)", activate)
+        focus = journey.index("& $requireFilenameFocus", ready)
+        paste = journey.index("Set-Clipboard -Value $Path", focus)
+        self.assertLess(loop, owner)
+        self.assertLess(activate, ready)
+        self.assertLess(focus, paste)
+
     def test_process_window_requires_owned_exact_binary_ancestry_and_evidence(self):
         self.assertIn("test-windows-candidate-window-ownership.ps1", self.workflow)
         self.assertIn("Select-CandidateProcessRows $launcherId $launcherStart $executable", self.smoke)
