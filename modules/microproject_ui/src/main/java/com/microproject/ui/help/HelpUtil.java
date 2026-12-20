@@ -48,9 +48,8 @@ import com.microproject.ui.util.UiLinkTargets;
 public class HelpUtil implements KeyEventDispatcher {
 	private  HashMap<Component,String> map = new HashMap<>();
 	private static HelpUtil instance = null;
-	private static final int DELAY_BETWEEN_HELPS = 5000;
 	private static final Logger logger = Logger.getLogger(HelpUtil.class.getName());
-	private long lastHelpTime = 0L;
+	private boolean contextualF1Held;
 	public boolean noHelp = false;
 	
 	private synchronized static HelpUtil getInstance() {
@@ -62,7 +61,10 @@ public class HelpUtil implements KeyEventDispatcher {
 		noHelp=false;
 		if (noHelp) logger.info("no help");
 		if (noHelp) return;
-		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
+		var focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		focus.addKeyEventDispatcher(this);
+		// A release can go to a different application after the browser opens.
+		focus.addPropertyChangeListener("activeWindow", event -> contextualF1Held = false);
 				
 	}
 	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
@@ -96,17 +98,9 @@ public class HelpUtil implements KeyEventDispatcher {
 	public static boolean doHelp(Component c) {
 		if (getInstance().noHelp) return false;
 		String help = findHelp(c);
-		if (help != null) {
-			long time = System.currentTimeMillis();
-			boolean doHelp = time - getInstance().lastHelpTime > DELAY_BETWEEN_HELPS;
-			getInstance().lastHelpTime = time;
-		
-			if (doHelp) { // prevents doubles which arrive for some reason
-				BrowserControl.displayURL(help);
-				return true;
-			}
-		} 
-		return false;
+		if (help == null) return false;
+		BrowserControl.displayURL(help);
+		return true;
 	}
 	public static boolean doHelp() {
 		if (getInstance().noHelp) return false;
@@ -121,6 +115,7 @@ public class HelpUtil implements KeyEventDispatcher {
 		}
 		// Get component at point
 		Component c = null;
+		if (owner == null || !owner.isShowing()) return false;
 		Point loc = owner.getLocationOnScreen();
 		Point offsetPoint = new Point(pt.x- loc.x, pt.y-loc.y);
 		c = ((Container)owner).findComponentAt(offsetPoint);
@@ -149,13 +144,24 @@ public class HelpUtil implements KeyEventDispatcher {
 
 	}
 
+	@Override
 	public boolean dispatchKeyEvent(KeyEvent e) {
-		if (noHelp) return false;
-		if (e.getKeyCode() == KeyEvent.VK_F1 && !e.isConsumed())
-			if (doHelp()) {
-				e.consume();
-				return true;
+		if (e.getKeyCode() != KeyEvent.VK_F1) return false;
+		if (e.getID() == KeyEvent.KEY_RELEASED) {
+			contextualF1Held = false;
+			return false;
+		}
+		// Let Swing dispatch Ctrl+F1 to ribbon visibility, and preserve other chords.
+		if (noHelp || e.getID() != KeyEvent.KEY_PRESSED || e.isConsumed() || e.getModifiersEx() != 0)
+			return false;
+		if (!contextualF1Held) {
+			contextualF1Held = true;
+			if (!doHelp()) {
+				contextualF1Held = false;
+				return false;
 			}
-		return false;
+		}
+		e.consume();
+		return true;
 	}
 }
