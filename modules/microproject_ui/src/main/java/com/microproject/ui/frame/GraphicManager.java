@@ -4484,8 +4484,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			rememberReport(viewName);
 			if (!beforeViewSwitchRoute(viewName))
 				return;
-			setColorTheme(viewName);
-			getCurrentFrame().activateView(viewName);
+			// Only physical Report-band chart controls are toggles. Restore,
+			// Recent, galleries and exclusive view selectors remain idempotent.
+			DocumentFrame frame = getCurrentFrame();
+			boolean toggleOff = com.microproject.ui.ribbon.ReportChartPaneToggle.invokedBy(e)
+				&& frame.isActiveBottomView(viewName);
+			if (toggleOff) {
+				frame.deactivateBottomView();
+				setColorTheme(frame.getTopViewId());
+			} else {
+				setColorTheme(viewName);
+				frame.activateView(viewName);
+			}
 			setButtonState(null,getCurrentFrame().getProject()); // disable buttons because no selection when first activated
 
 		}
@@ -7006,7 +7016,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_F5, InputEvent.SHIFT_DOWN_MASK), ACTION_FIND, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0), ACTION_MICROPROJECT_DOCUMENTATION, null);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_F1, InputEvent.CTRL_DOWN_MASK),
-			"ToggleRibbonDisplayMode", new AbstractAction() {
+			com.microproject.ui.util.WorkspaceRibbonShortcut.ACTION_ID, new AbstractAction() {
 				private static final long serialVersionUID = 1L;
 				@Override public void actionPerformed(ActionEvent event) {
 					if (shortcutFrame == null || shortcutFrame.getRibbonPanel() == null) return;

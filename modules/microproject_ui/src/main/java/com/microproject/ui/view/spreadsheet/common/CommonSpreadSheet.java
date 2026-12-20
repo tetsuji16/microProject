@@ -513,6 +513,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	@Override
 	protected void processKeyEvent(KeyEvent e) {
+		if (e != null && !isEditing() && com.microproject.ui.util.WorkspaceRibbonShortcut.dispatchBeforeTooltip(this, e))
+			return;
 		if (e != null && !isEditing() && handleTaskCellExtension(e)) {
 			e.consume();
 			return;

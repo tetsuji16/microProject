@@ -134,6 +134,148 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
+	void directRecentReportsDismissesWithoutSelectingAReport() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			frame = fixture.window;
+			JPanel host = fixture.window.getRibbonPanel();
+			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+			SwingUtilities.invokeAndWait(() -> {
+				ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+				var usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				frame.setSize(Math.min(1500, usable.width), Math.min(700, usable.height));
+			});
+			fixture.activateWindow();
+			Robot robot = fixture.robot;
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton report = findAttachedButtonByCommand(frame, "RibbonReport");
+			assertNotNull(report, "Report trigger must be visible to seed the history");
+			clickCommand(robot, report);
+			GuiAcceptanceSupport.await(() -> com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT
+				.equals(fixture.manager.getTopViewId()), "Report did not become the active view");
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton trigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(trigger, "direct Recent Reports trigger");
+			clickCommand(robot, trigger);
+			GuiAcceptanceSupport.await(() -> liveRecentReportsShowing(trigger), "Recent Reports did not open");
+			clickCommand(robot, trigger);
+			robot.waitForIdle();
+			boolean repeatClosed = onEdt(() -> !liveRecentReportsShowing(trigger));
+			if (!repeatClosed) {
+				pressEscape(robot);
+				GuiAcceptanceSupport.await(() -> !liveRecentReportsShowing(trigger), "Esc could not recover from a repeated-click failure");
+			}
+			clickCommand(robot, trigger);
+			GuiAcceptanceSupport.await(() -> liveRecentReportsShowing(trigger), "Recent Reports did not reopen");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !liveRecentReportsShowing(trigger), "Escape did not dismiss Recent Reports");
+			assertTrue(onEdt(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape must clear the menu's keyboard selection path");
+			clickCommand(robot, trigger);
+			GuiAcceptanceSupport.await(() -> liveRecentReportsShowing(trigger), "Recent Reports did not reopen after Escape");
+			Point outside = onEdt(frame::getLocationOnScreen);
+			outside.translate(frame.getWidth() - 40, frame.getHeight() - 120);
+			robot.mouseMove(outside.x, outside.y);
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> !liveRecentReportsShowing(trigger), "outside click did not dismiss Recent Reports");
+			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT, onEdt(fixture.manager::getTopViewId),
+				"dismissal must not run a recent report or change the active view");
+			assertTrue(repeatClosed, "second click left a visible popup or reopened one");
+		}
+	}
+
+	/** Exercise the actual split body vs its arrow, then shrink the same ribbon to a command overflow. */
+	@Test
+	void splitAndCommandDisclosuresDoNotDispatchOnDismissal() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical menu gestures need a desktop.");
+		RecordingActionMap actions = new RecordingActionMap();
+		MenuManager manager = MenuManager.getInstance(actions);
+		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		show(host, 1200, false);
+		javax.swing.JTextField outside = new javax.swing.JTextField();
+		SwingUtilities.invokeAndWait(() -> {
+			frame.add(outside, BorderLayout.SOUTH);
+			frame.validate();
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		clickRibbonTab(robot, host, "TaskRibbonTask");
+		AbstractButton body = findAttachedButtonByCommand(host, "RibbonPaste");
+		assertNotNull(body, "Task tab must expose the Paste split button");
+		AbstractButton arrow = (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
+		assertNotNull(arrow, "Paste must have a separate disclosure target");
+		JPopupMenu split = (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY);
+		String action = manager.getToolBarFactory().getActionStringFromId("RibbonPaste");
+		int before = onEdt(() -> actions.count(action));
+		checkDisclosure(robot, arrow, body, split);
+		assertEquals(before, onEdt(() -> actions.count(action)).intValue(), "disclosure must not execute Paste");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, body);
+		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "the split body must still execute Paste once");
+		assertTrue(onEdt(() -> !split.isShowing()), "the split body opened its menu");
+
+		AbstractButton overflow = null;
+		for (String tab : List.of("ViewRibbonTask", "TaskRibbonTask")) {
+			clickRibbonTab(robot, host, tab);
+			for (int width : new int[] {950, 800, 720, 640, 560, 480, 400}) {
+				resizeWindow(width);
+				robot.waitForIdle();
+				overflow = onEdt(() -> UiComponentWalker.flatten(host).stream()
+					.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+					.filter(button -> button.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu
+						&& !Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY)))
+					.filter(this::isInsideTestWindow)
+					.filter(button -> button.getVisibleRect().contains(button.getWidth() / 2, button.getHeight() / 2))
+					.findFirst().orElse(null));
+				if (overflow != null) break;
+			}
+			if (overflow != null) break;
+		}
+		assertNotNull(overflow, "did not find a physical command overflow; a collapsed group is not equivalent");
+		AbstractButton trigger = overflow;
+		JPopupMenu menu = (JPopupMenu) trigger.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY);
+		assertTrue(onEdt(() -> menu.getComponentCount() > 0), "the command overflow must contain real commands");
+		checkDisclosure(robot, trigger, trigger, menu);
+		clickCommand(robot, trigger);
+		GuiAcceptanceSupport.await(menu::isShowing, "command overflow did not reopen after Escape");
+		Rectangle field = onEdt(() -> new Rectangle(outside.getLocationOnScreen(), outside.getSize()));
+		robot.mouseMove(field.x + 5, field.y + field.height / 2);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> !menu.isShowing() && outside.isFocusOwner(),
+			"outside click must dismiss without stealing the destination's focus");
+	}
+
+	private static void checkDisclosure(Robot robot, AbstractButton trigger, AbstractButton anchor, JPopupMenu popup) throws Exception {
+		clickCommand(robot, trigger);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == anchor, "wrong or missing anchored menu");
+		clickCommand(robot, trigger);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !popup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+			"second click reopened a popup or left the menu path active");
+		clickCommand(robot, trigger);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == anchor, "third click did not reopen the same menu");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing() && trigger.isFocusOwner(),
+			"Escape must return keyboard control to the visible disclosure");
+	}
+
+	private static void pressEscape(Robot robot) {
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+	}
+
+	private static boolean liveRecentReportsShowing(AbstractButton trigger) {
+		for (var selected : javax.swing.MenuSelectionManager.defaultManager().getSelectedPath()) {
+			if (selected instanceof JPopupMenu popup && popup.isShowing())
+				return true;
+		}
+		return trigger.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu popup
+			&& popup.isShowing();
+	}
+
+	@Test
 	void rightClickTabCollapsesAndRestoresRibbonCommands() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
@@ -404,26 +546,6 @@ class RibbonTabGuiAcceptanceTest {
 			clickCommand(robot, button);
 		}
 		GuiAcceptanceSupport.await(popup::isVisible, commandId + " popup did not open");
-		if (proxy == null && kind == RibbonControlKind.SPLIT_BUTTON) {
-			AbstractButton arrow = (AbstractButton) button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
-			clickCommand(robot, arrow);
-			robot.waitForIdle();
-			assertTrue(onEdt(() -> !popup.isVisible()), commandId + " split arrow reopened after second click");
-			clickCommand(robot, arrow);
-			GuiAcceptanceSupport.await(popup::isVisible, commandId + " split arrow did not reopen on third click");
-		}
-		if (proxy == null && "RibbonReportRecent".equals(commandId)) {
-			clickCommand(robot, button);
-			robot.waitForIdle();
-			GuiAcceptanceSupport.await(() -> !popup.isVisible(), "second click reopened the Recent Reports popup");
-			clickCommand(robot, button);
-			GuiAcceptanceSupport.await(popup::isVisible, "third click did not reopen the Recent Reports popup");
-			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
-			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
-			GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the Recent Reports popup");
-			clickCommand(robot, button);
-			GuiAcceptanceSupport.await(popup::isVisible, "Recent Reports did not reopen after Escape");
-		}
 		if (popupCommands.isEmpty() && RibbonControlPopups.DYNAMIC_ENTRY_COMMANDS.contains(commandId)) {
 			assertEquals(0, popup.getComponentCount(), commandId + " empty-state popup should contain no report history entries");
 			return;
@@ -1261,6 +1383,9 @@ class RibbonTabGuiAcceptanceTest {
 		assertTrue(onEdt(() -> !tailPopup.isVisible()), "second physical group click reopened the menu");
 		click(robot, tail.command());
 		GuiAcceptanceSupport.await(tailPopup::isVisible, "third physical group click did not reopen the menu");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !tailPopup.isShowing() && tail.command().isFocusOwner(),
+			"Escape must return keyboard control to the current group disclosure");
 	}
 
 	@Test
@@ -1375,7 +1500,7 @@ class RibbonTabGuiAcceptanceTest {
 		String mouseHiddenTabId = onEdt(() -> (String) mouseSelectedTab.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY));
 		robot.keyPress(KeyEvent.VK_ESCAPE);
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !reopenedPopup.isVisible(), "Escape did not close the preview tab overflow menu");
+		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && overflow.isFocusOwner(), "Escape did not return to the visible tab overflow control");
 		clickRibbonTab(robot, host, mouseHiddenTabId);
 		AbstractButton mouseRevealedTab = findTab(host, mouseHiddenTabId);
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),

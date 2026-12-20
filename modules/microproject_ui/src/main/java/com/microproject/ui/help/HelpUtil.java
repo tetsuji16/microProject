@@ -48,9 +48,8 @@ import com.microproject.ui.util.UiLinkTargets;
 public class HelpUtil implements KeyEventDispatcher {
 	private  HashMap<Component,String> map = new HashMap<>();
 	private static HelpUtil instance = null;
-	private static final int DELAY_BETWEEN_HELPS = 5000;
 	private static final Logger logger = Logger.getLogger(HelpUtil.class.getName());
-	private long lastHelpTime = 0L;
+	private final ContextGesture gesture = new ContextGesture();
 	public boolean noHelp = false;
 	
 	private synchronized static HelpUtil getInstance() {
@@ -62,7 +61,10 @@ public class HelpUtil implements KeyEventDispatcher {
 		noHelp=false;
 		if (noHelp) logger.info("no help");
 		if (noHelp) return;
-		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
+		var manager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		manager.addKeyEventDispatcher(this);
+		manager.addPropertyChangeListener("activeWindow", event -> gesture.cancel());
+		manager.addPropertyChangeListener("focusOwner", event -> gesture.cancel());
 				
 	}
 	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
@@ -96,66 +98,109 @@ public class HelpUtil implements KeyEventDispatcher {
 	public static boolean doHelp(Component c) {
 		if (getInstance().noHelp) return false;
 		String help = findHelp(c);
-		if (help != null) {
-			long time = System.currentTimeMillis();
-			boolean doHelp = time - getInstance().lastHelpTime > DELAY_BETWEEN_HELPS;
-			getInstance().lastHelpTime = time;
-		
-			if (doHelp) { // prevents doubles which arrive for some reason
-				BrowserControl.displayURL(help);
-				return true;
-			}
-		} 
-		return false;
+		if (help == null) return false;
+		BrowserControl.displayURL(help);
+		return true;
 	}
 	public static boolean doHelp() {
-		if (getInstance().noHelp) return false;
-		Point pt = MouseInfo.getPointerInfo().getLocation();
-		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-
-		while (owner != null) { // get dialog or frame which is focus owner
-			if (owner instanceof JDialog || owner instanceof Frame) {
-				break;
-			}
-			owner = owner.getParent();
-		}
-		// Get component at point
-		Component c = null;
-		Point loc = owner.getLocationOnScreen();
-		Point offsetPoint = new Point(pt.x- loc.x, pt.y-loc.y);
-		c = ((Container)owner).findComponentAt(offsetPoint);
-
-		if (c == null)
-			c = owner;
-		
-		// do help for most detailed item
-		while(c != null) {
-			if (c instanceof JTableHeader th) { // if clicked on row header, see if there is help for the field
-				loc = c.getLocationOnScreen();
-				offsetPoint = new Point(pt.x- loc.x, pt.y-loc.y);	
-				int col =  th.columnAtPoint(offsetPoint);
-				SpreadSheet ss = (SpreadSheet)th.getTable();
-				Field f = ((SpreadSheetModel)ss.getModel()).getFieldInColumn(col+1);
-				if (f.getHelp()!=null) {
-					BrowserControl.displayURL(getHelpURL(f.getHelp()));
-					return true;
-				}
-			}
-			if (doHelp(c)) 
-				return true;
-			c = c.getParent();
-		}
-		return false;
-
+		String url = contextualHelpUrl();
+		if (url == null) return false;
+		BrowserControl.displayURL(url);
+		return true;
 	}
 
-	public boolean dispatchKeyEvent(KeyEvent e) {
-		if (noHelp) return false;
-		if (e.getKeyCode() == KeyEvent.VK_F1 && !e.isConsumed())
-			if (doHelp()) {
-				e.consume();
+	private static String contextualHelpUrl() {
+		if (getInstance().noHelp) return null;
+		Point pointer = MouseInfo.getPointerInfo().getLocation();
+		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		while (owner != null && !(owner instanceof JDialog || owner instanceof Frame))
+			owner = owner.getParent();
+		if (!(owner instanceof Container container) || !owner.isShowing()) return null;
+		Point location = owner.getLocationOnScreen();
+		Component component = container.findComponentAt(pointer.x - location.x, pointer.y - location.y);
+		if (component == null) component = owner;
+		while (component != null) {
+			if (component instanceof JTableHeader header && header.getTable() instanceof SpreadSheet sheet) {
+				Point headerLocation = header.getLocationOnScreen();
+				int column = header.columnAtPoint(new Point(pointer.x - headerLocation.x, pointer.y - headerLocation.y));
+				if (column >= 0) {
+					Field field = ((SpreadSheetModel)sheet.getModel()).getFieldInColumn(column + 1);
+					if (field != null && field.getHelp() != null) return getHelpURL(field.getHelp());
+				}
+			}
+			String url = getInstance().map.get(component);
+			if (url != null) return url;
+			component = component.getParent();
+		}
+		return null;
+	}
+
+	@Override
+	public boolean dispatchKeyEvent(KeyEvent event) {
+		if (noHelp) {
+			gesture.clear();
+			return false;
+		}
+		return gesture.dispatch(event, KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(),
+			HelpUtil::contextualHelpUrl, BrowserControl::displayURL);
+	}
+
+	static final class ContextGesture {
+		private Component owner;
+		private String topic;
+		private boolean suppressUntilRelease;
+
+		void clear() {
+			owner = null;
+			topic = null;
+			suppressUntilRelease = false;
+		}
+
+		void cancel() {
+			suppressUntilRelease |= topic != null;
+			owner = null;
+			topic = null;
+		}
+
+		boolean dispatch(KeyEvent event, Component activeOwner, java.util.function.Supplier<String> resolve,
+				java.util.function.Consumer<String> open) {
+			int key = event.getKeyCode();
+			if (key != KeyEvent.VK_F1) {
+				if (event.getID() == KeyEvent.KEY_PRESSED && switch (key) {
+					case KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_ALT,
+						KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> true;
+					default -> false;
+				}) cancel();
+				return false;
+			}
+			boolean plain = !event.isConsumed() && event.getModifiersEx() == 0;
+			if (event.getID() == KeyEvent.KEY_RELEASED) {
+				String pending = plain && owner == activeOwner ? topic : null;
+				clear();
+				if (pending == null) return false;
+				event.consume();
+				open.accept(pending);
 				return true;
 			}
-		return false;
+			if (event.getID() != KeyEvent.KEY_PRESSED) return false;
+			// Pass the whole modified chord through, even if bare F1 started first.
+			if (!plain) {
+				cancel();
+				if (event.getModifiersEx() != 0) suppressUntilRelease = true;
+				return false;
+			}
+			if (activeOwner == null) return false;
+			if (owner != activeOwner) cancel();
+			// After a canceled gesture an arriving bare down may still be native
+			// repeat. Do not rearm until an observable up. If the operating system
+			// routed up outside the app, the next tap only resets the cancellation.
+			if (!suppressUntilRelease && topic == null) {
+				topic = resolve.get();
+				if (topic == null) return false;
+				owner = activeOwner;
+			}
+			event.consume();
+			return true;
+		}
 	}
 }

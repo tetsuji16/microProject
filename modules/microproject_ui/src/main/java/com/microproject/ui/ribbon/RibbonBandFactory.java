@@ -460,10 +460,12 @@ final class RibbonBandFactory {
 
 	private AbstractButton buildOverflowButton(SwingRibbonModel.RibbonBand band, List<SwingRibbonModel.RibbonButton> specifications) {
 		JButton overflow = new JButton("…");
-		overflow.setFocusable(false);
 		overflow.setToolTipText(band.getTitle());
 		overflow.getAccessibleContext().setAccessibleName(band.getTitle());
 		theme.styleSmallButton(overflow);
+		// This disclosure is a navigation stop, even when its commands no longer fit.
+		overflow.setFocusable(true);
+		overflow.setFocusPainted(true);
 		JPopupMenu popup = new JPopupMenu();
 		addTransientCommandButtons(popup, specifications, false);
 		overflow.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
@@ -520,6 +522,7 @@ final class RibbonBandFactory {
 		button.setAlignmentY(Component.TOP_ALIGNMENT);
 		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
 		button.setActionCommand(buttonId);
+		ReportChartPaneToggle.mark(button, buttonId);
 		if (specification.getIconKey() != null) {
 			button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, specification.getIconKey());
 		}

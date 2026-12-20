@@ -9,6 +9,7 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -131,6 +132,70 @@ class ReportChartRibbonGuiAcceptanceTest {
 			}
 			return null;
 		}));
+		assertTrue(onEdt(() -> Boolean.TRUE.equals(frame.getMenuManager().getActionFromId(
+				com.microproject.ui.menu.MenuActionConstants.ACTION_DETAILS).getValue(javax.swing.Action.SELECTED_KEY))));
+		boolean dirtyBeforeNavigation = onEdt(project::isDirty);
+		// Category choices carry the same command ID as direct toggles but are selectors.
+		SwingUtilities.invokeAndWait(() -> {
+			var item = new javax.swing.JToggleButton(); // gallery cell, not the direct toggle
+			item.setActionCommand("RibbonHistogram");
+			var select = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM);
+			select.actionPerformed(new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED,
+					com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM));
+			select.actionPerformed(
+					new java.awt.event.ActionEvent(item, java.awt.event.ActionEvent.ACTION_PERFORMED, "RibbonHistogram"));
+		});
+		assertTrue(onEdt(() -> frame.getActiveBottomView() == histogram && histogram.isShowing()));
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonHistogram");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null
+				&& !histogram.isShowing()), "second Histogram click did not close the lower pane");
+		assertFalse(onEdt(() -> Boolean.TRUE.equals(frame.getMenuManager().getActionFromId(
+				com.microproject.ui.menu.MenuActionConstants.ACTION_DETAILS).getValue(javax.swing.Action.SELECTED_KEY))));
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonCharts");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == chart && chart.isShowing()),
+				"Chart did not reopen after closing Histogram");
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonCharts");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null && !chart.isShowing()),
+				"second Chart click did not close the lower pane");
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonReport");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& ((Component) frame.getActiveTopView()).isShowing()), "Report did not replace the upper view");
+		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
+				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
+		click(robot, screenBounds(gantt));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
+				&& frame.getActiveTopView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()
+				&& com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT.equals(frame.getTopViewId())),
+				"Report did not display the same document's standard Gantt chart");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTopSpreadSheet() != null
+				&& frame.getTopSpreadSheet().isFocusOwner()),
+				"the returned Gantt task table did not own keyboard focus without another click");
+		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
+		// Exercise the stale-owner guard only after proving the physical navigation
+		// in a single active window. Native activation after switching A/B is asynchronous.
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonReport");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& ((Component) frame.getActiveTopView()).isShowing()), "report A did not reopen");
+		var inactiveReportButton = GuiAcceptanceSupport.findShowingButtonByText(window,
+				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
+		// A queued action from report A must not change document B's current view.
+		SwingUtilities.invokeAndWait(() -> {
+			var peerUndo = new DataFactoryUndoController();
+			var peer = Project.createProject(ResourcePool.createRourcePool("second report document", peerUndo), peerUndo);
+			peer.initialize(false, false);
+			var peerFrame = manager.addProjectFrame(peer);
+			manager.setCurrentFrame(peerFrame);
+			peerFrame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET);
+			inactiveReportButton.doClick(0);
+			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET, peerFrame.getTopViewId());
+			assertTrue(frame.getActiveTopView() == frame.getReportView());
+		});
 	}
 
 	private static <T extends Component> T showing(Container parent, Class<T> kind) {
