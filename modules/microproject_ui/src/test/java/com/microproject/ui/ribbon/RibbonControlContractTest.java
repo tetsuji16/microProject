@@ -128,6 +128,29 @@ class RibbonControlContractTest {
 	}
 
 	@Test
+	void largeSplitArrowPaintKeepsTheLabelAboveItsOpaqueFill() {
+		JButton button = new JButton("ガント");
+		button.putClientProperty("MicroProject.ribbonButtonSize", "large");
+		button.setFont(new java.awt.Font("Dialog", java.awt.Font.PLAIN, 13));
+		button.setForeground(java.awt.Color.BLACK);
+		button.setSize(104, 76);
+		button.setVerticalTextPosition(javax.swing.SwingConstants.BOTTOM);
+		button.setIcon(new javax.swing.ImageIcon(new java.awt.image.BufferedImage(32, 32,
+			java.awt.image.BufferedImage.TYPE_INT_ARGB)));
+		var image = new java.awt.image.BufferedImage(104, 38, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		try {
+			com.microproject.ui.util.FlatUiSupport.paintRibbonSplitArrowArea(graphics, button,
+				new java.awt.Rectangle(0, 0, 104, 38), java.awt.Color.WHITE);
+		} finally {
+			graphics.dispose();
+		}
+		// Exclude the divider at y=0 and the chevron at the far right.
+		assertTrue(java.util.Arrays.stream(image.getRGB(20, 1, 60, 36, null, 0, 60))
+			.anyMatch(pixel -> pixel != java.awt.Color.WHITE.getRGB()), "opaque arrow erased the caption");
+	}
+
+	@Test
 	void popupCommandMirrorTracksLiveStateWithoutRetainingItsButtonTree() {
 		AbstractAction command = new AbstractAction("Menu") {
 			@Override
