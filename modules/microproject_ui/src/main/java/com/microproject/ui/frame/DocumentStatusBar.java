@@ -49,6 +49,8 @@ public class DocumentStatusBar extends JPanel {
 	private final JLabel zoomLabel = new JLabel();
 	private final JLabel selectionLabel = new JLabel();
 	private final JLabel modeLabel = new JLabel();
+	private final JLabel taskGuide = new JLabel(com.microproject.ui.i18n.UsabilityText.text(
+		"status.taskGuide", "Add tasks → Set dependencies → Check CCPM"));
 	private final JLabel taskCellExtensionLabel = new JLabel(Messages.getString("StatusBar.ExtendTaskSelection"));
 
 	public DocumentStatusBar() {
@@ -57,12 +59,20 @@ public class DocumentStatusBar extends JPanel {
 		add(zoomLabel);
 		add(selectionLabel);
 		add(modeLabel);
+		taskGuide.setName("emptyProjectTaskGuide");
+		taskGuide.setFocusable(false);
+		taskGuide.setVisible(false);
 		// Keep the document notice in its original slot when F8 toggles.
 		taskCellExtensionLabel.setVisible(false);
+		add(taskGuide);
 		add(taskCellExtensionLabel);
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
+	}
+
+	void showTaskGuide(boolean visible) {
+		taskGuide.setVisible(visible);
 	}
 
 	void setTaskCellExtensionVisible(boolean visible) {
