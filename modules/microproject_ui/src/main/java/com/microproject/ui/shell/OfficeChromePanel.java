@@ -114,8 +114,6 @@ final class OfficeChromePanel extends JPanel {
 	private final JPanel quickAccessCommands;
 	private final JPanel ribbonOptionsRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
 	private AbstractButton autoHideOptionsButton;
-	private boolean autoHideRevealClick;
-	private boolean autoHideRevealActionSeen;
 
 	OfficeChromePanel(MenuManager menuManager, JComponent ribbonPanel, Runnable helpAction) {
 		this(null, menuManager, ribbonPanel, helpAction, AutoSaveControl.DISABLED);
@@ -379,46 +377,54 @@ final class OfficeChromePanel extends JPanel {
 
 	private AbstractButton createRibbonDisplayOptionsButton() {
 		OfficeIconButton button = new OfficeIconButton(GlyphIcon.ribbonDisplayOptions(), RIBBON_DISPLAY_OPTIONS_NAME, false);
+		// Both copies are menu openers; only the visible one participates in keyboard traversal.
+		button.setFocusable(true);
+		button.setFocusPainted(true);
+		button.setRequestFocusEnabled(false); // pointer operation must not take focus from the document
 		button.putClientProperty(RibbonController.AUTO_HIDE_REVEAL_CONTROL_PROPERTY, Boolean.TRUE);
 		button.setToolTipText(UsabilityStrings.text("chrome.ribbonDisplayOptions"));
-		button.addActionListener(event -> {
-			if (autoHideRevealClick) {
-				revealAutoHiddenRibbon();
-				autoHideRevealActionSeen = true;
-			} else if (isAutoHideCollapsed()) {
-				revealAutoHiddenRibbon();
-			} else {
-				showRibbonDisplayOptions(button);
-			}
-		});
-		// FlatLaf's full-window-content caption hit testing can consume the
-		// release that would normally drive JButton's action listener.  Keep the
-		// command on the same canonical popup method and recover only when the
-		// physical release did not already open it.
-		button.addMouseListener(new java.awt.event.MouseAdapter() {
+		JPopupMenu popup = new JPopupMenu();
+		popup.setName(RIBBON_DISPLAY_OPTIONS_POPUP_NAME);
+		var toggle = SwingRibbonFactory.createPopupToggle(button, popup, () -> showRibbonDisplayOptions(button, popup));
+
+		// On a window caption, the native hit test can consume the normal button action.
+		// Its mouse-release fallback and Swing's action describe the SAME input.
+		class OptionsActivation extends java.awt.event.MouseAdapter implements java.awt.event.ActionListener {
+			private java.awt.event.MouseEvent handledRelease;
+			private boolean pressedWhileCollapsed;
+			private boolean pressedHere;
+
 			@Override public void mousePressed(java.awt.event.MouseEvent event) {
-				autoHideRevealClick = javax.swing.SwingUtilities.isLeftMouseButton(event) && isAutoHideCollapsed();
-				autoHideRevealActionSeen = false;
+				handledRelease = null;
+				pressedHere = javax.swing.SwingUtilities.isLeftMouseButton(event);
+				pressedWhileCollapsed = pressedHere && isAutoHideCollapsed();
 			}
 
 			@Override public void mouseReleased(java.awt.event.MouseEvent event) {
-				if (autoHideRevealClick) {
-					if (!autoHideRevealActionSeen) revealAutoHiddenRibbon();
-					clearAutoHideRevealClickAfterDispatch();
-					return;
+				if (pressedHere && javax.swing.SwingUtilities.isLeftMouseButton(event) && button.contains(event.getPoint())) {
+					activate(new ActionEvent(button, ActionEvent.ACTION_PERFORMED, "ribbonDisplayOptions"), event);
 				}
-				if (javax.swing.SwingUtilities.isLeftMouseButton(event) && isAutoHideCollapsed()) {
-					autoHideRevealClick = true;
-					revealAutoHiddenRibbon();
-					clearAutoHideRevealClickAfterDispatch();
-					return;
-				}
-				if (javax.swing.SwingUtilities.isLeftMouseButton(event)
-					&& !isRibbonDisplayOptionsPopupVisible()) {
-					showRibbonDisplayOptions(button);
-				}
+				pressedHere = false;
 			}
-		});
+
+			@Override public void actionPerformed(ActionEvent event) {
+				var current = java.awt.EventQueue.getCurrentEvent();
+				var release = current instanceof java.awt.event.MouseEvent mouse
+					&& mouse.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED && mouse.getComponent() == button
+					? mouse : null;
+				activate(event, release);
+			}
+
+			private void activate(ActionEvent action, java.awt.event.MouseEvent release) {
+				if (!button.isEnabled() || !button.isShowing() || (release != null && release == handledRelease)) return;
+				handledRelease = release;
+				if ((release != null && pressedWhileCollapsed) || isAutoHideCollapsed()) revealAutoHiddenRibbon();
+				else toggle.actionPerformed(action);
+			}
+		}
+		var activation = new OptionsActivation();
+		button.addActionListener(activation);
+		button.addMouseListener(activation);
 		return button;
 	}
 
@@ -427,23 +433,14 @@ final class OfficeChromePanel extends JPanel {
 			&& !ribbonController.isCommandSurfaceVisible();
 	}
 
-	private void clearAutoHideRevealClickAfterDispatch() {
-		javax.swing.SwingUtilities.invokeLater(() -> {
-			autoHideRevealClick = false;
-			autoHideRevealActionSeen = false;
-		});
-	}
-
 	private void revealAutoHiddenRibbon() {
 		if (ribbonController != null) ribbonController.revealAutoHiddenRibbon();
 	}
 
-	private void showRibbonDisplayOptions(AbstractButton button) {
-		if (isRibbonDisplayOptionsPopupVisible()) return;
+	private void showRibbonDisplayOptions(AbstractButton button, JPopupMenu popup) {
 		RibbonController ribbon = findRibbonController();
 		if (ribbon == null) return;
-		JPopupMenu popup = new JPopupMenu();
-		popup.setName(RIBBON_DISPLAY_OPTIONS_POPUP_NAME);
+		popup.removeAll();
 		JLabel heading = new JLabel(UsabilityStrings.text("chrome.ribbonShow"));
 		heading.setFont(heading.getFont().deriveFont(Font.BOLD));
 		heading.setForeground(textColor());
@@ -522,13 +519,6 @@ final class OfficeChromePanel extends JPanel {
 		quickAccessCommands.setVisible(RibbonDisplayPreferences.loadQuickAccessVisible());
 		quickAccessCommands.revalidate();
 		quickAccessCommands.repaint();
-	}
-
-	private boolean isRibbonDisplayOptionsPopupVisible() {
-		return java.util.Arrays.stream(javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
-			.filter(JPopupMenu.class::isInstance)
-			.map(JPopupMenu.class::cast)
-			.anyMatch(popup -> RIBBON_DISPLAY_OPTIONS_POPUP_NAME.equals(popup.getName()));
 	}
 
 	private void addRibbonDisplayItem(JPopupMenu popup, RibbonController ribbon, RibbonDisplayMode mode, String textKey) {
@@ -792,6 +782,12 @@ final class OfficeChromePanel extends JPanel {
 				} else if (getModel().isRollover() || active || selected) {
 					g2.setColor(active || selected ? FlatUiSupport.chromeButtonActiveBackground() : FlatUiSupport.chromeButtonHoverBackground());
 					g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, FlatUiSupport.ribbonButtonArc(), FlatUiSupport.ribbonButtonArc());
+				}
+				if (isFocusPainted() && isFocusOwner()) {
+					g2.setColor(FlatUiSupport.isWindowsHighContrast() ? getForeground() : FlatUiSupport.accentColor());
+					g2.setStroke(new java.awt.BasicStroke(2f));
+					g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3,
+						FlatUiSupport.ribbonButtonArc(), FlatUiSupport.ribbonButtonArc());
 				}
 			} finally {
 				g2.dispose();
