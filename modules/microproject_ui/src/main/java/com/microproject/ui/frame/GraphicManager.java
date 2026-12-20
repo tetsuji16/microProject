@@ -1474,7 +1474,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		doingOpenDialog = true;
 		try {
 			finishAnyOperations();
-			insertLocalSubprojects(project);
+			insertLocalSubprojects(frame, project);
 		} finally {
 			doingOpenDialog = false;
 		}
@@ -3676,6 +3676,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				BaseView view = getActiveSheetView();
 				if (view == null || !view.supportsProjectSummaryTaskToggle()) return;
 				view.setProjectSummaryTaskVisible(!view.isProjectSummaryTaskVisible());
+				if (view instanceof GanttView ganttView) ganttView.storeProjectSummaryTaskVisibility();
+				else if (view instanceof UsageDetailView usageView) usageView.storeProjectSummaryTaskVisibility();
 				syncGanttViewRibbonState();
 			}
 		};
@@ -3786,25 +3788,27 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
+	// The button model may already have changed when the action fires. Use the chart's actual choice.
+	private void toggleGanttLabel(String actionId, String fieldId) {
+		setMeAsLastGraphicManager();
+		if (!beforeToggleRoute(actionId)) return;
+		GanttView view = getActiveGanttView();
+		if (view != null)
+			view.setCurrentAnnotationFieldId(fieldId.equals(view.getCurrentAnnotationFieldId())
+				? Gantt.ANNOTATION_FIELD_HIDDEN : fieldId);
+	}
+
 	public class LabelResourceNamesAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_LABEL_RESOURCE_NAMES)) return;
-			if (!isActiveGanttView())
-				return;
-			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
+			toggleGanttLabel(ACTION_LABEL_RESOURCE_NAMES, GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
 		}
 	}
 
 	public class LabelTaskNameAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_LABEL_TASK_NAME)) return;
-			if (!isActiveGanttView())
-				return;
-			getCurrentFrame().getGanttView().setCurrentAnnotationFieldId(GanttView.ANNOTATION_FIELD_TASK_NAME);
+			toggleGanttLabel(ACTION_LABEL_TASK_NAME, GanttView.ANNOTATION_FIELD_TASK_NAME);
 		}
 	}
 	
@@ -4056,7 +4060,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(true, 1, false))
+			if (isDocumentActive() && getCurrentFrame().canScrollToTask()
+					&& getCurrentFrame().hasTaskSelection(true, 1, false))
 				getCurrentFrame().doScrollToTask();
 		}
 	}
@@ -4597,7 +4602,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (type == 0 || frame == null)
 				return null;
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, type);
 			if (view == null || view.getTransform() == null)
 				return null;
 			TransformComboBoxModel model = new TransformComboBoxModel(type);
@@ -4780,7 +4785,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
@@ -5091,7 +5096,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void openLocalProject(){
-		List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
+		DocumentFrame origin = getCurrentFrame();
+		Frame owner = origin == null ? null : origin.dialogOwner();
+		// Anchor the modal picker to the originating native document window.
+		// Preserve the startup/no-document fallback used by LocalSession.
+		List<String> fileNames = owner != null && owner.isShowing()
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
 		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
@@ -5269,14 +5280,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return frame != null && frame.getSelectedImpl() instanceof SubProj reference ? reference : null;
 	}
 
-	private void insertLocalSubprojects(Project masterProject) {
-		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession()
-			.chooseFileNames(false, masterProject.getFileName());
-		if (fileNames == null)
+	private void insertLocalSubprojects(DocumentFrame origin, Project masterProject) {
+		Frame owner = origin.dialogOwner();
+		boolean visibleOwner = owner != null && owner.isShowing();
+		java.util.List<String> fileNames = visibleOwner
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, masterProject.getFileName(), owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, masterProject.getFileName());
+		if (fileNames == null || fileNames.isEmpty() || getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		JCheckBox readOnly = new JCheckBox(Messages.getString("Field.subprojectReadOnly"));
-		if (PopupDialogSupport.showConfirmDialog(getFrame(), readOnly, Messages.getString("Text.insertProject"),
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION)
+		if (PopupDialogSupport.showConfirmDialog(visibleOwner ? owner : getFrame(), readOnly, Messages.getString("Text.insertProject"),
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION
+				|| getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		com.microproject.session.LocalSession session = SessionFactory.getInstance().getLocalSession();
 		for (String fileName : fileNames) {
@@ -5636,11 +5651,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return getCurrentFrame().getGanttView();
 	}
 
+	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
+		if (frame == null) return null;
+		String viewId = frame.getTopViewId();
+		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
+		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
+				&& frame.getActiveTopView() instanceof GanttView gantt)
+			viewId = gantt.getViewName();
+		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+	}
+
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
 		if (!isDocumentActive())
 			return;
 		TransformComboBox combo = new TransformComboBox(getMenuManager(), actionId, type);
-		combo.setView(com.microproject.node.transform.ViewConfiguration.getView(getTopViewId()));
+		combo.setView(transformConfiguration(getCurrentFrame(), type));
 		if (combo.getItemCount() == 0)
 			return;
 		if (combo.getSelectedIndex() < 0)
@@ -6498,7 +6523,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				: activeView instanceof GanttView ganttView && ganttView.canZoomToProject();
 		getMenuManager().setActionEnabled(ACTION_ZOOM_ENTIRE_PROJECT, canZoomProject);
 		getMenuManager().refreshRibbonDropDown(RIBBON_TIMESCALE_ID);
-		getMenuManager().setActionEnabled(ACTION_SCROLL_TO_TODAY, activeView instanceof GanttView);
+		getMenuManager().setActionEnabled(ACTION_SCROLL_TO_TODAY,
+				activeView instanceof GanttView ganttView && ganttView.canScrollChart());
 
 	}
 
@@ -6839,15 +6865,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_PLUS, ACTION_EXPAND, 0, expandAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_ADD, ACTION_EXPAND, 0, expandAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_EQUALS, ACTION_EXPAND, 0, expandAction);
-		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_SUBTRACT, ACTION_COLLAPSE, 0, collapseAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_R, ACTION_RECALCULATE, 0, new RecalculateAction());
-		// Task Mode has no built-in MSP keystroke. Keep both variants on the
-		// document root pane so physical keyboard input follows the same typed
-		// selection and Undo pipeline as menu, popup, and ribbon actions.
+		// Project Windows: Ctrl+Shift+M sets Manual; Ctrl+Shift+A sets Automatic.
+		// Keep the legacy Ctrl+Alt+M as an alias of the same Automatic action.
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_M, ACTION_TASK_MODE_MANUAL,
 			InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_M, ACTION_TASK_MODE_AUTOMATIC,
 			InputEvent.ALT_DOWN_MASK, null);
+		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_A, ACTION_TASK_MODE_AUTOMATIC,
+			InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_T, ACTION_MARK_ON_TRACK,
 			InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_S, ACTION_STATUS_DATE,
@@ -6956,35 +6982,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_ADD, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
-		// Microsoft Project selection shortcuts: Ctrl+Space selects the row, Shift+Space
-		// the column, Ctrl+Shift+Space the whole sheet.
-		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "SelectRow",
-				new SpreadSheetDispatchAction("SelectRow") {
-					private static final long serialVersionUID = 1L;
-					@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
-						sheet.selectRowAndAllColumns(sheet.getSelectedRow());
-					}
-				});
-		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK), "SelectColumn",
-				new SpreadSheetDispatchAction("SelectColumn") {
-					private static final long serialVersionUID = 1L;
-					@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
-						int column = sheet.getCurrentViewColumn();
-						if (column >= 0)
-							sheet.selectColumnAndAllRows(column);
-					}
-				});
+		// Microsoft Project: select the active column with Ctrl+Space or row with Shift+Space.
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "SelectColumn",
+			new SheetSelectionShortcut("SelectColumn", true, this::selectionShortcutSheet));
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.SHIFT_DOWN_MASK), "SelectRow",
+			new SheetSelectionShortcut("SelectRow", false, this::selectionShortcutSheet));
 		// Select All resolves to the single menu/ribbon Action registered in actionsMap.
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_SELECT_ALL, null);
-		// Microsoft Project "Ctrl+Minus" deletes the selected row (MS sheet-view behavior).
-		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK), DELETE_ROW_ACTION,
-				new SpreadSheetDispatchAction("DeleteRow") {
-					private static final long serialVersionUID = 1L;
-					@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
-						sheet.selectRowAndAllColumns(sheet.getSelectedRow());
-						sheet.executeAction(ACTION_DELETE);
-					}
-				});
+		// Project reserves Ctrl+Numpad Minus for row deletion. Keep top-row minus as an alias.
+		Action deleteRow = new SheetDeleteRowShortcut(DELETE_ROW_ACTION, this::rowDeleteShortcutSheet);
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK),
+			DELETE_ROW_ACTION, deleteRow);
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.CTRL_DOWN_MASK),
+			DELETE_ROW_ACTION, deleteRow);
 		for (String fileWideAction : FileWideShortcuts.ACTION_IDS) {
 			if (!hasLocalBindingTo(inputMap, fileWideAction))
 				throw new IllegalStateException("File-wide shortcut is not bound: " + fileWideAction);
@@ -7140,6 +7150,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return true;
 	}
 
+	/** The active Usage/Resource sheet must not substitute for an unrelated editor or text field. */
+	private CommonSpreadSheet selectionShortcutSheet() {
+		if (!isDocumentActive()) return null;
+		DocumentFrame frame = getCurrentFrame();
+		return selectionShortcutSheet(frame, KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+	}
+
+	static CommonSpreadSheet selectionShortcutSheet(DocumentFrame frame, Component focus) {
+		if (frame == null || focus instanceof javax.swing.text.JTextComponent) return null;
+		for (Component component = focus; component != null && component != frame; component = component.getParent()) {
+			if (component instanceof CommonSpreadSheet sheet) {
+				return isDocumentViewSheet(frame.getActiveTopView(), sheet)
+					|| isDocumentViewSheet(frame.getActiveBottomView(), sheet) ? sheet : null;
+			}
+		}
+		return frame.getActiveSpreadSheet();
+	}
+
 	private static boolean isDocumentViewSheet(BaseView view, CommonSpreadSheet sheet) {
 		return view instanceof Component pane && SwingUtilities.isDescendingFrom(sheet, pane)
 			&& (view.getSpreadSheet() == sheet || view instanceof UsageDetailView usage && usage.getTimeSpreadSheet() == sheet);
@@ -7151,6 +7179,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (component instanceof JRootPane) return component == root;
 		}
 		return false;
+	}
+
+	private SpreadSheet rowDeleteShortcutSheet() {
+		if (!isDocumentActive()) return null;
+		DocumentFrame frame = getCurrentFrame();
+		if (frame == null) return null;
+		SpreadSheet sheet = frame.getActiveSpreadSheet();
+		Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		if (focus instanceof javax.swing.text.JTextComponent) return null;
+		for (Component c = focus; c != null && c != frame; c = c.getParent()) {
+			if (c instanceof CommonSpreadSheet focused) {
+				// The usage time grid must not delete a row from the adjacent sheet.
+				return focused == sheet ? sheet : null;
+			}
+		}
+		return sheet;
 	}
 
 	private void putShortcut(InputMap inputMap, ActionMap actionMap, KeyStroke key, String actionConstant, Action action) {

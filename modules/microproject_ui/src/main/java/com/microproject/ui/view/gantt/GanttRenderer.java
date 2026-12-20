@@ -36,7 +36,6 @@ import java.awt.Stroke;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Line2D;
-import java.awt.geom.RoundRectangle2D;
 import java.awt.geom.Rectangle2D;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -110,7 +109,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private static final Logger logger = Logger.getLogger(GanttRenderer.class.getName());
 	private static final Stroke PROGRESS_LINE_STROKE = new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 	private static final Stroke PROGRESS_LINE_HALO_STROKE = new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-	private static final Stroke PROGRESS_BAR_STROKE = new BasicStroke(1.25f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 	private static final Stroke SPLIT_CONNECTOR_STROKE = new BasicStroke(1.0f, BasicStroke.CAP_BUTT,
 			BasicStroke.JOIN_MITER, 10.0f, new float[] { 1.5f, 2.5f }, 0.0f);
 	private static final int PROGRESS_LINE_POINT_SIZE = 6;
@@ -361,22 +359,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return TexturedShapeRenderer.draw(shape, g2, w, h, x, y, paint, strokeColor, isTextureEnabled());
 	}
 
-	private void drawIndividualMilestoneShape(String shapeName, Graphics2D g2, double size, double x, double y,
-			Color fillColor, Color strokeColor) {
-		Shape path = GanttRendererSupport.individualMilestoneShape(shapeName, size, x, y);
-		if (path == null)
-			return;
-		Color oldColor = g2.getColor();
-		try {
-			g2.setColor(fillColor);
-			g2.fill(path);
-			g2.setColor(strokeColor);
-			g2.draw(path);
-		} finally {
-			g2.setColor(oldColor);
-		}
-	}
-
 	private boolean shouldSuppressTaskBarForAssignments(GraphicNode node, BarFormat format) {
 		return GanttRendererSupport.shouldSuppressTaskBarForAssignments(
 				getNodeImpl(node),
@@ -397,120 +379,16 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return transform instanceof CommonTransform && ((CommonTransform) transform).isShowAssignments();
 	}
 
-	private void paintCapsuleBar(Graphics2D g2, Rectangle2D bounds, Color fillColor, Color accentColor, boolean backgroundLayer) {
-		if (g2 == null || bounds == null)
-			return;
-
-		Paint oldPaint = g2.getPaint();
-		Color oldColor = g2.getColor();
-		double arc = Math.min(bounds.getHeight(), bounds.getWidth());
-		try {
-			RoundRectangle2D outer = new RoundRectangle2D.Double(
-					bounds.getX(),
-					bounds.getY(),
-					bounds.getWidth(),
-					bounds.getHeight(),
-					arc,
-					arc);
-			Paint outerPaint = createBarPaint(fillColor, bounds, backgroundLayer);
-			if (outerPaint instanceof Color)
-				g2.setColor((Color)outerPaint);
-			else
-				g2.setPaint(outerPaint);
-			g2.fill(outer);
-
-			if (!backgroundLayer)
-				return;
-
-			double inset = Math.max(0.75d, bounds.getHeight() * 0.12d);
-			double innerWidth = Math.max(1.0d, bounds.getWidth() - inset * 2.0d);
-			double innerHeight = Math.max(1.0d, bounds.getHeight() - inset * 2.0d);
-			RoundRectangle2D inner = new RoundRectangle2D.Double(
-					bounds.getX() + inset,
-					bounds.getY() + inset,
-					innerWidth,
-					innerHeight,
-					Math.min(innerHeight, innerWidth),
-					Math.min(innerHeight, innerWidth));
-			Paint innerPaint = createBarPaint(fillColor, inner.getBounds2D(), false);
-			if (innerPaint instanceof Color)
-				g2.setColor((Color)innerPaint);
-			else
-				g2.setPaint(innerPaint);
-			g2.fill(inner);
-
-			g2.setColor(accentColor);
-			g2.draw(inner);
-		} finally {
-			g2.setPaint(oldPaint);
-			g2.setColor(oldColor);
-		}
-	}
-
-	private void paintSummaryBar(Graphics2D g2, Rectangle2D bounds, Color barColor, Color progressColor,
-			Color accentColor, double progressRatio) {
-		if (g2 == null || bounds == null)
-			return;
-
-			Paint oldPaint = g2.getPaint();
-			Color oldColor = g2.getColor();
-			try {
-				Color baseColor = barColor == null ? palette.getProjectLineColor() : barColor;
-				Color progressBaseColor = palette.getSummaryProgressColor(progressColor == null ? baseColor : progressColor);
-				Color summaryFill = palette.getSummaryBackgroundColor(baseColor);
-				Color summaryStroke = accentColor == null ? baseColor : accentColor;
-			Rectangle2D backgroundBand = new Rectangle2D.Double(
-					bounds.getX(),
-					bounds.getY(),
-					bounds.getWidth(),
-					bounds.getHeight());
-			Paint backgroundPaint = createBarPaint(summaryFill, bounds, false);
-			if (backgroundPaint instanceof Color)
-				g2.setColor((Color)backgroundPaint);
-			else
-				g2.setPaint(backgroundPaint);
-			g2.fill(backgroundBand);
-
-			Rectangle2D progressBounds = GanttBarSupport.summaryProgressBounds(bounds, progressRatio);
-			if (progressBounds != null) {
-				Rectangle2D progressBand = new Rectangle2D.Double(
-						progressBounds.getX(),
-						progressBounds.getY(),
-						progressBounds.getWidth(),
-						progressBounds.getHeight());
-				Paint progressPaint = createBarPaint(progressBaseColor, progressBand.getBounds2D(), false);
-				if (progressPaint instanceof Color)
-					g2.setColor((Color)progressPaint);
-				else
-					g2.setPaint(progressPaint);
-				g2.fill(progressBand);
-				paintProgressIndicator(g2, progressBand);
-			}
-
-			g2.setColor(summaryStroke);
-			g2.draw(backgroundBand);
-		} finally {
-			g2.setPaint(oldPaint);
-			g2.setColor(oldColor);
-		}
+	void paintTaskCapsuleTrack(Graphics2D g2, Rectangle2D bounds, Color taskColor, Color accentColor,
+			double progressRatio, boolean hasIndividualColor) {
+		// A chosen middle color styles the task bar, not the progress overlay.
+		Color track = progressRatio < 1.0d && !hasIndividualColor
+				? palette.getProgressTrackColor(taskColor) : taskColor;
+		GanttShapePainter.paintCapsule(g2, bounds, track, accentColor, true, palette, isTextureEnabled());
 	}
 
 	static void paintProgressIndicator(Graphics2D g2, Rectangle2D bounds) {
-		if (g2 == null || bounds == null || bounds.getWidth() <= 0.0d)
-			return;
-		Color oldColor = g2.getColor();
-		Stroke oldStroke = g2.getStroke();
-		try {
-			double inset = Math.min(2.0d, bounds.getWidth() / 2.0d);
-			double startX = bounds.getX() + inset;
-			double endX = Math.max(startX, bounds.getMaxX() - inset);
-			g2.setColor(Color.BLACK);
-			g2.setStroke(PROGRESS_BAR_STROKE);
-			g2.draw(new Line2D.Double(startX, bounds.getCenterY(), endX, bounds.getCenterY()));
-		} finally {
-			g2.setColor(oldColor);
-			g2.setStroke(oldStroke);
-		}
+		GanttShapePainter.paintProgressIndicator(g2, bounds);
 	}
 
 	private boolean shouldPaintProgressOverlay(GraphicNode node, BarFormat format) {
@@ -764,13 +642,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				}else if (g2 != null){
 					double progressRatio = intervalProgressRatio;
 					Color progressFillColor = resolveProgressFillColor(node);
-					Color progressTrackColor = (GanttBarSupport.shouldUseModernCapsuleBar(format) && progressRatio < 1.0d)
-							? palette.getProgressTrackColor(statusColor)
-							: statusColor;
-					if (format != null && "Bar.summary".equals(format.getId()))
-						paintSummaryBar(g2, summaryBounds, statusColor, progressFillColor, accentColor, progressRatio);
+					if ("Bar.summary".equals(format.getId()))
+						GanttShapePainter.paintSummary(g2, summaryBounds, statusColor, progressFillColor, accentColor,
+								progressRatio, palette, isTextureEnabled());
 					else if (GanttBarSupport.shouldUseModernCapsuleBar(format))
-						paintCapsuleBar(g2, barBounds, progressTrackColor, accentColor, true);
+						paintTaskCapsuleTrack(g2, barBounds, statusColor, accentColor, progressRatio,
+								getIndividualBarFormat(node, format).getMiddleRgb() != null);
 					else
 						drawConfiguredShape(format.getMiddle(), g2, width, height, x, y, statusColor, accentColor, barBounds, true);
 
@@ -779,7 +656,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 						double progressHeight = config.getGanttProgressBarHeight();
 						Rectangle2D progressBounds = GanttBarSupport.progressOverlayBounds(x, y, width, progressHeight, progressRatio);
 						if (progressBounds != null) {
-							paintCapsuleBar(g2, progressBounds, progressFillColor, accentColor, false);
+							GanttShapePainter.paintCapsule(g2, progressBounds, progressFillColor, accentColor, false, palette, isTextureEnabled());
 							paintProgressIndicator(g2, progressBounds);
 						}
 					}
@@ -796,7 +673,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 					getIndividualBarFormat(node, format).getMilestoneShapeName(), defaultMilestoneShape);
 			if (format.getStart()!=null) {
 				if (milestoneShape != null && getNodeImpl(node) instanceof Task task && task.isMilestone())
-					drawIndividualMilestoneShape(milestoneShape, g2, dw, x, y, startColor, startColor);
+					GanttShapePainter.drawMilestone(milestoneShape, g2, dw, x, y, startColor, startColor);
 				else
 					drawConfiguredShape(format.getStart(), g2, dw, height, x, y, startColor, startColor, new Rectangle2D.Double(x, y - height / 2.0, dw, height), false);
 			}
@@ -980,7 +857,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				y0+=yOffset;
 				y1+=yOffset;
 
-				GeneralPath path=dependency.getPath();
+				GeneralPath path = linkPaths.get(dependency);
+				if (path == null) {
+					path = new GeneralPath();
+					linkPaths.put(dependency, path);
+				}
 				(routing).routePath(path,x0,y0,x1,y1,y2,y1+toHeight/2,y1-toHeight/2,type);
 
 
@@ -1084,7 +965,9 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private void updateShape(GraphicNode node, int row){
 		if (row < 0) return;
 		prepareBarShapes();
-		barShapes.put(node, computeBarShape(node, row));
+		var shape = computeBarShape(node, row);
+		BarShape previous = barShapes.put(node, shape);
+		if (previous != null && !previous.equals(shape)) linkEpoch = null;
 	}
 
 	private BarShape computeBarShape(GraphicNode node, int row) {
@@ -1157,8 +1040,51 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 	}
 
+	// The dependency cache can share edge elements with another view or with print.
+	// Only this renderer owns these coordinates. A clip does not define a new
+	// geometry epoch: paths outside a narrow repaint remain valid.
+	private record LinkEpoch(RevisionedProjectionIndex projection, BarStyles styles,
+			CoordinatesConverter coord, long origin, double scale, RowHeights rows,
+			long rowRevision, GanttLinkRouting routing, boolean verticalArrow) { }
+
+	private transient LinkEpoch linkEpoch;
+	private transient java.util.IdentityHashMap<GraphicDependency, GeneralPath> linkPaths;
+
+	private void prepareLinkPaths(RevisionedProjectionIndex projection) {
+		GanttParams params = (GanttParams) graphInfo;
+		var coord = params.getCoord();
+		var rows = params.getRowHeights();
+		var routing = (GanttLinkRouting) params.getRouting();
+		var current = new LinkEpoch(projection, params.getBarStyles(), coord,
+			coord == null ? 0 : coord.getOrigin(), coord == null ? 0 : coord.toDuration(100),
+			rows, rows.geometryRevision(), routing, routing != null && routing.isVerticalArrow());
+		if (linkPaths == null) linkPaths = new java.util.IdentityHashMap<>();
+		if (!current.equals(linkEpoch)) {
+			linkPaths.clear();
+			linkEpoch = current;
+		}
+	}
+
+	boolean prepareLinkHitTest() {
+		if (!isBarProjectionCurrent()) return false;
+		prepareLinkPaths(currentProjection());
+		return !linkPaths.isEmpty();
+	}
+
+	GeneralPath paintedLinkPath(GraphicDependency dependency) {
+		return linkPaths.get(dependency);
+	}
+
+	/** Returns a detached copy of the path actually painted in this view, if still current. */
+	public GeneralPath copyPaintedLinkPath(GraphicDependency dependency) {
+		GeneralPath path = prepareLinkHitTest() ? paintedLinkPath(dependency) : null;
+		return path == null ? new GeneralPath() : (GeneralPath) path.clone();
+	}
+
 	public void paintLink(Graphics2D g2, GraphicDependency dependency){
-		paintLink(g2, dependency, currentProjection());
+		var projection = currentProjection();
+		prepareLinkPaths(projection);
+		paintLink(g2, dependency, projection);
 	}
 
 	private void paintLink(Graphics2D g2, GraphicDependency dependency,
@@ -1170,6 +1096,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GraphicNode successor = dependency.getSuccessor();
 		int predecessorRow = predecessor == null ? -1 : projection.rowForNode(predecessor);
 		int successorRow = successor == null ? -1 : projection.rowForNode(successor);
+		if (predecessorRow < 0 || successorRow < 0) {
+			linkPaths.remove(dependency);
+			return;
+		}
+		var oldPath = linkPaths.get(dependency);
+		if (oldPath != null) oldPath.reset();
 		linkRenderer.initialize(g2,dependency,predecessorRow,successorRow);
 		barStyles.apply(dependency,linkRenderer,true,false,false, false);
 	}
@@ -1244,8 +1176,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Color oldColor = g2.getColor();
 		try {
 			g2.setColor(FlatUiSupport.spreadsheetRangeSelectionBackground());
+			var projection = gantt.getCache().getVisibleNodes().getProjectionIndex();
 			for (int row : rows) {
-				if (row < 0)
+				// An insert placeholder can have keyboard focus, but has no task bar to highlight.
+				if (row < 0 || row >= projection.size() || projection.nodeAt(row).isVoid())
 					continue;
 				int y = rowHeights.yOf(row);
 				int rowH = rowHeights.heightOf(row);
@@ -1644,6 +1578,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GraphicDependency dependency;
 		@SuppressWarnings("unchecked")
 		Iterator<GraphicDependency> dependencyIterator = cache.getVisibleDependencies().getIterator();
+		prepareLinkPaths(projection);
 		for (;dependencyIterator.hasNext();){
 			dependency=dependencyIterator.next();
 			GraphicNode predecessor = dependency.getPredecessor();

@@ -92,7 +92,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		windows_job = re.search(r"(?ms)^  windows-release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		publish_job = re.search(r"(?ms)^  release:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.release).group(1)
 		self.assertNotRegex(windows_job, r"(?m)^    needs:")
-		self.assertIn("needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, unix-packages]", publish_job)
+		self.assertIn("needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, windows-japanese-ime, unix-packages]", publish_job)
 		self.assertIn("needs.windows-release.result == 'success'", publish_job)
 		self.assertIn("needs.windows-gui-gate.result == 'success'", publish_job)
 		self.assertNotIn("run-gui-acceptance.ps1", windows_job)
@@ -125,7 +125,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 
 	def test_only_stable_release_full_suite_excludes_the_separately_required_soak_class(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
-		self.assertIn("if ($StableReleaseGate) {\n        $functionalArgs += '-PguiTestExcludeResponsivenessSoak=true'", runner)
+		self.assertIn("if ($StableReleaseGate) {\n        $functionalArgs += @('-PguiTestExcludeResponsivenessSoak=true', '-PguiTestExcludeJapaneseIme=true')", runner)
 		self.assertIn("if ($testCount -lt 1)", runner)
 		self.assertIn("-StableReleaseGate", self.gui_gate)
 		self.assertIn("stable_release_gate: ${{ needs.gui-gate-plan.outputs.stable == 'true' }}", self.release)
@@ -139,6 +139,30 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("@Test", soak_source)
 		self.assertIn("void mpoViewsStayResponsiveDuringLongSession(", soak_source)
 
+
+	def test_stable_japanese_ime_jobs_do_not_drop_or_duplicate_journeys(self):
+		ime_job = self.release.split("  windows-japanese-ime:", 1)[1].split("\n  release:", 1)[0]
+		soak_job = self.release.split("  windows-responsiveness-soak:", 1)[1].split("\n  windows-japanese-ime:", 1)[0]
+		self.assertEqual(ime_job.splitlines()[1], soak_job.splitlines()[1])
+		for required in ("runs-on: windows-latest", "ref: ${{ github.sha }}", "installDist",
+				"-JapaneseImeOnly", "gui-japanese-ime-${{ github.run_id }}", "build/test-results/guiTest",
+				"build/reports/guiTest-artifacts"):
+			self.assertIn(required, ime_job)
+		self.assertNotIn("needs:", ime_job)
+		publish = self.release.split("\n  release:", 1)[1].split("\n  pages:", 1)[0]
+		self.assertIn("needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')", publish)
+		script = (REPO_ROOT / ".github/scripts/run-gui-acceptance.ps1").read_text(encoding="utf-8-sig")
+		for selector in ("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload",
+				"com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes"):
+			self.assertIn(f"'{selector}'", script)
+			self.assertIn(f'excludeTestsMatching("{selector}")', self.gui_build)
+		self.assertIn("Invoke-GuiGate 'japanese-ime-ja-100' $imeArgs 1200 -requiredTests $japaneseImeTests", script)
+		self.assertIn("'-PguiTestExcludeJapaneseIme=true'", script.split("if ($StableReleaseGate) {", 1)[1].split("}", 1)[0])
+		self.assertIn("-not $StableReleaseGate -and [string]::IsNullOrWhiteSpace($TestFilter)", script)
+		self.assertNotIn("JapaneseImeOnly", self.gui)
+		self.assertIn("'ime-new-input.txt'", script)
+		self.assertIn("'ime-reconversion.txt'", script)
+		self.assertIn("reconverted:", script)
 
 	def test_stable_publication_rechecks_latest_master_and_open_work(self):
 		publisher = self.release.split("\n  release:\n", 1)[1]

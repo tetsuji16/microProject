@@ -1888,11 +1888,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public Collection childrenToRollup() {
-		Collection assignments = ((TaskSnapshot) getCurrentSnapshot()).getHasAssignments().childrenToRollup();
+		Collection<?> assignments = ((TaskSnapshot) getCurrentSnapshot()).getHasAssignments().childrenToRollup();
 		if (assignments != null)
 			for (Object value : assignments)
 				if (value instanceof Assignment assignment && !assignment.isDefault()) return assignments;
-		Collection nodes = getWbsChildrenNodes();
+		Collection<Node> nodes = getWbsChildrenNodes();
 		if (nodes == null || nodes.isEmpty()) return java.util.Collections.emptyList();
 		java.util.ArrayList<Task> children = new java.util.ArrayList<>(nodes.size());
 		for (Object value : nodes)
@@ -2822,6 +2822,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		TaskSnapshotBackup snapshotBackup=TaskSnapshotBackup.backup(snapshot,/*snapshotId!=null*/true);
 		TaskBackup backup=new TaskBackup();
 		backup.snapshot=snapshotBackup;
+		backup.estimated = estimated;
+		backup.durationDisplayUnit = durationDisplayUnit;
+		backup.snapshotDurationDisplayUnit = snapshot == null ? TimeUnit.NONE : snapshot.getDurationDisplayUnit();
 		backup.taskSplitIntervals = new ArrayList<>(taskSplitIntervals);
 		initializeSplitProvenance();
 		backup.manualTaskSplitIntervals = new ArrayList<>(manualTaskSplitIntervals);
@@ -2858,6 +2861,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			estimated = b.estimated;
+			durationDisplayUnit = b.durationDisplayUnit;
+			snapshot.setDurationDisplayUnit(b.snapshotDurationDisplayUnit);
 			importedPercentComplete = b.importedPercentComplete;
 			importedPercentWorkComplete = b.importedPercentWorkComplete;
 			percentWorkCompleteOverride = b.percentWorkCompleteOverride;
