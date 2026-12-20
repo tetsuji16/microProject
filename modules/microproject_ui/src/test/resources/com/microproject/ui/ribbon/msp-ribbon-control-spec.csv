@@ -86,6 +86,7 @@ RibbonReport,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ReportRibbonTask/ReportViews
 RibbonCustomReport,,BUTTON,DIALOG,BASELINE,ReportRibbonTask/ReportViewsRibbonBand,product-only
 RibbonHistogram,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ReportRibbonTask/ReportViewsRibbonBand,product-only
 RibbonCharts,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ReportRibbonTask/ReportViewsRibbonBand,product-only
+RibbonReportGanttOutput,,BUTTON,DIALOG,BASELINE,ReportRibbonTask/ReportOutputRibbonBand,product-only
 RibbonTaskUsage,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ReportRibbonTask/ReportAnalysisRibbonBand,product-only
 RibbonResourceUsage,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ReportRibbonTask/ReportAnalysisRibbonBand,product-only
 RibbonCCPMBufferStatus,,BUTTON,DIALOG,BASELINE,ReportRibbonTask/ReportAnalysisRibbonBand,product-only
