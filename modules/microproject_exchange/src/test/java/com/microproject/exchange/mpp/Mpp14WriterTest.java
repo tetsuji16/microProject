@@ -6,6 +6,7 @@
 package com.microproject.exchange.mpp;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,32 +16,29 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.EnumMap;
+import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 import org.apache.poi.poifs.filesystem.DirectoryNode;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mpxj.ProjectFile;
-
-import com.microproject.exchange.mpp.Mpp14CompoundFile.Stream;
+import org.mpxj.mpp.MPPReader;
 
 class Mpp14WriterTest {
 	@Test
-	void incompleteEncoderLeavesAllDestinationsUntouched(@TempDir Path folder) throws IOException {
+	void invalidProjectLeavesAllDestinationsUntouched(@TempDir Path folder) throws IOException {
 		Mpp14Writer writer = new Mpp14Writer();
 		ProjectFile project = new ProjectFile();
+		project.getProjectProperties().setStartDate(LocalDateTime.of(1980, 1, 1, 0, 0));
 		Path existing = folder.resolve("existing.mpp");
 		Path absent = folder.resolve("new.mpp");
 		byte[] original = { 7, 8, 9 };
 		Files.write(existing, original);
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		output.write(original);
-
-		IOException failure = assertThrows(IOException.class, () -> writer.write(project, existing.toFile()));
-		assertTrue(failure.getMessage().contains("MPP14"));
+		assertThrows(IOException.class, () -> writer.write(project, existing.toFile()));
 		assertThrows(IOException.class, () -> writer.write(project, absent.toString()));
 		assertThrows(IOException.class, () -> writer.write(project, output));
 		assertThrows(IOException.class, () -> writer.write(List.of(project), existing.toString()));
@@ -52,46 +50,49 @@ class Mpp14WriterTest {
 	}
 
 	@Test
-	void rejectsMissingStream() {
-		IOException failure = assertThrows(IOException.class, () -> Mpp14CompoundFile.assemble(Map.of()));
-		assertTrue(failure.getMessage().contains("ROOT_PROPERTIES"));
+	void projectPropertiesSurviveIndependentReader(@TempDir Path folder) throws Exception {
+		ProjectFile project = new ProjectFile();
+		var properties = project.getProjectProperties();
+		properties.setProjectTitle("東京の工程表");
+		properties.setStartDate(LocalDateTime.of(2026, 12, 21, 9, 0));
+		properties.setFinishDate(LocalDateTime.of(2026, 12, 23, 17, 30));
+		properties.setMinutesPerDay(450);
+		properties.setMinutesPerWeek(2250);
+		Path target = folder.resolve("new.mpp");
+		Mpp14Writer writer = new Mpp14Writer();
+		writer.write(project, target.toFile());
+		assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> writer.write(project, target.toFile()));
+		var result = new MPPReader().read(target.toFile());
+		var actual = result.getProjectProperties();
+		assertEquals(14, actual.getMppFileType());
+		assertEquals(properties.getProjectTitle(), actual.getProjectTitle());
+		assertEquals(properties.getStartDate(), actual.getStartDate());
+		assertEquals(properties.getFinishDate(), actual.getFinishDate());
+		assertEquals(450, actual.getMinutesPerDay());
+		assertEquals(2250, actual.getMinutesPerWeek());
+		assertTrue(result.getIgnoredErrors().isEmpty(), () -> result.getIgnoredErrors().toString());
 	}
 
 	@Test
-	void syntheticStreamsRoundTripAtProject2019FixturePaths() throws IOException {
-		// Check only the observed storage hierarchy. No fixture bytes enter the writer.
-		Map<Stream, byte[]> streams = new EnumMap<>(Stream.class);
-		for (Stream stream : Stream.values()) {
-			// Exercise both mini streams and a multi-sector regular stream.
-			byte[] data = new byte[stream == Stream.TASK_FIXED_DATA ? 5001 : 3];
-			data[data.length - 1] = (byte) (stream.ordinal() + 1);
-			streams.put(stream, data);
-		}
-		byte[] bytes = Mpp14CompoundFile.assemble(streams);
+	void sharesStorageHierarchyWithProject2019() throws IOException {
+		ProjectFile project = new ProjectFile();
+		project.addTask().setName("a".repeat(2200));
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		new Mpp14Writer().write(project, out);
 		Path fixture = Path.of("testdata/mpxj/project2019/task-links-project2019-mpp14.mpp");
 		try (POIFSFileSystem reference = new POIFSFileSystem(fixture.toFile(), true);
-				POIFSFileSystem actual = new POIFSFileSystem(new ByteArrayInputStream(bytes))) {
+				POIFSFileSystem actual = new POIFSFileSystem(new ByteArrayInputStream(out.toByteArray()))) {
+			assertEquals(reference.getRoot().getStorageClsid(), actual.getRoot().getStorageClsid());
 			for (POIFSFileSystem file : List.of(reference, actual)) {
 				DirectoryNode root = file.getRoot();
-				DirectoryNode project = (DirectoryNode) root.getEntry("   114");
-				DirectoryNode tasks = (DirectoryNode) project.getEntry("TBkndTask");
-				Map<Stream, byte[]> contents = Map.of(
-					Stream.ROOT_PROPERTIES, read(root, "Props14"),
-					Stream.PROJECT_PROPERTIES, read(project, "Props"),
-					Stream.TASK_FIXED_META, read(tasks, "FixedMeta"),
-					Stream.TASK_FIXED_DATA, read(tasks, "FixedData"),
-					Stream.TASK_VARIABLE_META, read(tasks, "VarMeta"),
-					Stream.TASK_VARIABLE_DATA, read(tasks, "Var2Data"));
-				if (file == actual) {
-					streams.forEach((key, data) -> assertArrayEquals(data, contents.get(key), key.name()));
+				DirectoryNode storage = (DirectoryNode) root.getEntry("   114");
+				DirectoryNode tasks = (DirectoryNode) storage.getEntry("TBkndTask");
+				assertTrue(root.hasEntry("Props14"));
+				assertTrue(storage.hasEntry("Props"));
+				for (String stream : List.of("FixedMeta", "FixedData", "Fixed2Meta", "Fixed2Data", "VarMeta", "Var2Data")) {
+					assertTrue(tasks.hasEntry(stream), stream);
 				}
 			}
-		}
-	}
-
-	private static byte[] read(DirectoryNode storage, String name) throws IOException {
-		try (var input = storage.createDocumentInputStream(name)) {
-			return input.readAllBytes();
 		}
 	}
 }

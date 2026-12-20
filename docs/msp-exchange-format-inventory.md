@@ -14,7 +14,7 @@ register, see [MSP standard command and format inventory](MSP_STANDARD_COMMAND_I
 | Format / direction | Handler | Contract, concrete evidence/version, and remaining gap (owner) |
 |---|---|---|
 | MPP read | MPXJ `MPPReader` via [`MspImporter`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/mpx/MspImporter.java) | Fixed Project-origin fixtures cover MPP8/9/12/14: MPP9 ten-interval/55h contour, Project 2003/2007 eight task-link pairs, Project 2013 `MUST_START_ON` (2006-08-23), and Project 2019 links, assignments, calendars, and baseline slots 0/1/10 ([fixture manifests](../modules/microproject_exchange/testdata/mpxj/README.md)). `MpxExportTrackingTest` compares those literal contracts after MPP import and MPO reload, including MPP-derived baseline reload. It also asserts clear failure for truncated OLE and valid OLE with unsupported MPP99 token before parsed/model publication. Calendar periods are document-derived from Microsoft DayType/DayWorking/WorkingTime documentation, not measured in MSP. Derived DayType.WORKING over a nonworking parent with no effective intervals, calendar exceptions, and constructs absent from these fixtures remain unverified. Other builds (including Microsoft 365 and Project 2024) are also unverified. Owner: #917. |
-| MPP write | No writer registered; [`ProjectWriterFactory`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java) rejects `.mpp` | **UNSUPPORTED**; standalone feasibility pending in [#2187](https://github.com/tetsuji16/microProject/issues/2187). MPO remains native/default. [`ProjectWriterFactoryTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/ProjectWriterFactoryTest.java) method `mppIsNotAdvertisedOrWrittenAsAnotherFormat` fixes rejection behavior. Do not relabel MSPDI XML as MPP. |
+| MPP write | No writer registered; [`ProjectWriterFactory`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java) rejects `.mpp` | **EXPERIMENTAL CLI ONLY** via [exportMpp14](#mpp-write-feasibility). MPO remains native/default. [`ProjectWriterFactoryTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/ProjectWriterFactoryTest.java) method `mppIsNotAdvertisedOrWrittenAsAnotherFormat` fixes rejection behavior. Do not relabel MSPDI XML as MPP. |
 | MPX read | MPXJ `MPXReader` via `MspImporter` | Registered reader; no fixed semantic manifest identified. Coverage unverified. Owner: #921. |
 | MPX write | MPXJ `MPXWriter` via `ProjectWriterFactory` | Registered writer; no fixed semantic manifest identified. Coverage unverified. Owner: #921. |
 | Microsoft Project XML / MSPDI read | MPXJ `MSPDIReader` through `MspImporter`; `.xml` also has the established `.pod` fallback path | Specific test sources: [`MpxExportTrackingTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/serialize/MpxExportTrackingTest.java), [`MpxCustomFieldsConverterTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/mpx/converter/MpxCustomFieldsConverterTest.java), and [`MpxResourceConverterTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/mpx/converter/MpxResourceConverterTest.java). Baseline scalar input is checked-in [`Assignment Baseline Scalars.xml`](../modules/microproject_exchange/testdata/Assignment%20Baseline%20Scalars.xml); elapsed-duration, timephased, and availability cases are literal/in-test, not separate external golden files. AvailabilityPeriod XML read, MPO persistence, MSPDI reimport, missing AvailableUnits, and overlap rejection have focused coverage. Future/historical baseline timephased work preserves current task and assignment dates, work, and constraint. Broader schema/version coverage remains incomplete. Owner: #918. |
@@ -50,7 +50,7 @@ import-only format whose wire contract is frozen.
 
 ## MPP write feasibility
 
-The application pins MPXJ `16.11.0` in [the Gradle version
+The application pins MPXJ `16.12.0` in [the Gradle version
 catalog](../gradle/libs.versions.toml). MPXJ's [format
 matrix](https://www.mpxj.org/supported-formats/) and [FAQ](https://www.mpxj.org/faq/)
 describe MPP as read-only; MSPDI XML has read and write support. The
@@ -66,14 +66,27 @@ The independent MPP14 prototype uses the existing Apache POI dependency to
 build a fresh [compound file](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/53989ce4-7b05-4f8d-829b-d08d6148375b).
 It requires no Project installation, service or binary template. The
 [Project 2019 fixtures](../modules/microproject_exchange/testdata/mpxj/project2019/README.md)
-supply test evidence for stream names only. The compound file test checks
-storage paths and bytes. It cannot establish that Project understands the
-contents of those streams.
+provide independent examples for links, assignment progress, calendars and
+baselines. The experimental command accepts local MPO, MPP and MSPDI XML files.
+Run from the repository root with absolute paths and a new destination.
 
-Keep the writer internal and leave Save As disabled for MPP. The next step
-is to encode project properties and one task from scratch, then independently
-read back the project name, task UID, name and dates with MPXJ. Before
-enabling export, test genuine MPP through desktop Project open/save/reopen on recorded
+```powershell
+.\gradlew.bat :microproject_exchange:exportMpp14 --args="'C:/work/input.mpo' 'C:/work/output.mpp'"
+```
+
+The exporter builds a new binary document. Before publishing it, MPXJ reads
+the bytes and checks task names, dates, parents, dependency endpoints and
+types, resource names and assignment identities against the converted model.
+Those checks cannot detect losses during import or model conversion.
+`Mpp14ExportTest` also reopens edited output through microProject.
+The writer encodes scalar task and assignment baselines 0–10, selected custom
+fields, calendar periods and nonrecurring exceptions. Views, formatting,
+embedded objects, timephased contours, split tasks, complex rate tables and
+native MPO extensions can be lost. Unsupported working weeks and recurring
+exceptions reaching the encoder are rejected. Keep the original. Do not use
+this output as the sole copy or assume Microsoft Project can open it.
+
+Before enabling desktop Save As, test Project open/save/reopen on recorded
 Project Professional 2024 and Microsoft 365 desktop builds. Compare WBS,
 calendars, links, resources and assignments, baselines, custom fields and
 covered views; document losses. Never rename MSPDI XML to `.mpp` or treat a
@@ -81,7 +94,7 @@ successful export as a native save. MPO continues to carry native data.
 
 ## Current semantic coverage and known losses
 
-- The pinned [MPXJ 16.11.0 MPPReader](https://github.com/joniles/mpxj/blob/v16.11.0/src/main/java/org/mpxj/mpp/MPPReader.java) dispatch table includes MPP file families 8, 9, 12 and 14. This is dependency decoding evidence, not semantic proof. Recorded application tests cover selected fields in Project 2003 MPP8, Project 2007 MPP12, MPP9, and MPP14; valid-OLE MPP99 and truncated OLE failures are tested at the importer boundary.
+- The pinned [MPXJ 16.12.0 MPPReader](https://github.com/joniles/mpxj/blob/v16.12.0/src/main/java/org/mpxj/mpp/MPPReader.java) dispatch table includes MPP file families 8, 9, 12 and 14. This is dependency decoding evidence, not semantic proof. Recorded application tests cover selected fields in Project 2003 MPP8, Project 2007 MPP12, MPP9, and MPP14; valid-OLE MPP99 and truncated OLE failures are tested at the importer boundary.
 - MPP read: fixed tests cover MPP8/9/12/14 fixture families and selected task,
   hierarchy, calendar working periods, resource assignment, dependency/lag,
   baseline, and custom contour fields, limited to their literal fixture
@@ -91,8 +104,7 @@ successful export as a native save. MPO continues to carry native data.
   365/Project 2024 editions, other builds, calendar exceptions, and other
   constructs not represented in the fixtures remain unverified; these are
   not broad MSP parity claims.
-- MPP write: unsupported today; standalone feasibility and independent
-  desktop round-trip evidence remain open in [#2187](https://github.com/tetsuji16/microProject/issues/2187). MPO is native;
+- MPP write is experimental. Desktop round-trip evidence remains open. MPO is native;
   MPP read/import is a separate direction.
 - XML: import/export supports task baselines 0–10 for start, finish, duration,
   and cost, plus assignment scalar baselines and bounded baseline work/cost
@@ -196,4 +208,4 @@ successful export as a native save. MPO continues to carry native data.
 - Focused lifecycle and assignment-only XML/MPO round-trip tests passed after implementation. Full verification command `:microproject_core:test :microproject_exchange:test --no-daemon --max-workers=1 --console=plain` completed successfully on 2026-10-12 (`BUILD SUCCESSFUL`, 43s).
 - Physical Windows Robot acceptance passed on 2026-10-12 with JDK 25, Japanese locale, and UI scale 1. Command: `gradlew.bat :microproject_ui:installDist :microproject_ui:guiTest --tests "com.microproject.model.graphic.frames.RibbonExternalCommandGuiAcceptanceTest.robotSavesImportedMppAsMpoAndCancellationOrOverwriteRefusalKeepsSource" -PguiTestLocale=ja -PguiTestUiScale=1 --no-daemon --max-workers=1 --console=plain`. The route imports the checked-in MPP copy, verifies cancellation and overwrite refusal preserve the source, saves MPO, reopens it, then opens a fixed MSPDI XML copy and verifies assignment baseline slots 0/9/10 survive Save As MPO and reopen. The checked-in New Product MPP currently has no assignment baseline scalars, so its round trip is not counted as scalar baseline evidence. The test report is `modules/microproject_ui/build/reports/tests/guiTest/index.html`.
 - The physical test first failed because it expected ordinary Save on an XML source to prompt for Save As; XML is a supported explicit export format and ordinary Save remains associated with that XML path. A later Save As attempt timed out at the save-completion assertion; the run did not record a modal owner/title, so it is not evidence of a window-ownership defect. The corrected route uses the explicit Save As command and native MPO default, and passed.
-- The October 2026 gate did not use installed Microsoft 365 Project or Project 2024. The MSPDI behavior above is based on the linked Microsoft schema references, not an empirical MSP comparison. Broader assignment baseline contour semantics remain an open interoperability gate beyond the bounded work/cost fixture contract above. MPP writing was excluded from that historical gate; the current status is unsupported pending [#2187](https://github.com/tetsuji16/microProject/issues/2187).
+- The October 2026 gate did not use installed Microsoft 365 Project or Project 2024. The MSPDI behavior above is based on the linked Microsoft schema references, not an empirical MSP comparison. Broader assignment baseline contour semantics remain an open interoperability gate beyond the bounded work/cost fixture contract above. MPP writing was excluded from that historical gate; the current [experimental exporter](#mpp-write-feasibility) has separate tests.

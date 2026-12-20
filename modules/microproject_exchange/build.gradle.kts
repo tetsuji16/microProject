@@ -33,3 +33,11 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// Experimental standalone export. Pass input and new output paths with --args.
+tasks.register<JavaExec>("exportMpp14") {
+    group = "application"
+    description = "Export a project using the experimental MPP14 writer"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.microproject.exchange.mpp.Mpp14Export")
+}

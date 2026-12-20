@@ -1,0 +1,62 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ *******************************************************************************/
+package com.microproject.exchange.mpp;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.exchange.mpx.MspImporter;
+import com.microproject.exchange.serialize.MSPDISerializer;
+import com.microproject.model.task.Project;
+
+/** Experimental command-line export. The destination must be a new file. */
+public final class Mpp14Export {
+	private Mpp14Export() {
+	}
+
+	public static void main(String[] args) throws Exception {
+		if (args.length != 2) {
+			throw new IllegalArgumentException("Usage: Mpp14Export <input.mpo|xml|mpp> <new.mpp>");
+		}
+		System.err.println("Experimental MPP export. Some project data may be lost. Keep the original project.");
+		export(Path.of(args[0]), Path.of(args[1]));
+	}
+
+	static void export(Path input, Path output) throws Exception {
+		String extension = extension(input);
+		if (!extension.equals("mpo") && !extension.equals("xml") && !extension.equals("mpp")) {
+			throw new IOException("Input must be an MPO, XML or MPP file");
+		}
+		if (!extension(output).equals("mpp")) {
+			throw new IOException("Output must have the .mpp extension");
+		}
+		if (Files.exists(output)) {
+			throw new IOException("Output already exists: " + output);
+		}
+		Project project;
+		if (extension.equals("mpo")) {
+			MpoFileImporter reader = new MpoFileImporter();
+			reader.setFileName(input.toAbsolutePath().toString());
+			reader.importFile();
+			project = reader.getProject();
+		} else {
+			try (InputStream in = Files.newInputStream(input)) {
+				project = new MspImporter().importProject(in, extension, (progress, label) -> {});
+			}
+		}
+		new Mpp14Writer().write(new MSPDISerializer().serializeProject(project), output.toFile());
+	}
+
+	private static String extension(Path path) {
+		String name = path.getFileName().toString();
+		int dot = name.lastIndexOf('.');
+		return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+	}
+}
