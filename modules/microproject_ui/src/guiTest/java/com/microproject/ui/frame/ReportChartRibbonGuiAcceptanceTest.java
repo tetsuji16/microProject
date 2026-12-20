@@ -214,6 +214,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		var frame = onEdt(manager::getCurrentFrame);
 		var topFilter = onEdt(() -> com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId()).getTransform());
 		String original = onEdt(topFilter::getUserFilterId);
+		var originalColumnFilter = onEdt(topFilter::getHiddenFilter);
 		try {
 			selectRibbonTab(robot, "ViewRibbonTask");
 			chooseRibbonFilter(robot, "Filter.IncompleteTasks");
@@ -276,7 +277,13 @@ class ReportChartRibbonGuiAcceptanceTest {
 				"could not return to document A");
 			// #2839: master loses A's upper filter on A/B/A even without a chart.
 			// Re-arm this independent negative control before testing the F3 command.
-			SwingUtilities.invokeAndWait(() -> topFilter.setUserFilterId("Filter.IncompleteTasks"));
+			var columnFilter = new com.microproject.node.transform.filtering.ColumnValueFilter(
+				com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.name"));
+			columnFilter.setAcceptedValues(List.of("A incomplete", "A completed"), false, false);
+			SwingUtilities.invokeAndWait(() -> {
+				topFilter.setUserFilterId("Filter.IncompleteTasks");
+				topFilter.setHiddenFilter(columnFilter);
+			});
 			tree = onEdt(() -> showing(chart, javax.swing.JTree.class));
 			click(robot, screenBounds(tree));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getNamedFilterChart() == chart), "chart A must own filtering");
@@ -287,13 +294,17 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& "Filter.None".equals(legendFilter(chooser))), "F3 must restore both A rows and the legend caption");
 			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId), "upper task filter changed");
 			assertEquals(List.of("A incomplete"), onEdt(() -> topTaskNames(frame)), "F3 exposed a completed task");
+			assertTrue(onEdt(topFilter::getHiddenFilter) == columnFilter, "F3 removed the independent column filter");
 			assertEquals(dirty, onEdt(project::isDirty));
 			SwingUtilities.invokeAndWait(() -> manager.setCurrentFrame(peerFrame));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == peerFrame && peerChart.isShowing()
 				&& resourceRows(peerChart).equals(List.of("B material"))
 				&& "Filter.ResourcesMaterial".equals(legendFilter(peerChooser))), "clearing A changed document B");
 		} finally {
-			SwingUtilities.invokeAndWait(() -> topFilter.setUserFilterId(original));
+			SwingUtilities.invokeAndWait(() -> {
+				topFilter.setHiddenFilter(originalColumnFilter);
+				topFilter.setUserFilterId(original);
+			});
 		}
 	}
 

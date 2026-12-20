@@ -243,6 +243,12 @@ public final class SwingRibbonFactory {
 		return null;
 	}
 
+	/** Creates one opener for a menu anchored outside the ribbon, using the same dismissal rules. */
+	public static java.awt.event.ActionListener createPopupToggle(javax.swing.AbstractButton trigger,
+		javax.swing.JPopupMenu popup, Runnable show) {
+		return RibbonControlPopups.popupToggle(trigger, popup, show);
+	}
+
 	/** Re-reads the dynamic entries of {@code popup}; false when it then has nothing to show. */
 	public static boolean prepareControlPopup(javax.swing.JPopupMenu popup) {
 		return RibbonControlPopups.prepareForShow(popup);

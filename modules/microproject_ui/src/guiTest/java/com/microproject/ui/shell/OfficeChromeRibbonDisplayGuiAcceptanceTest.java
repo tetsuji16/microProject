@@ -152,6 +152,44 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		assertEquals(UsabilityStrings.text("chrome.resetQuickAccess"), ((AbstractButton) optionsPopup.getComponent(7)).getText());
 		assertPopupFitsWindow(optionsPopup, frame);
 		capture(robot, "ribbon-display-options-popup");
+		click(robot, options);
+		awaitDisplayOptionsClosed("clicking Display Options again must close the menu, not replace it");
+		click(robot, options);
+		displayOptionsPopup();
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+		awaitDisplayOptionsClosed("Escape must dismiss Display Options without selecting a mode");
+		click(robot, options);
+		displayOptionsPopup();
+		var search = findComponent(chrome, OfficeChromePanel.SEARCH_FIELD_NAME);
+		click(robot, search);
+		awaitDisplayOptionsClosed("an outside click must dismiss Display Options");
+		GuiAcceptanceSupport.await(search::isFocusOwner, "outside target must retain focus");
+		Rectangle optionsOnScreen = new Rectangle(options.getLocationOnScreen(), options.getSize());
+		BufferedImage notFocused = robot.createScreenCapture(optionsOnScreen);
+		// From a real outside focus target, reach the visible opener using only keyboard traversal.
+		for (int step = 0; step < 80 && !options.isFocusOwner(); step++) {
+			pressKey(robot, KeyEvent.VK_TAB);
+			if (search.isFocusOwner()) break; // one entire focus cycle
+		}
+		assertTrue(options.isFocusOwner(), "Display Options must be reachable from the search field by Tab");
+		GuiAcceptanceSupport.await(() -> edgePixelsChanged(notFocused, robot.createScreenCapture(optionsOnScreen))
+			> optionsOnScreen.width, "keyboard focus must have a visible ring on the actual button");
+		pressKey(robot, KeyEvent.VK_SPACE);
+		displayOptionsPopup();
+		pressKey(robot, KeyEvent.VK_ESCAPE);
+		awaitDisplayOptionsClosed("keyboard Escape must dismiss Display Options");
+		GuiAcceptanceSupport.await(options::isFocusOwner, "Escape must return keyboard focus to the opener");
+		pressKey(robot, KeyEvent.VK_SPACE);
+		displayOptionsPopup();
+		pressKey(robot, KeyEvent.VK_ESCAPE);
+		awaitDisplayOptionsClosed("the keyboard must reopen and dismiss the menu without clicking");
+		assertEquals(RibbonDisplayMode.ALWAYS_SHOW, ribbon.getRibbonDisplayMode());
+		assertTrue(RibbonDisplayPreferences.loadQuickAccessVisible());
+		click(robot, options);
+		displayOptionsPopup();
+
 		click(robot, popupItem(UsabilityStrings.text("chrome.ribbonTabsOnly")));
 		GuiAcceptanceSupport.await(() -> ribbon.getRibbonDisplayMode() == RibbonDisplayMode.TABS_ONLY,
 			"title-bar display options did not switch to tabs-only mode");
@@ -180,6 +218,7 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> ((javax.swing.JComponent) ribbon).isVisible()
 			&& ribbon.isCommandSurfaceVisible() && ribbon.getRibbonDisplayMode() == RibbonDisplayMode.AUTO_HIDE,
 			"the Office More control must temporarily reveal the auto-hidden ribbon without changing its saved mode");
+		awaitDisplayOptionsClosed("the first Auto-hide activation must only reveal the ribbon");
 		capture(robot, "ribbon-display-auto-hide-temporary-reveal");
 		AbstractButton taskTab = ribbonTab(ribbonHost, "TaskRibbonTask");
 		click(robot, taskTab);
@@ -508,6 +547,30 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		}
 		throw new AssertionError("Quick Access choice did not enter the visible scroll viewport: "
 			+ component.getName() + " (scroll=" + lastScrollValue[0] + "/" + lastScrollMaximum[0] + ")");
+	}
+
+	private static int edgePixelsChanged(BufferedImage before, BufferedImage after) {
+		int changed = 0;
+		for (int y = 0; y < before.getHeight(); y++) {
+			for (int x = 0; x < before.getWidth(); x++) {
+				if ((x < 4 || y < 4 || x >= before.getWidth() - 4 || y >= before.getHeight() - 4)
+					&& before.getRGB(x, y) != after.getRGB(x, y)) changed++;
+			}
+		}
+		return changed;
+	}
+
+	private static void pressKey(Robot robot, int keyCode) {
+		robot.keyPress(keyCode);
+		robot.keyRelease(keyCode);
+		robot.waitForIdle();
+	}
+
+	private static void awaitDisplayOptionsClosed(String message) throws Exception {
+		// The dismissed popup object may be replaced by a different visible one; inspect the live menu path.
+		GuiAcceptanceSupport.await(() -> Arrays.stream(MenuSelectionManager.defaultManager().getSelectedPath())
+			.noneMatch(entry -> entry instanceof JPopupMenu popup && popup.isShowing()
+				&& OfficeChromePanel.RIBBON_DISPLAY_OPTIONS_POPUP_NAME.equals(popup.getName())), message);
 	}
 
 	private static JPopupMenu displayOptionsPopup() throws Exception {

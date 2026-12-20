@@ -4886,13 +4886,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			com.microproject.node.transform.ViewConfiguration view =
 				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
+			boolean chart = frame.getNamedFilterChart() != null;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
 					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-				if (frame.getNamedFilterChart() == null)
+				if (!chart)
 					frame.setComboBoxesViewName(frame.getTopViewId());
 			}
-			refreshNamedFilterRibbon();
+			if (chart)
+				refreshNamedFilterRibbon();
+			else
+				setButtonState(frame.getSelectedImpl(), frame.getProject());
 		}
 		@Override protected boolean allowed(boolean enable) {
 			// This action is reachable only by the document-wide F3 binding.  Keep it
