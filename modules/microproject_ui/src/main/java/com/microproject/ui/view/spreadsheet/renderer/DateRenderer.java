@@ -28,7 +28,6 @@ import java.text.DateFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Date;
-import java.util.GregorianCalendar;
 import java.util.Locale;
 import javax.swing.JTable;
 import com.microproject.options.CalendarOption;
@@ -79,13 +78,6 @@ public class DateRenderer extends SimpleRenderer {
 
 	/** A Unicode calendar preference must not displace the primary date in this renderer. */
 	static DateFormat gregorianPrimary(DateFormat format, Locale locale, boolean showTime) {
-		if ("gregory".equals(format.getCalendar().getCalendarType())) return format;
-		// Rebuild the localized short/timed pattern rather than retaining an era-dependent pattern.
-		Locale isoLocale = new Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("ca", "gregory").build();
-		DateFormat primary = showTime
-			? DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, isoLocale)
-			: DateFormat.getDateInstance(DateFormat.SHORT, isoLocale);
-		primary.setCalendar(new GregorianCalendar(format.getTimeZone(), isoLocale));
-		return primary;
+		return AlternativeCalendarDisplay.gregorianPrimary(format, locale, showTime);
 	}
 }

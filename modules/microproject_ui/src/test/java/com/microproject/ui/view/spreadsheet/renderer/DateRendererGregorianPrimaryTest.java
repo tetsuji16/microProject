@@ -45,6 +45,21 @@ class DateRendererGregorianPrimaryTest {
 	}
 
 	@Test
+	void repeatedPaintsReuseOneConversionAndTheEditorUsesTheSameCalendar() {
+		var locale = Locale.forLanguageTag("ja-JP-u-ca-japanese");
+		var original = DateFormat.getDateInstance(DateFormat.SHORT, locale);
+		original.setTimeZone(TimeZone.getTimeZone("Asia/Tokyo"));
+		var first = DateRenderer.gregorianPrimary(original, locale, false);
+		assertSame(first, DateRenderer.gregorianPrimary(original, locale, false));
+		var editing = com.microproject.ui.util.AlternativeCalendarDisplay.gregorianPrimary(original, locale, false);
+		var value = Date.from(Instant.parse("2019-04-30T15:00:00Z"));
+		assertEquals(first.format(value), editing.format(value), "F2 opens the date that the cell shows");
+		original.setTimeZone(TimeZone.getTimeZone("UTC"));
+		var moved = DateRenderer.gregorianPrimary(original, locale, false);
+		assertEquals(TimeZone.getTimeZone("UTC"), moved.getTimeZone(), "a changed project clock is not served from the cache");
+	}
+
+	@Test
 	void explicitlyGregorianFormatterIsReusedWithoutChangingExistingPatterns() {
 		var custom = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
 		assertSame(custom, DateRenderer.gregorianPrimary(custom, Locale.forLanguageTag("ja-JP-u-ca-japanese"), true));
