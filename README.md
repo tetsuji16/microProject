@@ -94,7 +94,7 @@ or simply telling others how you use it.
 | Project XML | Interchange format — open and save. |
 | XLSX | Spreadsheet exchange — open and save within the supported range. Use MPO for CCPM settings, baselines, and buffer history. |
 | MPX | Older Microsoft Project exchange format — open only. |
-| `.pod` | Open and save. CCPM settings are not stored, so use `.mpo` when you use CCPM. |
+| `.pod` | Open legacy files (read only). Save them as `.mpo` after opening. |
 
 An XLSX that exceeds microProject’s existing reader limits is not saved or used to replace an existing file. This is not a fixed Excel file-size or task-count limit. Use MPO for a full project save.
 
@@ -275,7 +275,7 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
 - **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
   Microsoft Project の `.mpp` と MPX は開くのみ対応です（MPP での保存は対象外）。
   Project XML と XLSX は読み書きに対応しています。XLSXで読込上限に達する場合は既存ファイルを上書きしません。Excel一律の容量制限やタスク数上限とは別です。
-  CCPM固有の設定・基準線・バッファ履歴を含む文書の完全保存には `.mpo` を使ってください。`.pod` にもCCPMの設定は保存されません。
+  CCPM固有の設定・基準線・バッファ履歴を含む文書の完全保存には `.mpo` を使ってください。`.pod` は旧形式の読み込みのみ対応です。
 - **開発状況**: 公開仕様と独自のテストデータにもとづくクリーンルーム実装で
   開発しています。
 
