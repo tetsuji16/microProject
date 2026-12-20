@@ -54,8 +54,11 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 	private static final double MINUTES_PER_HOUR = 60.0d;
 	private static final double MINUTES_PER_ELAPSED_DAY = 1440.0d;
 	private static final double MINUTES_PER_ELAPSED_WEEK = 7 * MINUTES_PER_ELAPSED_DAY;
-	private static final double MINUTES_PER_ELAPSED_MONTH = 30 * MINUTES_PER_ELAPSED_DAY;
-	private static final double MINUTES_PER_ELAPSED_YEAR = 365 * MINUTES_PER_ELAPSED_DAY;
+	private static final long MILLIS_PER_ELAPSED_DAY = 86_400_000L;
+	private static final long MILLIS_PER_ELAPSED_MONTH = 30 * MILLIS_PER_ELAPSED_DAY;
+	private static final long MILLIS_PER_ELAPSED_YEAR = 365 * MILLIS_PER_ELAPSED_DAY;
+	private static final double MINUTES_PER_ELAPSED_MONTH = MILLIS_PER_ELAPSED_MONTH / MILLIS_PER_MINUTE;
+	private static final double MINUTES_PER_ELAPSED_YEAR = MILLIS_PER_ELAPSED_YEAR / MILLIS_PER_MINUTE;
 	private static final long MAX_MILLIS = (1L << 57) - 1L;
 
 	public ExternalDuration {
@@ -190,6 +193,50 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 		ExternalDuration value = fromMpxj(duration);
 		return value == null ? 0L : value.toProjectDuration(defaults);
 	}
+
+	/** Parses an MSPDI ISO duration as exact elapsed milliseconds. */
+	public static Long parseMspdiMillis(String value) {
+		if (value == null || value.isBlank()) return null;
+		java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+			"^P(?:(\\d+)Y)?(?:(\\d+)M)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$").matcher(value);
+		if (!matcher.matches() || (matcher.group(1) == null && matcher.group(2) == null
+				&& matcher.group(3) == null && matcher.group(4) == null && matcher.group(5) == null
+				&& matcher.group(6) == null))
+			throw new IllegalArgumentException("Invalid MSPDI duration: " + value);
+		long years = matcher.group(1) == null ? 0L : Long.parseLong(matcher.group(1));
+		long months = matcher.group(2) == null ? 0L : Long.parseLong(matcher.group(2));
+		long days = matcher.group(3) == null ? 0L : Long.parseLong(matcher.group(3));
+		long hours = matcher.group(4) == null ? 0L : Long.parseLong(matcher.group(4));
+		long minutes = matcher.group(5) == null ? 0L : Long.parseLong(matcher.group(5));
+		java.math.BigDecimal seconds = matcher.group(6) == null ? java.math.BigDecimal.ZERO
+			: new java.math.BigDecimal(matcher.group(6));
+		long millis = seconds.movePointRight(3).longValueExact();
+		long total = Math.multiplyExact(years, MILLIS_PER_ELAPSED_YEAR);
+		// These match the core's existing elapsed duration factors (365d/year,
+		// 30d/month); do not reinterpret them using the project working calendar.
+		total = Math.addExact(total, Math.multiplyExact(months, MILLIS_PER_ELAPSED_MONTH));
+		total = Math.addExact(total, Math.multiplyExact(days, 86_400_000L));
+		total = Math.addExact(total, Math.multiplyExact(hours, 3_600_000L));
+		total = Math.addExact(total, Math.multiplyExact(minutes, 60_000L));
+		return Long.valueOf(Math.addExact(total, millis));
+	}
+
+
+	/** Formats exact MSPDI clock work without losing fractional milliseconds. */
+	public static String formatMspdiMillis(long millis) {
+		if (millis < 0L) throw new IllegalArgumentException("MSPDI work row has negative work");
+		long hours = millis / 3_600_000L;
+		long minutes = (millis % 3_600_000L) / 60_000L;
+		long seconds = millis % 60_000L / 1_000L;
+		long fractionalMillis = millis % 1_000L;
+		String secondsText = Long.toString(seconds);
+		if (fractionalMillis != 0L) {
+			String fraction = String.format(java.util.Locale.ROOT, "%03d", Long.valueOf(fractionalMillis));
+			secondsText += "." + fraction.replaceFirst("0+$", "");
+		}
+		return "PT" + hours + "H" + minutes + "M" + secondsText + "S";
+	}
+
 
 	private double fixedMinutesPerUnit() {
 		return switch (unit) {

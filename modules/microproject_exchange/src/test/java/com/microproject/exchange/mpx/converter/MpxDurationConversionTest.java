@@ -113,4 +113,18 @@ public class MpxDurationConversionTest {
 			assertEquals(MpxUtils.toMpxTimeUnit(value.projectTimeUnit()), value.toMpxj().getUnits(), "unit " + unit);
 		}
 	}
+	@Test
+	public void mspdiAndMpxjUseTheSameElapsedYearAndMonth() {
+		for (var pair : java.util.List.of(
+				java.util.Map.entry("P1Y", TimeUnit.ELAPSED_YEARS),
+				java.util.Map.entry("P1M", TimeUnit.ELAPSED_MONTHS))) {
+			long expected = Duration.millis(millis(1, pair.getValue()));
+			assertEquals(expected, ExternalDuration.parseMspdiMillis(pair.getKey()).longValue());
+		}
+		assertEquals(31_536_000_000L, ExternalDuration.parseMspdiMillis("P1Y").longValue());
+		assertEquals(2_592_000_000L, ExternalDuration.parseMspdiMillis("P1M").longValue());
+		long precise = 3_661_125L;
+		assertEquals(precise, ExternalDuration.parseMspdiMillis(ExternalDuration.formatMspdiMillis(precise)).longValue());
+	}
+
 }
