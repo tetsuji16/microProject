@@ -520,6 +520,7 @@ final class RibbonBandFactory {
 		button.setAlignmentY(Component.TOP_ALIGNMENT);
 		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
 		button.setActionCommand(buttonId);
+		ReportChartPaneToggle.mark(button, buttonId);
 		if (specification.getIconKey() != null) {
 			button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, specification.getIconKey());
 		}

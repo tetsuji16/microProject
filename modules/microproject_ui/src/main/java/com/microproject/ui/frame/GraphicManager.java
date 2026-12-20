@@ -4484,8 +4484,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			rememberReport(viewName);
 			if (!beforeViewSwitchRoute(viewName))
 				return;
-			setColorTheme(viewName);
-			getCurrentFrame().activateView(viewName);
+			// Only physical Report-band chart controls are toggles. Restore,
+			// Recent, galleries and exclusive view selectors remain idempotent.
+			DocumentFrame frame = getCurrentFrame();
+			boolean toggleOff = com.microproject.ui.ribbon.ReportChartPaneToggle.invokedBy(e)
+				&& frame.isActiveBottomView(viewName);
+			if (toggleOff) {
+				frame.deactivateBottomView();
+				setColorTheme(frame.getTopViewId());
+			} else {
+				setColorTheme(viewName);
+				frame.activateView(viewName);
+			}
 			setButtonState(null,getCurrentFrame().getProject()); // disable buttons because no selection when first activated
 
 		}
