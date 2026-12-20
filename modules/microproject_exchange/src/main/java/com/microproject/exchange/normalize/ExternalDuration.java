@@ -54,8 +54,11 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 	private static final double MINUTES_PER_HOUR = 60.0d;
 	private static final double MINUTES_PER_ELAPSED_DAY = 1440.0d;
 	private static final double MINUTES_PER_ELAPSED_WEEK = 7 * MINUTES_PER_ELAPSED_DAY;
-	private static final double MINUTES_PER_ELAPSED_MONTH = 30 * MINUTES_PER_ELAPSED_DAY;
-	private static final double MINUTES_PER_ELAPSED_YEAR = 365 * MINUTES_PER_ELAPSED_DAY;
+	private static final long MILLIS_PER_ELAPSED_DAY = 86_400_000L;
+	private static final long MILLIS_PER_ELAPSED_MONTH = 30 * MILLIS_PER_ELAPSED_DAY;
+	private static final long MILLIS_PER_ELAPSED_YEAR = 365 * MILLIS_PER_ELAPSED_DAY;
+	private static final double MINUTES_PER_ELAPSED_MONTH = MILLIS_PER_ELAPSED_MONTH / MILLIS_PER_MINUTE;
+	private static final double MINUTES_PER_ELAPSED_YEAR = MILLIS_PER_ELAPSED_YEAR / MILLIS_PER_MINUTE;
 	private static final long MAX_MILLIS = (1L << 57) - 1L;
 
 	public ExternalDuration {
@@ -189,6 +192,122 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 	public static long toProjectDuration(org.mpxj.Duration duration, DurationDefaults defaults) {
 		ExternalDuration value = fromMpxj(duration);
 		return value == null ? 0L : value.toProjectDuration(defaults);
+	}
+
+	/** Parses an MSPDI ISO duration as exact elapsed milliseconds. */
+	public static Long parseMspdiMillis(String value) {
+		if (value == null || value.isBlank()) return null;
+		java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+			"^P(?:(\\d+)Y)?(?:(\\d+)M)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$").matcher(value);
+		if (!matcher.matches() || (matcher.group(1) == null && matcher.group(2) == null
+				&& matcher.group(3) == null && matcher.group(4) == null && matcher.group(5) == null
+				&& matcher.group(6) == null))
+			throw new IllegalArgumentException("Invalid MSPDI duration: " + value);
+		long years = matcher.group(1) == null ? 0L : Long.parseLong(matcher.group(1));
+		long months = matcher.group(2) == null ? 0L : Long.parseLong(matcher.group(2));
+		long days = matcher.group(3) == null ? 0L : Long.parseLong(matcher.group(3));
+		long hours = matcher.group(4) == null ? 0L : Long.parseLong(matcher.group(4));
+		long minutes = matcher.group(5) == null ? 0L : Long.parseLong(matcher.group(5));
+		java.math.BigDecimal seconds = matcher.group(6) == null ? java.math.BigDecimal.ZERO
+			: new java.math.BigDecimal(matcher.group(6));
+		long millis = seconds.movePointRight(3).longValueExact();
+		long total = Math.multiplyExact(years, MILLIS_PER_ELAPSED_YEAR);
+		// These match the core's existing elapsed duration factors (365d/year,
+		// 30d/month); do not reinterpret them using the project working calendar.
+		total = Math.addExact(total, Math.multiplyExact(months, MILLIS_PER_ELAPSED_MONTH));
+		total = Math.addExact(total, Math.multiplyExact(days, 86_400_000L));
+		total = Math.addExact(total, Math.multiplyExact(hours, 3_600_000L));
+		total = Math.addExact(total, Math.multiplyExact(minutes, 60_000L));
+		return Long.valueOf(Math.addExact(total, millis));
+	}
+
+
+	/** Formats exact MSPDI clock work without losing fractional milliseconds. */
+	public static String formatMspdiMillis(long millis) {
+		if (millis < 0L) throw new IllegalArgumentException("MSPDI work row has negative work");
+		long hours = millis / 3_600_000L;
+		long minutes = (millis % 3_600_000L) / 60_000L;
+		long seconds = millis % 60_000L / 1_000L;
+		long fractionalMillis = millis % 1_000L;
+		String secondsText = Long.toString(seconds);
+		if (fractionalMillis != 0L) {
+			String fraction = String.format(java.util.Locale.ROOT, "%03d", Long.valueOf(fractionalMillis));
+			secondsText += "." + fraction.replaceFirst("0+$", "");
+		}
+		return "PT" + hours + "H" + minutes + "M" + secondsText + "S";
+	}
+
+
+	public static org.mpxj.Duration parseXlsxLagText(String raw) {
+		String text = raw.trim();
+		if (text.length() == 0) {
+			return null;
+		}
+		if (text.matches("-?\\d+")) {
+			try {
+				return xlsxPlainMillis(Long.parseLong(text));
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		if (text.startsWith("%") || text.startsWith("e%")) {
+			boolean elapsed = text.startsWith("e");
+			try {
+				double fraction = Double.parseDouble(text.substring(elapsed ? 2 : 1));
+				return org.mpxj.Duration.getInstance(fraction * 100.0,
+						elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT);
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		java.util.regex.Matcher matcher = XLSX_DURATION_PATTERN.matcher(text);
+		if (matcher.matches()) {
+			double value = Double.parseDouble(matcher.group(2));
+			if (matcher.group(1) != null) {
+				value = -value;
+			}
+			boolean elapsed = matcher.group(3) != null;
+			org.mpxj.TimeUnit unit = xlsxUnit(matcher.group(4), elapsed);
+			return org.mpxj.Duration.getInstance(value, unit);
+		}
+		return null;
+	}
+
+	private static final java.util.regex.Pattern XLSX_DURATION_PATTERN =
+			java.util.regex.Pattern.compile("^(-)?(\\d+(?:\\.\\d+)?)(e)?([mhdw]|mo|y|%)$");
+
+	public static org.mpxj.TimeUnit xlsxUnit(String unit, boolean elapsed) {
+		switch (unit) {
+		case "m": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
+		case "h": return elapsed ? org.mpxj.TimeUnit.ELAPSED_HOURS : org.mpxj.TimeUnit.HOURS;
+		case "d": return elapsed ? org.mpxj.TimeUnit.ELAPSED_DAYS : org.mpxj.TimeUnit.DAYS;
+		case "w": return elapsed ? org.mpxj.TimeUnit.ELAPSED_WEEKS : org.mpxj.TimeUnit.WEEKS;
+		case "mo": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MONTHS : org.mpxj.TimeUnit.MONTHS;
+		case "y": return elapsed ? org.mpxj.TimeUnit.ELAPSED_YEARS : org.mpxj.TimeUnit.YEARS;
+		case "%": return elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT;
+		default: return org.mpxj.TimeUnit.MINUTES;
+		}
+	}
+
+	public static org.mpxj.Duration xlsxPlainMillis(long value) {
+		return org.mpxj.Duration.getInstance(value / 60000.0, org.mpxj.TimeUnit.MINUTES);
+	}
+
+	/**
+	 * Renders a dependency lag for the Dependencies sheet (issue #162).
+	 * Time-based lags are written as plain milliseconds so the value survives
+	 * the text cell round-trip exactly (the old encoded form lost low bits
+	 * through the double cell and, worse, was never read back). Percent lags
+	 * are written as {@code %<fraction>} ({@code e%<fraction>} when elapsed)
+	 * so the reader can rebuild the percent encoding.
+	 */
+	public static String formatXlsxLag(long lag) {
+		int type = com.microproject.datatype.Duration.getType(lag);
+		if (type == com.microproject.datatype.TimeUnit.PERCENT)
+			return "%" + com.microproject.datatype.Duration.getPercentAsDecimal(lag);
+		if (type == com.microproject.datatype.TimeUnit.ELAPSED_PERCENT)
+			return "e%" + com.microproject.datatype.Duration.getPercentAsDecimal(lag);
+		return String.valueOf(com.microproject.datatype.Duration.millis(lag));
 	}
 
 	private double fixedMinutesPerUnit() {

@@ -38,16 +38,16 @@ import com.microproject.model.time.HasStartAndEnd;
  * This functor adds buckets to a collection.  If an entire bucket is used, it is added as is, otherwise a new one is made.
  */
 public class PersonalContourBuilderFunctor extends AssignmentFieldFunctor{
-	private Collection collection;
+	private Collection<AbstractContourBucket> collection;
 	private long assignmentWork;
 	private CollectionIntervalGenerator replacementGenerator;
 	private long activeDate = 0;
 	AbstractContourBucket previous = null;
-	public static PersonalContourBuilderFunctor getInstance(Assignment assignment, WorkCalendar workCalendar, com.microproject.model.assignment.contour.ContourBucketIntervalGenerator contourBucketIntervalGenerator, CollectionIntervalGenerator replacementGenerator, Collection collection) {
+	public static PersonalContourBuilderFunctor getInstance(Assignment assignment, WorkCalendar workCalendar, com.microproject.model.assignment.contour.ContourBucketIntervalGenerator contourBucketIntervalGenerator, CollectionIntervalGenerator replacementGenerator, Collection<AbstractContourBucket> collection) {
 		return new PersonalContourBuilderFunctor(assignment, workCalendar, contourBucketIntervalGenerator, replacementGenerator, collection);
 	}
 
-	private PersonalContourBuilderFunctor(Assignment assignment, WorkCalendar workCalendar, ContourBucketIntervalGenerator contourBucketIntervalGenerator, CollectionIntervalGenerator replacementGenerator, Collection collection) {
+	private PersonalContourBuilderFunctor(Assignment assignment, WorkCalendar workCalendar, ContourBucketIntervalGenerator contourBucketIntervalGenerator, CollectionIntervalGenerator replacementGenerator, Collection<AbstractContourBucket> collection) {
 		super(assignment, workCalendar, contourBucketIntervalGenerator);
 		assignmentWork = assignment.calcWork();
 		this.replacementGenerator = replacementGenerator;
