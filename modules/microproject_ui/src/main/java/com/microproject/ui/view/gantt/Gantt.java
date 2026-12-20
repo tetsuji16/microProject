@@ -305,16 +305,22 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	private java.util.function.Consumer<Rectangle> drawingGesture;
 	private Point drawingStart, drawingPointer;
 	private boolean suppressDrawingRelease;
+	/** True once the armed chart owns the keyboard focus; only a later focus loss cancels the tool. */
+	private boolean drawingFocusOwned;
 
 	/** One-shot drawing tool. Before release no project edit exists. */
 	public void armDrawingGesture(java.util.function.Consumer<Rectangle> completion) {
 		drawingGesture = java.util.Objects.requireNonNull(completion);
 		drawingStart = drawingPointer = null;
+		// The tool is armed after a modal dialog closes, when focus may still be on its way back to the previous
+		// owner. A focus loss before the chart ever held the focus must not disarm the tool silently.
+		drawingFocusOwned = isFocusOwner();
 		requestFocusInWindow();
 	}
 
 	public void cancelDrawingGesture() {
 		drawingGesture = null;
+		drawingFocusOwned = false;
 		drawingStart = drawingPointer = null;
 		repaint();
 	}
@@ -329,7 +335,11 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	@Override protected void processFocusEvent(java.awt.event.FocusEvent event) {
-		if (event.getID() == java.awt.event.FocusEvent.FOCUS_LOST && drawingGesture != null) cancelDrawingGesture();
+		if (drawingGesture != null) {
+			if (event.getID() == java.awt.event.FocusEvent.FOCUS_GAINED) drawingFocusOwned = true;
+			else if (event.getID() == java.awt.event.FocusEvent.FOCUS_LOST && drawingFocusOwned)
+				cancelDrawingGesture();
+		}
 		super.processFocusEvent(event);
 	}
 
