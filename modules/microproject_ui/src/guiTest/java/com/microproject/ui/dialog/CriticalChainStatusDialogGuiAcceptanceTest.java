@@ -156,6 +156,38 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 	}
 
 	@Test
+	void bufferSettingsOnlyOpensAfterCompletingTheClick() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		var dialog = openStatusDialog(newProjectWithTasks(), robot);
+		String label = UsabilityStrings.text("ccpm.configure");
+		GuiAcceptanceSupport.await(() -> findButton(dialog, label) != null, "missing buffer settings button");
+		var button = findButton(dialog, label);
+		Point center = new Point();
+		Point outside = new Point();
+		SwingUtilities.invokeAndWait(() -> {
+			var origin = button.getLocationOnScreen();
+			center.setLocation(origin.x + button.getWidth() / 2, origin.y + button.getHeight() / 2);
+			outside.setLocation(center.x, origin.y - 3);
+		});
+		robot.mouseMove(center.x, center.y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		try {
+			robot.waitForIdle();
+			assertTrue(dialog.isShowing(), "press alone must not dismiss the buffer view");
+			robot.mouseMove(outside.x, outside.y);
+		} finally {
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
+		robot.waitForIdle();
+		assertTrue(dialog.isShowing(), "dragging off must cancel the settings action");
+		assertTrue(findResourceLevelingDialog() == null, "cancelled click opened settings");
+		click(robot, button);
+		GuiAcceptanceSupport.await(() -> findResourceLevelingDialog() != null, "completed click did not open settings");
+	}
+
+	@Test
 	void bufferImpactRevealsTheSelectedTaskInItsOwnDocument() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		Project project = newProjectWithTasks();
