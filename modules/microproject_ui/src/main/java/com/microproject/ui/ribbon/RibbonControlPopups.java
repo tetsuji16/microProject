@@ -693,6 +693,61 @@ final class RibbonControlPopups {
 		});
 	}
 
+	private static ActionListener popupToggle(AbstractButton trigger, AbstractButton anchor, JPopupMenu popup) {
+		class Toggle implements ActionListener, PopupMenuListener {
+			private java.awt.event.MouseEvent dismissedBy;
+
+			@Override
+			public void popupMenuCanceled(PopupMenuEvent event) {
+				// Swing cancels on the outside press, before a JButton acts on release.
+				if (java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.MouseEvent press
+					&& press.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED
+					&& press.getComponent() == trigger && javax.swing.SwingUtilities.isLeftMouseButton(press)) {
+					dismissedBy = press;
+				} else {
+					dismissedBy = null;
+				}
+			}
+
+			@Override
+			public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
+				dismissedBy = null;
+			}
+
+			@Override
+			public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+			}
+
+			@Override
+			public void actionPerformed(java.awt.event.ActionEvent event) {
+				boolean dismissedOnPress = dismissedBy != null;
+				dismissedBy = null;
+				if (dismissedOnPress && java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.MouseEvent release
+					&& release.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED
+					&& release.getComponent() == trigger) {
+					return;
+				}
+				if (popup.isVisible()) {
+					MenuSelectionManager.defaultManager().clearSelectedPath();
+					popup.setVisible(false);
+				} else if (trigger.isShowing() && anchor.isEnabled() && (trigger == anchor || prepareForShow(popup))) {
+					popup.show(anchor, 0, anchor.getHeight());
+				}
+			}
+		}
+		Toggle toggle = new Toggle();
+		popup.addPopupMenuListener(toggle);
+		trigger.addMouseListener(new java.awt.event.MouseAdapter() {
+			@Override
+			public void mousePressed(java.awt.event.MouseEvent event) {
+				if (toggle.dismissedBy != event) {
+					toggle.dismissedBy = null;
+				}
+			}
+		});
+		return toggle;
+	}
+
 	/** Menu-like controls: the button keeps its caption and icon but only opens the popup. */
 	private static void openPopupOnClick(AbstractButton button, JPopupMenu popup) {
 		Action command = button.getAction();
@@ -710,11 +765,7 @@ final class RibbonControlPopups {
 		button.setToolTipText(tooltip);
 		button.setActionCommand(actionCommand);
 		button.setMnemonic(mnemonic);
-		ActionListener opener = event -> {
-			if (button.isShowing() && button.isEnabled()) {
-				popup.show(button, 0, button.getHeight());
-			}
-		};
+		ActionListener opener = popupToggle(button, button, popup);
 		if (command == null) {
 			button.addActionListener(opener);
 			return;
@@ -770,11 +821,7 @@ final class RibbonControlPopups {
 		arrow.setOpaque(false);
 		arrow.setEnabled(button.isEnabled());
 		arrow.getAccessibleContext().setAccessibleName(button.getText() == null ? commandId : button.getText());
-		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
-				popup.show(button, 0, button.getHeight());
-			}
-		});
+		arrow.addActionListener(popupToggle(arrow, button, popup));
 		button.addPropertyChangeListener("enabled", event -> arrow.setEnabled(button.isEnabled()));
 		button.putClientProperty(ARROW_BUTTON_PROPERTY, arrow);
 		button.setLayout(null);

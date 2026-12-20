@@ -404,6 +404,18 @@ class RibbonTabGuiAcceptanceTest {
 			clickCommand(robot, button);
 		}
 		GuiAcceptanceSupport.await(popup::isVisible, commandId + " popup did not open");
+		if (proxy == null && "RibbonReportRecent".equals(commandId)) {
+			clickCommand(robot, button);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(() -> !popup.isVisible(), "second click reopened the Recent Reports popup");
+			clickCommand(robot, button);
+			GuiAcceptanceSupport.await(popup::isVisible, "third click did not reopen the Recent Reports popup");
+			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the Recent Reports popup");
+			clickCommand(robot, button);
+			GuiAcceptanceSupport.await(popup::isVisible, "Recent Reports did not reopen after Escape");
+		}
 		if (popupCommands.isEmpty() && RibbonControlPopups.DYNAMIC_ENTRY_COMMANDS.contains(commandId)) {
 			assertEquals(0, popup.getComponentCount(), commandId + " empty-state popup should contain no report history entries");
 			return;
