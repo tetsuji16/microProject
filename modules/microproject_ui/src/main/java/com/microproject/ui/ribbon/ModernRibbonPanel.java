@@ -1904,6 +1904,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 					changed = true;
 				}
 			}
+			// The open menu is a snapshot. A contextual tab can disappear from
+			// the model while its strip button was already hidden, so 'changed'
+			// alone cannot tell whether a visible menu entry became stale.
+			if (tabOverflowButton.getClientProperty(TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu popup
+				&& popup.isShowing() && !tabOverflowContentsMatch(popup, visibleTabs, shownIds)) {
+				popup.setVisible(false);
+			}
 			if (changed) {
 				tabStrip.revalidate();
 				tabStrip.repaint();
@@ -1911,6 +1918,19 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		} finally {
 			updatingTabOverflow = false;
 		}
+	}
+
+	private boolean tabOverflowContentsMatch(JPopupMenu popup, List<SwingRibbonModel.RibbonTab> visibleTabs,
+		java.util.Set<String> shownIds) {
+		int index = 0;
+		for (SwingRibbonModel.RibbonTab tab : visibleTabs) {
+			if (shownIds.contains(tab.getId())) continue;
+			if (index == popup.getComponentCount()
+				|| !(popup.getComponent(index++) instanceof JRadioButtonMenuItem item)
+				|| !tab.getId().equals(item.getClientProperty(TAB_ID_PROPERTY))
+				|| !Objects.equals(tabTitle(tab), item.getText())) return false;
+		}
+		return index == popup.getComponentCount();
 	}
 
 	private void showTabOverflow(AbstractButton anchor, JPopupMenu popup) {

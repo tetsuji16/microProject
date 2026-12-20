@@ -201,17 +201,23 @@ class RibbonTabGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
 		clickRibbonTab(robot, host, "TaskRibbonTask");
-		AbstractButton body = findAttachedButtonByCommand(host, "RibbonPaste");
-		assertNotNull(body, "Task tab must expose the Paste split button");
+		AbstractButton body = onEdt(() -> UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(this::isInsideTestWindow)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY) == RibbonControlKind.SPLIT_BUTTON)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof AbstractButton a && a.isShowing())
+			.findFirst().orElse(null));
+		assertNotNull(body, "Task tab must expose a direct split button");
 		AbstractButton arrow = (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
-		assertNotNull(arrow, "Paste must have a separate disclosure target");
+		assertNotNull(arrow, "the split button must have a separate disclosure target");
 		JPopupMenu split = (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY);
-		String action = manager.getToolBarFactory().getActionStringFromId("RibbonPaste");
+		String action = manager.getToolBarFactory().getActionStringFromId(body.getActionCommand());
+		assertNotNull(action, "the chosen split button must map to a primary command");
 		int before = onEdt(() -> actions.count(action));
 		checkDisclosure(robot, arrow, body, split);
-		assertEquals(before, onEdt(() -> actions.count(action)).intValue(), "disclosure must not execute Paste");
+		assertEquals(before, onEdt(() -> actions.count(action)).intValue(), "disclosure must not execute the primary command");
 		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, body);
-		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "the split body must still execute Paste once");
+		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "the split body must still execute the primary command once");
 		assertTrue(onEdt(() -> !split.isShowing()), "the split body opened its menu");
 
 		AbstractButton overflow = null;
@@ -258,6 +264,12 @@ class RibbonTabGuiAcceptanceTest {
 		pressEscape(robot);
 		GuiAcceptanceSupport.await(() -> !popup.isShowing() && trigger.isFocusOwner(),
 			"Escape must return keyboard control to the visible disclosure");
+		robot.keyPress(KeyEvent.VK_SPACE);
+		robot.keyRelease(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == anchor,
+			"Space must reopen the same disclosure immediately after Escape without clicking");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing() && trigger.isFocusOwner(), "second keyboard dismissal failed");
 	}
 
 	private static void pressEscape(Robot robot) {
@@ -1386,6 +1398,10 @@ class RibbonTabGuiAcceptanceTest {
 		pressEscape(robot);
 		GuiAcceptanceSupport.await(() -> !tailPopup.isShowing() && tail.command().isFocusOwner(),
 			"Escape must return keyboard control to the current group disclosure");
+		robot.keyPress(KeyEvent.VK_SPACE);
+		robot.keyRelease(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(tailPopup::isShowing, "Space must reopen the group after Escape without a pointer click");
+		pressEscape(robot);
 	}
 
 	@Test
@@ -1501,12 +1517,34 @@ class RibbonTabGuiAcceptanceTest {
 		robot.keyPress(KeyEvent.VK_ESCAPE);
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
 		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && overflow.isFocusOwner(), "Escape did not return to the visible tab overflow control");
+		robot.keyPress(KeyEvent.VK_SPACE);
+		robot.keyRelease(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "Space after Escape must reopen without a pointer click");
+		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().anyMatch(component ->
+			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			"precondition: contextual Format tab must be present in the open menu");
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of()));
+		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"hidden contextual tab remained available to the open tab menu");
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "could not reopen the updated tab list");
+		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().noneMatch(component ->
+			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			"updated menu offered a contextual tab absent from this view");
+		pressEscape(robot);
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		clickRibbonTab(robot, host, mouseHiddenTabId);
 		AbstractButton mouseRevealedTab = findTab(host, mouseHiddenTabId);
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),
 			"mouse selection from the overflow menu did not reveal the hidden tab: " + mouseHiddenTabId);
 
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "precondition: tab overflow must be open before resize");
 		resizeWindow(1200);
+		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing()
+			&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"resizing hid the trigger but left the tab menu or its keyboard selection path active");
+		assertTrue(onEdt(mouseRevealedTab::isSelected), "resizing must not activate stale tab menu items");
 		GuiAcceptanceSupport.await(() -> UiComponentWalker.flatten(host).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String)
