@@ -183,16 +183,6 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		configure.getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("ccpm.configureTooltip"));
 		configure.addActionListener(event -> openSettingsAndReturn(owner, project, surface));
 		if (embeddedNetwork) return configure;
-		configure.addMouseListener(new java.awt.event.MouseAdapter() {
-			@Override public void mousePressed(java.awt.event.MouseEvent event) {
-				if (javax.swing.SwingUtilities.isLeftMouseButton(event) && isDisplayable())
-					openSettingsAndReturn(owner, project, surface);
-			}
-			@Override public void mouseReleased(java.awt.event.MouseEvent event) {
-				if (javax.swing.SwingUtilities.isLeftMouseButton(event) && isDisplayable())
-					openSettingsAndReturn(owner, project, surface);
-			}
-		});
 		PhysicalButtonRoute.install(this, configure, () -> openSettingsAndReturn(owner, project, surface), () -> settingsOpening);
 		return configure;
 	}
