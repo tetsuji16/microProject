@@ -422,11 +422,14 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		int count = before == null ? 0 : before.points().size();
 		var bounds = onScreen(button);
 		robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		var beforeClick = java.time.Instant.now();
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		GuiAcceptanceSupport.await(() -> {
 			var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
 			return history != null && history.points().size() == count + 1 && !button.isEnabled();
 		}, "explicit record must append exactly one observation");
+		var saved = project.findTransientDocumentState(CriticalChainBufferHistory.class).points().getLast();
+		assertTrue(!saved.observedAt().isBefore(beforeClick), "record time must not be the preview time");
 	}
 
 	private CriticalChainStatusDialogBox openBufferDialog(Project project) throws Exception {
