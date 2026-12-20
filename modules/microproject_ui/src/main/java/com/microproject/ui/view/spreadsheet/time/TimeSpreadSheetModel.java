@@ -211,9 +211,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
         return coord;
     }
     public void setCoord(CoordinatesConverter coord) {
-        if (this.coord!=null) this.coord.removeTimeScaleListener(this);
         this.coord = coord;
-		coord.addTimeScaleListener(this);
     }
 	public void timeScaleChanged(TimeScaleEvent e) {
 	}
