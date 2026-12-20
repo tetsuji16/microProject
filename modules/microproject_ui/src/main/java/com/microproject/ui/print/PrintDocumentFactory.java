@@ -62,9 +62,8 @@ public class PrintDocumentFactory {
 				resolvedServices,resolvedDefaultService);
 	}
 
-	public GraphPageable createGanttPreview(DocumentFrame frame){
-		return createDocumentForView(frame,frame.getGanttView(),false,false,
-				PrintDocument.lookupRealPrintServices(),PrintDocument.lookupDefaultRealPrintService());
+	public GraphPageable createGanttPreview(DocumentFrame frame,PrintService[] services,PrintService defaultService){
+		return createDocumentForView(frame,frame.getGanttView(),false,false,services,defaultService);
 	}
 
 	private GraphPageable createDocumentForView(DocumentFrame frame,BaseView view,boolean printOnly,
