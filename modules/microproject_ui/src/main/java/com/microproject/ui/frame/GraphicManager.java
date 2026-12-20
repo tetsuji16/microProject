@@ -1474,7 +1474,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		doingOpenDialog = true;
 		try {
 			finishAnyOperations();
-			insertLocalSubprojects(project);
+			insertLocalSubprojects(frame, project);
 		} finally {
 			doingOpenDialog = false;
 		}
@@ -3676,6 +3676,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				BaseView view = getActiveSheetView();
 				if (view == null || !view.supportsProjectSummaryTaskToggle()) return;
 				view.setProjectSummaryTaskVisible(!view.isProjectSummaryTaskVisible());
+				if (view instanceof GanttView ganttView) ganttView.storeProjectSummaryTaskVisibility();
+				else if (view instanceof UsageDetailView usageView) usageView.storeProjectSummaryTaskVisibility();
 				syncGanttViewRibbonState();
 			}
 		};
@@ -4600,7 +4602,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (type == 0 || frame == null)
 				return null;
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, type);
 			if (view == null || view.getTransform() == null)
 				return null;
 			TransformComboBoxModel model = new TransformComboBoxModel(type);
@@ -4783,7 +4785,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
@@ -5278,14 +5280,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return frame != null && frame.getSelectedImpl() instanceof SubProj reference ? reference : null;
 	}
 
-	private void insertLocalSubprojects(Project masterProject) {
-		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession()
-			.chooseFileNames(false, masterProject.getFileName());
-		if (fileNames == null)
+	private void insertLocalSubprojects(DocumentFrame origin, Project masterProject) {
+		Frame owner = origin.dialogOwner();
+		boolean visibleOwner = owner != null && owner.isShowing();
+		java.util.List<String> fileNames = visibleOwner
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, masterProject.getFileName(), owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, masterProject.getFileName());
+		if (fileNames == null || fileNames.isEmpty() || getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		JCheckBox readOnly = new JCheckBox(Messages.getString("Field.subprojectReadOnly"));
-		if (PopupDialogSupport.showConfirmDialog(getFrame(), readOnly, Messages.getString("Text.insertProject"),
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION)
+		if (PopupDialogSupport.showConfirmDialog(visibleOwner ? owner : getFrame(), readOnly, Messages.getString("Text.insertProject"),
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION
+				|| getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		com.microproject.session.LocalSession session = SessionFactory.getInstance().getLocalSession();
 		for (String fileName : fileNames) {
@@ -5645,11 +5651,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return getCurrentFrame().getGanttView();
 	}
 
+	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
+		if (frame == null) return null;
+		String viewId = frame.getTopViewId();
+		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
+		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
+				&& frame.getActiveTopView() instanceof GanttView gantt)
+			viewId = gantt.getViewName();
+		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+	}
+
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
 		if (!isDocumentActive())
 			return;
 		TransformComboBox combo = new TransformComboBox(getMenuManager(), actionId, type);
-		combo.setView(com.microproject.node.transform.ViewConfiguration.getView(getTopViewId()));
+		combo.setView(transformConfiguration(getCurrentFrame(), type));
 		if (combo.getItemCount() == 0)
 			return;
 		if (combo.getSelectedIndex() < 0)
