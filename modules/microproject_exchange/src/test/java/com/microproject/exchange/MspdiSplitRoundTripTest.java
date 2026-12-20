@@ -10,10 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -264,11 +272,11 @@ class MspdiSplitRoundTripTest {
 	void stopResumeWithoutTimephasedDataIsNotConvertedToASplit() throws Exception {
 		Project source = project(MONDAY, 1, null, true);
 		NormalTask original = task(source);
-		String stripped = new String(export(source), java.nio.charset.StandardCharsets.UTF_8)
+		String stripped = new String(export(source), StandardCharsets.UTF_8)
 			.replaceAll("(?s)<TimephasedData>.*?</TimephasedData>", "");
-		assertEquals(0, MspdiProjectBoundary.parseSecureDocument(stripped.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+		assertEquals(0, MspdiProjectBoundary.parseSecureDocument(stripped.getBytes(StandardCharsets.UTF_8))
 			.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
-		NormalTask restored = task(reopen(withStopResume(stripped.getBytes(java.nio.charset.StandardCharsets.UTF_8), original)));
+		NormalTask restored = task(reopen(withStopResume(stripped.getBytes(StandardCharsets.UTF_8), original)));
 		assertEquals(1, segments(restored).size(), "documented limit: Stop/Resume alone creates no split segment");
 		assertTrue(restored.getImportedTaskSplitIntervals().isEmpty());
 	}
@@ -277,9 +285,9 @@ class MspdiSplitRoundTripTest {
 	private static byte[] withStopResume(byte[] xml, NormalTask split) throws Exception {
 		var document = MspdiProjectBoundary.parseSecureDocument(xml);
 		var segments = segments(split);
-		var format = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
-		String stop = java.time.LocalDateTime.ofInstant(Instant.ofEpochMilli(segments.get(0).end()), java.time.ZoneOffset.UTC).format(format);
-		String resume = java.time.LocalDateTime.ofInstant(Instant.ofEpochMilli(segments.get(1).start()), java.time.ZoneOffset.UTC).format(format);
+		var format = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+		String stop = LocalDateTime.ofInstant(Instant.ofEpochMilli(segments.get(0).end()), ZoneOffset.UTC).format(format);
+		String resume = LocalDateTime.ofInstant(Instant.ofEpochMilli(segments.get(1).start()), ZoneOffset.UTC).format(format);
 		Element target = null;
 		var tasks = document.getElementsByTagNameNS(MSPDI, "Task");
 		for (int i = 0; i < tasks.getLength(); i++) {
@@ -295,8 +303,8 @@ class MspdiSplitRoundTripTest {
 		target.insertBefore(resumeElement, finish.getNextSibling());
 		target.insertBefore(stopElement, resumeElement);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		javax.xml.transform.TransformerFactory.newInstance().newTransformer()
-			.transform(new javax.xml.transform.dom.DOMSource(document), new javax.xml.transform.stream.StreamResult(out));
+		TransformerFactory.newInstance().newTransformer()
+			.transform(new DOMSource(document), new StreamResult(out));
 		byte[] result = out.toByteArray();
 		Element written = null;
 		var check = MspdiProjectBoundary.parseSecureDocument(result).getElementsByTagNameNS(MSPDI, "Task");
