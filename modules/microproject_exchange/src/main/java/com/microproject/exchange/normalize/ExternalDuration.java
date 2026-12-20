@@ -321,9 +321,16 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 		};
 	}
 
+	/** Tests the signed plain milliseconds, not a timestamp or a duration carrying unit bits. */
+	public static boolean supportsMillis(long millis) {
+		return millis >= -MAX_MILLIS && millis <= MAX_MILLIS;
+	}
+
 	private static long checkedMillis(double value) {
-		if (!Double.isFinite(value) || value < -MAX_MILLIS || value > MAX_MILLIS)
+		// MAX_MILLIS itself rounds up to 2^57 when converted to double.
+		long millis = Math.round(value);
+		if (!Double.isFinite(value) || !supportsMillis(millis))
 			throw new IllegalArgumentException("MPXJ duration is outside the supported millisecond range");
-		return Math.round(value);
+		return millis;
 	}
 }

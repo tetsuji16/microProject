@@ -3764,6 +3764,26 @@ class MpoFileImporterTest {
 		}
 		assertNotNull(legacyAssignment, "v1 sidecar must still load and restore assignment provenance");
 		assertNotNull(legacyAssignment.getLevelingSplitState(), "v1 provenance must remain available for Clear");
+		// Prove the wire boundary through an actual checksum-valid archive, not a JSON helper.
+		// Disable the v2 contour remap: both saved values should be observable verbatim here.
+		long maxPlainMillis = 144_115_188_075_855_871L; // 2^57 - 1, independent of the reader
+		var record = (tools.jackson.databind.node.ObjectNode) legacySidecar.path("assignments").get(0);
+		record.put("beforeDuration", maxPlainMillis);
+		record.put("generatedDuration", maxPlainMillis);
+		legacyEntries.put(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, mapper.writeValueAsBytes(legacySidecar));
+		updateEntryChecksum(legacyEntries, MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY);
+		Project atLimit = loadFromBytes(zip(legacyEntries).toByteArray());
+		var limitState = MpoTaskExtensionsJson.findAssignmentByUniqueId(atLimit, serializedAssignmentUid).getLevelingSplitState();
+		assertEquals(maxPlainMillis, limitState.beforeDuration());
+		assertEquals(maxPlainMillis, limitState.generatedDuration());
+		for (String field : List.of("beforeDuration", "generatedDuration")) {
+			record.put(field, maxPlainMillis + 1);
+			legacyEntries.put(MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY, mapper.writeValueAsBytes(legacySidecar));
+			updateEntryChecksum(legacyEntries, MpoFileImporter.ASSIGNMENT_LEVELING_SPLITS_ENTRY);
+			assertEquals("Invalid or duplicate MPO assignment leveling identity",
+				assertThrows(IOException.class, () -> readFromBytes(zip(legacyEntries).toByteArray())).getMessage(), field);
+			record.put(field, maxPlainMillis);
+		}
 		legacyAssignment.extend(legacyAssignment.getStart(), legacyAssignment.getEnd(),
 			com.microproject.model.calendar.WorkCalendar.MILLIS_IN_HOUR);
 		assertThrows(IllegalStateException.class,
@@ -6561,7 +6581,25 @@ class MpoFileImporterTest {
 		byte[] jsonl = entries.remove("operations/log.jsonl");
 		entries.put(MpoFileImporter.MANIFEST_ENTRY, ("{\"format\":\"mpof\",\"formatVersion\":\"1.0\",\"projectEntry\":\"content.xml\",\"projectSha256\":\"" + sha256 + "\",\"documentId\":\"" + documentId + "\"}\n").getBytes(StandardCharsets.UTF_8));
 		entries.put("changes/operations.json", new OperationLog().write(documentId, new OperationLog().readJsonl(jsonl).operations()));
+		// Draft ccpm.json and the current settings.xml must enforce the same length limit.
+		long max = 144_115_188_075_855_871L;
+		String ccpm = """
+			{"schemaVersion":1,"enabled":true,"bufferFraction":0.5,"levelingOrder":"PRIORITY_STANDARD",
+			 "onlyWithinAvailableSlack":false,"allowTaskSplits":false,
+			 "baseline":{"projectFinishMillis":%d,"projectBufferMillis":%d,"bufferFraction":0.5,
+			 "criticalTaskIds":[],"feedingTaskStartMillis":{"1":%d},"feedingBufferMillis":{"1":%d}}}
+			""";
+		entries.put("ccpm.json", ccpm.formatted(max + 1, max, max + 1, max).getBytes(StandardCharsets.UTF_8));
 		Project loaded = loadFromBytes(zip(entries).toByteArray());
+		var baseline = new CriticalChainService().findBaseline(loaded);
+		assertEquals(max, baseline.projectBufferMillis());
+		assertEquals(max, baseline.feedingBufferMillis().get(1L));
+		assertEquals(max + 1, baseline.projectFinishMillis());
+		assertEquals(max + 1, baseline.feedingTaskStartMillis().get(1L));
+		for (long[] invalid : new long[][] {{max + 1, max}, {max, max + 1}}) {
+			entries.put("ccpm.json", ccpm.formatted(max + 1, invalid[0], max + 1, invalid[1]).getBytes(StandardCharsets.UTF_8));
+			assertEquals("Invalid ccpm.json", assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray())).getMessage());
+		}
 		org.junit.jupiter.api.Assertions.assertEquals(taskCount(original), taskCount(loaded));
 		ByteArrayOutputStream rewritten = new ByteArrayOutputStream(); new MpoFileImporter().saveProject(loaded, rewritten);
 		Map<String, byte[]> rewrittenEntries = readEntries(rewritten.toByteArray());
@@ -6641,6 +6679,34 @@ class MpoFileImporterTest {
 		entries.remove("meta.xml"); entries.remove("settings.xml"); entries.remove("operations/log.jsonl");
 		entries.put(MpoFileImporter.MANIFEST_ENTRY, ("{\"format\":\"mpof\",\"formatVersion\":\"1.0\",\"projectEntry\":\"wrong.xml\",\"projectSha256\":\"" + sha256 + "\",\"documentId\":\"" + documentId + "\"}\n").getBytes(StandardCharsets.UTF_8));
 		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()));
+	}
+
+	@Test
+	void ccpmBufferUsesExactPlainMillisWithoutCappingTimestampFields() throws Exception {
+		long max = 144_115_188_075_855_871L;
+		Project original = projectForRoundTrip();
+		CriticalChainService service = new CriticalChainService();
+		service.settings(original).setEnabled(true);
+		service.restoreBaseline(original, new CriticalChainService.Baseline(max + 1, max, 0.5D,
+			List.of(), Map.of(1L, max + 1), Map.of(1L, max)));
+		Map<String, byte[]> saved = readEntries(saveProjectBytes(original));
+		var baseline = service.findBaseline(loadFromBytes(zip(saved).toByteArray()));
+		assertEquals(max + 1, baseline.projectFinishMillis());
+		assertEquals(max + 1, baseline.feedingTaskStartMillis().get(1L));
+		assertEquals(max, baseline.projectBufferMillis());
+		assertEquals(max, baseline.feedingBufferMillis().get(1L));
+
+		// Edit only a duration, then rehash so it's the range check (not checksum) that rejects the archive.
+		String settings = new String(saved.get("settings.xml"), StandardCharsets.UTF_8);
+		for (String prefix : List.of("projectBufferMillis=\"", "<feedingBufferMillis><value taskId=\"1\">")) {
+			Map<String, byte[]> changed = new LinkedHashMap<>(saved);
+			String invalid = settings.replace(prefix + max, prefix + (max + 1));
+			assertNotEquals(settings, invalid);
+			changed.put("settings.xml", invalid.getBytes(StandardCharsets.UTF_8));
+			updateEntryChecksum(changed, "settings.xml");
+			assertEquals("Invalid settings.xml", assertThrows(IOException.class,
+				() -> readFromBytes(zip(changed).toByteArray())).getMessage());
+		}
 	}
 
 	@Test
