@@ -268,6 +268,9 @@ class PageablePdfWriterTest {
 		project.createScriptedTask().setName("日月");
 		project.createScriptedTask().setName("日Š".repeat(18));
 		project.recalculate();
+		project.getGanttDrawings().add(project, com.microproject.model.gantt.GanttDrawing.Kind.TEXT_BOX,
+			task.getUniqueId(), com.microproject.model.gantt.GanttDrawing.AnchorSide.START,
+			4, 42, 110, 28, 0xff263547, 0, "Drawing 1416");
 		var referenceCache = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
 		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(referenceCache, "OfflineGantt", null);
 		GanttSVGRenderer renderer = new GanttSVGRenderer();
@@ -279,6 +282,11 @@ class PageablePdfWriterTest {
 			assertTrue(reader.getNumberOfPages() > 0);
 			String text = new PdfTextExtractor(reader).getTextFromPage(1);
 			assertTrue(text.contains(task.getName()), "Expected selectable Gantt task label, got: " + text);
+			StringBuilder allPages = new StringBuilder();
+			var textExtractor = new PdfTextExtractor(reader);
+			for (int page = 1; page <= reader.getNumberOfPages(); page++)
+				allPages.append(textExtractor.getTextFromPage(page));
+			assertTrue(allPages.toString().contains("Drawing 1416"), "Missing user drawing in PDF");
 			assertTrue(text.contains(second.getName()), "Expected selectable Cyrillic label, got: " + text);
 			// OpenPDF's geometry-based extractor can infer a space at a font switch.
 			assertTrue(text.replace(" ", "").contains(mixed.getName()), "Missing painted WinAnsi/Japanese glyphs: " + text);

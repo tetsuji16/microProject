@@ -17,6 +17,7 @@ final class PageableExportJob {
 	static void schedule(GraphPageable pageable, Component parentComponent, ExportTarget target, String jobName) {
 		JobQueue jobQueue = SessionFactory.getInstance().getJobQueue();
 		Job job = new Job(jobQueue, jobName, Messages.getString("LocalFileImporter.Exporting"), true, parentComponent);
+		job.setKeptOnQueueCancel(true);
 		job.addRunnable(new JobRunnable(jobName, 1.0f) {
 			@Override public Object run() throws Exception {
 				if (target.format() == ExportFormat.PDF) new PageablePdfWriter().write(pageable, target.file(), progress -> setProgress((float) progress));

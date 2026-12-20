@@ -157,6 +157,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonTaskUsageDetail / RibbonResourceUsageDetail | 詳細使用状況を表示 | 詳細ビューが表示される |
 | RibbonNoTextNoSubWindow | サブウィンドウ表示を切り替える | 表示モードが切り替わる |
 | RibbonDetails | 詳細ペインを表示／非表示 | 下部ビューの表示状態が切り替わる |
+| RibbonResourceForm | リソース表で同名の別リソースを選択してリソース フォームを表示 | 下部に選択行の標準単価と自プロジェクトの割当だけを表示し、複数選択・空白で消去する |
 | RibbonTaskForm | ガントの異なるタスク行を選び、タスク フォームを表示 | 下部の読み取り専用フォームが選択中の行に追従し、リソースシートではフォームを表示しない |
 | RibbonArrangeAll | 全ウィンドウを整列 | 開いているプロジェクトが整列される |
 | RibbonSwitchWindows | 開いているプロジェクトの一覧から切り替え | 選んだプロジェクトのウィンドウが前面になる |
@@ -178,6 +179,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonGridlines | グリッド線を切り替える | グリッド線の表示状態が変わる |
 | RibbonToggleCriticalChain | クリティカルチェーン表示を切り替える | クリティカルチェーンの表示状態が変わる |
 | RibbonTimescale | 時間軸を変更する | 選択した時間軸が反映される |
+| RibbonGanttDrawings | 選択タスクに四角形・テキスト ボックスを追加し、選んだ図形を削除する | ガントに図形が描かれ、キャンセルでは何も残らず、削除した図形だけが消える |
 | RibbonBar / RibbonBarStyles | バー表示／バー書式を変更する | ガントバー表示が変わる |
 | RibbonTextStyles | テキスト書式を変更する | 表示テキスト書式が変わる |
 | RibbonLayout | レイアウトを変更する | レイアウト変更後も操作可能 |
