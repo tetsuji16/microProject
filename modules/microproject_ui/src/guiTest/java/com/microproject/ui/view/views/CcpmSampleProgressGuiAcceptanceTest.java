@@ -165,10 +165,13 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		assertEquals(historyBeforeOpen, viewed, "viewing must not allocate a history");
 		assertEquals(originalPoints, viewed == null ? java.util.List.of() : viewed.points());
 		assertEquals(dirtyBeforeOpen, fixture.captureDirtyState());
+		assertEquals(originalPoints, reopenedPoints(fixture), "Save As after preview must not persist a tentative point");
 		recordCurrent(robot, dialog, fixture);
 		CriticalChainBufferHistory history = fixture.findTransientDocumentState(CriticalChainBufferHistory.class);
 		assertTrue(chart.activeObservationCount() > 0, "the dialog must contain an active observation");
 		CriticalChainBufferHistory.Point point = history.points().getLast();
+		assertEquals(history.points(), reopenedPoints(fixture),
+			"Save As after recording must preserve the exact stored observations, including their IDs");
 		// A second observer recorded the same values. Both IDs share one marker.
 		var earlier = new CriticalChainBufferHistory.Point(point.observedAt().minusNanos(1),
 			"other", "other", point.progressPercent(), point.consumptionPercent(), point.zone(), point.baselineId());
@@ -401,6 +404,14 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		capture(robot, dialog, "ccpm-sample-progress-buffer-transition.png");
 		recordCurrent(robot, dialog, project);
 		closeDialog(robot, dialog);
+	}
+
+	private static java.util.List<CriticalChainBufferHistory.Point> reopenedPoints(Project project) throws Exception {
+		var archive = new java.io.ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, archive));
+		var reopened = new MpoFileImporter().loadProject(new java.io.ByteArrayInputStream(archive.toByteArray()));
+		var history = reopened.findTransientDocumentState(CriticalChainBufferHistory.class);
+		return history == null ? java.util.List.of() : history.points();
 	}
 
 	private static void recordCurrent(Robot robot, CriticalChainStatusDialogBox dialog, Project project) throws Exception {
