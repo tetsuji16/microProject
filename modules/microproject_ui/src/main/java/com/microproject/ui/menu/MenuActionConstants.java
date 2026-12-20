@@ -83,6 +83,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_PROJECTS_DIALOG         = "ProjectsDialog";
 	public static final String ACTION_HISTOGRAM               = "Histogram";
 	public static final String ACTION_CHARTS                  = "Charts";
+	public static final String ACTION_RESOURCE_FORM           = "ResourceForm";
 	public static final String ACTION_TASK_FORM               = "TaskForm";
 	public static final String ACTION_TASK_USAGE              = "TaskUsage";
 	public static final String ACTION_RESOURCE_USAGE          = "ResourceUsage";
@@ -356,6 +357,8 @@ public interface MenuActionConstants {
 
 
 	public static final String ACTION_CHOOSE_FILTER			  = "ChooseFilter";
+	public static final String ACTION_HIGHLIGHT_FILTER		  = "HighlightFilter";
+	public static final String ACTION_HIGHLIGHT_CLEAR		  = "HighlightClear";
 	public static final String ACTION_CHOOSE_SORT			  = "ChooseSort";
 	public static final String ACTION_CHOOSE_GROUP			  = "ChooseGroup";
 

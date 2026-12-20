@@ -16,10 +16,17 @@ from pathlib import Path
 
 
 TEST_ANNOTATION = re.compile(
-    r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b"
+    r"@\s*(?:(?:org\.junit\.jupiter\.api\.)?(?:Test|RepeatedTest|TestFactory|TestTemplate)"
+    r"|(?:org\.junit\.jupiter\.params\.)?ParameterizedTest)\b"
 )
 CLASS_DECLARATION = re.compile(r"\b(?:class|record|enum)\s+(\w+)")
-JUNIT_DYNAMIC_CALL = re.compile(r"DynamicTest\.dynamicTest\s*\(")
+JUNIT_DYNAMIC_TYPE = r"org\s*\.\s*junit\s*\.\s*jupiter\s*\.\s*api\s*\.\s*DynamicTest"
+STATIC_FACTORY_IMPORT = re.compile(
+    rf"\bimport\s+static\s+{JUNIT_DYNAMIC_TYPE}\s*\.\s*(?:dynamicTest|\*)\s*;"
+)
+JUNIT_DYNAMIC_CALL = re.compile(
+    rf"\b(?:(?P<receiver>{JUNIT_DYNAMIC_TYPE}|DynamicTest)\s*\.\s*)?dynamicTest\s*\("
+)
 LITERAL_ID = re.compile(r'^\s*"([^\"]+)"\s*$')
 NUMBERED_ID = re.compile(r'^\s*id\(\s*"([^\"]+)"\s*,\s*(\d+)\s*\)\s*$')
 ID_PREFIX = re.compile(r'return\s+"([^\"]+)"\s*\+\s*group\b')
@@ -196,7 +203,14 @@ def dynamic_id_audit(repo: Path) -> tuple[dict[str, list[str]], list[str]]:
         searchable, comment_free = java_views(text)
         helper = ID_PREFIX.search(comment_free)
         prefix = helper.group(1) if helper else ""
+        imported_factory = STATIC_FACTORY_IMPORT.search(searchable)
         for match in JUNIT_DYNAMIC_CALL.finditer(searchable):
+            # A bare call needs JUnit's static import. Reject suffix matches on
+            # other receivers (including a dot separated by comments/newlines).
+            if not match["receiver"] and not imported_factory:
+                continue
+            if searchable[:match.start()].rstrip().endswith("."):
+                continue
             expression = first_call_argument(comment_free, match.end() - 1)
             if expression is None:
                 unresolved.append(f"{row['path']}: <unparsed call>")

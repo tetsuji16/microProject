@@ -343,6 +343,7 @@ final class MpoManifest {
 				MpoXml.attribute(writer, "levelManuallyScheduledTasks", settings.isLevelManuallyScheduledTasks());
 				MpoXml.attribute(writer, "sensitivity", settings.getSensitivity());
 				if (baseline != null) {
+					MpoFileImporter.checkedBufferLengths(baseline);
 					writer.writeStartElement("baseline");
 					MpoXml.attribute(writer, "projectFinishMillis", baseline.projectFinishMillis());
 					MpoXml.attribute(writer, "projectBufferMillis", baseline.projectBufferMillis());
@@ -477,7 +478,12 @@ final class MpoManifest {
 				for (int i = 0; i < ids.getLength(); i++) critical.add(Long.valueOf(ids.item(i).getTextContent()));
 				java.util.List<Long> resources = MpoFileImporter.xmlLongList(baseline, "resourceIds");
 				boolean allResources = !baseline.hasAttribute("allResources") || Boolean.parseBoolean(MpoFileImporter.requiredAttribute(baseline, "allResources"));
-				service.restoreBaseline(project, new CriticalChainService.Baseline(Long.parseLong(MpoFileImporter.requiredAttribute(baseline, "projectFinishMillis")), Long.parseLong(MpoFileImporter.requiredAttribute(baseline, "projectBufferMillis")), Double.parseDouble(MpoFileImporter.requiredAttribute(baseline, "bufferFraction")), critical, MpoFileImporter.xmlLongMap(baseline, "feedingTaskStartMillis"), MpoFileImporter.xmlLongMap(baseline, "feedingBufferMillis"), allResources, resources));
+				service.restoreBaseline(project, MpoFileImporter.checkedBufferLengths(new CriticalChainService.Baseline(
+					Long.parseLong(MpoFileImporter.requiredAttribute(baseline, "projectFinishMillis")),
+					Long.parseLong(MpoFileImporter.requiredAttribute(baseline, "projectBufferMillis")),
+					Double.parseDouble(MpoFileImporter.requiredAttribute(baseline, "bufferFraction")), critical,
+					MpoFileImporter.xmlLongMap(baseline, "feedingTaskStartMillis"),
+					MpoFileImporter.xmlLongMap(baseline, "feedingBufferMillis"), allResources, resources)));
 			}
 		} catch (Exception exception) { throw new IOException("Invalid settings.xml", exception); }
 	}

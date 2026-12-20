@@ -1,3 +1,5 @@
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,6 +29,67 @@ class TestSourceInventoryTest(unittest.TestCase):
 				[(row["source_set"], row["classification"]) for row in rows],
 				[("test", "test"), ("guiTest", "support-or-manual")],
 			)
+
+	def test_counts_qualified_jupiter_annotations_but_not_lookalikes(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules" / "core" / "src" / "test" / "java"
+			source.mkdir(parents=True)
+			(source / "Qualified.java").write_text(
+				"package p; class Qualified { "
+				"@org.junit.jupiter.params.ParameterizedTest void samples() {} "
+				"@org.junit.jupiter.api.Test void single() {} "
+				"// @org.junit.jupiter.api.TestFactory\n"
+				"}",
+				encoding="utf-8",
+			)
+			(source / "Utility.java").write_text(
+				"package p; class Utility { @other.Test void custom() {} }",
+				encoding="utf-8",
+			)
+			self.assertEqual(
+				[(row["classification"], row["junit_annotations"]) for row in inventory.test_sources(root)],
+				[("test", 2), ("support-or-manual", 0)],
+			)
+
+	def test_check_rejects_duplicate_names_across_static_and_qualified_factory_calls(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source = root / "modules/core/src/test/java/p"
+			source.mkdir(parents=True)
+			(root / "TEST_PLAN.md").write_text("# Test plan", encoding="utf-8")
+			def write(name, imports, call):
+				(source / f"{name}.java").write_text(
+					f"package p; {imports} class {name} {{ Object sample() {{ return {call}; }} }}",
+					encoding="utf-8",
+				)
+			def check():
+				dest = root / "inventory.json"
+				run = subprocess.run(
+					[sys.executable, str(REPO_ROOT / "scripts/test_source_inventory.py"),
+					 "--repo", str(root), "--check", "--output", str(dest)], check=False,
+				)
+				return run.returncode, json.loads(dest.read_text(encoding="utf-8"))
+
+			imports = "import static org.junit.jupiter.api.DynamicTest."
+			write("Qualified", "import org.junit.jupiter.api.DynamicTest;", 'DynamicTest.dynamicTest("same", () -> {})')
+			write("Explicit", imports + "dynamicTest;", 'dynamicTest("same", () -> {})')
+			write("Wildcard", imports + "*;", 'dynamicTest("same", () -> {})')
+			write("Other", imports + "dynamicTest;", 'other(factory). /* not JUnit */ dynamicTest("same", () -> {})')
+			write("Lookalike", "", 'CustomDynamicTest.dynamicTest("same", () -> {})')
+			write("NoImport", "/* " + imports + "dynamicTest; */", 'dynamicTest("same", () -> {})')
+
+			code, result = check()
+			expected = [f"modules/core/src/test/java/p/{name}.java" for name in ("Explicit", "Qualified", "Wildcard")]
+			self.assertEqual(result["duplicate_static_dynamic_test_names"], {"same": expected})
+			self.assertEqual(result["unresolved_dynamic_test_name_expressions"], [])
+			self.assertEqual(code, 1)
+
+			for name in ("Explicit", "Wildcard"):
+				write(name, imports + "dynamicTest;", f'dynamicTest("{name}", () -> {{}})')
+			code, result = check()
+			self.assertEqual(result["duplicate_static_dynamic_test_names"], {})
+			self.assertEqual(code, 0)
 
 	def test_finds_missing_paths_and_duplicate_numbered_dynamic_names(self):
 		with tempfile.TemporaryDirectory() as temporary:

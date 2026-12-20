@@ -4,7 +4,10 @@
  ******************************************************************************/
 package com.microproject.ui.frame;
 
+import static com.microproject.ui.util.SwingUiDispatcher.callAndWait;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,6 +43,7 @@ import com.microproject.exchange.MpoFileImporter;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.editor.DependencySuggestionSupport;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
@@ -443,6 +447,12 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		Project project = project("IME new input", file.toRealPath().toString());
 		NormalTask task = project.createScriptedTask();
 		task.setName("");
+		// A in Japanese Hiragana mode produces あ (romaji) or ち (kana keyboard).
+		// Either reading identifies precisely this task; the Windows dictionary's candidate order is irrelevant.
+		NormalTask source = project.createScriptedTask();
+		source.setName("あさ・ちず");
+		NormalTask target = project.createScriptedTask();
+		target.setName("Follower");
 		DocumentFrame[] document = new DocumentFrame[1];
 		SpreadSheet[] sheets = new SpreadSheet[1];
 		int[] cell = new int[2];
@@ -516,6 +526,8 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		capture(robot, "ime-new-input.png");
 		Path textEvidence = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"), "ime-new-input.txt");
 		Files.writeString(textEvidence, typed[0] + System.lineSeparator());
+		assertNativeDependencyEntry(robot, sheets[0], source, target);
+		assertEquals(typed[0], callAndWait(task::getName), "Undo of the link must not undo the earlier task-name edit");
 
 		Path saved = Files.createTempFile("ime-new-input-reload-", ".mpo");
 		try {
@@ -533,9 +545,81 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 				.findFirst()
 				.orElseThrow(() -> new AssertionError("the reloaded project lost task " + uniqueId));
 			assertEquals(typed[0], reloadedName, "MPO reload did not preserve the new Japanese name");
+			var savedSource = reloaded.getTaskList().stream().filter(t -> t.getUniqueId() == source.getUniqueId()).findFirst().orElseThrow();
+			var savedTarget = reloaded.getTaskList().stream().filter(t -> t.getUniqueId() == target.getUniqueId()).findFirst().orElseThrow();
+			assertNotNull(savedSource.getSuccessorList().findRight(savedTarget), "the chosen dependency did not survive MPO reload");
 		} finally {
 			Files.deleteIfExists(saved);
 		}
+	}
+
+	/** The three Enter presses belong to different layers: native IME, suggestion, then spreadsheet. */
+	private static void assertNativeDependencyEntry(Robot robot, SpreadSheet sheet, NormalTask source, NormalTask target) throws Exception {
+		var cell = callAndWait(() -> {
+			int row = findTaskRow(sheet, target);
+			var model = (SpreadSheetModel) sheet.getModel();
+			int col = sheet.convertColumnIndexToView(model.getModelColumnForField(FieldDictionary.getInstance().getFieldFromId("Field.predecessors")));
+			assertTrue(row >= 0 && col >= 0, "the target predecessor cell must exist");
+			var bounds = sheet.getCellRect(row, col, true);
+			sheet.scrollRectToVisible(bounds);
+			return bounds;
+		});
+		var click = callAndWait(() -> {
+			var visible = cell.intersection(sheet.getVisibleRect());
+			assertFalse(visible.isEmpty(), "the predecessor cell must be visible before clicking");
+			var point = sheet.getLocationOnScreen();
+			point.translate(visible.x + visible.width / 2, visible.y + visible.height / 2);
+			return point;
+		});
+		robot.mouseMove(click.x, click.y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		pressKey(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> sheet.getEditorComponent() instanceof JTextField f && f.isFocusOwner()
+			&& DependencySuggestionSupport.of(f) != null), "F2 must focus the dependency editor");
+		var field = callAndWait(() -> (JTextField) sheet.getEditorComponent());
+		var suggestions = callAndWait(() -> DependencySuggestionSupport.of(field));
+		var context = callAndWait(field::getInputContext);
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> context.selectInputMethod(Locale.JAPANESE)), "dependency editor did not select the Japanese IME");
+		boolean wasOpen = callAndWait(context::isCompositionEnabled);
+		long revision = callAndWait(() -> target.getProject().getMutationState().revision());
+		try {
+			SwingUtilities.invokeAndWait(() -> context.setCompositionEnabled(true));
+			pressKey(robot, KeyEvent.VK_HIRAGANA);
+			pressKey(robot, KeyEvent.VK_A);
+			awaitComposition(true, "the physical A key must begin native Japanese composition");
+			pressKey(robot, KeyEvent.VK_F6); // fix the reading as Hiragana, without using a dictionary candidate
+			GuiAcceptanceSupport.await(() -> callAndWait(() -> java.util.Set.of("あ", "ち").contains(field.getText())),
+				"the native preedit reading must match the source task");
+			assertFalse(callAndWait(suggestions::isPopupVisible), "a matching preedit must not open the app's popup");
+			assertEquals(revision, (long) callAndWait(() -> target.getProject().getMutationState().revision()));
+			pressKey(robot, KeyEvent.VK_ENTER); // IME commits text, not the dependency
+			awaitComposition(false, "first Enter did not finish the native composition");
+			GuiAcceptanceSupport.await(() -> callAndWait(() -> field.isFocusOwner() && suggestions.isPopupVisible()),
+				"first Enter must leave the committed query in the editor and display suggestions");
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(java.util.Set.of("あ", "ち").contains(field.getText()), "IME Enter must not replace the query with an ID");
+				assertEquals(List.of(source.getId()), suggestions.candidates().stream().map(DependencySuggestionSupport.Candidate::id).toList());
+				assertEquals(-1, suggestions.selectedIndex());
+				assertNull(source.getSuccessorList().findRight(target));
+				assertEquals(revision, target.getProject().getMutationState().revision());
+			});
+			pressKey(robot, KeyEvent.VK_DOWN);
+			GuiAcceptanceSupport.await(() -> callAndWait(() -> suggestions.selectedIndex() == 0), "Down must select the app candidate");
+			pressKey(robot, KeyEvent.VK_ENTER); // adopt source ID; still not a document edit
+			GuiAcceptanceSupport.await(() -> callAndWait(() -> sheet.isEditing() && Long.toString(source.getId()).equals(field.getText())),
+				"second Enter must adopt only the source ID");
+			assertEquals(revision, (long) callAndWait(() -> target.getProject().getMutationState().revision()));
+			pressKey(robot, KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> callAndWait(() -> !sheet.isEditing() && source.getSuccessorList().findRight(target) != null),
+				"third Enter must commit the dependency");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> context.setCompositionEnabled(wasOpen));
+		}
+		pressCtrl(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> source.getSuccessorList().findRight(target) == null), "one Undo must remove the link");
+		pressCtrl(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> source.getSuccessorList().findRight(target) != null), "Redo must restore the same link");
 	}
 
 	private static boolean isJapanese(int codePoint) {

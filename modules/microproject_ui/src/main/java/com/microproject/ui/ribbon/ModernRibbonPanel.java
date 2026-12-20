@@ -203,7 +203,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private final RibbonKeyTipOverlay keyTipOverlay = new RibbonKeyTipOverlay(keyTipSession::visibleTargets);
 	private final KeyEventDispatcher keyTipDispatcher = this::dispatchKeyTipEvent;
 	private final AWTEventListener keyTipMouseListener = this::cancelKeyTipsOnMouse;
-	private final java.beans.PropertyChangeListener keyTipWindowListener = event -> keyTipSession.cancel();
+	private final java.beans.PropertyChangeListener keyTipWindowListener = event -> {
+		keyTipSession.cancel();
+		keyTipInput.forgetPendingKey();
+	};
 
 	ModernRibbonPanel(SwingRibbonModel model, RibbonCommandSource commandSource, ResourceBundle[] bundles, Runnable helpAction) {
 		super(new BorderLayout());
@@ -1656,7 +1659,11 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		Window window = SwingUtilities.getWindowAncestor(this);
 		if (window == null || !(event.getSource() instanceof Component source)) return false;
 		Window sourceWindow = source instanceof Window own ? own : SwingUtilities.getWindowAncestor(source);
-		if (sourceWindow != window) return false;
+		if (sourceWindow != window) {
+			// The rest of the final KeyTip's key went to another window, such as the dialog it opened.
+			keyTipInput.forgetPendingKey();
+			return false;
+		}
 		if (keyTipInput.dispatch(event.getID(), event.getKeyCode(), event.getModifiersEx())) {
 			event.consume();
 			return true;
