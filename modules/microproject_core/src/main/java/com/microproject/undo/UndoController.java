@@ -43,6 +43,8 @@ public class UndoController extends UndoManager implements EditListener{
 	private static final long serialVersionUID = 7485069230233095720L;
 
 	protected transient EditSupport editSupport;
+	// Independent of the replay cursor: significant items omit edits that Swing can still replay.
+	private transient long historyStructureVersion;
 	/**
 	 *
 	 */
@@ -51,13 +53,42 @@ public class UndoController extends UndoManager implements EditListener{
 		editSupport.addEditListener(this);
 	}
 	public void editPosted(UndoableEdit edit){
-		super.addEdit(edit);
+		addHistoryEdit(edit);
 		editSupport.historyRecorded(edit);
 	}
 
 	public void clear(){
-		super.discardAllEdits();
+		discardAllEdits();
 		nodeMapping.clear();
+	}
+
+	@Override
+	public synchronized boolean addEdit(UndoableEdit edit) {
+		return addHistoryEdit(edit);
+	}
+
+	private synchronized boolean addHistoryEdit(UndoableEdit edit) {
+		// It may merge into an existing edit or replace it without changing the visible list.
+		historyStructureVersion++;
+		return super.addEdit(edit);
+	}
+
+	@Override
+	public synchronized void discardAllEdits() {
+		historyStructureVersion++;
+		super.discardAllEdits();
+	}
+
+	@Override
+	protected synchronized void trimEdits(int first, int last) {
+		if (first <= last) historyStructureVersion++;
+		super.trimEdits(first, last);
+	}
+
+	@Override
+	public synchronized void end() {
+		historyStructureVersion++;
+		super.end();
 	}
 
 	public EditSupport getEditSupport() {
@@ -153,7 +184,7 @@ public class UndoController extends UndoManager implements EditListener{
 				compound.setLimit(-1);
 				for (UndoableEdit edit : mine) compound.addEdit(edit);
 				compound.end();
-				UndoController.super.addEdit(compound);
+				addHistoryEdit(compound);
 			}
 		}
 
@@ -259,10 +290,12 @@ public class UndoController extends UndoManager implements EditListener{
 	/** The display names and identities of the significant steps at one opening of the history menu. */
 	public final class HistorySnapshot {
 		private final boolean undo;
+		private final long structureVersion;
 		private final List<UndoableEdit> steps;
 
 		private HistorySnapshot(boolean undo, int max) {
 			this.undo = undo;
+			structureVersion = historyStructureVersion;
 			steps = historyEdits(undo, max);
 		}
 
@@ -272,15 +305,19 @@ public class UndoController extends UndoManager implements EditListener{
 
 		/** Compares identity, not labels or edit equality. The ending index is exclusive. */
 		public boolean matchesRemainingPrefix(int first, int end) {
-			List<UndoableEdit> current = historyEdits(undo, end - first);
-			if (current.size() != end - first) return false;
-			for (int i = 0; i < current.size(); i++)
-				if (current.get(i) != steps.get(first + i)) return false;
-			return true;
+			synchronized (UndoController.this) {
+				if (structureVersion != historyStructureVersion || first < 0 || end > steps.size() || first >= end)
+					return false;
+				List<UndoableEdit> current = historyEdits(undo, end - first);
+				if (current.size() != end - first) return false;
+				for (int i = 0; i < current.size(); i++)
+					if (current.get(i) != steps.get(first + i)) return false;
+				return true;
+			}
 		}
 	}
 
-	public HistorySnapshot snapshotHistory(boolean undo, int max) {
+	public synchronized HistorySnapshot snapshotHistory(boolean undo, int max) {
 		return new HistorySnapshot(undo, max);
 	}
 
