@@ -21,6 +21,26 @@ public final class CriticalChainBufferHistoryService {
 		public boolean changed() { return status == Status.CHANGED; }
 	}
 
+	/** Persist only an explicitly accepted measurement. Viewing a chart never calls this command. */
+	public Outcome record(Project project, CriticalChainBufferHistory.Point point) {
+		if (project == null || project.isReadOnly() || point == null)
+			return new Outcome(Status.REJECTED, "not-recordable", null);
+		var prior = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		var before = BufferHistoryState.capture(prior);
+		var history = project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class, CriticalChainBufferHistory::new);
+		history.add(point);
+		var after = BufferHistoryState.capture(history);
+		if (after.equals(before)) return new Outcome(Status.REJECTED, "unchanged", null);
+		var edits = project.getUndoController().getEditSupport();
+		if (edits != null) ScheduleEdit.postChange(edits, () -> "Record CCPM observation", () -> {
+			if (before == null) project.removeTransientDocumentState(CriticalChainBufferHistory.class);
+			else before.restore(project);
+			project.setDirty(true);
+		}, () -> { after.restore(project); project.setDirty(true); });
+		project.setDirty(true);
+		return new Outcome(Status.CHANGED, "recorded", point);
+	}
+
 	public Outcome retract(Project project, UUID observationId, String reason, String actorId, String actorName) {
 		if (project == null) return rejected("no-project", observationId);
 		if (project.isReadOnly()) return rejected("read-only", observationId);
