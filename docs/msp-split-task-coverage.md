@@ -5,7 +5,7 @@ MSPDI task `Stop` / `Resume` elements and the assignment `TimephasedData` elemen
 No proprietary extension element is written. Sources:
 
 - Task element: https://learn.microsoft.com/en-us/office-project/xml-data-interchange/task-element
-- TimephasedData element (Assignment): https://learn.microsoft.com/en-us/office-project/xml-data-interchange/timephaseddata-element-assignment
+- TimephasedData element (Assignment): https://learn.microsoft.com/en-us/office-project/xml-data-interchange/timephaseddata-element
 
 The task `Stop` / `Resume` pair describes one interruption of actual progress. It cannot describe
 several gaps. Every segment of a multi-segment split is therefore carried by assignment `TimephasedData`
