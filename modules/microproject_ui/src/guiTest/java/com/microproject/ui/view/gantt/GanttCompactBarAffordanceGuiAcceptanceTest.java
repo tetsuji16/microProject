@@ -136,14 +136,15 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 			WindowAcceptanceAssertions.clickComponent(robot,
 				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
 			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
-				!chart.isShowing() && !chart.getInteractor().isSplitMode() && document.getEmbeddedTimelineDialog() != null
-					&& document.getActiveTopView() == document.getTimelineView()),
-				"the actual embedded Timeline must replace the chart and retire Split");
+				chart.isShowing() && !chart.getInteractor().isSplitMode() && document.getEmbeddedTimelineDialog() != null
+					&& document.getActiveTopView() == document.getGanttView() && document.getTimelineView().isShowing()
+					&& document.getTimelineView().getLocationOnScreen().y + document.getTimelineView().getHeight() <= chart.getLocationOnScreen().y),
+				"Timeline and Gantt must be visible together, with Timeline above Gantt and Split retired");
 			WindowAcceptanceAssertions.clickComponent(robot,
 				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
 			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
 				chart.isShowing() && !chart.getInteractor().isSplitMode()
-					&& document.getActiveTopView() == document.getGanttView()),
+					&& document.getActiveTopView() == document.getGanttView() && !document.isTimelineVisible()),
 				"the real Timeline toggle must restore Gantt without re-arming Split");
 			assertEquals(beforeHistory, SwingUiDispatcher.callAndWait(undo::getEditNames));
 			assertEquals(dirty, SwingUiDispatcher.callAndWait(project::needsSaving));

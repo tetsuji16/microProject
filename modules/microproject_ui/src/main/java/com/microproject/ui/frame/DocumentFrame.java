@@ -313,8 +313,10 @@ public class DocumentFrame extends NamedFrame implements
 		// The previous main view lives inside the previous inspector split. Remove that split:
 		// BorderLayout keeps only the newest CENTER child in layout, so a stale split would stay
 		// at its old bounds, paint first-index on top, and cover the document with gray (#1447).
-		if (taskInspectorSplit != null)
-			remove(taskInspectorSplit);
+		if (timelineSplit != null) {
+			timelineFocus.detach();
+			remove(timelineSplit);
+		}
 		else if (mainView != null)
 			remove(mainView);
 		mainView = new MainView();
@@ -332,7 +334,11 @@ public class DocumentFrame extends NamedFrame implements
 		taskInspectorSplit.setDividerSize(0);
 		taskInspectorSplit.setResizeWeight(0.0);
 		taskInspectorSplit.setDividerLocation(0);
-		add(taskInspectorSplit, BorderLayout.CENTER);
+		timelineSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, null, taskInspectorSplit);
+		timelineSplit.setBorder(null);
+		timelineSplit.setDividerSize(0);
+		timelineSplit.setDividerLocation(0);
+		add(timelineSplit, BorderLayout.CENTER);
 		add(statusBar, BorderLayout.SOUTH);
 		updateStatusBarZoom();
 
@@ -560,25 +566,31 @@ public class DocumentFrame extends NamedFrame implements
 		new RecurringTaskCoordinator().openDialogAndInsert(this);
 	}
 
-	/** Top view shown before the timeline, so hiding the timeline returns to it. */
-	private String topViewBeforeTimeline;
+	private JSplitPane timelineSplit;
+	private final ResourceGraphPaneFocus timelineFocus = new ResourceGraphPaneFocus(() -> this, () -> timelineView,
+		() -> getGraphicManager().updateRibbonContext(getRibbonContextViewId()), () -> {});
 
-	/**
-	 * Timeline check box: shows the timeline pane, or hides it by returning to the view that
-	 * was shown before it. The pressed state follows the active top view (activateTopView /
-	 * deactivateTopView), never the button's own toggling.
-	 */
+	public boolean isTimelineVisible() {
+		return timelineSplit != null && timelineSplit.getTopComponent() != null;
+	}
+
 	void toggleTimelineView() {
 		finishAnyOperations();
-		if (activeTopView != null && activeTopView == timelineView) {
-			String restore = topViewBeforeTimeline == null || ACTION_TIMELINE.equals(topViewBeforeTimeline)
-				? ACTION_GANTT : topViewBeforeTimeline;
-			activateView(restore);
-			return;
-		}
-		if (lastTopButton != null && !ACTION_TIMELINE.equals(lastTopButton))
-			topViewBeforeTimeline = lastTopButton;
-		activateTopView(getTimelineView(), ACTION_TIMELINE);
+		setTimelineVisible(!isTimelineVisible());
+	}
+
+	private void setTimelineVisible(boolean show) {
+		if (show == isTimelineVisible()) return;
+		if (show && activeTopView instanceof GanttView view && view.getGantt() != null
+				&& view.getGantt().getInteractor() != null)
+			view.getGantt().getInteractor().cancelSplitMode();
+		timelineSplit.setTopComponent(show ? getTimelineView() : null);
+		timelineSplit.setDividerSize(show ? javax.swing.UIManager.getInt("SplitPane.dividerSize") : 0);
+		timelineSplit.setDividerLocation(show ? Math.min(200, Math.max(50, getHeight() / 3)) : 0);
+		timelineFocus.track(show);
+		menuManager.setActionSelected(ACTION_TIMELINE, show);
+		timelineSplit.revalidate();
+		timelineSplit.repaint();
 	}
 
 	void doCalendarViewDialog() {
@@ -1452,7 +1464,7 @@ public class DocumentFrame extends NamedFrame implements
 		else if (viewName.equals(ACTION_PROJECTS))
 			topView = getProjectView();
 		else if (viewName.equals(ACTION_TIMELINE))
-			topView = getTimelineView();
+			setTimelineVisible(true);
 		else if (viewName.equals(ACTION_CALENDAR_VIEW))
 			topView = getCalendarView();
 		else if (viewName.equals(ACTION_DELEGATE_TASKS))
@@ -1541,6 +1553,7 @@ public class DocumentFrame extends NamedFrame implements
 		refreshUndoButtons();
 		getGraphicManager().setEnabledDocumentMenuActions(true);
 		resourceGraphFocus.reset();
+		timelineFocus.reset();
 		getGraphicManager().updateRibbonContext(getRibbonContextViewId());
 		showWaitCursor(false);
 //this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
@@ -1692,6 +1705,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** The view whose contextual ribbon tab applies: the Resource Graph while its pane is active, else the top view. */
 	String getRibbonContextViewId() {
+		if (isTimelineVisible() && timelineFocus.isActive()) return ACTION_TIMELINE;
 		if (resourceGraphFocus.isActive() && histogramView != null && activeBottomView == histogramView)
 			return ACTION_HISTOGRAM;
 		return getTopViewId();
@@ -2297,6 +2311,7 @@ public class DocumentFrame extends NamedFrame implements
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
+		timelineFocus.detach();
 		// Native artifacts survive a view-only rebuild of the same open document.
 		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
@@ -2426,12 +2441,14 @@ public class DocumentFrame extends NamedFrame implements
 		}
 		coord.restoreWorkspace(ws.getCoord(), context);
 
-		activateView(resolveRestoredTopViewName(ws.topViewName));
+		boolean legacyTimeline = ACTION_TIMELINE.equals(ws.topViewName);
+		activateView(legacyTimeline ? ACTION_GANTT : resolveRestoredTopViewName(ws.topViewName));
 		activateView(ws.bottomViewName);
 		if (activeTopView == null) {
 			activateGanttView();
 		}
 		mainView.restoreWorkspace(ws.mainView, context);
+		setTimelineVisible(legacyTimeline || ws.timelineVisible);
 		// Lazy view construction restores its workspace in the getter. Reapply only to views
 		// that existed before this restore, once each, so a same-session workspace reload also
 		// updates cached views without restoring newly-created views twice.
@@ -2483,6 +2500,7 @@ public class DocumentFrame extends NamedFrame implements
 		Workspace ws = new Workspace();
 		ws.projectId = getProject().getUniqueId();
 		ws.topViewName = getTopViewId();
+		ws.timelineVisible = isTimelineVisible();
 		ws.bottomViewName = lastBottomButton;
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
@@ -2511,6 +2529,9 @@ public class DocumentFrame extends NamedFrame implements
 		long projectId;
 		String topViewName;
 		String bottomViewName;
+		boolean timelineVisible;
+		public boolean isTimelineVisible() { return timelineVisible; }
+		public void setTimelineVisible(boolean value) { timelineVisible = value; }
 		WorkspaceSetting coord;
 		WorkspaceSetting mainView;
 		HashMap views = new HashMap(20);
