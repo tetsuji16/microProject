@@ -35,6 +35,7 @@ import javax.swing.JScrollPane;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.model.format.ProjectSummaryVisibility;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -125,6 +126,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		fieldContext.setLeftAssociation(taskUsage);
 		HelpUtil.addDocHelp(this,taskUsage ? (subView ? "Task_Usage" : "Task_Usage_Detail") : (subView ? "Resource_Usage" : "Resource_Usage_Detail"));
 		super.init();
+		if (ownsProjectSummaryFlag()) setProjectSummaryTaskVisible(
+			ProjectSummaryVisibility.snapshot(project).getOrDefault(ProjectSummaryVisibility.View.TASK_USAGE, false));
 		// cache.update(); //this is not required by certain views
 	}
 	public static String getUsageAssignmentSpreadsheetId(boolean taskUsage) {
@@ -396,6 +399,15 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		}
 	}
 
+	private boolean ownsProjectSummaryFlag() {
+		return taskUsage && MenuActionConstants.ACTION_TASK_USAGE.equals(viewName);
+	}
+
+	public void storeProjectSummaryTaskVisibility() {
+		if (ownsProjectSummaryFlag())
+			ProjectSummaryVisibility.edit(project, ProjectSummaryVisibility.View.TASK_USAGE, isProjectSummaryTaskVisible());
+	}
+
 	public TimeSpreadSheet getTimeSpreadSheet() {
 		return timeSpreadSheet;
 	}
@@ -542,8 +554,12 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		}
 		if (supportsSummaryTasksToggle())
 			setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
-		if (supportsProjectSummaryTaskToggle())
-			setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
+		if (supportsProjectSummaryTaskToggle()) {
+			boolean visible = Boolean.TRUE.equals(ws.projectSummaryTaskVisible);
+			if (ownsProjectSummaryFlag()) visible = ProjectSummaryVisibility.snapshot(project)
+				.getOrDefault(ProjectSummaryVisibility.View.TASK_USAGE, visible);
+			setProjectSummaryTaskVisible(visible);
+		}
 		setSpreadsheetGridVisible(gridLinesVisibleFromWorkspace(ws));
 		restoreDividerLocation(ws.dividerLocation);
 	}
