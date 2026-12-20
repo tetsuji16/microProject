@@ -172,6 +172,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& ((Component) frame.getReportView()).isShowing()
 				&& frame.getActiveBottomView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()), "Report and lower Gantt must both stay visible");
+		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
 		var lowerSheet = onEdt(() -> frame.getGanttView().getSpreadSheet());
 		int workspaceContext = com.microproject.workspace.SavableToWorkspace.VIEW;
 		SwingUtilities.invokeAndWait(() -> {
@@ -224,11 +225,20 @@ class ReportChartRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& frame.getActiveBottomView() == null && !frame.getGanttView().isShowing()),
 				"Details must close only the lower Gantt");
+		assertLowerPickerCaption(robot, "RibbonDetailsViewPicker");
 		assertEquals(0L, onEdt(() -> java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 				.filter(listener -> listener == frame).count()));
 		clickCommand(robot, "RibbonDetails");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
+		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		SwingUtilities.invokeAndWait(() -> window.setSize(1190, 700));
+		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt");
+		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getActiveTopView() == frame.getReportView()), "closing the picker must keep the same lower view");
+		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
 		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
 		click(robot, screenBounds(gantt));
@@ -272,6 +282,14 @@ class ReportChartRibbonGuiAcceptanceTest {
 			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 					.filter(listener -> listener == frame).count());
 		});
+	}
+
+	private void assertLowerPickerCaption(Robot robot, String currentId) throws Exception {
+		var picker = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker");
+		String label = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString(currentId + ".text");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> label.equals(picker.getAccessibleContext().getAccessibleDescription())
+				&& (label.equals(picker.getText()) || label.startsWith(picker.getText().replace("…", "")))),
+				"the displayed lower-view selection must name " + label);
 	}
 
 	private static void press(Robot robot, int key) {

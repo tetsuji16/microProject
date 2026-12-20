@@ -4681,6 +4681,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		@Override
 		public String currentValue(String commandId) {
+			if (RIBBON_LOWER_VIEW_PICKER_ID.equals(commandId)) {
+				DocumentFrame active = isDocumentActive() ? getCurrentFrame() : null;
+				String item = active == null ? null : active.currentLowerViewRibbonItem();
+				return getMenuManager().getString((item == null ? commandId : item) + ".text");
+			}
 			if (RIBBON_TIMESCALE_ID.equals(commandId)) {
 				com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
 				if (planner != null)
@@ -5498,6 +5503,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private static final String RIBBON_TIMESCALE_ID = "RibbonTimescaleGallery";
+	static final String RIBBON_LOWER_VIEW_PICKER_ID = "RibbonDetailsViewPicker";
 	private static final String RIBBON_SWITCH_WINDOWS_ID = "RibbonSwitchWindows";
 	private static final String RIBBON_RECENT_REPORTS_ID = "RibbonReportRecent";
 	private static final int RECENT_REPORT_LIMIT = 8;

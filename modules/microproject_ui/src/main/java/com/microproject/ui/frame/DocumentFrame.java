@@ -1747,6 +1747,13 @@ public class DocumentFrame extends NamedFrame implements
 		return ACTION_HISTOGRAM.equals(getRibbonContextViewId()) ? histogramView : null;
 	}
 
+	String currentLowerViewRibbonItem() {
+		for (String action : BOTTOM_VIEW_ACTIONS)
+			if (isActiveBottomView(action))
+				return "Ribbon" + action;
+		return null;
+	}
+
 	private void setBottomActionSelected(String selectedAction) {
 		for (String action : BOTTOM_VIEW_ACTIONS)
 			menuManager.setActionSelected(action, action.equals(selectedAction));
@@ -1754,6 +1761,7 @@ public class DocumentFrame extends NamedFrame implements
 			ACTION_NO_SUB_WINDOW.equals(selectedAction));
 		menuManager.setActionSelected(ACTION_DETAILS,
 			selectedAction != null && !ACTION_NO_SUB_WINDOW.equals(selectedAction));
+		menuManager.refreshRibbonDropDown(GraphicManager.RIBBON_LOWER_VIEW_PICKER_ID);
 	}
 
 	private BaseView getBottomViewForRestore(String restoreName) {
