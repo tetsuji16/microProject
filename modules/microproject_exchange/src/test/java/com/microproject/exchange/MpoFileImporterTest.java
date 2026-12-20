@@ -3413,20 +3413,20 @@ class MpoFileImporterTest {
 		original.setFieldArray(layout);
 		assertEquals("{\"fields\":[{\"id\":\"Field.name\",\"width\":240,\"manual\":true},"
 			+ "{\"id\":\"Field.duration\",\"width\":88,\"manual\":false}]}",
-			new String(MpoSidecarJson.layoutJson(original), StandardCharsets.UTF_8));
+			new String(MpoViewStateJson.layoutJson(original), StandardCharsets.UTF_8));
 
 		Task task = firstTask(original);
 		task.setHiddenTask(true);
 		String identities = "{\"" + task.getUniqueId() + "\":101}";
 		assertEquals("{\"version\":1,\"hiddenTaskUniqueIds\":[101]}",
-			new String(MpoSidecarJson.visibilityJson(original, identities), StandardCharsets.UTF_8));
+			new String(MpoViewStateJson.visibilityJson(original, identities), StandardCharsets.UTF_8));
 	}
 
 	@Test
 	void malformedSidecarJsonStillFailsWithIOException() {
 		Project project = projectForRoundTrip();
 		assertThrows(IOException.class,
-			() -> MpoSidecarJson.restoreLayout(project, "{\"fields\":[".getBytes(StandardCharsets.UTF_8)));
+			() -> MpoViewStateJson.restoreLayout(project, "{\"fields\":[".getBytes(StandardCharsets.UTF_8)));
 	}
 
 	@Test
@@ -5369,7 +5369,7 @@ class MpoFileImporterTest {
 			if (snapshot.getFixedCostCalendar() != null)
 				originalFixedCostCalendars.put(taskUid + ":" + slot, snapshot.getFixedCostCalendar());
 		}
-		java.lang.reflect.Method restore = MpoSidecarJson.class.getDeclaredMethod("restoreBaselineProfiles",
+		java.lang.reflect.Method restore = MpoBaselineProfilesJson.class.getDeclaredMethod("restoreBaselineProfiles",
 			Project.class, byte[].class);
 		restore.setAccessible(true);
 		assertThrows(java.io.IOException.class, () -> {
@@ -7006,6 +7006,121 @@ class MpoFileImporterTest {
 		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		task.setName("Mpo task");
 		return project;
+	}
+
+	@Test
+	void civilFinishMpoPreservesChosenDayWithoutChangingTheExclusiveMidnight() throws Exception {
+		var original = projectForRoundTrip();
+		var marker = midnightFinish(original);
+		var reopened = load(writeTempMpo(original));
+		assertEquals(marker.anchor(), reopened.getFinishDate());
+		assertEquals(marker, reopened.getCivilFinishDay());
+		reopened.setFinishDate(marker.anchor());
+		var explicit = load(writeTempMpo(reopened));
+		assertEquals(marker.anchor(), explicit.getFinishDate());
+		assertNull(explicit.getCivilFinishDay());
+	}
+
+	@Test
+	void civilFinishMpoPreservesIndependentEditsAndRefusesPeerFinishChange(
+			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		var initial = projectForRoundTrip();
+		var marker = midnightFinish(initial);
+		firstTask(initial).setUniqueId(41L);
+		Task second = initial.createScriptedTask();
+		second.setName("Independent");
+		second.setUniqueId(43L);
+		var path = directory.resolve("civil-finish.mpo");
+		saveExternalModel(initial, path);
+		var local = load(path.toFile());
+		var remote = load(path.toFile());
+		local.findByUniqueId(41L).setNotes("local note");
+		remote.findByUniqueId(43L).setName("remote rename");
+		saveExternalModel(remote, path);
+		saveExternalModel(local, path);
+		var merged = load(path.toFile());
+		assertEquals(marker, merged.getCivilFinishDay());
+		assertEquals("local note", merged.findByUniqueId(41L).getNotes());
+		assertEquals("remote rename", merged.findByUniqueId(43L).getName());
+		var stale = load(path.toFile());
+		merged.setFinishDate(marker.anchor() + 24L * 3_600_000);
+		saveExternalModel(merged, path);
+		stale.findByUniqueId(41L).setNotes("late local note");
+		byte[] canonical = Files.readAllBytes(path);
+		long canonicalAnchor = merged.getFinishDate();
+		var conflict = assertThrows(MpoConflictRecoveryException.class, () -> saveExternalModel(stale, path));
+		assertFalse(conflict.conflicts().isEmpty(), "a competing finish is a named data conflict");
+		var recovery = conflict.recoveryCopy();
+		assertNotEquals(path.toAbsolutePath(), recovery.toAbsolutePath());
+		assertEquals(path.toAbsolutePath().getParent(), recovery.toAbsolutePath().getParent());
+		assertTrue(Files.isRegularFile(recovery), "the refused local edit must be recoverable");
+		assertArrayEquals(canonical, Files.readAllBytes(path), "canonical archive must be untouched");
+		var canonicalProject = load(path.toFile());
+		assertEquals(canonicalAnchor, canonicalProject.getFinishDate());
+		assertNull(canonicalProject.getCivilFinishDay());
+		var recovered = load(recovery.toFile());
+		assertEquals("late local note", recovered.findByUniqueId(41L).getNotes());
+		assertEquals(marker.anchor(), recovered.getFinishDate());
+		assertEquals(marker, recovered.getCivilFinishDay());
+	}
+
+	@Test
+	void civilFinishFingerprintIgnoresSerializerClockButNotAnActualEdit() throws Exception {
+		Project original = projectForRoundTrip();
+		var marker = midnightFinish(original);
+		var meta = new MpoDocumentMetadata("civil-clock-test", 1L, "clock", null, 0L, 0L, Map.of(),
+			original.getProgressLineSettings());
+		var first = "<Project><CurrentDate>2030-08-01T09:00:00</CurrentDate><Name>A</Name></Project>"
+			.getBytes(StandardCharsets.UTF_8);
+		var later = "<Project><CurrentDate>2030-08-01T09:00:01</CurrentDate><Name>A</Name></Project>"
+			.getBytes(StandardCharsets.UTF_8);
+		var renamed = "<Project><CurrentDate>2030-08-01T09:00:01</CurrentDate><Name>B</Name></Project>"
+			.getBytes(StandardCharsets.UTF_8);
+		byte[] firstMarker = MpoCivilFinishDay.capture(original, first);
+		byte[] laterMarker = MpoCivilFinishDay.capture(original, later);
+		assertFalse(java.util.Arrays.equals(firstMarker, laterMarker), "archive witnesses must reflect exact XML");
+		byte[] settings = new byte[0];
+		String capture = MpoFileImporter.fingerprint(first, Map.of(MpoCivilFinishDay.ENTRY, firstMarker), meta, settings);
+		assertEquals(capture, MpoFileImporter.fingerprint(later, Map.of(MpoCivilFinishDay.ENTRY, laterMarker), meta, settings));
+		assertNotEquals(capture, MpoFileImporter.fingerprint(renamed,
+			Map.of(MpoCivilFinishDay.ENTRY, MpoCivilFinishDay.capture(original, renamed)), meta, settings));
+		original.setFinishDate(marker.anchor());
+		assertEquals(marker.anchor(), original.getFinishDate());
+		assertNull(original.getCivilFinishDay());
+		assertNotEquals(capture, MpoFileImporter.fingerprint(later, Map.of(), meta, settings),
+			"changing a date-only midnight to explicit midnight is a real edit");
+	}
+
+	@Test
+	void civilFinishSidecarDiscardsLegacyWriterWitnessAfterContentChanges() throws Exception {
+		var original = projectForRoundTrip();
+		midnightFinish(original);
+		var before = "<untouched/>".getBytes(StandardCharsets.UTF_8);
+		var bytes = MpoCivilFinishDay.capture(original, before);
+		assertTrue(MpoCivilFinishDay.matchesProjection(bytes, before));
+		var changed = "<rewritten/>".getBytes(StandardCharsets.UTF_8);
+		assertFalse(MpoCivilFinishDay.matchesProjection(bytes, changed));
+		MpoCivilFinishDay.restore(original, bytes, changed);
+		assertNull(original.getCivilFinishDay());
+	}
+
+	private static Project.CivilFinishDay midnightFinish(Project project) throws Exception {
+		var zone = java.time.ZoneOffset.UTC; // project-model wall time, not the JVM zone
+		var day = java.time.LocalDate.parse("2030-08-07");
+		var anchor = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+		var calendar = ((com.microproject.model.calendar.WorkingCalendar) project.getWorkCalendar()).makeScratchCopy();
+		var exception = new com.microproject.model.calendar.WorkDay(day.atStartOfDay(zone).toInstant().toEpochMilli());
+		var hours = new com.microproject.model.calendar.WorkingHours();
+		hours.setInterval(0, 18 * 3_600_000, 0);
+		exception.setWorkingHours(hours);
+		calendar.addOrReplaceException(exception);
+		project.setWorkCalendar(calendar);
+		project.setForward(false);
+		var marker = new Project.CivilFinishDay(day, zone, anchor);
+		project.setFinishDate(anchor, marker);
+		assertEquals(anchor, project.getFinishDate());
+		assertEquals(marker, project.getCivilFinishDay());
+		return marker;
 	}
 
 	@Test
@@ -8802,7 +8917,7 @@ class MpoFileImporterTest {
 		assertTrue(firstTask(reopened).isMarked());
 		assertFalse(reopened.isDirty(), "restoring persisted sheet styles must not dirty the project");
 		Project.DirtyState beforeMarkedRestore = reopened.captureDirtyState();
-		MpoSidecarJson.restoreTaskMarked(reopened, entries.get(MpoFileImporter.TASK_MARKED_ENTRY));
+		MpoTaskExtensionsJson.restoreTaskMarked(reopened, entries.get(MpoFileImporter.TASK_MARKED_ENTRY));
 		assertEquals(beforeMarkedRestore, reopened.captureDirtyState(),
 			"restoring the marked sidecar must preserve dirty and group-dirty state");
 	}

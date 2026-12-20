@@ -116,6 +116,24 @@ class TaskSplitIntervalSetTest {
 	}
 
 	@Test
+	void removingOverlappingLevelingKeepsTheManualAndImportedPortions() {
+		TaskSplitInterval manual = new TaskSplitInterval(0L, 10L);
+		TaskSplitInterval leveling = new TaskSplitInterval(5L, 25L);
+		TaskSplitInterval imported = new TaskSplitInterval(20L, 30L);
+		TaskSplitIntervalSet current = TaskSplitIntervalSet.of(List.of(manual), List.of(leveling), List.of(imported));
+
+		TaskSplitIntervalSet updated = current.withoutLevelingGenerated();
+
+		assertEquals(List.of(new TaskSplitInterval(0L, 30L)), current.intervals(), "leveling bridges the two gaps");
+		assertEquals(List.of(manual, imported), updated.intervals(), "remove only coverage unique to leveling");
+		assertEquals(20L, updated.totalLength());
+		assertEquals(List.of(manual), updated.manual());
+		assertEquals(List.of(imported), updated.imported());
+		assertEquals(List.of(), updated.levelingGenerated());
+		assertEquals(List.of(leveling), current.levelingGenerated(), "the original snapshot must be unchanged");
+	}
+
+	@Test
 	void removingLevelingCoverageWithoutLevelingGapsReturnsTheSameSet() {
 		TaskSplitIntervalSet current = TaskSplitIntervalSet.of(List.of(new TaskSplitInterval(0L, 10L)), List.of());
 
@@ -125,13 +143,14 @@ class TaskSplitIntervalSetTest {
 	@Test
 	void importedGapsReplaceTheImportedProvenanceAndRecomputeCoverage() {
 		TaskSplitIntervalSet current = TaskSplitIntervalSet.of(
-			List.of(new TaskSplitInterval(0L, 10L)), List.of());
+			List.of(new TaskSplitInterval(0L, 10L)), List.of(), List.of(new TaskSplitInterval(40L, 50L)));
 
 		TaskSplitIntervalSet updated = current.withImported(List.of(new TaskSplitInterval(10L, 25L)));
 
 		assertEquals(List.of(new TaskSplitInterval(10L, 25L)), updated.imported());
 		assertEquals(List.of(new TaskSplitInterval(0L, 25L)), updated.intervals());
 		assertEquals(25L, updated.totalLength());
+		assertEquals(List.of(new TaskSplitInterval(40L, 50L)), current.imported());
 	}
 
 	@Test
