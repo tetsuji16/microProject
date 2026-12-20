@@ -198,6 +198,194 @@ class ReportChartRibbonGuiAcceptanceTest {
 		});
 	}
 
+	@Test
+	void chartNamedFilterDismissalAndClearOnlyAffectTheFocusedDocumentPane() throws Exception {
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		var project = filterProject("A");
+		showProject(project);
+		var robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		var frame = onEdt(manager::getCurrentFrame);
+		var topFilter = onEdt(() -> com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId()).getTransform());
+		String original = onEdt(topFilter::getUserFilterId);
+		try {
+			selectRibbonTab(robot, "ViewRibbonTask");
+			chooseRibbonFilter(robot, "Filter.IncompleteTasks");
+			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId));
+			selectRibbonTab(robot, "ReportRibbonTask");
+			clickCommand(robot, "RibbonHistogram");
+			var chart = onEdt(frame::getHistogramView);
+			GuiAcceptanceSupport.await(() -> onEdt(chart::isShowing), "chart A was not displayed");
+			var chooser = onEdt(() -> showing(chart, com.microproject.ui.toolbar.TransformComboBox.class));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> resourceRows(chart).containsAll(List.of("A work", "A material"))),
+				"chart A must display both seed resources");
+			assertEquals(List.of("A incomplete"), onEdt(() -> topTaskNames(frame)));
+			boolean dirty = onEdt(project::isDirty);
+			pickLegend(robot, chooser, "Filter.ResourcesWork");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> resourceRows(chart).equals(List.of("A work"))),
+				"named Work filter must hide the material row");
+
+			// Observe all three independent signals: popup visibility, selected value, actual on-screen rows.
+			click(robot, screenBounds(chooser));
+			GuiAcceptanceSupport.await(() -> onEdt(chooser::isPopupVisible), "legend filter list did not open for Esc");
+			key(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !chooser.isPopupVisible()), "Esc did not dismiss choices");
+			assertEquals("Filter.ResourcesWork", onEdt(() -> legendFilter(chooser)));
+			assertEquals(List.of("A work"), onEdt(() -> resourceRows(chart)));
+			click(robot, screenBounds(chooser));
+			GuiAcceptanceSupport.await(() -> onEdt(chooser::isPopupVisible), "legend filter list did not open for outside click");
+			var tree = onEdt(() -> showing(chart, javax.swing.JTree.class));
+			click(robot, screenBounds(tree));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !chooser.isPopupVisible()), "outside click did not dismiss choices");
+			assertEquals("Filter.ResourcesWork", onEdt(() -> legendFilter(chooser)));
+			assertEquals(List.of("A work"), onEdt(() -> resourceRows(chart)));
+
+			selectRibbonTab(robot, "ViewRibbonTask");
+			var ribbonFilter = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonChooseFilter");
+			pickLegend(robot, chooser, "Filter.ResourcesMaterial");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> resourceRows(chart).equals(List.of("A material"))), "material filter not applied");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> com.microproject.i18n.Messages.getString("Filter.ResourcesMaterial")
+				.equals(ribbonFilter.getAccessibleContext().getAccessibleDescription())), "ribbon filter did not follow the visible chart rows");
+			chooseRibbonFilter(robot, "Filter.None");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> resourceRows(chart).containsAll(List.of("A work", "A material"))
+				&& "Filter.None".equals(legendFilter(chooser))), "ribbon No Filter must restore A rows and legend caption");
+			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId));
+			pickLegend(robot, chooser, "Filter.ResourcesWork");
+
+			// Independent chart B must neither inherit A's filter nor lose its own when A clears.
+			var peer = filterProject("B");
+			var peerFrame = onEdt(() -> manager.addProjectFrame(peer));
+			var peerChart = onEdt(() -> {
+				peerFrame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM);
+				return peerFrame.getHistogramView();
+			});
+			GuiAcceptanceSupport.await(() -> onEdt(() -> peerChart.isShowing()
+				&& resourceRows(peerChart).containsAll(List.of("B work", "B material"))), "chart B inherited A's view filter");
+			var peerChooser = onEdt(() -> showing(peerChart, com.microproject.ui.toolbar.TransformComboBox.class));
+			pickLegend(robot, peerChooser, "Filter.ResourcesMaterial");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> resourceRows(peerChart).equals(List.of("B material"))),
+				"chart B must display the actual material row only");
+			SwingUtilities.invokeAndWait(() -> manager.setCurrentFrame(frame));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame && chart.isShowing()),
+				"could not return to document A");
+			// #2839: master loses A's upper filter on A/B/A even without a chart.
+			// Re-arm this independent negative control before testing the F3 command.
+			SwingUtilities.invokeAndWait(() -> topFilter.setUserFilterId("Filter.IncompleteTasks"));
+			tree = onEdt(() -> showing(chart, javax.swing.JTree.class));
+			click(robot, screenBounds(tree));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getNamedFilterChart() == chart), "chart A must own filtering");
+			assertEquals(List.of("A work"), onEdt(() -> resourceRows(chart)));
+			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId), "upper task filter lost before F3");
+			key(robot, java.awt.event.KeyEvent.VK_F3);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> resourceRows(chart).containsAll(List.of("A work", "A material"))
+				&& "Filter.None".equals(legendFilter(chooser))), "F3 must restore both A rows and the legend caption");
+			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId), "upper task filter changed");
+			assertEquals(List.of("A incomplete"), onEdt(() -> topTaskNames(frame)), "F3 exposed a completed task");
+			assertEquals(dirty, onEdt(project::isDirty));
+			SwingUtilities.invokeAndWait(() -> manager.setCurrentFrame(peerFrame));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == peerFrame && peerChart.isShowing()
+				&& resourceRows(peerChart).equals(List.of("B material"))
+				&& "Filter.ResourcesMaterial".equals(legendFilter(peerChooser))), "clearing A changed document B");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> topFilter.setUserFilterId(original));
+		}
+	}
+
+	private void chooseRibbonFilter(Robot robot, String id) throws Exception {
+		var button = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonChooseFilter");
+		var popup = button instanceof javax.swing.JMenu menu ? menu.getPopupMenu() :
+			(javax.swing.JPopupMenu)button.getClientProperty("MicroProject.ribbon.controlMenu");
+		var arrow = (AbstractButton) button.getClientProperty("MicroProject.ribbon.controlMenuButton");
+		click(robot, screenBounds(arrow == null ? button : arrow));
+		GuiAcceptanceSupport.await(() -> onEdt(popup::isShowing), "ribbon named filter menu did not open");
+		var none = GuiAcceptanceSupport.findShowingButtonByText(popup, com.microproject.i18n.Messages.getString(id));
+		click(robot, screenBounds(none));
+	}
+
+	private void selectRibbonTab(Robot robot, String tab) throws Exception {
+		var button = GuiAcceptanceSupport.findShowingButtonByText(window,
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString(tab + ".title"));
+		if (!onEdt(button::isSelected)) click(robot, screenBounds(button));
+		GuiAcceptanceSupport.await(() -> onEdt(button::isSelected), tab + " did not become active");
+	}
+
+	private static Project filterProject(String name) {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool(name, undo);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		project.setName(name);
+		for (int i = 0; i < 2; i++) {
+			var resource = (com.microproject.model.resource.ResourceImpl) pool.createScriptedResource();
+			resource.setName(name + (i == 0 ? " work" : " material"));
+			if (i == 1) resource.setResourceType(com.microproject.model.resource.ResourceType.MATERIAL);
+		}
+		var task = project.createScriptedTask();
+		task.setName(name + " incomplete");
+		task.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		var completed = project.createScriptedTask();
+		completed.setName(name + " completed");
+		completed.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		completed.setPercentComplete(1d);
+		project.recalculate();
+		return project;
+	}
+
+	private static List<String> topTaskNames(DocumentFrame frame) {
+		var sheet = frame.getTopSpreadSheet();
+		var names = new java.util.ArrayList<String>();
+		for (int row = 0; row < sheet.getRowCount(); row++) {
+			var node = sheet.getNodeAtViewRow(row);
+			if (node != null && node.getImpl() instanceof com.microproject.model.task.NormalTask task && !task.isSummary())
+				names.add(task.getName());
+		}
+		return names;
+	}
+
+	private static String legendFilter(com.microproject.ui.toolbar.TransformComboBox chooser) {
+		return ((com.microproject.node.transform.CommonTransformFactory)chooser.getSelectedItem()).getId();
+	}
+
+	private static List<String> resourceRows(com.microproject.ui.view.views.ChartView chart) {
+		var tree = showing(chart, javax.swing.JTree.class);
+		var names = new java.util.ArrayList<String>();
+		if (tree != null) for (int row = 0; row < tree.getRowCount(); row++) {
+			var path = tree.getPathForRow(row);
+			if (path != null && path.getLastPathComponent() instanceof com.microproject.ui.view.model.cache.GraphicNode node
+				&& node.getNode().getImpl() instanceof com.microproject.model.resource.Resource resource)
+				names.add(resource.getName());
+		}
+		return names;
+	}
+
+	private static void key(Robot robot, int keyCode) {
+		robot.keyPress(keyCode); robot.keyRelease(keyCode); robot.waitForIdle();
+	}
+
+	private static void pickLegend(Robot robot, com.microproject.ui.toolbar.TransformComboBox chooser, String id) throws Exception {
+		click(robot, screenBounds(chooser));
+		GuiAcceptanceSupport.await(() -> onEdt(chooser::isPopupVisible), "resource choices did not open");
+		var box = onEdt(() -> {
+			var list = ((javax.swing.plaf.basic.ComboPopup)chooser.getUI().getAccessibleChild(chooser, 0)).getList();
+			for (int i = 0; i < list.getModel().getSize(); i++)
+				if (list.getModel().getElementAt(i) instanceof com.microproject.node.transform.CommonTransformFactory opt && id.equals(opt.getId())) {
+					var cell = list.getCellBounds(i, i);
+					var origin = list.getLocationOnScreen();
+					cell.translate(origin.x, origin.y);
+					return cell;
+				}
+			throw new AssertionError("missing filter: " + id);
+		});
+		click(robot, box);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !chooser.isPopupVisible() && id.equals(legendFilter(chooser))), "legend choice was not committed");
+	}
+
 	private static <T extends Component> T showing(Container parent, Class<T> kind) {
 		for (Component child : parent.getComponents()) {
 			if (child.isShowing() && kind.isInstance(child)) return kind.cast(child);
