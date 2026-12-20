@@ -413,12 +413,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	@Override
-	protected void processKeyEvent(KeyEvent event) {
-		if (!com.microproject.ui.util.WorkspaceRibbonShortcut.dispatchBeforeTooltip(this, event))
-			super.processKeyEvent(event);
-	}
-
-	@Override
 	protected boolean processKeyBinding(KeyStroke keyStroke, KeyEvent event, int condition, boolean pressed) {
 		if (shouldYieldMultiplyToRootPane(keyStroke, event, condition, pressed)) {
 			// NetBeans ETable consumes Ctrl+* in processKeyBinding before Swing reaches
