@@ -25,6 +25,8 @@ package com.microproject.ui.frame;
 
 import java.util.List;
 
+import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.undo.EditSupport;
 
 import com.microproject.node.Node;
@@ -50,14 +52,17 @@ final class RecurringTaskInsertionService {
 
 	Node insertRecurringTasks(Project project, NodeModel nodeModel, Node anchor, EditSupport editSupport, RecurringTaskSpec spec) {
 		SelectionAnchor selectionAnchor = SelectionAnchor.from(anchor);
+		// #2687: resolve the chosen calendar by its id before any edit, so a calendar removed meanwhile changes nothing.
+		WorkCalendar seriesCalendar = resolveSeriesCalendar(spec);
 		if (editSupport != null)
 			editSupport.beginUpdate();
 		try {
 			Node summaryNode = createSummaryNode(project, spec);
 			List<RecurringTaskGenerator.Occurrence> occurrences =
-				RecurringTaskGenerator.generateOccurrences(spec, project.getEffectiveWorkCalendar());
+				RecurringTaskGenerator.generateOccurrences(spec,
+						seriesCalendar == null ? project.getEffectiveWorkCalendar() : seriesCalendar);
 			for (RecurringTaskGenerator.Occurrence occurrence : occurrences)
-				summaryNode.add(createOccurrenceNode(project, spec, occurrence));
+				summaryNode.add(createOccurrenceNode(project, spec, occurrence, seriesCalendar));
 			// #2446: insert the summary and its occurrences as one tree through the model's paste path, which
 			// registers every task with the document and the scheduler and records one undoable edit.
 			Node parent = selectionAnchor.hasParent() ? selectionAnchor.getParent() : null;
@@ -71,13 +76,27 @@ final class RecurringTaskInsertionService {
 		}
 	}
 
+	private WorkCalendar resolveSeriesCalendar(RecurringTaskSpec spec) {
+		Long calendarId = spec.getCalendarId();
+		if (calendarId == null)
+			return null;
+		WorkCalendar calendar = CalendarService.getInstance().findBaseCalendar(calendarId.longValue());
+		if (calendar == null)
+			throw new IllegalArgumentException("Calendar " + calendarId + " is not available in this document");
+		return calendar;
+	}
+
 	private Node createSummaryNode(Project project, RecurringTaskSpec spec) {
 		return createTaskNode(project, spec.getName());
 	}
 
-	private Node createOccurrenceNode(Project project, RecurringTaskSpec spec, RecurringTaskGenerator.Occurrence occurrence) {
+	private Node createOccurrenceNode(Project project, RecurringTaskSpec spec, RecurringTaskGenerator.Occurrence occurrence,
+			WorkCalendar seriesCalendar) {
 		Node childNode = createTaskNode(project, spec.getName());
-		configureOccurrence(project, (NormalTask) childNode.getImpl(), spec, occurrence);
+		NormalTask childTask = (NormalTask) childNode.getImpl();
+		if (seriesCalendar != null)
+			childTask.setTaskCalendar(seriesCalendar);
+		configureOccurrence(project, childTask, spec, occurrence);
 		return childNode;
 	}
 
