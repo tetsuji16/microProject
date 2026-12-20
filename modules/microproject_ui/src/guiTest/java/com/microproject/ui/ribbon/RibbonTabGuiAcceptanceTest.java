@@ -404,6 +404,14 @@ class RibbonTabGuiAcceptanceTest {
 			clickCommand(robot, button);
 		}
 		GuiAcceptanceSupport.await(popup::isVisible, commandId + " popup did not open");
+		if (proxy == null && kind == RibbonControlKind.SPLIT_BUTTON) {
+			AbstractButton arrow = (AbstractButton) button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
+			clickCommand(robot, arrow);
+			robot.waitForIdle();
+			assertTrue(onEdt(() -> !popup.isVisible()), commandId + " split arrow reopened after second click");
+			clickCommand(robot, arrow);
+			GuiAcceptanceSupport.await(popup::isVisible, commandId + " split arrow did not reopen on third click");
+		}
 		if (proxy == null && "RibbonReportRecent".equals(commandId)) {
 			clickCommand(robot, button);
 			robot.waitForIdle();
