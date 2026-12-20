@@ -184,13 +184,7 @@ public class JobQueue extends ThreadGroup{
 		// load and freeze the document window.  Defer only the queue admission;
 		// Job still serializes its work through the same critical section and
 		// retains the ordinary Swing completion callbacks.
-		if (UiDispatch.isDispatchThread()) {
-			Thread scheduler = new Thread(job::execute, job.getName() + "_scheduler");
-			scheduler.setDaemon(job.isDaemon());
-			scheduler.start();
-		} else {
-			job.execute();
-		}
+		startAdmittedJob(job);
 		return true;
 	}
 
@@ -271,6 +265,10 @@ public class JobQueue extends ThreadGroup{
 			ticket.close();
 			throw e;
 		}
+		startAdmittedJob(job);
+	}
+
+	private static void startAdmittedJob(Job job) {
 		if (UiDispatch.isDispatchThread()) {
 			Thread scheduler = new Thread(job::execute, job.getName() + "_scheduler");
 			scheduler.setDaemon(job.isDaemon());
