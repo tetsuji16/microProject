@@ -82,6 +82,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final JList<Resource> resources;
 	private final ChangeTableModel changes = new ChangeTableModel();
 	private final JTable table = new JTable(changes);
+	private final JLabel inputSummary;
 	private final JLabel status = new JLabel(" ");
 	private final JButton apply = new JButton(UsabilityStrings.text("leveling.apply"));
 	private final CriticalChainGraphPanel criticalChainGraph;
@@ -112,6 +113,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("leveling.slackOnly"));
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
+		inputSummary = startInCriticalChainMode ? new JLabel() : null;
 		this.onApply = onApply;
 		criticalChainGraph = new CriticalChainGraphPanel(project);
 		criticalChainBufferChart = CriticalChainBufferChartPanel.createPreview(project);
@@ -278,6 +280,13 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		tabs.addTab(UsabilityStrings.text("ccpm.bufferChartTab"), criticalChainBufferChart);
 		setLayout(new BorderLayout());
 		add(tabs, BorderLayout.CENTER);
+		if (inputSummary != null) {
+			JPanel overview = new JPanel(new java.awt.GridLayout(0, 1, 0, 2));
+			overview.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+			overview.add(inputSummary);
+			overview.add(new JLabel(UsabilityStrings.text("ccpm.planPreviewHelp")));
+			add(overview, BorderLayout.NORTH);
+		}
 		JPanel south = new JPanel(new BorderLayout());
 		// The CCPM status text is wider than the dialog; clip it in the center
 		// instead of letting it push the action buttons off the dialog edge.
@@ -294,6 +303,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void preview() {
+		if (inputSummary != null) inputSummary.setText(projectInputsText(project, criticalChainService.findBaseline(project)));
 		Integer percent = typedBufferPercent();
 		if (percent == null) {
 			invalidatePreview();
@@ -338,6 +348,25 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			currentPlan.changes().size() + currentPlan.assignmentChanges().size(),
 			currentPlan.splits().size() + currentPlan.assignmentSplits().size(), currentPlan.unresolved().size())
 			+ (ccpm.isSelected() ? " " + ccpmPreviewText(analysis) : ""));
+	}
+
+	static String projectInputsText(Project project, CriticalChainService.Baseline baseline) {
+		int withFinish = 0;
+		int withoutFinish = 0;
+		long latest = 0;
+		for (var task : project.getTaskList()) {
+			if (task.isSummary() || task.isExternal() || task.isSubproject()) continue;
+			long finish = task.getActualFinish();
+			if (finish == 0L) withoutFinish++;
+			else {
+				withFinish++;
+				if (withFinish == 1 || finish > latest) latest = finish;
+			}
+		}
+		return MessageFormat.format(UsabilityStrings.text("ccpm.planInputs"), withFinish, withoutFinish,
+			withFinish == 0 ? UsabilityStrings.text("ccpm.planNoDate") : ScheduleDateDisplay.day(latest),
+			baseline == null || baseline.projectFinishMillis() == 0 ? UsabilityStrings.text("ccpm.planNoDate")
+				: ScheduleDateDisplay.day(baseline.projectFinishMillis()));
 	}
 
 	static String ccpmPreviewText(CriticalChainService.Analysis analysis) {
