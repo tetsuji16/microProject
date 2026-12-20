@@ -792,6 +792,7 @@ try {
       'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
+      'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',

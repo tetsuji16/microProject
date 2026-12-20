@@ -182,7 +182,9 @@ class ReportChartRibbonGuiAcceptanceTest {
 		click(robot, screenBounds(gantt));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
 				&& frame.getActiveTopView() == frame.getGanttView()
-				&& frame.getGanttView().isShowing()), "Report did not return to the same document's Gantt chart");
+				&& frame.getGanttView().isShowing()
+				&& com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT.equals(frame.getTopViewId())),
+				"Report did not display the same document's standard Gantt chart");
 		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
 	}
 
