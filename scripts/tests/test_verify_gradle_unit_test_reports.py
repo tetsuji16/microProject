@@ -88,3 +88,20 @@ class TestVerifyGradleUnitTestReports(unittest.TestCase):
 				self.assertEqual(1, result.returncode, result.stdout)
 				self.assertIn("core: passed=1, skipped=1", result.stdout)
 				self.assertIn(reason, result.stderr)
+
+	def test_gui_leg_uses_the_same_receipt_contract(self) -> None:
+		with tempfile.TemporaryDirectory() as directory:
+			report_dir = Path(directory)
+			report_file = report_dir / "TEST-Example.xml"
+			for report, expected in (
+				(suite(SKIP, 1, skipped=1), 1),
+				(suite("", 1), 1),
+				(suite(PASS + FAIL, 2, failures=1), 1),
+				(suite(PASS + SKIP, 2, skipped=1), 0),
+			):
+				with self.subTest(report=report):
+					report_file.write_text(report, encoding="utf-8")
+					result = subprocess.run([sys.executable, str(SCRIPT),
+						"--gui-reports", str(report_dir)], capture_output=True, text=True, check=False)
+					self.assertEqual(expected, result.returncode, result.stderr)
+					self.assertIn("GUI gate", result.stdout + result.stderr)

@@ -63,10 +63,43 @@ def read_report(path: Path) -> Result:
 	return result
 
 
+def check_reports(directory: Path, label: str, kind: str) -> int:
+	failed = False
+	reports = sorted(directory.glob("TEST-*.xml"))
+	if not reports:
+		print(f"{label}: no Gradle {kind} XML reports", file=sys.stderr)
+		return 1
+
+	results = []
+	for report in reports:
+		try:
+			results.append(read_report(report))
+		except (ET.ParseError, OSError, ValueError) as exc:
+			print(f"{label}/{report.name}: {exc}", file=sys.stderr)
+			failed = True
+	if failed:
+		return 1
+
+	passed = sum(result.passed for result in results)
+	skipped = sum(result.skipped for result in results)
+	failures = sum(result.failures for result in results)
+	errors = sum(result.errors for result in results)
+	print(f"{label}: passed={passed}, skipped={skipped}, failures={failures}, errors={errors}")
+	if not passed or failures or errors:
+		print(f"{label}: insufficient passing {kind} evidence", file=sys.stderr)
+		failed = True
+
+	return int(failed)
+
+
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+	parser.add_argument("--gui-reports", type=Path,
+		help="Validate one GUI leg's Gradle XML directory (the runner still owns skip-reason policy)")
 	args = parser.parse_args()
+	if args.gui_reports is not None:
+		return check_reports(args.gui_reports, "GUI gate", "GUI-test")
 	modules = sorted(
 		module for module in (args.root / "modules").glob("*")
 		if any(source.is_file() for source in (module / "src/test/java").rglob("*.java"))
@@ -75,34 +108,10 @@ def main() -> int:
 		print("No modules with Java unit-test sources found", file=sys.stderr)
 		return 1
 
-	failed = False
-	for module in modules:
-		reports = sorted((module / "build/test-results/test").glob("TEST-*.xml"))
-		if not reports:
-			print(f"{module.name}: no Gradle unit-test XML reports", file=sys.stderr)
-			failed = True
-			continue
-
-		results = []
-		for report in reports:
-			try:
-				results.append(read_report(report))
-			except (ET.ParseError, OSError, ValueError) as exc:
-				print(f"{module.name}/{report.name}: {exc}", file=sys.stderr)
-				failed = True
-		if len(results) != len(reports):
-			continue
-
-		passed = sum(result.passed for result in results)
-		skipped = sum(result.skipped for result in results)
-		failures = sum(result.failures for result in results)
-		errors = sum(result.errors for result in results)
-		print(f"{module.name}: passed={passed}, skipped={skipped}, failures={failures}, errors={errors}")
-		if not passed or failures or errors:
-			print(f"{module.name}: insufficient passing unit-test evidence", file=sys.stderr)
-			failed = True
-
-	return int(failed)
+	return int(any([
+		check_reports(module / "build/test-results/test", module.name, "unit-test")
+		for module in modules
+	]))
 
 
 if __name__ == "__main__":
