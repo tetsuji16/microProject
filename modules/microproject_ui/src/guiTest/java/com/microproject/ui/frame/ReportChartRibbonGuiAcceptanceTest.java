@@ -166,6 +166,24 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& ((Component) frame.getActiveTopView()).isShowing()), "Report did not replace the upper view");
 		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
+		click(robot, screenBounds(gantt));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
+				&& frame.getActiveTopView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()
+				&& com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT.equals(frame.getTopViewId())),
+				"Report did not display the same document's standard Gantt chart");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTopSpreadSheet() != null
+				&& frame.getTopSpreadSheet().isFocusOwner()),
+				"the returned Gantt task table did not own keyboard focus without another click");
+		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
+		// Exercise the stale-owner guard only after proving the physical navigation
+		// in a single active window. Native activation after switching A/B is asynchronous.
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonReport");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& ((Component) frame.getActiveTopView()).isShowing()), "report A did not reopen");
+		var inactiveReportButton = GuiAcceptanceSupport.findShowingButtonByText(window,
+				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
 		// A queued action from report A must not change document B's current view.
 		SwingUtilities.invokeAndWait(() -> {
 			var peerUndo = new DataFactoryUndoController();
@@ -174,18 +192,10 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var peerFrame = manager.addProjectFrame(peer);
 			manager.setCurrentFrame(peerFrame);
 			peerFrame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET);
-			gantt.doClick(0);
+			inactiveReportButton.doClick(0);
 			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET, peerFrame.getTopViewId());
 			assertTrue(frame.getActiveTopView() == frame.getReportView());
-			manager.setCurrentFrame(frame);
 		});
-		click(robot, screenBounds(gantt));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
-				&& frame.getActiveTopView() == frame.getGanttView()
-				&& frame.getGanttView().isShowing()
-				&& com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT.equals(frame.getTopViewId())),
-				"Report did not display the same document's standard Gantt chart");
-		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
 	}
 
 	private static <T extends Component> T showing(Container parent, Class<T> kind) {

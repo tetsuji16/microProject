@@ -233,8 +233,19 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		gantt.addActionListener(event -> {
 			if (documentFrame == null || documentFrame.getGraphicManager().getCurrentFrame() != documentFrame
 					|| documentFrame.getActiveTopView() != this) return;
-			var action = documentFrame.getMenuManager().getActionFromId(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT);
-			if (action != null && action.isEnabled()) action.actionPerformed(event);
+			var action = documentFrame.getGraphicManager().getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT);
+			if (action == null || !action.isEnabled()) return;
+			DocumentFrame owner = documentFrame;
+			action.actionPerformed(event);
+			// This report button disappears during the view switch. Give the
+			// task table keyboard focus once its Gantt workspace is installed.
+			javax.swing.SwingUtilities.invokeLater(() -> {
+				if (documentFrame == owner && owner.getGraphicManager().getCurrentFrame() == owner
+						&& owner.getActiveTopView() == owner.getGanttView()) {
+					var taskTable = owner.getTopSpreadSheet();
+					if (taskTable != null && taskTable.isShowing()) taskTable.requestFocusInWindow();
+				}
+			});
 		});
 		panel.add(gantt);
 		panel.add(reportLabel);
