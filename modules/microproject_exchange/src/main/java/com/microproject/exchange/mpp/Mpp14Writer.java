@@ -18,7 +18,7 @@ import org.mpxj.ProjectFile;
 import org.mpxj.writer.ProjectWriter;
 
 /** Experimental export only. Never use this writer for an in-place native save. */
-final class Mpp14Writer implements ProjectWriter {
+public final class Mpp14Writer implements ProjectWriter {
 	@Override
 	public void write(ProjectFile project, String name) throws IOException {
 		write(project, new File(name));

@@ -36,6 +36,11 @@ class Mpp14ResourcesTest {
 		second.setDuration(Duration.getInstance(1, TimeUnit.DAYS));
 		var resource = project.addResource();
 		resource.setName("Engineer");
+		var rates = new org.mpxj.CostRateTable();
+		rates.add(new org.mpxj.CostRateTableEntry(org.mpxj.CostRateTableEntry.DEFAULT_ENTRY.getStartDate(),
+			org.mpxj.CostRateTableEntry.DEFAULT_ENTRY.getEndDate(), 0, new org.mpxj.Rate(800.0, TimeUnit.DAYS), org.mpxj.Rate.ZERO));
+		resource.setCostRateTable(0, rates);
+		assertEquals(800.0, resource.getStandardRate().getAmount(), 0.001);
 		var assignment = first.addResourceAssignment(resource);
 		assignment.setUnits(100);
 		assignment.setBaselineStart(10, first.getStart());
@@ -50,6 +55,9 @@ class Mpp14ResourcesTest {
 		new Mpp14Writer().write(project, bytes);
 		var read = new MPPReader().read(new ByteArrayInputStream(bytes.toByteArray()));
 		assertEquals("Engineer", read.getResourceByUniqueID(resource.getUniqueID()).getName());
+		var hourly = read.getResourceByUniqueID(resource.getUniqueID()).getStandardRate();
+		assertEquals(TimeUnit.HOURS, hourly.getUnits());
+		assertEquals(100.0, hourly.getAmount(), 0.001);
 		var readTask = read.getTaskByUniqueID(first.getUniqueID());
 		assertEquals(1, readTask.getResourceAssignments().size());
 		var readAssignment = readTask.getResourceAssignments().getFirst();

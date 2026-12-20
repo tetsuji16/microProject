@@ -41,8 +41,8 @@ final class Mpp14Resources {
 			row.putInt(4, id(resource.getID()));
 			row.putShort(8, (short) 2);
 			row.putShort(10, (short) 2);
-			row.putDouble(28, rate(resource.getStandardRate()));
-			row.putDouble(36, rate(resource.getOvertimeRate()));
+			row.putDouble(28, rate(resource.getStandardRate(), project));
+			row.putDouble(36, rate(resource.getOvertimeRate(), project));
 			row.putDouble(44, number(resource.getMaxUnits()) * 100);
 			row.putDouble(52, work(resource.getWork(), project));
 			row.putDouble(60, work(resource.getActualWork(), project));
@@ -161,14 +161,25 @@ final class Mpp14Resources {
 		return value == null ? 0 : value.doubleValue();
 	}
 
-	private static double rate(Rate value) throws IOException {
+	private static double rate(Rate value, ProjectFile project) throws IOException {
 		if (value == null) {
 			return 0;
 		}
-		if (value.getUnits() != TimeUnit.HOURS) {
-			throw new IOException("MPP resource rates must be expressed per hour");
+		if (value.getAmount() == 0 || value.getUnits() == TimeUnit.HOURS) {
+			return value.getAmount();
 		}
-		return value.getAmount();
+		if (value.getUnits() == null) {
+			throw new IOException("Missing MPP resource rate unit");
+		}
+		double hours = switch (value.getUnits()) {
+			case MINUTES, DAYS, WEEKS, MONTHS, YEARS -> Duration.getInstance(1, value.getUnits())
+				.convertUnits(TimeUnit.HOURS, project.getProjectProperties()).getDuration();
+			default -> throw new IOException("Unsupported MPP resource rate unit: " + value.getUnits());
+		};
+		if (!Double.isFinite(hours) || hours <= 0) {
+			throw new IOException("Invalid working hours for MPP rate conversion");
+		}
+		return value.getAmount() / hours;
 	}
 
 	private static double work(Duration value, ProjectFile project) {

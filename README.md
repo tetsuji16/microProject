@@ -35,8 +35,9 @@ the right.*
   as the project moves.
 - **Feels like Office** — a Microsoft 365-style ribbon, Microsoft Project
   shortcut keys, Undo/Redo, printing, and PDF output.
-- **Open file formats** — the native `.mpo` format, opening Microsoft Project
-  `.mpp` and MPX files, and exchange through Project XML and XLSX.
+- **Edit an MPP and export a copy** — open a Microsoft Project file, edit it
+  locally and choose **Save As → Microsoft Project MPP14** (experimental).
+  Keep the original and save your working document as MPO.
 - **Ready to run** — every package bundles the Java runtime; no separate Java
   installation is needed.
 
@@ -90,7 +91,7 @@ or simply telling others how you use it.
 | Format | Role |
 |---|---|
 | `.mpo` (MPO) | Native format and default save format. Newer releases keep reading files from earlier supported releases. |
-| `.mpp` | Open in the desktop app. Save edits as `.mpo` and use the [experimental MPP14 exporter](docs/msp-exchange-format-inventory.md#mpp-write-feasibility) to create a separate `.mpp` copy. |
+| `.mpp` | Save As creates a new [experimental MPP14 copy](docs/msp-exchange-format-inventory.md#mpp-write-feasibility). Dates, assignments and formatting may change. Opening in Microsoft Project is unverified. |
 | Project XML | Interchange format — open and save. |
 | XLSX | Spreadsheet exchange — open and save within the supported range. Use MPO for CCPM settings, baselines, and buffer history. |
 | MPX | Older Microsoft Project exchange format — open only. |
@@ -272,9 +273,12 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
   どの配布物も Java ランタイムを同梱しているので、ダウンロードしたらすぐ使えます。
 - **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/) · [和暦・イスラム暦などの併記設定](docs/audit/issue-413-alternative-calendar.md)
 - **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
-  Microsoft Project の `.mpp` と MPX は画面から開けます。編集結果を `.mpo` で保存すると、
-  [実験版の書き出しコマンド](docs/msp-exchange-format-inventory.md#mpp-write-feasibility)で別の `.mpp` を生成できます。
-  Microsoft Project での再読込は未検証です。元のファイルは保管してください。
+- **受け取ったMPPを編集し、別のMPPに書き出す（実験版）**
+  「名前を付けて保存」で「Microsoft Project MPP14」を選び、新しいファイル名を指定します。
+  元のMPPは上書きしません。作業中の文書は別途MPOで保存してください。
+  日程・割り当て・書式が変わる場合があります。Microsoft Projectでの再読込は未検証です。
+  [確認済みの範囲と制限](docs/msp-exchange-format-inventory.md#mpp-write-feasibility)
+- MPX は読み込みに対応しています。
   Project XML と XLSX は読み書きに対応しています。XLSXで読込上限に達する場合は既存ファイルを上書きしません。Excel一律の容量制限やタスク数上限とは別です。
   CCPM固有の設定・基準線・バッファ履歴を含む文書の完全保存には `.mpo` を使ってください。`.pod` は旧形式の読み込みのみ対応です。
 - **開発状況**: 公開仕様と独自のテストデータにもとづくクリーンルーム実装で

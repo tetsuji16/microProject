@@ -87,6 +87,8 @@ final class Mpp14Tasks {
 			if (task.getTaskMode() == TaskMode.MANUALLY_SCHEDULED) {
 				secondaryMeta[meta2 + 8] |= (byte) 0x80;
 			}
+			// Project sorts rows by this secondary key when reconstructing the outline.
+			secondary.putLong(second + 16, number(task.getID()));
 			fixed.putInt(start, uid);
 			fixed.putInt(start + 4, number(task.getID()));
 			fixed.putInt(start + 36, task.getParentTaskUniqueID() == null ? -1 : task.getParentTaskUniqueID());

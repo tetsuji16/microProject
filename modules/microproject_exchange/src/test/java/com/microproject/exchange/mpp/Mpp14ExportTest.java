@@ -24,7 +24,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mpxj.mpp.MPPReader;
 
 import com.microproject.exchange.mpx.MspImporter;
-import com.microproject.exchange.serialize.MSPDISerializer;
 
 class Mpp14ExportTest {
 	private static final Path FIXTURES = Path.of("testdata/mpxj/project2019");
@@ -35,7 +34,13 @@ class Mpp14ExportTest {
 		var project = new MspImporter().importProject(source.toAbsolutePath().toString(), (progress, label) -> {});
 		project.findByUniqueId(2).setName("設計レビュー");
 		Path output = directory.resolve("edited.mpp");
-		new Mpp14Writer().write(new MSPDISerializer().serializeProject(project), output.toFile());
+		var exporter = new com.microproject.exchange.MicrosoftImporter();
+		exporter.setProject(project);
+		exporter.setFileName(output.toString());
+		exporter.exportFile();
+		byte[] original = Files.readAllBytes(output);
+		assertThrows(java.nio.file.FileAlreadyExistsException.class, exporter::exportFile);
+		org.junit.jupiter.api.Assertions.assertArrayEquals(original, Files.readAllBytes(output));
 		var reopened = new MspImporter().importProject(output.toString(), (progress, label) -> {});
 		var task = (com.microproject.model.task.NormalTask) reopened.findByUniqueId(2);
 		assertEquals("設計レビュー", task.getName());
@@ -64,6 +69,28 @@ class Mpp14ExportTest {
 				assertEquals(2, monday.size());
 				assertEquals(java.time.LocalTime.of(8, 0), monday.getFirst().getStart());
 				assertEquals(java.time.LocalTime.of(17, 0), monday.getLast().getEnd());
+			}
+		}
+	}
+
+	@Test
+	void exportsNestedConstructionAndNewProductPlans(@TempDir Path directory) throws Exception {
+		for (Path source : new Path[] { Path.of("../../samples/Commercial construction project plan.mpp"),
+				Path.of("testdata/New Product.mpp") }) {
+			byte[] originalBytes = Files.readAllBytes(source);
+			var original = new MPPReader().read(source.toFile());
+			Path output = directory.resolve(source.getFileName());
+			Mpp14Export.export(source, output);
+			var saved = new MPPReader().read(output.toFile());
+			org.junit.jupiter.api.Assertions.assertArrayEquals(originalBytes, Files.readAllBytes(source));
+			assertEquals(original.getRelations().size(), saved.getRelations().size());
+			for (var task : original.getTasks()) {
+				if (task.getUniqueID() <= 0 || task.getNull()) continue;
+				var copy = saved.getTaskByUniqueID(task.getUniqueID());
+				assertEquals(task.getName(), copy.getName());
+				if (task.getParentTaskUniqueID() != null && task.getParentTaskUniqueID() > 0) {
+					assertEquals(task.getParentTaskUniqueID(), copy.getParentTaskUniqueID());
+				}
 			}
 		}
 	}

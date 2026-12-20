@@ -14,7 +14,7 @@ register, see [MSP standard command and format inventory](MSP_STANDARD_COMMAND_I
 | Format / direction | Handler | Contract, concrete evidence/version, and remaining gap (owner) |
 |---|---|---|
 | MPP read | MPXJ `MPPReader` via [`MspImporter`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/mpx/MspImporter.java) | Fixed Project-origin fixtures cover MPP8/9/12/14: MPP9 ten-interval/55h contour, Project 2003/2007 eight task-link pairs, Project 2013 `MUST_START_ON` (2006-08-23), and Project 2019 links, assignments, calendars, and baseline slots 0/1/10 ([fixture manifests](../modules/microproject_exchange/testdata/mpxj/README.md)). `MpxExportTrackingTest` compares those literal contracts after MPP import and MPO reload, including MPP-derived baseline reload. It also asserts clear failure for truncated OLE and valid OLE with unsupported MPP99 token before parsed/model publication. Calendar periods are document-derived from Microsoft DayType/DayWorking/WorkingTime documentation, not measured in MSP. Derived DayType.WORKING over a nonworking parent with no effective intervals, calendar exceptions, and constructs absent from these fixtures remain unverified. Other builds (including Microsoft 365 and Project 2024) are also unverified. Owner: #917. |
-| MPP write | No writer registered; [`ProjectWriterFactory`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java) rejects `.mpp` | **EXPERIMENTAL CLI ONLY** via [exportMpp14](#mpp-write-feasibility). MPO remains native/default. [`ProjectWriterFactoryTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/ProjectWriterFactoryTest.java) method `mppIsNotAdvertisedOrWrittenAsAnotherFormat` fixes rejection behavior. Do not relabel MSPDI XML as MPP. |
+| MPP write | ProjectWriterFactory selects the binary Mpp14Writer. | **EXPERIMENTAL** via Save As or [exportMpp14](#mpp-write-feasibility). New files only. MPO remains native/default. |
 | MPX read | MPXJ `MPXReader` via `MspImporter` | Registered reader; no fixed semantic manifest identified. Coverage unverified. Owner: #921. |
 | MPX write | MPXJ `MPXWriter` via `ProjectWriterFactory` | Registered writer; no fixed semantic manifest identified. Coverage unverified. Owner: #921. |
 | Microsoft Project XML / MSPDI read | MPXJ `MSPDIReader` through `MspImporter`; `.xml` also has the established `.pod` fallback path | Specific test sources: [`MpxExportTrackingTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/serialize/MpxExportTrackingTest.java), [`MpxCustomFieldsConverterTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/mpx/converter/MpxCustomFieldsConverterTest.java), and [`MpxResourceConverterTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/mpx/converter/MpxResourceConverterTest.java). Baseline scalar input is checked-in [`Assignment Baseline Scalars.xml`](../modules/microproject_exchange/testdata/Assignment%20Baseline%20Scalars.xml); elapsed-duration, timephased, and availability cases are literal/in-test, not separate external golden files. AvailabilityPeriod XML read, MPO persistence, MSPDI reimport, missing AvailableUnits, and overlap rejection have focused coverage. Future/historical baseline timephased work preserves current task and assignment dates, work, and constraint. Broader schema/version coverage remains incomplete. Owner: #918. |
@@ -35,7 +35,7 @@ register, see [MSP standard command and format inventory](MSP_STANDARD_COMMAND_I
 | SDEF write | MPXJ `SDEFWriter` via factory | Internal factory registration only; not advertised by desktop Save chooser and no semantic contract found. Owner: #921 (classify). |
 
 The desktop Open chooser advertises MPO, POD, MPP, MPX, XML, XLSX, and GNOME
-Planner; the Save chooser offers MPO, XML, and XLSX (export-only). MPO is the
+Planner; the Save chooser offers MPO, XML, XLSX and experimental MPP (the last two export copies). MPO is the
 default/native save format. Lower-level factory registrations for MPX, PMXML,
 Planner, JSON, and SDEF are not desktop-advertised contracts. POD remains an
 Open format, not a user Save format.
@@ -55,8 +55,8 @@ catalog](../gradle/libs.versions.toml). MPXJ's [format
 matrix](https://www.mpxj.org/supported-formats/) and [FAQ](https://www.mpxj.org/faq/)
 describe MPP as read-only; MSPDI XML has read and write support. The
 [repository writer factory](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java)
-registers MPX, XML, PMXML, Planner, JSON, SDEF, and XLSX, not MPP.
-`ProjectWriterFactoryTest` records the rejection contract: a `.mpp` extension
+registers MPP, MPX, XML, PMXML, Planner, JSON, SDEF and XLSX.
+`ProjectWriterFactoryTest` checks the binary writer selection: a `.mpp` extension
 cannot silently select another writer. Historical #796 evidence at the October
 2026 gate used the supported directions at that time and does not establish
 MPP writing.
@@ -85,7 +85,7 @@ Those checks cannot detect losses during import or model conversion.
 The writer encodes scalar task and assignment baselines 0–10, selected custom
 fields, calendar periods and nonrecurring exceptions. Views, formatting,
 embedded objects, timephased contours, split tasks, complex rate tables and
-native MPO extensions can be lost. Unsupported working weeks and recurring
+native MPO extensions can be lost. Non-hourly work rates are normalized to hourly rates using the project calendar settings. Unsupported working weeks and recurring
 exceptions reaching the encoder are rejected. Keep the original. Do not use
 this output as the sole copy or assume Microsoft Project can open it.
 
@@ -103,7 +103,7 @@ against the paired XML parsed directly by the JDK. Separate negative tests
 change progress and a record offset in otherwise readable containers.
 This establishes bounded preservation, not acceptance by Project itself.
 
-Before enabling desktop Save As, test Project open/save/reopen on recorded
+Before promoting export beyond experimental status, test Project open/save/reopen on recorded
 Project Professional 2024 and Microsoft 365 desktop builds. Compare WBS,
 calendars, links, resources and assignments, baselines, custom fields and
 covered views; document losses. Never rename MSPDI XML to `.mpp` or treat a

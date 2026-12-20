@@ -104,14 +104,14 @@ public class FileHelper {
 
     public static boolean isFileNameAllowed(String fileName,boolean save) {
     	if (save) {
-			return isMpoFile(fileName) || hasExtension(fileName, "xml") || hasExtension(fileName, "xlsx");
+			return isMpoFile(fileName) || hasExtension(fileName, "xml") || hasExtension(fileName, "xlsx") || hasExtension(fileName, "mpp");
 		}
 		return PROJECT_OPEN_EXTENSIONS.stream().anyMatch(extension -> hasExtension(fileName, extension));
 	}
 
 	/** Returns whether saving to this file name is a data export that must not rename the document. */
 	public static boolean isExportOnlyFile(String fileName) {
-		return fileName != null && hasExtension(fileName, "xlsx");
+		return fileName != null && (hasExtension(fileName, "xlsx") || hasExtension(fileName, "mpp"));
 	}
 
 	/** Returns whether an existing local path cannot be used for an ordinary save. */

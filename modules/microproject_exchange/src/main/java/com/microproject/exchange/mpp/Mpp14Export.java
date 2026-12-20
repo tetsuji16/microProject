@@ -51,7 +51,14 @@ public final class Mpp14Export {
 				project = new MspImporter().importProject(in, extension, (progress, label) -> {});
 			}
 		}
-		new Mpp14Writer().write(new MSPDISerializer().serializeProject(project), output.toFile());
+		new Mpp14Writer().write(snapshot(project), output.toFile());
+	}
+
+	/** Rebuild parent references from the outline levels supplied by the XML serializer. */
+	public static org.mpxj.ProjectFile snapshot(Project project) throws Exception {
+		var data = new MSPDISerializer().serializeProject(project);
+		data.updateStructure();
+		return data;
 	}
 
 	private static String extension(Path path) {
