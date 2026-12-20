@@ -49,6 +49,7 @@ public class HelpUtil implements KeyEventDispatcher {
 	private  HashMap<Component,String> map = new HashMap<>();
 	private static HelpUtil instance = null;
 	private static final Logger logger = Logger.getLogger(HelpUtil.class.getName());
+	private final ContextGesture gesture = new ContextGesture();
 	public boolean noHelp = false;
 	
 	private synchronized static HelpUtil getInstance() {
@@ -60,7 +61,9 @@ public class HelpUtil implements KeyEventDispatcher {
 		noHelp=false;
 		if (noHelp) logger.info("no help");
 		if (noHelp) return;
-		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
+		var manager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		manager.addKeyEventDispatcher(this);
+		manager.addPropertyChangeListener("activeWindow", event -> gesture.clear());
 				
 	}
 	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
@@ -133,21 +136,47 @@ public class HelpUtil implements KeyEventDispatcher {
 
 	@Override
 	public boolean dispatchKeyEvent(KeyEvent event) {
-		return !noHelp && dispatchContextKey(event, HelpUtil::contextualHelpUrl, BrowserControl::displayURL);
+		if (noHelp) {
+			gesture.clear();
+			return false;
+		}
+		return gesture.dispatch(event, KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow(),
+			HelpUtil::contextualHelpUrl, BrowserControl::displayURL);
 	}
 
-	static boolean dispatchContextKey(KeyEvent event, java.util.function.Supplier<String> resolve,
-			java.util.function.Consumer<String> open) {
-		if (event.getKeyCode() != KeyEvent.VK_F1 || event.isConsumed() || event.getModifiersEx() != 0
-				|| (event.getID() != KeyEvent.KEY_PRESSED && event.getID() != KeyEvent.KEY_RELEASED))
-			return false;
-		String context = resolve.get();
-		if (context == null) return false;
-		// Suppress the generic Help binding for contextual F1. Open on key-up
-		// only: OS key-repeat sends more key-downs, and a lost release on
-		// window deactivation must not leave a stale "held" key behind.
-		event.consume();
-		if (event.getID() == KeyEvent.KEY_RELEASED) open.accept(context);
-		return true;
+	static final class ContextGesture {
+		private Component owner;
+		private String topic;
+
+		void clear() {
+			owner = null;
+			topic = null;
+		}
+
+		boolean dispatch(KeyEvent event, Component activeOwner, java.util.function.Supplier<String> resolve,
+				java.util.function.Consumer<String> open) {
+			if (event.getKeyCode() != KeyEvent.VK_F1) return false;
+			boolean plain = !event.isConsumed() && event.getModifiersEx() == 0;
+			if (event.getID() == KeyEvent.KEY_RELEASED) {
+				String pending = plain && owner == activeOwner ? topic : null;
+				clear();
+				if (pending == null) return false;
+				event.consume();
+				open.accept(pending);
+				return true;
+			}
+			// Other chords and windows must never be handled by context Help.
+			if (!plain || event.getID() != KeyEvent.KEY_PRESSED || activeOwner == null) return false;
+			if (owner != activeOwner) clear();
+			if (topic == null) {
+				topic = resolve.get();
+				if (topic == null) return false;
+				owner = activeOwner;
+			}
+			// Auto-repeat can send multiple presses. Release opens the topic once;
+			// losing the owning window cancels the handoff without a timer.
+			event.consume();
+			return true;
+		}
 	}
 }
