@@ -131,6 +131,22 @@ class ReportChartRibbonGuiAcceptanceTest {
 			}
 			return null;
 		}));
+		boolean dirtyBeforeNavigation = onEdt(project::isDirty);
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonHistogram");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null
+				&& !histogram.isShowing()), "second Histogram click did not close the lower pane");
+		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
+		clickCommand(robot, "RibbonReport");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& ((Component) frame.getActiveTopView()).isShowing()), "Report did not replace the upper view");
+		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
+				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
+		click(robot, screenBounds(gantt));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
+				&& frame.getActiveTopView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()), "Report did not return to the same document's Gantt chart");
+		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
 	}
 
 	private static <T extends Component> T showing(Container parent, Class<T> kind) {

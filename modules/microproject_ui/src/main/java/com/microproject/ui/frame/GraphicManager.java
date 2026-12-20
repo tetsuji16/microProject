@@ -4484,8 +4484,20 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			rememberReport(viewName);
 			if (!beforeViewSwitchRoute(viewName))
 				return;
-			setColorTheme(viewName);
-			getCurrentFrame().activateView(viewName);
+			// The four direct report-pane buttons are toggles. The same
+			// view IDs are also used by restore, Recent and View selectors;
+			// those routes must remain idempotent.
+			DocumentFrame frame = getCurrentFrame();
+			boolean toggleOff = e != null && frame.isActiveBottomView(viewName)
+				&& java.util.Set.of("RibbonHistogram", "RibbonCharts", "RibbonTaskUsage", "RibbonResourceUsage")
+					.contains(java.util.Objects.toString(e.getActionCommand(), ""));
+			if (toggleOff) {
+				frame.deactivateBottomView();
+				setColorTheme(frame.getTopViewId());
+			} else {
+				setColorTheme(viewName);
+				frame.activateView(viewName);
+			}
 			setButtonState(null,getCurrentFrame().getProject()); // disable buttons because no selection when first activated
 
 		}

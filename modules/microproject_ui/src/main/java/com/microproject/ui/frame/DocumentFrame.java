@@ -1661,6 +1661,11 @@ public class DocumentFrame extends NamedFrame implements
 			selectionListener.selectionChanged(lastSelectionEvent);
 	}
 
+	boolean isActiveBottomView(String viewName) {
+		return activeBottomView != null && activeBottomView == mainView.getBottomComponent()
+			&& viewName.equals(lastBottomButton);
+	}
+
 	public void deactivateBottomView() {
 		if (activeBottomView != null)
 			lastBottomViewName = lastBottomButton;
