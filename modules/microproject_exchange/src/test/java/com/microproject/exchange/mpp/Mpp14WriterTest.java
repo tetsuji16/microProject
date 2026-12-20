@@ -28,6 +28,32 @@ import org.mpxj.mpp.MPPReader;
 
 class Mpp14WriterTest {
 	@Test
+	void rejectsValidContainerWithChangedProgressOrBrokenRowIndex() throws Exception {
+		ProjectFile project = new ProjectFile();
+		var task = project.addTask();
+		task.setName("Progress");
+		task.setPercentageComplete(25);
+		var output = new ByteArrayOutputStream();
+		new Mpp14Writer().write(project, output);
+		for (String stream : List.of("FixedData", "FixedMeta")) {
+			try (var file = new POIFSFileSystem(new ByteArrayInputStream(output.toByteArray()))) {
+				var projectDir = (DirectoryNode) file.getRoot().getEntry("   114");
+				var table = (DirectoryNode) projectDir.getEntry("TBkndTask");
+				byte[] data;
+				try (var input = table.createDocumentInputStream(stream)) {
+					data = input.readAllBytes();
+				}
+				data[stream.equals("FixedData") ? 3 * 206 + 90 : 20 + 3 * 47]++;
+				table.createOrUpdateDocument(stream, new ByteArrayInputStream(data));
+				var changed = new ByteArrayOutputStream();
+				file.writeFilesystem(changed);
+				IOException failure = assertThrows(IOException.class, () -> Mpp14ReadBack.verify(project, changed.toByteArray()));
+				assertTrue(failure.getMessage().contains(stream.equals("FixedData") ? "binary schedule" : "row offset"));
+			}
+		}
+	}
+
+	@Test
 	void invalidProjectLeavesAllDestinationsUntouched(@TempDir Path folder) throws IOException {
 		Mpp14Writer writer = new Mpp14Writer();
 		ProjectFile project = new ProjectFile();

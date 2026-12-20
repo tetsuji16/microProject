@@ -12,6 +12,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.w3c.dom.Element;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -69,6 +75,50 @@ class Mpp14ExportTest {
 		var result = new MPPReader().read(output.toFile());
 		assertFalse(result.getTasks().isEmpty());
 		assertFalse(result.getRelations().isEmpty());
+	}
+
+	// Microsoft defines LinkLag in tenths of a minute:
+	// https://learn.microsoft.com/en-us/office-project/xml-data-interchange/linklag-element
+	@Test
+	void tenGenerationsMatchProjectXmlWithoutMpxjDecodingTheOracle(@TempDir Path directory) throws Exception {
+		var factory = DocumentBuilderFactory.newInstance();
+		factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+		var document = factory.newDocumentBuilder().parse(FIXTURES.resolve("task-links-project2019-mspdi.xml").toFile());
+		var rows = document.getElementsByTagName("Task");
+		var schedules = new HashMap<Integer, Mpp14Audit.Schedule>();
+		var links = new HashMap<Mpp14Audit.Link, Integer>();
+		for (int i = 0; i < rows.getLength(); i++) {
+			Element row = (Element) rows.item(i);
+			int uid = Integer.parseInt(value(row, "UID"));
+			if (uid == 0) {
+				continue; // Project summary is not a user task.
+			}
+			schedules.put(uid, new Mpp14Audit.Schedule(LocalDateTime.parse(value(row, "Start")),
+				LocalDateTime.parse(value(row, "Finish")), Integer.parseInt(value(row, "PercentComplete"))));
+			var predecessors = row.getElementsByTagName("PredecessorLink");
+			for (int j = 0; j < predecessors.getLength(); j++) {
+				Element edge = (Element) predecessors.item(j);
+				links.merge(new Mpp14Audit.Link(Integer.parseInt(value(edge, "PredecessorUID")), uid,
+					Integer.parseInt(value(edge, "Type")), Integer.parseInt(value(edge, "LinkLag"))), 1, Integer::sum);
+			}
+		}
+		assertEquals(16, schedules.size());
+		assertEquals(8, links.size());
+		Path source = FIXTURES.resolve("task-links-project2019-mpp14.mpp");
+		for (int generation = 1; generation <= 10; generation++) {
+			Path next = directory.resolve(generation + ".mpp");
+			Mpp14Export.export(source, next);
+			var audit = Mpp14Audit.inspect(Files.readAllBytes(next));
+			var userTasks = new HashMap<>(audit.tasks());
+			userTasks.remove(0);
+			assertEquals(schedules, userTasks, "schedule generation " + generation);
+			assertEquals(links, audit.links(), "links generation " + generation);
+			source = next;
+		}
+	}
+
+	private static String value(Element row, String field) {
+		return row.getElementsByTagName(field).item(0).getTextContent();
 	}
 
 	@Test

@@ -74,7 +74,10 @@ Run from the repository root with absolute paths and a new destination.
 .\gradlew.bat :microproject_exchange:exportMpp14 --args="'C:/work/input.mpo' 'C:/work/output.mpp'"
 ```
 
-The exporter builds a new binary document. Before publishing it, MPXJ reads
+The exporter builds a new binary document. Before publishing it, Mpp14Audit
+decodes the emitted task and dependency tables directly through POI. It checks
+row boundaries, dates, progress, dependency multiplicities and lag against the
+converted model. This decoder covers only our output layout. MPXJ then reads
 the bytes and checks task names, dates, parents, dependency endpoints and
 types, resource names and assignment identities against the converted model.
 Those checks cannot detect losses during import or model conversion.
@@ -85,6 +88,20 @@ embedded objects, timephased contours, split tasks, complex rate tables and
 native MPO extensions can be lost. Unsupported working weeks and recurring
 exceptions reaching the encoder are rejected. Keep the original. Do not use
 this output as the sole copy or assume Microsoft Project can open it.
+
+Run the standalone checks without installing Project:
+
+```powershell
+.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*ProjectWriterFactoryTest" --console=plain
+```
+
+The ten-generation regression begins with Project 2019's task-links MPP.
+At every generation it checks 16 user tasks (UID, scheduled start and finish,
+progress) and eight dependencies (endpoints, type and [lag in tenths of a
+minute](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/linklag-element?view=project-client-2016))
+against the paired XML parsed directly by the JDK. Separate negative tests
+change progress and a record offset in otherwise readable containers.
+This establishes bounded preservation, not acceptance by Project itself.
 
 Before enabling desktop Save As, test Project open/save/reopen on recorded
 Project Professional 2024 and Microsoft 365 desktop builds. Compare WBS,

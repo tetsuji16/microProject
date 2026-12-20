@@ -7,6 +7,8 @@ package com.microproject.exchange.mpp;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.Objects;
 
 import org.mpxj.MPXJException;
@@ -21,6 +23,23 @@ final class Mpp14ReadBack {
 	}
 
 	static void verify(ProjectFile source, byte[] bytes) throws IOException {
+		var audit = Mpp14Audit.inspect(bytes);
+		check("binary task count", source.getTasks().size(), audit.tasks().size());
+		var links = new HashMap<Mpp14Audit.Link, Integer>();
+		for (var task : source.getTasks()) {
+			var start = task.getScheduledStart() == null ? task.getStart() : task.getScheduledStart();
+			var finish = task.getScheduledFinish() == null ? task.getFinish() : task.getScheduledFinish();
+			int progress = task.getPercentageComplete() == null ? 0 : task.getPercentageComplete().intValue();
+			check("binary schedule " + task.getUniqueID(), new Mpp14Audit.Schedule(tick(start), tick(finish), progress),
+				audit.tasks().get(task.getUniqueID()));
+			for (var edge : task.getPredecessors()) {
+				double minutes = edge.getLag() == null ? 0 : edge.getLag()
+					.convertUnits(org.mpxj.TimeUnit.MINUTES, source.getProjectProperties()).getDuration();
+				links.merge(new Mpp14Audit.Link(edge.getPredecessorTask().getUniqueID(), task.getUniqueID(),
+					edge.getType().getValue(), Math.toIntExact(Math.round(minutes * 10))), 1, Integer::sum);
+			}
+		}
+		check("binary dependencies", links, audit.links());
 		ProjectFile read;
 		try {
 			read = new MPPReader().read(new ByteArrayInputStream(bytes));
@@ -66,6 +85,10 @@ final class Mpp14ReadBack {
 				throw new IOException("MPP14 assignment mismatch for " + assignment.getUniqueID());
 			}
 		}
+	}
+
+	private static LocalDateTime tick(LocalDateTime value) {
+		return value == null ? null : value.withNano(0).minusSeconds(value.getSecond() % 6);
 	}
 
 	private static int resourceId(Integer value) {
