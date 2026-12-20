@@ -73,7 +73,7 @@ class RibbonControlContractTest {
 		assertEquals(RibbonControlKind.TOGGLE_BUTTON, button(model, "RibbonFormatPainter").getControlKind());
 		assertEquals(RibbonControlKind.GALLERY, button(model, "RibbonChooseSort").getControlKind());
 		assertTrue(button(model, "RibbonCut").getItemIds().isEmpty());
-		assertNull(button(model, "RibbonDelete").getKeyTip());
+		assertEquals("DL", button(model, "RibbonDelete").getKeyTip());
 	}
 
 	@Test
