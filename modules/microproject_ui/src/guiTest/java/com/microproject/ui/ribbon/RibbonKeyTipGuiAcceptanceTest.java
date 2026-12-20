@@ -24,6 +24,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ribbon.RibbonCommandResult;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.model.task.Project;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.ui.frame.GraphicManager;
@@ -70,16 +72,31 @@ class RibbonKeyTipGuiAcceptanceTest {
     @Test
     void altHTaskInsertMatchesMouseAndUndo() throws Exception {
         openProject();
-        onEdt(() -> {
+        Point taskCell = onEdt(() -> {
             var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
-            sheet.setRowSelectionInterval(0, 0);
-            sheet.setColumnSelectionInterval(0, 0);
-            return null;
+            var cell = sheet.getCellRect(0, 0, true);
+            var location = sheet.getLocationOnScreen();
+            return new Point(location.x + cell.x + cell.width / 2, location.y + cell.y + cell.height / 2);
         });
+        robot.mouseMove(taskCell.x, taskCell.y);
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+        GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "task cell selection");
         int count = onEdt(() -> project.getTaskList().size());
         assertFalse(onEdt(undo::canUndo));
         keys("HIN");
-        GuiAcceptanceSupport.await(() -> project.getTaskList().size() == count + 1, "KeyTip must insert one task");
+        try {
+            GuiAcceptanceSupport.await(() -> project.getTaskList().size() == count + 1, "KeyTip must insert one task");
+        } catch (AssertionError failure) {
+            throw new AssertionError(onEdt(() -> {
+                var action = manager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_INSERT_TASK);
+                var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+                return "Insert result=" + action.getValue(RibbonCommandResult.RESULT_ACTION_PROPERTY)
+                    + ", enabled=" + action.isEnabled() + ", count=" + project.getTaskList().size()
+                    + ", selected=" + java.util.Arrays.toString(sheet.getSelectedRows())
+                    + ", level=" + ribbon.keyTipSession().getLevel();
+            }), failure);
+        }
         assertTrue(onEdt(undo::canUndo));
         onEdt(() -> { undo.undo(); return null; });
         assertEquals(count, onEdt(() -> project.getTaskList().size()));
