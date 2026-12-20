@@ -61,10 +61,19 @@ cannot silently select another writer. Historical #796 evidence at the October
 2026 gate used the supported directions at that time and does not establish
 MPP writing.
 
-MPP writing is unsupported pending [#2187](https://github.com/tetsuji16/microProject/issues/2187). The feasibility decision
-must identify a license-compatible method distributable without Microsoft
-Project or a connected service as a runtime requirement. If a writer is
-feasible, test genuine MPP through desktop Project open/save/reopen on recorded
+[The #2187 investigation](work/issue-2187.md) found no ready-to-ship writer.
+The independent MPP14 prototype uses the existing Apache POI dependency to
+build a fresh [compound file](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/53989ce4-7b05-4f8d-829b-d08d6148375b).
+It requires no Project installation, service or binary template. The
+[Project 2019 fixtures](../modules/microproject_exchange/testdata/mpxj/project2019/README.md)
+supply test evidence for stream names only. The compound file test checks
+storage paths and bytes. It cannot establish that Project understands the
+contents of those streams.
+
+Keep the writer internal and leave Save As disabled for MPP. The next step
+is to encode project properties and one task from scratch, then independently
+read back the project name, task UID, name and dates with MPXJ. Before
+enabling export, test genuine MPP through desktop Project open/save/reopen on recorded
 Project Professional 2024 and Microsoft 365 desktop builds. Compare WBS,
 calendars, links, resources and assignments, baselines, custom fields and
 covered views; document losses. Never rename MSPDI XML to `.mpp` or treat a

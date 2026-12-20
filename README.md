@@ -90,7 +90,7 @@ or simply telling others how you use it.
 | Format | Role |
 |---|---|
 | `.mpo` (MPO) | Native format and default save format. Newer releases keep reading files from earlier supported releases. |
-| `.mpp` | Microsoft Project files — open only. Saving as MPP is out of scope; save as `.mpo` instead. |
+| `.mpp` | Microsoft Project files — open only. MPP14 export is under development. Save edits as `.mpo`. |
 | Project XML | Interchange format — open and save. |
 | XLSX | Spreadsheet exchange — open and save within the supported range. Use MPO for CCPM settings, baselines, and buffer history. |
 | MPX | Older Microsoft Project exchange format — open only. |
@@ -138,7 +138,6 @@ items listed below.
 
 ### Out of scope
 
-- Saving as `.mpp`. microProject saves in its own `.mpo` format.
 - Project Server, Project Web App, Project Online, Microsoft Planner, and other
   cloud sign-in or synchronization.
 - VBA/macros, COM, VSTO, and Microsoft Office add-ins.
@@ -273,7 +272,8 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
   どの配布物も Java ランタイムを同梱しているので、ダウンロードしたらすぐ使えます。
 - **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/) · [和暦・イスラム暦などの併記設定](docs/audit/issue-413-alternative-calendar.md)
 - **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
-  Microsoft Project の `.mpp` と MPX は開くのみ対応です（MPP での保存は対象外）。
+  Microsoft Project の `.mpp` と MPX は開くのみ対応です。MPP14 形式での書き出しは開発中です。
+  編集結果は `.mpo` で保存してください。
   Project XML と XLSX は読み書きに対応しています。XLSXで読込上限に達する場合は既存ファイルを上書きしません。Excel一律の容量制限やタスク数上限とは別です。
   CCPM固有の設定・基準線・バッファ履歴を含む文書の完全保存には `.mpo` を使ってください。`.pod` は旧形式の読み込みのみ対応です。
 - **開発状況**: 公開仕様と独自のテストデータにもとづくクリーンルーム実装で
@@ -303,7 +303,7 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
   複数区間に分割したタスクの MPP・XML 交換（[#1168](https://github.com/tetsuji16/microProject/issues/1168)）、
   レポートとタイムラインの書式（[#942](https://github.com/tetsuji16/microProject/issues/942)、[#366](https://github.com/tetsuji16/microProject/issues/366)）、
   残りのリボンのツール タブ（[#1180](https://github.com/tetsuji16/microProject/issues/1180)）。
-- **対象外**: `.mpp` での保存、Project Server・PWA・Project Online・Microsoft
+- **対象外**: Project Server・PWA・Project Online・Microsoft
   Planner のクラウド連携、VBA／マクロ、COM、VSTO、Office アドイン。
 
 ### microProject を支援する
