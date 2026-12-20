@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.InputMethodEvent;
+import java.text.AttributedString;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -47,7 +49,6 @@ import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.ui.view.spreadsheet.editor.DependencySuggestionSupport;
-import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.view.spreadsheet.editor.SpreadSheetCellEditorAdapter;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.view.configuration.SpreadSheetCategories;
@@ -965,18 +966,18 @@ class TaskTableDependencyCellEditorTest {
 				assertFalse(press(field, java.awt.event.KeyEvent.VK_ESCAPE), "the second Esc is left to the editor's own cancel");
 				assertTrue(sheetEditing(f));
 				// A composition in progress never opens the list or applies a candidate.
-				field.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.TRUE);
+				deliverComposition(field, 1);
 				field.setText("Desi");
 				support.refresh();
 				assertFalse(support.isOpen());
-				field.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.FALSE);
+				deliverComposition(field, 2);
 				support.refresh();
 				assertTrue(support.isOpen());
-				field.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.TRUE);
+				deliverComposition(field, 1);
 				assertTrue(press(field, java.awt.event.KeyEvent.VK_DOWN));
 				assertTrue(press(field, java.awt.event.KeyEvent.VK_ENTER));
 				assertEquals("Desi", field.getText());
-				field.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.FALSE);
+				deliverComposition(field, 2);
 				assertEquals(revision, f.project.getMutationState().revision());
 				assertFalse(f.undo.canUndo());
 				assertNull(f.a.getSuccessorList().findRight(f.c));
@@ -988,6 +989,13 @@ class TaskTableDependencyCellEditorTest {
 				assertNotNull(f.a.getSuccessorList().findRight(f.c));
 			}
 		});
+	}
+
+	/** AWT listener-level coverage; the Windows Robot journey supplies the native composition. */
+	private static void deliverComposition(JTextField field, int committed) {
+		var event = new InputMethodEvent(field, InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+			new AttributedString("設計").getIterator(), committed, null, null);
+		for (var listener : field.getInputMethodListeners()) listener.inputMethodTextChanged(event);
 	}
 
 	@Test
