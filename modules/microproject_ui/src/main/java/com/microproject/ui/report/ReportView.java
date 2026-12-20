@@ -241,7 +241,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 			// task table keyboard focus once its Gantt workspace is installed.
 			javax.swing.SwingUtilities.invokeLater(() -> {
 				if (documentFrame == owner && owner.getGraphicManager().getCurrentFrame() == owner
-						&& owner.getActiveTopView() == owner.getGanttView()) {
+						&& owner.isStandardGanttViewActive()) {
 					var taskTable = owner.getTopSpreadSheet();
 					if (taskTable != null && taskTable.isShowing()) taskTable.requestFocusInWindow();
 				}

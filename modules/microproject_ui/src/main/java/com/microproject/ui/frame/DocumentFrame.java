@@ -1588,6 +1588,11 @@ public class DocumentFrame extends NamedFrame implements
 		activateTopView(getResourceView(),ACTION_RESOURCES);
 	}
 
+	/** Gantt, Tracking Gantt and Task Sheet share a component but not an active view. */
+	public boolean isStandardGanttViewActive() {
+		return ganttView != null && activeTopView == ganttView && ACTION_GANTT.equals(getTopViewId());
+	}
+
 	public void activateGanttView() {
 		getGanttView().setBarStyles("standard");
 		getGanttView().setTracking(false);
