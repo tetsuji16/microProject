@@ -391,7 +391,8 @@ class CriticalChainServiceTest {
 		var earlierPoint = new CriticalChainBufferHistory.Point(Instant.parse("2026-08-21T16:00:00Z"),
 			"planner", "Planner", 0D, 0D, "GREEN", "original baseline");
 		history.add(earlierPoint);
-		long actualFinish = projectTime("2026-08-24", "10:00");
+		// The date-oriented Actual Finish setter canonicalizes to the configured end-of-day.
+		long actualFinish = projectTime("2026-08-24", "17:00");
 		task.setActualFinish(actualFinish);
 		assertEquals(actualFinish, task.getActualFinish());
 		assertEquals(1D, task.getPercentComplete());
@@ -399,10 +400,10 @@ class CriticalChainServiceTest {
 		var pending = service.prepareAnalysis(fixture.project);
 		var refreshed = service.finishAnalysis(pending, pending.work().compute());
 		var buffer = refreshed.projectBuffer();
-		assertEquals(2L * HOUR, buffer.consumedMillis(),
-			"Friday 17:00 to Monday 10:00 only consumes the Monday 08:00–10:00 interval");
-		assertEquals(6L * HOUR, buffer.remainingMillis());
-		assertEquals(0.25D, buffer.consumptionRatio());
+		assertEquals(8L * HOUR, buffer.consumedMillis(),
+			"Friday 17:00 to Monday 17:00 consumes exactly one working day, excluding the weekend and lunch");
+		assertEquals(0L, buffer.remainingMillis());
+		assertEquals(1D, buffer.consumptionRatio());
 		assertSame(baseline, service.findBaseline(fixture.project));
 		assertEquals(actualFinish, task.getActualFinish());
 		assertSame(history, fixture.project.findTransientDocumentState(CriticalChainBufferHistory.class));
