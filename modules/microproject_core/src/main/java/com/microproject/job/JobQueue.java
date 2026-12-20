@@ -76,12 +76,16 @@ public class JobQueue extends ThreadGroup{
 			}
 		}
 	}
-	/** Cancel admitted work, including jobs waiting for the critical section before Thread.start(). */
+	/**
+	 * Cancel admitted work, including jobs waiting for the critical section before Thread.start().
+	 * A waiting job marked {@link Job#setKeptOnQueueCancel(boolean)} (a save or an export) is left
+	 * to run: a workspace rebuild cancels this queue while its projects stay open.
+	 */
 	public synchronized void cancel(){
 		Set<Job> jobs = new LinkedHashSet<>();
 		synchronized (executingJobs) {
 			for (AdmissionState state : executingJobs.values())
-				if (!state.terminal) jobs.add(state.job);
+				if (!state.terminal && !state.job.isKeptOnQueueCancel()) jobs.add(state.job);
 		}
 		// Preserve cancellation for directly started threads that never acquired admission.
 		Thread[] threads = new Thread[activeCount()];
