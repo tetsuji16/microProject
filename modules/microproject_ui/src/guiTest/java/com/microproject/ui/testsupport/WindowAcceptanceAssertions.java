@@ -35,6 +35,35 @@ public final class WindowAcceptanceAssertions {
 	private WindowAcceptanceAssertions() {
 	}
 
+	/** Read the actual active menu path on Swing's EDT, not a list of potential menu items. */
+	public static JPopupMenu openPopupOf(AbstractButton button) {
+		return NetworkDiagramGuiSupport.onEdt(() -> java.util.Arrays.stream(javax.swing.MenuSelectionManager.defaultManager()
+			.getSelectedPath()).filter(JPopupMenu.class::isInstance).map(JPopupMenu.class::cast)
+			.filter(menu -> menu.isShowing() && menu.getInvoker() == button).findFirst().orElse(null));
+	}
+
+	/** Reach a menu trigger with Tab, then dismiss and reopen without a pointer or a focus request. */
+	public static void assertKeyboardMenuCycle(Robot robot, AbstractButton button) throws Exception {
+		for (int i = 0; i < 80; i++) {
+			tap(robot, java.awt.event.KeyEvent.VK_TAB);
+			if (NetworkDiagramGuiSupport.onEdt(button::isFocusOwner)) break;
+		}
+		assertTrue(NetworkDiagramGuiSupport.onEdt(button::isFocusOwner), "Tab must reach " + button.getName());
+		for (int i = 0; i < 2; i++) {
+			tap(robot, java.awt.event.KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> openPopupOf(button) != null, "Space must open " + button.getName());
+			tap(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> openPopupOf(button) == null && NetworkDiagramGuiSupport.onEdt(button::isFocusOwner),
+				"Escape must close the menu and restore keyboard focus to " + button.getName());
+		}
+	}
+
+	private static void tap(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.waitForIdle();
+	}
+
 	public static void assertWithinUsableWorkArea(JFrame frame, String description) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			GraphicsConfiguration configuration = frame.getGraphicsConfiguration();

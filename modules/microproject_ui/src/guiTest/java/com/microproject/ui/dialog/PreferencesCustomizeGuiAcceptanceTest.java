@@ -296,8 +296,18 @@ class PreferencesCustomizeGuiAcceptanceTest {
 			click(button("ribbonCustomizeImportExport"));
 			click(menuItem("ribbonCustomizeExport"));
 			GuiAcceptanceSupport.await(() -> java.nio.file.Files.exists(file), "Export did not write the file");
-			click(findButton(dialog, UsabilityStrings.text("preferences.cancel")));
-			GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Cancel");
+			JTree workingTree = awaitShowing("ribbonCustomizeTree", JTree.class);
+			click(button("ribbonCustomizeNewTab"));
+			String newTabLabel = UsabilityStrings.text("ribbonCustomize.newTabName");
+			awaitSelectedLabel(workingTree, newTabLabel);
+			com.microproject.ui.testsupport.WindowAcceptanceAssertions.assertKeyboardMenuCycle(robot,
+				button("ribbonCustomizeImportExport"));
+			assertTrue(onEdt(() -> dialog.isShowing() && tabLabels(workingTree).contains(newTabLabel)),
+				"Escape on the open menu must retain the unsaved tab");
+			assertEquals(original, RibbonDisplayPreferences.loadRibbonCustomization(), "Escape must not apply the draft");
+			tap(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> findDialog() == null, "Escape without an open menu must still close Preferences");
+			assertEquals(original, RibbonDisplayPreferences.loadRibbonCustomization(), "dialog Escape must discard the draft");
 
 			// Reset the stored settings, then bring them back from the file.
 			RibbonDisplayPreferences.saveRibbonCustomization(RibbonCustomization.none());
@@ -677,9 +687,8 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		click(trigger);
 		menuItem(itemName);
 		click(trigger);
-		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(javax.swing.MenuSelectionManager.defaultManager()
-			.getSelectedPath()).noneMatch(entry -> entry instanceof javax.swing.JPopupMenu popup
-				&& popup.isShowing() && menuName.equals(popup.getName())), "repeated button must close " + menuName);
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.testsupport.WindowAcceptanceAssertions.openPopupOf(trigger) == null,
+			"repeated button must close " + menuName);
 	}
 
 	private static AbstractButton menuItem(String name) throws Exception {
