@@ -58,4 +58,12 @@ public final class UiDispatch {
 	public static boolean isDispatchThread() {
 		return dispatcher.isDispatchThread();
 	}
+	public static void invokeAndWait(Runnable task)
+			throws InterruptedException, java.lang.reflect.InvocationTargetException {
+		dispatcher.invokeAndWait(task);
+	}
+
+	public static void awaitPermit(java.util.concurrent.Semaphore semaphore) throws InterruptedException {
+		dispatcher.awaitPermit(semaphore);
+	}
 }

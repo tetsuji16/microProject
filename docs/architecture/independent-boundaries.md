@@ -25,11 +25,9 @@ contains no Swing UI. Existing rendering and printing references are recorded in
 and round-trip behavior for MPP, POD, XML, XLSX, and related formats. It must
 not depend on UI, application workflow, or report classes.
 
-`MpoFileImporter` still dispatches merged MPO operations to the Swing event
-thread; that is recorded in
-[`exchange-presentation-debt.txt`](exchange-presentation-debt.txt) until the
-caller supplies the dispatcher (#2569). Any other Swing/AWT reference in
-exchange fails `verifyArchitectureBoundaries`.
+`MpoFileImporter` uses the core dispatcher for synchronous model updates and
+waiting for the export permit. The UI supplies its Swing implementation. Any
+Swing/AWT reference in exchange fails `verifyArchitectureBoundaries`.
 
 ## Package direction inside a module
 
