@@ -24,8 +24,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
-import com.microproject.ribbon.RibbonCommandResult;
-import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.model.task.Project;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.ui.frame.GraphicManager;
@@ -82,33 +80,30 @@ class RibbonKeyTipGuiAcceptanceTest {
         robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
         robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
         GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "task cell selection");
-        int count = onEdt(() -> project.getTaskList().size());
+        var parent = onEdt(() -> manager.getCurrentFrame().getActiveSpreadSheet().getSelectedNodes().get(0).getParent());
+        int count = onEdt(parent::getChildCount);
+        String originalName = onEdt(() -> project.getTaskList().get(0).getName());
         assertFalse(onEdt(undo::canUndo));
         keys("HIN");
-        try {
-            GuiAcceptanceSupport.await(() -> project.getTaskList().size() == count + 1, "KeyTip must insert one task");
-        } catch (AssertionError failure) {
-            throw new AssertionError(onEdt(() -> {
-                var action = manager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_INSERT_TASK);
-                var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
-                return "Insert result=" + action.getValue(RibbonCommandResult.RESULT_ACTION_PROPERTY)
-                    + ", enabled=" + action.isEnabled() + ", count=" + project.getTaskList().size()
-                    + ", selected=" + java.util.Arrays.toString(sheet.getSelectedRows())
-                    + ", level=" + ribbon.keyTipSession().getLevel();
-            }), failure);
-        }
+        GuiAcceptanceSupport.await(() -> {
+            try { return onEdt(parent::getChildCount) == count + 1; }
+            catch (Exception failure) { throw new AssertionError(failure); }
+        }, "KeyTip must insert one row");
+        assertEquals(originalName, onEdt(() -> project.getTaskList().get(0).getName()));
         assertTrue(onEdt(undo::canUndo));
         onEdt(() -> { undo.undo(); return null; });
-        assertEquals(count, onEdt(() -> project.getTaskList().size()));
+        assertEquals(count, onEdt(parent::getChildCount));
         assertFalse(onEdt(undo::canUndo), "KeyTip must post one Undo edit");
         clickCommand("RibbonInsert");
-        GuiAcceptanceSupport.await(() -> project.getTaskList().size() == count + 1, "Mouse must insert one task");
+        GuiAcceptanceSupport.await(() -> {
+            try { return onEdt(parent::getChildCount) == count + 1; }
+            catch (Exception failure) { throw new AssertionError(failure); }
+        }, "Mouse must insert one row");
         assertTrue(onEdt(undo::canUndo));
         onEdt(() -> { undo.undo(); return null; });
-        assertEquals(count, onEdt(() -> project.getTaskList().size()));
+        assertEquals(count, onEdt(parent::getChildCount));
         assertFalse(onEdt(undo::canUndo), "Mouse must post one Undo edit");
     }
-
     @Test
     void altGFormatCriticalTasksMatchesMouse() throws Exception {
         compareGanttToggle("CT", "RibbonCriticalTasks", true);
@@ -167,6 +162,11 @@ class RibbonKeyTipGuiAcceptanceTest {
 
     private void clickCommand(String command) throws Exception {
         AbstractButton button = RibbonGuiSupport.findVisibleOrExpand(robot, frame.getRibbonPanel(), command);
+        if ("RibbonInsert".equals(command)) {
+            RibbonGuiSupport.clickSplitPrimary(robot, button);
+            GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "ribbon mouse click");
+            return;
+        }
         Point point = onEdt(() -> {
             Point p = button.getLocationOnScreen();
             return new Point(p.x + button.getWidth() / 2, p.y + button.getHeight() / 2);
