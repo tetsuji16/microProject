@@ -807,6 +807,54 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("gantt-output-acceptance", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		task.setName("Gantt output task");
+		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		project.recalculate();
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> manager.showReportView());
+		var frame = manager.getCurrentFrame();
+		var report = frame.getActiveTopView();
+		assertTrue(report instanceof ReportView);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		activateWindow(robot, window);
+		AbstractButton reportTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ReportRibbonTask.title"));
+		clickAndAwaitSelected(robot, reportTab, "Report ribbon did not open");
+		click(robot, findShowingButtonByCommand("RibbonReportGanttOutput"));
+		var preview = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.print.PrintPreviewFrame>();
+		GuiAcceptanceSupport.await(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate instanceof com.microproject.ui.print.PrintPreviewFrame pdf && pdf.isShowing()) {
+					preview.set(pdf);
+					return true;
+				}
+			}
+			return false;
+		}, "Gantt print preview did not open");
+		try {
+			var documentField = com.microproject.ui.print.PrintPreviewFrame.class.getDeclaredField("document");
+			documentField.setAccessible(true);
+			var document = (GraphPageable) documentField.get(preview.get());
+			var renderer = (com.microproject.ui.export.svg.GanttSVGRenderer) document.getRenderer();
+			org.junit.jupiter.api.Assertions.assertSame(project, renderer.getProject());
+			assertTrue(document.getNumberOfPages() >= 1);
+			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
+		} finally {
+			SwingUtilities.invokeAndWait(preview.get()::dispose);
+		}
+	}
+
+	@Test
 	void physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report preview coverage.");
 		previousRibbonUi = Environment.isRibbonUI();

@@ -58,19 +58,29 @@ public class PrintDocumentFactory {
 	/** Builds the document from printers the caller already resolved off the event thread. */
 	public GraphPageable createDocument(DocumentFrame frame,boolean printOnly,boolean pdfAsDefault,
 			PrintService[] resolvedServices,PrintService resolvedDefaultService){
-		BaseView view=frame.getActiveTopView();
+		return createDocumentForView(frame,frame.getActiveTopView(),printOnly,pdfAsDefault,
+				resolvedServices,resolvedDefaultService);
+	}
+
+	public GraphPageable createGanttPreview(DocumentFrame frame){
+		return createDocumentForView(frame,frame.getGanttView(),false,false,
+				PrintDocument.lookupRealPrintServices(),PrintDocument.lookupDefaultRealPrintService());
+	}
+
+	private GraphPageable createDocumentForView(DocumentFrame frame,BaseView view,boolean printOnly,
+			boolean pdfAsDefault,PrintService[] resolvedServices,PrintService resolvedDefaultService){
 		GraphPageable specializedDocument = view.createPrintDocument(printOnly, pdfAsDefault,
 				resolvedServices,resolvedDefaultService);
 		if (specializedDocument != null) return specializedDocument;
 		SVGRenderer renderer;
 		NodeModelCache cache;
-		if (view instanceof GanttView){
+		if (view instanceof GanttView ganttView){
 			renderer=new GanttSVGRenderer();
-			SpreadSheet sp=frame.getActiveSpreadSheet();
+			SpreadSheet sp=ganttView.getSpreadSheet();
 			SpreadSheetFieldArray fieldArray=sp.getFieldArrayWithWidths(null);
 			List<Integer> colWidth=null;
 			cache=NodeModelCacheFactory.getInstance().createFilteredCache(frame.getReferenceCache(true),"OfflineGantt",null);
-			((GanttSVGRenderer)renderer).init(frame.getProject(),cache,fieldArray,colWidth,frame.getScale(),true);
+			((GanttSVGRenderer)renderer).init(frame.getProject(),cache,fieldArray,colWidth,ganttView.getScale(),true);
 			renderer.getParams().setSupportLeftAndRightParts(true);
 		}else if (view instanceof ResourceView){
 			renderer=new GanttSVGRenderer();

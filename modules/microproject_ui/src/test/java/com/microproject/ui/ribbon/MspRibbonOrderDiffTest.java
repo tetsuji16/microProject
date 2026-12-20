@@ -235,6 +235,8 @@ class MspRibbonOrderDiffTest {
 	private static final Map<String, String> EXTENSION_BANDS = Map.of(
 		"ResourceRibbonTask/ClipboardRibbonBand",
 		"Resource-sheet clipboard convenience; Microsoft has Clipboard only on the Task tab",
+		"ReportRibbonTask/ReportOutputRibbonBand",
+		"Gantt output is a microProject report shortcut with no Microsoft report group",
 		"ReportRibbonTask/ReportAnalysisRibbonBand",
 		"microProject usage and critical-chain buffer reports; no Microsoft report group of that shape",
 		"ProjectRibbonTask/ProjectCcpmRibbonBand",
