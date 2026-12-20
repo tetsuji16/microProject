@@ -173,11 +173,29 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& frame.getActiveBottomView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()), "Report and lower Gantt must both stay visible");
 		var lowerSheet = onEdt(() -> frame.getGanttView().getSpreadSheet());
+		int workspaceContext = com.microproject.workspace.SavableToWorkspace.VIEW;
+		SwingUtilities.invokeAndWait(() -> {
+			var saved = frame.createWorkspace(workspaceContext);
+			frame.restoreWorkspace(saved, workspaceContext);
+			frame.restoreWorkspace(saved, workspaceContext);
+			assertTrue(frame.getActiveTopView() == frame.getReportView());
+			assertTrue(frame.getActiveBottomView() == frame.getGanttView());
+			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
+					.filter(listener -> listener == frame).count(),
+					"same-session restores must leave only one lower selection listener");
+		});
 		var taskNode = project.getTaskModel().search(task);
 		var lowerCell = onEdt(() -> {
 			int row = lowerSheet.taskNodeToViewRow(taskNode);
 			assertTrue(row >= 0, "the lower Gantt must contain the actual project task");
-			var bounds = lowerSheet.getCellRect(row, 0, true);
+			int nameColumn = -1;
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) lowerSheet.getModel();
+			for (int col = 0; col < lowerSheet.getColumnCount(); col++) {
+				var field = model.getFieldInColumn(lowerSheet.convertColumnIndexToModel(col));
+				if (field != null && field.isNameField()) { nameColumn = col; break; }
+			}
+			assertTrue(nameColumn >= 0, "the lower Gantt task name must be editable");
+			var bounds = lowerSheet.getCellRect(row, nameColumn, true);
 			var origin = lowerSheet.getLocationOnScreen();
 			bounds.translate(origin.x, origin.y);
 			return bounds;
@@ -187,10 +205,27 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
 				"clicking the lower Gantt task must focus and select the real project row");
 		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
+		String oldName = onEdt(task::getName);
+		press(robot, java.awt.event.KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdt(lowerSheet::isEditing), "lower task cell did not enter editing");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_X);
+		press(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> "x".equals(task.getName()) && !lowerSheet.isEditing()),
+				"lower task edit must commit to the document");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_Z);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> oldName.equals(task.getName())),
+				"one Undo must reverse the physical lower task edit");
 		clickCommand(robot, "RibbonDetails");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& frame.getActiveBottomView() == null && !frame.getGanttView().isShowing()),
 				"Details must close only the lower Gantt");
+		assertEquals(0L, onEdt(() -> java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
+				.filter(listener -> listener == frame).count()));
 		clickCommand(robot, "RibbonDetails");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
@@ -213,6 +248,10 @@ class ReportChartRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonReport");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& ((Component) frame.getActiveTopView()).isShowing()), "report A did not reopen");
+		if (!onEdt(viewTab::isSelected)) click(robot, screenBounds(viewTab));
+		clickCommand(robot, "RibbonReportDetailGantt");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()),
+				"document A must have an active split before switching to document B");
 		var inactiveReportButton = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
 		// A queued action from report A must not change document B's current view.
@@ -223,10 +262,21 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var peerFrame = manager.addProjectFrame(peer);
 			manager.setCurrentFrame(peerFrame);
 			peerFrame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET);
+			var detailAction = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT_DETAIL_GANTT);
+			assertFalse(detailAction.isEnabled(), "the lower Gantt action must be disabled outside Report");
 			inactiveReportButton.doClick(0);
 			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET, peerFrame.getTopViewId());
+			assertTrue(peerFrame.getActiveBottomView() == null, "B must not inherit A's lower pane");
 			assertTrue(frame.getActiveTopView() == frame.getReportView());
+			assertTrue(frame.getActiveBottomView() == frame.getGanttView(), "A retains its own split");
+			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
+					.filter(listener -> listener == frame).count());
 		});
+	}
+
+	private static void press(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
 	}
 
 	private static <T extends Component> T showing(Container parent, Class<T> kind) {

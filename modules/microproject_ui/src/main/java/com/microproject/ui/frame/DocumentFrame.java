@@ -229,6 +229,7 @@ public class DocumentFrame extends NamedFrame implements
 	String lastTopButton = null;
 	String lastBottomButton = ACTION_NO_SUB_WINDOW;
 	private String lastBottomViewName;
+	private CommonSpreadSheet reportDetailSelectionSource;
 	private static final String[] BOTTOM_VIEW_ACTIONS = {
 		ACTION_HISTOGRAM,
 		ACTION_CHARTS,
@@ -1666,8 +1667,8 @@ public class DocumentFrame extends NamedFrame implements
 		toggleMinWidth();
 		refreshUndoButtons();
 		trackBottomPaneFocus(view == histogramView);
-		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName) && view.getSpreadSheet() != null)
-			view.getSpreadSheet().addSelectionNodeListener(this);
+		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
+			attachReportDetailGanttSelection(view.getSpreadSheet());
 
 		if (view instanceof TaskFormView)
 			refreshTaskFormSelection();
@@ -1698,10 +1699,20 @@ public class DocumentFrame extends NamedFrame implements
 			&& viewName.equals(lastBottomButton);
 	}
 
+	private void attachReportDetailGanttSelection(CommonSpreadSheet source) {
+		if (reportDetailSelectionSource == source)
+			return;
+		detachReportDetailGanttSelection();
+		reportDetailSelectionSource = source;
+		if (source != null)
+			source.addSelectionNodeListener(this);
+	}
+
 	private void detachReportDetailGanttSelection() {
-		if (ACTION_REPORT_DETAIL_GANTT.equals(lastBottomButton)
-				&& activeBottomView == ganttView && ganttView != null && ganttView.getSpreadSheet() != null)
-			ganttView.getSpreadSheet().removeSelectionNodeListener(this);
+		if (reportDetailSelectionSource != null) {
+			reportDetailSelectionSource.removeSelectionNodeListener(this);
+			reportDetailSelectionSource = null;
+		}
 	}
 
 	public void deactivateBottomView() {
@@ -2105,7 +2116,7 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 	public void editPosted(UndoableEdit edit) {
-		UndoController undoController = activeTopView == null ? null : activeTopView.getUndoController();
+		UndoController undoController = workspaceUndoController();
 		if (undoController == null || !undoController.getEditSupport().hasPendingHistory()) refreshUndoButtonsSafely();
 	}
 
@@ -2139,10 +2150,17 @@ public class DocumentFrame extends NamedFrame implements
 			menuManager.setActionSelected(ACTION_TOGGLE_PRIVACY_MASK,
 				com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project));
 	}
+	private UndoController workspaceUndoController() {
+		// Report has no history of its own. Only its real editable Gantt detail
+		// may supply the same document history the primary Gantt normally uses.
+		if (supportsReportDetailGantt() && activeBottomView == ganttView
+				&& isActiveBottomView(ACTION_REPORT_DETAIL_GANTT))
+			return activeBottomView.getUndoController();
+		return activeTopView == null ? null : activeTopView.getUndoController();
+	}
+
 	public void refreshUndoButtons() {
-		UndoController undoController = null;
-		if (activeTopView != null)
-			undoController = activeTopView.getUndoController();
+		UndoController undoController = workspaceUndoController();
 
 		if (undoController!=currentUndoController){
 			if (currentUndoController!=null)
@@ -2331,6 +2349,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
