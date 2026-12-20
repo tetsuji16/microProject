@@ -324,7 +324,8 @@ public class XlsxSupportTest {
 		var textLag = byName.get("TextMillisSucc").getPredecessors().get(0).getLag();
 		assertEquals(-3_600_250L, com.microproject.exchange.normalize.ExternalDuration.toMillis(textLag, null));
 		var yearLag = byName.get("ElapsedYearSucc").getPredecessors().get(0).getLag();
-		long yearMillis = com.microproject.exchange.normalize.ExternalDuration.toMillis(yearLag, null);
+		long yearMillis = com.microproject.datatype.Duration.millis(
+				com.microproject.exchange.normalize.ExternalDuration.toMillis(yearLag, null));
 		assertEquals(31_536_000_000L, yearMillis);
 		assertEquals(com.microproject.exchange.normalize.ExternalDuration.parseMspdiMillis("P1Y").longValue(), yearMillis);
 		org.mpxj.Duration elapsedLag = byName.get("ElapsedSucc").getPredecessors().get(0).getLag();
