@@ -24,7 +24,7 @@
 package com.microproject.ui.view.spreadsheet.renderer;
 
 import java.awt.Component;
-import java.awt.FlowLayout;
+import java.awt.GridBagLayout;
 
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -66,7 +66,9 @@ public class IndicatorsRenderer extends DefaultTableCellRenderer implements Offl
 				label.setBackground(isSelected ? table.getSelectionBackground() : table.getBackground());
 			}
 			label.setBorder(resolveCellBorder(table, isSelected, hasFocus));
-			label.setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
+			// GridBagLayout keeps the row of icons centred both across and down the cell;
+			// FlowLayout would leave the icons at the top of a taller row.
+			label.setLayout(new GridBagLayout());
 			StringBuilder text = new StringBuilder();
 			
 			// I would like to also show a gif next to the text as MS does.  unfortunately, this is not doable
