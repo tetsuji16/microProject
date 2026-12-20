@@ -61,8 +61,28 @@ class HelpUtilContextGestureTest {
 		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
 		assertFalse(dispatch(KeyEvent.KEY_RELEASED, 0, second));
 		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
-		gesture.clear(); // activeWindow changes before the release reaches us.
+		gesture.cancel(); // activeWindow changes before the release reaches us.
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, second)); // Native repeat after the switch.
+		gesture.cancel();
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first)); // Still held after refocus.
 		assertFalse(dispatch(KeyEvent.KEY_RELEASED, 0, first));
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
+		assertTrue(dispatch(KeyEvent.KEY_RELEASED, 0, first));
+		assertEquals(List.of("Gantt"), opened);
+	}
+
+	@Test
+	void modifierPressedDuringBareF1CancelsAndReleaseOrderCannotRearmIt() {
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
+		var ctrl = new KeyEvent(first, KeyEvent.KEY_PRESSED, 1, InputEvent.CTRL_DOWN_MASK,
+			KeyEvent.VK_CONTROL, KeyEvent.CHAR_UNDEFINED);
+		assertFalse(gesture.dispatch(ctrl, first, () -> "Gantt", opened::add));
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first)); // Ctrl came up before the repeated F1.
+		assertFalse(dispatch(KeyEvent.KEY_RELEASED, 0, first));
+		assertFalse(dispatch(KeyEvent.KEY_PRESSED, InputEvent.CTRL_DOWN_MASK, first));
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first)); // Modified F1 first; Ctrl then released.
+		assertFalse(dispatch(KeyEvent.KEY_RELEASED, 0, first));
+		assertEquals(List.of(), opened);
 		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
 		assertTrue(dispatch(KeyEvent.KEY_RELEASED, 0, first));
 		assertEquals(List.of("Gantt"), opened);
