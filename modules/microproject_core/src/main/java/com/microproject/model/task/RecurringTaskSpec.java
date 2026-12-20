@@ -47,6 +47,8 @@ public final class RecurringTaskSpec {
 	private final long endDate;
 	private final int occurrenceCount;
 	private final Set<Integer> weeklyDays;
+	private final Long calendarId;
+	private final int interval;
 
 	public RecurringTaskSpec(
 		String name,
@@ -57,7 +59,43 @@ public final class RecurringTaskSpec {
 		long endDate,
 		int occurrenceCount,
 		Set<Integer> weeklyDays) {
+		this(name, start, duration, patternType, rangeType, endDate, occurrenceCount, weeklyDays, null);
+	}
+
+	/**
+	 * @param calendarId unique id of the document calendar the series is scheduled on (#2687); {@code null} keeps the
+	 *        project's calendar
+	 */
+	public RecurringTaskSpec(
+		String name,
+		long start,
+		long duration,
+		PatternType patternType,
+		RangeType rangeType,
+		long endDate,
+		int occurrenceCount,
+		Set<Integer> weeklyDays,
+		Long calendarId) {
+		this(name, start, duration, patternType, rangeType, endDate, occurrenceCount, weeklyDays, calendarId, 1);
+	}
+
+	/**
+	 * @param interval number of days, weeks or months between recurrences (#2686); must be positive, 1 is every period
+	 */
+	public RecurringTaskSpec(
+		String name,
+		long start,
+		long duration,
+		PatternType patternType,
+		RangeType rangeType,
+		long endDate,
+		int occurrenceCount,
+		Set<Integer> weeklyDays,
+		Long calendarId,
+		int interval) {
 		validate(patternType, rangeType, start, endDate, occurrenceCount, weeklyDays);
+		if (interval <= 0)
+			throw new IllegalArgumentException("interval must be positive");
 		this.name = name;
 		this.start = start;
 		this.duration = duration;
@@ -69,6 +107,8 @@ public final class RecurringTaskSpec {
 		if (weeklyDays != null)
 			days.addAll(weeklyDays);
 		this.weeklyDays = Collections.unmodifiableSet(days);
+		this.calendarId = calendarId;
+		this.interval = interval;
 	}
 
 	private static void validate(
@@ -120,5 +160,15 @@ public final class RecurringTaskSpec {
 
 	public Set<Integer> getWeeklyDays() {
 		return weeklyDays;
+	}
+
+	/** @return the number of periods between recurrences, at least 1 */
+	public int getInterval() {
+		return interval;
+	}
+
+	/** @return the unique id of the calendar chosen for the series, or {@code null} for the project's calendar */
+	public Long getCalendarId() {
+		return calendarId;
 	}
 }

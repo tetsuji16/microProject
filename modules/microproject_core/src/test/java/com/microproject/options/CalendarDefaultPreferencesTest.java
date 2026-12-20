@@ -38,6 +38,7 @@ class CalendarDefaultPreferencesTest {
 	private static final LocalTime FINISH = LocalTime.of(17, 15, 45);
 	private static final int WEEKS = com.microproject.datatype.TimeUnit.WEEKS;
 	private static final int MINUTES = com.microproject.datatype.TimeUnit.MINUTES;
+	private static final int EVIDENCE_TAIL_BYTES = 2_000;
 
 	@Test
 	void saveRestartsAcrossTwoFreshProcessesWithoutRewritingSessionOnlyChanges() throws Exception {
@@ -55,26 +56,47 @@ class CalendarDefaultPreferencesTest {
 	}
 
 	private void child(Path preferences, String mode, String zone) throws Exception {
-		Path log = temp.resolve(mode + ".log");
-		String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-		var command = new ProcessBuilder(java, "-Djava.awt.headless=true", "-Duser.timezone=" + zone,
+		Path log = temp.resolve(mode + ".stdout");
+		Path err = temp.resolve(mode + ".stderr");
+		String launcher = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+		var command = new ProcessBuilder(launcher, "-Djava.awt.headless=true", "-Duser.timezone=" + zone,
 			"-Duser.home=" + preferences, "-Djava.util.prefs.PreferencesFactory=" + FilePreferencesFactory.class.getName(),
 			"-D" + FilePreferencesFactory.ROOT_PROPERTY + "=" + preferences,
 			"-cp", testClasspath(), CalendarDefaultPreferencesTest.class.getName(), mode);
 		command.environment().remove("JAVA_TOOL_OPTIONS");
-		command.redirectErrorStream(true).redirectOutput(log.toFile());
+		command.redirectOutput(log.toFile()).redirectError(err.toFile());
 		Process child = command.start();
 		try {
-			assertTrue(child.waitFor(35, TimeUnit.SECONDS), () -> "preference child did not exit: " + mode);
-			assertEquals(0, child.exitValue(), () -> readLog(log));
-			assertTrue(readLog(log).contains("CALENDAR_DEFAULTS_CHILD_OK " + mode));
+			var evidence = (java.util.function.Supplier<String>) () -> "mode=" + mode + ", zone=" + zone
+				+ ", java=" + System.getProperty("java.runtime.version") + ", child=" + (child.isAlive() ? "running" : child.exitValue())
+				+ "\nstdout: " + describe(log) + "\nstderr: " + describe(err);
+			assertTrue(child.waitFor(35, TimeUnit.SECONDS), evidence);
+			assertEquals(0, child.exitValue(), evidence);
+			assertTrue(Files.readString(log, java.nio.charset.StandardCharsets.ISO_8859_1).lines()
+				.anyMatch(("CALENDAR_DEFAULTS_CHILD_OK " + mode)::equals), evidence);
 		} finally {
 			if (child.isAlive()) child.destroyForcibly();
 		}
 	}
 
-	private static String readLog(Path path) {
-		try { return Files.readString(path); }
+	/**
+	 * Describes a child stream in a bounded form: its size and at most the last
+	 * {@value #EVIDENCE_TAIL_BYTES} bytes, with bytes outside printable ASCII
+	 * written as {@code \xNN}. That is enough to see an encoding mismatch without
+	 * copying a whole log into the failure message.
+	 */
+	private static String describe(Path path) {
+		try {
+			byte[] bytes = Files.readAllBytes(path);
+			int from = Math.max(0, bytes.length - EVIDENCE_TAIL_BYTES);
+			StringBuilder text = new StringBuilder();
+			for (int i = from; i < bytes.length; i++) {
+				int value = bytes[i] & 0xFF;
+				if (value == '\n' || value == '\t' || (value >= 0x20 && value < 0x7F)) text.append((char) value);
+				else if (value != '\r') text.append(String.format("\\x%02X", value));
+			}
+			return bytes.length + " bytes" + (from > 0 ? ", last " + (bytes.length - from) + " shown" : "") + "\n" + text;
+		}
 		catch (Exception failure) { return failure.toString(); }
 	}
 

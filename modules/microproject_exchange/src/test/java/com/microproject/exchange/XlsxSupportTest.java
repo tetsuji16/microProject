@@ -44,6 +44,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -288,6 +289,9 @@ public class XlsxSupportTest {
 			writeRow(tasks, 3, 3.0, 3.0, null, "OtherSucc", null);
 			writeRow(tasks, 4, 4.0, 4.0, null, "PercentSucc", null);
 			writeRow(tasks, 5, 5.0, 5.0, null, "ElapsedSucc", null);
+			writeRow(tasks, 6, 6.0, 6.0, null, "TextMillisSucc", null);
+			writeRow(tasks, 7, 7.0, 7.0, null, "ElapsedYearSucc", null);
+			writeRow(tasks, 8, 8.0, 8.0, null, "EncodedTextSucc", null);
 			org.apache.poi.ss.usermodel.Sheet resources = workbook.createSheet("Resources");
 			writeRow(resources, 0, "UID", "ID", "Name", "Notes", "Group", "Email", "MaxUnits");
 			org.apache.poi.ss.usermodel.Sheet assignments = workbook.createSheet("Assignments");
@@ -298,6 +302,11 @@ public class XlsxSupportTest {
 			writeRow(deps, 2, 3.0, 1.0, 0.0, "-1.0h");           // negative lead
 			writeRow(deps, 3, 4.0, 1.0, 0.0, "50.0%");           // MPXJ percent form
 			writeRow(deps, 4, 5.0, 1.0, 0.0, "2.0ed");           // elapsed
+			writeRow(deps, 5, 6.0, 1.0, 0.0, "-3600250");       // summary writer uses text cells
+			writeRow(deps, 6, 7.0, 1.0, 0.0, "1ey");
+			// older writers stored the encoded long (unit flags in bits 57+) as a text cell
+			writeRow(deps, 7, 8.0, 1.0, 0.0, String.valueOf(com.microproject.datatype.Duration.getInstance(2,
+					com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS)));
 			workbook.write(out);
 		}
 
@@ -310,14 +319,28 @@ public class XlsxSupportTest {
 		}
 
 		assertEquals(2L * 24L * 60L * 60L * 1000L,
-				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("Succ").getPredecessors().get(0).getLag()));
+				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("Succ").getPredecessors().get(0).getLag(), null));
 		assertEquals(-1L * 60L * 60L * 1000L,
-				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("OtherSucc").getPredecessors().get(0).getLag()));
+				com.microproject.exchange.mpx.converter.MpxUtils.toMillis(byName.get("OtherSucc").getPredecessors().get(0).getLag(), null));
 		org.mpxj.Duration percentLag = byName.get("PercentSucc").getPredecessors().get(0).getLag();
 		assertEquals(org.mpxj.TimeUnit.PERCENT, percentLag.getUnits());
 		assertEquals(50.0, percentLag.getDuration(), 0.0001);
+		var textLag = byName.get("TextMillisSucc").getPredecessors().get(0).getLag();
+		assertEquals(-3_600_250L, com.microproject.exchange.normalize.ExternalDuration.toMillis(textLag, null));
+		org.mpxj.Duration encodedTextLag = byName.get("EncodedTextSucc").getPredecessors().get(0).getLag();
+		assertEquals(org.mpxj.TimeUnit.DAYS, encodedTextLag.getUnits());
+		// Same decoding as a numeric cell holding the encoded long: two working days, not about 2^57 ms.
+		assertEquals(com.microproject.datatype.Duration.millis(com.microproject.datatype.Duration.getInstance(2,
+				com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS)) / 60000.0,
+				encodedTextLag.getDuration(), 0.0001);
+		var yearLag = byName.get("ElapsedYearSucc").getPredecessors().get(0).getLag();
+		long yearMillis = com.microproject.datatype.Duration.millis(
+				com.microproject.exchange.normalize.ExternalDuration.toMillis(yearLag, null));
+		assertEquals(31_536_000_000L, yearMillis);
+		assertEquals(com.microproject.exchange.normalize.ExternalDuration.parseMspdiMillis("P1Y").longValue(), yearMillis);
 		org.mpxj.Duration elapsedLag = byName.get("ElapsedSucc").getPredecessors().get(0).getLag();
-		assertEquals(2L * 24L * 60L * 60L * 1000L, com.microproject.exchange.mpx.converter.MpxUtils.toMillis(elapsedLag));
+		assertEquals(2L * 24L * 60L * 60L * 1000L,
+				com.microproject.datatype.Duration.millis(com.microproject.exchange.mpx.converter.MpxUtils.toMillis(elapsedLag, null)));
 	}
 
 	@Test
@@ -1054,7 +1077,7 @@ public class XlsxSupportTest {
 	void fixedConstructionXlsxCanBeReadSavedAndReadAgain() throws Exception {
 		File fixture = findSample("Commercial construction project plan.xlsx");
 		ProjectFile original = new MicroProjectXlsxReader().read(fixture);
-		assertFalse(original.getTasks().isEmpty());
+		assertConstructionContractTask(original);
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		new MicroProjectXlsxWriter().write(original, output);
 		ProjectFile reopened = new MicroProjectXlsxReader().read(new ByteArrayInputStream(output.toByteArray()));
@@ -1062,6 +1085,21 @@ public class XlsxSupportTest {
 		assertEquals(original.getTasks().stream().map(Task::getName).toList(),
 			reopened.getTasks().stream().map(Task::getName).toList());
 		assertEquals(original.getResources().size(), reopened.getResources().size());
+		assertConstructionContractTask(reopened);
+	}
+
+	private static void assertConstructionContractTask(ProjectFile file) {
+		// Ground truth from the tracked fixture, not a value inferred from either reader.
+		Task contract = file.getTaskByUniqueID(3);
+		assertNotNull(contract, "the file must retain the contract task by its stable UID");
+		assertEquals("Receive notice to proceed and sign contract", contract.getName());
+		assertEquals(LocalDateTime.of(2000, 1, 3, 8, 0), contract.getStart());
+		assertEquals(LocalDateTime.of(2000, 1, 5, 17, 0), contract.getFinish());
+		assertEquals(100.0, contract.getPercentageComplete().doubleValue(), 0.0);
+		assertNotNull(contract.getParentTask());
+		assertEquals(Integer.valueOf(2), contract.getParentTask().getUniqueID());
+		assertEquals(List.of(1), contract.getResourceAssignments().stream()
+			.map(assignment -> assignment.getResourceUniqueID()).toList());
 	}
 
 	@Test
