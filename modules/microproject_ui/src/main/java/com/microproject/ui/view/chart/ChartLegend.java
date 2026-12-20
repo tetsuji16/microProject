@@ -71,7 +71,6 @@ import com.microproject.node.Node;
 import com.microproject.node.NodeList;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.transform.CommonTransformFactory;
-import com.microproject.node.transform.ViewConfiguration;
 import com.microproject.model.assignment.HasAssignmentsImpl;
 import com.microproject.model.assignment.HasTimeDistributedData;
 import com.microproject.model.resource.Resource;
@@ -149,9 +148,23 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	}
 
 	void rebuildTree() {
+		syncNamedFilter();
 		initTree();
 	}
 	
+	private void syncNamedFilter() {
+		if (filterComboBox == null)
+			return;
+		String id = chartInfo.getChartView().getFilterConfiguration().getTransform().getUserFilterId();
+		for (int i = 0; i < filterComboBox.getItemCount(); i++) {
+			if (filterComboBox.getItemAt(i) instanceof CommonTransformFactory option && option.getId().equals(id)) {
+				if (!option.equals(filterComboBox.getSelectedItem()))
+					filterComboBox.setSelectedItem(option);
+				return;
+			}
+		}
+	}
+
 	private void initTree() {
 		tree = new JTree(chartInfo.getCache());
 		tree.setExpandsSelectedPaths(true);
@@ -217,7 +230,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	void initControls() {
 		chartInfo.setAxisPanel(new AxisPanel(chartInfo));
 		filterComboBox=new TransformComboBox(null,MenuActionConstants.ACTION_CHOOSE_FILTER,TransformComboBoxModel.FILTER);
-		filterComboBox.setView(ViewConfiguration.getView(chartInfo.getMode().getViewAction()));
+		filterComboBox.setView(chartInfo.getChartView().getFilterConfiguration());
 		filterComboBox.addActionListener(new ActionListener() {
 
 			public void actionPerformed(ActionEvent e) {
@@ -225,7 +238,9 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 					return;
 		        TransformComboBox combo = (TransformComboBox) e.getSource();
 				CommonTransformFactory factory = (CommonTransformFactory)combo.getSelectedItem();
-				((TransformComboBoxModel)combo.getModel()).changeTransform(factory);
+				TransformComboBoxModel model = (TransformComboBoxModel) combo.getModel();
+				if (factory != null && !factory.getId().equals(model.getView().getTransform().getUserFilterId()))
+					model.changeTransform(factory);
 			}});
 		
 		initTree();

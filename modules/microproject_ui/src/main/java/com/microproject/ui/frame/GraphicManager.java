@@ -5736,6 +5736,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
 		if (frame == null) return null;
+		if (type == TransformComboBoxModel.FILTER && frame.getActiveBottomView() instanceof ChartView chart) {
+			java.awt.Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (frame.getActiveResourceGraphView() == chart
+				|| (focus != null && javax.swing.SwingUtilities.isDescendingFrom(focus, chart)))
+				return chart.getFilterConfiguration();
+		}
 		String viewId = frame.getTopViewId();
 		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
 		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)

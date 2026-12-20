@@ -41,7 +41,7 @@ import com.microproject.model.resource.Resource;
 import com.microproject.ui.view.chart.TimeChartPanel;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
@@ -65,6 +65,11 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 	MenuManager menuManager;
 	DocumentFrame documentFrame;
 	private ChartLegend chartLegend;
+	private final com.microproject.node.transform.ViewConfiguration filterConfiguration;
+
+	public com.microproject.node.transform.ViewConfiguration getFilterConfiguration() {
+		return filterConfiguration;
+	}
 	private Consumer<Object> transformerClosure;
 	/**
 	 * @param synchronizer 
@@ -80,6 +85,7 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 		chartInfo = new ChartInfo();
 		chartInfo.setProject(documentFrame.getProject());
 		chartInfo.setMode(mode);
+		filterConfiguration = com.microproject.node.transform.ViewConfiguration.createLocalView(mode.getViewAction());
 		chartInfo.setChartView(this);
 		chartInfo.setCache(getCache());
 		setDeltaDivider(GraphicConfiguration.getInstance().getRowChartHeaderWidth());
@@ -207,7 +213,7 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 	NodeModelCache cache = null;
 	public NodeModelCache getCache() {
 		if (cache == null)
-			cache = NodeModelCacheFactory.getInstance().createFilteredCache(documentFrame.getResourceNodeModelCache(),chartInfo.getMode().getViewAction(),transformerClosure);
+			cache = new ViewNodeModelCache(documentFrame.getResourceNodeModelCache(), chartInfo.getMode().getViewAction(), transformerClosure, filterConfiguration);
 		return cache;
 	}
 
