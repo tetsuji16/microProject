@@ -36,7 +36,6 @@ import java.awt.Stroke;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Line2D;
-import java.awt.geom.RoundRectangle2D;
 import java.awt.geom.Rectangle2D;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -110,7 +109,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private static final Logger logger = Logger.getLogger(GanttRenderer.class.getName());
 	private static final Stroke PROGRESS_LINE_STROKE = new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 	private static final Stroke PROGRESS_LINE_HALO_STROKE = new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-	private static final Stroke PROGRESS_BAR_STROKE = new BasicStroke(1.25f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 	private static final Stroke SPLIT_CONNECTOR_STROKE = new BasicStroke(1.0f, BasicStroke.CAP_BUTT,
 			BasicStroke.JOIN_MITER, 10.0f, new float[] { 1.5f, 2.5f }, 0.0f);
 	private static final int PROGRESS_LINE_POINT_SIZE = 6;
@@ -361,22 +359,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return TexturedShapeRenderer.draw(shape, g2, w, h, x, y, paint, strokeColor, isTextureEnabled());
 	}
 
-	private void drawIndividualMilestoneShape(String shapeName, Graphics2D g2, double size, double x, double y,
-			Color fillColor, Color strokeColor) {
-		Shape path = GanttRendererSupport.individualMilestoneShape(shapeName, size, x, y);
-		if (path == null)
-			return;
-		Color oldColor = g2.getColor();
-		try {
-			g2.setColor(fillColor);
-			g2.fill(path);
-			g2.setColor(strokeColor);
-			g2.draw(path);
-		} finally {
-			g2.setColor(oldColor);
-		}
-	}
-
 	private boolean shouldSuppressTaskBarForAssignments(GraphicNode node, BarFormat format) {
 		return GanttRendererSupport.shouldSuppressTaskBarForAssignments(
 				getNodeImpl(node),
@@ -402,123 +384,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		// A chosen middle color styles the task bar, not the progress overlay.
 		Color track = progressRatio < 1.0d && !hasIndividualColor
 				? palette.getProgressTrackColor(taskColor) : taskColor;
-		paintCapsuleBar(g2, bounds, track, accentColor, true);
-	}
-
-	private void paintCapsuleBar(Graphics2D g2, Rectangle2D bounds, Color fillColor, Color accentColor, boolean backgroundLayer) {
-		if (g2 == null || bounds == null)
-			return;
-
-		Paint oldPaint = g2.getPaint();
-		Color oldColor = g2.getColor();
-		double arc = Math.min(bounds.getHeight(), bounds.getWidth());
-		try {
-			RoundRectangle2D outer = new RoundRectangle2D.Double(
-					bounds.getX(),
-					bounds.getY(),
-					bounds.getWidth(),
-					bounds.getHeight(),
-					arc,
-					arc);
-			Paint outerPaint = createBarPaint(fillColor, bounds, backgroundLayer);
-			if (outerPaint instanceof Color)
-				g2.setColor((Color)outerPaint);
-			else
-				g2.setPaint(outerPaint);
-			g2.fill(outer);
-
-			if (!backgroundLayer)
-				return;
-
-			double inset = Math.max(0.75d, bounds.getHeight() * 0.12d);
-			double innerWidth = Math.max(1.0d, bounds.getWidth() - inset * 2.0d);
-			double innerHeight = Math.max(1.0d, bounds.getHeight() - inset * 2.0d);
-			RoundRectangle2D inner = new RoundRectangle2D.Double(
-					bounds.getX() + inset,
-					bounds.getY() + inset,
-					innerWidth,
-					innerHeight,
-					Math.min(innerHeight, innerWidth),
-					Math.min(innerHeight, innerWidth));
-			Paint innerPaint = createBarPaint(fillColor, inner.getBounds2D(), false);
-			if (innerPaint instanceof Color)
-				g2.setColor((Color)innerPaint);
-			else
-				g2.setPaint(innerPaint);
-			g2.fill(inner);
-
-			g2.setColor(accentColor);
-			g2.draw(inner);
-		} finally {
-			g2.setPaint(oldPaint);
-			g2.setColor(oldColor);
-		}
-	}
-
-	private void paintSummaryBar(Graphics2D g2, Rectangle2D bounds, Color barColor, Color progressColor,
-			Color accentColor, double progressRatio) {
-		if (g2 == null || bounds == null)
-			return;
-
-			Paint oldPaint = g2.getPaint();
-			Color oldColor = g2.getColor();
-			try {
-				Color baseColor = barColor == null ? palette.getProjectLineColor() : barColor;
-				Color progressBaseColor = palette.getSummaryProgressColor(progressColor == null ? baseColor : progressColor);
-				Color summaryFill = palette.getSummaryBackgroundColor(baseColor);
-				Color summaryStroke = accentColor == null ? baseColor : accentColor;
-			Rectangle2D backgroundBand = new Rectangle2D.Double(
-					bounds.getX(),
-					bounds.getY(),
-					bounds.getWidth(),
-					bounds.getHeight());
-			Paint backgroundPaint = createBarPaint(summaryFill, bounds, false);
-			if (backgroundPaint instanceof Color)
-				g2.setColor((Color)backgroundPaint);
-			else
-				g2.setPaint(backgroundPaint);
-			g2.fill(backgroundBand);
-
-			Rectangle2D progressBounds = GanttBarSupport.summaryProgressBounds(bounds, progressRatio);
-			if (progressBounds != null) {
-				Rectangle2D progressBand = new Rectangle2D.Double(
-						progressBounds.getX(),
-						progressBounds.getY(),
-						progressBounds.getWidth(),
-						progressBounds.getHeight());
-				Paint progressPaint = createBarPaint(progressBaseColor, progressBand.getBounds2D(), false);
-				if (progressPaint instanceof Color)
-					g2.setColor((Color)progressPaint);
-				else
-					g2.setPaint(progressPaint);
-				g2.fill(progressBand);
-				paintProgressIndicator(g2, progressBand);
-			}
-
-			g2.setColor(summaryStroke);
-			g2.draw(backgroundBand);
-		} finally {
-			g2.setPaint(oldPaint);
-			g2.setColor(oldColor);
-		}
+		GanttShapePainter.paintCapsule(g2, bounds, track, accentColor, true, palette, isTextureEnabled());
 	}
 
 	static void paintProgressIndicator(Graphics2D g2, Rectangle2D bounds) {
-		if (g2 == null || bounds == null || bounds.getWidth() <= 0.0d)
-			return;
-		Color oldColor = g2.getColor();
-		Stroke oldStroke = g2.getStroke();
-		try {
-			double inset = Math.min(2.0d, bounds.getWidth() / 2.0d);
-			double startX = bounds.getX() + inset;
-			double endX = Math.max(startX, bounds.getMaxX() - inset);
-			g2.setColor(Color.BLACK);
-			g2.setStroke(PROGRESS_BAR_STROKE);
-			g2.draw(new Line2D.Double(startX, bounds.getCenterY(), endX, bounds.getCenterY()));
-		} finally {
-			g2.setColor(oldColor);
-			g2.setStroke(oldStroke);
-		}
+		GanttShapePainter.paintProgressIndicator(g2, bounds);
 	}
 
 	private boolean shouldPaintProgressOverlay(GraphicNode node, BarFormat format) {
@@ -773,7 +643,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 					double progressRatio = intervalProgressRatio;
 					Color progressFillColor = resolveProgressFillColor(node);
 					if ("Bar.summary".equals(format.getId()))
-						paintSummaryBar(g2, summaryBounds, statusColor, progressFillColor, accentColor, progressRatio);
+						GanttShapePainter.paintSummary(g2, summaryBounds, statusColor, progressFillColor, accentColor,
+								progressRatio, palette, isTextureEnabled());
 					else if (GanttBarSupport.shouldUseModernCapsuleBar(format))
 						paintTaskCapsuleTrack(g2, barBounds, statusColor, accentColor, progressRatio,
 								getIndividualBarFormat(node, format).getMiddleRgb() != null);
@@ -785,7 +656,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 						double progressHeight = config.getGanttProgressBarHeight();
 						Rectangle2D progressBounds = GanttBarSupport.progressOverlayBounds(x, y, width, progressHeight, progressRatio);
 						if (progressBounds != null) {
-							paintCapsuleBar(g2, progressBounds, progressFillColor, accentColor, false);
+							GanttShapePainter.paintCapsule(g2, progressBounds, progressFillColor, accentColor, false, palette, isTextureEnabled());
 							paintProgressIndicator(g2, progressBounds);
 						}
 					}
@@ -802,7 +673,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 					getIndividualBarFormat(node, format).getMilestoneShapeName(), defaultMilestoneShape);
 			if (format.getStart()!=null) {
 				if (milestoneShape != null && getNodeImpl(node) instanceof Task task && task.isMilestone())
-					drawIndividualMilestoneShape(milestoneShape, g2, dw, x, y, startColor, startColor);
+					GanttShapePainter.drawMilestone(milestoneShape, g2, dw, x, y, startColor, startColor);
 				else
 					drawConfiguredShape(format.getStart(), g2, dw, height, x, y, startColor, startColor, new Rectangle2D.Double(x, y - height / 2.0, dw, height), false);
 			}

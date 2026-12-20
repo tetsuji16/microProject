@@ -3682,6 +3682,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				BaseView view = getActiveSheetView();
 				if (view == null || !view.supportsProjectSummaryTaskToggle()) return;
 				view.setProjectSummaryTaskVisible(!view.isProjectSummaryTaskVisible());
+				if (view instanceof GanttView ganttView) ganttView.storeProjectSummaryTaskVisibility();
+				else if (view instanceof UsageDetailView usageView) usageView.storeProjectSummaryTaskVisibility();
 				syncGanttViewRibbonState();
 			}
 		};
