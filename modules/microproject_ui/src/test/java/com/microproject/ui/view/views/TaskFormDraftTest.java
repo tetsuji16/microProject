@@ -50,6 +50,35 @@ class TaskFormDraftTest {
         SwingUtilities.invokeAndWait(body);
         body.get();
     }
+    @Test void detailsProfileProjectsTrackingAndSuccessorsWithoutMakingChanges() throws Exception { run(f -> {
+        var next = f.project().createScriptedTask();
+        next.setName("Following");
+        try {
+            com.microproject.model.dependency.DependencyService.getInstance().newDependency(f.task(), next,
+                com.microproject.model.dependency.DependencyType.FS, 0L, this);
+        } catch (Exception e) { throw new AssertionError(e); }
+        f.undo().discardAllEdits();
+        boolean dirty = f.project().needsSaving();
+        var form = new TaskFormView(f.project(), null, true);
+        form.showSelection(f.row());
+        assertEquals("TaskDetailsForm", form.getViewName());
+        assertNull(find(f.form(), JTextField.class, "Field.deadline"));
+        for (String field : java.util.List.of("Field.wbs", "Field.deadline", "Field.constraintType",
+                    "Field.constraintDate", "Field.actualStart", "Field.actualFinish", "Field.percentComplete")) {
+            JTextField input = find(form, JTextField.class, field);
+            assertNotNull(input, field);
+            assertFalse(input.isEditable(), field);
+        }
+        JTable successors = find(form, JTable.class, "TaskDetailsForm.successors");
+        assertNotNull(successors);
+        assertEquals(1, successors.getRowCount());
+        assertTrue(successors.getValueAt(0, 0).toString().endsWith("Following"));
+        form.showSelection(null);
+        assertEquals(0, successors.getRowCount());
+        assertEquals("", find(form, JTextField.class, "Field.deadline").getText());
+        assertEquals(dirty, f.project().needsSaving());
+        assertFalse(f.undo().canUndo());
+    }); }
     @Test void focusIsNotOk() throws Exception { run(f -> {
         f.name().setText("Draft");
         var v=f.name().getInputVerifier();

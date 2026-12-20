@@ -61,19 +61,27 @@ import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_FORM;
 public final class TaskFormView extends JPanel implements BaseView {
 
 	private static final long serialVersionUID = 1L;
-	private static final String[] TASK_FIELDS = {
+	private static final String[] STANDARD_FIELDS = {
 		"Field.name", "Field.duration", "Field.start", "Field.finish", "Field.effortDriven"
 	};
+	private static final String[] DETAIL_FIELDS = {
+		"Field.name", "Field.duration", "Field.start", "Field.finish", "Field.effortDriven",
+		"Field.constraintType", "Field.constraintDate", "Field.deadline", "Field.wbs",
+		"Field.actualStart", "Field.actualFinish", "Field.percentComplete"
+	};
+	private final String viewName;
+	private final String[] taskFields;
 	private final Project project;
 	private final JLabel rowState = new JLabel();
-	private final JTextField[] fields = new JTextField[TASK_FIELDS.length];
+	private final JTextField[] fields;
 	private final DefaultTableModel assignments;
 	private final DefaultTableModel predecessors;
+	private final DefaultTableModel successors;
 
 	// Editing support
 	private static final Logger LOG = Logger.getLogger(TaskFormView.class.getName());
-	private final String[] initial = new String[TASK_FIELDS.length];
-	private final Object[] expected = new Object[TASK_FIELDS.length];
+	private final String[] initial;
+	private final Object[] expected;
 	private Node editingRow;
 	private long editingId;
 	private boolean rendering;
@@ -87,22 +95,37 @@ public final class TaskFormView extends JPanel implements BaseView {
 	private boolean hasUncommittedEdits;
 
 	public TaskFormView(Project project, DocumentFrame documentFrame) {
+		this(project, documentFrame, false);
+	}
+
+	public TaskFormView(Project project, DocumentFrame documentFrame, boolean detailed) {
 		super(new BorderLayout(0, 6));
+		viewName = detailed ? "TaskDetailsForm" : ACTION_TASK_FORM;
+		taskFields = detailed ? DETAIL_FIELDS : STANDARD_FIELDS;
+		fields = new JTextField[taskFields.length];
+		initial = new String[taskFields.length];
+		expected = new Object[taskFields.length];
 		this.project = project;
 		this.documentFrame = documentFrame;
-		setName(ACTION_TASK_FORM);
+		setName(viewName);
 		setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
 		// Header with task fields
 		JPanel header = new JPanel(new BorderLayout(0, 4));
-		JPanel fieldList = new JPanel(new GridLayout(2, fields.length, 6, 2));
+		int columns = detailed ? 4 : fields.length;
+		JPanel fieldList = new JPanel(new GridLayout(detailed ? 0 : 2, columns, 6, 2));
 		for (int i = 0; i < fields.length; i++) {
-			JLabel label = new JLabel(Messages.getString(TASK_FIELDS[i]));
+			JLabel label = new JLabel(Messages.getString(taskFields[i]));
 			JTextField input = new JTextField(8);
-			input.setName(TASK_FIELDS[i]);
+			input.setName(taskFields[i]);
 			input.setEditable(true);
 			label.setLabelFor(input);
-			fieldList.add(label);
+			if (detailed) {
+				JPanel cell = new JPanel(new BorderLayout(0, 2));
+				cell.add(label, BorderLayout.NORTH);
+				cell.add(input, BorderLayout.CENTER);
+				fieldList.add(cell);
+			} else fieldList.add(label);
 			fields[i] = input;
 			// Add input verifier for validation
 			addFieldVerifier(input, i);
@@ -113,9 +136,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 				@Override public void changedUpdate(javax.swing.event.DocumentEvent e) { onFieldEdited(); }
 			});
 		}
-		for (JTextField field : fields) {
-			fieldList.add(field);
-		}
+		if (!detailed) for (JTextField field : fields) fieldList.add(field);
 		header.add(rowState, BorderLayout.NORTH);
 		header.add(fieldList, BorderLayout.CENTER);
 		add(header, BorderLayout.NORTH);
@@ -124,9 +145,12 @@ public final class TaskFormView extends JPanel implements BaseView {
 		assignments = readModel(label("TaskForm.resources"), label("TaskForm.units"));
 		predecessors = readModel(label("TaskForm.predecessors"), label("TaskForm.dependencyType"),
 			Messages.getString("Field.lag"));
-		JPanel grids = new JPanel(new GridLayout(1, 2, 6, 0));
+		successors = detailed ? readModel(Messages.getString("Field.successors"), label("TaskForm.dependencyType"),
+			Messages.getString("Field.lag")) : null;
+		JPanel grids = new JPanel(new GridLayout(1, detailed ? 3 : 2, 6, 0));
 		grids.add(table("TaskForm.assignments", assignments));
 		grids.add(table("TaskForm.dependencies", predecessors));
+		if (successors != null) grids.add(table("TaskDetailsForm.successors", successors));
 		add(grids, BorderLayout.CENTER);
 
 		// Button panel (OK, Next, Cancel)
@@ -209,7 +233,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 			@Override public boolean verify(JComponent component) {
 				if (editingTask == null || !changed(index)) return true;
 				try {
-					validateDraft(index, Configuration.getFieldFromId(TASK_FIELDS[index]), context());
+					validateDraft(index, Configuration.getFieldFromId(taskFields[index]), context());
 					input.setToolTipText(null);
 					return true;
 				} catch (FieldParseException failure) {
@@ -250,7 +274,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 		Task task = row != null && !row.isVoid() && row.getImpl() instanceof Task selected ? selected : null;
 		rowState.setText(task == null ? label("TaskForm.selectTask") : task.getId() + "  " + task.getName());
 		for (int i = 0; i < fields.length; i++) {
-			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
+			Field field = Configuration.getFieldFromId(taskFields[i]);
 			fields[i].setText(task == null || field == null ? "" : field.getText(task, context()));
 			fields[i].setToolTipText(null);
 			initial[i] = fields[i].getText();
@@ -267,15 +291,15 @@ public final class TaskFormView extends JPanel implements BaseView {
 				}
 			}
 		}
+		if (successors != null) successors.setRowCount(0);
 		if (task != null) {
-			for (var value : task.getPredecessorList()) {
-				if (value instanceof Dependency relation && relation.getPredecessor() instanceof Task prior) {
-					String lag = ((DurationFormat) DurationFormat.getSignedInstance()).format(
-						new Duration(relation.getLag()), new StringBuffer(), new FieldPosition(0),
-						task.getProject().getDurationDefaults()).toString();
-					predecessors.addRow(new Object[] { prior.getId() + "  " + prior.getName(),
-						DependencyType.mapValueToString(relation.getDependencyType()), lag });
-				}
+			for (var value : task.getPredecessorList())
+				if (value instanceof Dependency relation && relation.getPredecessor() instanceof Task prior)
+					addRelation(predecessors, task, relation, prior);
+			if (successors != null) {
+				for (var value : task.getSuccessorList())
+					if (value instanceof Dependency relation && relation.getSuccessor() instanceof Task next)
+						addRelation(successors, task, relation, next);
 			}
 		}
 
@@ -284,6 +308,14 @@ public final class TaskFormView extends JPanel implements BaseView {
 		editingId = task == null ? 0 : task.getUniqueId();
 		hasUncommittedEdits = false;
 		updateButtonState();
+	}
+
+	private static void addRelation(DefaultTableModel target, Task task, Dependency relation, Task other) {
+		String lag = ((DurationFormat) DurationFormat.getSignedInstance()).format(
+			new Duration(relation.getLag()), new StringBuffer(), new FieldPosition(0),
+			task.getProject().getDurationDefaults()).toString();
+		target.addRow(new Object[] { other.getId() + "  " + other.getName(),
+			DependencyType.mapValueToString(relation.getDependencyType()), lag });
 	}
 
 	private boolean promptDiscardChanges() {
@@ -357,11 +389,11 @@ public final class TaskFormView extends JPanel implements BaseView {
 				Object[] values = new Object[fields.length];
 				boolean schedule = false;
 				for (int i = 0; i < fields.length; i++) {
-					Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
+					Field field = Configuration.getFieldFromId(taskFields[i]);
 					if (field == null || !Objects.deepEquals(expected[i], currentValue(editingTask, field, context)))
 						throw new FieldParseException(Messages.getString("Message.invalidInput"));
 					if (!changed(i)) continue;
-					if (field.isReadOnly(editingRow, project.getTaskModel(), context))
+					if (i >= STANDARD_FIELDS.length || field.isReadOnly(editingRow, project.getTaskModel(), context))
 						throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
 					Object value = validateDraft(i, field, context);
 					if (Objects.deepEquals(value, expected[i])) continue;
@@ -370,7 +402,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 					if (field.isDate() && !initial[i].isBlank()
 						&& value.equals(FieldConverter.convert(initial[i], field.getDisplayType(), context))) continue;
 					values[i] = value;
-					schedule |= TaskSheetScheduleWorkflow.isScheduleField(TASK_FIELDS[i]);
+					schedule |= TaskSheetScheduleWorkflow.isScheduleField(taskFields[i]);
 				}
 				if (java.util.Arrays.stream(values).allMatch(Objects::isNull)) return false;
 				apply(values, schedule, context);
@@ -397,10 +429,10 @@ public final class TaskFormView extends JPanel implements BaseView {
 		try {
 			for (int i = 0; i < fields.length; i++) {
 				if (values[i] == null) continue;
-				Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
+				Field field = Configuration.getFieldFromId(taskFields[i]);
 				if (field.isReadOnly(editingRow, project.getTaskModel(), context))
 					throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
-				boolean scheduled = TaskSheetScheduleWorkflow.isScheduleField(TASK_FIELDS[i]);
+				boolean scheduled = TaskSheetScheduleWorkflow.isScheduleField(taskFields[i]);
 				project.getTaskModel().setFieldValue(field, editingRow, this, values[i], context,
 					scheduled ? NodeModel.EVENT : NodeModel.NORMAL);
 			}
@@ -466,8 +498,11 @@ public final class TaskFormView extends JPanel implements BaseView {
 		nextButton.setEnabled(editingTask != null && !hasUncommittedEdits);
 		cancelButton.setEnabled(hasUncommittedEdits);
 		for (int i = 0; i < fields.length; i++) {
-			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
-			fields[i].setEnabled(editable && field != null && !field.isReadOnly(editingRow, project.getTaskModel(), context()));
+			Field field = Configuration.getFieldFromId(taskFields[i]);
+			boolean writableField = editable && i < STANDARD_FIELDS.length && field != null
+				&& !field.isReadOnly(editingRow, project.getTaskModel(), context());
+			fields[i].setEnabled(writableField || i >= STANDARD_FIELDS.length && editingTask != null && field != null);
+			fields[i].setEditable(writableField);
 		}
 	}
 
@@ -488,7 +523,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 	@Override public int getScale() { return -1; }
 	@Override public SpreadSheet getSpreadSheet() { return null; }
 	@Override public boolean hasNormalMinWidth() { return true; }
-	@Override public String getViewName() { return ACTION_TASK_FORM; }
+	@Override public String getViewName() { return viewName; }
 	@Override public boolean showsTasks() { return true; }
 	@Override public boolean showsResources() { return false; }
 	@Override public void onActivate(boolean activate) { if (!activate) showSelection(null); }
