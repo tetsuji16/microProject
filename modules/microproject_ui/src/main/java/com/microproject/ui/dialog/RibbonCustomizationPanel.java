@@ -120,10 +120,10 @@ final class RibbonCustomizationPanel extends CustomizeSupport.Page {
 		resetMenu.setName("ribbonCustomizeResetMenu");
 		resetMenu.add(resetTabItem);
 		resetMenu.add(resetAllItem);
-		reset.addActionListener(event -> {
+		reset.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(reset, resetMenu, () -> {
 			resetTabItem.setEnabled(selected() != null);
 			resetMenu.show(reset, 0, reset.getHeight());
-		});
+		}));
 		commandList.addListSelectionListener(event -> updateButtons());
 		tree.addTreeSelectionListener(event -> updateButtons());
 		tree.addTreeExpansionListener(new javax.swing.event.TreeExpansionListener() {

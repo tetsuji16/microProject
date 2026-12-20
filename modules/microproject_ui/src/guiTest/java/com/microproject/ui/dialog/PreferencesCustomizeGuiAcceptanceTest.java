@@ -213,6 +213,7 @@ class PreferencesCustomizeGuiAcceptanceTest {
 
 		// Reset of the selected tab: Cancel changes nothing, OK removes only that tab.
 		clickRow(tree, "Tab A", 2);
+		assertRepeatedMenuCloses("ribbonCustomizeReset", "ribbonCustomizeResetTab", "ribbonCustomizeResetMenu");
 		click(button("ribbonCustomizeReset"));
 		click(menuItem("ribbonCustomizeResetTab"));
 		answerConfirm(false);
@@ -291,6 +292,7 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		try {
 			PreferencesDialogBox dialog = openDialog(PreferencesDialogBox.CATEGORY_CUSTOMIZE_RIBBON);
 			awaitShowing("ribbonCustomizeTree", JTree.class);
+			assertRepeatedMenuCloses("ribbonCustomizeImportExport", "ribbonCustomizeExport", "ribbonCustomizeImportExportMenu");
 			click(button("ribbonCustomizeImportExport"));
 			click(menuItem("ribbonCustomizeExport"));
 			GuiAcceptanceSupport.await(() -> java.nio.file.Files.exists(file), "Export did not write the file");
@@ -668,6 +670,16 @@ class PreferencesCustomizeGuiAcceptanceTest {
 
 	private static AbstractButton button(String name) throws Exception {
 		return awaitShowing(name, AbstractButton.class);
+	}
+
+	private void assertRepeatedMenuCloses(String triggerName, String itemName, String menuName) throws Exception {
+		AbstractButton trigger = button(triggerName);
+		click(trigger);
+		menuItem(itemName);
+		click(trigger);
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(javax.swing.MenuSelectionManager.defaultManager()
+			.getSelectedPath()).noneMatch(entry -> entry instanceof javax.swing.JPopupMenu popup
+				&& popup.isShowing() && menuName.equals(popup.getName())), "repeated button must close " + menuName);
 	}
 
 	private static AbstractButton menuItem(String name) throws Exception {

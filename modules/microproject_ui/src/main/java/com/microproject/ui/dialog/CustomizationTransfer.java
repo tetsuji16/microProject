@@ -71,7 +71,8 @@ final class CustomizationTransfer {
 		menu.setName(namePrefix + "ImportExportMenu");
 		menu.add(importItem);
 		menu.add(exportItem);
-		button.addActionListener(event -> menu.show(button, 0, button.getHeight()));
+		button.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(button, menu,
+			() -> menu.show(button, 0, button.getHeight())));
 		return button;
 	}
 
