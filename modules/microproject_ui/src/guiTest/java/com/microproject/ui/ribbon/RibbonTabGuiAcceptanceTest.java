@@ -405,14 +405,15 @@ class RibbonTabGuiAcceptanceTest {
 		}
 		GuiAcceptanceSupport.await(popup::isVisible, commandId + " popup did not open");
 		if (proxy == null && "RibbonReportRecent".equals(commandId)) {
+			JPopupMenu recentPopup = popup;
 			clickCommand(robot, button);
 			robot.waitForIdle();
-			GuiAcceptanceSupport.await(() -> !popup.isVisible(), "second click reopened the Recent Reports popup");
+			GuiAcceptanceSupport.await(() -> !recentPopup.isVisible(), "second click reopened the Recent Reports popup");
 			clickCommand(robot, button);
 			GuiAcceptanceSupport.await(popup::isVisible, "third click did not reopen the Recent Reports popup");
 			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
-			GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the Recent Reports popup");
+			GuiAcceptanceSupport.await(() -> !recentPopup.isVisible(), "Escape did not close the Recent Reports popup");
 			clickCommand(robot, button);
 			GuiAcceptanceSupport.await(popup::isVisible, "Recent Reports did not reopen after Escape");
 		}
