@@ -440,7 +440,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private static double clamp(double value) { return Double.isFinite(value) ? Math.max(0D, Math.min(100D, value)) : 0D; }
 
 	static int observationCount(CriticalChainBufferChartPanel panel) { return panel.history.size(); }
-	static CriticalChainBufferHistory.Point currentPoint(Project project, CriticalChainService.Buffer buffer) { return pointFor(project, buffer); }
+	public static CriticalChainBufferHistory.Point currentPoint(Project project, CriticalChainService.Buffer buffer) { return pointFor(project, buffer); }
 	private static boolean isDark() {
 		return ColorLuminance.isDark(MicroProjectTheme.tokens().appBackground());
 	}

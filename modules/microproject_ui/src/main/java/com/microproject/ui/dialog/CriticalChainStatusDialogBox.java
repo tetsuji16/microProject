@@ -51,6 +51,9 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	private final Frame owner;
 	private final Surface surface;
 	private CriticalChainBufferChartPanel bufferChart;
+	private JButton recordObservation;
+	private CriticalChainBufferHistory.Point pendingObservation;
+	private java.util.function.BooleanSupplier measurementCurrent = () -> false;
 	private JButton retractObservation;
 	private JButton configureButton;
 	private final JButton close;
@@ -148,6 +151,8 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 
 	private void refreshButtons(boolean configured) {
 		buttons.removeAll();
+		recordObservation = null;
+		pendingObservation = null;
 		retractObservation = null;
 		if (!configured) {
 			if (configureButton == null) configureButton = createConfigureButton(owner, project, surface);
@@ -155,6 +160,10 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		} else {
 			addExportButtons();
 			if (surface == Surface.BUFFER_STATUS && project != null && !project.isReadOnly()) {
+				recordObservation = new JButton(UsabilityStrings.text("ccpm.recordObservation"));
+				recordObservation.setEnabled(false);
+				recordObservation.addActionListener(event -> recordMeasurement());
+				buttons.add(recordObservation);
 				retractObservation = new JButton(UsabilityStrings.text("ccpm.retractObservation"));
 				retractObservation.setActionCommand(MenuActionConstants.ACTION_CCPM_BUFFER_OBSERVATION_RETRACT);
 				retractObservation.setToolTipText(UsabilityStrings.text("ccpm.retractObservationTooltip"));
@@ -309,7 +318,8 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 					@Override protected void done() {
 						if (!acceptsAnalysis(request) || isCancelled()) return;
 						try {
-							CriticalChainService.Analysis analysis = service.finishAnalysis(pending, get());
+							var computed = get();
+							CriticalChainService.Analysis analysis = service.finishAnalysis(pending, computed);
 							if (!acceptsAnalysis(request)) return;
 							if (analysis == null) { analysisContent.message(request, "ccpm.analysisStale"); return; }
 							if (showsHistoryOnly(surface, analysis, service.findBaseline(project), service.findSettings(project))) {
@@ -323,6 +333,11 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 								chart = new JScrollPane(graph);
 							} else {
 								chart = bufferView(analysis);
+								measurementCurrent = () -> {
+									var now = service.finishAnalysis(pending, computed);
+									return now != null && now.projectBuffer() != null && pendingObservation != null
+										&& pendingObservation.sameObservation(CriticalChainBufferChartPanel.currentPoint(project, now.projectBuffer()));
+								};
 							}
 							analysisContent.display(request, surface, analysis, chart);
 							if (surface == Surface.BUFFER_STATUS) {
@@ -371,11 +386,14 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 
 	private CriticalChainBufferChartPanel bufferView(CriticalChainService.Analysis measurement) {
 		if (bufferChart == null) {
-			bufferChart = new CriticalChainBufferChartPanel(project);
+			bufferChart = CriticalChainBufferChartPanel.createPreview(project);
 			bufferChart.setSelectionListener(ignored -> updateRetractionEnabled());
 		}
 		if (measurement == null) bufferChart.showRecordedHistory();
 		else bufferChart.setAnalysis(measurement, true);
+		pendingObservation = measurement == null ? null : CriticalChainBufferChartPanel.currentPoint(project, measurement.projectBuffer());
+		measurementCurrent = () -> false;
+		if (recordObservation != null) recordObservation.setEnabled(pendingObservation != null && !alreadyRecorded(pendingObservation));
 		updateRetractionEnabled();
 		return bufferChart;
 	}
@@ -393,10 +411,36 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 		return false;
 	}
 
+	private boolean alreadyRecorded(CriticalChainBufferHistory.Point point) {
+		var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		if (history == null) return false;
+		var active = history.points();
+		return !active.isEmpty() && active.getLast().sameObservation(point);
+	}
+
+	private void recordMeasurement() {
+		if (pendingObservation == null || project.isReadOnly()) return;
+		if (!measurementCurrent.getAsBoolean()) {
+			pendingObservation = null;
+			recordObservation.setEnabled(false);
+			feedback.setText(UsabilityStrings.text("ccpm.analysisStale"));
+			return;
+		}
+		var result = new CriticalChainBufferHistoryService().record(project, pendingObservation);
+		if (!result.changed()) return;
+		pendingObservation = null;
+		recordObservation.setEnabled(false);
+		bufferChart.reloadHistory();
+		feedback.setText(UsabilityStrings.text("ccpm.observationRecorded"));
+		updateRetractionEnabled();
+	}
+
 	private void updateRetractionEnabled() {
 		if (retractObservation == null) return;
-		retractObservation.setEnabled(bufferChart != null && bufferChart.selectedPoint() != null
-			&& project != null && !project.isReadOnly());
+		var selected = bufferChart == null ? null : bufferChart.selectedPoint();
+		var history = project == null ? null : project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		retractObservation.setEnabled(selected != null && history != null && !project.isReadOnly()
+			&& history.points().stream().anyMatch(p -> p.observationId().equals(selected.observationId())));
 	}
 
 	private void retractSelectedObservation() {
