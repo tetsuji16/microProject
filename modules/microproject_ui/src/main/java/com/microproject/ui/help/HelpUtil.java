@@ -63,7 +63,7 @@ public class HelpUtil implements KeyEventDispatcher {
 		if (noHelp) return;
 		var manager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
 		manager.addKeyEventDispatcher(this);
-		manager.addPropertyChangeListener("activeWindow", event -> gesture.clear());
+		manager.addPropertyChangeListener("activeWindow", event -> gesture.cancel());
 				
 	}
 	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
@@ -147,15 +147,31 @@ public class HelpUtil implements KeyEventDispatcher {
 	static final class ContextGesture {
 		private Component owner;
 		private String topic;
+		private boolean suppressUntilRelease;
 
 		void clear() {
+			owner = null;
+			topic = null;
+			suppressUntilRelease = false;
+		}
+
+		void cancel() {
+			suppressUntilRelease |= topic != null;
 			owner = null;
 			topic = null;
 		}
 
 		boolean dispatch(KeyEvent event, Component activeOwner, java.util.function.Supplier<String> resolve,
 				java.util.function.Consumer<String> open) {
-			if (event.getKeyCode() != KeyEvent.VK_F1) return false;
+			int key = event.getKeyCode();
+			if (key != KeyEvent.VK_F1) {
+				if (event.getID() == KeyEvent.KEY_PRESSED && switch (key) {
+					case KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_ALT,
+						KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> true;
+					default -> false;
+				}) cancel();
+				return false;
+			}
 			boolean plain = !event.isConsumed() && event.getModifiersEx() == 0;
 			if (event.getID() == KeyEvent.KEY_RELEASED) {
 				String pending = plain && owner == activeOwner ? topic : null;
@@ -165,16 +181,23 @@ public class HelpUtil implements KeyEventDispatcher {
 				open.accept(pending);
 				return true;
 			}
-			// Other chords and windows must never be handled by context Help.
-			if (!plain || event.getID() != KeyEvent.KEY_PRESSED || activeOwner == null) return false;
-			if (owner != activeOwner) clear();
-			if (topic == null) {
+			if (event.getID() != KeyEvent.KEY_PRESSED) return false;
+			// Pass the whole modified chord through, even if bare F1 started first.
+			if (!plain) {
+				cancel();
+				if (event.getModifiersEx() != 0) suppressUntilRelease = true;
+				return false;
+			}
+			if (activeOwner == null) return false;
+			if (owner != activeOwner) cancel();
+			// After a canceled gesture an arriving bare down may still be native
+			// repeat. Do not rearm until an observable up. If the operating system
+			// routed up outside the app, the next tap only resets the cancellation.
+			if (!suppressUntilRelease && topic == null) {
 				topic = resolve.get();
 				if (topic == null) return false;
 				owner = activeOwner;
 			}
-			// Auto-repeat can send multiple presses. Release opens the topic once;
-			// losing the owning window cancels the handoff without a timer.
 			event.consume();
 			return true;
 		}
