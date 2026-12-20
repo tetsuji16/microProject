@@ -9,6 +9,7 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -132,6 +133,14 @@ class ReportChartRibbonGuiAcceptanceTest {
 			return null;
 		}));
 		boolean dirtyBeforeNavigation = onEdt(project::isDirty);
+		// Category choices carry the same command ID as direct toggles but are selectors.
+		SwingUtilities.invokeAndWait(() -> {
+			var item = new javax.swing.JMenuItem();
+			item.setActionCommand("RibbonHistogram");
+			manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM).actionPerformed(
+					new java.awt.event.ActionEvent(item, java.awt.event.ActionEvent.ACTION_PERFORMED, "RibbonHistogram"));
+		});
+		assertTrue(onEdt(() -> frame.getActiveBottomView() == histogram && histogram.isShowing()));
 		if (!onEdt(reportTab::isSelected)) click(robot, screenBounds(reportTab));
 		clickCommand(robot, "RibbonHistogram");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null
@@ -142,6 +151,19 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& ((Component) frame.getActiveTopView()).isShowing()), "Report did not replace the upper view");
 		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
+		// A queued action from report A must not change document B's current view.
+		SwingUtilities.invokeAndWait(() -> {
+			var peerUndo = new DataFactoryUndoController();
+			var peer = Project.createProject(ResourcePool.createRourcePool("second report document", peerUndo), peerUndo);
+			peer.initialize(false, false);
+			var peerFrame = manager.addProjectFrame(peer);
+			manager.setCurrentFrame(peerFrame);
+			peerFrame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET);
+			gantt.doClick(0);
+			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET, peerFrame.getTopViewId());
+			assertTrue(frame.getActiveTopView() == frame.getReportView());
+			manager.setCurrentFrame(frame);
+		});
 		click(robot, screenBounds(gantt));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
 				&& frame.getActiveTopView() == frame.getGanttView()

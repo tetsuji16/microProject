@@ -231,6 +231,8 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		javax.swing.JButton gantt = new javax.swing.JButton(Messages.getString("ReportView.ShowGantt"));
 		gantt.setName("reportShowGantt");
 		gantt.addActionListener(event -> {
+			if (documentFrame == null || documentFrame.getGraphicManager().getCurrentFrame() != documentFrame
+					|| documentFrame.getActiveTopView() != this) return;
 			var action = documentFrame.getMenuManager().getActionFromId(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT);
 			if (action != null && action.isEnabled()) action.actionPerformed(event);
 		});
