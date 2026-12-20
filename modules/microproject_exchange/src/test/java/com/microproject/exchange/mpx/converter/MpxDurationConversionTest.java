@@ -91,6 +91,18 @@ public class MpxDurationConversionTest {
 	}
 
 	@Test
+	public void convertedMinutesCannotSpillIntoTheFirstDurationFlagBit() {
+		for (int sign : new int[] {-1, 1}) {
+			long outside = sign * 144_115_188_075_855_872L;
+			double minutes = outside / 60_000D;
+			assertEquals("MPXJ duration is outside the supported millisecond range",
+				assertThrows(IllegalArgumentException.class, () -> millis(minutes, TimeUnit.MINUTES)).getMessage());
+			double inside = Math.nextAfter(minutes, 0D);
+			assertEquals(Math.round(inside * 60_000D), millis(inside, TimeUnit.MINUTES));
+		}
+	}
+
+	@Test
 	public void percentIsRejectedAsATimeSpanAndIgnoredAsADelay() {
 		org.mpxj.Duration percent = org.mpxj.Duration.getInstance(50, TimeUnit.PERCENT);
 		assertThrows(IllegalArgumentException.class, () -> ExternalDuration.toMillis(percent, DEFAULTS));
