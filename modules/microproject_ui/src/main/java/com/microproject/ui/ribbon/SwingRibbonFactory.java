@@ -229,6 +229,11 @@ public final class SwingRibbonFactory {
 		}
 	}
 
+	/** A fresh shell-owned Undo/Redo menu using this window's current history source, never a borrowed ribbon popup. */
+	public javax.swing.JPopupMenu createQuickAccessHistory(String id) {
+		return RibbonControlPopups.createQuickAccessHistory(id, () -> dropDownSource);
+	}
+
 	/**
 	 * The popup of the split button or menu registered for {@code id}, or {@code null}
 	 * when the command has none. For the quick access bar, whose buttons are drawn by
