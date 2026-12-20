@@ -129,6 +129,28 @@ class TimeSpreadSheetReadOnlyCellTest {
 		});
 	}
 
+	@Test
+	void usageTimeScaleUpdatesColumnsWithoutRetainingTheDataModel() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new com.microproject.undo.DataFactoryUndoController();
+			var pool = com.microproject.model.resource.ResourcePool.createRourcePool("usage-scale-test", undo);
+			var project = com.microproject.model.task.Project.createProject(pool, undo);
+			long start = java.time.Instant.parse("2025-01-06T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setEnd(start + 30L * 24 * 60 * 60 * 1000);
+			var coord = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			var sheet = new TimeSpreadSheet(project);
+			sheet.setModel(new StubTimeModel(false));
+			var columns = new TimeSpreadSheetColumnModel(sheet);
+			sheet.setColumnModel(columns);
+			sheet.setCoord(coord);
+			assertEquals(java.util.List.of(columns), java.util.Arrays.asList(coord.getTimeScaleListeners()));
+			assertTrue(coord.canZoomOut());
+			coord.zoomOut();
+			assertTrue(columns.getColumnCount() > 0, "zoom should materialize the usage date columns");
+		});
+	}
+
 	private static void assertReadOnlyCellIsReadable() {
 		JLabel cell = cell(FlatUiSupport.spreadsheetBodyBackground());
 		// CellUtility paints spreadsheetReadOnlyForeground() on a read-only cell,
