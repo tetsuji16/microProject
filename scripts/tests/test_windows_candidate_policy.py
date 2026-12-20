@@ -129,10 +129,14 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         owner = journey.index("$foreground -eq $picker.Owner", loop)
         pid = journey.index("WindowPid($foreground) -eq $ProcessId", owner)
         picker = journey.index("WindowPid($picker.Handle) -eq $ProcessId", pid)
-        activate = journey.index("SetForegroundWindow($picker.Handle)", picker)
+        activate = journey.index("ActivateOwnedPicker($picker.Handle, $picker.Owner, $ProcessId)", picker)
         ready = journey.index("::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)", activate)
         focus = journey.index("& $requireFilenameFocus", ready)
         paste = journey.index("Set-Clipboard -Value $Path", focus)
+        helper = journey[journey.index("public static void ActivateOwnedPicker"):journey.index("public static bool TryClickPickerEdit")]
+        for guard in ["foreground!=owner", "WindowPid(owner)!=expectedPid", "WindowPid(picker)!=expectedPid",
+                      "WindowFromPoint(p)!=picker", "IsWindowVisible(picker)", "IsWindowEnabled(picker)"]:
+            self.assertIn(guard, helper)
         self.assertLess(loop, owner)
         self.assertLess(activate, ready)
         self.assertLess(focus, paste)

@@ -89,6 +89,22 @@ public static class LegacyMpoNativeDialog {
       WindowPid(edit)==expectedPid && IsChild(picker,edit) && IsWindowEnabled(picker) &&
       IsWindowVisible(edit) && IsWindowEnabled(edit);
   }
+  public static void ActivateOwnedPicker(IntPtr picker, IntPtr owner, int expectedPid) {
+    IntPtr foreground=GetForegroundWindow();
+    if (foreground!=owner || WindowPid(owner)!=expectedPid || WindowPid(picker)!=expectedPid ||
+        !IsWindowVisible(picker) || !IsWindowEnabled(picker)) return;
+    SetForegroundWindow(picker);
+    if (GetForegroundWindow()==picker) return;
+    // The shell can take foreground back during initialization. Click only
+    // the verified native caption, never a file entry or another window.
+    Rectangle r=Bounds(picker);
+    if (r.Width<160 || r.Height<80) return;
+    var p=new POINT { X=r.Left+60, Y=r.Top+12 };
+    if (GetForegroundWindow()!=owner || WindowFromPoint(p)!=picker ||
+        !SetCursorPos(p.X,p.Y) || WindowFromPoint(p)!=picker ||
+        GetForegroundWindow()!=owner) return;
+    mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+  }
   public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {
     if (!ReadyForInput(picker,edit,expectedPid)) return false;
     Rectangle r=Bounds(edit);
@@ -242,7 +258,8 @@ function Invoke-NativeFilePicker {
   [void][LegacyMpoNativeDialog]::SetForegroundWindow($picker.Handle)
   $foregroundDeadline = [DateTime]::UtcNow.AddSeconds(5)
   while ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle -and [DateTime]::UtcNow -lt $foregroundDeadline) {
-    Start-Sleep -Milliseconds 50
+    [LegacyMpoNativeDialog]::ActivateOwnedPicker($picker.Handle, $picker.Owner, $ProcessId)
+    Start-Sleep -Milliseconds 100
   }
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
   $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -272,7 +289,7 @@ function Invoke-NativeFilePicker {
     if ($foreground -eq $picker.Owner -and
         [LegacyMpoNativeDialog]::WindowPid($foreground) -eq $ProcessId -and
         [LegacyMpoNativeDialog]::WindowPid($picker.Handle) -eq $ProcessId) {
-      [void][LegacyMpoNativeDialog]::SetForegroundWindow($picker.Handle)
+      [LegacyMpoNativeDialog]::ActivateOwnedPicker($picker.Handle, $picker.Owner, $ProcessId)
     }
     $ready = $matching[0].Visible -and $matching[0].Enabled -and $confirmed.Count -eq 1 -and
       $confirmed[0].Handle -eq $edit.Handle -and $confirmed[0].Parent -eq $edit.Parent -and
