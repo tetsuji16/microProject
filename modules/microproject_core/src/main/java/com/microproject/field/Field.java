@@ -453,70 +453,11 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	}
 
 	private String toText(Object value, Object object, FieldContext context) {
-		if (value == null)
-			return EMPTY_STRING;
-		if (defaultValue != null && hideZeroValues && defaultValue.equals(value))
-			return EMPTY_STRING;
-		Format f = getFormat(object);
-		if (f != null) {
-			if (context != null && context.getDurationDefaults() != null
-					&& f instanceof DurationFormat durationFormat && value instanceof Duration duration) {
-				if ("Field.duration".equals(getId()) && object instanceof com.microproject.model.task.NormalTask task)
-					duration = task.getDurationForDisplay();
-				return durationFormat.format(duration, context.getDurationDefaults());
-			}
-			if (context != null && context.getDurationDefaults() != null
-					&& f instanceof RateFormat rateFormat && value instanceof Rate rate)
-				return rateFormat.format(rate, new StringBuffer(), new java.text.FieldPosition(0),
-					context.getDurationDefaults()).toString();
-			return f.format(value);
-		} else {
-			if (isHyperlink())
-				return ((Hyperlink)value).toString();
-			if (value instanceof Boolean bool)
-				return BooleanText.label(getId(), bool); // Yes/No as Microsoft Project shows it
-			return FieldConverter.toString(value, getDisplayType(), null); // Convert
-																			// to
-																			// string
-		}
-	}
-
-	private static Double parsePercentText(String text) throws FieldParseException {
-		try {
-			Object parsed = parseWholeText(PercentFormat.getInstance(), text);
-			if (parsed instanceof Number number)
-				return Double.valueOf(number.doubleValue());
-		} catch (ParseException e) {
-			throw new FieldParseException(e);
-		}
-		throw new FieldParseException(text);
-	}
-
-	/** Parses the whole trimmed text; trailing unparsed characters are rejected. */
-	private static Object parseWholeText(Format format, String text) throws ParseException {
-		String trimmed = text.trim();
-		ParsePosition position = new ParsePosition(0);
-		Object value = format.parseObject(trimmed, position);
-		if (value == null || position.getIndex() == 0 || position.getIndex() != trimmed.length())
-			throw new ParseException("Unparseable value", Math.max(0, position.getErrorIndex() >= 0
-				? position.getErrorIndex() : position.getIndex()));
-		return value;
-	}
-
-	private static Object parseFormattedText(Format format, String text, FieldContext context)
-			throws ParseException {
-		if (context != null && context.getDurationDefaults() != null
-				&& (format instanceof DurationFormat || format instanceof RateFormat)) {
-			String trimmed = text.trim();
-			ParsePosition position = new ParsePosition(0);
-			Object value = format instanceof DurationFormat durationFormat
-				? durationFormat.parseObject(trimmed, position, context.getDurationDefaults())
-				: ((RateFormat) format).parseObject(trimmed, position, context.getDurationDefaults());
-			if (position.getIndex() == 0 || position.getIndex() != trimmed.length())
-				throw new ParseException("Unparseable value", Math.max(0, position.getErrorIndex()));
-			return value;
-		}
-		return parseWholeText(format, text);
+		java.util.function.Supplier<Duration> displayDuration = null;
+		if ("Field.duration".equals(getId()) && object instanceof com.microproject.model.task.NormalTask task)
+			displayDuration = task::getDurationForDisplay;
+		return FieldTextFormat.toText(value, getFormat(object), defaultValue, hideZeroValues, isHyperlink(), getId(),
+			getDisplayType(), displayDuration, context);
 	}
 
 	public String toExternalText(Object value,Object obj) {
@@ -581,14 +522,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	}
 
 	public String convertValueToStringUsingOptions(Object value) {
-		String result = (String) select.getKey(value);
-		if (result != null)
-			return result;
-		else if (value instanceof String)
-			return value.toString();
-		if (!dontLimitToChoices)
-			return NO_CHOICE;
-		return value.toString();
+		return FieldTextFormat.convertValueToStringUsingOptions(select, dontLimitToChoices, value, NO_CHOICE);
 	}
 
 	public int getSummaryForGroup() {
@@ -812,30 +746,9 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return;
 		}
 		Object value = preprocessText(object, textValue, context);
-		if (value == textValue) {
-			Format f = getFormat(object);
-			if (f != null) {
-				try {
-					value = parseFormattedText(f, textValue, context);
-				} catch (ParseException e) {
-					f = getSecondaryFormat(object); // allow money to parse as number too
-					boolean secondOK = false;
-					if (f != null) {
-						try {
-							value = parseWholeText(f, textValue);
-							secondOK = true;
-						} catch (ParseException e1) {
-						}
-					}
-					if (!secondOK)
-						throw new FieldParseException(e);
-				}
-			} else {
-				value = FieldConverter.convert(textValue, hasExternalType() ? externalType : internalType, context); // converts
-																														// to
-																														// Date
-			}
-		}
+		if (value == textValue)
+			value = FieldTextParser.parseText(textValue, getFormat(object), getSecondaryFormat(object),
+				hasExternalType() ? externalType : internalType, context); // converts to Date etc.
 		setInternalValueAndUpdate(object, this, value, context);
 	}
 
@@ -848,20 +761,9 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		}
 		Object object = node.getImpl();
 		Object value = preprocessText(object, textValue, context);
-		if (value == textValue) {
-			Format f = getFormat(object);
-			if (f != null) {
-				try {
-					value = parseFormattedText(f, textValue, context);
-				} catch (ParseException e) {
-					throw new FieldParseException(e);
-				}
-			} else {
-				value = FieldConverter.convert(textValue, hasExternalType() ? externalType : internalType, context); // converts
-																														// to
-																														// Date
-			}
-		}
+		if (value == textValue)
+			value = FieldTextParser.parseText(textValue, getFormat(object), null,
+				hasExternalType() ? externalType : internalType, context); // converts to Date etc.
 		setValue(node, nodeModel,this, value, context);
 	}
 
@@ -924,16 +826,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	/** The first parsing pass of {@link #setValue}: displayed text to the field's external value. */
 	private Object parseInput(Object object, Object value, FieldContext context) throws FieldParseException {
 		if (hasOptions()) {
-			if (value instanceof String text) value = preprocessText(object, text, context);
-		} else {
-			if (value instanceof String text && isPercent() && !isRate() && !text.isBlank())
-				value = parsePercentText(text); // same rules as the edited cell: "50" and "50%" both mean 50%
-			if (value instanceof String && hasExternalType()) // do a first pass, converting say, from string to Duration
-				value = FieldConverter.convert(value, externalType, context);
-			if (value == null)
-				throw new FieldParseException(errorMessage(value, object));
+			if (value instanceof String text)
+				value = preprocessText(object, text, context);
+			return value;
 		}
-		return value;
+		return FieldTextParser.parseInput(value, isPercent() && !isRate(), hasExternalType() ? externalType : null,
+			context, () -> errorMessage(null, object));
 	}
 
 	private void setInternalValueAndUpdate(Object object, Object source, Object value, FieldContext context) throws FieldParseException {
@@ -1288,13 +1186,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	}
 
 	public Object mapStringToValue(String textValue) {
-		if (select == null)
-			return null;
-		try {
-			return select.getValue(textValue);
-		} catch (InvalidChoiceException e) {
-			return null;
-		}
+		return FieldTextParser.mapStringToValue(select, textValue);
 	}
 
 	public String mapValueToString(Object value) {
@@ -1304,41 +1196,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 	}
 
 	protected Object preprocessText(Object object, String textValue, FieldContext context) throws FieldParseException {
-		if (context == null)
-			context = specialFieldContext;
-		Object value;
-		if (select != null) {
-			if (textValue == null)
-				return null;
-			if (textValue.trim().length() == 0 && select.isAllowNull()) // special
-																		// case
-				textValue = Select.EMPTY;
-
-			try {
-				value = select.getValue(textValue);
-			} catch (InvalidChoiceException e) {
-				throw new FieldParseException(invalidChoiceMessage(textValue));
-			}
-			if (value == null && (!select.isAllowNull() || textValue != Select.EMPTY))
-				throw new FieldParseException(invalidChoiceMessage(textValue));
-		} else if (this.isBoolean()) {
-			// A cleared cell means No, the default of a Yes/No field.
-			value = textValue == null || textValue.isBlank() ? Boolean.FALSE : BooleanText.parse(getId(), textValue);
-			if (value == null)
-				throw new FieldParseException(invalidChoiceMessage(textValue));
-		} else {
-			value = textValue;
-		}
-		return value;
+		return FieldTextParser.preprocess(select, isBoolean(), getId(), textValue);
 	}
 
 	/** Converts the displayed Yes/No text of a Boolean field to its value; unknown text is an invalid choice. */
 	public Boolean parseYesNo(String text) throws FieldParseException {
 		return (Boolean) preprocessText(null, text, null);
-	}
-
-	private static String invalidChoiceMessage(String value) {
-		return Messages.format("Format.labelValue", Messages.getString("Message.invalidChoice"), value);
 	}
 
 	public boolean isValidChoice(String textValue) {
@@ -2307,9 +2170,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		return extraCategory != null;
 	}
 	public Object convertValueForExport(Object value) {
-		if (value instanceof Duration duration)
-			value = Double.valueOf(duration.getAsDays());
-		return value;
+		return FieldTextFormat.convertValueForExport(value);
 	}
 
 	public final String getUrl() {
