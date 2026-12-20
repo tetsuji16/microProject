@@ -217,6 +217,168 @@ class RecurringTaskInsertionServiceTest {
 		}
 	}
 
+	/** #2687: a series scheduled on a chosen base calendar keeps that calendar and its times on every occurrence. */
+	@Test
+	void seriesOnAChosenCalendarKeepsCalendarAndTimesThroughRecalculationUndoRedoAndMpoReload() throws Exception {
+		long hours2 = 2L * 3_600_000L;
+		long june3 = start(2030, Calendar.JUNE, 3);
+		long june10 = start(2030, Calendar.JUNE, 10);
+		long hour = 3_600_000L;
+
+		for (boolean explicit : new boolean[] { false, true }) {
+			Project project = createProject();
+			// Reloading the previous MPO can replace the calendar registry.
+			var night = explicit ? createEveningCalendar() : null;
+			NodeModel nodeModel = project.getTaskModel();
+			NormalTask other = project.createScriptedTask();
+			other.setName("Other task");
+			project.recalculate();
+			long otherStart = other.getStart();
+			var projectCalendar = project.getWorkCalendar();
+			RecurringTaskSpec spec = new RecurringTaskSpec("Series 2687", june3, hours2,
+				RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 2,
+				Set.of(Integer.valueOf(Calendar.MONDAY)), explicit ? Long.valueOf(night.getUniqueId()) : null);
+			int before = project.getTaskList().size();
+
+			Node summaryNode = new RecurringTaskInsertionService().insertRecurringTasks(project, nodeModel, null,
+				project.getUndoController().getEditSupport(), spec);
+
+			List<NormalTask> children = new java.util.ArrayList<>();
+			for (Object child : nodeModel.getChildren(summaryNode)) children.add((NormalTask) ((Node) child).getImpl());
+			assertEquals(2, children.size());
+			long offset = explicit ? 10L * hour : 0L; // 08:00 or 18:00
+			long[] starts = { june3 + offset, june10 + offset };
+			assertSeries(children, starts, hours2, explicit ? night : null, "after insertion, explicit=" + explicit);
+			project.recalculate();
+			assertSeries(children, starts, hours2, explicit ? night : null, "after recalculation, explicit=" + explicit);
+
+			project.getUndoController().undo();
+			assertEquals(before, project.getTaskList().size(), "one Undo removes the whole series");
+			project.getUndoController().redo();
+			assertEquals(before + 3, project.getTaskList().size(), "one Redo restores the whole series");
+			project.recalculate();
+			assertSeries(children, starts, hours2, explicit ? night : null, "after Undo/Redo, explicit=" + explicit);
+			assertSame(projectCalendar, project.getWorkCalendar(), "the project calendar is unchanged");
+			assertEquals(otherStart, other.getStart(), "another task keeps its schedule");
+			assertEquals(null, other.getTaskCalendar());
+
+			java.io.File file = java.io.File.createTempFile("recurring-2687-", ".mpo");
+			file.deleteOnExit();
+			try (var output = new java.io.FileOutputStream(file)) {
+				new com.microproject.exchange.MpoFileImporter().saveProject(project, output);
+			}
+			var reader = new com.microproject.exchange.MpoFileImporter();
+			reader.setProjectFactory(com.microproject.model.task.ProjectFactory.getInstance());
+			Project reopened;
+			try (var input = new java.io.FileInputStream(file)) {
+				reopened = reader.loadProject(input);
+			}
+			reopened.recalculate();
+			List<NormalTask> reloaded = new java.util.ArrayList<>();
+			for (NormalTask child : children) reloaded.add((NormalTask) reopened.findByUniqueId(child.getUniqueId()));
+			for (int i = 0; i < reloaded.size(); i++) {
+				assertEquals(new java.util.Date(starts[i]), new java.util.Date(reloaded.get(i).getStart()),
+					"after MPO reload, explicit=" + explicit + ", occurrence " + (i + 1));
+				if (explicit) {
+					assertNotNull(reloaded.get(i).getTaskCalendar(), "the chosen calendar survives a reload");
+					assertEquals(night.getName(), ((com.microproject.model.calendar.WorkingCalendar) reloaded.get(i).getTaskCalendar()).getName());
+				} else
+					assertEquals(null, reloaded.get(i).getTaskCalendar());
+			}
+		}
+	}
+
+	/** #2686: a biweekly series keeps its dates through recalculation, one Undo/Redo and MPO reload. */
+	@Test
+	void biweeklySeriesKeepsDatesThroughRecalculationUndoRedoAndMpoReload() throws Exception {
+		Project project = createProject();
+		NodeModel nodeModel = project.getTaskModel();
+		RecurringTaskSpec spec = new RecurringTaskSpec("Biweekly review", start(2030, Calendar.JUNE, 3), 3_600_000L,
+			RecurringTaskSpec.PatternType.WEEKLY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 4,
+			Set.of(Integer.valueOf(Calendar.MONDAY), Integer.valueOf(Calendar.WEDNESDAY)), null, 2);
+		int before = project.getTaskList().size();
+
+		Node summaryNode = new RecurringTaskInsertionService().insertRecurringTasks(project, nodeModel, null,
+			project.getUndoController().getEditSupport(), spec);
+
+		List<NormalTask> occurrences = new java.util.ArrayList<>();
+		for (Object child : nodeModel.getChildren(summaryNode)) occurrences.add((NormalTask) ((Node) child).getImpl());
+		assertEquals(4, occurrences.size());
+		assertEquals(before + 5, project.getTaskList().size());
+		long[] expected = { start(2030, Calendar.JUNE, 3), start(2030, Calendar.JUNE, 5),
+			start(2030, Calendar.JUNE, 17), start(2030, Calendar.JUNE, 19) };
+		assertStarts(expected, occurrences, "after insertion");
+		for (int i = 0; i < 4; i++)
+			assertEquals(new java.util.Date(expected[i] + 3_600_000L), new java.util.Date(occurrences.get(i).getEnd()));
+		project.recalculate();
+		assertStarts(expected, occurrences, "after recalculation");
+
+		project.getUndoController().undo();
+		assertEquals(before, project.getTaskList().size(), "one Undo removes the whole series");
+		project.getUndoController().redo();
+		assertEquals(before + 5, project.getTaskList().size(), "one Redo restores it");
+		project.recalculate();
+		assertStarts(expected, occurrences, "after Undo/Redo");
+
+		java.io.File file = java.io.File.createTempFile("recurring-2686-", ".mpo");
+		file.deleteOnExit();
+		try (var output = new java.io.FileOutputStream(file)) {
+			new com.microproject.exchange.MpoFileImporter().saveProject(project, output);
+		}
+		var reader = new com.microproject.exchange.MpoFileImporter();
+		reader.setProjectFactory(com.microproject.model.task.ProjectFactory.getInstance());
+		Project reopened;
+		try (var input = new java.io.FileInputStream(file)) {
+			reopened = reader.loadProject(input);
+		}
+		reopened.recalculate();
+		List<NormalTask> reloaded = new java.util.ArrayList<>();
+		for (NormalTask occurrence : occurrences)
+			reloaded.add((NormalTask) reopened.findByUniqueId(occurrence.getUniqueId()));
+		assertStarts(expected, reloaded, "after MPO reload and recalculation");
+	}
+
+	private static com.microproject.model.calendar.WorkingCalendar createEveningCalendar() throws Exception {
+		com.microproject.model.calendar.WorkingCalendar night =
+			com.microproject.model.calendar.WorkingCalendar.getStandardBasedInstance();
+		// CalendarService rejects duplicate names, including an existing unnamed calendar.
+		night.setName("Night series 2687");
+		var calendars = com.microproject.model.calendar.CalendarService.getInstance();
+		calendars.add(night);
+		assertSame(night, calendars.findBaseCalendar(night.getUniqueId()));
+		var evening = new com.microproject.model.calendar.WorkingHours();
+		evening.setInterval(0, 18L * 3_600_000L, 22L * 3_600_000L);
+		for (int day = java.util.Calendar.MONDAY; day <= java.util.Calendar.FRIDAY; day++) {
+			var workDay = new com.microproject.model.calendar.WorkDay();
+			workDay.setWorkingHours(evening);
+			night.setWeekDay(day - 1, workDay);
+		}
+		return night;
+	}
+
+	@Test
+	void seriesOnAMissingCalendarIsRejectedBeforeAnyChange() {
+		Project project = createProject();
+		int before = project.getTaskList().size();
+		RecurringTaskSpec spec = new RecurringTaskSpec("Missing calendar", start(2030, Calendar.JUNE, 3), 0L,
+			RecurringTaskSpec.PatternType.DAILY, RecurringTaskSpec.RangeType.END_AFTER_OCCURRENCES, 0L, 2, null,
+			Long.valueOf(Long.MAX_VALUE - 7));
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+			() -> new RecurringTaskInsertionService().insertRecurringTasks(project, project.getTaskModel(), null,
+				project.getUndoController().getEditSupport(), spec));
+		assertEquals(before, project.getTaskList().size());
+	}
+
+	private static void assertSeries(List<NormalTask> children, long[] starts, long duration,
+			com.microproject.model.calendar.WorkingCalendar calendar, String when) {
+		for (int i = 0; i < children.size(); i++) {
+			NormalTask child = children.get(i);
+			assertEquals(new java.util.Date(starts[i]), new java.util.Date(child.getStart()), when + ", start " + (i + 1));
+			assertEquals(new java.util.Date(starts[i] + duration), new java.util.Date(child.getEnd()), when + ", finish " + (i + 1));
+			assertSame(calendar, child.getTaskCalendar(), when + ", calendar " + (i + 1));
+		}
+	}
+
 	private static void assertStarts(long[] expected, List<NormalTask> tasks, String when) {
 		for (int i = 0; i < expected.length; i++)
 			assertEquals(new java.util.Date(expected[i]), new java.util.Date(tasks.get(i).getStart()), when + ", occurrence " + (i + 1));

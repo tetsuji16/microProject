@@ -20,6 +20,12 @@ MPOF is the open, ODF-style project container for microProject.
   A missing annotation uses the older local workspace/default behavior. This choice does not edit tasks;
   use explicit native Save or Save As to carry it with the document.
 - `layout.json` — optional task-sheet field IDs, widths, and manual-width flags
+- `microproject/project-summary-visibility.json` — optional native-only Project Summary Task display switches
+  for `GANTT`, `TASK_SHEET` and `TASK_USAGE`. Values are JSON booleans. Omitted values use the local
+  view workspace if applicable, otherwise hidden. An explicitly saved value (including false) takes
+  precedence over the workspace for that document. This entry is never emitted by MSPDI export
+  and does not change task data or scheduling. Older readers that do not recognize this extra entry
+  preserve it without using it.
 - `microproject/visibility.json` — hidden task identities (optional)
 - `microproject/task-splits.json` — manual/generated split contours and optional manual-leveling date provenance
 - `microproject/task-leveling-options.json` — per-task split and assignment leveling switches

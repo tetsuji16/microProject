@@ -63,6 +63,7 @@ import org.mpxj.TimeUnit;
 import org.mpxj.TimephasedWork;
 import org.mpxj.WorkContour;
 
+import com.microproject.exchange.normalize.ExternalDuration;
 import com.microproject.exchange.ImportedCalendarService;
 import com.microproject.exchange.mpxj.MpxjApi;
 import com.microproject.configuration.Configuration;
@@ -897,10 +898,7 @@ private static int autoId = 0;
 			}
 			return toMPXDuration(lag);
 		}
-		boolean elapsed = Duration.isElapsed(lag);
-		org.mpxj.TimeUnit unit = elapsed
-			? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
-		return org.mpxj.Duration.getInstance(Duration.millis(lag) / 60_000.0d, unit);
+		return ExternalDuration.ofMillis(Duration.millis(lag), Duration.isElapsed(lag)).toMpxj();
 	}
 
 	private static boolean matchesPercent(double percent, float fraction) {
@@ -910,9 +908,7 @@ private static int autoId = 0;
 	/** Converts the engine's millisecond leveling delay to MSPDI minutes. */
 	public static org.mpxj.Duration toMPXLevelingDelay(long levelingDelay) {
 		// Keep an elapsed delay elapsed so reopening the file schedules it in wall-clock time.
-		return org.mpxj.Duration.getInstance(
-			(double) Duration.millis(levelingDelay) / (60.0d * 1000.0d),
-			Duration.isElapsed(levelingDelay) ? TimeUnit.ELAPSED_MINUTES : TimeUnit.MINUTES);
+		return ExternalDuration.ofMillis(Duration.millis(levelingDelay), Duration.isElapsed(levelingDelay)).toMpxj();
 	}
 
 	private static final class ExportIdAllocator {
