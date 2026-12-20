@@ -1,0 +1,50 @@
+name: QA only - Windows ownership polling 2771
+
+on:
+  push:
+    branches: [qa/windows-2771-ownership-polling]
+    paths: ['.github/workflows/qa-windows-2771-ownership-polling.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  ownership:
+    name: Windows ownership isolation 2771
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      EXPECTED_BASE: 04b0907b14d6d6c9bd4e8d8ccbd59340ce5f1567
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify the exact test-only source head
+        shell: pwsh
+        run: |
+          $sourceHead = (git rev-parse HEAD^).Trim()
+          if ((git rev-parse "$sourceHead^").Trim() -cne $env:EXPECTED_BASE) { throw 'Unexpected candidate parent' }
+          $patchFiles = @(git diff --name-only $env:EXPECTED_BASE $sourceHead)
+          if ($patchFiles.Count -ne 1 -or $patchFiles[0] -cne 'modules/microproject_ui/src/test/java/com/microproject/ui/frame/AutoRecoveryQueueAdmissionTest.java') { throw "Unexpected candidate files: $patchFiles" }
+          git diff --exit-code $sourceHead HEAD -- modules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --check $env:EXPECTED_BASE $sourceHead
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Candidate that will be tested: $sourceHead"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Run full ownership and recovery test class once
+        shell: pwsh
+        run: |
+          .\gradlew.bat :microproject_ui:test --tests '*AutoRecoveryQueueAdmissionTest' --console=plain "-PtestTimeZone=Asia/Tokyo"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-2771-ownership-junit
+          if-no-files-found: error
+          path: modules/microproject_ui/build/test-results/test/TEST-com.microproject.ui.frame.AutoRecoveryQueueAdmissionTest.xml
