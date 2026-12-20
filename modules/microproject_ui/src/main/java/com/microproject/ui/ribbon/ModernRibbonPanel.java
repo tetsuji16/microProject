@@ -1844,7 +1844,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setFont(theme.tabFont());
 		button.setFocusable(true);
 		button.setFocusPainted(true);
-		button.addActionListener(event -> showTabOverflow(button));
+		JPopupMenu popup = new JPopupMenu();
+		button.addActionListener(RibbonControlPopups.popupToggle(button, popup, () -> showTabOverflow(button, popup)));
 		// Keep the control attached until the first allocated-width layout pass.
 		// This also preserves the ribbon's construction-time component contract.
 		button.setVisible(true);
@@ -1912,8 +1913,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		}
 	}
 
-	private void showTabOverflow(AbstractButton anchor) {
-		JPopupMenu popup = new JPopupMenu();
+	private void showTabOverflow(AbstractButton anchor, JPopupMenu popup) {
+		popup.removeAll();
 		ButtonGroup hiddenTabs = new ButtonGroup();
 		for (SwingRibbonModel.RibbonTab tab : model.getTabs()) {
 			JToggleButton tabButton = tabButtons.get(tab.getId());

@@ -693,7 +693,11 @@ final class RibbonControlPopups {
 		});
 	}
 
-	private static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup) {
+	static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup) {
+		return popupToggle(trigger, popup, () -> popup.show(trigger, 0, trigger.getHeight()));
+	}
+
+	static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup, Runnable show) {
 		class Toggle implements ActionListener, PopupMenuListener {
 			private java.awt.event.MouseEvent dismissedBy;
 
@@ -731,7 +735,7 @@ final class RibbonControlPopups {
 					MenuSelectionManager.defaultManager().clearSelectedPath();
 					popup.setVisible(false);
 				} else if (trigger.isShowing() && trigger.isEnabled()) {
-					popup.show(trigger, 0, trigger.getHeight());
+					show.run();
 				}
 			}
 		}
@@ -821,11 +825,11 @@ final class RibbonControlPopups {
 		arrow.setOpaque(false);
 		arrow.setEnabled(button.isEnabled());
 		arrow.getAccessibleContext().setAccessibleName(button.getText() == null ? commandId : button.getText());
-		arrow.addActionListener(event -> {
+		arrow.addActionListener(popupToggle(arrow, popup, () -> {
 			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
 				popup.show(button, 0, button.getHeight());
 			}
-		});
+		}));
 		button.addPropertyChangeListener("enabled", event -> arrow.setEnabled(button.isEnabled()));
 		button.putClientProperty(ARROW_BUTTON_PROPERTY, arrow);
 		button.setLayout(null);

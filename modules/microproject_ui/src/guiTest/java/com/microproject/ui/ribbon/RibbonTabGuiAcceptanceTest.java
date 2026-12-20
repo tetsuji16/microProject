@@ -1248,6 +1248,11 @@ class RibbonTabGuiAcceptanceTest {
 			"last group's command menu was not reachable after horizontal navigation");
 		assertTrue(onEdt(() -> tailPopup.getComponentCount() > 0),
 			"last group's command menu must expose its commands after horizontal navigation");
+		click(robot, tail.command());
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !tailPopup.isVisible()), "second physical group click reopened the menu");
+		click(robot, tail.command());
+		GuiAcceptanceSupport.await(tailPopup::isVisible, "third physical group click did not reopen the menu");
 	}
 
 	@Test
@@ -1343,6 +1348,11 @@ class RibbonTabGuiAcceptanceTest {
 		clickCommand(robot, overflow);
 		JPopupMenu mousePopup = (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
 		GuiAcceptanceSupport.await(mousePopup::isVisible, "tab overflow menu did not open from its physical control");
+		clickCommand(robot, overflow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !mousePopup.isVisible()), "second physical tab overflow click reopened the menu");
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(mousePopup::isVisible, "third physical tab overflow click did not reopen the menu");
 		AbstractButton mouseSelectedTab = onEdt(() -> UiComponentWalker.flatten(mousePopup).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String)
