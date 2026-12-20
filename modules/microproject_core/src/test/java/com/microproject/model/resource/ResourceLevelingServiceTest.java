@@ -1499,6 +1499,31 @@ class ResourceLevelingServiceTest {
 	}
 
 	@Test
+	void projectedSplitsRetainReadOnlyAndInvalidRangePreflight() {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Imported assignment", 5L);
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, fixture.resource, 1D, 0L, this);
+		fixture.project.recalculate();
+		var calendar = assignment.getEffectiveWorkCalendar();
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long from = calendar.add(assignment.getStart(), day, false);
+		long until = calendar.add(from, day, false);
+		var editableProjection = assignment.copyForLevelingProjection();
+		assertFalse(editableProjection.splitLevelingProjection(until, from));
+		assertNull(editableProjection.getLevelingSplitState());
+		assertEquals(assignment.getWorkContour().getTypeKind(), editableProjection.getWorkContour().getTypeKind());
+		assertThrows(IllegalStateException.class, () -> assignment.splitLevelingProjection(from, until));
+		assertTrue(editableProjection.splitLevelingProjection(from, until), "The same valid range must split when editable");
+		assignment.restoreImportedAggregateWork(new Assignment.ImportedAggregateWork(5L * day, 0L, 5L * day, 0));
+		assertTrue(assignment.isReadOnly(), "Imported aggregate totals protect the assignment");
+		var readOnlyProjection = assignment.copyForLevelingProjection();
+		assertFalse(readOnlyProjection.splitLevelingProjection(from, until));
+		assertNull(readOnlyProjection.getLevelingSplitState());
+		assertNull(assignment.getLevelingSplitState());
+		assertEquals(5L * day, assignment.getImportedAggregateWork().workMillis());
+	}
+
+	@Test
 	void dialogDefaultSettingsPlanAnAssignmentSplitAroundAnInteriorBlocker() {
 		// Mirrors the Resource Leveling dialog fixture: product-default CCPM settings
 		// (priority/standard order, day sensitivity, assignment leveling) after recalculation.

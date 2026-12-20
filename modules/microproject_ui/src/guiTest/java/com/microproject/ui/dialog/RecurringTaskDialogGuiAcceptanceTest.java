@@ -104,6 +104,39 @@ class RecurringTaskDialogGuiAcceptanceTest {
 		assertTrue(dialog.getDialogResult() != javax.swing.JOptionPane.OK_OPTION, "the dialog must not report OK");
 	}
 
+	/** #2687: the form offers the project calendar (default) first, labelled, and keeps it reachable. */
+	@Test
+	void calendarChoiceIsShownWithTheProjectCalendarAsDefault() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		SwingUtilities.invokeAndWait(() -> {
+			dialog = RecurringTaskDialog.getInstance(null);
+			dialog.setAlwaysOnTop(true);
+			SwingUtilities.invokeLater(dialog::doModal);
+		});
+		GuiAcceptanceSupport.await(() -> dialog != null && dialog.isShowing(),
+				"recurring-task dialog did not become visible");
+		javax.swing.JComboBox<?>[] found = new javax.swing.JComboBox<?>[1];
+		String defaultLabel = Messages.getString("RecurringTaskDialog.CalendarDefault");
+		SwingUtilities.invokeAndWait(() -> found[0] = findCombo(dialog, defaultLabel));
+		assertTrue(found[0] != null, "calendar combo with the default entry not found: " + defaultLabel);
+		assertTrue(found[0].isShowing() && found[0].getHeight() > 0, "calendar combo must be laid out");
+		assertTrue(defaultLabel.equals(String.valueOf(found[0].getSelectedItem())), "project calendar is the default choice");
+	}
+
+	private static javax.swing.JComboBox<?> findCombo(java.awt.Container root, String firstItem) {
+		for (java.awt.Component child : root.getComponents()) {
+			if (child instanceof javax.swing.JComboBox<?> combo && combo.getItemCount() > 0
+					&& firstItem.equals(String.valueOf(combo.getItemAt(0))))
+				return combo;
+			if (child instanceof java.awt.Container container) {
+				javax.swing.JComboBox<?> combo = findCombo(container, firstItem);
+				if (combo != null)
+					return combo;
+			}
+		}
+		return null;
+	}
+
 	private static JScrollPane findScrollPane(java.awt.Container root) {
 		for (java.awt.Component child : root.getComponents()) {
 			if (child instanceof JScrollPane pane)

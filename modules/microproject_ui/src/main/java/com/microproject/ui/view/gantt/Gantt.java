@@ -61,6 +61,7 @@ import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.Task;
+import com.microproject.schedule.ScheduleInterval;
 import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.ui.view.views.RowHeights;
@@ -799,6 +800,43 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		int max = Math.max(0, viewWidth - extentWidth);
 		long x = Math.round(dateX - extentWidth / 2.0);
 		return (int) Math.max(0, Math.min(max, x));
+	}
+
+	/** Keep the pointer date when possible, without pulling off-screen work into view. */
+	public double wheelZoomDate(Rectangle visible, int cursorX) {
+		var coord = getCoord();
+		double cursorDate = coord.toTime(cursorX);
+		var cache = getCache();
+		if (cache == null || visible.isEmpty() || cursorX < visible.x || cursorX >= visible.getMaxX())
+			return cursorDate;
+
+		class Nearest {
+			double date = cursorDate;
+			double distance = Double.POSITIVE_INFINITY;
+
+			void consider(ScheduleInterval interval) {
+				long start = interval.getStart();
+				long end = interval.getEnd();
+				if (end < start || !isAlreadyVisible(visible, coord.toX(start), coord.toX(end)))
+					return;
+				double candidate = Math.clamp(cursorDate, start, end);
+				double delta = Math.abs(coord.toX(candidate) - cursorX);
+				if (delta < distance || (delta == distance && candidate < date)) {
+					date = candidate;
+					distance = delta;
+				}
+			}
+		}
+		var nearest = new Nearest();
+		int count = knownRowCount(cache.getSize(), getRowHeights());
+		int last = Math.min(count - 1, getRow(visible.getMaxY() - 1));
+		for (int row = Math.max(0, getRow(visible.y)); row <= last; row++) {
+			if (cache.getElementAt(row) instanceof GraphicNode node && node.isSchedule())
+				node.consumeIntervals(nearest::consider);
+			if (nearest.date == cursorDate && Double.isFinite(nearest.distance))
+				break;
+		}
+		return nearest.date;
 	}
 
 	/** A bar touching an edge of the visible area without any drawn width is not visible. */

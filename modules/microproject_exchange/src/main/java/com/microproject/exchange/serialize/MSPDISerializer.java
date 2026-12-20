@@ -101,6 +101,8 @@ import static com.microproject.exchange.MspdiProjectBoundary.isNamedElement;
  * save was rejected.</p>
  */
 public class MSPDISerializer {
+	private static final java.math.RoundingMode MSPDI_HUNDREDTH_ROUNDING = java.math.RoundingMode.HALF_UP;
+
     private static final Logger logger = Logger.getLogger(MSPDISerializer.class.getName());
     protected JobRunnable job=null;
     private final Map<ResourceAssignment, Assignment> exportedAssignments = new IdentityHashMap<>();
@@ -1084,7 +1086,7 @@ public class MSPDISerializer {
 		BigDecimal hundredths = modelValue.movePointRight(2);
 		double asDouble = hundredths.doubleValue();
 		if (Double.isFinite(asDouble)) {
-			BigDecimal nearestHundredth = hundredths.setScale(0, java.math.RoundingMode.HALF_UP);
+			BigDecimal nearestHundredth = hundredths.setScale(0, MSPDI_HUNDREDTH_ROUNDING);
 			BigDecimal floatingPointNoise = BigDecimal.valueOf(Math.ulp(asDouble) * 2.0D);
 			if (hundredths.subtract(nearestHundredth).abs().compareTo(floatingPointNoise) <= 0)
 				hundredths = nearestHundredth;
@@ -1327,16 +1329,7 @@ public class MSPDISerializer {
 
 	private static String durationMillisToMspdi(long millis) throws IOException {
 		if (millis < 0L) throw new IOException("MSPDI work row has negative work");
-		long hours = millis / 3_600_000L;
-		long minutes = (millis % 3_600_000L) / 60_000L;
-		long seconds = millis % 60_000L / 1_000L;
-		long fractionalMillis = millis % 1_000L;
-		String secondsText = Long.toString(seconds);
-		if (fractionalMillis != 0L) {
-			String fraction = String.format(java.util.Locale.ROOT, "%03d", Long.valueOf(fractionalMillis));
-			secondsText += "." + fraction.replaceFirst("0+$", "");
-		}
-		return "PT" + hours + "H" + minutes + "M" + secondsText + "S";
+		return com.microproject.exchange.normalize.ExternalDuration.formatMspdiMillis(millis);
 	}
 
 	private static org.w3c.dom.Element childElement(org.w3c.dom.Element parent, String name) {

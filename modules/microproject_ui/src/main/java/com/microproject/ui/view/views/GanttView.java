@@ -79,6 +79,7 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.schedule.ScheduleEvent;
 import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.model.task.Project;
+import com.microproject.model.format.ProjectSummaryVisibility;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.undo.UndoController;
@@ -178,6 +179,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		};*/
 		super.init();
 		setSpreadsheetGridVisible(spreadsheetGridVisible);
+		var savedSummary = ProjectSummaryVisibility.snapshot(project);
+		projectSummaryTaskVisible = savedSummary.getOrDefault(ProjectSummaryVisibility.View.GANTT, false);
+		taskSheetProjectSummaryVisible = savedSummary.getOrDefault(ProjectSummaryVisibility.View.TASK_SHEET, false);
+		showProjectSummaryForCurrentMode();
 		updateHeight(project);
 		updateSize();
 		installColumnHeaderHeightSync();
@@ -608,7 +613,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (cache instanceof ViewNodeModelCache viewCache)
 			viewCache.getViewTransformer().setHideSummaryTasks(!visible);
 	}
-	private boolean projectSummaryTaskVisible = false;
+	private boolean projectSummaryTaskVisible;
+	private boolean taskSheetProjectSummaryVisible;
 	public boolean supportsProjectSummaryTaskToggle() {
 		return true;
 	}
@@ -617,14 +623,24 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (cache instanceof ViewNodeModelCache viewCache
 				&& viewCache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer)
 			return transformer.isShowProjectSummaryTask();
-		return projectSummaryTaskVisible;
+		return taskSheet ? taskSheetProjectSummaryVisible : projectSummaryTaskVisible;
 	}
 	/** Shows or hides the project summary row; a display setting, so it is not an undoable edit. */
 	public void setProjectSummaryTaskVisible(boolean visible) {
-		projectSummaryTaskVisible = visible;
+		if (taskSheet) taskSheetProjectSummaryVisible = visible;
+		else projectSummaryTaskVisible = visible;
+		showProjectSummaryForCurrentMode();
+	}
+
+	public void storeProjectSummaryTaskVisibility() {
+		ProjectSummaryVisibility.edit(project, taskSheet ? ProjectSummaryVisibility.View.TASK_SHEET
+			: ProjectSummaryVisibility.View.GANTT, isProjectSummaryTaskVisible());
+	}
+
+	private void showProjectSummaryForCurrentMode() {
 		if (cache instanceof ViewNodeModelCache viewCache
 				&& viewCache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer) {
-			transformer.setShowProjectSummaryTask(visible);
+			transformer.setShowProjectSummaryTask(taskSheet ? taskSheetProjectSummaryVisible : projectSummaryTaskVisible);
 			viewCache.update();
 		}
 	}
@@ -832,7 +848,13 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		applyBarFormat(gantt, ws);
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
-		setProjectSummaryTaskVisible(ws.projectSummaryTaskVisible != null && ws.projectSummaryTaskVisible.booleanValue());
+		// Workspace values are the local session fallback; an explicitly saved document flag wins.
+		var savedSummary = ProjectSummaryVisibility.snapshot(project);
+		projectSummaryTaskVisible = savedSummary.getOrDefault(ProjectSummaryVisibility.View.GANTT,
+			Boolean.TRUE.equals(ws.projectSummaryTaskVisible));
+		taskSheetProjectSummaryVisible = savedSummary.getOrDefault(ProjectSummaryVisibility.View.TASK_SHEET,
+			Boolean.TRUE.equals(ws.taskSheetProjectSummaryVisible));
+		showProjectSummaryForCurrentMode();
 		if (project == null || project.getProgressLineSettings() == null)
 			setProgressLineEnabled(ws.progressLineEnabled);
 		ganttScrollPane.restoreWorkspace(ws.scrollPane, context);
@@ -865,7 +887,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		captureBarFormat(gantt, ws);
 		ws.outlineNumbersVisible = Boolean.valueOf(isOutlineNumbersVisible());
 		ws.summaryTasksVisible = Boolean.valueOf(isSummaryTasksVisible());
-		ws.projectSummaryTaskVisible = Boolean.valueOf(isProjectSummaryTaskVisible());
+		ws.projectSummaryTaskVisible = projectSummaryTaskVisible;
+		ws.taskSheetProjectSummaryVisible = taskSheetProjectSummaryVisible;
 		ws.annotationFieldId = currentAnnotationFieldId;
 		ws.dividerLocation = getDividerLocation();
 		return ws;
@@ -927,6 +950,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		Boolean summaryTasksVisible;
 		// Project summary row switch; null in workspaces saved before it existed (row hidden).
 		Boolean projectSummaryTaskVisible;
+		Boolean taskSheetProjectSummaryVisible;
 		Integer timescaleMajorLineStyle;
 		Integer timescaleMinorLineStyle;
 		Integer nonWorkingBoundaryStyle;
@@ -1038,6 +1062,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (sheet && gantt != null && gantt.getInteractor() != null)
 			gantt.getInteractor().cancelSplitMode();
 		this.taskSheet = sheet;
+		showProjectSummaryForCurrentMode();
 		if (rightScrollPane == null)
 			return;
 		if (sheet) {

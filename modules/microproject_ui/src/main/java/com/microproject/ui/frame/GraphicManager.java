@@ -1474,7 +1474,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		doingOpenDialog = true;
 		try {
 			finishAnyOperations();
-			insertLocalSubprojects(project);
+			insertLocalSubprojects(frame, project);
 		} finally {
 			doingOpenDialog = false;
 		}
@@ -2185,6 +2185,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		TransformAction groupTransform = new TransformAction(TransformComboBoxModel.GROUPER);
 		actionsMap.addHandler(ACTION_FILTER, filterTransform);
 		actionsMap.addHandler(ACTION_CHOOSE_FILTER, filterTransform);
+		// Highlight is chosen from the ribbon drop-down list (see TransformDropDownSource); the command itself has nothing to run.
+		actionsMap.addHandler(ACTION_HIGHLIGHT_FILTER, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) { }
+		});
+		actionsMap.addHandler(ACTION_HIGHLIGHT_CLEAR, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) { clearHighlight(); }
+		});
 		actionsMap.addHandler(ACTION_SORT, sortTransform);
 		actionsMap.addHandler(ACTION_CHOOSE_SORT, sortTransform);
 		actionsMap.addHandler(ACTION_GROUP, groupTransform);
@@ -3676,6 +3685,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				BaseView view = getActiveSheetView();
 				if (view == null || !view.supportsProjectSummaryTaskToggle()) return;
 				view.setProjectSummaryTaskVisible(!view.isProjectSummaryTaskVisible());
+				if (view instanceof GanttView ganttView) ganttView.storeProjectSummaryTaskVisibility();
+				else if (view instanceof UsageDetailView usageView) usageView.storeProjectSummaryTaskVisibility();
 				syncGanttViewRibbonState();
 			}
 		};
@@ -4517,14 +4528,28 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private static final String RIBBON_FILTER_ID = "RibbonChooseFilter";
 	private static final String RIBBON_GROUP_ID = "RibbonChooseGroup";
+	private static final String RIBBON_HIGHLIGHT_ID = "RibbonHighlight";
 	private static final String RIBBON_FONT_NAME_ID = "RibbonFontName";
 	private static final String RIBBON_FONT_SIZE_ID = "RibbonFontSize";
 	private static final List<Integer> FONT_SIZES = List.of(8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72);
+
+	/** Switches the View &gt; Data Highlight of the active view off; the rows and the filter are untouched. */
+	private void clearHighlight() {
+		DocumentFrame frame = getCurrentFrame();
+		com.microproject.node.transform.ViewConfiguration view = frame == null || frame.getTopViewId() == null
+			? null : com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+		if (view == null || view.getTransform() == null)
+			return;
+		setMeAsLastGraphicManager();
+		view.getTransform().setHighlightFilterId(com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
+		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+	}
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
 	private void refreshTransformDropDowns() {
 		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
 		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
+		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
 	}
 
 	private static final String RIBBON_UNDO_ID = "RibbonTopBarUndo";
@@ -4593,6 +4618,32 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (!replayHistoryStep(owner, undo)) break;
 		}
 
+		/** The parameterless task conditions of the active task view that the Highlight list offers after "No Highlight". */
+		private List<com.microproject.node.transform.CommonTransformFactory> highlightFactories() {
+			DocumentFrame frame = getCurrentFrame();
+			if (frame == null || !isDocumentActive())
+				return List.of();
+			String viewId = frame.getTopViewId();
+			// First scope: the task table beside the Gantt chart and the Task Sheet.
+			com.microproject.node.transform.ViewConfiguration view = !ACTION_GANTT.equals(viewId)
+				&& !ACTION_TRACKING_GANTT.equals(viewId) && !ACTION_TASK_SHEET.equals(viewId)
+				? null : com.microproject.node.transform.ViewConfiguration.getView(viewId);
+			com.microproject.node.transform.TransformList list = com.microproject.node.transform.TransformList.getInstance("user_filters");
+			if (view == null || view.getTransform() == null || list == null)
+				return List.of();
+			return list.getFactories(view, "user_filters").stream()
+				.filter(factory -> !com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID.equals(factory.getId())
+					&& factory.getParameters() == null)
+				.toList();
+		}
+
+		private com.microproject.node.transform.ViewTransformer highlightTransformer() {
+			DocumentFrame frame = getCurrentFrame();
+			com.microproject.node.transform.ViewConfiguration view = frame == null || frame.getTopViewId() == null
+				? null : com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+			return view == null ? null : view.getTransform();
+		}
+
 		private TransformComboBoxModel model(String commandId) {
 			int type = RIBBON_FILTER_ID.equals(commandId) ? TransformComboBoxModel.FILTER
 					: RIBBON_GROUP_ID.equals(commandId) ? TransformComboBoxModel.GROUPER : 0;
@@ -4600,7 +4651,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (type == 0 || frame == null)
 				return null;
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, type);
 			if (view == null || view.getTransform() == null)
 				return null;
 			TransformComboBoxModel model = new TransformComboBoxModel(type);
@@ -4628,6 +4679,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				int size = frame.selectedTaskFontSize();
 				return size <= 0 ? null : Integer.toString(size);
 			}
+			if (RIBBON_HIGHLIGHT_ID.equals(commandId)) {
+				com.microproject.node.transform.ViewTransformer transformer = highlightTransformer();
+				if (transformer == null || highlightFactories().isEmpty())
+					return null;
+				for (com.microproject.node.transform.CommonTransformFactory factory : highlightFactories())
+					if (factory.getId().equals(transformer.getHighlightFilterId()))
+						return factory.getName();
+				return getMenuManager().getString("RibbonHighlightClear.text");
+			}
 			TransformComboBoxModel model = model(commandId);
 			return model == null || model.getSelectedItem() == null ? null : model.getSelectedItem().toString();
 		}
@@ -4642,6 +4702,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return List.of(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
 			if (RIBBON_FONT_SIZE_ID.equals(commandId))
 				return FONT_SIZES.stream().map(String::valueOf).toList();
+			if (RIBBON_HIGHLIGHT_ID.equals(commandId)) {
+				List<com.microproject.node.transform.CommonTransformFactory> factories = highlightFactories();
+				if (factories.isEmpty())
+					return List.of();
+				List<String> labels = new ArrayList<>(factories.size());
+				for (com.microproject.node.transform.CommonTransformFactory factory : factories)
+					labels.add(factory.getName());
+				return labels;
+			}
 			TransformComboBoxModel model = model(commandId);
 			List<String> names = new ArrayList<>();
 			for (int index = 0; model != null && index < model.getSize(); index++)
@@ -4679,6 +4748,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				else
 					frame.setSelectedTaskFontSize(Integer.parseInt(options.get(index)));
 				getMenuManager().refreshRibbonDropDown(commandId);
+				return;
+			}
+			if (RIBBON_HIGHLIGHT_ID.equals(commandId)) {
+				// A viewing aid: it repaints the table rows only and never touches the model, the schedule or the Undo history.
+				List<com.microproject.node.transform.CommonTransformFactory> factories = highlightFactories();
+				com.microproject.node.transform.ViewTransformer transformer = highlightTransformer();
+				if (transformer == null || index < 0 || index >= factories.size())
+					return;
+				setMeAsLastGraphicManager();
+				transformer.setHighlightFilterId(factories.get(index).getId());
+				getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
 				return;
 			}
 			TransformComboBoxModel model = model(commandId);
@@ -4783,7 +4863,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
@@ -5094,7 +5174,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void openLocalProject(){
-		List<String> fileNames = SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
+		DocumentFrame origin = getCurrentFrame();
+		Frame owner = origin == null ? null : origin.dialogOwner();
+		// Anchor the modal picker to the originating native document window.
+		// Preserve the startup/no-document fallback used by LocalSession.
+		List<String> fileNames = owner != null && owner.isShowing()
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
 		if (fileNames != null) queueLocalProjects(fileNames, true);
 	}
 
@@ -5272,14 +5358,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return frame != null && frame.getSelectedImpl() instanceof SubProj reference ? reference : null;
 	}
 
-	private void insertLocalSubprojects(Project masterProject) {
-		java.util.List<String> fileNames = SessionFactory.getInstance().getLocalSession()
-			.chooseFileNames(false, masterProject.getFileName());
-		if (fileNames == null)
+	private void insertLocalSubprojects(DocumentFrame origin, Project masterProject) {
+		Frame owner = origin.dialogOwner();
+		boolean visibleOwner = owner != null && owner.isShowing();
+		java.util.List<String> fileNames = visibleOwner
+			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, masterProject.getFileName(), owner)
+			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, masterProject.getFileName());
+		if (fileNames == null || fileNames.isEmpty() || getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		JCheckBox readOnly = new JCheckBox(Messages.getString("Field.subprojectReadOnly"));
-		if (PopupDialogSupport.showConfirmDialog(getFrame(), readOnly, Messages.getString("Text.insertProject"),
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION)
+		if (PopupDialogSupport.showConfirmDialog(visibleOwner ? owner : getFrame(), readOnly, Messages.getString("Text.insertProject"),
+				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION
+				|| getCurrentFrame() != origin || origin.getProject() != masterProject)
 			return;
 		com.microproject.session.LocalSession session = SessionFactory.getInstance().getLocalSession();
 		for (String fileName : fileNames) {
@@ -5639,11 +5729,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return getCurrentFrame().getGanttView();
 	}
 
+	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
+		if (frame == null) return null;
+		String viewId = frame.getTopViewId();
+		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
+		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
+				&& frame.getActiveTopView() instanceof GanttView gantt)
+			viewId = gantt.getViewName();
+		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+	}
+
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
 		if (!isDocumentActive())
 			return;
 		TransformComboBox combo = new TransformComboBox(getMenuManager(), actionId, type);
-		combo.setView(com.microproject.node.transform.ViewConfiguration.getView(getTopViewId()));
+		combo.setView(transformConfiguration(getCurrentFrame(), type));
 		if (combo.getItemCount() == 0)
 			return;
 		if (combo.getSelectedIndex() < 0)
@@ -6457,6 +6557,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					&& frame.canScrollToTask());
 		boolean hasDocument = getCurrentFrame() != null;
 		getMenuManager().setActionEnabled(ACTION_CHOOSE_FILTER, hasDocument);
+		getMenuManager().setActionEnabled(ACTION_HIGHLIGHT_FILTER, hasDocument);
 		getMenuManager().setActionEnabled(ACTION_CHOOSE_SORT, hasDocument);
 		getMenuManager().setActionEnabled(ACTION_CHOOSE_GROUP, hasDocument);
 		refreshTransformDropDowns();

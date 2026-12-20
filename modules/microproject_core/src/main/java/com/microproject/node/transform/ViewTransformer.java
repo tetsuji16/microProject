@@ -411,6 +411,58 @@ public class ViewTransformer{
     public boolean isNoneFilter(){
     	return userFilterId==null||FILTER_NONE_ID.equals(userFilterId);
     }
+
+    /**
+     * View-local Highlight selection of the View &gt; Data group. It reuses the user-filter conditions
+     * but only marks the matching rows when they are painted: it never joins the projection, so it
+     * does not hide rows, reorder them, fire a transformer change or become part of the saved transform.
+     */
+    private transient String highlightFilterId = FILTER_NONE_ID;
+    private transient NodeFilter highlightFilter;
+    private final transient List<Runnable> highlightListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public String getHighlightFilterId() {
+        return highlightFilterId;
+    }
+    /**
+     * Selects the condition to highlight; {@code null} or {@link #FILTER_NONE_ID} clears it. Conditions that
+     * ask for parameters are not offered for highlighting and are treated as "no highlight".
+     */
+    public void setHighlightFilterId(String id) {
+        String next = id == null ? FILTER_NONE_ID : id;
+        NodeFilter resolved = null;
+        if (!FILTER_NONE_ID.equals(next)) {
+            TransformList list = TransformList.getInstance("user_filters");
+            CommonTransformFactory factory = list == null ? null : list.getFactory(next);
+            if (factory != null && factory.getParameters() == null && list.getTransform(next) instanceof NodeFilter filter)
+                resolved = filter;
+            else
+                next = FILTER_NONE_ID;
+        }
+        if (next.equals(highlightFilterId))
+            return;
+        highlightFilterId = next;
+        highlightFilter = resolved;
+        for (Runnable listener : highlightListeners)
+            listener.run();
+    }
+    public boolean isNoneHighlight() {
+        return highlightFilter == null || FILTER_NONE_ID.equals(highlightFilterId);
+    }
+    /** Whether the highlight condition matches {@code node}; false when no highlight is selected. */
+    public boolean isHighlighted(Object node) {
+        NodeFilter filter = highlightFilter;
+        if (filter == null || node == null)
+            return false;
+        NodeTransformer composition = getTransformer();
+        return filter.test(composition == null ? node : composition.evaluate(node));
+    }
+    public void addHighlightListener(Runnable listener) {
+        highlightListeners.add(listener);
+    }
+    public void removeHighlightListener(Runnable listener) {
+        highlightListeners.remove(listener);
+    }
     public boolean isNoneSorter(){
 	return userSorter == null && taskSortSpec.keys().isEmpty();
     }
