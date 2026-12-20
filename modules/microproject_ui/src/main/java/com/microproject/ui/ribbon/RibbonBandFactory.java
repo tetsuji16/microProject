@@ -315,7 +315,12 @@ final class RibbonBandFactory {
 		}
 		trigger.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
 		trigger.putClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY, Boolean.TRUE);
-		trigger.addActionListener(event -> popup.show(trigger, 0, trigger.getHeight()));
+		RibbonPopupReopenGuard reopenGuard = RibbonPopupReopenGuard.install(trigger, popup);
+		trigger.addActionListener(event -> {
+			if (reopenGuard.allowsOpen()) {
+				popup.show(trigger, 0, trigger.getHeight());
+			}
+		});
 		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		content.setOpaque(false);
 		content.add(trigger);
@@ -467,7 +472,12 @@ final class RibbonBandFactory {
 		JPopupMenu popup = new JPopupMenu();
 		addTransientCommandButtons(popup, specifications, false);
 		overflow.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
-		overflow.addActionListener(event -> popup.show(overflow, 0, overflow.getHeight()));
+		RibbonPopupReopenGuard reopenGuard = RibbonPopupReopenGuard.install(overflow, popup);
+		overflow.addActionListener(event -> {
+			if (reopenGuard.allowsOpen()) {
+				popup.show(overflow, 0, overflow.getHeight());
+			}
+		});
 		return overflow;
 	}
 

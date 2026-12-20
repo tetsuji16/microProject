@@ -710,8 +710,9 @@ final class RibbonControlPopups {
 		button.setToolTipText(tooltip);
 		button.setActionCommand(actionCommand);
 		button.setMnemonic(mnemonic);
+		RibbonPopupReopenGuard reopenGuard = RibbonPopupReopenGuard.install(button, popup);
 		ActionListener opener = event -> {
-			if (button.isShowing() && button.isEnabled()) {
+			if (button.isShowing() && button.isEnabled() && reopenGuard.allowsOpen()) {
 				popup.show(button, 0, button.getHeight());
 			}
 		};
@@ -770,8 +771,9 @@ final class RibbonControlPopups {
 		arrow.setOpaque(false);
 		arrow.setEnabled(button.isEnabled());
 		arrow.getAccessibleContext().setAccessibleName(button.getText() == null ? commandId : button.getText());
+		RibbonPopupReopenGuard reopenGuard = RibbonPopupReopenGuard.install(arrow, popup);
 		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
+			if (arrow.isShowing() && button.isEnabled() && reopenGuard.allowsOpen() && prepareForShow(popup)) {
 				popup.show(button, 0, button.getHeight());
 			}
 		});
