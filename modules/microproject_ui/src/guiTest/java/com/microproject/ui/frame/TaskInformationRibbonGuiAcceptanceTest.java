@@ -8224,8 +8224,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(taskNamed(reopened, "Inspector successor").isIgnoreWarnings(),
 			"The ignore flag must survive an MPO roundtrip");
 		showProject(reopened);
-		SpreadSheet reopenedSheet = manager.getCurrentFrame().getActiveSpreadSheet();
-		assertNotNull(reopenedSheet);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == reopened,
+			"Reloaded MPO must own the active document");
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getTopSpreadSheet() != null,
+			"Reloaded document must display its task table");
+		SpreadSheet reopenedSheet = manager.getCurrentFrame().getTopSpreadSheet();
 		assertFalse(DocumentFrame.showsIgnoredDiagnostics(reopenedSheet), "The transient overlay must not survive reopen");
 		assertTrue(otherTask.isIgnoreWarnings());
 	}
