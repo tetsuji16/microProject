@@ -223,6 +223,55 @@ class MspdiSplitRoundTripTest {
 		assertEquals(0, standalone.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
 	}
 
+	@Test
+	void threeGapTaskKeepsFourSegmentsOverTwoXmlSaves() throws Exception {
+		Project source = project(MONDAY, 1, null, true);
+		NormalTask original = task(source);
+		var calendar = original.getEffectiveWorkCalendar();
+		long third = calendar.add(original.getEnd(), -8L * HOUR, false);
+		long afterThird = calendar.add(third, 8L * HOUR, false);
+		DataFactoryUndoController undo = source.getUndoController();
+		assertTrue(ScheduleService.getInstance().split(this, original, third, afterThird, undo.getEditSupport()));
+		int segments = segments(original).size();
+		assertTrue(segments >= 4, "three gaps give at least four working segments");
+		Project current = source;
+		for (int pass = 0; pass < 2; pass++) {
+			current = reopen(export(current));
+			NormalTask restored = task(current);
+			assertEquals(segments(original), segments(restored));
+			assertEquals(original.getStart(), restored.getStart());
+			assertEquals(original.getEnd(), restored.getEnd());
+			assertEquals(original.getWork(null), restored.getWork(null));
+		}
+	}
+
+	@Test
+	void taskLevelStopResumeDoesNotOverrideTimephasedSegments() throws Exception {
+		Project source = project(MONDAY, 1, null, true);
+		NormalTask original = task(source);
+		String xml = new String(export(source), java.nio.charset.StandardCharsets.UTF_8);
+		NormalTask restored = task(reopen(withStopResume(xml).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		assertEquals(segments(original), segments(restored),
+			"TimephasedData describes every segment; a single Stop/Resume pair must not change them");
+		assertEquals(original.getEnd(), restored.getEnd());
+	}
+
+	@Test
+	void stopResumeWithoutTimephasedDataIsNotConvertedToASplit() throws Exception {
+		Project source = project(MONDAY, 1, null, true);
+		String xml = new String(export(source), java.nio.charset.StandardCharsets.UTF_8)
+			.replaceAll("(?s)<TimephasedData>.*?</TimephasedData>", "");
+		NormalTask restored = task(reopen(withStopResume(xml).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		assertEquals(1, segments(restored).size(), "documented limit: Stop/Resume alone creates no split segment");
+		assertTrue(restored.getImportedTaskSplitIntervals().isEmpty());
+	}
+
+	private static String withStopResume(String xml) {
+		int finish = xml.indexOf("</Finish>", xml.indexOf("<Tasks>")) + "</Finish>".length();
+		return xml.substring(0, finish) + "<Stop>2026-06-08T16:00:00</Stop><Resume>2026-06-10T08:00:00</Resume>"
+			+ xml.substring(finish);
+	}
+
 	private static void assertSameSplit(NormalTask before, NormalTask after) {
 		assertEquals(before.getEnd(), after.getEnd(), "MSPDI reload must retain the finish after the gaps");
 		assertEquals(before.getStart(), after.getStart());
