@@ -423,8 +423,8 @@ class MicrosoftShortcutsRootPaneTest {
 					return null;
 				});
 
-		GraphicManager.dispatchGanttKeypadZoom(nonGanttView, true);
-		GraphicManager.dispatchGanttKeypadZoom(nonGanttView, false);
+		assertFalse(GraphicManager.supportsGanttKeypadZoom(nonGanttView));
+		assertFalse(GraphicManager.supportsGanttKeypadZoom(null));
 		assertFalse(nonGanttViewCalled.get(), "a non-Gantt active view must be left untouched");
 	}
 
