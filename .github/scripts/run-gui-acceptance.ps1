@@ -806,7 +806,7 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
-      'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelineAndTeamPlannerFormatTabsActOnTheirViews',
+      'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest.titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes',
       'com.microproject.ui.frame.NetworkCalendarRibbonGuiAcceptanceTest.networkAndCalendarFormatTabsActOnTheirViews'
     )

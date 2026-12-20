@@ -284,6 +284,38 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonTeamPlannerTextStyles");
 		confirmDialog(robot, dialog -> ((javax.swing.JSpinner) find(dialog, javax.swing.JSpinner.class).get(0)).setValue(15));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().getTextStyle().size() == 15), "Text Styles did not set the text size");
+
+	}
+
+	@Test
+	void timelinePaneKeepsDocumentSelectionAndEditingOwnership() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		showProject(project());
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getTopSpreadSheet() != null), "Gantt task sheet did not open");
+		var sheet = onEdt(() -> manager.getCurrentFrame().getTopSpreadSheet());
+		onEdt(() -> { sheet.changeSelection(1, 1, false, false); return null; });
+		var viewTitle = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window, viewTitle);
+		click(robot, screenBounds(viewTab));
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline must be visible");
+		assertEquals(1, (int) onEdt(sheet::getSelectedRow));
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane is not editing it");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "timeline must own formatting after its click");
+		var target = onEdt(() -> { var cell = sheet.getCellRect(1, 1, true); var origin = sheet.getLocationOnScreen(); cell.translate(origin.x, origin.y); return cell; });
+		click(robot, target);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() == null && manager.getCurrentFrame().isTimelineVisible()),
+			"clicking the working sheet must return its editing context without hiding the timeline");
 		// The pane and the checkbox belong to the document, not the shared ribbon.
 		DocumentFrame first = onEdt(manager::getCurrentFrame);
 		DocumentFrame.Workspace saved = onEdt(() -> (DocumentFrame.Workspace) first.createWorkspace(0));
