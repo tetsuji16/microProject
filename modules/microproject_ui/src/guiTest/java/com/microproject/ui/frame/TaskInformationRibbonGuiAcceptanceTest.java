@@ -8212,8 +8212,21 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"Inactive document must not inherit the display overlay");
 		assertTrue(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Ignored conflict is visibly distinguished from normal warnings");
 		assertFalse(showsIgnoredConflictIndicator(diagnosticSheet, predecessor), "Non-conflicting task gains no warning");
+		click(robot, (JMenuItem) openTaskInspectorMenu(robot).getComponent(3));
+		assertTrue(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Show again must not hide warnings");
+		assertTrue(successor.isIgnoreWarnings());
 		assertEquals(dirtyBeforeOverlay, project.needsSaving());
 		assertEquals(undoBeforeOverlay, project.getUndoController().canUndo());
+
+		var archive = new java.io.ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, archive), "MPO must save ignored warning");
+		Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(archive.toByteArray()));
+		assertTrue(taskNamed(reopened, "Inspector successor").isIgnoreWarnings(),
+			"The ignore flag must survive an MPO roundtrip");
+		showProject(reopened);
+		SpreadSheet reopenedSheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		assertNotNull(reopenedSheet);
+		assertFalse(DocumentFrame.showsIgnoredDiagnostics(reopenedSheet), "The transient overlay must not survive reopen");
 		assertTrue(otherTask.isIgnoreWarnings());
 	}
 
@@ -8223,7 +8236,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			var renderer = new com.microproject.ui.view.spreadsheet.renderer.IndicatorsRenderer();
 			var component = renderer.getTableCellRendererComponent(sheet, task, false, false, 0, 0);
 			has.set(UiComponentWalker.flatten(component).stream()
-				.anyMatch(child -> child instanceof JLabel marker && "○".equals(marker.getText())));
+				.anyMatch(child -> child instanceof JLabel marker && "○".equals(marker.getText())
+					&& Messages.getString("TaskIndicatorsComponent.IgnoredDependencyConflict").replace("<br>", "")
+						.equals(marker.getAccessibleContext().getAccessibleName())));
 		});
 		return has.get();
 	}

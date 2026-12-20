@@ -2648,7 +2648,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		@Override public void actionPerformed(ActionEvent event) {
 			setMeAsLastGraphicManager();
 			DocumentFrame frame = getCurrentFrame();
-			if (frame != null) frame.toggleIgnoredDiagnostics();
+			if (frame != null) frame.showIgnoredDiagnostics();
 		}
 	}
 

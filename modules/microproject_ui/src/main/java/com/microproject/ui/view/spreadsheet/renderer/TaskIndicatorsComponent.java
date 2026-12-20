@@ -149,7 +149,10 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 				setLook(dependencyConflict,isSelected,hasFocus);
 				dependencyConflict.setText(t.isIgnoreWarnings() ? "○" : " ");
 				label.add(dependencyConflict);
-				text.append(Messages.getString("TaskIndicatorsComponent.DependencyConflict")); //$NON-NLS-1$
+				String conflictText = Messages.getString(t.isIgnoreWarnings()
+					? "TaskIndicatorsComponent.IgnoredDependencyConflict" : "TaskIndicatorsComponent.DependencyConflict");
+				dependencyConflict.getAccessibleContext().setAccessibleName(conflictText.replace("<br>", ""));
+				text.append(conflictText); //$NON-NLS-1$
 			}
 			if (t.isSubproject()) {
 				SubProj s = (SubProj)t;

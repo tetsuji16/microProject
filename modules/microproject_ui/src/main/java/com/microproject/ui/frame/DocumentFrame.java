@@ -1852,8 +1852,9 @@ public class DocumentFrame extends NamedFrame implements
 	/** Presentation-only state. Not stored with the project or workspace. */
 	private boolean ignoredDiagnosticsVisible;
 
-	public void toggleIgnoredDiagnostics() {
-		ignoredDiagnosticsVisible = !ignoredDiagnosticsVisible;
+	public void showIgnoredDiagnostics() {
+		if (ignoredDiagnosticsVisible) return;
+		ignoredDiagnosticsVisible = true;
 		repaint();
 	}
 
