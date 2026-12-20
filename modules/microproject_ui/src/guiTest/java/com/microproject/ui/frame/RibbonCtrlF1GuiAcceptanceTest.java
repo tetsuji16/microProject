@@ -124,10 +124,14 @@ class RibbonCtrlF1GuiAcceptanceTest {
 				int expected = count;
 				robot.keyPress(KeyEvent.VK_F1);
 				try {
-					GuiAcceptanceSupport.await(() -> help.size() == expected, "bare F1 must open one contextual topic");
+					if (count == 1) robot.delay(700); // allow native key-repeat on the held gesture.
+					robot.waitForIdle();
+					org.junit.jupiter.api.Assertions.assertEquals(count - 1, help.size(),
+						"key-down and key-repeat must not open contextual Help");
 				} finally {
 					robot.keyRelease(KeyEvent.VK_F1);
 				}
+				GuiAcceptanceSupport.await(() -> help.size() == expected, "bare F1 must open one contextual topic");
 				robot.waitForIdle();
 				org.junit.jupiter.api.Assertions.assertEquals(java.util.Collections.nCopies(count, topic), help);
 			}
