@@ -100,6 +100,14 @@ final class RibbonKeyTipInput {
 		}
 	}
 
+	/**
+	 * Forgets the key whose typed and released events were still expected. Called when they can no longer
+	 * arrive here, for example because the last KeyTip opened a dialog that received the release.
+	 */
+	void forgetPendingKey() {
+		consumedPress = KeyEvent.VK_UNDEFINED;
+	}
+
 	private static boolean isKeyTipKey(int keyCode) {
 		return keyCode >= KeyEvent.VK_A && keyCode <= KeyEvent.VK_Z || keyCode >= KeyEvent.VK_0 && keyCode <= KeyEvent.VK_9;
 	}

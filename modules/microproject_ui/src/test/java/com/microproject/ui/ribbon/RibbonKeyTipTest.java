@@ -172,6 +172,21 @@ class RibbonKeyTipTest {
 	}
 
 	@Test
+	void aKeyTipThatOpensADialogDoesNotSwallowTheNextPressOfThatLetter() {
+		List<String> log = new ArrayList<>();
+		RibbonKeyTipSession session = session(log);
+		RibbonKeyTipInput input = new RibbonKeyTipInput(session);
+		session.toggle();
+		session.type('H');
+		assertTrue(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V));
+		// The typed and released events went to the dialog that the command opened.
+		input.forgetPendingKey();
+		assertFalse(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V), "the next V after the dialog reaches the cell");
+		assertFalse(input.dispatch(KeyEvent.KEY_TYPED, KeyEvent.VK_UNDEFINED));
+		assertFalse(input.dispatch(KeyEvent.KEY_RELEASED, KeyEvent.VK_V));
+	}
+
+	@Test
 	void ctrlLetterWhileTheSequenceIsShownIsNotTakenAsAKeyTip() {
 		List<String> runs = new ArrayList<>();
 		RibbonKeyTipSession session = session(runs);
