@@ -140,7 +140,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.histogramView = view;
 			view.init(frame.coord);
 			view.setResourceSelectionListener(() -> SwingUtilities.invokeLater(() -> {
-				if (frame.bottomPaneActive && frame.activeBottomView == frame.histogramView)
+				if (frame.resourceGraphFocus.isActive() && frame.activeBottomView == frame.histogramView)
 					frame.getGraphicManager().syncGanttViewRibbonState();
 			}));
 			frame.restoreWorkspaceFor(view);
