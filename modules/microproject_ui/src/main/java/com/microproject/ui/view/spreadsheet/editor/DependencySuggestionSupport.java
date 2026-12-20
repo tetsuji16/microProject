@@ -48,8 +48,11 @@ public final class DependencySuggestionSupport {
 	private static final String PROPERTY = "microproject.dependencySuggestions";
 	private static final int MAX_CANDIDATES = 200;
 	private static final String DIGITS = "[0-9.\\uFF10-\\uFF19\\uFF0E]+";
-	private static final Pattern ID_QUERY = Pattern.compile("^" + DIGITS);
-	private static final Pattern SUFFIX = Pattern.compile("(?i)(?:FS|SS|FF|SF)(?:\\s*[+\\-\\u2212]\\s*\\d.*)?$|[+\\-\\u2212]\\s*\\d.*$");
+	private static final String TYPE = "(?:FS|SS|FF|SF)";
+	private static final String LAG = "[+\\-\\u2212]\\s*\\d";
+	/** An ID is a leading number that ends the item or is followed by whitespace, a link type or a lag ("12", "12FS+2d"). */
+	private static final Pattern ID_QUERY = Pattern.compile("(?i)^" + DIGITS + "(?=$|\\s|" + TYPE + "(?![\\p{L}\\p{N}])|" + LAG + ")");
+	private static final Pattern SUFFIX = Pattern.compile("(?i)" + TYPE + "(?:\\s*" + LAG + ".*)?$|" + LAG + ".*$");
 
 	/** One selectable task; the label always shows ID, WBS and name so equal names stay distinguishable. */
 	public record Candidate(long id, String wbs, String name) {
@@ -127,6 +130,14 @@ public final class DependencySuggestionSupport {
 
 	/** Finds the replaceable query for the item that contains the caret, or null when the caret is on a lag/type suffix. */
 	static Range queryAt(String text, int caret) {
+		return queryAt(text, caret, name -> false);
+	}
+
+	/**
+	 * As {@link #queryAt(String, int)}. A name whose end looks like a link type or lag ("Kickoff", "Phase-2")
+	 * stays whole while it still matches a task, so choosing it never turns its last letters into FF or a lag.
+	 */
+	static Range queryAt(String text, int caret, java.util.function.Predicate<String> matchesTask) {
 		int length = text.length();
 		caret = Math.max(0, Math.min(caret, length));
 		int start = 0;
@@ -144,7 +155,7 @@ public final class DependencySuggestionSupport {
 			queryEnd = start + id.end();
 		} else {
 			Matcher suffix = SUFFIX.matcher(item);
-			queryEnd = suffix.find() && suffix.start() > 0 ? start + suffix.start() : end;
+			queryEnd = suffix.find() && suffix.start() > 0 && !matchesTask.test(item.strip()) ? start + suffix.start() : end;
 		}
 		while (queryEnd > start && Character.isWhitespace(text.charAt(queryEnd - 1))) queryEnd--;
 		if (caret > queryEnd) return null;
@@ -202,7 +213,7 @@ public final class DependencySuggestionSupport {
 			clearCandidates();
 			return;
 		}
-		Range query = queryAt(field.getText(), field.getCaretPosition());
+		Range query = queryAt(field.getText(), field.getCaretPosition(), name -> !match(owner, name).isEmpty());
 		List<Candidate> found = query == null ? List.of() : match(owner, query.text());
 		if (found.isEmpty()) {
 			clearCandidates();
