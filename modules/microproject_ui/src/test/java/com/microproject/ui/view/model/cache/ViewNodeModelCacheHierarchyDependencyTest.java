@@ -335,6 +335,20 @@ class ViewNodeModelCacheHierarchyDependencyTest {
 
 	@Test
 	void highlightMarksOnlyMatchingTasksWithoutChangingTheProjection() throws Exception {
+		// The reference cache delivers model refreshes on the EDT; run there so they cannot interleave with update().
+		Throwable[] failure = new Throwable[1];
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				highlightOnTheEventThread();
+			} catch (Throwable t) {
+				failure[0] = t;
+			}
+		});
+		if (failure[0] instanceof Error error) throw error;
+		if (failure[0] instanceof Exception exception) throw exception;
+	}
+
+	private void highlightOnTheEventThread() throws Exception {
 		Dictionary.getInstance();
 		Project project = createProject();
 		NormalTask first = createTask(project, "A done");
