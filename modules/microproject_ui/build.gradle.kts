@@ -220,6 +220,15 @@ fun Test.configureGuiRun(onlyClass: String?) {
 			excludeTestsMatching("com.microproject.ui.frame.ViewResponsivenessSoakGuiAcceptanceTest")
 		}
 	}
+	val excludeJapaneseIme = providers.gradleProperty("guiTestExcludeJapaneseIme").orElse("false").get().toBooleanStrict()
+	inputs.property("guiTestExcludeJapaneseIme", excludeJapaneseIme)
+	if (onlyClass == null && excludeJapaneseIme) {
+		require(guiTestSuite == "full") { "guiTestExcludeJapaneseIme applies only to guiTestSuite=full" }
+		filter {
+			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload")
+			excludeTestsMatching("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes")
+		}
+	}
 	val guiTestShard = providers.gradleProperty("guiTestShard").orNull
 	inputs.property("guiTestShard", guiTestShard ?: "all")
 	if (onlyClass == null && guiTestShard != null) {

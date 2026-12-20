@@ -433,6 +433,10 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertFalse(first.isOpenedAsSubproject() || second.isOpenedAsSubproject());
 				var firstSession = first.getCollaborationSession();
 				var secondSession = second.getCollaborationSession();
+				// This fixture checks document ownership and real task leases, not the
+				// scheduler racing a foreground edit. Keep each opened session registered.
+				if (firstSession != null) stopScheduledPolling(firstSession);
+				if (secondSession != null) stopScheduledPolling(secondSession);
 				if (mode.contains("xml")) {
 					assertNotNull(first.getOpenedFileIdentity());
 					assertNotNull(second.getOpenedFileIdentity());
@@ -469,12 +473,6 @@ final class AutoRecoveryQueueAdmissionTest {
 				if (mode.startsWith("history-saved-")) {
 					exerciseSavedHistory(mode, f, ui, factory, firstFrame, secondFrame, before, after, sink);
 					return;
-				}
-				if (mode.equals("history-cycle-redo")) {
-					// This case tests cycle rejection, not polling contention. Keep both
-					// sessions registered so foreground authorization still checks the live owners.
-					stopScheduledPolling(firstSession);
-					stopScheduledPolling(secondSession);
 				}
 				if (mode.startsWith("history-")) {
 					exerciseHistory(mode, f, factory, firstFrame, secondFrame, first, second, before, after, firstSession,
@@ -516,6 +514,7 @@ final class AutoRecoveryQueueAdmissionTest {
 						assertNotSame(first, detached);
 						assertEquals(first.getOpenedFileIdentity(), wrongBinding.getBoundProjectFileIdentity());
 						wrongBinding.start();
+						stopScheduledPolling(wrongBinding);
 						assertTrue(wrongBinding.isActiveBindingFor(detached, first.getOpenedFileIdentity()));
 						assertFalse(wrongBinding.isActiveBindingFor(first, first.getOpenedFileIdentity()));
 						SwingUtilities.invokeAndWait(() -> first.setCollaborationSession(wrongBinding));
@@ -524,13 +523,6 @@ final class AutoRecoveryQueueAdmissionTest {
 					boolean disabledRemoval = mode.equals("disabled-link-removal");
 					if (disabledRemoval) SwingUtilities.invokeAndWait(() -> edge.setDisabled(true));
 					var originalDialog = bindAfterClose ? null : SwingUiDispatcher.callAndWait(() -> dependencyProperties(edge, second));
-					if (firstPeer != null || secondPeer != null) {
-						// These cases assert the precise owner, not the separate busy-lock path.
-						// Drain schedulers before acquiring leases; the live sessions and their
-						// on-disk ownership must remain intact throughout the test.
-						stopScheduledPolling(firstSession);
-						stopScheduledPolling(secondSession);
-					}
 					if (firstPeer != null) {
 						firstPeer.start();
 						stopScheduledPolling(firstPeer);
@@ -720,6 +712,7 @@ final class AutoRecoveryQueueAdmissionTest {
 			Duration.ofSeconds(15), "ordinary Save As rebinds the exact opened successor model");
 		assertTrue(Files.isRegularFile(moved));
 		assertSame(second, factory.findFromId(second.getUniqueId()));
+		stopScheduledPolling(second.getCollaborationSession());
 	}
 
 	private Dependency addFromTaskInfo(Task before, Task after, boolean fromPredecessor) throws Exception {
@@ -967,6 +960,7 @@ final class AutoRecoveryQueueAdmissionTest {
 				assertEquals(blocked.getName(), peerTask.getName());
 				assertFalse(peerTask.isExternal());
 				peer.start();
+				stopScheduledPolling(peer);
 				assertTrue(peer.tryAcquireTaskLock(peerTask));
 				assertFalse((lockFirst ? firstSession : current).getLocalLocks().contains(blocked.getUniqueId()));
 			}
@@ -1131,6 +1125,7 @@ final class AutoRecoveryQueueAdmissionTest {
 	}
 
 	private static void stopScheduledPolling(CollaborationSession session) throws Exception {
+		assertFalse(SwingUtilities.isEventDispatchThread(), "drain collaboration polling off the Swing EDT");
 		var field = CollaborationSession.class.getDeclaredField("poller");
 		field.setAccessible(true);
 		var scheduler = (java.util.concurrent.ScheduledExecutorService) field.get(session);
@@ -1160,6 +1155,7 @@ final class AutoRecoveryQueueAdmissionTest {
 		try {
 			if (peer != null) {
 				peer.start();
+				stopScheduledPolling(peer);
 				assertTrue(peer.tryAcquireTaskLock(denied));
 			}
 			if (preowned) assertTrue(firstSession.tryAcquireTaskLock(before));
