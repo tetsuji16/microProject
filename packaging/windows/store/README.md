@@ -3,7 +3,7 @@
 This directory contains everything needed to package microProject as an
 MSIX for Microsoft Store distribution (issue #1256: the unsigned
 executable is blocked by Windows 11 Smart App Control, and Store
-packages are signed by the Store, which removes that block).
+packages are signed by the Store; this does not sign GitHub release files).
 
 ## Contents
 
@@ -89,3 +89,38 @@ that certificate on the test machine, and install with
 `Add-AppxPackage`. Note that the app writes its settings and logs
 under `%LOCALAPPDATA%\microProject`; under MSIX those writes are
 redirected into the package container, which is expected.
+
+## Record verification separately for each distribution channel
+
+- **Unsigned CI submission candidate:** Record the source commit, workflow run,
+  package version and SHA-256. A successful `makeappx pack` checks package
+  creation only; it does not establish signing, installation or submission.
+- **Disposable Windows test machine:** Record the installed package name,
+  package family, publisher, version and signature kind, and smoke-test launch.
+  A locally trusted test certificate proves installation under that test
+  configuration only. It does not verify the public Store signing chain.
+- **Store submission and distribution:** The Partner Center owner or an
+  authorized publisher records the submission ID, target package version and
+  certification status. Separately, verify installation directly from the Store
+  on clean Windows without a locally trusted development certificate. Compare
+  the installed package identity and version with the submission record.
+- **GitHub release MSI/EXE:** These files are not signed by the Store submission.
+  If direct-download Authenticode signing is introduced, verify the final MSI
+  and installed application EXE separately. Record the expected publisher and
+  trusted signature status for the exact distribution artifacts. A successful
+  install, a SHA-256 match, or no SmartScreen warning is not signature evidence.
+
+Read-only checks (run against the actual installed package or files):
+
+```powershell
+Get-AppxPackage -Name 'tetsuji.microProject' |
+    Select-Object Name, PackageFamilyName, Publisher, Version, SignatureKind
+
+Get-AuthenticodeSignature -LiteralPath $msiPath, $installedExePath |
+    Select-Object Path, Status, SignerCertificate, TimeStamperCertificate
+```
+
+A missing Store package or a different identity, version or signature kind does
+not satisfy the Store verification. For a direct-download signed release,
+require `Valid` and the expected publisher on both files; do not infer one
+file's status from the other. See Microsoft's [MSIX signing guide](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide).

@@ -178,6 +178,30 @@ class DocumentStatusBarTest {
 	}
 
 	@Test
+	void taskCellExtensionPreservesTheDocumentNoticeAndItsPosition() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			DocumentStatusBar bar = new DocumentStatusBar();
+			bar.setMessage("before history");
+			JLabel notice = bar.historyFeedbackLabel();
+			JLabel indicator = (JLabel) bar.getComponent(3);
+			assertEquals(Messages.getString("StatusBar.ExtendTaskSelection"), indicator.getText());
+			assertTrue(!indicator.isVisible());
+			bar.setSize(1600, 60);
+			bar.doLayout();
+			var original = notice.getBounds();
+			for (boolean active : new boolean[] { true, false }) {
+				bar.setTaskCellExtensionVisible(active);
+				bar.doLayout();
+				assertEquals(active, indicator.isVisible());
+				assertEquals(notice, bar.getComponent(2));
+				assertTrue(notice.isVisible());
+				assertEquals(original, notice.getBounds());
+				assertEquals("before history", notice.getText());
+			}
+		});
+	}
+
+	@Test
 	void japaneseStatusLabelsDescribeCountsAndZoomLevels() {
 		ResourceBundle japanese = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE);
 		assertEquals("選択中のタスク数: {0}", japanese.getString("StatusBar.SelectedTasks"));

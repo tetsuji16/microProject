@@ -769,29 +769,7 @@ public class MspImporter {
 	}
 
 	private static Long parseMspdiDuration(String value) {
-		if (value == null || value.isBlank()) return null;
-		java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-			"^P(?:(\\d+)Y)?(?:(\\d+)M)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$").matcher(value);
-		if (!matcher.matches() || (matcher.group(1) == null && matcher.group(2) == null
-				&& matcher.group(3) == null && matcher.group(4) == null && matcher.group(5) == null
-				&& matcher.group(6) == null))
-			throw new IllegalArgumentException("Invalid MSPDI duration: " + value);
-		long years = matcher.group(1) == null ? 0L : Long.parseLong(matcher.group(1));
-		long months = matcher.group(2) == null ? 0L : Long.parseLong(matcher.group(2));
-		long days = matcher.group(3) == null ? 0L : Long.parseLong(matcher.group(3));
-		long hours = matcher.group(4) == null ? 0L : Long.parseLong(matcher.group(4));
-		long minutes = matcher.group(5) == null ? 0L : Long.parseLong(matcher.group(5));
-		java.math.BigDecimal seconds = matcher.group(6) == null ? java.math.BigDecimal.ZERO
-			: new java.math.BigDecimal(matcher.group(6));
-		long millis = seconds.movePointRight(3).longValueExact();
-		long total = Math.multiplyExact(years, 365L * 86_400_000L);
-		// These match the core's existing elapsed duration factors (365d/year,
-		// 30d/month); do not reinterpret them using the project working calendar.
-		total = Math.addExact(total, Math.multiplyExact(months, 30L * 86_400_000L));
-		total = Math.addExact(total, Math.multiplyExact(days, 86_400_000L));
-		total = Math.addExact(total, Math.multiplyExact(hours, 3_600_000L));
-		total = Math.addExact(total, Math.multiplyExact(minutes, 60_000L));
-		return Long.valueOf(Math.addExact(total, millis));
+		return com.microproject.exchange.normalize.ExternalDuration.parseMspdiMillis(value);
 	}
 
 	private static int declaredDurationUnit(int durationFormat) {

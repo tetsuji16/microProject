@@ -131,6 +131,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			case "link" -> link(args.get(0), args.get(1), result);
 			case "backstage" -> backstage(args.get(0), args.get(1), result);
 			case "ccpm" -> ccpm(result);
+			case "backward-info" -> backwardInfo(null, result);
+			case "backward-edit-finish" -> backwardInfo(args.get(0), result);
+			case "backward-history" -> backwardHistory(args.get(0), result);
+			case "backward-recalculate" -> projectRibbonCommand("RibbonRecalculate", result);
 			case "dependencies" -> dependencies(result);
 			case "create-project" -> createProject(args.get(0), args.get(1), result);
 			case "dump" -> { dumpWindows(args.isEmpty() ? "requested" : args.get(0)); }
@@ -569,22 +573,137 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		result.put("command", commandId);
 	}
 
-	/** Opens Project > CCPM settings, reads the displayed critical-chain indicator and closes the dialog. */
-	private void ccpm(Map<String, Object> result) throws Exception {
+	/** Physically opens Project Information and reads its visible controls and bound document. */
+	private void backwardInfo(String editFinish, Map<String, Object> result) throws Exception {
+		backstage("info", "RibbonBackstageProjectInformation", result);
+		Window dialog = awaitValue("Project Information", 20, () -> {
+			for (Window window : Window.getWindows()) {
+				if (window.isShowing() && window.getClass().getName().endsWith(".ProjectInformationDialog")) return window;
+			}
+			return null;
+		});
+		if (editFinish != null) {
+			Object finish = onEdt(() -> {
+				List<?> maps = (List<?>) declaredField(dialog, "maps");
+				return call(maps.get(0), "existingComponent", "Field.finishDate");
+			});
+			Object project = onEdt(() -> call(dialog, "getObject"));
+			JTextComponent editor = (JTextComponent) onEdt(() -> call(finish, "getFormattedTextField"));
+			result.put("editBefore", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
+			if (!onEdt(() -> editor.isShowing() && editor.isEnabled() && editor.isEditable()))
+				throw new IllegalStateException("Project Information finish date is not editable");
+			activate(dialog);
+			click(editor);
+			awaitValue("finish editor physical focus", 5, () -> editor.isFocusOwner() ? Boolean.TRUE : null);
+			ctrl(KeyEvent.VK_A);
+			typeText(editFinish);
+			result.put("typedFinish", onEdt(editor::getText));
+			if (!editFinish.equals(result.get("typedFinish")))
+				throw new IllegalStateException("Finish text did not arrive unchanged: " + result.get("typedFinish"));
+			result.put("editTyped", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
+			key(KeyEvent.VK_TAB);
+			robot.waitForIdle();
+			result.put("editAfterTab", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
+			AbstractButton ok = (AbstractButton) onEdt(() -> declaredField(dialog, "ok"));
+			if (ok == null || !onEdt(() -> ok.isShowing() && ok.isEnabled()))
+				throw new IllegalStateException("Project Information OK is not available");
+			click(ok);
+			awaitValue("Project Information closed via OK", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
+			result.put("editAfterOk", onEdt(() -> readBackwardFinishEdit(dialog, editor, finish, project)));
+			return;
+		}
+		onEdt(() -> {
+			List<?> maps = (List<?>) declaredField(dialog, "maps");
+			if (maps.isEmpty()) throw new IllegalStateException("Project Information has no General field map");
+			Object general = maps.get(0);
+			javax.swing.JCheckBox forward = (javax.swing.JCheckBox) call(general, "existingComponent", "Field.forward");
+			Component start = (Component) call(general, "existingComponent", "Field.startDate");
+			Component finish = (Component) call(general, "existingComponent", "Field.finishDate");
+			if (forward == null || start == null || finish == null ||
+					!forward.isShowing() || !start.isShowing() || !finish.isShowing())
+				throw new IllegalStateException("Project Information General controls are not visible");
+			readProjectDate(result, "start", start);
+			readProjectDate(result, "finish", finish);
+			result.put("forwardSelected", forward.isSelected() ? "forward" : "backward");
+			Object project = call(dialog, "getObject");
+			result.put("projectName", String.valueOf(call(project, "getName")));
+			result.put("boundPath", String.valueOf(call(project, "getFileName")));
+			result.put("modelDirection", Boolean.TRUE.equals(call(project, "isForward")) ? "forward" : "backward");
+			List<Map<String, Object>> tasks = new ArrayList<>();
+			for (Object task : (Collection<?>) call(project, "getTaskList")) {
+				String name = String.valueOf(call(task, "getName"));
+				if (!name.matches("Backward QA T[123]")) continue;
+				tasks.add(Map.of("name", name, "start", wireDate(((Number) call(task, "getStart")).longValue()),
+					"finish", wireDate(((Number) call(task, "getEnd")).longValue()),
+					"constraintKind", ((Enum<?>) call(task, "getConstraintTypeKind")).name(),
+					"constraintDate", wireDate(((Number) call(task, "getConstraintDate")).longValue())));
+			}
+			result.put("schedule", tasks);
+			result.put("calculationState", call(call(project, "getSchedulingAlgorithm"), "getCalculationStateCount"));
+			return null;
+		});
+		AbstractButton cancel = (AbstractButton) onEdt(() -> declaredField(dialog, "cancel"));
+		if (cancel == null || !onEdt(cancel::isShowing)) throw new IllegalStateException("Project Information Cancel is not visible");
+		click(cancel);
+		awaitValue("Project Information closed via Cancel", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
+	}
+
+	private static Map<String, Object> readBackwardFinishEdit(Window dialog, JTextComponent editor,
+			Object field, Object project) throws Exception {
+		Map<String, Object> state = new LinkedHashMap<>();
+		state.put("text", editor.getText());
+		state.put("editorFocused", editor.isFocusOwner());
+		state.put("dialogShowing", dialog.isShowing());
+		state.put("dialogResult", call(dialog, "getDialogResult"));
+		Object date = call(field, "getDateValue");
+		state.put("editorDate", date instanceof java.util.Date d ? wireDate(d.getTime()) : null);
+		state.put("boundModelFinish", wireDate(((Number) call(project, "getFinishDate")).longValue()));
+		return state;
+	}
+
+	private static void readProjectDate(Map<String, Object> result, String prefix, Component field) throws Exception {
+		JTextComponent editor = (JTextComponent) call(field, "getFormattedTextField");
+		if (!editor.isShowing()) throw new IllegalStateException("Hidden Project Information " + prefix + " editor");
+		result.put(prefix + "Text", editor.getText());
+		result.put(prefix + "Day", canonicalDate(editor.getText()));
+		Object actual = call(field, "getDateValue");
+		if (!(actual instanceof java.util.Date date)) throw new IllegalStateException("Unparseable " + prefix + " editor");
+		result.put(prefix + "EditorValue", wireDate(date.getTime()));
+	}
+
+	private static String wireDate(long millis) {
+		return DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss")
+			.withZone(ZoneId.of("UTC")).format(java.time.Instant.ofEpochMilli(millis));
+	}
+
+	private void backwardHistory(String command, Map<String, Object> result) throws Exception {
+		Window main = onEdt(LegacyMpoProbe::findMainWindow);
+		activate(main);
+		awaitValue("document window active before history shortcut", 5, () -> main.isActive() ? Boolean.TRUE : null);
+		ctrl(switch (command) {
+			case "undo" -> KeyEvent.VK_Z;
+			case "redo" -> KeyEvent.VK_Y;
+			default -> throw new IllegalArgumentException("Unknown history shortcut: " + command);
+		});
+		robot.waitForIdle();
+		result.put("historyShortcut", command);
+	}
+
+	private void projectRibbonCommand(String commandId, Map<String, Object> result) throws Exception {
 		Window main = onEdt(LegacyMpoProbe::findMainWindow);
 		activate(main);
 		click(awaitValue("Project tab", 15, () -> findNamed(main, "microProjectRibbonTab-ProjectRibbonTask")));
-		// The Critical Chain group may be collapsed into a popup at this window width.
-		Object[] route = awaitValue("CCPM settings command", 20, () -> {
+		// The Project ribbon group may be collapsed into a popup at this window width.
+		Object[] route = awaitValue(commandId, 20, () -> {
 			List<AbstractButton> buttons = new ArrayList<>();
 			collect(main, AbstractButton.class, buttons);
 			for (AbstractButton button : buttons)
-				if (isCommand(button, "RibbonCCPMSettings") && button.isShowing() && button.isEnabled()) return new Object[] { null, button };
+				if (isCommand(button, commandId) && button.isShowing() && button.isEnabled()) return new Object[] { null, button };
 			for (AbstractButton button : buttons) {
 				if (!button.isShowing() || !(button.getClientProperty("MicroProject.ribbonCollapsedPopup") instanceof javax.swing.JPopupMenu popup)) continue;
 				List<AbstractButton> inner = new ArrayList<>();
 				collect(popup, AbstractButton.class, inner);
-				for (AbstractButton candidate : inner) if (isCommand(candidate, "RibbonCCPMSettings")) return new Object[] { button, candidate };
+				for (AbstractButton candidate : inner) if (isCommand(candidate, commandId)) return new Object[] { button, candidate };
 			}
 			return null;
 		});
@@ -592,11 +711,17 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		if (route[0] != null) {
 			result.put("route", "ribbon group popup click, then command click");
 			click((Component) route[0]);
-			awaitValue("CCPM settings command in the opened group", 15, () -> command.isShowing() && command.isEnabled() ? Boolean.TRUE : null);
+			awaitValue(commandId + " in the opened group", 15, () -> command.isShowing() && command.isEnabled() ? Boolean.TRUE : null);
 		} else {
 			result.put("route", "ribbon command click");
 		}
 		click(command);
+		result.put("command", commandId);
+	}
+
+	/** Opens Project > CCPM settings, reads the displayed critical-chain indicator and closes the dialog. */
+	private void ccpm(Map<String, Object> result) throws Exception {
+		projectRibbonCommand("RibbonCCPMSettings", result);
 		Window dialog = awaitValue("CCPM settings dialog", 20, () -> {
 			for (Window window : Window.getWindows())
 				if (window.isShowing() && window.getClass().getName().endsWith("ResourceLevelingDialogBox")) return window;
@@ -806,11 +931,18 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 	}
 
 	private static Object declaredField(Object target, String name) {
-		try {
-			java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
-			field.setAccessible(true);
-			return field.get(target);
-		} catch (ReflectiveOperationException failure) { throw new IllegalStateException("Missing field " + name, failure); }
+		for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				java.lang.reflect.Field field = type.getDeclaredField(name);
+				field.setAccessible(true);
+				return field.get(target);
+			} catch (NoSuchFieldException missingHere) {
+				// The registered application field may belong to a superclass.
+			} catch (IllegalAccessException inaccessible) {
+				throw new IllegalStateException("Inaccessible field " + name, inaccessible);
+			}
+		}
+		throw new IllegalStateException("Missing field " + name);
 	}
 
 	private static <T extends Component> void collect(Container root, Class<T> type, List<T> found) {

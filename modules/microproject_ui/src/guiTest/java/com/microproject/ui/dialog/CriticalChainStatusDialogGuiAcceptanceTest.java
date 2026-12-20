@@ -20,6 +20,7 @@ import java.awt.Window;
 import java.awt.event.AWTEventListener;
 import java.awt.event.WindowEvent;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -166,6 +167,51 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 
 		assertCriticalChainNetworkUsesDocumentView(project, true);
 		assertDialogShows(project, CriticalChainStatusDialogBox.Surface.BUFFER_STATUS, CriticalChainBufferChartPanel.class);
+	}
+
+	@Test
+	void keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		Project project = newProjectWithTasks();
+		CriticalChainService service = new CriticalChainService();
+		var settings = service.settings(project);
+		settings.setEnabled(true);
+		service.apply(project, null, settings);
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		new MpoFileImporter().saveProject(project, saved);
+		Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		var dialog = openStatusDialog(reopened, robot);
+		GuiAcceptanceSupport.await(() -> visibleComponentExists(dialog, CriticalChainBufferChartPanel.class),
+			"Buffer chart did not appear");
+		var chart = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
+			.filter(c -> c instanceof CriticalChainBufferChartPanel && c.isShowing())
+			.map(CriticalChainBufferChartPanel.class::cast).findFirst().orElseThrow();
+		GuiAcceptanceSupport.await(() -> chart.activeObservationCount() > 0, "No history point");
+		if (chart.isFocusOwner()) pressHistoryKey(robot, KeyEvent.VK_TAB);
+		assertFalse(chart.isFocusOwner());
+		Point[] pixel = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var at = chart.getLocationOnScreen();
+			pixel[0] = new Point(at.x + 30, at.y + 3);
+		});
+		var unfocused = robot.getPixelColor(pixel[0].x, pixel[0].y);
+		for (int i = 0; i < 16 && !chart.isFocusOwner(); i++) pressHistoryKey(robot, KeyEvent.VK_TAB);
+		assertTrue(chart.isFocusOwner(), "Tab traversal must reach the chart");
+		GuiAcceptanceSupport.await(() -> !unfocused.equals(robot.getPixelColor(pixel[0].x, pixel[0].y)),
+			"Focused chart must visibly paint its perimeter before selecting a point");
+		assertTrue(chart.selectedPoint() == null);
+		pressHistoryKey(robot, KeyEvent.VK_HOME);
+		GuiAcceptanceSupport.await(() -> chart.selectedPoint() != null, "Home did not select the first observation");
+		pressHistoryKey(robot, KeyEvent.VK_TAB);
+		GuiAcceptanceSupport.await(() -> !chart.isFocusOwner()
+			&& unfocused.equals(robot.getPixelColor(pixel[0].x, pixel[0].y)), "Focus cue remained after Tab left");
+	}
+
+	private static void pressHistoryKey(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.waitForIdle();
 	}
 
 	@Test
