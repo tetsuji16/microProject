@@ -41,6 +41,7 @@ import com.microproject.ui.view.spreadsheet.editor.MoneyEditor;
 import com.microproject.ui.view.spreadsheet.editor.PercentEditor;
 import com.microproject.ui.view.spreadsheet.editor.RateEditor;
 import com.microproject.ui.view.spreadsheet.editor.SimpleComboBoxEditor;
+import com.microproject.ui.view.spreadsheet.editor.DependencyCellEditor;
 import com.microproject.ui.view.spreadsheet.editor.SimpleEditor;
 import com.microproject.ui.view.spreadsheet.editor.SpinEditor;
 import com.microproject.ui.view.spreadsheet.editor.SpreadSheetCellEditorAdapter;
@@ -283,6 +284,10 @@ public class SpreadSheetColumnModel extends DefaultTableColumnModel {
 					// Microsoft Project has no check boxes: Yes/No text, chosen from a list (#899).
 					tc.setCellRenderer(new SpreadSheetCellRendererAdapter(new YesNoRenderer(field.getId())));
 					tc.setCellEditor(new SpreadSheetCellEditorAdapter(new YesNoComboBoxEditor(field.getId())));
+				} else if ("Field.predecessors".equals(field.getId()) || "Field.successors".equals(field.getId())) {
+					tc.setCellRenderer(new SpreadSheetCellRendererAdapter(new SimpleRenderer()));
+					tc.setCellEditor(new DependencyCellEditor(new SimpleEditor(String.class)));
+					tc.setPreferredWidth(field.getColumnWidth(svg));
 				} else {
 					//SimpleRenderer in other cases, LC 8/2006
 					tc.setCellRenderer(new SpreadSheetCellRendererAdapter(new SimpleRenderer()));
