@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
-
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
