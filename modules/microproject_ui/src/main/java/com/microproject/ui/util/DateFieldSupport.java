@@ -44,10 +44,13 @@ public final class DateFieldSupport {
 	}
 
 	public static DateFormat dateFormatFor(Field field) {
+		java.util.Locale locale = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT);
 		if (field != null && field.isDateOnly()) {
-			return EditOption.getInstance().getShortDateFormat();
+			return AlternativeCalendarDisplay.gregorianPrimary(EditOption.getInstance().getShortDateFormat(), locale, false);
 		}
-		return EditOption.getInstance().getDateFormat();
+		// Same primary calendar as DateRenderer, so F2 opens the date that the cell shows.
+		return AlternativeCalendarDisplay.gregorianPrimary(EditOption.getInstance().getDateFormat(), locale,
+			CalendarOption.getInstance().isShowTimeInDates());
 	}
 
 	public static Date defaultDateFor(Field field) {

@@ -104,6 +104,58 @@ class JobQueueAdmissionTest {
 	}
 
 	@Test
+	void cancelReachesTheRunningJobAndDeliversItsTerminalCallbackOnce() throws Exception {
+		UiDispatch.setDispatcher(new UiDispatcher() {
+			@Override public void invokeLater(Runnable task) { SwingUtilities.invokeLater(task); }
+			@Override public boolean isDispatchThread() { return SwingUtilities.isEventDispatchThread(); }
+		});
+		JobQueue queue = new JobQueue("cancel-running-job-test", false);
+		Job job = new Job(queue, "running-job", "Running job", false);
+		CountDownLatch started = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		CountDownLatch completed = new CountDownLatch(1);
+		AtomicInteger skippedWork = new AtomicInteger();
+		AtomicInteger completions = new AtomicInteger();
+		AtomicBoolean completedOnEdt = new AtomicBoolean();
+		job.addRunnable(new JobRunnable("Wait for queue cancellation") {
+			@Override public Object run() throws Exception {
+				started.countDown();
+				if (!release.await(10, TimeUnit.SECONDS))
+					throw new IllegalStateException("Test did not release the running job");
+				return null;
+			}
+		});
+		job.addRunnable(new JobRunnable("Work after the cancellation checkpoint") {
+			@Override public Object run() {
+				skippedWork.incrementAndGet();
+				return null;
+			}
+		});
+		job.addCompletionRunnable(() -> UiDispatch.invokeLater(() -> {
+			completedOnEdt.set(SwingUtilities.isEventDispatchThread());
+			completions.incrementAndGet();
+			completed.countDown();
+		}));
+		try {
+			assertTrue(queue.trySchedule(job));
+			assertTrue(started.await(5, TimeUnit.SECONDS), "Background work never started");
+			SwingUtilities.invokeAndWait(queue::cancel);
+			SwingUtilities.invokeAndWait(queue::cancel);
+			assertTrue(job.isCanceled(), "Queue cancellation must reach running work");
+		} finally {
+			release.countDown();
+			job.join(5000);
+			SwingUtilities.invokeAndWait(() -> { });
+		}
+		assertFalse(job.isAlive());
+		assertTrue(completed.await(5, TimeUnit.SECONDS));
+		assertEquals(0, skippedWork.get());
+		assertEquals(1, completions.get());
+		assertTrue(completedOnEdt.get());
+		assertFalse(queue.hasExecutingJobs());
+	}
+
+	@Test
 	void retainedAdmissionCoalescesUntilEdtCompletionAndReleasesAfterReentrantAndExceptionalListeners() throws Exception {
 		LinkedBlockingQueue<Runnable> edtQueue = new LinkedBlockingQueue<>();
 		UiDispatch.setDispatcher(new UiDispatcher() {

@@ -1608,6 +1608,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			paintAnnotation(g2,node,projection);
 		}
 		paintProgressLine(g2,projection);
+		GanttDrawingLayer.paint(g2, ((GanttParams) graphInfo).getCoord(), projection);
 
 		if (visibleBounds!=null) g2.setClip(svgClip);
 

@@ -259,7 +259,7 @@ class MspRibbonOrderDiffTest {
 				OFFICE_ADDIN),
 			Map.entry("TabProject/GroupProofing", "Spelling; " + PHASE_1B),
 			Map.entry("TabGanttChartFormat/GroupDrawings",
-				"no drawing layer: the Gantt has no drawing objects (lines, arrows, shapes, text boxes) to create, edit, order or persist"),
+				"Gantt draws persisted annotations; Task drawings in Extras manages rectangles, not the full Project drawing tools group"),
 			Map.entry("TabTimelineViewFormat/GroupSwitchTimeline",
 				"the lower pane offers only the Timeline and Details check boxes; there is no lower-pane view picker, so the Timeline label, the view gallery and More Views have nothing to switch between"),
 			Map.entry("TabView/GroupMacros",
@@ -353,6 +353,7 @@ class MspRibbonOrderDiffTest {
 		Map.entry("RibbonCCPMNetwork", after("CalendarViewGallery", "CCPM view, a supported extension")),
 		Map.entry("RibbonRBS", after("ResourceSheetViewGallery", "RBS view; no Microsoft gallery entry point")),
 		Map.entry("RibbonProjects", after("ResourceSheetViewGallery", "projects view; no Microsoft gallery entry point")),
+		Map.entry("RibbonResourceForm", after("FormViewShow", "read-only Resource Form shortcut after Details")),
 		Map.entry("RibbonTaskForm", after("FormViewShow", "direct Task Form choice after the Details checkbox; Project uses a gallery")),
 		Map.entry("RibbonPrivacyMask", after("WindowsArrangeAll", "window-level display toggle")),
 				Map.entry("RibbonAboutMicroProject", after(END, "product About; no Microsoft control mapped")));

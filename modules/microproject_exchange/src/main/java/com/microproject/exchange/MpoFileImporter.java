@@ -60,6 +60,7 @@ import com.microproject.model.task.Task;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.datatype.Duration;
+import com.microproject.exchange.normalize.ExternalDuration;
 import com.microproject.core.time.TimeUtil;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.model.assignment.Assignment;
@@ -2091,8 +2092,16 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		JsonNode resourceIds = value.get("resourceIds");
 		if (resourceIds != null) { if (!resourceIds.isArray()) throw new IOException("Invalid CCPM resource scope"); for (JsonNode id : resourceIds) resources.add(Long.valueOf(wholeNumber(id, "resource ID"))); }
 		boolean allResources = !value.has("allResources") || bool(value, "allResources");
-		return new CriticalChainService.Baseline(projectFinish, projectBuffer, fraction, critical,
-			longMap(value.path("feedingTaskStartMillis")), longMap(value.path("feedingBufferMillis")), allResources, resources);
+		return checkedBufferLengths(new CriticalChainService.Baseline(projectFinish, projectBuffer, fraction, critical,
+			longMap(value.path("feedingTaskStartMillis")), longMap(value.path("feedingBufferMillis")), allResources, resources));
+	}
+
+	/** Current settings.xml and legacy ccpm.json store buffer lengths in plain milliseconds. */
+	static CriticalChainService.Baseline checkedBufferLengths(CriticalChainService.Baseline baseline) {
+		if (!ExternalDuration.supportsMillis(baseline.projectBufferMillis())
+				|| baseline.feedingBufferMillis().values().stream().anyMatch(value -> !ExternalDuration.supportsMillis(value)))
+			throw new IllegalArgumentException("Invalid CCPM baseline");
+		return baseline;
 	}
 
 	private static java.util.Map<Long, Long> longMap(JsonNode value) throws IOException {
