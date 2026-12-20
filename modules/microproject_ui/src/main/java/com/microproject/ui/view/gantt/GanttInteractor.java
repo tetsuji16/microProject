@@ -28,10 +28,12 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
+import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
 import java.util.List;
@@ -40,8 +42,10 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import javax.swing.AbstractButton;
+import javax.swing.JLayeredPane;
 import javax.swing.JToolTip;
 import javax.swing.JViewport;
+import javax.swing.MenuSelectionManager;
 import javax.swing.Popup;
 import javax.swing.PopupFactory;
 import javax.swing.SwingUtilities;
@@ -63,6 +67,7 @@ import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.ui.view.spreadsheet.command.TaskScheduleEditIntent;
 import com.microproject.ribbon.RibbonCommandResult;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
+import com.microproject.ui.view.views.GanttView;
 import com.microproject.association.InvalidAssociationException;
 import com.microproject.schedule.IdentifiedIntervalConsumer;
 import com.microproject.schedule.IntervalDragConstraintPolicy;
@@ -393,6 +398,7 @@ public class GanttInteractor extends GraphInteractor{
     	getGraph().requestFocusInWindow();
     	hideDragFeedback();
     	super.mouseReleased(e);
+		if (!isSplitMode()) removeSplitModeListeners();
     	dragStartTime = Double.NaN;
     	notifyMode("StatusBar.Ready");
     }
@@ -400,7 +406,7 @@ public class GanttInteractor extends GraphInteractor{
 	@Override
 	public void dispose() {
 		hideDragFeedback();
-		removeSplitModeFocusOwnerListener();
+		removeSplitModeListeners();
 		super.dispose();
 	}
 
@@ -1021,8 +1027,11 @@ public class GanttInteractor extends GraphInteractor{
 		notifyMode("StatusBar.Splitting");
 		// Moving focus to the table or another view ends the mode.
 		KeyboardFocusManager focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
-		focusManager.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+		removeSplitModeListeners();
+		splitModeKeyboard = focusManager;
+		splitArm = new Object();
 		focusManager.addPropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+		focusManager.addKeyEventDispatcher(splitModeEscapeObserver);
 		getGraph().requestFocusInWindow();
 		return true;
     }
@@ -1042,7 +1051,7 @@ public class GanttInteractor extends GraphInteractor{
 			return;
 		state = NOTHING_SELECTED;
 		selectedInterval = null;
-		removeSplitModeFocusOwnerListener();
+		removeSplitModeListeners();
 		selectCursor();
 		notifyMode("StatusBar.Ready");
 	}
@@ -1062,10 +1071,56 @@ public class GanttInteractor extends GraphInteractor{
 			cancelSplitMode();
 	}
 
-	private void removeSplitModeFocusOwnerListener() {
-		KeyboardFocusManager.getCurrentKeyboardFocusManager()
-			.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+	private void removeSplitModeListeners() {
+		var keyboard = splitModeKeyboard;
+		splitModeKeyboard = null;
+		splitArm = null;
+		if (keyboard != null) {
+			keyboard.removePropertyChangeListener(PERMANENT_FOCUS_OWNER, splitModeFocusOwnerListener);
+			keyboard.removeKeyEventDispatcher(splitModeEscapeObserver);
+		}
 	}
+
+	// Let Swing dismiss its tooltip first. In the focused Gantt a visible tooltip
+	// consumes Escape before the document root action can cancel Split. A queued
+	// fallback takes effect only if that same Split arm is still active.
+	private boolean observeSplitEscape(KeyEvent event) {
+		if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_ESCAPE
+				&& event.getModifiersEx() == 0 && !event.isConsumed()
+				&& event.getComponent() == getGraph() && ownsFocusedSplit()) {
+			Object arm = splitArm;
+			SwingUtilities.invokeLater(() -> {
+				if (splitArm == arm && event.isConsumed() && ownsFocusedSplit())
+					cancelSplitMode();
+			});
+		}
+		return false;
+	}
+
+	private boolean ownsFocusedSplit() {
+		if (!isSplitMode() || splitModeKeyboard == null || splitArm == null) return false;
+		var chart = getGraph();
+		if (!chart.isShowing() || splitModeKeyboard.getFocusOwner() != chart
+				|| splitModeKeyboard.getFocusedWindow() != SwingUtilities.getWindowAncestor(chart)
+				|| MenuSelectionManager.defaultManager().getSelectedPath().length != 0) return false;
+		var root = SwingUtilities.getRootPane(chart);
+		if (root == null) return false;
+		for (Component overlay : root.getLayeredPane().getComponentsInLayer(JLayeredPane.MODAL_LAYER.intValue())) {
+			if (overlay.isVisible()) return false;
+		}
+		var manager = GraphicManager.getInstance(chart);
+		var frame = manager == null ? null : manager.getCurrentFrame();
+		return frame != null && frame.isActive() && frame.getProject() == chart.getProject()
+			&& SwingUtilities.getRootPane(frame) == root
+			&& frame.getActiveTopView() instanceof GanttView view && !view.isTaskSheet()
+			&& view.getGantt() == chart && view.getRightScrollPane() != null && view.getRightScrollPane().isShowing()
+			&& (frame.getActiveSpreadSheet() == null || !frame.getActiveSpreadSheet().isEditing())
+			&& (view.getSpreadSheet() == null || !view.getSpreadSheet().isEditing());
+	}
+
+	private KeyboardFocusManager splitModeKeyboard;
+	private Object splitArm;
+	private final KeyEventDispatcher splitModeEscapeObserver = this::observeSplitEscape;
 
 	private static final String PERMANENT_FOCUS_OWNER = "permanentFocusOwner";
 	private final PropertyChangeListener splitModeFocusOwnerListener =

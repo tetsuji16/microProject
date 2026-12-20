@@ -792,6 +792,7 @@ try {
       'com.microproject.ui.view.spreadsheet.TaskTextInputGuiAcceptanceTest.firstHalfTimeResourcePreservesFixedWork',
       'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',
+      'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.robotCanSeeAndUseAnUpperLinkEdgeWithoutChangingProgress',
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
       'com.microproject.ui.frame.RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp',

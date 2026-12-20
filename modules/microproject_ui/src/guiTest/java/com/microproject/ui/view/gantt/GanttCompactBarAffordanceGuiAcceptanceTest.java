@@ -19,6 +19,7 @@ import java.awt.event.KeyEvent;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Robot;
+import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,10 +38,12 @@ import javax.swing.JComponent;
 import javax.swing.JLayeredPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JRootPane;
+import javax.swing.JToolTip;
 import javax.swing.KeyStroke;
 import javax.swing.MenuSelectionManager;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -355,18 +358,62 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 			assertTrue(hover.contains(japanese ? "中央を横" : "center horizontally"), hover);
 			assertTrue(hover.contains(source.getName()) && hover.contains("0%"), "keep the existing task ScreenTip details: " + hover);
 
-			SwingUtilities.invokeAndWait(() -> assertTrue(gantt.getInteractor().setSplitMode()));
-			robot.mouseMove(aim.center().x - 50, aim.center().y);
-			robot.mouseMove(aim.center().x, aim.center().y);
-			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "hover on compact bar while Split is armed");
-			assertTrue(gantt.getInteractor().isSplitMode());
-			assertEquals(before, bandPixels(robot, aim.upperEdge()), "Split mode must not show a link handle");
-			String splitTip = tooltipAt(gantt, aim.center());
-			assertTrue(splitTip.contains(source.getName()), "Split still shows ordinary task details");
-			assertTrue(!splitTip.contains(japanese ? "バーの上端" : "upper edge"), "Split must not advertise linking");
-			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
-			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
-			GuiAcceptanceSupport.await(() -> !gantt.getInteractor().isSplitMode(), "Escape must still end Split mode");
+			var tips = ToolTipManager.sharedInstance();
+			int originalInitial = SwingUiDispatcher.callAndWait(tips::getInitialDelay);
+			int originalDismiss = SwingUiDispatcher.callAndWait(tips::getDismissDelay);
+			var originalDates = List.of(source.getStart(), source.getEnd());
+			var originalSplits = List.copyOf(source.getTaskSplitIntervals());
+			boolean dirtyBeforeEscape = project.needsSaving();
+			boolean undoBeforeEscape = SwingUiDispatcher.callAndWait(() -> project.getUndoController().canUndo());
+			try {
+				SwingUiDispatcher.runAndWait(() -> {
+					tips.setInitialDelay(0);
+					tips.setDismissDelay(20000);
+					assertTrue(gantt.getInteractor().setSplitMode());
+				});
+				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(gantt::isFocusOwner),
+					"the Gantt itself must own native focus, not the task sheet or Ribbon");
+				robot.mouseMove(aim.center().x - 50, aim.center().y);
+				robot.mouseMove(aim.center().x, aim.center().y);
+				GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "hover on compact bar while Split is armed");
+				assertTrue(gantt.getInteractor().isSplitMode());
+				assertEquals(before, bandPixels(robot, aim.upperEdge()), "Split mode must not show a link handle");
+				String splitTip = tooltipAt(gantt, aim.center());
+				assertTrue(splitTip.contains(source.getName()), "Split still shows ordinary task details");
+				assertTrue(!splitTip.contains(japanese ? "バーの上端" : "upper edge"), "Split must not advertise linking");
+				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> hasLiveTooltip(gantt)),
+					"the actual Swing tooltip must be showing before the native Escape");
+				robot.keyPress(KeyEvent.VK_SHIFT);
+				try {
+					keyTap(robot, KeyEvent.VK_ESCAPE);
+				} finally {
+					robot.keyRelease(KeyEvent.VK_SHIFT);
+				}
+				GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "modified Escape");
+				assertTrue(SwingUiDispatcher.callAndWait(() -> gantt.getInteractor().isSplitMode()
+					&& hasLiveTooltip(gantt)), "Shift+Escape must not cancel the tool or dismiss the tooltip");
+				keyTap(robot, KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> !gantt.getInteractor().isSplitMode()
+					&& !hasLiveTooltip(gantt)), "one Escape must dismiss the tooltip AND cancel Split, without a click");
+				assertEquals(Cursor.DEFAULT_CURSOR, SwingUiDispatcher.callAndWait(() -> gantt.getCursor().getType()));
+				assertEquals(originalDates, List.of(source.getStart(), source.getEnd()));
+				assertEquals(originalSplits, source.getTaskSplitIntervals());
+				assertEquals(dirtyBeforeEscape, project.needsSaving(), "canceling the tool must not dirty the project");
+				assertEquals(undoBeforeEscape, SwingUiDispatcher.callAndWait(() -> project.getUndoController().canUndo()));
+
+				robot.mouseMove(aim.center().x - 50, aim.center().y);
+				robot.mouseMove(aim.center().x, aim.center().y);
+				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> hasLiveTooltip(gantt)),
+					"ordinary Gantt tooltip must still open outside Split mode");
+				keyTap(robot, KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> !hasLiveTooltip(gantt)),
+					"ordinary tooltip must still dismiss on Escape");
+			} finally {
+				SwingUiDispatcher.runAndWait(() -> {
+					tips.setInitialDelay(originalInitial);
+					tips.setDismissDelay(originalDismiss);
+				});
+			}
 
 			int links = target.getPredecessorList().size();
 			long start = source.getStart(), finish = source.getEnd(), beforeTarget = target.getStart();
@@ -388,6 +435,19 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 			assertEquals(finish, source.getEnd());
 			assertEquals(0D, source.getPercentComplete(), "linking on the visible shoulder must not edit progress");
 		}
+	}
+
+	private static void keyTap(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+	}
+
+	private static boolean hasLiveTooltip(Gantt chart) {
+		for (Window window : Window.getWindows()) {
+			if (window.isShowing() && UiComponentWalker.flatten(window).stream().anyMatch(component ->
+					component instanceof JToolTip tip && tip.isShowing() && tip.getComponent() == chart)) return true;
+		}
+		return false;
 	}
 
 	private static Aim aim(Gantt gantt, Task source, Task target) throws Exception {
