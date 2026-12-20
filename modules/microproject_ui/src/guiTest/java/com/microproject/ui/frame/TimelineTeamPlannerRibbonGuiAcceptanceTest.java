@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -466,18 +467,20 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		return result;
 	}
 
+	/** A dialog from a different document must not satisfy the test. */
+	private JDialog showingOwnedModal() {
+		for (Window candidate : Window.getWindows()) {
+			if (!(candidate instanceof JDialog dialog) || !dialog.isShowing() || !dialog.isModal()) continue;
+			for (Window owner = dialog.getOwner(); owner != null; owner = owner.getOwner())
+				if (owner == window) return dialog;
+		}
+		return null;
+	}
+
 	/** Waits for the option dialog, lets the test change it, and confirms it with OK. */
 	private void confirmDialog(Robot robot, java.util.function.Consumer<Container> edit) throws Exception {
-		GuiAcceptanceSupport.await(() -> onEdt(() -> {
-			for (Window w : Window.getWindows())
-				if (w instanceof JDialog d && d.isShowing() && d.isModal()) return true;
-			return false;
-		}), "the option dialog did not open");
-		JDialog dialog = onEdt(() -> {
-			for (Window w : Window.getWindows())
-				if (w instanceof JDialog d && d.isShowing() && d.isModal()) return d;
-			return null;
-		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showingOwnedModal() != null), "the document's option dialog did not open");
+		JDialog dialog = onEdt(this::showingOwnedModal);
 		onEdt(() -> { edit.accept(dialog.getContentPane()); return null; });
 		String okText = javax.swing.UIManager.getString("OptionPane.okButtonText");
 		AbstractButton ok = onEdt(() -> {
@@ -485,8 +488,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 				if (okText.equals(b.getText())) return b;
 			return null;
 		});
-		click(robot, screenBounds(ok));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "the option dialog did not close after OK");
+		assertNotNull(ok, "the open option dialog must contain OK");
+		com.microproject.ui.testsupport.WindowAcceptanceAssertions.clickComponent(robot, ok);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "the option dialog did not close after clicking its OK: " + dialog.getTitle());
 	}
 
 	@Test
