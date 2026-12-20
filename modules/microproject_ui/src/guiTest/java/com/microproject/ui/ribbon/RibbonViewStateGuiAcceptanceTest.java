@@ -14,6 +14,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.AbstractButton;
 
@@ -129,6 +130,7 @@ class RibbonViewStateGuiAcceptanceTest {
 				return all;
 			});
 			String scheduleBefore = fixture.onEdt(() -> schedule(tasks));
+			List<String> namesBefore = fixture.onEdt(() -> java.util.Arrays.stream(tasks).map(Task::getName).toList());
 			var undoBefore = fixture.onEdt(() -> project.getUndoController().getUndoNames(10));
 			Gantt gantt = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getGanttView().getGantt());
 
@@ -153,8 +155,28 @@ class RibbonViewStateGuiAcceptanceTest {
 			fixture.click(critical);
 			assertChecks(fixture, gantt, critical, slack, false, false, "re-click clears only Critical Tasks");
 
-			// Ribbon command buttons are not focusable and the contextual Format tab has no KeyTips, so the
-			// assistive-technology route (AccessibleAction) is the non-pointer route: it runs the same Action once.
+			// With the input focus back in the sheet, use actual Alt sequences, without a pointer click
+			// between the final letter and the observed chart state.
+			AtomicInteger criticalCommands = new AtomicInteger();
+			AtomicInteger slackCommands = new AtomicInteger();
+			fixture.onEdt(() -> {
+				critical.addActionListener(e -> criticalCommands.incrementAndGet());
+				slack.addActionListener(e -> slackCommands.incrementAndGet());
+				return null;
+			});
+			fixture.clickRow(1);
+			formatKeyTip(fixture, KeyEvent.VK_C);
+			assertChecks(fixture, gantt, critical, slack, true, false, "keyboard enables critical tasks only");
+			formatKeyTip(fixture, KeyEvent.VK_S);
+			assertChecks(fixture, gantt, critical, slack, true, true, "keyboard enables slack only");
+			formatKeyTip(fixture, KeyEvent.VK_C);
+			assertChecks(fixture, gantt, critical, slack, false, true, "keyboard clears critical tasks only");
+			formatKeyTip(fixture, KeyEvent.VK_S);
+			assertChecks(fixture, gantt, critical, slack, false, false, "keyboard clears slack only");
+			assertEquals(2, criticalCommands.get(), "two keyboard activations must fire exactly two actions");
+			assertEquals(2, slackCommands.get(), "two keyboard activations must fire exactly two actions");
+
+			// Assistive technology can also invoke the same action without requiring focus.
 			fixture.onEdt(() -> slack.getAccessibleContext().getAccessibleAction().doAccessibleAction(0));
 			assertChecks(fixture, gantt, critical, slack, false, true, "accessible action on Slack");
 			fixture.onEdt(() -> slack.getAccessibleContext().getAccessibleAction().doAccessibleAction(0));
@@ -185,6 +207,8 @@ class RibbonViewStateGuiAcceptanceTest {
 			assertChecks(fixture, gantt, criticalAgain, slackAgain, true, true, "after switching views");
 
 			assertEquals(scheduleBefore, fixture.onEdt(() -> schedule(tasks)), "task dates changed");
+			assertEquals(namesBefore, fixture.onEdt(() -> java.util.Arrays.stream(tasks).map(Task::getName).toList()),
+				"KeyTip characters must not overwrite task names");
 			assertEquals(undoBefore, fixture.onEdt(() -> project.getUndoController().getUndoNames(10)),
 				"Undo history changed");
 		}
@@ -203,6 +227,14 @@ class RibbonViewStateGuiAcceptanceTest {
 			step + ": checks critical=" + pressed(fixture, critical) + " slack=" + pressed(fixture, slack)
 				+ " drawing critical=" + drawn(fixture, gantt, true) + " slack=" + drawn(fixture, gantt, false)
 				+ ", expected " + criticalOn + "/" + slackOn);
+	}
+
+	private static void formatKeyTip(RibbonCommandGuiFixture fixture, int control) {
+		for (int key : new int[] { KeyEvent.VK_ALT, KeyEvent.VK_G, control }) {
+			fixture.robot.keyPress(key);
+			fixture.robot.keyRelease(key);
+			fixture.robot.waitForIdle();
+		}
 	}
 
 	private static boolean drawn(RibbonCommandGuiFixture fixture, Gantt gantt, boolean critical) {
