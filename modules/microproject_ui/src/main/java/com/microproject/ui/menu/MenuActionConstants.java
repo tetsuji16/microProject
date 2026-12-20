@@ -356,6 +356,8 @@ public interface MenuActionConstants {
 
 
 	public static final String ACTION_CHOOSE_FILTER			  = "ChooseFilter";
+	public static final String ACTION_HIGHLIGHT_FILTER		  = "HighlightFilter";
+	public static final String ACTION_HIGHLIGHT_CLEAR		  = "HighlightClear";
 	public static final String ACTION_CHOOSE_SORT			  = "ChooseSort";
 	public static final String ACTION_CHOOSE_GROUP			  = "ChooseGroup";
 

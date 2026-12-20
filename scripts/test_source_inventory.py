@@ -16,7 +16,8 @@ from pathlib import Path
 
 
 TEST_ANNOTATION = re.compile(
-    r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b"
+    r"@\s*(?:(?:org\.junit\.jupiter\.api\.)?(?:Test|RepeatedTest|TestFactory|TestTemplate)"
+    r"|(?:org\.junit\.jupiter\.params\.)?ParameterizedTest)\b"
 )
 CLASS_DECLARATION = re.compile(r"\b(?:class|record|enum)\s+(\w+)")
 JUNIT_DYNAMIC_CALL = re.compile(r"DynamicTest\.dynamicTest\s*\(")

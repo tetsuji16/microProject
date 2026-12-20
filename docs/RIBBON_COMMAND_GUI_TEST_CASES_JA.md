@@ -163,6 +163,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonSwitchWindows | 開いているプロジェクトの一覧から切り替え | 選んだプロジェクトのウィンドウが前面になる |
 | RibbonTeamPlanner | チームプランナーを表示 | チームプランナー画面が表示される |
 | RibbonTimescaleGallery | 時間スケールを一覧から選択 | ガントの時間スケールが変わる |
+| RibbonHighlight | View > Data の「強調」から「未完了」などの条件を選び、「強調なし」に戻す | 一致するタスク行だけが強調され、行数・順序・選択・文書の変更状態は変わらない |
 | RibbonChooseFilter / RibbonChooseSort / RibbonChooseGroup | フィルター・ソート・グループを変更 | 選択条件が一覧へ反映される |
 | RibbonZoomIn / RibbonZoomOut | 時間軸を拡大／縮小 | ガントの時間スケールが変わる |
 | RibbonZoomEntireProject | Gantt / Task Usage / Resource Usage で View > ズーム の「プロジェクト全体」を押す | タイムスケールがプロジェクトの開始から終了までを表示できる縮尺に変わる。データは変更されない。 |
