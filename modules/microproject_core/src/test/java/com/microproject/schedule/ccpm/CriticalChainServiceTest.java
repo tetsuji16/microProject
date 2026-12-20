@@ -373,6 +373,43 @@ class CriticalChainServiceTest {
 	}
 
 	@Test
+	void actualFinishEditUpdatesCurrentBufferWithoutChangingBaselineOrHistory() {
+		Fixture fixture = fixture();
+		NormalTask task = datedTask(fixture, "2026-08-21", "Final task");
+		AssignmentService.getInstance().newAssignment(task, fixture.resource, 1D, 0L, this);
+		fixture.project.recalculate();
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+		var baseline = service.findBaseline(fixture.project);
+		assertEquals(projectTime("2026-08-21", "17:00"), baseline.projectFinishMillis());
+		assertEquals(8L * HOUR, baseline.projectBufferMillis());
+		assertEquals(0L, task.getActualFinish());
+		assertEquals(0D, task.getPercentComplete());
+		assertEquals(0L, service.analysis(fixture.project).projectBuffer().consumedMillis());
+
+		var history = fixture.project.getOrCreateTransientDocumentState(CriticalChainBufferHistory.class,
+			CriticalChainBufferHistory::new);
+		var earlierPoint = new CriticalChainBufferHistory.Point(Instant.parse("2026-08-21T16:00:00Z"),
+			"planner", "Planner", 0D, 0D, "GREEN", "original baseline");
+		history.add(earlierPoint);
+		long actualFinish = projectTime("2026-08-24", "10:00");
+		task.setActualFinish(actualFinish);
+		assertEquals(actualFinish, task.getActualFinish());
+		assertEquals(1D, task.getPercentComplete());
+
+		var pending = service.prepareAnalysis(fixture.project);
+		var refreshed = service.finishAnalysis(pending, pending.work().compute());
+		var buffer = refreshed.projectBuffer();
+		assertEquals(2L * HOUR, buffer.consumedMillis(),
+			"Friday 17:00 to Monday 10:00 only consumes the Monday 08:00–10:00 interval");
+		assertEquals(6L * HOUR, buffer.remainingMillis());
+		assertEquals(0.25D, buffer.consumptionRatio());
+		assertSame(baseline, service.findBaseline(fixture.project));
+		assertEquals(actualFinish, task.getActualFinish());
+		assertSame(history, fixture.project.findTransientDocumentState(CriticalChainBufferHistory.class));
+		assertEquals(List.of(earlierPoint), history.points());
+	}
+
+	@Test
 	void projectBufferUsesProjectCalendarEvenWhenTheLatestTaskWorksAfterHours() throws Exception {
 		Fixture fixture = fixture();
 		NormalTask task = datedTask(fixture, "2026-08-21", "late shift");
