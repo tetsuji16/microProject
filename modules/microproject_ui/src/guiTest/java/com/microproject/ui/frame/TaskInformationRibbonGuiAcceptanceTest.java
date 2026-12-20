@@ -8197,13 +8197,35 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"hidden predecessor navigation must preserve the selected task identity");
 		assertEquals(dirtyBeforeHiddenClick, project.needsSaving(), "hidden navigation must not mutate the project");
 		assertEquals(undoBeforeHiddenClick, project.getUndoController().canUndo(), "hidden navigation must not change Undo history");
+		SwingUtilities.invokeAndWait(() -> successor.setManualDates(predecessor.getStart(), predecessor.getEnd()));
+		assertTrue(com.microproject.model.task.ScheduleDiagnosticsService.hasDependencyConflict(successor),
+			"An actual ignored dependency conflict is required for the display oracle");
+		SpreadSheet diagnosticSheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		assertFalse(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Ignored conflict is initially hidden");
+		boolean dirtyBeforeOverlay = project.needsSaving();
+		boolean undoBeforeOverlay = project.getUndoController().canUndo();
 		JMenuItem ignored = (JMenuItem) openTaskInspectorMenu(robot).getComponent(3);
 		click(robot, ignored);
-		GuiAcceptanceSupport.await(() -> !successor.isIgnoreWarnings(), "Ignored Problems must clear the active project");
-		assertTrue(otherTask.isIgnoreWarnings(), "Inactive project must retain its ignored problem");
-		SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
-		assertTrue(successor.isIgnoreWarnings(), "One Undo must restore the owning task");
+		GuiAcceptanceSupport.await(() -> DocumentFrame.showsIgnoredDiagnostics(diagnosticSheet), "Ignored Problems must show the active document's ignored diagnostics");
+		assertTrue(successor.isIgnoreWarnings(), "Viewing ignored problems must not clear the owning task's flag");
+		assertFalse(DocumentFrame.showsIgnoredDiagnostics(manager.getFrameForProject(otherTask.getOwningProject()).getActiveSpreadSheet()),
+			"Inactive document must not inherit the display overlay");
+		assertTrue(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Ignored conflict is visibly distinguished from normal warnings");
+		assertFalse(showsIgnoredConflictIndicator(diagnosticSheet, predecessor), "Non-conflicting task gains no warning");
+		assertEquals(dirtyBeforeOverlay, project.needsSaving());
+		assertEquals(undoBeforeOverlay, project.getUndoController().canUndo());
 		assertTrue(otherTask.isIgnoreWarnings());
+	}
+
+	private static boolean showsIgnoredConflictIndicator(SpreadSheet sheet, Task task) throws Exception {
+		java.util.concurrent.atomic.AtomicBoolean has = new java.util.concurrent.atomic.AtomicBoolean();
+		SwingUtilities.invokeAndWait(() -> {
+			var renderer = new com.microproject.ui.view.spreadsheet.renderer.IndicatorsRenderer();
+			var component = renderer.getTableCellRendererComponent(sheet, task, false, false, 0, 0);
+			has.set(UiComponentWalker.flatten(component).stream()
+				.anyMatch(child -> child instanceof JLabel marker && "○".equals(marker.getText())));
+		});
+		return has.get();
 	}
 
 	private boolean taskInspectorTitleContains(String text) {
