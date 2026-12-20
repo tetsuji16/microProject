@@ -14,6 +14,10 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Robot;
 import java.awt.Window;
 import java.util.ResourceBundle;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.model.task.ProjectFactory;
 
 import javax.swing.AbstractButton;
 import javax.swing.JDialog;
@@ -43,6 +47,7 @@ import com.microproject.util.Environment;
 
 /** Task Sheet Format tab: the Project Summary Task check box shows and hides the project row (issue #1285). */
 class ProjectSummaryTaskRibbonGuiAcceptanceTest {
+	@TempDir Path temporary;
 	private MainRibbonFrame window;
 	private GraphicManager manager;
 	private boolean previousRibbonUi;
@@ -115,6 +120,35 @@ class ProjectSummaryTaskRibbonGuiAcceptanceTest {
 			javax.swing.Action action = manager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_GFMT_PROJECT_SUMMARY_TASK);
 			return action != null && Boolean.FALSE.equals(action.getValue(javax.swing.Action.SELECTED_KEY));
 		}), "the unchecked state must match the view state");
+
+		clickCommand(robot, "RibbonProjectSummaryTask");
+		GuiAcceptanceSupport.await(() -> onEdt(sheet::isProjectSummaryTaskVisible), "Task Sheet did not turn on again");
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateGanttView());
+		org.junit.jupiter.api.Assertions.assertFalse(onEdt(sheet::isProjectSummaryTaskVisible),
+			"Gantt must not inherit Task Sheet's switch even though it reuses the same view");
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateTaskSheetView());
+		org.junit.jupiter.api.Assertions.assertTrue(onEdt(sheet::isProjectSummaryTaskVisible),
+			"Switching views must retain the independent Task Sheet switch");
+
+		Path saved = temporary.resolve("project-summary.mpo");
+		var writer = new MpoFileImporter();
+		writer.setProject(onEdt(() -> manager.getCurrentFrame().getProject()));
+		writer.setFileName(saved.toString());
+		writer.exportFile();
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(saved.toString());
+		reader.importFile();
+		SwingUtilities.invokeAndWait(() -> {
+			manager.cleanUp();
+			window.dispose();
+		});
+		showProject(reader.getProject());
+		org.junit.jupiter.api.Assertions.assertFalse(onEdt(() -> manager.getCurrentFrame().getActiveTopView().isProjectSummaryTaskVisible()));
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateTaskSheetView());
+		org.junit.jupiter.api.Assertions.assertTrue(onEdt(() -> manager.getCurrentFrame().getActiveTopView().isProjectSummaryTaskVisible()));
+		org.junit.jupiter.api.Assertions.assertTrue(onEdt(() -> manager.getCurrentFrame().getTopSpreadSheet()
+			.getCache().getVisibleNodes().getElementAt(0).getNode() instanceof ProjectSummaryRow));
 	}
 
 	private void showProject(Project project) throws Exception {
