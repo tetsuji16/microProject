@@ -48,23 +48,7 @@ class RibbonCtrlF1GuiAcceptanceTest {
 
 	@Test
 	void physicalCtrlF1TogglesRibbonCommandsAndRestoresAutoHiddenRibbon() throws Exception {
-		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
-		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
-		Environment.setNewLook(true);
-		SwingUtilities.invokeAndWait(() -> {
-			window = new MainRibbonFrame("Ctrl+F1 ribbon acceptance", null);
-			manager = new GraphicManager(window);
-			window.setGraphicManager(manager);
-			manager.initView();
-			window.setSize(920, 560);
-			window.setLocationByPlatform(true);
-			window.setAlwaysOnTop(true);
-			window.setVisible(true);
-		});
-		GuiAcceptanceSupport.await(() -> window.isShowing() && window.getRibbonPanel() != null,
-			"document window and ribbon did not become visible");
+		startWindow();
 		RibbonController ribbon = (RibbonController) window.getRibbonPanel()
 			.getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -91,6 +75,88 @@ class RibbonCtrlF1GuiAcceptanceTest {
 		pressCtrlF1(robot);
 		GuiAcceptanceSupport.await(() -> ribbon.getRibbonDisplayMode() == RibbonDisplayMode.ALWAYS_SHOW,
 			"physical Ctrl+F1 did not restore an auto-hidden ribbon");
+	}
+
+	@Test
+	void physicalCtrlF1FromTaskCellDoesNotOpenContextHelp() throws Exception {
+		startWindow();
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var pool = com.microproject.model.resource.ResourcePool.createRourcePool("help-qa", undo);
+		pool.setLocal(true);
+		var project = com.microproject.model.task.Project.createProject(pool, undo);
+		project.setName("Help QA");
+		project.createScriptedTask().setName("Focused cell");
+		project.recalculate();
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == project
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
+			"the test project must own the shown spreadsheet");
+		var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		var ribbon = (RibbonController)window.getRibbonPanel().getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		GuiAcceptanceSupport.await(sheet::isShowing, "task spreadsheet must be displayed before the mouse click");
+		var click = new java.awt.Point();
+		SwingUtilities.invokeAndWait(() -> {
+			var cell = sheet.getCellRect(0, 0, true);
+			click.setLocation(sheet.getLocationOnScreen());
+			click.translate(cell.x + cell.width / 2, cell.y + cell.height / 2);
+		});
+		robot.mouseMove(click.x, click.y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> sheet.isFocusOwner() && sheet.getSelectedRow() == 0,
+			"the task cell must be focused and selected by real mouse input");
+		int column = sheet.getSelectedColumn();
+		var help = new java.util.concurrent.CopyOnWriteArrayList<String>();
+		com.microproject.util.BrowserControl.setBrowserLauncher(help::add);
+		try {
+			assertTrue(ribbon.isCommandSurfaceVisible());
+			pressCtrlF1(robot);
+			GuiAcceptanceSupport.await(() -> !ribbon.isCommandSurfaceVisible(), "Ctrl+F1 must collapse the ribbon");
+			pressCtrlF1(robot);
+			GuiAcceptanceSupport.await(ribbon::isCommandSurfaceVisible, "Ctrl+F1 must restore the ribbon");
+			org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(), help, "modified chords must not open help");
+
+			String topic = com.microproject.ui.help.HelpUtil.getHelpURL("Gantt_Chart");
+			for (int count = 1; count <= 2; count++) {
+				int expected = count;
+				robot.keyPress(KeyEvent.VK_F1);
+				try {
+					GuiAcceptanceSupport.await(() -> help.size() == expected, "bare F1 must open one contextual topic");
+				} finally {
+					robot.keyRelease(KeyEvent.VK_F1);
+				}
+				robot.waitForIdle();
+				org.junit.jupiter.api.Assertions.assertEquals(java.util.Collections.nCopies(count, topic), help);
+			}
+			assertTrue(sheet.isFocusOwner() && sheet.getSelectedRow() == 0);
+			org.junit.jupiter.api.Assertions.assertEquals(column, sheet.getSelectedColumn());
+			org.junit.jupiter.api.Assertions.assertSame(project, manager.getCurrentFrame().getProject());
+		} finally {
+			com.microproject.util.BrowserControl.setBrowserLauncher(new com.microproject.ui.util.DesktopBrowserLauncher());
+		}
+	}
+
+	private void startWindow() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("Ctrl+F1 ribbon acceptance", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			window.setSize(920, 560);
+			window.setLocationByPlatform(true);
+			window.setAlwaysOnTop(true);
+			window.setVisible(true);
+		});
+		GuiAcceptanceSupport.await(() -> window.isShowing() && window.getRibbonPanel() != null,
+			"document window and ribbon did not become visible");
 	}
 
 	private static void pressCtrlF1(Robot robot) {
