@@ -24,7 +24,11 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 
+import javax.swing.AbstractButton;
 import javax.swing.JDialog;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import javax.swing.MenuSelectionManager;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
@@ -44,6 +48,9 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.node.Node;
 import com.microproject.ribbon.RibbonCommandResult;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
@@ -62,6 +69,124 @@ import com.microproject.view.configuration.SpreadSheetCategories;
 class TaskPercentProgressGuiAcceptanceTest {
 	private static final long HOUR = 3_600_000L;
 	@TempDir Path files;
+
+	@Test
+	void quickAccessHistoryDistinguishesMenuFromSingleStep() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		var prefs = java.util.prefs.Preferences.userNodeForPackage(RibbonDisplayPreferences.class);
+		String previous = prefs.get("ribbonQuickAccessCommands", null);
+		String visible = prefs.get("ribbonQuickAccessVisible", null);
+		try {
+			RibbonDisplayPreferences.resetQuickAccessCommands();
+			RibbonDisplayPreferences.saveQuickAccessVisible(true);
+			Fixture fixture = newFixture();
+			NormalTask task = (NormalTask) fixture.named().getImpl();
+			try (var window = GuiProjectWindow.open(fixture.project())) {
+				fitDesktop(window);
+				Robot robot = window.robot();
+				SpreadSheet sheet = onEdt(() -> window.manager().getCurrentFrame().getActiveSpreadSheet());
+				int row = onEdt(() -> sheet.taskNodeToViewRow(fixture.named()));
+				clickCell(robot, sheet, row, 1);
+				clickCommand(window, "RibbonPercentComplete50");
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == .5D, "first actual edit missing");
+				clickCommand(window, "RibbonPercentComplete100");
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 1D, "second actual edit missing");
+
+				var undo = qat(window, "microproject.ribbon.controlMenuButton.RibbonTopBarUndo");
+				var redo = qat(window, "microproject.ribbon.controlMenuButton.RibbonTopBarRedo");
+				assertEquals(onEdt(() -> qatOnEdt(window, "RibbonTopBarRedo").isEnabled()), onEdt(redo::isEnabled));
+				assertTrue(onEdt(() -> qatOnEdt(window, "microproject.ribbon.controlMenuButton.RibbonTopBarSaveProject") == null));
+				WindowAcceptanceAssertions.clickComponent(robot, undo);
+				var opened = historyPopup(undo);
+				assertTrue(onEdt(() -> opened.getComponentCount() >= 2), "expected both real edits in Undo history");
+				WindowAcceptanceAssertions.clickComponent(robot, undo);
+				noMenu();
+				assertEquals(1D, onEdt(task::getPercentComplete));
+
+				// Reach the live arrow by keyboard. Escape must not require a pointer click to open it again.
+				var search = onEdt(() -> UiComponentWalker.flatten(window.window()).stream()
+					.filter(c -> c.isShowing() && "officeChromeSearchField".equals(c.getName())).findFirst().orElseThrow());
+				WindowAcceptanceAssertions.clickComponent(robot, search);
+				GuiAcceptanceSupport.await(search::isFocusOwner, "start keyboard traversal in the search field");
+				robot.keyPress(KeyEvent.VK_SHIFT);
+				try {
+					for (int i = 0; i < 12 && !onEdt(undo::isFocusOwner); i++) {
+						key(robot, KeyEvent.VK_TAB);
+						robot.waitForIdle();
+					}
+				} finally { robot.keyRelease(KeyEvent.VK_SHIFT); }
+				assertTrue(onEdt(undo::isFocusOwner), "Shift+Tab from search must reach the Undo menu opener");
+				key(robot, KeyEvent.VK_SPACE);
+				historyPopup(undo);
+				key(robot, KeyEvent.VK_ESCAPE);
+				noMenu();
+				key(robot, KeyEvent.VK_SPACE);
+				historyPopup(undo);
+				clickCell(robot, sheet, row, 1);
+				noMenu();
+				assertEquals(1D, onEdt(task::getPercentComplete));
+
+				WindowAcceptanceAssertions.clickComponent(robot, undo);
+				var oldPopup = historyPopup(undo);
+				ThemeManager.applyTheme(ThemeManager.isDark()); // rebuild the QAT while its history menu is open
+				noMenu();
+				assertTrue(onEdt(() -> !undo.isShowing() && !oldPopup.isShowing()));
+				var freshUndo = qat(window, "microproject.ribbon.controlMenuButton.RibbonTopBarUndo");
+				WindowAcceptanceAssertions.clickComponent(robot, freshUndo);
+				var fresh = historyPopup(freshUndo);
+				assertTrue(oldPopup != fresh, "a rebuilt toolbar owns its own history popup");
+				WindowAcceptanceAssertions.clickComponent(robot, onEdt(() -> (JMenuItem) fresh.getComponent(1)));
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "second Undo entry must undo both edits");
+
+				var freshRedo = qat(window, "microproject.ribbon.controlMenuButton.RibbonTopBarRedo");
+				WindowAcceptanceAssertions.clickComponent(robot, freshRedo);
+				var forward = historyPopup(freshRedo);
+				WindowAcceptanceAssertions.clickComponent(robot, onEdt(() -> (JMenuItem) forward.getComponent(1)));
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 1D, "second Redo entry must redo both edits");
+				WindowAcceptanceAssertions.clickComponent(robot, qat(window, "RibbonTopBarUndo"));
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == .5D, "Undo body performs just one step");
+				WindowAcceptanceAssertions.clickComponent(robot, qat(window, "RibbonTopBarRedo"));
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 1D, "Redo body performs just one step");
+				assertEquals(onEdt(() -> qatOnEdt(window, "RibbonTopBarRedo").isEnabled()), onEdt(freshRedo::isEnabled));
+				if (onEdt(freshRedo::isEnabled)) WindowAcceptanceAssertions.clickComponent(robot, freshRedo);
+				else WindowAcceptanceAssertions.clickDisabledComponent(robot, freshRedo);
+				noMenu();
+				assertEquals(1D, onEdt(task::getPercentComplete));
+			}
+		} finally {
+			if (previous == null) prefs.remove("ribbonQuickAccessCommands"); else prefs.put("ribbonQuickAccessCommands", previous);
+			if (visible == null) prefs.remove("ribbonQuickAccessVisible"); else prefs.put("ribbonQuickAccessVisible", visible);
+		}
+	}
+
+	private static AbstractButton qat(GuiProjectWindow window, String name) throws Exception {
+		var button = onEdt(() -> qatOnEdt(window, name));
+		assertNotNull(button, () -> "no visible Quick Access control " + name);
+		return button;
+	}
+
+	private static AbstractButton qatOnEdt(GuiProjectWindow window, String name) {
+		return UiComponentWalker.flatten(window.window()).stream()
+			.filter(c -> c.isShowing() && "officeChromeQuickAccessCommands".equals(c.getName()))
+			.flatMap(c -> UiComponentWalker.flatten(c).stream()).filter(AbstractButton.class::isInstance)
+			.map(AbstractButton.class::cast).filter(b -> b.isShowing() && name.equals(b.getName())).findFirst().orElse(null);
+	}
+
+	private static JPopupMenu historyPopup(AbstractButton owner) throws Exception {
+		GuiAcceptanceSupport.await(() -> activeHistory(owner) != null, "no showing history for " + owner.getName());
+		return onEdt(() -> activeHistory(owner));
+	}
+
+	private static JPopupMenu activeHistory(AbstractButton owner) {
+		for (var element : MenuSelectionManager.defaultManager().getSelectedPath())
+			if (element instanceof JPopupMenu menu && menu.isShowing() && menu.getInvoker() == owner) return menu;
+		return null;
+	}
+
+	private static void noMenu() throws Exception {
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"no menu should remain active");
+	}
 
 	@Test
 	void robotMatchesTaskSheetAndFixedRibbonWithNamedAndDefaultAssignments() throws Exception {

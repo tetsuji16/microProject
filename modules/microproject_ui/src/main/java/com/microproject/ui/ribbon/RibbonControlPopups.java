@@ -585,6 +585,15 @@ final class RibbonControlPopups {
 		refresh.run();
 	}
 
+	/** Each Quick Access history arrow owns its popup, independently of ribbon proxies and prior toolbar instances. */
+	static JPopupMenu createQuickAccessHistory(String commandId, Supplier<RibbonDropDownSource> source) {
+		if (!"RibbonTopBarUndo".equals(commandId) && !"RibbonTopBarRedo".equals(commandId)) return null;
+		JPopupMenu popup = new JPopupMenu();
+		popup.setName(POPUP_NAME_PREFIX + commandId);
+		installDynamicEntries(popup, commandId, source);
+		return popup;
+	}
+
 	/**
 	 * Lists the {@link RibbonDropDownSource#popupEntries entries} of the source in the
 	 * popup each time it is about to open, so they follow the active document.
