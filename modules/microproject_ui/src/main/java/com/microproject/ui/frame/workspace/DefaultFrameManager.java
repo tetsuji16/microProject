@@ -700,7 +700,7 @@ public class DefaultFrameManager implements FrameManager {
 
 	public WorkspaceSetting createWorkspace(int context) {
 		FrameWorkspace ws = new FrameWorkspace();
-		ws.list = new LinkedList();
+		ws.list = new LinkedList<>();
 		for (int i = 0; i < getProjectComboBox().getItemCount(); i++) {
 			DocumentFrame frame = (DocumentFrame)getProjectComboBox().getItemAt(i);
 			ws.list.add(frame.createWorkspace(context));
@@ -711,12 +711,12 @@ public class DefaultFrameManager implements FrameManager {
 
 	public static class FrameWorkspace implements WorkspaceSetting { // named FrameWorkspace to avoid conflict
 		private static final long serialVersionUID = -4029197146082617077L;
-		LinkedList list;
+		LinkedList<WorkspaceSetting> list;
 		int selectedIndex;
-		public final LinkedList getList() {
+		public final LinkedList<WorkspaceSetting> getList() {
 			return list;
 		}
-		public final void setList(LinkedList list) {
+		public final void setList(LinkedList<WorkspaceSetting> list) {
 			this.list = list;
 		}
 		public final int getSelectedIndex() {

@@ -1888,11 +1888,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public Collection childrenToRollup() {
-		Collection assignments = ((TaskSnapshot) getCurrentSnapshot()).getHasAssignments().childrenToRollup();
+		Collection<?> assignments = ((TaskSnapshot) getCurrentSnapshot()).getHasAssignments().childrenToRollup();
 		if (assignments != null)
 			for (Object value : assignments)
 				if (value instanceof Assignment assignment && !assignment.isDefault()) return assignments;
-		Collection nodes = getWbsChildrenNodes();
+		Collection<Node> nodes = getWbsChildrenNodes();
 		if (nodes == null || nodes.isEmpty()) return java.util.Collections.emptyList();
 		java.util.ArrayList<Task> children = new java.util.ArrayList<>(nodes.size());
 		for (Object value : nodes)
