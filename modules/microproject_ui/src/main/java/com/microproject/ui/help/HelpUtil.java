@@ -49,7 +49,6 @@ public class HelpUtil implements KeyEventDispatcher {
 	private  HashMap<Component,String> map = new HashMap<>();
 	private static HelpUtil instance = null;
 	private static final Logger logger = Logger.getLogger(HelpUtil.class.getName());
-	private boolean contextualF1Held;
 	public boolean noHelp = false;
 	
 	private synchronized static HelpUtil getInstance() {
@@ -61,10 +60,7 @@ public class HelpUtil implements KeyEventDispatcher {
 		noHelp=false;
 		if (noHelp) logger.info("no help");
 		if (noHelp) return;
-		var focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
-		focus.addKeyEventDispatcher(this);
-		// A release can go to a different application after the browser opens.
-		focus.addPropertyChangeListener("activeWindow", event -> contextualF1Held = false);
+		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
 				
 	}
 	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
@@ -103,65 +99,55 @@ public class HelpUtil implements KeyEventDispatcher {
 		return true;
 	}
 	public static boolean doHelp() {
-		if (getInstance().noHelp) return false;
-		Point pt = MouseInfo.getPointerInfo().getLocation();
+		String url = contextualHelpUrl();
+		if (url == null) return false;
+		BrowserControl.displayURL(url);
+		return true;
+	}
+
+	private static String contextualHelpUrl() {
+		if (getInstance().noHelp) return null;
+		Point pointer = MouseInfo.getPointerInfo().getLocation();
 		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-
-		while (owner != null) { // get dialog or frame which is focus owner
-			if (owner instanceof JDialog || owner instanceof Frame) {
-				break;
-			}
+		while (owner != null && !(owner instanceof JDialog || owner instanceof Frame))
 			owner = owner.getParent();
-		}
-		// Get component at point
-		Component c = null;
-		if (owner == null || !owner.isShowing()) return false;
-		Point loc = owner.getLocationOnScreen();
-		Point offsetPoint = new Point(pt.x- loc.x, pt.y-loc.y);
-		c = ((Container)owner).findComponentAt(offsetPoint);
-
-		if (c == null)
-			c = owner;
-		
-		// do help for most detailed item
-		while(c != null) {
-			if (c instanceof JTableHeader th) { // if clicked on row header, see if there is help for the field
-				loc = c.getLocationOnScreen();
-				offsetPoint = new Point(pt.x- loc.x, pt.y-loc.y);	
-				int col =  th.columnAtPoint(offsetPoint);
-				SpreadSheet ss = (SpreadSheet)th.getTable();
-				Field f = ((SpreadSheetModel)ss.getModel()).getFieldInColumn(col+1);
-				if (f.getHelp()!=null) {
-					BrowserControl.displayURL(getHelpURL(f.getHelp()));
-					return true;
+		if (!(owner instanceof Container container) || !owner.isShowing()) return null;
+		Point location = owner.getLocationOnScreen();
+		Component component = container.findComponentAt(pointer.x - location.x, pointer.y - location.y);
+		if (component == null) component = owner;
+		while (component != null) {
+			if (component instanceof JTableHeader header && header.getTable() instanceof SpreadSheet sheet) {
+				Point headerLocation = header.getLocationOnScreen();
+				int column = header.columnAtPoint(new Point(pointer.x - headerLocation.x, pointer.y - headerLocation.y));
+				if (column >= 0) {
+					Field field = ((SpreadSheetModel)sheet.getModel()).getFieldInColumn(column + 1);
+					if (field != null && field.getHelp() != null) return getHelpURL(field.getHelp());
 				}
 			}
-			if (doHelp(c)) 
-				return true;
-			c = c.getParent();
+			String url = getInstance().map.get(component);
+			if (url != null) return url;
+			component = component.getParent();
 		}
-		return false;
-
+		return null;
 	}
 
 	@Override
-	public boolean dispatchKeyEvent(KeyEvent e) {
-		if (e.getKeyCode() != KeyEvent.VK_F1) return false;
-		if (e.getID() == KeyEvent.KEY_RELEASED) {
-			contextualF1Held = false;
+	public boolean dispatchKeyEvent(KeyEvent event) {
+		return !noHelp && dispatchContextKey(event, HelpUtil::contextualHelpUrl, BrowserControl::displayURL);
+	}
+
+	static boolean dispatchContextKey(KeyEvent event, java.util.function.Supplier<String> resolve,
+			java.util.function.Consumer<String> open) {
+		if (event.getKeyCode() != KeyEvent.VK_F1 || event.isConsumed() || event.getModifiersEx() != 0
+				|| (event.getID() != KeyEvent.KEY_PRESSED && event.getID() != KeyEvent.KEY_RELEASED))
 			return false;
-		}
-		// Let Swing dispatch Ctrl+F1 to ribbon visibility, and preserve other chords.
-		if (noHelp || e.getID() != KeyEvent.KEY_PRESSED || e.isConsumed() || e.getModifiersEx() != 0)
-			return false;
-		if (!contextualF1Held) {
-			contextualF1Held = true;
-			if (!doHelp()) {
-				contextualF1Held = false;
-				return false;
-			}
-		}
-		e.consume();
+		String context = resolve.get();
+		if (context == null) return false;
+		// Suppress the generic Help binding for contextual F1. Open on key-up
+		// only: OS key-repeat sends more key-downs, and a lost release on
+		// window deactivation must not leave a stale "held" key behind.
+		event.consume();
+		if (event.getID() == KeyEvent.KEY_RELEASED) open.accept(context);
 		return true;
 	}
 }
