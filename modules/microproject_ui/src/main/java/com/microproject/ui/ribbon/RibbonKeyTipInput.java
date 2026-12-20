@@ -18,6 +18,8 @@ final class RibbonKeyTipInput {
 	private final RibbonKeyTipSession session;
 	private boolean altDown;
 	private boolean altAlone;
+	// The final press can close the sequence before AWT delivers its typed and released events.
+	private int consumedPress = KeyEvent.VK_UNDEFINED;
 
 	RibbonKeyTipInput(RibbonKeyTipSession session) {
 		this.session = Objects.requireNonNull(session);
@@ -37,6 +39,8 @@ final class RibbonKeyTipInput {
 			|| (modifiersEx & (KeyEvent.CTRL_DOWN_MASK | KeyEvent.META_DOWN_MASK)) != 0;
 		switch (eventId) {
 			case KeyEvent.KEY_PRESSED -> {
+				if (consumedPress == keyCode && keyCode != KeyEvent.VK_UNDEFINED && !shortcut) return true;
+				consumedPress = KeyEvent.VK_UNDEFINED;
 				if (shortcut) {
 					altAlone = false;
 					if (session.isActive()) {
@@ -59,8 +63,10 @@ final class RibbonKeyTipInput {
 					return false;
 				}
 				if (keyCode == KeyEvent.VK_ESCAPE) {
+					consumedPress = keyCode;
 					session.back();
 				} else if (isKeyTipKey(keyCode)) {
+					consumedPress = keyCode;
 					session.type((char) keyCode);
 				} else {
 					session.cancel();
@@ -69,9 +75,13 @@ final class RibbonKeyTipInput {
 				return true;
 			}
 			case KeyEvent.KEY_TYPED -> {
-				return !shortcut && session.isActive();
+				return !shortcut && (consumedPress != KeyEvent.VK_UNDEFINED || session.isActive());
 			}
 			case KeyEvent.KEY_RELEASED -> {
+				if (consumedPress == keyCode && keyCode != KeyEvent.VK_UNDEFINED) {
+					consumedPress = KeyEvent.VK_UNDEFINED;
+					return true;
+				}
 				if (keyCode == KeyEvent.VK_ALT) {
 					boolean start = altDown && altAlone;
 					altDown = false;
@@ -88,6 +98,14 @@ final class RibbonKeyTipInput {
 				return false;
 			}
 		}
+	}
+
+	/**
+	 * Forgets the key whose typed and released events were still expected. Called when they can no longer
+	 * arrive here, for example because the last KeyTip opened a dialog that received the release.
+	 */
+	void forgetPendingKey() {
+		consumedPress = KeyEvent.VK_UNDEFINED;
 	}
 
 	private static boolean isKeyTipKey(int keyCode) {

@@ -153,6 +153,40 @@ class RibbonKeyTipTest {
 	}
 
 	@Test
+	void finishingAKeyTipConsumesItsTypedEventAndRepeatButNotTheNextCellInput() {
+		List<String> log = new ArrayList<>();
+		RibbonKeyTipSession session = session(log);
+		RibbonKeyTipInput input = new RibbonKeyTipInput(session);
+		session.toggle();
+		session.type('H');
+		assertTrue(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V));
+		assertFalse(session.isActive());
+		assertTrue(input.dispatch(KeyEvent.KEY_TYPED, KeyEvent.VK_UNDEFINED));
+		assertTrue(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V));
+		assertTrue(input.dispatch(KeyEvent.KEY_TYPED, KeyEvent.VK_UNDEFINED));
+		assertTrue(input.dispatch(KeyEvent.KEY_RELEASED, KeyEvent.VK_V));
+		assertEquals(List.of("tab H", "control paste"), log);
+		assertFalse(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V));
+		assertFalse(input.dispatch(KeyEvent.KEY_TYPED, KeyEvent.VK_UNDEFINED));
+		assertFalse(input.dispatch(KeyEvent.KEY_RELEASED, KeyEvent.VK_V));
+	}
+
+	@Test
+	void aKeyTipThatOpensADialogDoesNotSwallowTheNextPressOfThatLetter() {
+		List<String> log = new ArrayList<>();
+		RibbonKeyTipSession session = session(log);
+		RibbonKeyTipInput input = new RibbonKeyTipInput(session);
+		session.toggle();
+		session.type('H');
+		assertTrue(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V));
+		// The typed and released events went to the dialog that the command opened.
+		input.forgetPendingKey();
+		assertFalse(input.dispatch(KeyEvent.KEY_PRESSED, KeyEvent.VK_V), "the next V after the dialog reaches the cell");
+		assertFalse(input.dispatch(KeyEvent.KEY_TYPED, KeyEvent.VK_UNDEFINED));
+		assertFalse(input.dispatch(KeyEvent.KEY_RELEASED, KeyEvent.VK_V));
+	}
+
+	@Test
 	void ctrlLetterWhileTheSequenceIsShownIsNotTakenAsAKeyTip() {
 		List<String> runs = new ArrayList<>();
 		RibbonKeyTipSession session = session(runs);
@@ -209,6 +243,20 @@ class RibbonKeyTipTest {
 			assertTrue(ribbon.keyTipSession().visibleTargets().containsKey("X"),
 				"custom group KeyTips: " + ribbon.keyTipSession().visibleTargets().keySet());
 		});
+	}
+
+	@Test
+	void defaultTabAndClipboardBindingsStayStableWhenContextualFormatIsAdded() {
+		var tabs = model(Map.of()).getTabs();
+		Map<String, String> expectedTabs = Map.of("FileRibbonTask", "F", "TaskRibbonTask", "H",
+			"ResourceRibbonTask", "R", "ReportRibbonTask", "E", "ProjectRibbonTask", "P", "ViewRibbonTask", "W",
+			"FormatRibbonTask", "G");
+		expectedTabs.forEach((id, key) -> assertEquals(key, tabs.stream()
+			.filter(tab -> id.equals(tab.getId())).findFirst().orElseThrow().getAccessKey(), id));
+		var task = tabs.stream().filter(tab -> "TaskRibbonTask".equals(tab.getId())).findFirst().orElseThrow();
+		Map.of("RibbonPaste", "V", "RibbonCopy", "C", "RibbonCut", "X", "RibbonFormatPainter", "FP").forEach(
+			(id, key) -> assertEquals(key, task.getBands().stream().flatMap(band -> band.getButtons().stream())
+				.filter(btn -> id.equals(btn.getId())).findFirst().orElseThrow().getKeyTip(), id));
 	}
 
 	@Test
