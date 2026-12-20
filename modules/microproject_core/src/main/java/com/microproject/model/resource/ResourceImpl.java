@@ -890,9 +890,9 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource 
 				if((!isExternal()&&role!=defaultRole)||(isExternal()&&role!=ApplicationUser.INACTIVE)){
 					ResourcePool resourcePool=getResourcePool();
 					if (resourcePool!=null){
-						Collection projects=resourcePool.getProjects();
+						List<Project> projects=resourcePool.getProjects();
 						if (projects!=null&&projects.size()>0){
-							Project project=(Project)projects.iterator().next();
+							Project project=projects.iterator().next();
 							Field field=FieldDictionary.getInstance().getFieldFromId("Field.accessControlPolicy");
 							if (field != null)
 								field.setValue(project, project, AccessControlPolicy.Kind.RESTRICTED.code());
