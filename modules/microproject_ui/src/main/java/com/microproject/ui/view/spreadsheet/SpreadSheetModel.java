@@ -65,6 +65,12 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	private transient TaskFieldEditOutcomeHandler taskFieldEditOutcomeHandler;
 	private transient TaskCommandGateway.DependencyCellEdit dependencyCellCommit;
 	private transient Runnable committedValueListener;
+	private transient java.util.function.Function<Task, Runnable> durationFeedback;
+
+	/** Observe one interactive write without participating in the command or its history. */
+	public void setDurationFeedback(java.util.function.Function<Task, Runnable> feedback) {
+		durationFeedback = feedback;
+	}
 	private static final String DEPENDENCY_TYPE_FIELD_ID = "Field.dependencyType";
 	private static final String DEPENDENCY_LAG_FIELD_ID = "Field.lag";
 	/**
@@ -317,6 +323,8 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			} else if (rowNode.getImpl() instanceof Task task && taskWrite != null) {
 				TaskFieldEditOutcomeHandler outcomeHandler = taskFieldEditOutcomeHandler;
 				TaskFieldEditOutcomeContext outcomeContext = outcomeHandler == null ? null : outcomeHandler.capture();
+				Runnable feedback = durationFeedback == null ? null
+					: durationFeedback.apply(row >= 0 && "Field.duration".equals(field.getId()) ? task : null);
 				TaskCommandResult result = taskWrite.run();
 				if (outcomeHandler != null)
 					outcomeHandler.publish(result, task, outcomeContext);
@@ -324,6 +332,8 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 						&& result.status() != TaskCommandResult.Status.NO_CHANGE)
 					throw new IllegalStateException("Task field edit rejected: " + result.reason());
 				written = result.status() == TaskCommandResult.Status.CHANGED;
+				if (written && feedback != null)
+					feedback.run();
 			} else if (rowNode.getImpl() instanceof Dependency dependency && !"".equals(value)) {
 				// dependencies need specific handling at least for undo; an empty value is a clear and
 				// goes through the field parser like any other cell
