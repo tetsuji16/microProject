@@ -474,6 +474,26 @@ class SheetFormatStateTest {
 	}
 
 	@Test
+	void documentSummaryVisibilityAppliesOnlyToTheMatchingViewsAndDocument() throws Exception {
+		try (OwnedDocument owner = OwnedDocument.open("owner"); OwnedDocument other = OwnedDocument.open("other")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				com.microproject.model.format.ProjectSummaryVisibility.restore(owner.frame.getProject(), java.util.Map.of(
+					com.microproject.model.format.ProjectSummaryVisibility.View.GANTT, false,
+					com.microproject.model.format.ProjectSummaryVisibility.View.TASK_SHEET, true,
+					com.microproject.model.format.ProjectSummaryVisibility.View.TASK_USAGE, true));
+				var gantt = owner.frame.getGanttView();
+				gantt.restoreWorkspace(gantt.createWorkspace(SavableToWorkspace.VIEW), SavableToWorkspace.VIEW);
+				assertFalse(gantt.isProjectSummaryTaskVisible());
+				gantt.setTaskSheet(true);
+				assertTrue(gantt.isProjectSummaryTaskVisible());
+				assertTrue(owner.frame.getTaskUsageView().isProjectSummaryTaskVisible());
+				assertFalse(other.frame.getGanttView().isProjectSummaryTaskVisible());
+				assertFalse(other.frame.getTaskUsageView().isProjectSummaryTaskVisible());
+			});
+		}
+	}
+
+	@Test
 	void allFourUsageSheetsStartFromTheConfiguredGridlinesPreference() throws Exception {
 		for (boolean visible : new boolean[] { false, true }) {
 			try (OwnedDocument fx = OwnedDocument.open("Usage")) {

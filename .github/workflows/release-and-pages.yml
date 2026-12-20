@@ -449,9 +449,60 @@ jobs:
             modules/microproject_ui/build/test-results/guiTest
             modules/microproject_ui/build/reports/guiTest-artifacts
 
+  windows-japanese-ime:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_channel == 'stable') || (github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref_name, 'release/stable-')) }}
+    name: Run isolated Windows Japanese IME journeys
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected Japanese IME source SHA.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $logs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          "run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$env:GITHUB_SHA" |
+            Out-File -FilePath (Join-Path $logs 'japanese-ime-candidate.txt') -Encoding utf8
+
+      - name: Run both physical Japanese IME journeys
+        shell: pwsh
+        timeout-minutes: 55
+        run: >-
+          .\.github\scripts\run-gui-acceptance.ps1
+          -JapaneseImeOnly
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload Japanese IME evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-japanese-ime-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
+
   release:
-    needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, windows-japanese-ime, unix-packages]
+    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
