@@ -62,6 +62,16 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 	@Test
 	@org.junit.jupiter.api.Timeout(value = 20, unit = TimeUnit.MINUTES)
 	void mpoViewsStayResponsiveDuringLongSession() throws Exception {
+		exerciseOpenedMpo(true);
+	}
+
+	@Test
+	@org.junit.jupiter.api.Timeout(value = 2, unit = TimeUnit.MINUTES)
+	void ribbonCcpmPreviewDoesNotMutateOpenedMpoAndApplyBuildsBaseline() throws Exception {
+		exerciseOpenedMpo(false);
+	}
+
+	private void exerciseOpenedMpo(boolean longSoak) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Path pod = locateSample();
 		Path mpo = temp.resolve("soak.mpo");
@@ -112,8 +122,16 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> project.getCollaborationSession() != null,
 				"MPO opened through the real route must own a CollaborationSession");
 			GuiAcceptanceSupport.await(frame::isShowing, "document frame did not become visible");
-			applyCcpm(project);
-			soak(m[0], frame, project, uncaught);
+			if (longSoak) {
+				applyCcpm(project);
+				soak(m[0], frame, project, uncaught);
+			} else {
+				byte[] original = Files.readAllBytes(mpo);
+				physical(w[0], project);
+				org.junit.jupiter.api.Assertions.assertArrayEquals(original, Files.readAllBytes(mpo),
+					"Preview and Apply must not overwrite the opened MPO");
+				assertTrue(uncaught.isEmpty(), "No exception may escape the command");
+			}
 		} finally {
 			Thread.setDefaultUncaughtExceptionHandler(previousHandler);
 			try {
@@ -301,6 +319,54 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 		out[0] = task;
 		return previous;
 	}
+
+	private static void physical(MainRibbonFrame w, Project p) throws Exception {
+		var robot=new com.microproject.ui.testsupport.GuiRobot(); robot.setAutoDelay(45);
+		var svc=new CriticalChainService();
+		var before=onEdt(() -> stamp(p)); var rev=onEdt(() -> p.getMutationState().revision());
+		for(int i=0;i<4;i++){Thread.sleep(200);assertTrue(before.equals(onEdt(() -> stamp(p))));assertTrue(rev.equals(onEdt(() -> p.getMutationState().revision())));}
+		String tab=java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ProjectRibbonTask.title");
+		clickProof(robot,button(w.getRibbonPanel(),tab));
+		clickProof(robot,com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot,w,"RibbonCCPMSettings"));
+		GuiAcceptanceSupport.await(() -> settings()!=null,"Settings failed");
+		var dlg=settings();var on=control(dlg,"ccpm.enabled");if(!on.isSelected())clickProof(robot,on);
+		assertTrue(before.equals(onEdt(() -> stamp(p))),"Opening mutated schedule");
+		clickProof(robot,control(dlg,"leveling.preview"));
+		assertTrue(before.equals(onEdt(() -> stamp(p))), "Preview mutated task or assignment schedule");
+		assertTrue(rev.equals(onEdt(() -> p.getMutationState().revision())), "Preview advanced mutation revision");
+		assertTrue(onEdt(() -> svc.findBaseline(p)==null));
+		var apply=control(dlg,"leveling.apply");assertTrue(apply.isEnabled());
+		clickProof(robot,apply);
+		for(var win:java.awt.Window.getWindows()) if(win.isShowing()&&win!=dlg&&win.getOwner()==dlg)
+			for(var c:com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(win))
+				if(c instanceof javax.swing.JButton b&&b.isShowing()&&b.getText().equals(javax.swing.UIManager.getString("OptionPane.yesButtonText")))clickProof(robot,b);
+		GuiAcceptanceSupport.await(() -> onEdtQuiet(() -> svc.findBaseline(p))!=null,"Apply failed to commit baseline");
+		var after=onEdt(() -> stamp(p)); 
+		var baseline=onEdt(() -> svc.findBaseline(p));
+		assertTrue(baseline.projectBufferMillis() > 0 && !baseline.criticalTaskIds().isEmpty(), "Apply must produce a nonempty buffered critical-chain baseline");
+		if ("Asia/Tokyo".equals(java.util.TimeZone.getDefault().getID()))
+			org.junit.jupiter.api.Assertions.assertEquals(8_568_000_000L, baseline.projectBufferMillis(), "Known half-buffer of the repo fixture");
+		assertTrue(!before.equals(after),"Leveling must move at least one task in this fixture");
+		clickProof(robot,control(dlg,"common.close"));
+	}
+	private static List<String> stamp(Project project) {
+		List<String> schedule = new java.util.ArrayList<>();
+		for (Task task : project.getTaskList()) {
+			schedule.add(task.getUniqueId() + ":" + task.getStart() + ":" + task.getEnd());
+			if (task instanceof com.microproject.model.task.NormalTask normal) {
+				for (Object value : normal.getAssignments()) {
+					if (value instanceof com.microproject.model.assignment.Assignment assignment)
+						schedule.add(assignment.getUniqueId() + ":" + assignment.getStart() + ":" + assignment.getEnd()
+							+ ":" + assignment.getLevelingDelay() + ":" + assignment.getUnits() + ":" + assignment.getDurationMillis());
+				}
+			}
+		}
+		return List.copyOf(schedule);
+	}
+	private static com.microproject.ui.dialog.ResourceLevelingDialogBox settings(){for(var w:java.awt.Window.getWindows())if(w instanceof com.microproject.ui.dialog.ResourceLevelingDialogBox b&&b.isShowing())return b;return null;}
+	private static javax.swing.AbstractButton control(java.awt.Container b,String k){return button(b,com.microproject.ui.dialog.UsabilityStrings.text(k));}
+	private static javax.swing.AbstractButton button(java.awt.Container b,String text){return com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(b).stream().filter(c->c instanceof javax.swing.AbstractButton x&&x.isShowing()&&text.equals(x.getText())).map(javax.swing.AbstractButton.class::cast).findFirst().orElseThrow(()->new AssertionError("Missing "+text));}
+	private static void clickProof(Robot r,java.awt.Component c)throws Exception{var p=onEdt(()->{var q=c.getLocationOnScreen();q.translate(c.getWidth()/2,c.getHeight()/2);return q;});r.mouseMove(p.x,p.y);r.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);r.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);r.waitForIdle();}
 
 	private void applyCcpm(Project project) {
 		try {
