@@ -103,10 +103,36 @@ Run the standalone checks without installing Project:
 Mpp14CorpusTest imports 21 Project 2019 files and compares original and
 exported MPP data through MPXJ. It checks task names (including Japanese
 edits), dates, progress, selected custom fields and assignment counts.
-Seven files have no ordinary tasks. Assignment text and flags and the
+The 19 matching Project XML files also provide an independent check of start,
+finish, completion, cost, work, actual work and remaining work for 421 rows
+including project summaries. The test parses the XML directly with DOM.
+Task work, actual and remaining work, costs, duration and milestone state
+are checked independently of assignment work. In particular, an unassigned
+row can carry eight hours while its parent task reports zero. Explicit edits
+to assignment work take precedence over the imported task work.
+The project-properties fixture also checks title, descriptive metadata,
+currency settings, GUID, two scheduling flags and an edited manager.
+The corpus compares project start and fiscal start month, task actual dates
+and summary dates, work, cost and completion. For imported projects with
+a summary and ordinary tasks, the exporter rebuilds the summary from
+top-level rows to avoid double counting nested totals. Duration uses
+the default calendar. Completion is weighted by top-level durations.
+This approximation is unverified for mixed calendars and nested progress.
+The project start is restored only while the imported forward scheduling
+boundary is unchanged. Missing actual dates can be recovered when the
+task's start and completion still match their imported values.
+The suite compares resource types, codes, labels, contact details and maximum units,
+plus assigned resources' dates, units, work, actual work, remaining work and cost.
+Seven files have no ordinary tasks. The additional document metadata, original
+unassigned task work, imported resource codes, material and cost
+types mapped to work resources, assignment text and flags and the
 distinction between missing rows and implicit unassigned work depend on
 in-memory import metadata that does not survive an MPO save and reload.
-These checks do not establish that Project Desktop accepts the output.
+The MPP export restores source resource types for unchanged work resources.
+This preserves the file field without providing material or cost scheduling
+semantics in the editor. An explicit conversion to material uses the edited
+unit and per-unit rate. These checks do not establish that Project Desktop
+accepts the output.
 
 The ten-generation regression begins with Project 2019's task-links MPP.
 At every generation it checks 16 user tasks (UID, scheduled start and finish,

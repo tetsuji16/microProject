@@ -111,6 +111,14 @@ public class MSPDISerializer {
     
     
     
+	private boolean mppExport;
+
+	public static MSPDISerializer forMppExport() {
+		var serializer = new MSPDISerializer();
+		serializer.mppExport = true;
+		return serializer;
+	}
+
     protected Linker resourceLinker=new ResourceLinker(){
 //    	int count = 0; // unassigned should start at 0
     	public Object addTransformedObjects(Object child) throws Exception{
@@ -119,7 +127,7 @@ public class MSPDISerializer {
     		ResourceImpl resource=(ResourceImpl)child;
 //    		resource.setId(count++); // enumerate them
     		org.mpxj.Resource resourceData=projectFile.addResource();
-			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] ? projectFile : null);
+			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport ? projectFile : null);
     		            
             transformationMap.put(resource,resourceData);
             return resourceData;
@@ -162,7 +170,9 @@ public class MSPDISerializer {
                         
                         ResourceAssignment assignmentData=taskData.addResourceAssignment(resourceData);
                         if (s==Snapshottable.CURRENT.intValue()){
-							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1]);
+							boolean material = mppExport && r.getResourceTypeKind()
+								== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
+							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1] || material);
 							exportedAssignments.put(assignmentData, assignment);
                         }
                         
@@ -598,6 +608,15 @@ public class MSPDISerializer {
 			result.put(entry.getValue(), uid);
 		}
 		return java.util.Collections.unmodifiableMap(result);
+	}
+
+	public org.mpxj.Task exportedTask(com.microproject.model.task.Task task) {
+		return (org.mpxj.Task) taskLinker.getTransformationMap().get(task);
+	}
+
+	/** Resource created for this exact model object in the most recent export. */
+	public org.mpxj.Resource exportedResource(com.microproject.model.resource.Resource resource) {
+		return (org.mpxj.Resource) resourceLinker.getTransformationMap().get(resource);
 	}
 
 	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,

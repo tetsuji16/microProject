@@ -80,7 +80,17 @@ final class Mpp14ReadBack {
 			if (actual == null || !Objects.equals(resource.getName(), actual.getName())) {
 				throw new IOException("MPP14 resource mismatch for " + resource.getUniqueID());
 			}
-			checkCustom("resource " + resource.getUniqueID(), resource::getText, actual::getText,
+			String key = "resource " + resource.getUniqueID();
+			check(key + " code", resource.getCode(), actual.getCode());
+			if (resource.getType() != null) {
+				var type = resource.getType() == org.mpxj.ResourceType.NON_LABOR
+					? org.mpxj.ResourceType.MATERIAL : resource.getType();
+				check(key + " type", type, actual.getType());
+			}
+			if (resource.getMaterialLabel() != null) {
+				check(key + " material label", resource.getMaterialLabel(), actual.getMaterialLabel());
+			}
+			checkCustom(key, resource::getText, actual::getText,
 				resource::getFlag, actual::getFlag, resource::getNumber, actual::getNumber);
 		}
 		check("assignment count", source.getResourceAssignments().size(), read.getResourceAssignments().size());

@@ -56,13 +56,18 @@ public final class Mpp14Export {
 
 	/** Rebuild parent references from the outline levels supplied by the XML serializer. */
 	public static org.mpxj.ProjectFile snapshot(Project project) throws Exception {
-		var serializer = new MSPDISerializer();
+		var serializer = MSPDISerializer.forMppExport();
 		var data = serializer.serializeProject(project);
+		var document = project.findTransientDocumentState(MppDocumentFields.class);
+		if (document != null) document.apply(project, data.getProjectProperties());
+		MppResourceFields.apply(project, data, serializer);
 		var fields = project.findTransientDocumentState(MppAssignmentFields.class);
 		if (fields != null) {
+			fields.restoreActualDates(serializer);
 			for (var entry : serializer.exportedAssignmentUniqueIds().entrySet()) {
 				var target = data.getResourceAssignments().getByUniqueID(entry.getValue());
 				if (target == null) continue;
+				fields.restoreTaskWork(entry.getKey(), target);
 				if (fields.unchangedPlaceholder(entry.getKey())) {
 					target.remove();
 				} else {
@@ -72,6 +77,8 @@ public final class Mpp14Export {
 			fields.restoreSummary(project, data);
 		}
 		data.updateStructure();
+		var summary = project.findTransientDocumentState(MppSummary.class);
+		if (summary != null) summary.restore(data);
 		return data;
 	}
 

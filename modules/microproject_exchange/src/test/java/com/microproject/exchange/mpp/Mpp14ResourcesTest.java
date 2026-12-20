@@ -22,6 +22,54 @@ import org.mpxj.mpp.MPPReader;
 
 class Mpp14ResourcesTest {
 	@Test
+	void summaryCountsNestedWorkOnce() throws Exception {
+		var data = new ProjectFile();
+		data.setDefaultCalendar(data.addDefaultBaseCalendar());
+		var parent = data.addTask();
+		parent.setName("Phase");
+		parent.setOutlineLevel(1);
+		parent.setSummary(true);
+		var child = parent.addTask();
+		child.setName("Activity");
+		child.setOutlineLevel(2);
+		for (var task : java.util.List.of(parent, child)) {
+			task.setStart(LocalDateTime.of(2025, 1, 6, 8, 0));
+			task.setFinish(LocalDateTime.of(2025, 1, 6, 17, 0));
+			task.setDuration(Duration.getInstance(1, TimeUnit.DAYS));
+			task.setWork(Duration.getInstance(8, TimeUnit.HOURS));
+			task.setCost(200);
+		}
+		data.updateStructure();
+		new MppSummary("Project").restore(data);
+		var output = new ByteArrayOutputStream();
+		new Mpp14Writer().write(data, output);
+		var read = new MPPReader().read(new ByteArrayInputStream(output.toByteArray()));
+		assertEquals(8.0, read.getTaskByUniqueID(0).getWork().getDuration(), 0.001);
+		assertEquals(200.0, read.getTaskByUniqueID(0).getCost().doubleValue(), 0.001);
+		assertEquals(parent.getUniqueID(), read.getTaskByUniqueID(child.getUniqueID()).getParentTaskUniqueID());
+	}
+
+	@Test
+	void exportsEditedMaterialResourceWithUnitAndRate() throws Exception {
+		var source = java.nio.file.Path.of("testdata/mpxj/project2019/resource-misc-project2019-mpp14.mpp");
+		var model = new com.microproject.exchange.mpx.MspImporter()
+			.importProject(source.toAbsolutePath().toString(), (v, label) -> {});
+		var resource = model.getResourcePool().getResourceList().stream()
+			.filter(r -> "Resource 1".equals(r.getName())).findFirst().orElseThrow();
+		resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.MATERIAL);
+		resource.setMaterialLabel("kg");
+		resource.setStandardRate(new com.microproject.datatype.Rate(125.5, com.microproject.datatype.TimeUnit.NON_TEMPORAL));
+		var output = new ByteArrayOutputStream();
+		new Mpp14Writer().write(Mpp14Export.snapshot(model), output);
+		var read = new MPPReader().read(new ByteArrayInputStream(output.toByteArray()));
+		var edited = read.getResourceByUniqueID((int) resource.getUniqueId());
+		assertEquals(org.mpxj.ResourceType.MATERIAL, edited.getType());
+		assertEquals("kg", edited.getMaterialLabel());
+		assertEquals("Code1", edited.getCode());
+		assertEquals(125.5, edited.getStandardRate().getAmount(), 0.001);
+	}
+
+	@Test
 	void resourceAssignmentAndLinkSurviveReadBack() throws Exception {
 		ProjectFile project = new ProjectFile();
 		var first = project.addTask();

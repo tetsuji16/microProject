@@ -17,8 +17,9 @@ it is not a claim that Project 365 or Project 2024 generated these files.
 
 Upstream provides no paired XML for project-properties or project-valuelists.
 Mpp14CorpusTest compares selected fields in all 21 original and exported MPP
-files using MPXJ. It edits a task name where possible. It does not compare
-every XML file or validate lookup definitions, views, or formatting.
+files using MPXJ. It edits a task name where possible. It compares dates, progress, work and costs in all 19 companion XML files
+using a DOM parser independent of MPXJ. It does not validate
+lookup definitions, views, or formatting.
 
 The companion MSPDI files and upstream MPXJ tests provide an oracle independent
 of microProject's MPP reader. `MpxExportTrackingTest.project2019Mpp14FixturesMatchIndependentManifestAndMpoReload`

@@ -41,7 +41,8 @@ final class Mpp14Resources {
 			row.putInt(4, id(resource.getID()));
 			row.putShort(8, (short) 2);
 			row.putShort(10, (short) 2);
-			row.putDouble(28, rate(resource.getStandardRate(), project));
+			row.putDouble(28, resource.getType() == ResourceType.MATERIAL && resource.getStandardRate() != null
+				? Mpp14Binary.finite(resource.getStandardRate().getAmount()) : rate(resource.getStandardRate(), project));
 			row.putDouble(36, rate(resource.getOvertimeRate(), project));
 			row.putDouble(44, hundredths(resource.getMaxUnits()));
 			row.putDouble(52, work(resource.getWork(), project));
@@ -78,7 +79,7 @@ final class Mpp14Resources {
 			}
 			if (resource.getType() == ResourceType.COST) {
 				streams.get(path("TBkndRsc", "Fixed2Meta"))[16 + resourceIndex * 50 + 8] |= 0x10;
-			} else if (resource.getType() != ResourceType.NON_LABOR) {
+			} else if (resource.getType() != ResourceType.NON_LABOR && resource.getType() != ResourceType.MATERIAL) {
 				streams.get(path("TBkndRsc", "FixedMeta"))[16 + resourceIndex * 37 + 12] |= 0x10;
 			}
 			byte[] meta = streams.get(path("TBkndRsc", "FixedMeta"));

@@ -50,6 +50,8 @@ final class Mpp14CompoundFile {
 			if (properties.getComments() != null) {
 				summary.setComments(properties.getComments());
 			}
+			if (properties.getKeywords() != null) summary.setKeywords(properties.getKeywords());
+			if (properties.getTemplate() != null) summary.setTemplate(properties.getTemplate());
 			DocumentSummaryInformation document = PropertySetFactory.newDocumentSummaryInformation();
 			document.getFirstSection().setCodepage(1200);
 			if (properties.getCompany() != null) {
@@ -58,6 +60,12 @@ final class Mpp14CompoundFile {
 			if (properties.getManager() != null) {
 				document.setManager(properties.getManager());
 			}
+			if (properties.getCategory() != null) document.setCategory(properties.getCategory());
+			if (properties.getPresentationFormat() != null) document.setPresentationFormat(properties.getPresentationFormat());
+			if (properties.getLanguage() != null) document.setLanguage(properties.getLanguage());
+			if (properties.getContentType() != null) document.setContentType(properties.getContentType());
+			if (properties.getContentStatus() != null) document.setContentStatus(properties.getContentStatus());
+			if (properties.getDocumentVersion() != null) document.setDocumentVersion(properties.getDocumentVersion());
 			writeProperties(summary, root, SummaryInformation.DEFAULT_STREAM_NAME);
 			writeProperties(document, root, DocumentSummaryInformation.DEFAULT_STREAM_NAME);
 			for (var entry : new TreeMap<>(streams).entrySet()) {

@@ -230,7 +230,14 @@ public class MspImporter {
 		state.validatePostSchedule();
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
+			com.microproject.exchange.mpp.MppDocumentFields.capture(project, mpxProjectFile.getProjectProperties());
 			com.microproject.exchange.mpp.MppAssignmentFields.capturePlaceholders(project, mpxProjectFile);
+			for (var source : mpxProjectFile.getResources()) {
+				var resource = state.getResource(source);
+				if (resource != null && resource != ResourceImpl.getUnassignedInstance()) {
+					com.microproject.exchange.mpp.MppResourceFields.capture(project, resource, source);
+				}
+			}
 		}
 		progress.updateProgress(1f, "Completed");
 		return project;

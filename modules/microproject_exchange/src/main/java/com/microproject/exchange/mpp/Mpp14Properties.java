@@ -53,6 +53,7 @@ final class Mpp14Properties {
 		data.integer(37748766, p.getMinutesPerWeek());
 		data.small(37753743, p.getDaysPerMonth());
 		data.small(37748773, p.getWeekStartDay() == null ? 0 : p.getWeekStartDay().getValue() % 7);
+		if (p.getFiscalYearStartMonth() != null) data.small(37748780, p.getFiscalYearStartMonth());
 		data.small(37748793, p.getMultipleCriticalPaths() ? 1 : 0);
 		data.small(37748794, p.getHonorConstraints() ? 0 : 1);
 		data.small(37753800, p.getNewTasksAreManual() ? 1 : 0);
