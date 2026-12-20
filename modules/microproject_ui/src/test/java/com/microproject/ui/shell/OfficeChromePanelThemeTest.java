@@ -8,14 +8,17 @@ package com.microproject.ui.shell;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Locale;
 
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +33,7 @@ import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.ribbon.SwingRibbonFactory;
 import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 
 /** Issue #1112: the window chrome takes the colours of a theme installed after it was built. */
@@ -70,6 +74,52 @@ class OfficeChromePanelThemeTest {
 			assertEquals(lightBackground, panel.getBackground());
 			assertChromeUsesCurrentTheme(panel);
 		});
+	}
+
+	@Test
+	void autoSaveYesUsesAquaWithAReadableThumbAndNoStaysNeutral() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeFalse(FlatUiSupport.isWindowsHighContrast());
+		SwingUtilities.invokeAndWait(() -> {
+			MicroProjectTheme.installLight();
+			OfficeChromePanel panel = createPanel();
+			JToggleButton toggle = UiComponentWalker.flatten(panel.getHeaderComponent()).stream()
+				.filter(JToggleButton.class::isInstance).map(JToggleButton.class::cast)
+				.filter(button -> OfficeChromePanel.AUTO_SAVE_NAME.equals(button.getName()))
+				.findFirst().orElseThrow();
+			toggle.setSize(toggle.getPreferredSize());
+			assertSwitchColors(toggle);
+			MicroProjectTheme.installDark();
+			panel.refreshTheme();
+			assertSwitchColors(toggle);
+		});
+	}
+
+	private static void assertSwitchColors(JToggleButton toggle) {
+		toggle.setSelected(false);
+		assertEquals(FlatUiSupport.switchTrackBackground(), switchImage(toggle, 18));
+		toggle.setSelected(true);
+		Color track = switchImage(toggle, 18);
+		Color thumb = switchImage(toggle, 26);
+		assertEquals(FlatUiSupport.switchTrackSelectedBackground(), track);
+		float[] hsv = Color.RGBtoHSB(track.getRed(), track.getGreen(), track.getBlue(), null);
+		assertTrue(hsv[0] * 360 >= 165 && hsv[0] * 360 <= 190 && hsv[1] >= 0.4f,
+			"selected track must visibly stay in the Aqua hue range");
+		double trackLuminance = ColorLuminance.relativeLuminance(track);
+		double thumbLuminance = ColorLuminance.relativeLuminance(thumb);
+		assertTrue((Math.max(trackLuminance, thumbLuminance) + 0.05)
+			/ (Math.min(trackLuminance, thumbLuminance) + 0.05) >= 3,
+			"thumb must be visually distinguishable from the selected track");
+	}
+
+	private static Color switchImage(JToggleButton toggle, int x) {
+		BufferedImage image = new BufferedImage(toggle.getWidth(), toggle.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		try {
+			toggle.paint(graphics);
+			return new Color(image.getRGB(x, toggle.getHeight() / 2), true);
+		} finally {
+			graphics.dispose();
+		}
 	}
 
 	private static void assertChromeUsesCurrentTheme(OfficeChromePanel panel) {

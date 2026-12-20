@@ -487,77 +487,87 @@ public class ProjectMergeService {
 
 	private ApplyResult applyLoadedExternalTaskUpdates(Project target, Project external, Set<Long> lockedTaskIds,
 			OpenProjectFileIdentity boundMpoSource, BooleanSupplier mayApply, ApplyResult result) {
-		boolean wasDirty = target.needsSaving();
 		boolean wasImporting = Environment.isImporting();
-		List<Node> changedNodes = new ArrayList<Node>(external.getTaskList().size());
 		try {
 			Environment.setImporting(true);
-			List<ExternalTaskUpdate> updates = stageExternalTaskUpdates(target, external, lockedTaskIds,
-				sameOpenedMpo(target, external, boundMpoSource), result);
-			if (!updates.isEmpty()) {
+			target.runAtomicModelCommand(markApplied -> {
+				if (!mayApply.getAsBoolean() || target.getMultipleTransactionManager().getDepth() != 0) {
+					result.loadStatus = LoadStatus.TRANSIENT_FAILURE;
+					result.loadFailure = new IOException("The refresh owner changed or the schedule has an open transaction");
+					return Boolean.FALSE;
+				}
+				List<ExternalTaskUpdate> updates = stageExternalTaskUpdates(target, external, lockedTaskIds,
+					sameOpenedMpo(target, external, boundMpoSource), result);
+				if (updates.isEmpty()) return Boolean.FALSE;
+				boolean wasDirty = target.isGroupDirty();
+				List<Node> changedNodes = new ArrayList<>(updates.size());
 				ProjectTaskSnapshot projectSnapshot = ProjectTaskSnapshot.capture(target);
-				// ProjectTaskSnapshot owns scheduling snapshots and dirty flags; it intentionally omits task identity metadata.
+				// Capture rollback state under the same barrier as staging and the first write.
 				Map<Task, Integer> calculationStateSnapshots = new java.util.IdentityHashMap<>();
 				for (Task task : target.getTaskList())
 					calculationStateSnapshots.put(task, Integer.valueOf(task.getCalculationStateCount()));
 				List<ExternalTaskMetadata> valueSnapshots = captureExternalTaskMetadata(updates);
-				target.runAtomicModelCommand(markApplied -> {
-					if (!mayApply.getAsBoolean()) {
-						result.loadStatus = LoadStatus.TRANSIENT_FAILURE;
-						result.loadFailure = new IOException("The opened MPO refresh owner changed before publication");
-						return Boolean.FALSE;
+				TaskDurationBatchService durationBatch = new TaskDurationBatchService(target, projectSnapshot);
+				var refresh = target.beginExternalTaskRefresh(durationBatch);
+				var untouchedPredecessors = Collections.newSetFromMap(new IdentityHashMap<Task, Boolean>());
+				AttachedLocalTasks local = updates.stream().anyMatch(update -> update.values().localPredecessors() != null)
+					&& sameOpenedMpo(target, external, boundMpoSource)
+					? AttachedLocalTasks.capture(target) : null;
+				// Rollback visits even rows after the failure point. Record exact
+				// no-ops before starting, then recheck them just before each setter.
+				if (local != null) {
+					for (ExternalTaskUpdate update : updates)
+						if (sameLocalPredecessors(local, update)) untouchedPredecessors.add(update.localTask());
+				}
+				try {
+					for (int i = 0; i < updates.size(); i++) {
+						ExternalTaskUpdate update = updates.get(i);
+						TaskState before = TaskState.capture(update.localTask());
+						applyExternalTaskValues(update, durationBatch, local, untouchedPredecessors);
+						TaskState after = TaskState.capture(update.localTask());
+						if (!before.matches(after)) {
+							result.updatedTaskCount++;
+							changedNodes.add(update.node());
+							markApplied.run();
+						}
+						afterExternalTaskUpdateApplied(i + 1);
 					}
-					TaskDurationBatchService durationBatch = new TaskDurationBatchService(target, projectSnapshot);
-					var untouchedPredecessors = Collections.newSetFromMap(new IdentityHashMap<Task, Boolean>());
-					AttachedLocalTasks local = updates.stream().anyMatch(update -> update.values().localPredecessors() != null)
-						&& sameOpenedMpo(target, external, boundMpoSource)
-						? AttachedLocalTasks.capture(target) : null;
-					// Rollback visits even rows after the failure point. Record exact
-					// no-ops before starting, then recheck them just before each setter.
-					if (local != null) {
-						for (ExternalTaskUpdate update : updates)
-							if (sameLocalPredecessors(local, update)) untouchedPredecessors.add(update.localTask());
+					if (!refresh.finish(changedNodes, !wasDirty)) throw new ExternalRefreshDeferred();
+					Environment.setImporting(wasImporting);
+				} catch (RuntimeException | Error failure) {
+					Throwable rollbackFailure = null;
+					for (ExternalTaskMetadata values : valueSnapshots) {
+						try { values.restore(!untouchedPredecessors.contains(values.task())); }
+						catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
 					}
 					try {
-						for (int i = 0; i < updates.size(); i++) {
-							ExternalTaskUpdate update = updates.get(i);
-							TaskState before = TaskState.capture(update.localTask());
-							applyExternalTaskValues(update, durationBatch, local, untouchedPredecessors);
-							TaskState after = TaskState.capture(update.localTask());
-							if (!before.matches(after)) {
-								result.updatedTaskCount++;
-								changedNodes.add(update.node());
-								markApplied.run();
-							}
-							afterExternalTaskUpdateApplied(i + 1);
-						}
-						durationBatch.finish();
-					} catch (RuntimeException | Error failure) {
-						Throwable rollbackFailure = null;
-						for (ExternalTaskMetadata values : valueSnapshots) {
-							try { values.restore(!untouchedPredecessors.contains(values.task())); }
-							catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
-						}
-						try { projectSnapshot.restore(target, this); }
+						// No reconciliation ran when scheduling became suspended.
+						// Restoring by recalc would enqueue work into the other batch.
+						if (failure instanceof ExternalRefreshDeferred) projectSnapshot.restoreExact(target, this);
+						else projectSnapshot.restore(target, this);
+					} catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
+					for (Map.Entry<Task, Integer> entry : calculationStateSnapshots.entrySet()) {
+						try { entry.getKey().setCalculationStateCount(entry.getValue().intValue()); }
 						catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
-						for (Map.Entry<Task, Integer> entry : calculationStateSnapshots.entrySet()) {
-							try { entry.getKey().setCalculationStateCount(entry.getValue().intValue()); }
-							catch (Throwable current) { rollbackFailure = appendRollbackFailure(rollbackFailure, current); }
-						}
-						if (rollbackFailure != null && rollbackFailure != failure) failure.addSuppressed(rollbackFailure);
-						throw failure;
 					}
-					return Boolean.valueOf(result.updatedTaskCount > 0);
-				}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
-			}
+					if (rollbackFailure != null && rollbackFailure != failure) failure.addSuppressed(rollbackFailure);
+					throw failure;
+				}
+				return Boolean.valueOf(result.updatedTaskCount > 0);
+			}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
+		} catch (ExternalRefreshDeferred deferred) {
+			if (deferred.getSuppressed().length != 0) throw deferred;
+			result.updatedTaskCount = 0;
+			result.loadStatus = LoadStatus.TRANSIENT_FAILURE;
+			result.loadFailure = new IOException("The schedule transaction opened during refresh");
 		} finally {
 			Environment.setImporting(wasImporting);
-			if (!wasDirty && !result.hasLoadFailure() && mayApply.getAsBoolean()) {
-				target.setGroupDirty(false);
-			}
 		}
-		fireTaskUpdates(target, changedNodes);
 		return result;
+	}
+
+	private static final class ExternalRefreshDeferred extends RuntimeException {
+		private static final long serialVersionUID = 1L;
 	}
 
 	private static Throwable appendRollbackFailure(Throwable current, Throwable next) {
@@ -796,20 +806,5 @@ public class ProjectMergeService {
 			}
 		}
 		localTask.markTaskAsNeedingRecalculation();
-	}
-
-	void fireTaskUpdates(Project target, List<Node> changedNodes) {
-		if (changedNodes == null || changedNodes.isEmpty()) {
-			return;
-		}
-		NodeModel model = target.getTaskOutline();
-		List<Node> visibleChangedNodes = new ArrayList<>(changedNodes.size());
-		for (Node node : changedNodes) {
-			if (node != null) visibleChangedNodes.add(node);
-		}
-		if (!visibleChangedNodes.isEmpty()) {
-			model.getHierarchy().fireUpdate(visibleChangedNodes.toArray(new Node[visibleChangedNodes.size()]));
-		}
-		target.fireScheduleChanged(this, null);
 	}
 }

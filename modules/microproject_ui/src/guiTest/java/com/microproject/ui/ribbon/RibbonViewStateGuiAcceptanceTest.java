@@ -87,6 +87,29 @@ class RibbonViewStateGuiAcceptanceTest {
 		}
 	}
 
+	@Test
+	void taskSheetDoesNotOfferScrollingAnInvisibleGanttChart() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			fixture.restoreGanttView();
+			assertChartScrolling(fixture, true);
+			AbstractButton sheet = fixture.showCommand("RibbonTaskSheet");
+			fixture.click(sheet);
+			GuiAcceptanceSupport.await(() -> pressed(fixture, sheet), "Task Sheet did not activate");
+			assertChartScrolling(fixture, false);
+			fixture.restoreGanttView();
+			assertChartScrolling(fixture, true);
+		}
+	}
+
+	private static void assertChartScrolling(RibbonCommandGuiFixture fixture, boolean visible) throws Exception {
+		fixture.clickRow(1);
+		AbstractButton task = fixture.showCommand("RibbonScrollToTask");
+		AbstractButton today = fixture.showCommand("RibbonScrollToToday");
+		GuiAcceptanceSupport.await(() -> enabled(fixture, task) == visible && enabled(fixture, today) == visible,
+			"Scroll to Task and Scroll to Today should follow the visible Gantt chart: " + visible);
+	}
+
 	private static boolean pressed(RibbonCommandGuiFixture fixture, AbstractButton button) {
 		try {
 			return fixture.isSelected(button);

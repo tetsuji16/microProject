@@ -36,6 +36,7 @@ import java.util.List;
 import javax.swing.JScrollPane;
 import javax.swing.JViewport;
 
+import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.association.Association;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.GraphicConfiguration;
@@ -56,7 +57,7 @@ import com.microproject.model.task.Project;
 public class TimesheetEntryPane extends JScrollPane {
 	private static final long serialVersionUID = 1L;
 
-	public static final String spreadsheetCategory = "timesheetSpreadsheet";
+	public static final String spreadsheetCategory = SpreadsheetCategoryIds.TIMESHEET;
 
 	private final CommonAssignmentDialog dialog;
 	private final Project project;

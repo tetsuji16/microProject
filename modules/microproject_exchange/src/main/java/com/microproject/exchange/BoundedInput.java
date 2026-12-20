@@ -83,6 +83,12 @@ public final class BoundedInput {
 		return output.toByteArray();
 	}
 
+	/** Check a closed, staged XLSX without allocating the whole compressed file. */
+	static void checkStagedXlsxSize(long size) throws IOException {
+		long maxBytes = configuredXlsxLimit();
+		if (size > maxBytes) throw tooLarge("XLSX", maxBytes);
+	}
+
 	private static long configuredXlsxLimit() {
 		return configuredLimit(XLSX_MAX_IMPORT_BYTES_PROPERTY, DEFAULT_XLSX_MAX_IMPORT_BYTES);
 	}

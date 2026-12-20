@@ -1,15 +1,18 @@
 param(
-  [Parameter(Mandatory)][ValidateSet('legacy', 'new')][string] $Case,
-  [Parameter(Mandatory)][ValidateSet('first', 'second')][string] $Phase,
+  [Parameter(Mandatory)][ValidateSet('legacy', 'new', 'canonical2719', 'backward')][string] $Case,
+  [Parameter(Mandatory)][ValidateSet('first', 'second', 'third', 'fourth')][string] $Phase,
   [Parameter(Mandatory)][int] $ProcessId,
   [Parameter(Mandatory)][long] $WindowHandle,
   [Parameter(Mandatory)][string] $ProbeDirectory,
   [Parameter(Mandatory)][string] $EvidenceDirectory,
   [Parameter(Mandatory)][string] $SavedPath,
   [string] $LegacySourcePath = '',
+  [string] $BackwardSourcePath = '',
+  [string] $BackwardSourceSha256 = '',
   [string] $MsiProductVersion = '',
   [int] $CommandTimeoutSeconds = 60,
-  [string] $FirstSavedSha256 = ''
+  [string] $FirstSavedSha256 = '',
+  [switch] $VerifiedDistributionCanonicalAutoRecovery
 )
 
 Set-StrictMode -Version Latest
@@ -78,6 +81,24 @@ public static class LegacyMpoNativeDialog {
   public static int WindowPid(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd,out pid); return (int)pid; }
   public static IntPtr ForegroundFocus() { IntPtr foreground=GetForegroundWindow(); uint pid; uint tid=GetWindowThreadProcessId(foreground,out pid); var info=new GUITHREADINFO(); info.cbSize=Marshal.SizeOf(info); return GetGUIThreadInfo(tid,ref info)?info.focus:IntPtr.Zero; }
   public static Rectangle Bounds(IntPtr hwnd) { RECT r; return GetWindowRect(hwnd,out r)?Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom):Rectangle.Empty; }
+  [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X,Y; }
+  [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+  public static bool ReadyForInput(IntPtr picker, IntPtr edit, int expectedPid) {
+    return GetForegroundWindow()==picker && WindowPid(picker)==expectedPid &&
+      WindowPid(edit)==expectedPid && IsChild(picker,edit) && IsWindowEnabled(picker) &&
+      IsWindowVisible(edit) && IsWindowEnabled(edit);
+  }
+  public static bool TryClickPickerEdit(IntPtr picker, IntPtr edit, int expectedPid) {
+    if (!ReadyForInput(picker,edit,expectedPid)) return false;
+    Rectangle r=Bounds(edit);
+    if (r.IsEmpty) return false;
+    var p=new POINT { X=r.Left+r.Width/2, Y=r.Top+r.Height/2 };
+    if (WindowFromPoint(p)!=edit || !SetCursorPos(p.X,p.Y) ||
+        WindowFromPoint(p)!=edit || !ReadyForInput(picker,edit,expectedPid)) return false;
+    mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+    return true;
+  }
   public static void Click(IntPtr hwnd) { Rectangle r=Bounds(hwnd); if(r.IsEmpty) throw new InvalidOperationException("Control has no screen bounds"); SetCursorPos(r.Left+r.Width/2,r.Top+r.Height/2); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
   [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
   [DllImport("user32.dll")] private static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
@@ -148,7 +169,9 @@ function Send-ProbeCommand {
     if ((Get-Process -Id $ProcessId -ErrorAction SilentlyContinue).HasExited) { throw "Candidate JVM exited during probe command '$($Lines[0])'." }
     Start-Sleep -Milliseconds 150
   }
-  $result = Get-Content -LiteralPath $resultPath -Raw -Encoding utf8 | ConvertFrom-Json
+  # The probe already emits invariant civil timestamps. Keep them as JSON strings;
+  # PowerShell's default ISO parsing recasts them as regional DateTime text.
+  $result = Get-Content -LiteralPath $resultPath -Raw -Encoding utf8 | ConvertFrom-Json -DateKind String
   if ([int]$result.pid -ne $ProcessId) { throw "Probe result for '$($Lines[0])' came from unexpected PID $($result.pid)." }
   if ($null -ne $result.PSObject.Properties['error']) { throw "In-process probe failed during '$($Lines[0])': $($result.error)" }
   return $result
@@ -222,10 +245,54 @@ function Invoke-NativeFilePicker {
     Start-Sleep -Milliseconds 50
   }
   if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle) { throw "The owned '$Purpose' dialog did not become foreground." }
-  [LegacyMpoNativeDialog]::Click($edit.Handle)
-  if ([LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) { throw 'The identified native filename field did not receive keyboard focus.' }
+  $focusDeadline = [DateTime]::UtcNow.AddSeconds(5)
+  $clicked = $false
+  $stable = 0
+  do {
+    # Revalidate the exact chooser and the exact control marker during
+    # initialization, before any click or keystroke. Never adopt replacements.
+    $dialogs = @([LegacyMpoNativeDialog]::Dialogs($ProcessId))
+    $script:extra["native picker $Purpose dialogs"] = @($dialogs | ForEach-Object {
+      [ordered]@{ handle = $_.Handle.ToInt64(); owner = $_.Owner.ToInt64()
+        visible = $_.Visible; enabled = $_.Enabled; title = $_.Title }
+    })
+    $matching = @($dialogs | Where-Object {
+      $_.Handle -eq $picker.Handle -and $_.Owner -eq $picker.Owner -and $_.OwnerPid -eq $ProcessId
+    })
+    $others = @($dialogs | Where-Object { $_.Handle -ne $picker.Handle -and $_.Visible })
+    if ($matching.Count -ne 1 -or $others.Count -gt 0) {
+      throw "The '$Purpose' chooser identity changed or another visible native dialog appeared; refusing input."
+    }
+    $script:children = @([LegacyMpoNativeDialog]::Children($picker.Handle))
+    $confirmed = @(Select-LegacyFilenameEdit $script:children)
+    $ready = $matching[0].Visible -and $matching[0].Enabled -and $confirmed.Count -eq 1 -and
+      $confirmed[0].Handle -eq $edit.Handle -and $confirmed[0].Parent -eq $edit.Parent -and
+      [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)
+    if (-not $ready) {
+      $stable = 0
+      Start-Sleep -Milliseconds 75
+      continue
+    }
+    $stable++
+    if ($stable -lt 2) { Start-Sleep -Milliseconds 75; continue }
+    if ([LegacyMpoNativeDialog]::ForegroundFocus() -eq $edit.Handle) { break }
+    if (-not $clicked) {
+      $clicked = [LegacyMpoNativeDialog]::TryClickPickerEdit($picker.Handle, $edit.Handle, $ProcessId)
+    }
+    Start-Sleep -Milliseconds 50
+  } while ([DateTime]::UtcNow -lt $focusDeadline)
+  $requireFilenameFocus = {
+    $actualFocus = [LegacyMpoNativeDialog]::ForegroundFocus()
+    if (-not [LegacyMpoNativeDialog]::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId) -or $actualFocus -ne $edit.Handle) {
+      throw ("'{0}' filename field did not retain focus; expected={1}, actual={2}, clickSent={3}." -f $Purpose,$edit.Handle,$actualFocus,$clicked)
+    }
+  }
+  if ($stable -lt 2) { throw "The '$Purpose' chooser and filename marker did not stabilize; refusing input." }
+  & $requireFilenameFocus
   Set-Clipboard -Value $Path
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('^a')
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('^v')
   $entered = $null
   $pasteDeadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -238,10 +305,7 @@ function Invoke-NativeFilePicker {
     $observedFieldText = if ($null -eq $entered) { '<missing>' } else { $entered.Text }
     throw "Keyboard paste did not populate the verified filename field; observed '$observedFieldText'."
   }
-  if ([LegacyMpoNativeDialog]::GetForegroundWindow() -ne $picker.Handle -or
-      [LegacyMpoNativeDialog]::ForegroundFocus() -ne $edit.Handle) {
-    throw 'The native dialog lost focus before Enter; refusing to send input to another window.'
-  }
+  & $requireFilenameFocus
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
   $pickerDeadline = [DateTime]::UtcNow.AddSeconds(15)
   while ([DateTime]::UtcNow -lt $pickerDeadline) {
@@ -282,6 +346,78 @@ function Save-ProbeFiles {
 
 function Test-PendingFailures {
   if ($script:softFailures.Count -gt 0) { throw ("Expected values are not fixed yet:`n" + ($script:softFailures -join "`n")) }
+}
+
+function Test-BackwardArchive([string] $Path, [string] $Stage, [string] $FinishDay) {
+  $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+  try {
+    $entry = $archive.GetEntry('content.xml')
+    if ($null -eq $entry) { throw 'Backward MPO missing content.xml.' }
+    $settings = [Xml.XmlReaderSettings]::new()
+    $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $stream = $entry.Open()
+    $reader = [Xml.XmlReader]::Create($stream, $settings)
+    try {
+      $doc = [Xml.XmlDocument]::new()
+      $doc.XmlResolver = $null
+      $doc.Load($reader)
+    } finally { $reader.Dispose(); $stream.Dispose() }
+    $project = $doc.DocumentElement
+    Add-Check "$Stage format: backward" '0' ($project.SelectSingleNode("*[local-name()='ScheduleFromStart']").InnerText)
+    Add-Check "$Stage format: start" '2030-06-17T08:00:00' ($project.SelectSingleNode("*[local-name()='StartDate']").InnerText)
+    Add-Check "$Stage format: anchor (not roll-up)" "${FinishDay}T17:00:00" ($project.SelectSingleNode("*[local-name()='FinishDate']").InnerText)
+    $names = @('Backward QA T1', 'Backward QA T2', 'Backward QA T3')
+    $days = @('2030-06-17', '2030-06-24', '2030-07-01')
+    for ($i = 0; $i -lt $names.Count; $i++) {
+      $name = $names[$i]
+      $task = @($project.SelectNodes("*[local-name()='Tasks']/*[local-name()='Task'][*[local-name()='Name']='$name']"))
+      Add-Check "$Stage format: unique $name" '1' $task.Count
+      Add-Check "$Stage format: $name start" "$($days[$i])T08:00:00" ($task[0].SelectSingleNode("*[local-name()='Start']").InnerText)
+      Add-Check "$Stage format: $name finish" "$($days[$i])T10:00:00" ($task[0].SelectSingleNode("*[local-name()='Finish']").InnerText)
+    }
+  } finally { $archive.Dispose() }
+}
+
+function Test-BackwardVisible($Info, $Sheet, [string] $Path, [string] $Stage,
+    [ValidateSet('2030-07-31', '2030-08-07')][string] $FinishDay = '2030-07-31') {
+  Add-Check "$Stage Project Information bound path" ([IO.Path]::GetFullPath($Path)) ([IO.Path]::GetFullPath($Info.boundPath))
+  Add-Check "$Stage Project Information document name" 'Backward Anchor QA' $Info.projectName
+  Add-Check "$Stage Project Information visible direction" 'backward' $Info.forwardSelected
+  Add-Check "$Stage model direction" 'backward' $Info.modelDirection
+  Add-Check "$Stage Project Information visible start day" '2030-06-17' $Info.startDay
+  Add-Fact "$Stage Project Information displayed text" "'$($Info.startText)' -> '$($Info.finishText)'"
+  Add-Check "$Stage Project Information visible finish day" $FinishDay $Info.finishDay
+  Add-Check "$Stage Project Information start editor value" '2030-06-17T08:00:00' $Info.startEditorValue
+  Add-Check "$Stage Project Information editable finish value" "${FinishDay}T17:00:00" $Info.finishEditorValue
+  $names = @('Backward QA T1', 'Backward QA T2', 'Backward QA T3')
+  $days = @('2030-06-17', '2030-06-24', '2030-07-01')
+  for ($i = 0; $i -lt $names.Count; $i++) {
+    $name = $names[$i]
+    $row = Get-TaskRow $Sheet $name
+    Add-Check "$Stage task table: $name start" $days[$i] $row.startDate
+    Add-Check "$Stage task table: $name finish" $days[$i] $row.finishDate
+    $task = @($Info.schedule | Where-Object { $_.name -ceq $name })
+    Add-Check "$Stage mapped schedule: unique $name" '1' $task.Count
+    Add-Check "$Stage mapped schedule: $name start" "$($days[$i])T08:00:00" $task[0].start
+    Add-Check "$Stage mapped schedule: $name finish" "$($days[$i])T10:00:00" $task[0].finish
+  }
+  $gantt = Send-ProbeCommand @('dependencies') 60
+  Test-GanttDependency $gantt "$Stage backward plan," 'Backward QA T2' 'Backward QA T1' 'FS' '0'
+}
+
+function Read-BackwardStage([string] $Path, [string] $Stage, [string] $FinishDay) {
+  $info = Send-ProbeCommand @('backward-info') 90
+  $sheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90
+  Test-BackwardVisible $info $sheet $Path $Stage $FinishDay
+  Add-BackwardHash $Stage
+  return $info
+}
+
+function Add-BackwardHash([string] $Stage) {
+  $hash = (Get-FileHash -LiteralPath $BackwardSourcePath -Algorithm SHA256).Hash
+  $script:shaRecords[$Stage] = $hash
+  Add-Check "backward original SHA-256 $Stage" $BackwardSourceSha256 $hash
 }
 
 function Stop-ApplicationWindow {
@@ -349,13 +485,89 @@ try {
   if ($ready.zoneId -cne 'Asia/Tokyo') { throw "Installed JVM default zone must be Asia/Tokyo; found '$($ready.zoneId)'." }
   Add-Fact 'target JVM' "PID $ProcessId, zone $($ready.zoneId), Windows zone $((Get-TimeZone).Id), $($process.Path)"
 
-  if ($Phase -eq 'second') {
-    # The first process's successful Save As is the baseline, never what we find at restart.
+  if ($Phase -ne 'first') {
+    # The preceding process's successful Save As is the baseline, never what we find at restart.
     $observed = Get-JourneySavedDigest -Path $SavedPath -FirstSavedSha256 $FirstSavedSha256
     Add-Check 'saved MPO SHA-256 before reopen' $FirstSavedSha256 $observed
   }
 
-  if ($Case -eq 'legacy') {
+  if ($Case -eq 'canonical2719') {
+    if (-not $VerifiedDistributionCanonicalAutoRecovery -and $env:MP_QA_2719_FULL -cne '1') {
+      throw 'Canonical QA route must be opted into.'
+    }
+    . (Join-Path $PSScriptRoot 'canonical-2719-journey.ps1')
+    Invoke-Canonical2719
+  } elseif ($Case -eq 'backward') {
+    if (-not $BackwardSourcePath -or $BackwardSourceSha256 -cnotmatch '\A[0-9A-F]{64}\z' -or
+        [IO.Path]::GetFullPath($BackwardSourcePath) -ieq [IO.Path]::GetFullPath($SavedPath)) {
+      throw 'The backward journey requires a pinned isolated original and a distinct Save As path.'
+    }
+    Add-BackwardHash 'before open'
+    $openPath = if ($Phase -eq 'first') { $BackwardSourcePath } else { $SavedPath }
+    $expectedAnchor = if ($Phase -eq 'first') { '2030-07-31' } else { '2030-08-07' }
+    Test-BackwardArchive $openPath "$Phase before open" $expectedAnchor
+    $null = Send-ProbeCommand @('welcome', 'open')
+    Invoke-NativeFilePicker -Path $openPath -Purpose "Open backward plan ($Phase)"
+    $sheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90
+    $info = Send-ProbeCommand @('backward-info') 90
+    Test-BackwardVisible $info $sheet $openPath "$Phase after open" $expectedAnchor
+    Add-BackwardHash 'after open'
+
+    if ($Phase -eq 'first') {
+      $edit = Send-ProbeCommand @('backward-edit-finish', '8/7/30') 90
+      Add-Fact 'finish edit before typing' ($edit.editBefore | ConvertTo-Json -Compress)
+      Add-Fact 'finish edit after typing' ($edit.editTyped | ConvertTo-Json -Compress)
+      Add-Fact 'finish edit after physical Tab' ($edit.editAfterTab | ConvertTo-Json -Compress)
+      Add-Fact 'finish edit after physical OK' ($edit.editAfterOk | ConvertTo-Json -Compress)
+      Add-Check 'finish physically typed' '8/7/30' $edit.typedFinish
+      Add-Check 'Project Information accepted with actual OK result' 0 $edit.editAfterOk.dialogResult
+      Add-Check 'Tab finish editor vs independent expectation' '2030-08-07T17:00:00' $edit.editAfterTab.editorDate
+      Add-Check 'Tab finish model vs independent expectation' '2030-08-07T17:00:00' $edit.editAfterTab.boundModelFinish
+      Add-Check 'OK finish model vs independent expectation' '2030-08-07T17:00:00' $edit.editAfterOk.boundModelFinish
+      $null = Read-BackwardStage $openPath 'after finish edit' '2030-08-07'
+      $null = Send-ProbeCommand @('backward-history', 'undo')
+      $null = Read-BackwardStage $openPath 'after Undo finish edit' '2030-07-31'
+      $null = Send-ProbeCommand @('backward-history', 'redo')
+      $previous = Read-BackwardStage $openPath 'after Redo finish edit' '2030-08-07'
+      for ($recalc = 1; $recalc -le 2; $recalc++) {
+        $recalcInput = Send-ProbeCommand @('backward-recalculate')
+        Add-Check "recalculate $recalc ribbon command" 'RibbonRecalculate' $recalcInput.command
+        Add-Fact "recalculate $recalc physical route" $recalcInput.route
+        $current = Read-BackwardStage $openPath "after Recalculate $recalc" '2030-08-07'
+        Add-Fact "recalculate $recalc scheduler state" "$($previous.calculationState) -> $($current.calculationState)"
+        Add-Check "recalculate $recalc actually ran the scheduler" $true ([int]$current.calculationState -gt [int]$previous.calculationState)
+        $previous = $current
+      }
+      # Save the edited finish, never the original, to prove acceptance survives a new process.
+      if (Test-Path -LiteralPath $SavedPath) { throw 'The backward test Save As target is not fresh.' }
+      $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
+      Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Save As backward plan'
+      $meta = Wait-SavedMpo $SavedPath
+      Add-Check 'backward copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'backward copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
+      Add-Check 'backward copy applicationVersion is from installed MSI' $MsiProductVersion $meta.applicationVersion
+      Test-BackwardArchive $SavedPath 'after Save As' '2030-08-07'
+      Add-BackwardHash 'after Save As'
+      $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+    } else {
+      $meta = Read-MpoMeta $SavedPath
+      Add-Check 'reopened backward copy MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
+      Add-Check 'reopened backward copy manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
+      Add-Check 'backward copy SHA-256 after reopen' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+      $previous = $info
+      for ($recalc = 1; $recalc -le 2; $recalc++) {
+        $recalcInput = Send-ProbeCommand @('backward-recalculate')
+        Add-Check "reopened recalculate $recalc ribbon command" 'RibbonRecalculate' $recalcInput.command
+        Add-Fact "reopened recalculate $recalc physical route" $recalcInput.route
+        $current = Read-BackwardStage $openPath "fresh process after Recalculate $recalc" '2030-08-07'
+        Add-Fact "reopened recalculate $recalc scheduler state" "$($previous.calculationState) -> $($current.calculationState)"
+        Add-Check "reopened recalculate $recalc actually ran the scheduler" $true ([int]$current.calculationState -gt [int]$previous.calculationState)
+        $previous = $current
+      }
+      Add-BackwardHash 'after fresh-process recalculation'
+      Add-Check 'saved MPO unchanged after fresh-process recalculation' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+    }
+  } elseif ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
     Add-ShaRecord 'before open'
     if ($Phase -eq 'first') {
@@ -469,6 +681,31 @@ try {
       $script:extra['savedSha256'] = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
       $snapshot = Send-ProbeCommand @('snapshot')
       Add-Check 'after Save As task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
+      if ($env:MP_QA_2719 -ceq '1') {
+        $before = $script:extra['savedSha256']
+        $link2 = Send-ProbeCommand @('link', $NewBuild, $NewDeliver) 90
+        Add-Check 'ordinary save: new predecessor before save' $NewBuild $link2.dependencyPredecessor
+        $null = Wait-Snapshot { param($s) (Get-TaskRow $s $NewDeliver).startDate -ceq '2030-06-07' }
+        Test-PendingFailures
+        $hwnd = [IntPtr]::new($WindowHandle)
+        $process.Refresh()
+        if ($process.HasExited -or $process.MainWindowHandle -ne $hwnd -or
+          [LegacyMpoNativeDialog]::WindowPid($hwnd) -ne $ProcessId -or
+          [LegacyMpoNativeDialog]::GetForegroundWindow() -ne $hwnd) { throw 'Refusing Ctrl+S outside the verified foreground application.' }
+        [System.Windows.Forms.SendKeys]::SendWait('^s')
+        $deadline = [DateTime]::UtcNow.AddSeconds(45)
+        $after = $before
+        do {
+          Start-Sleep -Milliseconds 200
+          try {
+            $null = Read-MpoMeta $SavedPath
+            $after = (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+          } catch [IO.IOException] { continue }
+        } while ($after -ceq $before -and [DateTime]::UtcNow -lt $deadline)
+        if ($after -ceq $before) { throw 'Ctrl+S did not replace the same saved MPO before deadline.' }
+        Add-Fact 'ordinary save: before SHA-256' $before
+        $script:extra['savedSha256'] = $after
+      }
     } else {
       $null = Send-ProbeCommand @('welcome', 'open')
       Invoke-NativeFilePicker -Path $SavedPath -Purpose 'Open saved new project'
@@ -479,11 +716,16 @@ try {
       Add-Check 'after reopen task sheet: Design finish' $NewExpected.editedDesignFinish (Get-TaskRow $snapshot $NewDesign).finishDate
       Add-Check 'after reopen task sheet: Build start' $NewExpected.linkedBuildStart (Get-TaskRow $snapshot $NewBuild).startDate
       Add-Check 'after reopen task sheet: Build predecessors' $NewExpected.buildPredecessorsDisplayed (Get-TaskRow $snapshot $NewBuild).predecessors
-      Add-Check 'after reopen task sheet: Deliver start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDeliver).startDate
+      if ($env:MP_QA_2719 -ceq '1') {
+        Add-Check 'ordinary save independent reopen: Deliver start' '2030-06-07' (Get-TaskRow $snapshot $NewDeliver).startDate
+        Test-GanttDependency (Send-ProbeCommand @('dependencies')) 'ordinary save independent reopen,' $NewDeliver $NewBuild 'FS' '0'
+      } else {
+        Add-Check 'after reopen task sheet: Deliver start' $NewExpected.initialStart (Get-TaskRow $snapshot $NewDeliver).startDate
+      }
       $dependencies = Send-ProbeCommand @('dependencies')
       Test-GanttDependency $dependencies 'after reopen,' $NewBuild $NewExpected.ganttDependencyPredecessor $NewExpected.ganttDependencyKind $NewExpected.ganttDependencyLag
       $ccpm = Send-ProbeCommand @('ccpm') 120
-      Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer
+      if ($env:MP_QA_2719 -ceq '1') { Test-Ccpm $ccpm 'after linked-chain reopen,' '3' '20h' } else { Test-Ccpm $ccpm 'after reopen,' $NewExpected.ccpmTasks $NewExpected.ccpmBuffer }
       $meta = Read-MpoMeta $SavedPath
       Add-Check 'reopened saved new project MPO format version' $ExpectedSavedMpoFormatVersion $meta.formatVersion
       Add-Check 'reopened saved new project manifest format version' $ExpectedSavedMpoFormatVersion $meta.manifestFormatVersion
@@ -496,7 +738,18 @@ try {
 } catch {
   $script:steps.Add([ordered]@{ step = 'journey failure'; observed = $_.Exception.Message; passed = $false })
   try { $null = Send-ProbeCommand @('dump', 'failure') 15 } catch { }
-  Save-FailureEvidence $_.Exception.Message
+  $reason = $_.Exception.Message
+  if ($Case -eq 'canonical2719') {
+    # Preserve only this synthetic test's canonical, conflict and sidecar files.
+    try {
+      $dest = Join-Path $evidence "2719-$Phase-failure-files"
+      $null = New-Item -ItemType Directory -Force -Path $dest
+      Get-ChildItem -LiteralPath (Split-Path -Parent $SavedPath) -File -Force |
+        Where-Object { $_.Name.StartsWith('canonical2719-saved-copy',[StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dest }
+    } catch { Write-Warning "Could not retain all fixture files: $_" }
+  }
+  Save-FailureEvidence $reason
   throw
 } finally {
   [ordered]@{

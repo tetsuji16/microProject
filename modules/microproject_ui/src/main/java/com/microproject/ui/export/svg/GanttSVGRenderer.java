@@ -83,6 +83,12 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		spreadSheetRenderer.prepareWrappedGeometry();
 	}
 
+	/** View-local geometry of a rendered dependency on this export, for coordinate inspection. */
+	public java.awt.geom.GeneralPath copyPaintedLinkPath(com.microproject.ui.view.model.cache.GraphicDependency edge) {
+		return ganttRenderer.copyPaintedLinkPath(edge);
+	}
+
+
 	public Object clone(){
 		try {
 			return super.clone();

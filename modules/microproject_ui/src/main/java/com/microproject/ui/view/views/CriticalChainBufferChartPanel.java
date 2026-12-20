@@ -11,6 +11,8 @@ import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.geom.Path2D;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,6 +21,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import javax.swing.AbstractAction;
+import javax.swing.KeyStroke;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import java.awt.event.MouseAdapter;
@@ -32,6 +36,7 @@ import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.ObservationTimeDisplay;
 
 /** Read-only CCPM fever chart relating project progress to buffer consumption. */
 public final class CriticalChainBufferChartPanel extends JPanel {
@@ -53,6 +58,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	private boolean enabled;
 	private boolean historyOnly;
 	private UUID selectedObservationId;
+	private String selectedPosition = "";
 	private Consumer<UUID> selectionListener = ignored -> { };
 
 	public CriticalChainBufferChartPanel(Project project) {
@@ -72,10 +78,26 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 		ThemeManager.bindToComponent(this, () -> { setBackground(backgroundColor()); repaint(); });
 		setPreferredSize(new Dimension(620, 420));
 		getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.bufferChartAccessible"));
-		setToolTipText(UsabilityStrings.text("ccpm.bufferChartTooltip"));
+		updateSelectionDescription();
+		for (int key : new int[] {KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_HOME, KeyEvent.VK_END}) {
+			KeyStroke stroke = KeyStroke.getKeyStroke(key, 0);
+			getInputMap(WHEN_FOCUSED).put(stroke, stroke);
+			getActionMap().put(stroke, new AbstractAction() {
+				@Override public void actionPerformed(ActionEvent event) {
+					navigate(key);
+				}
+			});
+		}
 		setFocusable(true);
+		addFocusListener(new java.awt.event.FocusAdapter() {
+			@Override public void focusGained(java.awt.event.FocusEvent event) { repaint(); }
+			@Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
+		});
 		addMouseListener(new MouseAdapter() {
-			@Override public void mousePressed(MouseEvent event) { selectAt(event.getX(), event.getY()); }
+			@Override public void mousePressed(MouseEvent event) {
+				requestFocusInWindow();
+				selectAt(event.getX(), event.getY());
+			}
 			@Override public void mouseClicked(MouseEvent event) { selectAt(event.getX(), event.getY()); }
 		});
 	}
@@ -124,7 +146,27 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 				candidate = point; bestDistance = distance;
 			}
 		}
+		select(candidate);
+	}
+
+	private void navigate(int key) {
+		if (history.isEmpty() || (!historyOnly && (!enabled || analysis == null))) return;
+		var ordered = chronological(history);
+		int index = ordered.indexOf(selectedPoint());
+		int last = ordered.size() - 1;
+		int target = switch (key) {
+			case KeyEvent.VK_HOME -> 0;
+			case KeyEvent.VK_END -> last;
+			case KeyEvent.VK_LEFT -> index < 0 ? last : Math.max(0, index - 1);
+			case KeyEvent.VK_RIGHT -> Math.min(last, index + 1);
+			default -> throw new IllegalArgumentException("Unexpected navigation key: " + key);
+		};
+		if (index != target) select(ordered.get(target));
+	}
+
+	private void select(CriticalChainBufferHistory.Point candidate) {
 		selectedObservationId = candidate == null ? null : candidate.observationId();
+		updateSelectionDescription();
 		selectionListener.accept(selectedObservationId);
 		repaint();
 	}
@@ -132,9 +174,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	/** Reloads active observations after a model mutation or Undo/Redo. */
 	public void reloadHistory() {
 		loadRecordedPoints();
-		if (selectedPoint() == null) selectedObservationId = null;
-		selectionListener.accept(selectedObservationId);
-		repaint();
+		select(selectedPoint());
 	}
 
 	private void loadRecordedPoints() {
@@ -169,11 +209,8 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 		}
 		this.enabled = enabled;
 		if (hasAnalysis) addObservation(pointFor(project, analysis.projectBuffer()));
-		if (!recordProjectHistory && selectedObservationId != null && selectedPoint() == null) {
-			selectedObservationId = null;
-			selectionListener.accept(null);
-		}
-		repaint();
+		if (selectedObservationId != null) select(selectedPoint());
+		else repaint();
 	}
 
 	@Override protected void paintComponent(Graphics graphics) {
@@ -184,6 +221,13 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			// Chart labels are painted directly on Graphics, so do not rely on the
 			// component's inherited font (which can differ across look and feels).
 			applyChartFont(g);
+			// The canvas has no standard Swing focus border. Keep the keyboard cue
+			// outside the plot so it stays distinct from the selected observation.
+			if (isFocusOwner() && getWidth() > 8 && getHeight() > 8) {
+				g.setColor(textColor());
+				g.setStroke(new java.awt.BasicStroke(2F));
+				g.drawRect(3, 3, getWidth() - 7, getHeight() - 7);
+			}
 			if (!historyOnly && (!enabled || analysis == null)) {
 				g.setColor(textColor());
 				g.drawString(UsabilityStrings.text("ccpm.bufferChartEmpty"), LEFT, TOP + 20);
@@ -195,6 +239,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			drawAxes(g, width, height);
 			drawHistory(g, width, height);
 			drawLegend(g, width);
+			drawSelection(g, width, height);
 		} finally {
 			g.dispose();
 		}
@@ -277,16 +322,42 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			int y = yFor(point.consumptionPercent(), height);
 			g.setColor(isDark() ? MicroProjectTheme.tokens().accentColor() : new Color(20, 75, 145));
 			g.fillOval(x - 5, y - 5, 10, 10);
-			if (point.observationId().equals(selectedObservationId)) {
-				g.setColor(selectionColor());
-				g.setStroke(new BasicStroke(2f));
-				g.drawOval(x - 8, y - 8, 16, 16);
-			}
 			g.setColor(isDark() ? MicroProjectTheme.tokens().tableBackground() : Color.WHITE);
 			g.drawOval(x - 3, y - 3, 6, 6);
 			g.setColor(textColor());
 			g.drawString(Math.round(point.progressPercent()) + "% / " + Math.round(point.consumptionPercent()) + "%", x + 8, y - 8);
 		}
+	}
+
+	private void drawSelection(Graphics2D g, int width, int height) {
+		// The line may collapse several observations onto one marker. Selection still
+		// belongs to the individual record, not the representative left in the line.
+		var selected = selectedPoint();
+		if (selected == null) return;
+		int x = xFor(selected.progressPercent(), width);
+		int y = yFor(selected.consumptionPercent(), height);
+		g.setColor(selectionColor());
+		g.setStroke(new BasicStroke(2f));
+		g.drawOval(x - 8, y - 8, 16, 16);
+		g.setColor(textColor());
+		int space = width - g.getFontMetrics().stringWidth(UsabilityStrings.text("ccpm.bufferChartConsumption")) - 12;
+		String label = selectionLabel(selected);
+		if (g.getFontMetrics().stringWidth(label) > space) label = selectedPosition;
+		int labelWidth = g.getFontMetrics().stringWidth(label);
+		if (labelWidth <= space) g.drawString(label, LEFT + width - labelWidth, 17);
+	}
+
+	private String selectionLabel(CriticalChainBufferHistory.Point point) {
+		return selectedPosition + "  " + ObservationTimeDisplay.format(point.observedAt());
+	}
+
+	private void updateSelectionDescription() {
+		var selected = selectedPoint();
+		selectedPosition = selected == null ? "" : (chronological(history).indexOf(selected) + 1) + "/" + history.size();
+		String hint = UsabilityStrings.text("ccpm.bufferChartTooltip");
+		String text = selected == null ? hint : selectionLabel(selected) + "  " + hint;
+		setToolTipText(text);
+		getAccessibleContext().setAccessibleDescription(text);
 	}
 
 	private void drawLegend(Graphics2D g, int width) {
@@ -318,13 +389,18 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 	 * apparent jump or a line to a non-adjacent observation.
 	 */
 	static List<CriticalChainBufferHistory.Point> renderPoints(List<CriticalChainBufferHistory.Point> source) {
-		List<CriticalChainBufferHistory.Point> sorted = new ArrayList<>(source == null ? List.of() : source);
-		sorted.sort(Comparator.comparing(CriticalChainBufferHistory.Point::observedAt));
+		var sorted = chronological(source);
 		List<CriticalChainBufferHistory.Point> result = new ArrayList<>(sorted.size());
 		for (CriticalChainBufferHistory.Point point : sorted) {
 			if (result.isEmpty() || !samePosition(result.get(result.size() - 1), point)) result.add(point);
 		}
 		return result;
+	}
+
+	private static List<CriticalChainBufferHistory.Point> chronological(List<CriticalChainBufferHistory.Point> source) {
+		List<CriticalChainBufferHistory.Point> sorted = new ArrayList<>(source == null ? List.of() : source);
+		sorted.sort(Comparator.comparing(CriticalChainBufferHistory.Point::observedAt));
+		return sorted;
 	}
 
 	private static boolean samePosition(CriticalChainBufferHistory.Point first, CriticalChainBufferHistory.Point second) {

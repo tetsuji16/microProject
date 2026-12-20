@@ -124,6 +124,7 @@ import com.microproject.model.time.MutableInterval;
 import com.microproject.persistence.data.DataObject;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
+import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
 /**
  * Class representing resource assignments
@@ -145,10 +146,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	private transient Date cachedStart = null;
 	private transient Date cachedEnd = null;
-	private transient int timesheetStatus = TimesheetStatus.Kind.NO_DATA.code();
-	private transient long lastTimesheetUpdate = 0;
-	private transient int workflowState = AssignmentWorkflowState.Kind.NEW.mask();
-	private transient boolean timesheetAssignment = false;
+	private transient AssignmentTimesheetState timesheet = AssignmentTimesheetState.created();
 	private transient TimeFacade timeFacade = new TimeFacade();
 	private transient CostFacade costFacade = new CostFacade();
 	private transient ContourFacade contourFacade = new ContourFacade();
@@ -652,8 +650,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	boolean hasOrdinaryReplacementTimesheetHistory() {
-		return timesheetAssignment || lastTimesheetUpdate != 0L || getTimesheetAssignment() != null
-			|| timesheetStatus != TimesheetStatus.Kind.NO_DATA.code();
+		return timesheet.hasHistory() || getTimesheetAssignment() != null;
 	}
 
 	boolean isFlatOrdinaryReplacementSource() {
@@ -934,6 +931,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * @return The functor to use to calculate cost
 	 */
 	private AssignmentFieldFunctor cost(SelectFrom clause, boolean all) {
+		return cost(clause, all, false);
+	}
+
+	private AssignmentFieldFunctor cost(SelectFrom clause, boolean all, boolean overtimeOnly) {
 		if (detail.getCostContour().isPersonal()) { // in the case where a cost contour has already been saved, use it
 			ContourBucketIntervalGenerator costContour = contourGeneratorInstance(COST);
 			// A personal cost contour stores absolute cost; overtime is already represented there.
@@ -944,21 +945,44 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			boolean prorated = isProratedCost();
 			// if prorated, or if calculating a total, then treat as prorated
 			if (all || prorated) {
-				ContourBucketIntervalGenerator workContour = contourGeneratorInstance(WORK);
-			CollectionIntervalGenerator costRate = CollectionIntervalGenerator.getInstance(detail.getResource().getCostRateTable(detail.getCostRateIndexKind()).getList());
-				clause.from(costRate).from(workContour);
-				// Note that the getStart() parameter implies cost per use is applied at start
-				CostFunctor costF = CostFunctor.getInstance(this, getEffectiveWorkCalendar(), workContour, detail.calcOvertimeUnits(), costRate, getStart(),prorated);
-				clause.select(costF);
-				return costF;
+				return costBreakdown(clause, prorated);
 			} else { // accrue start or end
 				Accrual.Kind accrueAt = Accrual.Kind.fromCodeOrNull(detail.getResource().getAccrueAt());
 				long triggerDate = accrueAt == Accrual.Kind.START ? getStart() : getFinish();// use start or end
-				AssignmentFieldFunctor constantCost = ValueAtInstant.getInstance(triggerDate, calcAll(COST));
+				double total = overtimeOnly ? totalRatedOvertimeCost() : calcAll(COST);
+				AssignmentFieldFunctor constantCost = ValueAtInstant.getInstance(triggerDate, total);
 				clause.select(constantCost).from(InstantIntervalGenerator.getInstance(triggerDate)); // just one instant
 				return constantCost;
 			}
 		}
+	}
+
+	// The same contour/rate intersection backs total cost and its overtime component.
+	private CostFunctor costBreakdown(SelectFrom clause, boolean prorated) {
+		ContourBucketIntervalGenerator workContour = contourGeneratorInstance(WORK);
+		CollectionIntervalGenerator costRate = CollectionIntervalGenerator.getInstance(
+			detail.getResource().getCostRateTable(detail.getCostRateIndexKind()).getList());
+		clause.from(costRate).from(workContour);
+		CostFunctor result = CostFunctor.getInstance(this, getEffectiveWorkCalendar(), workContour,
+			detail.calcOvertimeUnits(), costRate, getStart(), prorated);
+		clause.select(result);
+		return result;
+	}
+
+	private double totalRatedOvertimeCost() {
+		SelectFrom clause = SelectFrom.getInstance();
+		CostFunctor total = costBreakdown(clause, false);
+		Query.getInstance().selectFrom(clause).execute();
+		return total.getOvertimeValue();
+	}
+
+	/** Rated overtime remaining under the same accrual rules as total and actual cost. */
+	public double getRemainingOvertimeCost() {
+		// A personal cost contour only stores absolute amounts, not an overtime breakdown.
+		if (!isLabor() || !hasOvertimeWork() || detail.getCostContour().isPersonal()) return 0D;
+		long start = FieldContext.start(null);
+		long end = FieldContext.end(null);
+		return cost(start, end, true) - actualCost(start, end, true);
 	}
 
 	public boolean isProratedCost() {
@@ -1347,6 +1371,26 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return changed;
 	}
 
+	/** Copies scheduling inputs while reserving split mutations for the detached projection. */
+	public Assignment copyForLevelingProjection() {
+		Assignment projection = (Assignment) clone();
+		projection.levelingProjection = true;
+		return projection;
+	}
+
+	private transient boolean levelingProjection;
+
+	/** Splits only the projection's contour and never recalculates its live owning task. */
+	public boolean splitLevelingProjection(long from, long to) {
+		if (!levelingProjection)
+			throw new IllegalStateException("Not a detached leveling projection");
+		if (isReadOnly()) return false; // preserve ScheduleService's assignment preflight
+		AssignmentDetail before = cloneDetail();
+		boolean changed = detail.splitForLeveling(this, DateTime.hourFloor(from), DateTime.hourFloor(to));
+		if (!changed) detail = before;
+		return changed;
+	}
+
 	public AssignmentLevelingSplitState getLevelingSplitState() {
 		return detail.getLevelingSplitState();
 	}
@@ -1593,14 +1637,22 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public double cost(long start, long end) {
-		if (!isInRange(start,end))
+		return cost(start, end, false);
+	}
+
+	private double cost(long start, long end, boolean overtimeOnly) {
+		if (!isInRange(start, end))
 			return NO_VALUE_DOUBLE;
-		Query query = Query.getInstance();
-		SelectFrom clause = SelectFrom.getInstance().whereInRange(start,end);
-		query.selectFrom(clause)
-			.action(cost(clause,false))
-			.execute();
-		return ((DoubleValue)query.getActionVisitor()).getValue();
+		return evaluateCost(SelectFrom.getInstance().whereInRange(start, end), overtimeOnly);
+	}
+
+	private double evaluateCost(SelectFrom clause, boolean overtimeOnly) {
+		AssignmentFieldFunctor component = cost(clause, false, overtimeOnly);
+		Query.getInstance().selectFrom(clause).action(component).execute();
+		// Prorated amounts come from each rated work interval. Non-prorated amounts
+		// use the same ValueAtInstant/window evaluation for either component.
+		return overtimeOnly && component instanceof CostFunctor breakdown
+			? breakdown.getOvertimeValue() : component.getValue();
 	}
 
 	public long work(long start, long end) {
@@ -1618,15 +1670,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	}
 	public double actualCost(long start, long end) {
-		if (!isInRange(start,end))
-			return NO_VALUE_DOUBLE;
+		return actualCost(start, end, false);
+	}
 
-		Query query = Query.getInstance();
-		SelectFrom clause = SelectFrom.getInstance().whereInRange(Math.max(start,detail.getStart()),Math.min(end,getStop()));
-		query.selectFrom(clause)
-			.action(cost(clause,false))
-			.execute();
-		return ((DoubleValue)query.getActionVisitor()).getValue();
+	private double actualCost(long start, long end, boolean overtimeOnly) {
+		if (!isInRange(start, end))
+			return NO_VALUE_DOUBLE;
+		return evaluateCost(SelectFrom.getInstance().whereInRange(
+			Math.max(start, detail.getStart()), Math.min(end, getStop())), overtimeOnly);
 	}
 
 	public long actualWork(long start, long end) {
@@ -2153,6 +2204,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	    s.defaultReadObject();
 	    hasKey=HasKeyImpl.deserialize(s,this);
 	    initializeFacades();
+	    timesheet = AssignmentTimesheetState.deserialized();
 	    // Issue #227: old .pod files deserialize `created` as null; keep the
 	    // previous regenerated behavior so they still load.
 	    if (created == null) created = new Date();
@@ -2170,10 +2222,12 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			Assignment a=(Assignment)super.clone();
 			a.hasKey=new HasKeyImpl(true,a);
 			a.initializeFacades();
+			a.timesheet = timesheet.copy();
 			a.setName(getName());
 			a.importedBaselineValues = importedBaselineValues == null
 				? null : new HashMap<>(importedBaselineValues);
 			a.detail=a.cloneDetail();
+			a.levelingProjection = false;
 			return a;
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError();
@@ -2594,39 +2648,42 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 
-	public final int getTimesheetStatus() {
+	/** The timesheet copy's state when there is one, otherwise this assignment's own state. */
+	private AssignmentTimesheetState effectiveTimesheetState() {
 		Assignment ts = getTimesheetAssignment();
-		if (ts != null)
-			return ts.timesheetStatus;
-		return timesheetStatus;
+		return ts != null ? ts.timesheet : timesheet;
+	}
+
+	public final int getTimesheetStatus() {
+		return effectiveTimesheetState().status();
 	}
 	public final TimesheetStatus.Kind getTimesheetStatusKind() {
-		return TimesheetStatus.Kind.fromCodeOrNull(getTimesheetStatus());
+		return effectiveTimesheetState().statusKind();
 	}
 	public final void setTimesheetStatus(int timesheetStatus) {
-		this.timesheetStatus = timesheetStatus;
+		timesheet.setStatus(timesheetStatus);
 	}
 	public final void setTimesheetStatus(TimesheetStatus.Kind timesheetStatus) {
-		this.timesheetStatus = java.util.Objects.requireNonNull(timesheetStatus, "timesheetStatus").code();
+		timesheet.setStatus(timesheetStatus);
 	}
 	public final long getLastTimesheetUpdate() {
-		return lastTimesheetUpdate;
+		return timesheet.lastUpdate();
 	}
 	public final void setLastTimesheetUpdate(long lastTimesheetUpdate) {
-		this.lastTimesheetUpdate = lastTimesheetUpdate;;
+		timesheet.setLastUpdate(lastTimesheetUpdate);
 	}
 	public boolean isPendingTimesheetUpdate() {
-		return (getTimesheetStatusKind() == TimesheetStatus.Kind.VALIDATED);
+		return effectiveTimesheetState().isValidated();
 	}
 	public String getTimesheetStatusName() {
 		return TimesheetHelper.getStatusName(getTimesheetStatusKind());
 	}
 
 	public final boolean isTimesheetAssignment() {
-		return timesheetAssignment;
+		return timesheet.isTimesheetAssignment();
 	}
 	public final void setTimesheetAssignment(boolean timesheetAssignment) {
-		this.timesheetAssignment = timesheetAssignment;
+		timesheet.setTimesheetAssignment(timesheetAssignment);
 	}
 
 	public Assignment getTimesheetAssignment() {
@@ -2676,18 +2733,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	private void integrateTimesheetUpdate(long timesheetUpdateDate) {
 		Assignment ts = getTimesheetAssignment();
-		setTimesheetStatus(TimesheetStatus.Kind.INTEGRATED);
-		lastTimesheetUpdate = timesheetUpdateDate;
-		ts.setTimesheetStatus(TimesheetStatus.Kind.INTEGRATED);
-		ts.lastTimesheetUpdate = timesheetUpdateDate;
+		timesheet.markIntegrated(timesheetUpdateDate);
+		ts.timesheet.markIntegrated(timesheetUpdateDate);
 	}
 
 	private boolean isTimesheetStatusNot(TimesheetStatus.Kind expectedStatus) {
-		return getTimesheetStatusKind() != expectedStatus;
+		return effectiveTimesheetState().statusIsNot(expectedStatus);
 	}
 
 	private boolean isValidatedTimesheetAssignment(Assignment assignment) {
-		return assignment != null && assignment.getTimesheetStatusKind() == TimesheetStatus.Kind.VALIDATED;
+		return assignment != null && assignment.effectiveTimesheetState().isValidated();
 	}
 	public String getTimesheetStatusStyle() { // used for display style in web
 		return TimesheetHelper.getTimesheetStatusStyle(getTimesheetStatusKind());
@@ -2731,20 +2786,20 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 
 	public final int getWorkflowState() {
-		return workflowState;
+		return timesheet.workflowMask();
 	}
 
 	public final java.util.EnumSet<AssignmentWorkflowState.Kind> getWorkflowStateKinds() {
-		return AssignmentWorkflowState.kindsFromMask(workflowState);
+		return timesheet.workflowKinds();
 	}
 
 
 	public final void setWorkflowState(int workflowState) {
-		this.workflowState = workflowState;
+		timesheet.setWorkflowMask(workflowState);
 	}
 
 	public final void setWorkflowStateKinds(java.util.Set<AssignmentWorkflowState.Kind> workflowStateKinds) {
-		this.workflowState = AssignmentWorkflowState.maskFromKinds(workflowStateKinds);
+		timesheet.setWorkflowKinds(workflowStateKinds);
 	}
 
 	public void setTaskAndResource(Task task, Resource resource) {
