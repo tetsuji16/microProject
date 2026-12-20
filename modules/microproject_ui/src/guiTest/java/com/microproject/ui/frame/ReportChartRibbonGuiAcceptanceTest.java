@@ -164,12 +164,43 @@ class ReportChartRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonReport");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& ((Component) frame.getActiveTopView()).isShowing()), "Report did not replace the upper view");
+		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window,
+				ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(viewTab));
+		clickCommand(robot, "RibbonReportDetailGantt");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& ((Component) frame.getReportView()).isShowing()
+				&& frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()), "Report and lower Gantt must both stay visible");
+		var lowerSheet = onEdt(() -> frame.getGanttView().getSpreadSheet());
+		var taskNode = project.getTaskModel().search(task);
+		var lowerCell = onEdt(() -> {
+			int row = lowerSheet.taskNodeToViewRow(taskNode);
+			assertTrue(row >= 0, "the lower Gantt must contain the actual project task");
+			var bounds = lowerSheet.getCellRect(row, 0, true);
+			var origin = lowerSheet.getLocationOnScreen();
+			bounds.translate(origin.x, origin.y);
+			return bounds;
+		});
+		click(robot, lowerCell);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == lowerSheet
+				&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
+				"clicking the lower Gantt task must focus and select the real project row");
+		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
+		clickCommand(robot, "RibbonDetails");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& frame.getActiveBottomView() == null && !frame.getGanttView().isShowing()),
+				"Details must close only the lower Gantt");
+		clickCommand(robot, "RibbonDetails");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
 		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
 		click(robot, screenBounds(gantt));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
 				&& frame.getActiveTopView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()
+				&& frame.getActiveBottomView() == null
 				&& com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT.equals(frame.getTopViewId())),
 				"Report did not display the same document's standard Gantt chart");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTopSpreadSheet() != null

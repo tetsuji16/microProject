@@ -2272,6 +2272,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_HISTOGRAM, new ViewAction(ACTION_HISTOGRAM));
 		actionsMap.addHandler(ACTION_CHARTS, new ViewAction(ACTION_CHARTS));
 		actionsMap.addHandler(ACTION_TASK_USAGE, new ViewAction(ACTION_TASK_USAGE));
+		actionsMap.addHandler(ACTION_REPORT_DETAIL_GANTT, new ViewAction(ACTION_REPORT_DETAIL_GANTT) {
+			@Override protected boolean allowed(boolean enable) {
+				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsReportDetailGantt();
+			}
+		});
 		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
 			@Override protected boolean allowed(boolean enable) {
 				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
