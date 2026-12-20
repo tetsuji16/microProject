@@ -208,8 +208,9 @@ public class DocumentFrame extends NamedFrame implements
 	BaseView activeTopView = null;
 	BaseView activeBottomView = null;
 	/** True while the Resource Graph in the bottom pane holds the user's focus, so its contextual tab shows. */
-	boolean bottomPaneActive;
-	private java.awt.event.AWTEventListener bottomPaneListener;
+	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView, () -> this.histogramView,
+		() -> getGraphicManager().updateRibbonContext(getRibbonContextViewId()),
+		() -> getGraphicManager().syncGanttViewRibbonState());
 	private CalendarViewDialogBox calendarViewDialog;
 	private CustomReportDialogBox customReportDialog;
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
@@ -1516,7 +1517,7 @@ public class DocumentFrame extends NamedFrame implements
 		getGraphicManager().setTaskInformation(view.showsTasks(),view.showsResources());
 		refreshUndoButtons();
 		getGraphicManager().setEnabledDocumentMenuActions(true);
-		bottomPaneActive = false;
+		resourceGraphFocus.reset();
 		getGraphicManager().updateRibbonContext(getRibbonContextViewId());
 		showWaitCursor(false);
 //this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
@@ -1652,41 +1653,13 @@ public class DocumentFrame extends NamedFrame implements
 		trackBottomPaneFocus(false);
 	}
 
-	/** Starts or stops following which pane the user presses, for the Resource Graph contextual tab. */
 	private void trackBottomPaneFocus(boolean histogramActive) {
-		boolean before = bottomPaneActive;
-		if (bottomPaneListener != null) {
-			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
-			bottomPaneListener = null;
-		}
-		bottomPaneActive = histogramActive;
-		if (histogramActive) {
-			bottomPaneListener = event -> {
-				boolean pressed = event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED;
-				boolean focused = event.getID() == java.awt.event.FocusEvent.FOCUS_GAINED;
-				if (!(pressed || focused) || !(event.getSource() instanceof Component source))
-					return;
-				boolean inGraph = histogramView != null && SwingUtilities.isDescendingFrom(source, histogramView);
-				boolean inFrame = SwingUtilities.isDescendingFrom(source, mainView);
-				if (!inFrame) // the ribbon controls of the graph lie outside the frame: keep the graph context
-					return;
-				if (inGraph != bottomPaneActive) {
-					bottomPaneActive = inGraph;
-					getGraphicManager().updateRibbonContext(getRibbonContextViewId());
-				}
-				if (inGraph)
-					SwingUtilities.invokeLater(() -> getGraphicManager().syncGanttViewRibbonState());
-			};
-			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(bottomPaneListener,
-				java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.FOCUS_EVENT_MASK);
-		}
-		if (before != bottomPaneActive)
-			getGraphicManager().updateRibbonContext(getRibbonContextViewId());
+		resourceGraphFocus.track(histogramActive);
 	}
 
 	/** The view whose contextual ribbon tab applies: the Resource Graph while its pane is active, else the top view. */
 	String getRibbonContextViewId() {
-		if (bottomPaneActive && histogramView != null && activeBottomView == histogramView)
+		if (resourceGraphFocus.isActive() && histogramView != null && activeBottomView == histogramView)
 			return ACTION_HISTOGRAM;
 		return getTopViewId();
 	}
@@ -2287,10 +2260,7 @@ public class DocumentFrame extends NamedFrame implements
 		logger.fine("Document Frame Cleanup");
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
-		if (bottomPaneListener != null) {
-			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(bottomPaneListener);
-			bottomPaneListener = null;
-		}
+		resourceGraphFocus.detach();
 		// Native artifacts survive a view-only rebuild of the same open document.
 		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
