@@ -377,6 +377,10 @@ final class OfficeChromePanel extends JPanel {
 
 	private AbstractButton createRibbonDisplayOptionsButton() {
 		OfficeIconButton button = new OfficeIconButton(GlyphIcon.ribbonDisplayOptions(), RIBBON_DISPLAY_OPTIONS_NAME, false);
+		// Both copies are menu openers; only the visible one participates in keyboard traversal.
+		button.setFocusable(true);
+		button.setFocusPainted(true);
+		button.setRequestFocusEnabled(false); // pointer operation must not take focus from the document
 		button.putClientProperty(RibbonController.AUTO_HIDE_REVEAL_CONTROL_PROPERTY, Boolean.TRUE);
 		button.setToolTipText(UsabilityStrings.text("chrome.ribbonDisplayOptions"));
 		JPopupMenu popup = new JPopupMenu();
@@ -778,6 +782,12 @@ final class OfficeChromePanel extends JPanel {
 				} else if (getModel().isRollover() || active || selected) {
 					g2.setColor(active || selected ? FlatUiSupport.chromeButtonActiveBackground() : FlatUiSupport.chromeButtonHoverBackground());
 					g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, FlatUiSupport.ribbonButtonArc(), FlatUiSupport.ribbonButtonArc());
+				}
+				if (isFocusPainted() && isFocusOwner()) {
+					g2.setColor(FlatUiSupport.isWindowsHighContrast() ? getForeground() : FlatUiSupport.accentColor());
+					g2.setStroke(new java.awt.BasicStroke(2f));
+					g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3,
+						FlatUiSupport.ribbonButtonArc(), FlatUiSupport.ribbonButtonArc());
 				}
 			} finally {
 				g2.dispose();
