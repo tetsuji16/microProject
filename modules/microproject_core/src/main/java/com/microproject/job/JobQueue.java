@@ -329,21 +329,6 @@ public class JobQueue extends ThreadGroup{
 
  	protected Job criticalSectionOwner;
 
- 	//for free jobs (queued==false)
-	public boolean executeCriticalSectionClosure(Job job,Consumer<Object> c,Object arg) {
-		Objects.requireNonNull(job, "job");
-		Objects.requireNonNull(c, "closure");
-		synchronized (criticalSectionMutex) {
-			 if (criticalSectionOwner==job){
-				 c.accept(arg);
-				 return true;
-			 }else{
-			 	 logger.fine(job.getName() + " can execute, lost critical section");
-				 return false;
-			 }
-		 }
-	}
-
 	/**
 	 * Compatibility entry point for callers compiled against the original API.
 	 * Interrupted/cancelled acquisition is reported explicitly instead of
@@ -368,12 +353,7 @@ public class JobQueue extends ThreadGroup{
 	public boolean tryBeginCriticalSection(Job job){
 		Objects.requireNonNull(job, "job");
 		synchronized (criticalSectionMutex) {
-			// An owner that is not queued (a "free" job) does not make the caller wait: the
-			// caller takes ownership, and the free job sees the loss through
-			// executeCriticalSectionClosure. Every job is queued unless setQueued(false) is
-			// called, and no production code calls it, so this preemption is unreachable
-			// today (#1891). Remove it together with setQueued if free jobs are never revived.
-			while (criticalSectionOwner!=null&&criticalSectionOwner.isQueued()){
+			while (criticalSectionOwner != null) {
 				if (job.isCanceled())
 					return false;
 				try {
