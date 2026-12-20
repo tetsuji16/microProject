@@ -134,6 +134,73 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
+	void directRecentReportsDismissesWithoutSelectingAReport() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			frame = fixture.window;
+			JPanel host = fixture.window.getRibbonPanel();
+			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+			SwingUtilities.invokeAndWait(() -> {
+				ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+				var usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				frame.setSize(Math.min(1500, usable.width), Math.min(700, usable.height));
+			});
+			fixture.activateWindow();
+			Robot robot = fixture.robot;
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton report = findAttachedButtonByCommand(frame, "RibbonReport");
+			assertNotNull(report, "Report trigger must be visible to seed the history");
+			clickCommand(robot, report);
+			GuiAcceptanceSupport.await(() -> com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT
+				.equals(fixture.manager.getTopViewId()), "Report did not become the active view");
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton trigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(trigger, "direct Recent Reports trigger");
+			clickCommand(robot, trigger);
+			GuiAcceptanceSupport.await(() -> liveRecentReportsShowing(trigger), "Recent Reports did not open");
+			clickCommand(robot, trigger);
+			robot.waitForIdle();
+			boolean repeatClosed = onEdt(() -> !liveRecentReportsShowing(trigger));
+			if (!repeatClosed) {
+				pressEscape(robot);
+				GuiAcceptanceSupport.await(() -> !liveRecentReportsShowing(trigger), "Esc could not recover from a repeated-click failure");
+			}
+			clickCommand(robot, trigger);
+			GuiAcceptanceSupport.await(() -> liveRecentReportsShowing(trigger), "Recent Reports did not reopen");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !liveRecentReportsShowing(trigger), "Escape did not dismiss Recent Reports");
+			assertTrue(onEdt(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape must clear the menu's keyboard selection path");
+			clickCommand(robot, trigger);
+			GuiAcceptanceSupport.await(() -> liveRecentReportsShowing(trigger), "Recent Reports did not reopen after Escape");
+			Point outside = onEdt(frame::getLocationOnScreen);
+			outside.translate(frame.getWidth() - 40, frame.getHeight() - 120);
+			robot.mouseMove(outside.x, outside.y);
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> !liveRecentReportsShowing(trigger), "outside click did not dismiss Recent Reports");
+			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT, onEdt(fixture.manager::getTopViewId),
+				"dismissal must not run a recent report or change the active view");
+			assertTrue(repeatClosed, "second click left a visible popup or reopened one");
+		}
+	}
+
+	private static void pressEscape(Robot robot) {
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+	}
+
+	private static boolean liveRecentReportsShowing(AbstractButton trigger) {
+		for (var selected : javax.swing.MenuSelectionManager.defaultManager().getSelectedPath()) {
+			if (selected instanceof JPopupMenu popup && popup.isShowing())
+				return true;
+		}
+		return trigger.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu popup
+			&& popup.isShowing();
+	}
+
+	@Test
 	void rightClickTabCollapsesAndRestoresRibbonCommands() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
