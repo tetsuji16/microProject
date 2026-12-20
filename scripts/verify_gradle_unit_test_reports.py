@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+# MIT License
+#
+# Copyright (c) 2026 microProject
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+"""Require nonempty passing Gradle unit-test evidence for each Java test module."""
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+
+@dataclass
+class Result:
+	passed: int = 0
+	skipped: int = 0
+	failures: int = 0
+	errors: int = 0
+
+
+def read_report(path: Path) -> Result:
+	suite = ET.parse(path).getroot()
+	if suite.tag != "testsuite":
+		raise ValueError("expected a Gradle testsuite root")
+
+	result = Result()
+	statuses = {"skipped": "skipped", "failure": "failures", "error": "errors"}
+	cases = suite.findall("testcase")
+	for case in cases:
+		outcomes = [statuses[child.tag] for child in case if child.tag in statuses]
+		if len(outcomes) > 1:
+			raise ValueError("testcase has multiple outcomes")
+		field = outcomes[0] if outcomes else "passed"
+		setattr(result, field, getattr(result, field) + 1)
+
+	for field, count in (
+		("tests", len(cases)),
+		("skipped", result.skipped),
+		("failures", result.failures),
+		("errors", result.errors),
+	):
+		if suite.get(field) != str(count):
+			raise ValueError(f"{field} does not match testcase results (expected {count})")
+	return result
+
+
+def main() -> int:
+	parser = argparse.ArgumentParser(description=__doc__)
+	parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+	args = parser.parse_args()
+	modules = sorted(
+		module for module in (args.root / "modules").glob("*")
+		if any(source.is_file() for source in (module / "src/test/java").rglob("*.java"))
+	)
+	if not modules:
+		print("No modules with Java unit-test sources found", file=sys.stderr)
+		return 1
+
+	failed = False
+	for module in modules:
+		reports = sorted((module / "build/test-results/test").glob("TEST-*.xml"))
+		if not reports:
+			print(f"{module.name}: no Gradle unit-test XML reports", file=sys.stderr)
+			failed = True
+			continue
+
+		results = []
+		for report in reports:
+			try:
+				results.append(read_report(report))
+			except (ET.ParseError, OSError, ValueError) as exc:
+				print(f"{module.name}/{report.name}: {exc}", file=sys.stderr)
+				failed = True
+		if len(results) != len(reports):
+			continue
+
+		passed = sum(result.passed for result in results)
+		skipped = sum(result.skipped for result in results)
+		failures = sum(result.failures for result in results)
+		errors = sum(result.errors for result in results)
+		print(f"{module.name}: passed={passed}, skipped={skipped}, failures={failures}, errors={errors}")
+		if not passed or failures or errors:
+			print(f"{module.name}: insufficient passing unit-test evidence", file=sys.stderr)
+			failed = True
+
+	return int(failed)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

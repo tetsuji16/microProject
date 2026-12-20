@@ -76,7 +76,14 @@ final class RecurringTaskCoordinator {
 		RecurringTaskSpec spec = specProvider.show(frame);
 		if (spec == null)
 			return false;
-		insertionHandler.insert(frame, spec);
+		try {
+			insertionHandler.insert(frame, spec);
+		} catch (IllegalArgumentException e) {
+			// #2687: the chosen calendar was removed after the dialog closed; nothing was inserted.
+			com.microproject.util.Alert.error(com.microproject.i18n.Messages.getString("RecurringTaskDialog.ErrorCalendar"),
+				frame.getGraphicManager().getFrame());
+			return false;
+		}
 		return true;
 	}
 }
