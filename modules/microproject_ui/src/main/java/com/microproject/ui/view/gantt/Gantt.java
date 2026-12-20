@@ -303,8 +303,103 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		return ganttUi.compactBarLinkMarkerAt(pointer, ganttUi.getNodeAt(pointer.x, pointer.y));
 	}
 
+	private java.util.function.Consumer<Rectangle> drawingGesture;
+	private Point drawingStart, drawingPointer;
+	private boolean suppressDrawingRelease;
+	/** True once the armed chart owns the keyboard focus; only a later focus loss cancels the tool. */
+	private boolean drawingFocusOwned;
+
+	/** One-shot drawing tool. Before release no project edit exists. */
+	public void armDrawingGesture(java.util.function.Consumer<Rectangle> completion) {
+		drawingGesture = java.util.Objects.requireNonNull(completion);
+		drawingStart = drawingPointer = null;
+		// The tool is armed after a modal dialog closes, when focus may still be on its way back to the previous
+		// owner. A focus loss before the chart ever held the focus must not disarm the tool silently.
+		drawingFocusOwned = isFocusOwner();
+		requestFocusInWindow();
+	}
+
+	public void cancelDrawingGesture() {
+		drawingGesture = null;
+		drawingFocusOwned = false;
+		drawingStart = drawingPointer = null;
+		repaint();
+	}
+
+	@Override protected boolean processKeyBinding(javax.swing.KeyStroke key, java.awt.event.KeyEvent event,
+			int condition, boolean pressed) {
+		if (drawingGesture != null && pressed && event.getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
+			cancelDrawingGesture();
+			return true;
+		}
+		return super.processKeyBinding(key, event, condition, pressed);
+	}
+
+	@Override protected void processFocusEvent(java.awt.event.FocusEvent event) {
+		if (drawingGesture != null) {
+			if (event.getID() == java.awt.event.FocusEvent.FOCUS_GAINED) drawingFocusOwned = true;
+			else if (event.getID() == java.awt.event.FocusEvent.FOCUS_LOST && drawingFocusOwned)
+				cancelDrawingGesture();
+		}
+		super.processFocusEvent(event);
+	}
+
+	@Override protected void processMouseEvent(java.awt.event.MouseEvent e) {
+		switch (e.getID()) {
+		case java.awt.event.MouseEvent.MOUSE_PRESSED:
+			suppressDrawingRelease = false;
+			if (drawingGesture != null && javax.swing.SwingUtilities.isLeftMouseButton(e) && !e.isPopupTrigger()) {
+				drawingStart = drawingPointer = e.getPoint();
+				suppressDrawingRelease = true;
+				return;
+			}
+			break;
+		case java.awt.event.MouseEvent.MOUSE_RELEASED:
+			if (suppressDrawingRelease && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+				var completion = drawingGesture;
+				var bounds = drawingStart == null ? null : drawingBounds(drawingStart, e.getPoint());
+				cancelDrawingGesture();
+				if (completion != null && bounds != null && bounds.width >= 4 && bounds.height >= 4
+						&& getVisibleRect().contains(bounds)) completion.accept(bounds);
+				return;
+			}
+			break;
+		case java.awt.event.MouseEvent.MOUSE_CLICKED:
+			if (suppressDrawingRelease && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+				suppressDrawingRelease = false;
+				return;
+			}
+			break;
+		default:
+		}
+		super.processMouseEvent(e);
+	}
+
+	@Override protected void processMouseMotionEvent(java.awt.event.MouseEvent e) {
+		if (suppressDrawingRelease && e.getID() == java.awt.event.MouseEvent.MOUSE_DRAGGED) {
+			if (drawingGesture != null) {
+				drawingPointer = e.getPoint();
+				repaint();
+			}
+			return;
+		}
+		super.processMouseMotionEvent(e);
+	}
+
+	private static Rectangle drawingBounds(Point a, Point b) {
+		return new Rectangle(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+	}
+
 	@Override protected void paintComponent(Graphics graphics) {
 		super.paintComponent(graphics);
+		if (!isPaintingForPrint() && drawingStart != null && drawingPointer != null) {
+			var rect = drawingBounds(drawingStart, drawingPointer);
+			var preview = graphics.create();
+			try {
+				preview.setColor(new Color(0xff005a57));
+				preview.drawRect(rect.x, rect.y, rect.width, rect.height);
+			} finally { preview.dispose(); }
+		}
 		if (isPaintingForPrint() || compactBarMarker == null) return;
 		// Revalidate the hover against the current scale/row after scrolling or
 		// editing. The shared Gantt data/print renderer never draws this cue.

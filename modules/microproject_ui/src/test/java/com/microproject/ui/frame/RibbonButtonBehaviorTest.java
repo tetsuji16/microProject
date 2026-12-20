@@ -2758,6 +2758,8 @@ class RibbonButtonBehaviorTest {
 			"RibbonUnlink",
 			"RibbonRespectLinks", "RibbonTaskSplit");
 		add(map, Strategy.STRUCTURAL_ONLY, "RibbonFormatPainter");
+		// Task drawings (#1416): needs an active Gantt with one selected task; covered by GanttDrawingLayerTest and GanttAnnotationWorkspaceGuiAcceptanceTest (guiTest).
+		add(map, Strategy.STRUCTURAL_ONLY, "RibbonGanttDrawings");
 		// Ribbon remaining groups (#1166): behavior asserted in SpreadSheetFillPlanTest / TaskFormatPainterServiceTest.
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonTaskViewGantt", "RibbonBold", "RibbonItalic", "RibbonFontColor", "RibbonFont", "RibbonFill",

@@ -259,7 +259,7 @@ class MspRibbonOrderDiffTest {
 				OFFICE_ADDIN),
 			Map.entry("TabProject/GroupProofing", "Spelling; " + PHASE_1B),
 			Map.entry("TabGanttChartFormat/GroupDrawings",
-				"no drawing layer: the Gantt has no drawing objects (lines, arrows, shapes, text boxes) to create, edit, order or persist"),
+				"Gantt draws persisted annotations; Task drawings in Extras manages rectangles, not the full Project drawing tools group"),
 			Map.entry("TabTimelineViewFormat/GroupSwitchTimeline",
 				"the lower pane offers only the Timeline and Details check boxes; there is no lower-pane view picker, so the Timeline label, the view gallery and More Views have nothing to switch between"),
 			Map.entry("TabView/GroupMacros",

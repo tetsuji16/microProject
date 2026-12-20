@@ -179,6 +179,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonGridlines | グリッド線を切り替える | グリッド線の表示状態が変わる |
 | RibbonToggleCriticalChain | クリティカルチェーン表示を切り替える | クリティカルチェーンの表示状態が変わる |
 | RibbonTimescale | 時間軸を変更する | 選択した時間軸が反映される |
+| RibbonGanttDrawings | 選択タスクに四角形・テキスト ボックスを追加し、選んだ図形を削除する | ガントに図形が描かれ、キャンセルでは何も残らず、削除した図形だけが消える |
 | RibbonBar / RibbonBarStyles | バー表示／バー書式を変更する | ガントバー表示が変わる |
 | RibbonTextStyles | テキスト書式を変更する | 表示テキスト書式が変わる |
 | RibbonLayout | レイアウトを変更する | レイアウト変更後も操作可能 |

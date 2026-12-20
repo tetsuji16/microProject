@@ -71,6 +71,189 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		MenuActionConstants.ACTION_LABEL_TASK_NAME);
 
 	@Test
+	void drawingToolDragPaintsShapesAndEscapeDoesNotCommit() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var project = project("Draw on chart");
+		var task = addTasks(project);
+		try (var app = GuiProjectWindow.open(project)) {
+			var frame = app.manager().getCurrentFrame();
+			var chart = frame.getGanttView().getGantt();
+			Point taskPoint = onEdt(() -> {
+				var sheet = frame.getActiveSpreadSheet();
+				for (int i = 0; i < chart.getCache().getSize(); i++) {
+					if (!(chart.getCache().getElementAt(i) instanceof GraphicNode row) || row.getNode().getImpl() != task) continue;
+					var cell = sheet.getCellRect(i, 1, true);
+					var p = sheet.getLocationOnScreen();
+					p.translate(cell.x + cell.width / 2, cell.y + cell.height / 2);
+					return p;
+				}
+				throw new AssertionError("Task row missing");
+			});
+			app.robot().mouseMove(taskPoint.x, taskPoint.y);
+			app.robot().mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			app.robot().mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingCommand.available(app.manager())), "task was not selected");
+			selectTab(app, "GanttChartFormat.contextualTitle");
+			long start = task.getStart(), end = task.getEnd();
+			for (int step = 0; step < 3; step++) {
+				boolean cancel = step == 0, text = step == 2;
+				clickRibbon(app, "RibbonGanttDrawings");
+				var dialog = onEdt(() -> java.util.Arrays.stream(Window.getWindows())
+					.filter(w -> w instanceof JDialog jd && w.isShowing() && menuText("RibbonGanttDrawings.text").equals(jd.getTitle()))
+					.map(JDialog.class::cast).findFirst().orElseThrow());
+				WindowAcceptanceAssertions.clickComponent(app.robot(), onEdt(() -> named(dialog, text ? "ganttDrawTextBox" : "ganttDrawRectangle")));
+				if (text) {
+					var field = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+						.filter(c -> "ganttDrawingText".equals(c.getName())).findFirst().orElseThrow());
+					WindowAcceptanceAssertions.clickComponent(app.robot(), field);
+					app.robot().keyPress(KeyEvent.VK_A); app.robot().keyRelease(KeyEvent.VK_A);
+					app.robot().keyPress(KeyEvent.VK_B); app.robot().keyRelease(KeyEvent.VK_B);
+				}
+				WindowAcceptanceAssertions.clickComponent(app.robot(), GuiAcceptanceSupport.findShowingButtonByText(dialog, UIManager.getString("OptionPane.okButtonText")));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing() && chart.isFocusOwner()), "chart was not armed");
+				Point a = onEdt(() -> { var p = chart.getLocationOnScreen(); var r = chart.getVisibleRect(); p.translate(r.x + (text ? 155 : 50), r.y + 80); return p; });
+				var robot = app.robot();
+				robot.mouseMove(a.x + 40, a.y + 18); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseMove(a.x, a.y);
+				if (cancel) {
+					robot.keyPress(KeyEvent.VK_ESCAPE); robot.keyRelease(KeyEvent.VK_ESCAPE);
+				}
+				robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+				robot.waitForIdle();
+				if (cancel) assertTrue(project.findGanttDrawings() == null || project.findGanttDrawings().isEmpty());
+				else {
+					GuiAcceptanceSupport.await(() -> robot.getPixelColor(a.x + 20, a.y + 9).getRGB() == 0xff80ddd6, "drawn rectangle not painted");
+					var d = project.getGanttDrawings().getDrawings().getLast();
+					assertEquals(text ? "ab" : "", d.text());
+					assertEquals(text ? com.microproject.model.gantt.GanttDrawing.Kind.TEXT_BOX
+						: com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE, d.kind());
+					assertEquals(40d, d.width());
+					assertEquals(18d, d.height());
+					assertEquals(task.getUniqueId(), d.anchorTaskUniqueId());
+				}
+			}
+			assertEquals(start, task.getStart()); assertEquals(end, task.getEnd());
+		}
+	}
+
+	@Test
+	void drawingRibbonAddsAndRemovesOnlyTheChosenRectangle() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var project = project("Drawing controls");
+		var task = addTasks(project);
+		var sentinel = project.getGanttDrawings().add(project, com.microproject.model.gantt.GanttDrawing.Kind.LINE,
+			task.getUniqueId(), com.microproject.model.gantt.GanttDrawing.AnchorSide.START, 0,2,12,2,0xff111111,0,"");
+		try (var app = GuiProjectWindow.open(project)) {
+			var frame = app.manager().getCurrentFrame();
+			var chart = frame.getGanttView().getGantt();
+			int row = onEdt(() -> {
+				for (int i=0;i<chart.getCache().getSize();i++)
+					if (chart.getCache().getElementAt(i) instanceof GraphicNode g && g.getNode().getImpl()==task) return i;
+				return -1;
+			});
+			assertTrue(row >= 0);
+			Point point = onEdt(() -> {
+				var sheet = frame.getActiveSpreadSheet(); Rectangle cell=sheet.getCellRect(row,1,true);
+				sheet.scrollRectToVisible(cell); var pt=sheet.getLocationOnScreen(); pt.translate(cell.x+cell.width/2,cell.y+cell.height/2); return pt;
+			});
+			app.robot().mouseMove(point.x,point.y); app.robot().mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			app.robot().mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingCommand.available(app.manager())), "drawing target not selected");
+			selectTab(app,"GanttChartFormat.contextualTitle");
+			long start=task.getStart(), finish=task.getEnd();
+			Point pixel=onEdt(() -> {
+				var region=annotationArea(chart,task);
+				assertNotNull(region);
+				var pt=chart.getLocationOnScreen();pt.translate(region.x+5,region.y+5);return pt;
+			});
+			int fill=0xff80ddd6;
+			onEdt(() -> {project.markSaved(); return null;});
+			for (int step=0;step<3;step++) {
+				clickRibbon(app,"RibbonGanttDrawings");
+				var dialog=onEdt(() -> java.util.Arrays.stream(Window.getWindows())
+					.filter(w -> w instanceof JDialog jd && w.isShowing() && menuText("RibbonGanttDrawings.text").equals(jd.getTitle()))
+					.map(JDialog.class::cast).findFirst().orElseThrow());
+				if(step==2) {
+					WindowAcceptanceAssertions.clickComponent(app.robot(),onEdt(() -> named(dialog,"ganttDrawingRemove")));
+					JComboBox<?> combo=onEdt(() -> UiComponentWalker.flatten(dialog).stream().filter(c->"ganttDrawingSelection".equals(c.getName())).map(JComboBox.class::cast).findFirst().orElseThrow());
+					assertEquals(2, onEdt(combo::getItemCount));
+					WindowAcceptanceAssertions.clickComponent(app.robot(),combo);
+					app.robot().keyPress(KeyEvent.VK_END);app.robot().keyRelease(KeyEvent.VK_END);
+					app.robot().keyPress(KeyEvent.VK_ENTER);app.robot().keyRelease(KeyEvent.VK_ENTER);
+					assertEquals(1,onEdt(combo::getSelectedIndex));
+				}
+				if(step==0) { app.robot().keyPress(KeyEvent.VK_ESCAPE); app.robot().keyRelease(KeyEvent.VK_ESCAPE); }
+				else WindowAcceptanceAssertions.clickComponent(app.robot(),GuiAcceptanceSupport.findShowingButtonByText(dialog,UIManager.getString("OptionPane.okButtonText")));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "drawing dialog failed to close");
+				if(step==0) {
+					assertEquals(List.of(sentinel), project.getGanttDrawings().getDrawings());
+					assertTrue(!project.needsSaving(), "Escape must not dirty the document");
+				}
+				if(step==1) {
+					var d=project.getGanttDrawings().getDrawings().get(1);
+					assertTrue(project.needsSaving());
+					GuiAcceptanceSupport.await(() -> app.robot().getPixelColor(pixel.x,pixel.y).getRGB()==fill, "added rectangle not drawn");
+					assertEquals(task.getUniqueId(),d.anchorTaskUniqueId());
+					assertEquals(com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE,d.kind());
+				}
+			}
+			assertEquals(List.of(sentinel),project.getGanttDrawings().getDrawings());
+			GuiAcceptanceSupport.await(() -> app.robot().getPixelColor(pixel.x,pixel.y).getRGB()!=fill, "deleted rectangle still visible");
+			for(int k : new int[]{KeyEvent.VK_Z,KeyEvent.VK_Y}) {
+				app.robot().keyPress(KeyEvent.VK_CONTROL);app.robot().keyPress(k);
+				app.robot().keyRelease(k);app.robot().keyRelease(KeyEvent.VK_CONTROL);
+				int count=k==KeyEvent.VK_Z?1:0;
+				GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size()==count+1)
+					&& (app.robot().getPixelColor(pixel.x,pixel.y).getRGB()==fill)==(count==1), "history did not update model and actual screen");
+			}
+			onEdt(() -> {project.setReadOnly(true);return null;});
+			assertTrue(onEdt(() -> !GanttDrawingCommand.available(app.manager())), "read-only drawing commands must refuse writes");
+			assertEquals(start,task.getStart()); assertEquals(finish,task.getEnd());
+		}
+	}
+
+	@Test
+	void fileOpenPaintsTheSavedDrawingAtItsAnchoredScreenPosition(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+		Project original = project("Gantt drawing round trip");
+		NormalTask task = addTasks(original);
+		final int fill = 0xff15c863;
+		original.getGanttDrawings().add(original, com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE,
+			task.getUniqueId(), com.microproject.model.gantt.GanttDrawing.AnchorSide.START,
+			10, 5, 24, 15, 0xff000000, fill, "");
+		Path saved = temp.resolve("drawing.mpo");
+		try (GuiProjectWindow app = GuiProjectWindow.open(original)) {
+			UiServices.setFileChooserProvider((save, selected, owner) -> saved.toString());
+			selectTab(app, "FileRibbonTask.title");
+			clickNamed(app, "officeBackstageNav-saveAs");
+			clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(saved) && onEdt(() ->
+				saved.toString().equals(original.getFileName()) && !app.manager().getJobQueue().hasExecutingJobs()),
+				"native Save As did not finish");
+			byte[] bytes = Files.readAllBytes(saved);
+			close(app, original);
+			selectTab(app, "FileRibbonTask.title");
+			clickNamed(app, "officeBackstageNav-open");
+			clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> {
+				var frame = app.manager().findFrameForProjectFile(saved.toString());
+				return frame != null && frame == app.manager().getCurrentFrame()
+					&& frame.getProject() != original && !app.manager().getJobQueue().hasExecutingJobs();
+			}), "fresh document did not open");
+			var chart = onEdt(() -> app.manager().getCurrentFrame().getGanttView().getGantt());
+			Point expected = onEdt(() -> {
+				int x = (int)Math.round(chart.getCoord().toX(task.getStart())) + 16;
+				chart.scrollRectToVisible(new Rectangle(x - 3, 7, 8, 8));
+				Point origin = chart.getLocationOnScreen();
+				return new Point(origin.x + x, origin.y + 10);
+			});
+			GuiAcceptanceSupport.await(() -> app.robot().getPixelColor(expected.x, expected.y).getRGB() == fill,
+				"reopened saved drawing was not painted at the expected physical screen pixel");
+			assertArrayEquals(bytes, Files.readAllBytes(saved), "open and paint must not write the original MPO");
+		}
+	}
+
+	@Test
 	void popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
 		var settings = new GlobalPreferences();

@@ -189,7 +189,7 @@ final class RibbonCommandCatalog {
 			"RibbonTeamPlanner", "RibbonTimescaleGallery", "RibbonSwitchWindows");
 		register(result, CommandScope.FORMAT, FORMAT,
 			"RibbonToggleProgressLine", "RibbonLabelResourceNames", "RibbonLabelTaskName", "RibbonGridlines",
-			"RibbonToggleCriticalChain", "RibbonTimescale", "RibbonBarStyles", "RibbonTextStyles", "RibbonLayout");
+			"RibbonToggleCriticalChain", "RibbonTimescale", "RibbonBarStyles", "RibbonTextStyles", "RibbonLayout", "RibbonGanttDrawings");
 		// Gantt Chart Format tab commands; they act on the active Gantt view and appear on no other tab.
 		register(result, CommandScope.FORMAT, FORMAT,
 			"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings",
