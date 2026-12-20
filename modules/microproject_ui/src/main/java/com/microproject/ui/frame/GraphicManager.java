@@ -4592,20 +4592,43 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					names.add(getMenuManager().getString("Ribbon" + actionId + ".text"));
 				return names;
 			}
+			return isHistoryCommand(commandId) ? historyPopupSnapshot(commandId).labels() : List.of();
+		}
+
+		@Override
+		public PopupSnapshot popupSnapshot(String commandId) {
+			return isHistoryCommand(commandId) ? historyPopupSnapshot(commandId)
+				: RibbonDropDownSource.super.popupSnapshot(commandId);
+		}
+
+		private boolean isHistoryCommand(String commandId) {
+			return RIBBON_UNDO_ID.equals(commandId) || RIBBON_REDO_ID.equals(commandId);
+		}
+
+		private PopupSnapshot historyPopupSnapshot(String commandId) {
 			boolean undo = RIBBON_UNDO_ID.equals(commandId);
-			if (!undo && !RIBBON_REDO_ID.equals(commandId))
-				return List.of();
-			DocumentFrame frame = getCurrentFrame();
-			UndoController controller = frame == null || !isDocumentActive() ? null : frame.getUndoController();
-			if (controller == null)
-				return List.of();
-			List<String> names = undo ? controller.getUndoNames(HISTORY_LIST_SIZE) : controller.getRedoNames(HISTORY_LIST_SIZE);
+			DocumentFrame owner = getCurrentFrame();
+			Project project = owner == null ? null : owner.getProject();
+			UndoController controller = project == null || !isDocumentActive() ? null : owner.getUndoController();
+			long generation = documentGeneration.current();
+			if (controller == null) return new PopupSnapshot(List.of(), index -> {});
+			UndoController.HistorySnapshot history = controller.snapshotHistory(undo, HISTORY_LIST_SIZE);
+			List<String> names = history.names();
 			List<String> entries = new ArrayList<>(names.size());
 			for (int index = 0; index < names.size(); index++) {
 				String name = names.get(index);
 				entries.add(name == null || name.isBlank() ? "#" + (index + 1) : name);
 			}
-			return entries;
+			return new PopupSnapshot(entries, index -> {
+				if (index < 0 || index >= names.size()) return;
+				for (int step = 0; step <= index; step++) {
+					if (getCurrentFrame() != owner || !isDocumentActive() || owner.getProject() != project
+						|| owner.getUndoController() != controller || documentGeneration.current() != generation
+						|| !history.matchesRemainingPrefix(step, index + 1)) return;
+					if (step == 0) setMeAsLastGraphicManager();
+					if (!replayHistoryStep(owner, undo)) return;
+				}
+			});
 		}
 
 		/** Choosing entry {@code n} undoes or redoes the steps up to and including it. */
@@ -4624,13 +4647,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				openRecentReport(index);
 				return;
 			}
-			boolean undo = RIBBON_UNDO_ID.equals(commandId);
-			if (index < 0 || (!undo && !RIBBON_REDO_ID.equals(commandId)))
-				return;
-			setMeAsLastGraphicManager();
-			DocumentFrame owner = getCurrentFrame();
-			for (int step = 0; step <= index; step++)
-				if (!replayHistoryStep(owner, undo)) break;
+			if (isHistoryCommand(commandId)) historyPopupSnapshot(commandId).choose().accept(index);
 		}
 
 		/** The parameterless task conditions of the active task view that the Highlight list offers after "No Highlight". */

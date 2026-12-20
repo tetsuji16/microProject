@@ -620,12 +620,14 @@ final class RibbonControlPopups {
 
 	private static void rebuildEntries(JPopupMenu popup, String commandId, RibbonDropDownSource source) {
 		popup.removeAll();
-		List<String> entries = source == null ? List.of() : new ArrayList<>(source.popupEntries(commandId));
+		if (source == null) return;
+		var snapshot = source.popupSnapshot(commandId);
+		List<String> entries = snapshot.labels();
 		for (int index = 0; index < entries.size(); index++) {
 			int entry = index;
 			JMenuItem item = new JMenuItem(entries.get(index));
 			item.setName(popup.getName() + ".entry." + index);
-			item.addActionListener(event -> source.selectPopupEntry(commandId, entry));
+			item.addActionListener(event -> snapshot.choose().accept(entry));
 			popup.add(item);
 		}
 	}

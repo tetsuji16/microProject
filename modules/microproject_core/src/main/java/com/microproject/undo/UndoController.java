@@ -235,24 +235,53 @@ public class UndoController extends UndoManager implements EditListener{
 	 * {@code max}. Insignificant edits are part of the step they belong to and are not listed.
 	 */
 	public synchronized List<String> getUndoNames(int max) {
-		List<String> names = new ArrayList<>();
-		for (int i = edits.size() - 1; i >= 0 && names.size() < max; i--) {
-			UndoableEdit edit = edits.get(i);
-			if (edit.canUndo() && edit.isSignificant()) names.add(edit.getPresentationName());
-		}
-		return names;
+		return historyEdits(true, max).stream().map(UndoableEdit::getPresentationName)
+			.collect(java.util.stream.Collectors.toCollection(ArrayList::new));
 	}
 
-	/**
-	 * Names of the steps {@link #redo()} would redo, the next one first, at most {@code max}.
-	 */
+	/** Names of the next redo steps; insignificant edits are not listed. */
 	public synchronized List<String> getRedoNames(int max) {
-		List<String> names = new ArrayList<>();
-		for (int i = 0; i < edits.size() && names.size() < max; i++) {
-			UndoableEdit edit = edits.get(i);
-			if (!edit.canUndo() && edit.canRedo() && edit.isSignificant()) names.add(edit.getPresentationName());
+		return historyEdits(false, max).stream().map(UndoableEdit::getPresentationName)
+			.collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+	}
+
+	/** Ordered significant edit identities backing a displayed history list. */
+	private synchronized List<UndoableEdit> historyEdits(boolean undo, int max) {
+		List<UndoableEdit> steps = new ArrayList<>();
+		for (int offset = 0; offset < edits.size() && steps.size() < max; offset++) {
+			UndoableEdit edit = edits.get(undo ? edits.size() - 1 - offset : offset);
+			if (edit.isSignificant() && (undo ? edit.canUndo() : !edit.canUndo() && edit.canRedo()))
+				steps.add(edit);
 		}
-		return names;
+		return steps;
+	}
+
+	/** The display names and identities of the significant steps at one opening of the history menu. */
+	public final class HistorySnapshot {
+		private final boolean undo;
+		private final List<UndoableEdit> steps;
+
+		private HistorySnapshot(boolean undo, int max) {
+			this.undo = undo;
+			steps = historyEdits(undo, max);
+		}
+
+		public List<String> names() {
+			return steps.stream().map(UndoableEdit::getPresentationName).toList();
+		}
+
+		/** Compares identity, not labels or edit equality. The ending index is exclusive. */
+		public boolean matchesRemainingPrefix(int first, int end) {
+			List<UndoableEdit> current = historyEdits(undo, end - first);
+			if (current.size() != end - first) return false;
+			for (int i = 0; i < current.size(); i++)
+				if (current.get(i) != steps.get(first + i)) return false;
+			return true;
+		}
+	}
+
+	public HistorySnapshot snapshotHistory(boolean undo, int max) {
+		return new HistorySnapshot(undo, max);
 	}
 
     public String getRedoName() {
