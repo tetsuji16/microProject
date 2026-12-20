@@ -130,7 +130,7 @@ class TimeSpreadSheetReadOnlyCellTest {
 	}
 
 	@Test
-	void usageTimeScaleUpdatesColumnsWithoutRetainingTheDataModel() throws Exception {
+	void usageTimeScalePreservesSubclassEventsWithoutRetainingTheBuiltInDataModel() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var undo = new com.microproject.undo.DataFactoryUndoController();
 			var pool = com.microproject.model.resource.ResourcePool.createRourcePool("usage-scale-test", undo);
@@ -140,14 +140,27 @@ class TimeSpreadSheetReadOnlyCellTest {
 			project.setEnd(start + 30L * 24 * 60 * 60 * 1000);
 			var coord = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
 			var sheet = new TimeSpreadSheet(project);
-			sheet.setModel(new StubTimeModel(false));
+			var builtIn = new TimeSpreadSheetModel(null, new ArrayList<>(), null, null);
+			builtIn.setCoord(coord);
+			assertEquals(0, coord.getTimeScaleListeners().length);
+			var model = new StubTimeModel(false);
+			sheet.setModel(model);
 			var columns = new TimeSpreadSheetColumnModel(sheet);
 			sheet.setColumnModel(columns);
 			sheet.setCoord(coord);
-			assertEquals(java.util.List.of(columns), java.util.Arrays.asList(coord.getTimeScaleListeners()));
+			sheet.setCoord(coord);
+			assertEquals(2, coord.getTimeScaleListeners().length);
 			assertTrue(coord.canZoomOut());
 			coord.zoomOut();
 			assertTrue(columns.getColumnCount() > 0, "zoom should materialize the usage date columns");
+			assertEquals(1, model.scaleChanges);
+			var next = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			sheet.setCoord(next);
+			assertEquals(0, coord.getTimeScaleListeners().length);
+			next.zoomOut();
+			assertEquals(2, model.scaleChanges);
+			sheet.cleanUp();
+			assertEquals(0, next.getTimeScaleListeners().length);
 		});
 	}
 
@@ -181,6 +194,12 @@ class TimeSpreadSheetReadOnlyCellTest {
 
 	private static final class StubTimeModel extends TimeSpreadSheetModel {
 		private static final long serialVersionUID = 1L;
+
+		private int scaleChanges;
+		@Override
+		public void timeScaleChanged(com.microproject.timescale.TimeScaleEvent event) {
+			scaleChanges++;
+		}
 
 		private final boolean editable;
 		private final AbstractLayoutCache layout = new VariableHeightLayoutCache();

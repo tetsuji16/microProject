@@ -211,7 +211,12 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
         return coord;
     }
     public void setCoord(CoordinatesConverter coord) {
+        if (this.coord == coord) return;
+        // Subclasses can override the callback; only the exact built-in model is inert.
+        boolean listens = getClass() != TimeSpreadSheetModel.class;
+        if (listens && this.coord != null) this.coord.removeTimeScaleListener(this);
         this.coord = coord;
+        if (listens && coord != null) coord.addTimeScaleListener(this);
     }
 	public void timeScaleChanged(TimeScaleEvent e) {
 	}

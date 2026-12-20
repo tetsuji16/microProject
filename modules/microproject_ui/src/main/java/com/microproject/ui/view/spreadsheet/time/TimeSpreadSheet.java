@@ -171,6 +171,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 			timeSpreadSheetModel.getCache().removeNodeModelListener(this);
 		}
 		var coord = getCoord();
+		if (getModel() instanceof TimeSpreadSheetModel model) model.setCoord(null);
 		if (coord != null && getColumnModel() instanceof TimeScaleListener) {
      		coord.removeTimeScaleListener((TimeScaleListener) getColumnModel());
 		}
