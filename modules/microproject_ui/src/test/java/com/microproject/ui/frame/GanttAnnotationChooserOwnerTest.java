@@ -15,6 +15,7 @@ import java.util.Arrays;
 
 import javax.swing.Action;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
@@ -186,6 +187,35 @@ class GanttAnnotationChooserOwnerTest {
 			} finally {
 				HeadlessDocumentFixture.onEdt(fixture.manager::cleanUpForWorkspaceRebuild);
 			}
+		}
+	}
+
+	@Test
+	void layoutReopensOnAppliedRendererProfileWithoutChangingTheActualView() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Layout style")) {
+			try {
+				HeadlessDocumentFixture.onEdt(() -> {
+					var manager = fixture.manager;
+					var frame = fixture.frame;
+					var view = frame.getGanttView();
+					manager.showLayoutChooser(frame, panel -> {
+						((JComboBox<?>) panel.getComponent(3)).setSelectedItem("Tracking");
+						return JOptionPane.OK_OPTION;
+					});
+					assertFalse(view.isTracking());
+					assertEquals("TrackingGantt", view.getGantt().getFormatViewName());
+					manager.showLayoutChooser(frame, panel -> {
+						var styles = (JComboBox<?>) panel.getComponent(3);
+						assertEquals("Tracking", styles.getSelectedItem());
+						styles.setSelectedItem("standard");
+						return JOptionPane.CANCEL_OPTION;
+					});
+					assertEquals("TrackingGantt", view.getGantt().getFormatViewName());
+					frame.activateTrackingGanttView();
+					frame.activateGanttView();
+					assertEquals("Tracking", view.getCurrentBarStyleName());
+				});
+			} finally { HeadlessDocumentFixture.onEdt(fixture.manager::cleanUpForWorkspaceRebuild); }
 		}
 	}
 

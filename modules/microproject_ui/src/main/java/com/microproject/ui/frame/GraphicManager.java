@@ -5974,19 +5974,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void showBarStyleChooser() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
+		GanttChartOwner owner = captureGanttChartOwner(getCurrentFrame());
+		if (!ownsGanttChart(owner)) return;
 		MenuManager manager = getMenuManager();
-		String[] styles = { "standard", "Tracking" };
-		JComboBox<String> combo = new JComboBox<>(styles);
-		combo.setSelectedItem(ganttView.getCurrentBarStyleName());
+		JComboBox<String> combo = ganttBarStyleChooser(owner.view());
 		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
 				manager.getString("RibbonBarStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION) {
-			ganttView.setBarStyles((String) combo.getSelectedItem());
-			ganttView.getGantt().repaint();
+		if (choice == JOptionPane.OK_OPTION && ownsGanttChart(owner)) {
+			owner.view().setBarStyles((String) combo.getSelectedItem());
+			refreshSaveStatus(false);
 		}
+	}
+
+	private static JComboBox<String> ganttBarStyleChooser(GanttView view) {
+		JComboBox<String> combo = new JComboBox<>(new String[] { "standard", "Tracking" });
+		combo.setSelectedItem(view.getCurrentBarStyleName());
+		return combo;
 	}
 
 	private void toggleGridlines() {
@@ -6074,8 +6077,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			scaleCount, ganttView::getTimeScale);
 		JComboBox<String> timescaleCombo = new JComboBox<>(scaleLabels);
 		timescaleCombo.setSelectedIndex(ganttView.getScale());
-		JComboBox<String> barStyleCombo = new JComboBox<>(new String[] { "standard", "Tracking" });
-		barStyleCombo.setSelectedItem(ganttView.getCurrentBarStyleName());
+		JComboBox<String> barStyleCombo = ganttBarStyleChooser(ganttView);
 		JComboBox<GanttAnnotationChoice> labelCombo = ganttAnnotationChooser(ganttView);
 		JCheckBox gridlines = new JCheckBox(manager.getString("RibbonGridlines.text"), ganttView.isSpreadsheetGridVisible());
 
@@ -6093,6 +6095,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		ganttView.setScale(timescaleCombo.getSelectedIndex());
 		ganttView.setBarStyles((String) barStyleCombo.getSelectedItem());
+		refreshSaveStatus(false);
 		applyGanttAnnotationChoice(ganttView, labelCombo);
 		ganttView.setSpreadsheetGridVisible(gridlines.isSelected());
 		ganttView.getGantt().repaint();

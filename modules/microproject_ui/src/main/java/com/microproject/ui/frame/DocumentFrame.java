@@ -1589,20 +1589,17 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public void activateGanttView() {
-		getGanttView().setBarStyles("standard");
 		getGanttView().setTracking(false);
 		getGanttView().setTaskSheet(false);
 		activateTopView(getGanttView(),ACTION_GANTT);
 	}
 	public void activateTrackingGanttView() {
-		getGanttView().setBarStyles("Tracking");
 		getGanttView().setTracking(true);
 		getGanttView().setTaskSheet(false);
 		activateTopView(getGanttView(),ACTION_TRACKING_GANTT);
 	}
 	/** The Task Sheet is the Gantt task table with the chart collapsed. */
 	public void activateTaskSheetView() {
-		getGanttView().setBarStyles("standard");
 		getGanttView().setTracking(false);
 		getGanttView().setTaskSheet(true);
 		activateTopView(getGanttView(),ACTION_TASK_SHEET);
