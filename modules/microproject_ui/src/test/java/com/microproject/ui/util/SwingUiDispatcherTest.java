@@ -40,6 +40,39 @@ import org.junit.jupiter.api.Test;
 
 class SwingUiDispatcherTest {
 	@Test
+	void synchronousModelWorkIsDispatchedAndPermitWaitKeepsPumpingEvents() throws Exception {
+		var dispatcher = new SwingUiDispatcher();
+		var permit = new java.util.concurrent.Semaphore(0);
+		var running = new CountDownLatch(1);
+		var finished = new CountDownLatch(1);
+		var failure = new AtomicReference<Throwable>();
+		EventQueue.invokeLater(() -> {
+			try {
+				assertTrue(dispatcher.isDispatchThread());
+				running.countDown();
+				dispatcher.awaitPermit(permit);
+				assertEquals(0, permit.availablePermits());
+			} catch (Throwable exception) {
+				failure.set(exception);
+			} finally {
+				finished.countDown();
+			}
+		});
+		try {
+			assertTrue(running.await(5, TimeUnit.SECONDS));
+			EventQueue.invokeLater(permit::release);
+			assertTrue(finished.await(5, TimeUnit.SECONDS), "the event that releases the permit must run");
+			assertSame(null, failure.get());
+		} finally {
+			if (finished.getCount() != 0) permit.release();
+		}
+
+		var onEdt = new AtomicReference<>(false);
+		dispatcher.invokeAndWait(() -> onEdt.set(EventQueue.isDispatchThread()));
+		assertTrue(onEdt.get());
+	}
+
+	@Test
 	void runsInlineWhenAlreadyOnTheEventQueue() throws Exception {
 		AtomicReference<Object> result = new AtomicReference<>();
 		EventQueue.invokeAndWait(() -> result.set(SwingUiDispatcher.callAndWait(EventQueue::isDispatchThread)));

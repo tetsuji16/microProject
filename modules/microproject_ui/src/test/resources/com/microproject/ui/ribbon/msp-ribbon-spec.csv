@@ -145,6 +145,7 @@ View,Window,Switch Windows,RibbonSwitchWindows,REQUIRED,S36
 View,Window,Arrange All,RibbonArrangeAll,REQUIRED,S36
 View,Window,New Window,RibbonNewWindow,REQUIRED,S36
 View,Split View,Details,RibbonDetails,REQUIRED,S32
+View,Split View,Resource Form,RibbonResourceForm,EXTENSION,read-only resource sheet detail pane
 View,Split View,Task Form,RibbonTaskForm,EXTENSION,direct split-pane shortcut; MSP selects lower views through its view gallery
 View,Window,Privacy Mask,RibbonPrivacyMask,EXTENSION,product-only privacy display toggle
 View,Data,Filter,RibbonChooseFilter,REQUIRED,S9a
@@ -167,6 +168,7 @@ Format,Gantt Chart Format,Label Resource Names,RibbonLabelResourceNames,EXTENSIO
 Format,Gantt Chart Format,Label Task Name,RibbonLabelTaskName,EXTENSION,one-click bar text toggle; MSP uses the Bar Styles text tab
 Format,Format,Gridlines,RibbonGridlines,REQUIRED,S38
 Format,Gantt Chart Format,Critical Chain,RibbonToggleCriticalChain,EXTENSION,CCPM is a product feature (#453 section 5)
+Format,Gantt Chart Format,Task Drawings,RibbonGanttDrawings,EXTENSION,task-anchored rectangles and text boxes; the full Project Drawing group (lines, ordering, properties) remains open on #1416
 Format,Format,Timescale,RibbonTimescale,REQUIRED,S20
 Format,Bar Styles,Bar Styles,RibbonBarStyles,REQUIRED,S38
 Format,Format,Text Styles,RibbonTextStyles,REQUIRED,S38

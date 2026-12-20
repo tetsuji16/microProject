@@ -63,12 +63,13 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         self.assertIn("msiSha256 = $identity.observedMsiSha256", self.smoke)
         self.assertIn("expectedMsiSha256 = $identity.expectedMsiSha256", self.smoke)
         self.assertIn("msiIdentityMode = $identity.mode", self.smoke)
-        distribution, rebuilt = self.smoke.split("# Compatibility is deferred", 1)[1].split("  } else {", 1)
-        self.assertIn("$caseOrder = @('new')", distribution)
-        self.assertIn("status = 'deferred-not-run'; passed = $null; releaseGate = $false", distribution)
-        self.assertNotIn("fixtureSource", distribution)
-        self.assertIn("$caseOrder = @('legacy', 'new')", rebuilt.split("  & (Join-Path", 1)[0])
-        self.assertLess(rebuilt.index("$caseOrder = @('legacy', 'new')"), rebuilt.index("Copy-Item -LiteralPath $fixtureSource"))
+        # Both rebuilt and byte-pinned installers must exercise the isolated legacy copy.
+        cases = self.smoke.index("$caseOrder = @('legacy', 'new')")
+        self.assertNotIn("deferred-not-run", self.smoke)
+        self.assertNotIn("$caseOrder = @('new')", self.smoke)
+        self.assertLess(cases, self.smoke.index("Copy-Item -LiteralPath $fixtureSource"))
+        self.assertIn("Get-FileHash -LiteralPath $legacyFixture -Algorithm SHA256", self.smoke)
+        self.assertIn("$journeyArguments.LegacySourcePath = $legacyFixture", self.smoke)
         self.assertIn("foreach ($case in $caseOrder)", self.smoke)
         self.assertIn("mpoJourneyCases = $caseOrder", self.smoke)
         self.assertLess(self.smoke.index("if (-not $first.windowExitedBeforeCleanup"), self.smoke.index("journey-$case-restart.json"))
@@ -121,6 +122,24 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
             "backward copy SHA-256 after reopen",
         ])
         self.assertNotIn("$savedBefore", journey)
+
+    def test_picker_reacquires_only_its_verified_owner_before_input(self):
+        journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
+        loop = journey.index("# Windows can return foreground")
+        owner = journey.index("$foreground -eq $picker.Owner", loop)
+        pid = journey.index("WindowPid($foreground) -eq $ProcessId", owner)
+        picker = journey.index("WindowPid($picker.Handle) -eq $ProcessId", pid)
+        activate = journey.index("ActivateOwnedPicker($picker.Handle, $picker.Owner, $ProcessId)", picker)
+        ready = journey.index("::ReadyForInput($picker.Handle, $edit.Handle, $ProcessId)", activate)
+        focus = journey.index("& $requireFilenameFocus", ready)
+        paste = journey.index("Set-Clipboard -Value $Path", focus)
+        helper = journey[journey.index("public static void ActivateOwnedPicker"):journey.index("public static bool TryClickPickerEdit")]
+        for guard in ["foreground!=owner", "WindowPid(owner)!=expectedPid", "WindowPid(picker)!=expectedPid",
+                      "WindowFromPoint(p)!=picker", "IsWindowVisible(picker)", "IsWindowEnabled(picker)"]:
+            self.assertIn(guard, helper)
+        self.assertLess(loop, owner)
+        self.assertLess(activate, ready)
+        self.assertLess(focus, paste)
 
     def test_process_window_requires_owned_exact_binary_ancestry_and_evidence(self):
         self.assertIn("test-windows-candidate-window-ownership.ps1", self.workflow)

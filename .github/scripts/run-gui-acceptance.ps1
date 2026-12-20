@@ -564,9 +564,14 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
     Write-GuiFailureDetails $label $resultFiles
     throw "GUI gate failed: $label exit=$gradleExitCode"
   }
-  if ($testCount -lt 1) {
+  # The same structural and minimum-pass contract applies to unit and GUI receipts.
+  # Named-target requirements and the GUI allowlist below remain stricter.
+  $receiptChecker = Join-Path $PSScriptRoot '../../scripts/verify_gradle_unit_test_reports.py'
+  & python $receiptChecker --gui-reports $testResults
+  if ($LASTEXITCODE -ne 0) {
     Save-GuiFailureScreenshot $label
-    throw "GUI gate completed without running any tests: $label"
+    Write-GuiFailureDetails $label $resultFiles
+    throw "GUI gate did not produce passing Gradle test evidence: $label"
   }
   if ($requiredTests) {
     try {

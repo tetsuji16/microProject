@@ -2118,6 +2118,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_SHEET_GRIDLINES, new SheetGridlinesAction());
 		actionsMap.addHandler(ACTION_TEXT_STYLES, new TextStylesAction());
 		actionsMap.addHandler(ACTION_BAR_STYLES, barStylesAction);
+		actionsMap.addHandler(ACTION_DRAWINGS, new MenuActionsMap.DocumentMenuAction() {
+			public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (beforeChooserRoute(ACTION_DRAWINGS)) GanttDrawingCommand.show(GraphicManager.this);
+			}
+		});
 		actionsMap.addHandler(ACTION_LAYOUT, new LayoutAction());
 		// Gantt Chart Format contextual tab
 		actionsMap.addHandler(ACTION_GFMT_INSERT_COLUMN, sheetFormatAction(ACTION_GFMT_INSERT_COLUMN, view -> view.getSpreadSheet().insertColumnFromRibbon()));
@@ -2269,6 +2275,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
 			@Override protected boolean allowed(boolean enable) {
 				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
+			}
+		});
+		actionsMap.addHandler(ACTION_RESOURCE_FORM, new ViewAction(ACTION_RESOURCE_FORM) {
+			@Override protected boolean allowed(boolean enable) {
+				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsResourceForm();
 			}
 		});
 		actionsMap.addHandler(ACTION_RESOURCE_USAGE, new ViewAction(ACTION_RESOURCE_USAGE));
@@ -4013,20 +4024,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public class ZoomInAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doZoomIn();
-			setZoomButtons();
+			applyZoom(true);
 
 		}
 	}
 	public class ZoomOutAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doZoomOut();
-			setZoomButtons();
+			applyZoom(false);
 		}
 	}
 	public class ZoomSelectedTasksAction extends MenuActionsMap.DocumentMenuAction {
@@ -6404,6 +6409,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			+ " documentActive=" + isDocumentActive());
 
 		boolean readOnly = !isDocumentWritable();
+		getMenuManager().setActionEnabled(ACTION_DRAWINGS, !readOnly && GanttDrawingCommand.available(this));
 		getMenuManager().setActionEnabled(ACTION_INFORMATION,infoEnabled);
 		getMenuManager().setActionEnabled("RibbonTaskInformation", taskInfoEnabled);
 		getMenuManager().setActionEnabled("RibbonTaskInspector", taskInfoEnabled);
@@ -6673,6 +6679,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			|| getActiveTeamPlannerDialog() != null || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_BAR_STYLES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_LAYOUT, ganttActive);
+		getMenuManager().setActionEnabled(ACTION_DRAWINGS, ganttActive && GanttDrawingCommand.available(this));
 		getMenuManager().setActionEnabled(ACTION_GFMT_INSERT_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_HIDE_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_FIELD_SETTINGS, sheetActive);
@@ -7107,25 +7114,30 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		@Override
 		public boolean isEnabled() {
 			DocumentFrame frame = getCurrentFrame();
-			return frame != null && isDocumentActive() && frame.getActiveTopView() instanceof GanttView;
+			return frame != null && isDocumentActive() && supportsGanttKeypadZoom(frame.getActiveTopView());
 		}
 
 		@Override
 		public void actionPerformed(ActionEvent event) {
 			if (!isEnabled())
 				return;
-			DocumentFrame frame = getCurrentFrame();
-			dispatchGanttKeypadZoom(frame.getActiveTopView(), zoomIn);
+			applyZoom(zoomIn);
 		}
 	}
 
-	static void dispatchGanttKeypadZoom(BaseView activeTopView, boolean zoomIn) {
-		if (!(activeTopView instanceof GanttView ganttView))
-			return;
-		if (zoomIn)
-			ganttView.zoomIn();
-		else
-			ganttView.zoomOut();
+	static boolean supportsGanttKeypadZoom(BaseView activeTopView) {
+		return activeTopView instanceof GanttView;
+	}
+
+	/** Shared execution and command-state refresh for Ribbon and document shortcuts. */
+	private void applyZoom(boolean zoomIn) {
+		setMeAsLastGraphicManager();
+		if (isDocumentActive()) {
+			DocumentFrame frame = getCurrentFrame();
+			if (zoomIn) frame.doZoomIn();
+			else frame.doZoomOut();
+		}
+		setZoomButtons();
 	}
 
 	/**

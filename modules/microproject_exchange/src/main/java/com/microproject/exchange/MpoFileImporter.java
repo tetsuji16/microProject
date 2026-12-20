@@ -37,7 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-import javax.swing.SwingUtilities;
+import com.microproject.util.UiDispatch;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
@@ -60,6 +60,7 @@ import com.microproject.model.task.Task;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.datatype.Duration;
+import com.microproject.exchange.normalize.ExternalDuration;
 import com.microproject.core.time.TimeUtil;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.model.assignment.Assignment;
@@ -693,24 +694,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	 */
 	private static void acquireExportGuard() throws IOException {
 		if (EXPORT_LOCK_GUARD.tryAcquire()) return;
-		if (!SwingUtilities.isEventDispatchThread()) {
-			try {
-				EXPORT_LOCK_GUARD.acquire();
-				return;
-			} catch (InterruptedException exception) {
-				Thread.currentThread().interrupt();
-				throw new IOException("Interrupted while waiting for another MPO save", exception);
-			}
+		try {
+			UiDispatch.awaitPermit(EXPORT_LOCK_GUARD);
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while waiting for another MPO save", exception);
 		}
-		java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
-		Thread waiter = new Thread(() -> {
-			EXPORT_LOCK_GUARD.acquireUninterruptibly();
-			// Posted rather than called directly so it runs only after the EDT has entered the loop.
-			SwingUtilities.invokeLater(loop::exit);
-		}, "mpo-save-guard-wait");
-		waiter.setDaemon(true);
-		waiter.start();
-		loop.enter();
 	}
 
 	/** Best-effort cleanup of this MPO's generated stages left by a crashed writer. */
@@ -846,7 +835,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		var committedTaskCellWraps = MpoViewStateJson.taskCellWrapFields(committedCapture.entries().get(LAYOUT_ENTRY));
 		IoAction commit = () -> commitReplacedArchive(target, merge, operationState, appliesExternalOperations,
 			committedCapture, committedTaskCellWraps, captured, acceptedReplay);
-		if (appliesExternalOperations) runOnEdt(commit);
+		if (appliesExternalOperations) runOnModelThread(commit);
 		else commit.run();
 	}
 
@@ -1070,13 +1059,13 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		void run() throws IOException;
 	}
 
-	private static void runOnEdt(IoAction action) throws IOException {
-		if (SwingUtilities.isEventDispatchThread()) {
+	private static void runOnModelThread(IoAction action) throws IOException {
+		if (UiDispatch.isDispatchThread()) {
 			action.run();
 			return;
 		}
 		try {
-			SwingUtilities.invokeAndWait(() -> {
+			UiDispatch.invokeAndWait(() -> {
 				try {
 					action.run();
 				} catch (IOException exception) {
@@ -1952,7 +1941,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 	private static void applyMergedOperationsOnEdtInternal(Project project,
 			java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
-		runOnEdt(() -> new MpoTaskOperationService().apply(project, operations, alreadyAppliedOperationIds));
+		runOnModelThread(() -> new MpoTaskOperationService().apply(project, operations, alreadyAppliedOperationIds));
 	}
 
 	private static CriticalChainService.Settings existingCcpm(Project project) {
@@ -2103,8 +2092,16 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		JsonNode resourceIds = value.get("resourceIds");
 		if (resourceIds != null) { if (!resourceIds.isArray()) throw new IOException("Invalid CCPM resource scope"); for (JsonNode id : resourceIds) resources.add(Long.valueOf(wholeNumber(id, "resource ID"))); }
 		boolean allResources = !value.has("allResources") || bool(value, "allResources");
-		return new CriticalChainService.Baseline(projectFinish, projectBuffer, fraction, critical,
-			longMap(value.path("feedingTaskStartMillis")), longMap(value.path("feedingBufferMillis")), allResources, resources);
+		return checkedBufferLengths(new CriticalChainService.Baseline(projectFinish, projectBuffer, fraction, critical,
+			longMap(value.path("feedingTaskStartMillis")), longMap(value.path("feedingBufferMillis")), allResources, resources));
+	}
+
+	/** Current settings.xml and legacy ccpm.json store buffer lengths in plain milliseconds. */
+	static CriticalChainService.Baseline checkedBufferLengths(CriticalChainService.Baseline baseline) {
+		if (!ExternalDuration.supportsMillis(baseline.projectBufferMillis())
+				|| baseline.feedingBufferMillis().values().stream().anyMatch(value -> !ExternalDuration.supportsMillis(value)))
+			throw new IllegalArgumentException("Invalid CCPM baseline");
+		return baseline;
 	}
 
 	private static java.util.Map<Long, Long> longMap(JsonNode value) throws IOException {

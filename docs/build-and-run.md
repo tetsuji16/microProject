@@ -164,6 +164,6 @@ New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
   -ZipPath $env:CANDIDATE_ZIP_PATH -ExpectedUiJar $env:CANDIDATE_UI_JAR_PATH -EvidenceDirectory $evidence
 ```
 
-`msi-identity.json` の `mode=Distribution`・`comparison=matched` は **MSIのバイト一致だけ** を示します。アプリの合格ではありません。現行MPOについては `journey-new-first.json` と `journey-new-second.json` の期待値比較・成功、および `journey-new-restart.json` の終了・別プロセス再起動の証跡を確認します。配布モードで旧MPOは今回のリリース判定対象にせず、`journey-legacy-status.json` に `deferred-not-run`（延期・未実行）を記録します。これを旧形式合格の証拠にはしません。従来の再ビルド検証では旧MPO→新規の両ケースを必ず実行し、一方の失敗でも不合格です。最後にポータブルZIPの起動結果、後片付け、スクリプト全体の終了結果も区別して確認してください。
+`msi-identity.json` の `mode=Distribution`・`comparison=matched` は **MSIのバイト一致だけ** を示します。アプリの合格ではありません。現行MPOについては `journey-new-first.json` と `journey-new-second.json` の期待値比較・成功、および `journey-new-restart.json` の終了・別プロセス再起動の証跡を確認します。配布モードと再ビルドの両方で、旧MPOの隔離コピーと新規作成の両ケースを必ず実行します。旧MPOでは `journey-legacy-first.json` と `journey-legacy-second.json` の日程、CCPM、原本のSHA-256、別名保存先の再読込結果、および `journey-legacy-restart.json` のプロセス交代を確認します。いずれかが失敗した場合は公開できません。最後にポータブルZIPの起動結果、後片付け、スクリプト全体の終了結果も区別して確認してください。
 
 各ケースで保存直後と再読込後の `meta.xml` と `META-INF/manifest.xml` の両方を固定の現行形式（2.0）と照合します。再起動後は新たな基準を採らず、最初の保存で記録したSHA-256と、開く前・後のファイルを比較します。

@@ -126,7 +126,8 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 	def test_only_stable_release_full_suite_excludes_the_separately_required_soak_class(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8")
 		self.assertIn("if ($StableReleaseGate) {\n        $functionalArgs += @('-PguiTestExcludeResponsivenessSoak=true', '-PguiTestExcludeJapaneseIme=true')", runner)
-		self.assertIn("if ($testCount -lt 1)", runner)
+		self.assertIn('& python $receiptChecker --gui-reports $testResults', runner)
+		self.assertIn('throw "GUI gate did not produce passing Gradle test evidence:', runner)
 		self.assertIn("-StableReleaseGate", self.gui_gate)
 		self.assertIn("stable_release_gate: ${{ needs.gui-gate-plan.outputs.stable == 'true' }}", self.release)
 		self.assertIn('providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false")', self.gui_build)

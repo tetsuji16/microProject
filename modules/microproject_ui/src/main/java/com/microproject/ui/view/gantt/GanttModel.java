@@ -83,11 +83,7 @@ public class GanttModel extends GraphModel implements TimeScaleListener, Seriali
         return coord;
     }
     public void setCoord(CoordinatesConverter coord) {
-        if (this.coord != null) {
-			this.coord.removeTimeScaleListener(this);
-        }
         this.coord = coord;
-		coord.addTimeScaleListener(this);
     }
 	public void timeScaleChanged(TimeScaleEvent e) {
 		// Time-scale changes are handled by the Gantt view; no model update is needed here.

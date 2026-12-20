@@ -526,6 +526,48 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertViewportPositionsUnchanged(view[0], tableViewportPosition[0], ganttViewportY[0]);
 		assertEquals(initialStart[0], fixture.predecessor.getStart(), "spreadsheet-focused zoom changed the task start date");
 		assertEquals(initialEnd[0], fixture.predecessor.getEnd(), "spreadsheet-focused zoom changed the task end date");
+		// Start exactly one notch from the upper boundary. The keyboard must refresh the same
+		// registered Action that supplies the ribbon button, with no intervening mouse event.
+		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(projectWindow,
+			java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		clickZoomControl(robot, viewTab);
+		var zoomIn = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, projectWindow, "RibbonZoomIn");
+		var zoomOut = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, projectWindow, "RibbonZoomOut");
+		var undoBeforeBoundary = fixture.project.getUndoController().getUndoNames(10);
+		SwingUtilities.invokeAndWait(() -> {
+			view[0].getSpreadSheet().requestFocusInWindow();
+			for (int step = 0; step < 64 && view[0].canZoomIn(); step++) view[0].zoomIn();
+			assertFalse(view[0].canZoomIn(), "fixture did not reach the upper boundary");
+			view[0].zoomOut();
+			projectManager.setZoomButtons();
+			assertTrue(zoomIn.isEnabled());
+		});
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_DIVIDE);
+		robot.keyRelease(KeyEvent.VK_DIVIDE);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.waitForIdle();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(view[0].canZoomIn(), "keyboard did not reach the upper boundary");
+			assertFalse(zoomIn.isEnabled(), "keyboard left the ribbon Zoom In enabled at the boundary");
+		});
+		clickZoomControl(robot, zoomOut);
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(view[0].canZoomIn() && zoomIn.isEnabled(), "the ribbon command did not leave the boundary");
+			assertEquals(undoBeforeBoundary, fixture.project.getUndoController().getUndoNames(10));
+		});
+	}
+
+	private static void clickZoomControl(Robot robot, javax.swing.AbstractButton button) throws Exception {
+		Point[] center = new Point[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Point origin = button.getLocationOnScreen();
+			center[0] = new Point(origin.x + button.getWidth() / 2, origin.y + button.getHeight() / 2);
+		});
+		robot.mouseMove(center[0].x, center[0].y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
 	}
 
 	/** Physical wheel coverage from both synchronized panes; each gesture has one observable owner. */
@@ -760,12 +802,32 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long monday = utc("2026-06-08T08:00:00Z");
 		Fixture f = createFixture(kind.code(), true, false, monday, monday);
 		Robot robot = showLinkedTable(f);
+		SwingUtilities.invokeAndWait(() -> gantt.durationFeedback().bind(f.sheet));
 		editLinkedCell(robot, f.sheet, f.predecessor, "Field.start", "2026/06/10");
 		assertLinkedSchedule(f, kind, 10, 12, afterStart);
 		editLinkedCell(robot, f.sheet, f.predecessor, "Field.duration", "4");
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(gantt.durationFeedback().highlights(f.predecessor));
+			var cue = gantt.durationFeedback();
+			var metrics = f.sheet.getFontMetrics(f.sheet.getFont());
+			assertEquals("", cue.labelFor(metrics, 1), "no clipped badge on a narrow chart");
+			String label = cue.labelFor(metrics, 2000);
+			if (afterStart != afterDuration) {
+				assertTrue(label.contains("1"), "the cue reports exactly one moved successor");
+				assertEquals(label, f.sheet.getAccessibleContext().getAccessibleDescription());
+				String shorter = cue.labelFor(metrics, metrics.stringWidth(label) - 1);
+				assertFalse(shorter.isEmpty());
+				assertTrue(metrics.stringWidth(shorter) < metrics.stringWidth(label));
+			} else {
+				assertEquals("", label, "an unchanged successor must not produce a cue");
+			}
+			assertEquals(afterStart != afterDuration, gantt.durationFeedback().highlights(f.successor),
+				"Only a successor whose dates actually moved should be marked");
+		});
 		assertLinkedSchedule(f, kind, 10, 15, afterDuration);
 		// A Finish immediately after Duration keeps four working days and moves Start.
 		editLinkedCell(robot, f.sheet, f.predecessor, "Field.finish", "2026/06/17");
+		SwingUtilities.invokeAndWait(() -> assertFalse(gantt.durationFeedback().highlights(f.successor)));
 		assertLinkedSchedule(f, kind, 12, 17, afterFinish);
 	}
 
