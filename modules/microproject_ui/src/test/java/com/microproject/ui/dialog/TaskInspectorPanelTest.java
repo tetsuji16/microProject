@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.field.FieldContext;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -137,6 +139,93 @@ class TaskInspectorPanelTest {
 			assertTrue(tracking.contains(java.text.MessageFormat.format(Messages.getString("TaskInspector.ConstraintValue"),
 				task.getConstraintTypeKind(), constraintText)), tracking);
 		});
+	}
+
+	@Test
+	void duplicateNamedPredecessorsAreToldApartByIdAndHierarchyAndLinkTheirOwnTask() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("inspector-dup", undo), undo);
+		project.initialize(false, false);
+		NormalTask phaseA = new NormalTask(project);
+		phaseA.setName("Phase A");
+		project.connectTask(phaseA);
+		NormalTask phaseB = new NormalTask(project);
+		phaseB.setName("Phase B");
+		project.connectTask(phaseB);
+		NormalTask designA = new NormalTask(project);
+		designA.setName("Design");
+		project.connectTask(designA);
+		designA.setWbsParent(phaseA);
+		NormalTask designB = new NormalTask(project);
+		designB.setName("Design");
+		project.connectTask(designB);
+		designB.setWbsParent(phaseB);
+		designB.setId(1234); // an ID of four digits is shown without a grouping separator
+		NormalTask unique = new NormalTask(project);
+		unique.setName("Unique predecessor");
+		project.connectTask(unique);
+		NormalTask successor = new NormalTask(project);
+		successor.setName("Build");
+		project.connectTask(successor);
+		DependencyService.getInstance().newDependency(designA, successor, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(designB, successor, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(unique, successor, DependencyType.FS, 0L, this);
+		long start = successor.getStart();
+		boolean dirty = project.needsSaving();
+		boolean canUndo = undo.canUndo();
+		java.util.List<Object> navigated = new java.util.ArrayList<>();
+
+		SwingUtilities.invokeAndWait(() -> {
+			TaskInspectorPanel panel = new TaskInspectorPanel(navigated::add, t -> { }, t -> false);
+			panel.showTask(successor);
+			java.util.List<JButton> links = new java.util.ArrayList<>();
+			collectButtons(panel, links);
+			JButton a = null;
+			JButton b = null;
+			for (JButton link : links) {
+				String tip = link.getToolTipText();
+				if (tip != null && tip.contains("Phase A")) a = link;
+				if (tip != null && tip.contains("Phase B")) b = link;
+				if (link.getText().contains("Unique predecessor")) assertEquals(null, link.getToolTipText());
+			}
+			assertTrue(a != null && b != null, "duplicate-name links must carry the hierarchy: " + renderedButtons(links));
+			assertTrue(!a.getText().equals(b.getText()), a.getText());
+			assertTrue(a.getText().contains("ID " + designA.getId()), a.getText());
+			assertTrue(b.getText().contains("ID 1234,") || b.getText().contains("ID 1234、"), b.getText());
+			assertEquals(a.getToolTipText(), a.getAccessibleContext().getAccessibleName());
+			a.doClick();
+			panel.showTask(designA);
+			panel.showTask(successor);
+			links.clear();
+			collectButtons(panel, links);
+			for (JButton link : links)
+				if (link.getToolTipText() != null && link.getToolTipText().contains("Phase B")) link.doClick();
+			assertEquals(java.util.List.of(designA, designB), navigated);
+		});
+		assertEquals(start, successor.getStart());
+		assertEquals(dirty, project.needsSaving());
+		assertEquals(canUndo, undo.canUndo());
+	}
+
+	@Test
+	void duplicateNameIdentityTextHasEnglishAndJapaneseValues() {
+		for (String key : new String[] { "TaskInspector.PredecessorIdentity", "TaskInspector.PredecessorDocument", "TaskInspector.TopLevel" }) {
+			assertTrue(ResourceBundle.getBundle("com.microproject.i18n.client", Locale.ROOT).containsKey(key), key);
+			assertTrue(ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE).containsKey(key), key);
+		}
+		assertEquals("文書: {0}", ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE)
+			.getString("TaskInspector.PredecessorDocument"));
+	}
+
+	private static void collectButtons(Container container, java.util.List<JButton> out) {
+		for (Component component : container.getComponents()) {
+			if (component instanceof JButton button) out.add(button);
+			if (component instanceof Container nested) collectButtons(nested, out);
+		}
+	}
+
+	private static String renderedButtons(java.util.List<JButton> buttons) {
+		return buttons.stream().map(b -> b.getText() + "|" + b.getToolTipText()).toList().toString();
 	}
 
 	private static String renderedText(Container container) {
