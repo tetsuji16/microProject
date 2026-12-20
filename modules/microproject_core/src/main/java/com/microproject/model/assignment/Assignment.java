@@ -34,9 +34,7 @@ import java.util.function.Predicate;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 
 import com.microproject.algorithm.CollectionIntervalGenerator;
@@ -133,8 +131,7 @@ import com.microproject.util.Environment;
 public final class Assignment implements Schedule, Association, Allocation, Delayable, HasTimeDistributedData, TimeDistributedFields, UsageDetailFields, EarnedValueValues, EarnedValueFields, AssignmentSpecificFields, HasKey, BelongsToDocument, HasRequestDemandType,UpdatesFromTimesheet, CanSupplyRateUnit, HasCostRateIndex, Cloneable, DataObject  {
 	static final long serialVersionUID = 56779404923241L;
 	AssignmentDetail detail = null;
-	private transient Map<Integer, BaselineValues> importedBaselineValues;
-	private transient boolean preserveImportedProfilesDuringMutation;
+	private transient AssignmentImportedProfile importedProfile = new AssignmentImportedProfile();
 	private transient HasKeyImpl hasKey = new HasKeyImpl(true,this); //local ids only for assignments
 	/**
 	 * Issue #227: created timestamp persisted on the object (not the transient
@@ -2051,7 +2048,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
  */	private AssignmentDetail newDetail() {
 			requireEditableSchedule();
 			detail = cloneDetail();
-			if (!preserveImportedProfilesDuringMutation)
+			if (importedProfile.dropsTimephasedWorkOnEdit())
 				detail.clearImportedTimephasedWork();
 			if (getTask() != null)
 				getTask().setDirty(true);
@@ -2204,6 +2201,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	    s.defaultReadObject();
 	    hasKey=HasKeyImpl.deserialize(s,this);
 	    initializeFacades();
+	    importedProfile = new AssignmentImportedProfile();
 	    timesheet = AssignmentTimesheetState.deserialized();
 	    // Issue #227: old .pod files deserialize `created` as null; keep the
 	    // previous regenerated behavior so they still load.
@@ -2224,8 +2222,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			a.initializeFacades();
 			a.timesheet = timesheet.copy();
 			a.setName(getName());
-			a.importedBaselineValues = importedBaselineValues == null
-				? null : new HashMap<>(importedBaselineValues);
+			a.importedProfile = importedProfile.copy();
 			a.detail=a.cloneDetail();
 			a.levelingProjection = false;
 			return a;
@@ -2305,20 +2302,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	private void storeImportedBaselineValues(Integer baselineId, Long start, Long finish, Long work) {
-		if (importedBaselineValues == null)
-			importedBaselineValues = new HashMap<>();
-		importedBaselineValues.put(baselineId, new BaselineValues(start, finish, work));
+		importedProfile.putBaselineValues(baselineId.intValue(), start, finish, work);
 	}
 
 	/** Returns the anchored baseline assignment values or assignment-only imported scalar values. */
 	public BaselineValues getBaselineValues(int slot) {
 		checkBaselineSlot(slot);
 		Integer baselineId = Integer.valueOf(slot);
-		if (importedBaselineValues != null) {
-			BaselineValues imported = importedBaselineValues.get(baselineId);
-			if (imported != null)
-				return imported;
-		}
+		BaselineValues imported = importedProfile.baselineValues(slot);
+		if (imported != null)
+			return imported;
 		Assignment baseline = detail.getTask().getBaselineAssignment(getResource(), baselineId, false);
 		if (baseline != null) {
 			Long start = baseline.getStart() == 0L ? null : Long.valueOf(baseline.getStart());
@@ -2335,7 +2328,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	/** Returns the imported scalar values independently of the anchored snapshot. */
 	public BaselineValues getImportedBaselineValues(int slot) {
 		checkBaselineSlot(slot);
-		return importedBaselineValues == null ? null : importedBaselineValues.get(Integer.valueOf(slot));
+		return importedProfile.baselineValues(slot);
 	}
 
 	/** Restores imported scalar metadata without changing the anchored task snapshot. */
@@ -2348,11 +2341,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	/** Removes imported scalar presence data after a task snapshot replaces that slot. */
 	public void clearImportedBaselineValues(int slot) {
 		checkBaselineSlot(slot);
-		if (importedBaselineValues == null)
-			return;
-		importedBaselineValues.remove(Integer.valueOf(slot));
-		if (importedBaselineValues.isEmpty())
-			importedBaselineValues = null;
+		importedProfile.dropBaselineValues(slot);
 	}
 
 	private void clearImportedBaselineValuesForBaselineMutation() {
@@ -2481,13 +2470,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	private void withImportedProfilesPreserved(Runnable mutation) {
-		boolean previous = preserveImportedProfilesDuringMutation;
-		preserveImportedProfilesDuringMutation = true;
-		try {
-			mutation.run();
-		} finally {
-			preserveImportedProfilesDuringMutation = previous;
-		}
+		importedProfile.preserveTimephasedWorkDuring(mutation);
 	}
 	public boolean isReadOnlyWork(FieldContext fieldContext) {
 		if (recordedTotals() != null) return true;
