@@ -105,7 +105,10 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		click(robot, screenBounds(viewTab));
 		GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab click did not select the View ribbon");
 		clickCommand(robot, "RibbonTimeline");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "Timeline did not open");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline pane did not open");
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane must not steal editing context");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "clicking Timeline must activate its editing context");
 		com.microproject.ui.dialog.TimelineDialogBox timeline = onEdt(() -> manager.getActiveTimelineDialog());
 		AbstractButton timelineTab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("TimelineFormat.contextualTitle"));
 		click(robot, screenBounds(timelineTab));
@@ -281,6 +284,32 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonTeamPlannerTextStyles");
 		confirmDialog(robot, dialog -> ((javax.swing.JSpinner) find(dialog, javax.swing.JSpinner.class).get(0)).setValue(15));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().getTextStyle().size() == 15), "Text Styles did not set the text size");
+		// The pane and the checkbox belong to the document, not the shared ribbon.
+		DocumentFrame first = onEdt(manager::getCurrentFrame);
+		DocumentFrame.Workspace saved = onEdt(() -> (DocumentFrame.Workspace) first.createWorkspace(0));
+		assertTrue(saved.isTimelineVisible());
+		Project other = project();
+		DocumentFrame second = onEdt(() -> manager.addProjectFrame(other));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == second && second.getActiveTopView() != null),
+			"second document did not activate");
+		assertFalse(onEdt(second::isTimelineVisible));
+		assertFalse(onEdt(this::timelineChecked));
+		onEdt(() -> {
+			// Simulate an old workspace saved when Timeline WAS the exclusive top view.
+			saved.setTimelineVisible(false);
+			saved.setTopViewName(com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE);
+			first.restoreWorkspace(saved, 0);
+			return null;
+		});
+		assertTrue(onEdt(first::isTimelineVisible));
+		assertFalse(onEdt(second::isTimelineVisible));
+		assertFalse(onEdt(this::timelineChecked), "background restoration must not check the front document's ribbon");
+		onEdt(() -> { manager.setCurrentFrame(first); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(this::timelineChecked), "returning to the first document must restore its check");
+		assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, onEdt(first::getTopViewId));
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "legacy restoration must not steal task editing");
+		onEdt(() -> { manager.setCurrentFrame(second); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
 	}
 
 	/**
@@ -483,7 +512,10 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		click(robot, screenBounds(viewTab));
 		GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab did not open");
 		clickCommand(robot, "RibbonTimeline");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "Timeline did not open");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline pane did not open");
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane must not steal editing context");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "clicking Timeline must activate its editing context");
 		TimelineDialogBox timeline = onEdt(manager::getActiveTimelineDialog);
 		AbstractButton timelineTab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("TimelineFormat.contextualTitle"));
 		click(robot, screenBounds(timelineTab));
@@ -637,6 +669,11 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			project.getTaskOutlines().addToAll(task, null);
 		}
 		return project;
+	}
+
+	private boolean timelineChecked() {
+		return Boolean.TRUE.equals(manager.getMenuManager().getActionFromId(
+			com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE).getValue(javax.swing.Action.SELECTED_KEY));
 	}
 
 	private void clickCommand(Robot robot, String commandId) throws Exception {

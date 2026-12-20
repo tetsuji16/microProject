@@ -567,7 +567,10 @@ public class DocumentFrame extends NamedFrame implements
 
 	private JSplitPane timelineSplit;
 	private final ResourceGraphPaneFocus timelineFocus = new ResourceGraphPaneFocus(() -> this, () -> timelineView,
-		() -> getGraphicManager().updateRibbonContext(getRibbonContextViewId()), () -> {});
+		() -> {
+			if (getGraphicManager().getCurrentFrame() == this)
+				getGraphicManager().updateRibbonContext(getRibbonContextViewId());
+		}, null);
 
 	public boolean isTimelineVisible() {
 		return timelineSplit != null && timelineSplit.getTopComponent() != null;
@@ -596,8 +599,9 @@ public class DocumentFrame extends NamedFrame implements
 			timelineSplit = null;
 			add(taskInspectorSplit, BorderLayout.CENTER);
 		}
-		timelineFocus.track(show);
-		menuManager.setActionSelected(ACTION_TIMELINE, show);
+		timelineFocus.track(show, false);
+		if (getGraphicManager().getCurrentFrame() == this)
+			menuManager.setActionSelected(ACTION_TIMELINE, show);
 		revalidate();
 		repaint();
 	}
