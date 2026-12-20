@@ -24,6 +24,7 @@
 package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Calendar;
@@ -38,6 +39,27 @@ import com.microproject.model.task.RecurringTaskSpec;
 import com.microproject.util.DateTime;
 
 class RecurringTaskDialogTest {
+	@Test
+	void intervalIsPassedToSpecAndInvalidValuesAreRejected() {
+		RecurringTaskDialog.ValidationResult ok = intervalResult("2");
+		assertTrue(ok.isValid());
+		assertEquals(2, ok.getSpec().getInterval());
+		for (String bad : new String[] { "", "  ", "0", "-1", "x", "1.5" }) {
+			RecurringTaskDialog.ValidationResult result = intervalResult(bad);
+			assertFalse(result.isValid(), bad);
+			assertEquals("RecurringTaskDialog.ErrorInterval", result.getErrorKey());
+		}
+		assertEquals(1, RecurringTaskDialog.validateAndBuildSpec(new RecurringTaskDialog.SpecInput(
+			"D", date(2026, Calendar.JUNE, 1), "1d", RecurringTaskSpec.PatternType.DAILY,
+			Collections.<Integer>emptySet(), false, null, 3)).getSpec().getInterval());
+	}
+
+	private static RecurringTaskDialog.ValidationResult intervalResult(String interval) {
+		return RecurringTaskDialog.validateAndBuildSpec(new RecurringTaskDialog.SpecInput(
+			"D", date(2026, Calendar.JUNE, 1), "1d", RecurringTaskSpec.PatternType.DAILY,
+			Collections.<Integer>emptySet(), false, null, 3, null, interval));
+	}
+
 	@Test
 	void buildsDailySpecFromValidatedInput() {
 		RecurringTaskDialog.ValidationResult result = RecurringTaskDialog.validateAndBuildSpec(
@@ -111,7 +133,22 @@ class RecurringTaskDialogTest {
 		assertEquals("RecurringTaskDialog.ErrorWeekdays", result.getErrorKey());
 	}
 
-	private Date date(int year, int month, int dayOfMonth) {
+	@Test
+	void carriesTheChosenCalendarIdAndRejectsAnUnavailableOne() {
+		RecurringTaskDialog.SpecInput input = new RecurringTaskDialog.SpecInput("Night", date(2030, Calendar.JUNE, 3), "2h",
+			RecurringTaskSpec.PatternType.DAILY, Collections.<Integer>emptySet(), false, null, 2, Long.valueOf(42L));
+
+		RecurringTaskDialog.ValidationResult found = RecurringTaskDialog.validateAndBuildSpec(input,
+			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, id -> id == 42L);
+		assertTrue(found.isValid());
+		assertEquals(Long.valueOf(42L), found.getSpec().getCalendarId());
+
+		RecurringTaskDialog.ValidationResult missing = RecurringTaskDialog.validateAndBuildSpec(input,
+			com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS, id -> false);
+		assertEquals("RecurringTaskDialog.ErrorCalendar", missing.getErrorKey());
+	}
+
+	private static Date date(int year, int month, int dayOfMonth) {
 		long value = CalendarOption.getInstance().makeValidStart(
 			DateTime.calendarInstance(year, month, dayOfMonth).getTimeInMillis(),
 			true);

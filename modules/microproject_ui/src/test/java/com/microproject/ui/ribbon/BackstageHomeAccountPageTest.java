@@ -28,7 +28,9 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -151,6 +153,79 @@ class BackstageHomeAccountPageTest {
 			assertFalse(labels.getString("FileBackstage.account.checkForUpdates").isBlank());
 			assertFalse(labels.getString("FileBackstage.account.theme.dark").isBlank());
 		}
+	}
+
+	@Test
+	void homeRecentListUsesSingleSelectionMode() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JButton newProject = new JButton("New project");
+			newProject.setName("officeBackstageCommand-RibbonNewProject");
+			RecentProjectStore.Entry e1 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Roadmap.mpo"), OPENED, false, true);
+			RecentProjectStore.Entry e2 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Budget.mpo"), OPENED, false, true);
+			BackstageHomePage page = new BackstageHomePage(newProject, List.of(e1, e2), value -> { }, BackstageHomeAccountPageTest::label);
+			@SuppressWarnings("unchecked")
+			JList<RecentProjectStore.Entry> list = (JList<RecentProjectStore.Entry>) named(page, "officeBackstageHomeRecentList");
+			assertEquals(ListSelectionModel.SINGLE_SELECTION, list.getSelectionMode(),
+					"Home recent list must use single selection mode");
+		});
+	}
+
+	@Test
+	void homeCtrlAndShiftDoNotEnableMultiSelection() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JButton newProject = new JButton("New project");
+			newProject.setName("officeBackstageCommand-RibbonNewProject");
+			RecentProjectStore.Entry e1 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Roadmap.mpo"), OPENED, false, true);
+			RecentProjectStore.Entry e2 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Budget.mpo"), OPENED, false, true);
+			RecentProjectStore.Entry e3 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Plan.mpo"), OPENED, false, true);
+			BackstageHomePage page = new BackstageHomePage(newProject, List.of(e1, e2, e3), value -> { }, BackstageHomeAccountPageTest::label);
+			@SuppressWarnings("unchecked")
+			JList<RecentProjectStore.Entry> list = (JList<RecentProjectStore.Entry>) named(page, "officeBackstageHomeRecentList");
+			list.setSize(240, 156);
+
+			// Simulate Shift+Click to extend selection - should not work in single selection mode
+			list.setSelectedIndex(0);
+			list.dispatchEvent(new java.awt.event.MouseEvent(list, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+					java.awt.event.InputEvent.SHIFT_DOWN_MASK, 5, 60, 1, false, java.awt.event.MouseEvent.BUTTON1));
+			assertEquals(1, list.getSelectedIndices().length, "Shift+Click must not extend selection");
+
+			// Simulate Ctrl+Click to toggle selection - should not work in single selection mode
+			list.setSelectedIndex(0);
+			list.dispatchEvent(new java.awt.event.MouseEvent(list, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+					java.awt.event.InputEvent.CTRL_DOWN_MASK, 5, 110, 1, false, java.awt.event.MouseEvent.BUTTON1));
+			assertEquals(1, list.getSelectedIndices().length, "Ctrl+Click must not toggle selection");
+		});
+	}
+
+	@Test
+	void homeEnterWithEmptySelectionDoesNotOpen() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JButton newProject = new JButton("New project");
+			newProject.setName("officeBackstageCommand-RibbonNewProject");
+			RecentProjectStore.Entry e1 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Roadmap.mpo"), OPENED, false, true);
+			RecentProjectStore.Entry e2 = new RecentProjectStore.Entry(
+					Path.of("C:/work/Budget.mpo"), OPENED, false, true);
+			List<RecentProjectStore.Entry> opened = new ArrayList<>();
+			BackstageHomePage page = new BackstageHomePage(newProject, List.of(e1, e2), opened::add, BackstageHomeAccountPageTest::label);
+			@SuppressWarnings("unchecked")
+			JList<RecentProjectStore.Entry> list = (JList<RecentProjectStore.Entry>) named(page, "officeBackstageHomeRecentList");
+			list.setSize(240, 104);
+			list.clearSelection();
+
+			Object binding = list.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(
+					javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0));
+			assertNotNull(binding);
+			list.getActionMap().get(binding).actionPerformed(
+					new java.awt.event.ActionEvent(list, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter"));
+
+			assertTrue(opened.isEmpty(), "Enter with empty selection must not open any project");
+		});
 	}
 
 	@Test

@@ -124,6 +124,7 @@ import com.microproject.model.time.MutableInterval;
 import com.microproject.persistence.data.DataObject;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
+import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
 /**
  * Class representing resource assignments
@@ -145,10 +146,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	private transient Date cachedStart = null;
 	private transient Date cachedEnd = null;
-	private transient int timesheetStatus = TimesheetStatus.Kind.NO_DATA.code();
-	private transient long lastTimesheetUpdate = 0;
-	private transient int workflowState = AssignmentWorkflowState.Kind.NEW.mask();
-	private transient boolean timesheetAssignment = false;
+	private transient AssignmentTimesheetState timesheet = AssignmentTimesheetState.created();
 	private transient TimeFacade timeFacade = new TimeFacade();
 	private transient CostFacade costFacade = new CostFacade();
 	private transient ContourFacade contourFacade = new ContourFacade();
@@ -652,8 +650,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	boolean hasOrdinaryReplacementTimesheetHistory() {
-		return timesheetAssignment || lastTimesheetUpdate != 0L || getTimesheetAssignment() != null
-			|| timesheetStatus != TimesheetStatus.Kind.NO_DATA.code();
+		return timesheet.hasHistory() || getTimesheetAssignment() != null;
 	}
 
 	boolean isFlatOrdinaryReplacementSource() {
@@ -1371,6 +1368,26 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		boolean changed = detail.splitForLeveling(eventSource, from, to);
 		if (changed && getTask() != null)
 			getTask().recalculate(eventSource);
+		return changed;
+	}
+
+	/** Copies scheduling inputs while reserving split mutations for the detached projection. */
+	public Assignment copyForLevelingProjection() {
+		Assignment projection = (Assignment) clone();
+		projection.levelingProjection = true;
+		return projection;
+	}
+
+	private transient boolean levelingProjection;
+
+	/** Splits only the projection's contour and never recalculates its live owning task. */
+	public boolean splitLevelingProjection(long from, long to) {
+		if (!levelingProjection)
+			throw new IllegalStateException("Not a detached leveling projection");
+		if (isReadOnly()) return false; // preserve ScheduleService's assignment preflight
+		AssignmentDetail before = cloneDetail();
+		boolean changed = detail.splitForLeveling(this, DateTime.hourFloor(from), DateTime.hourFloor(to));
+		if (!changed) detail = before;
 		return changed;
 	}
 
@@ -2187,6 +2204,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	    s.defaultReadObject();
 	    hasKey=HasKeyImpl.deserialize(s,this);
 	    initializeFacades();
+	    timesheet = AssignmentTimesheetState.deserialized();
 	    // Issue #227: old .pod files deserialize `created` as null; keep the
 	    // previous regenerated behavior so they still load.
 	    if (created == null) created = new Date();
@@ -2204,10 +2222,12 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			Assignment a=(Assignment)super.clone();
 			a.hasKey=new HasKeyImpl(true,a);
 			a.initializeFacades();
+			a.timesheet = timesheet.copy();
 			a.setName(getName());
 			a.importedBaselineValues = importedBaselineValues == null
 				? null : new HashMap<>(importedBaselineValues);
 			a.detail=a.cloneDetail();
+			a.levelingProjection = false;
 			return a;
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError();
@@ -2628,39 +2648,42 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 
-	public final int getTimesheetStatus() {
+	/** The timesheet copy's state when there is one, otherwise this assignment's own state. */
+	private AssignmentTimesheetState effectiveTimesheetState() {
 		Assignment ts = getTimesheetAssignment();
-		if (ts != null)
-			return ts.timesheetStatus;
-		return timesheetStatus;
+		return ts != null ? ts.timesheet : timesheet;
+	}
+
+	public final int getTimesheetStatus() {
+		return effectiveTimesheetState().status();
 	}
 	public final TimesheetStatus.Kind getTimesheetStatusKind() {
-		return TimesheetStatus.Kind.fromCodeOrNull(getTimesheetStatus());
+		return effectiveTimesheetState().statusKind();
 	}
 	public final void setTimesheetStatus(int timesheetStatus) {
-		this.timesheetStatus = timesheetStatus;
+		timesheet.setStatus(timesheetStatus);
 	}
 	public final void setTimesheetStatus(TimesheetStatus.Kind timesheetStatus) {
-		this.timesheetStatus = java.util.Objects.requireNonNull(timesheetStatus, "timesheetStatus").code();
+		timesheet.setStatus(timesheetStatus);
 	}
 	public final long getLastTimesheetUpdate() {
-		return lastTimesheetUpdate;
+		return timesheet.lastUpdate();
 	}
 	public final void setLastTimesheetUpdate(long lastTimesheetUpdate) {
-		this.lastTimesheetUpdate = lastTimesheetUpdate;;
+		timesheet.setLastUpdate(lastTimesheetUpdate);
 	}
 	public boolean isPendingTimesheetUpdate() {
-		return (getTimesheetStatusKind() == TimesheetStatus.Kind.VALIDATED);
+		return effectiveTimesheetState().isValidated();
 	}
 	public String getTimesheetStatusName() {
 		return TimesheetHelper.getStatusName(getTimesheetStatusKind());
 	}
 
 	public final boolean isTimesheetAssignment() {
-		return timesheetAssignment;
+		return timesheet.isTimesheetAssignment();
 	}
 	public final void setTimesheetAssignment(boolean timesheetAssignment) {
-		this.timesheetAssignment = timesheetAssignment;
+		timesheet.setTimesheetAssignment(timesheetAssignment);
 	}
 
 	public Assignment getTimesheetAssignment() {
@@ -2710,18 +2733,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	private void integrateTimesheetUpdate(long timesheetUpdateDate) {
 		Assignment ts = getTimesheetAssignment();
-		setTimesheetStatus(TimesheetStatus.Kind.INTEGRATED);
-		lastTimesheetUpdate = timesheetUpdateDate;
-		ts.setTimesheetStatus(TimesheetStatus.Kind.INTEGRATED);
-		ts.lastTimesheetUpdate = timesheetUpdateDate;
+		timesheet.markIntegrated(timesheetUpdateDate);
+		ts.timesheet.markIntegrated(timesheetUpdateDate);
 	}
 
 	private boolean isTimesheetStatusNot(TimesheetStatus.Kind expectedStatus) {
-		return getTimesheetStatusKind() != expectedStatus;
+		return effectiveTimesheetState().statusIsNot(expectedStatus);
 	}
 
 	private boolean isValidatedTimesheetAssignment(Assignment assignment) {
-		return assignment != null && assignment.getTimesheetStatusKind() == TimesheetStatus.Kind.VALIDATED;
+		return assignment != null && assignment.effectiveTimesheetState().isValidated();
 	}
 	public String getTimesheetStatusStyle() { // used for display style in web
 		return TimesheetHelper.getTimesheetStatusStyle(getTimesheetStatusKind());
@@ -2765,20 +2786,20 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 
 	public final int getWorkflowState() {
-		return workflowState;
+		return timesheet.workflowMask();
 	}
 
 	public final java.util.EnumSet<AssignmentWorkflowState.Kind> getWorkflowStateKinds() {
-		return AssignmentWorkflowState.kindsFromMask(workflowState);
+		return timesheet.workflowKinds();
 	}
 
 
 	public final void setWorkflowState(int workflowState) {
-		this.workflowState = workflowState;
+		timesheet.setWorkflowMask(workflowState);
 	}
 
 	public final void setWorkflowStateKinds(java.util.Set<AssignmentWorkflowState.Kind> workflowStateKinds) {
-		this.workflowState = AssignmentWorkflowState.maskFromKinds(workflowStateKinds);
+		timesheet.setWorkflowKinds(workflowStateKinds);
 	}
 
 	public void setTaskAndResource(Task task, Resource resource) {

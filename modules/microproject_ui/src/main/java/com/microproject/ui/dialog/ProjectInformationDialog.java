@@ -272,11 +272,4 @@ public class ProjectInformationDialog extends InformationDialog {
 			updateAll();
 	}	
 
-	public void onOk() {
-		if (!bind(false))
-			return;
-		setDialogResult(javax.swing.JOptionPane.OK_OPTION);
-		setVisible(false);
-	}
-
 }
