@@ -73,7 +73,7 @@ public final class RecurringTaskGenerator {
 		while (!reachedRangeLimit(spec, occurrences.size(), cursor.getTimeInMillis(), endBoundary)) {
 			if (++generationAttempts > MAX_GENERATION_ATTEMPTS)
 				throw new IllegalStateException("Recurring task generation exceeded safety limit");
-			Long candidate = nextCandidate(spec, cursor, normalizedStart, targetDayOfMonth);
+			Long candidate = nextCandidate(spec, cursor, normalizedStart, targetDayOfMonth, endBoundary);
 			if (candidate == null)
 				continue;
 			long adjustedStart = calendar.adjustInsideCalendar(candidate.longValue(), false);
@@ -118,33 +118,40 @@ public final class RecurringTaskGenerator {
 		RecurringTaskSpec spec,
 		GregorianCalendar cursor,
 		long normalizedStart,
-		int targetDayOfMonth) {
+		int targetDayOfMonth,
+		long endBoundary) {
 		switch (spec.getPatternType()) {
 		case DAILY:
-			return nextDailyCandidate(cursor);
+			return nextDailyCandidate(cursor, spec.getInterval());
 		case WEEKLY:
-			return nextWeeklyCandidate(spec, cursor, normalizedStart);
+			return nextWeeklyCandidate(spec, cursor, normalizedStart, endBoundary);
 		case MONTHLY:
-			return nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth);
+			return nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth, spec.getInterval());
 		default:
 			throw new IllegalArgumentException("Unsupported pattern type " + spec.getPatternType());
 		}
 	}
 
-	private static Long nextDailyCandidate(GregorianCalendar cursor) {
+	private static Long nextDailyCandidate(GregorianCalendar cursor, int interval) {
 		long daily = cursor.getTimeInMillis();
-		cursor.add(Calendar.DAY_OF_MONTH, 1);
+		cursor.add(Calendar.DAY_OF_MONTH, interval);
 		return Long.valueOf(daily);
 	}
 
 	private static Long nextWeeklyCandidate(
 		RecurringTaskSpec spec,
 		GregorianCalendar cursor,
-		long normalizedStart) {
+		long normalizedStart,
+		long endBoundary) {
 		while (true) {
 			long weekly = cursor.getTimeInMillis();
+			if (weekly > endBoundary)
+				return null;
 			int dayOfWeek = cursor.get(Calendar.DAY_OF_WEEK);
+			// Jump directly to the next active week when the current one ends.
 			cursor.add(Calendar.DAY_OF_MONTH, 1);
+			if (cursor.get(Calendar.DAY_OF_WEEK) == cursor.getFirstDayOfWeek() && spec.getInterval() > 1)
+				cursor.add(Calendar.WEEK_OF_YEAR, spec.getInterval() - 1);
 			if (weekly >= normalizedStart && spec.getWeeklyDays().contains(Integer.valueOf(dayOfWeek)))
 				return Long.valueOf(weekly);
 		}
@@ -153,11 +160,12 @@ public final class RecurringTaskGenerator {
 	private static Long nextMonthlyCandidate(
 		GregorianCalendar cursor,
 		long normalizedStart,
-		int targetDayOfMonth) {
+		int targetDayOfMonth,
+		int interval) {
 		while (true) {
 			GregorianCalendar candidate = createMonthlyCandidate(cursor);
 			int maxDay = candidate.getActualMaximum(Calendar.DAY_OF_MONTH);
-			cursor.add(Calendar.MONTH, 1);
+			cursor.add(Calendar.MONTH, interval);
 			cursor.set(Calendar.DAY_OF_MONTH, 1);
 			if (targetDayOfMonth > maxDay)
 				continue;
