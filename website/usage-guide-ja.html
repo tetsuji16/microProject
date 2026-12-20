@@ -43,7 +43,7 @@
 <a href="ccpm-sample-guide-ja.html">CCPM実習サンプル</a>
 </nav>
 <h1>microProject 使い方</h1>
-<p>対象：最新の安定版と現在の実装（2026年10月12日）。Windowsのタスク表・ガント・CCPMの基本操作を説明します。Linux x64 と macOS Apple Silicon 向け配布は今後のリリースで追加予定です。Microsoft Projectとの完全互換は開発目標であり、すべての操作・形式の互換を保証するものではありません。</p>
+<p>対象：最新の安定版 0.1.0.1368（2026年12月19日公開）。タスク表・ガント・CCPMの基本操作を説明します。Windows 版のほか、Linux x64 と macOS Apple Silicon 向けの版も<a href="index.html#download">ダウンロードページ</a>から入手できます。画面の例は最新版で撮影したもので、ウィンドウ枠の見た目は OS によって異なります。Microsoft Projectとの完全互換は開発目標であり、すべての操作・形式の互換を保証するものではありません。</p>
 <nav>
 <a href="#start">起動・保存</a>
 <a href="#tasks">タスク表</a>
@@ -57,11 +57,26 @@
 <ol>
 <li>
 <a href="index.html#download">ダウンロードページ</a>で最新の安定版を選びます。ベータ版は配布していません。MSIはインストーラーを実行、Portable ZIPは全ファイルを展開してmicroProject.cmd（またはmicroProject.exe）を実行します。配布物にはJava実行環境を同梱しています。</li>
-<li>Ctrl+Nで新規プロジェクトを作成し、名前・開始日を設定します。既存ファイルはCtrl+Oで開きます。</li>
-<li>Ctrl+Sで保存します。CCPM設定・履歴を保持するには保存形式に.mpo（MPOF）を選びます。.podにはCCPM拡張状態を保存しません。</li>
+<li>起動すると「何をしますか」画面が表示されます。<strong>プロジェクトの作成</strong>で新規作成、<strong>プロジェクトを開く</strong>で既存ファイルを開きます。右側の<strong>最近使ったプロジェクトとピン留め</strong>から選んで<strong>選択項目を開く</strong>こともできます。不要な履歴は複数選択して<strong>一覧から削除</strong>できます。<strong>テンプレートから作成</strong>では、テンプレートを選んで<strong>テンプレートプロジェクトを作成</strong>を押します。</li>
+<li>新規作成では<strong>新規プロジェクト</strong>画面でプロジェクト名、管理者、開始日、リソース プール、メモを入力して OK を押します。<strong>先行スケジュール</strong>のチェックを外すと、終了日から逆算する計画になります。キーボードでは Ctrl+N で新規作成、Ctrl+O で開きます。</li>
+<li>Ctrl+S、またはタイトルバー左の保存ボタンで保存します。標準の保存形式は .mpo（MPOF）で、CCPM設定・履歴もこの形式に保存されます。<strong>自動保存</strong>のスイッチで自動保存の有無を切り替えられます。</li>
 <li>初回はコピーまたはサンプルで試し、保存したファイルを開き直して内容を確認します。</li>
 </ol>
-<p>既存のMPP/XML/POD等は「開く」から読み込みます。読込・書出しの対応は形式ごとに異なります。更新用の元ファイルを別途保管してください。</p>
+<p>既存のMPP/XML/POD等は「開く」から読み込みます。MPPは開くだけ、PODは旧形式の読み込みだけに対応しています。読込・書出しの対応は形式ごとに異なるので、元ファイルは別途保管し、編集後は .mpo で保存してください。</p>
+<figure>
+<img src="images/usage-start-ja.png" width="1084" height="570" loading="lazy" alt="起動直後の「何をしますか」画面。プロジェクトの作成、プロジェクトを開く、テンプレートから作成と、最近使ったプロジェクトの一覧が並んでいる。">
+<figcaption>起動直後の画面。新規作成、ファイルを開く、最近使ったプロジェクトの再開をここから選びます。</figcaption>
+</figure>
+<figure>
+<img src="images/usage-new-project-ja.png" width="1084" height="545" loading="lazy" alt="新規プロジェクト画面。プロジェクト名、管理者、開始日、先行スケジュール、リソース プール、メモの入力欄がある。">
+<figcaption>新規プロジェクト画面。プロジェクト名と開始日を入れて OK を押します。</figcaption>
+</figure>
+<h3>ファイル タブ</h3>
+<p>リボンの<strong>ファイル</strong>を押すと、Office と同じ形の全画面メニューが開きます。左の一覧から<strong>新規</strong>、<strong>開く</strong>、<strong>情報</strong>、<strong>上書き保存</strong>、<strong>名前を付けて保存</strong>、<strong>印刷</strong>、<strong>エクスポート</strong>、<strong>閉じる</strong>を選びます。<strong>ホーム</strong>には最近使ったファイルが表示され、設定は左下の<strong>オプション</strong>から開きます。左上の矢印ボタンまたは Esc で元の画面に戻ります。</p>
+<figure>
+<img src="images/usage-backstage-ja.png" width="1440" height="470" loading="lazy" alt="ファイル タブの画面。左側に緑色のメニュー（ホーム、新規、開く、情報、上書き保存、名前を付けて保存、印刷、エクスポート、閉じる、アカウント、オプション）、右側に新しいプロジェクトと最近使ったファイルが表示されている。">
+<figcaption>ファイル タブ。保存・印刷・エクスポートはここから実行します。</figcaption>
+</figure>
 </section>
 <section id="tasks">
 <h2>2. タスク表で計画を作る</h2>
@@ -79,7 +94,7 @@
 </section>
 <section id="gantt">
 <h2>3. ガントチャートで日程を確認する</h2>
-<p>左の表と右のバーは同じタスクを表示します。表を更新したらバーの位置・長さ・依存線も確認します。Ctrl+Rで再計算できます。</p>
+<p>左の表と右のバーは同じタスクを表示します。表を更新したらバーの位置・長さ・依存線も確認します。Ctrl+Rで再計算できます。表とガントの境目のつまみをドラッグすると、左右の幅を変えられます。画面下のステータスバーには、現在のズーム段階（例：四半期 &gt; か月）と選択中のタスク数が表示されます。</p>
 <ol>
 <li>Ctrl+マウスホイールで表示倍率を変えます。見失ったタスクは表で選択してCtrl+Shift+F5でスクロールします。</li>
 <li>バー本体のドラッグで予定を移動し、端のドラッグで期間を調整します。進捗部分の操作で達成率を調整します。結果は表の日付・期間・達成率で確認してください。</li>
@@ -88,12 +103,18 @@
 </ol>
 <p>予定の変更後はCtrl+Z／Yで戻せることと、.mpoで保存・再読込した結果を確認してください。</p>
 <figure>
-<img src="images/demo_gannt.png" alt="タスク表とガントチャートの表示例">
-<figcaption>タスクの階層と工程のつながりを並べて確認します。</figcaption>
+<img src="images/demo_gannt.png" width="1440" height="880" loading="lazy" alt="商業ビル建設のサンプルを開いた画面。上にリボン（ファイル、タスク、リソース、レポート、プロジェクト、ビュー、ヘルプ、ガント チャートの書式）、左にタスク モード列を含むタスク表、右に依存関係でつながったガントチャートが並んでいる。">
+<figcaption>タスクの階層と工程のつながりを並べて確認します。リボンの<strong>ガント チャートの書式</strong>タブでバーの書式を変えられます。</figcaption>
+</figure>
+<h3>ビューを切り替える</h3>
+<p><strong>ビュー</strong>タブの<strong>タスク ビュー</strong>から、ガント、タスク配分状況、ネットワーク、カレンダー、ガント(進捗管理)、タスクシート、WBS、クリティカル チェーンを切り替えます。<strong>リソース ビュー</strong>にはチーム プランナー、リソース配分状況、リソース、RBS があります。並べ替え・フィルター・グループ、ズーム、画面分割もこのタブにあります。</p>
+<figure>
+<img src="images/usage-view-tab-ja.png" width="1440" height="200" loading="lazy" alt="ビュー タブのリボン。タスク ビュー、リソース ビュー、データ、ズーム、画面分割、ウィンドウのグループが並んでいる。">
+<figcaption>ビュー タブ。表示したい画面をここで選びます。</figcaption>
 </figure>
 </section>
 <section id="ccpm">
-    <h2>5.1 CCPM（クリティカルチェーン・プロジェクト管理）入門</h2>
+    <h2>4. CCPM（クリティカルチェーン・プロジェクト管理）入門</h2>
     <p>
         CCPMは、タスク間の依存関係だけでなく、限られたリソースの競合も考慮して、実行順序とバッファを管理する方法です。
         個々のタスクに余裕を分散する代わりに、プロジェクトの終端と経路の合流点にバッファを置いて管理します。
@@ -112,7 +133,7 @@
         まず依存関係を確認し、共有リソースの実習は下記の手順で追加してください。
     </p>
     <figure class="app-example">
-        <img src="images/ccpm-scenario-gantt.png" alt="CCPMサンプルのタスク表とMS Project形式のガント。達成率、残存期間、実際の開始日、先行、リソース名の列と、依存関係でつながるバーを表示している。">
+        <img src="images/ccpm-scenario-gantt.png" width="1440" height="880" loading="lazy" alt="CCPMサンプルのタスク表とMS Project形式のガント。達成率、残存期間、実際の開始日、先行、リソース名の列と、依存関係でつながるバーを表示している。">
         <figcaption>CCPM入門用の表。達成率と残存期間を分けて記録し、開始・終了・先行関係への影響を確認します。</figcaption>
     </figure>
     <table>
@@ -151,7 +172,7 @@
     <ol>
         <li>プロジェクトを開き、タスクの依存関係、担当リソース、稼働カレンダーを確認します。</li>
         <li>
-<strong>プロジェクト</strong> → <strong>CCPM 設定</strong>を開きます。</li>
+<strong>プロジェクト</strong>タブの<strong>クリティカル チェーン</strong>グループで<strong>CCPM 設定</strong>を押します。ウィンドウの幅が狭いときは、グループのボタンを押して表示されるメニューから<strong>CCPM 設定</strong>を選びます。</li>
         <li>
 <strong>クリティカルチェーン・プロジェクト管理（CCPM）を使用する</strong>にチェックを入れ、プロジェクトバッファの割合を設定します。必要に応じて対象リソースを選択します。</li>
         <li>
@@ -161,14 +182,20 @@
     </ol>
 
     <figure class="app-example">
-        <img src="images/ccpm-scenario-settings.png" alt="CCPM設定ダイアログ。CCPMを有効にし、プロジェクトバッファを25%にしてプレビューできる。">
-        <figcaption>最初にプレビューで競合と推奨バッファを確認し、承認するときだけ平準化を適用します。</figcaption>
+        <img src="images/ccpm-scenario-settings.png" width="1084" height="720" loading="lazy" alt="CCPM設定画面の「リソースの平準化」タブ。平準化の順序と感度、平準化の条件、CCPMを使用するチェック、プロジェクトバッファ25%の入力欄と、プレビュー、平準化をクリア、平準化を適用、閉じるのボタンがある。">
+        <figcaption>CCPM設定は「リソースの平準化」「CCPM ネットワーク」「バッファ消費状況」の3つのタブです。最初にプレビューで競合と推奨バッファを確認し、承認するときだけ平準化を適用します。</figcaption>
     </figure>
 
     <h3>ネットワークとバッファの読み方</h3>
+    <p>
+        <code>Ctrl+Shift+N</code>（または<strong>ビュー</strong>タブの<strong>クリティカル チェーン</strong>）で、CCPMネットワークがメイン画面に表示されます。
+        上部には計画の状態（適用済みかどうか）、チェーン上のタスク数、プロジェクトバッファの残りと計画値がまとめて表示されます。
+        ノードにマウスを合わせると詳細が表示され、右下の<strong>CSV</strong>・<strong>HTML</strong>で出力、<strong>閉じる</strong>で元のガントに戻ります。
+        CCPMをまだ適用していないプロジェクトでは、<strong>CCPMを設定して適用</strong>ボタンから設定画面を開けます。
+    </p>
     <figure class="app-example">
-        <img src="images/ccpm-scenario-network.png" alt="CCPMネットワーク。青い依存関係、緑のフィーディングバッファ接続、タスクノードを表示している。">
-        <figcaption>青い実線は先行関係、緑の破線はチェーンへ合流する位置です。共有リソースの競合を解消した接続は橙色で表示されます。</figcaption>
+        <img src="images/ccpm-scenario-network.png" width="1084" height="720" loading="lazy" alt="メイン画面に表示したCCPMネットワーク。上部に「適用済み｜チェーン上のタスク2件」とバッファの残り、本番リリースとプロジェクト完了のタスクノード、プロジェクトバッファ・フィーディングバッファ・リソースバッファのノードが並んでいる。">
+        <figcaption>橙色の枠はチェーン上のタスク、緑の枠はバッファです。青い実線は先行関係、緑の破線はバッファへの接続です。バッファには残り時間と状態（GREEN など）が表示されます。</figcaption>
     </figure>
     <table>
         <tr>
@@ -200,7 +227,7 @@
         CCPMの適用や再計算で自動的に動かしません。
     </p>
     <figure class="app-example">
-        <img src="images/ccpm-scenario-buffer.png" alt="CCPMバッファ消費状況。横軸がプロジェクト進捗、縦軸がバッファ消費率で、緑、黄、赤のゾーンを示している。">
+        <img src="images/ccpm-scenario-buffer.png" width="1084" height="720" loading="lazy" alt="CCPMバッファ状況。上部に「計画監視中｜チェーン上のタスク2件」とバッファの残り、横軸がプロジェクト進捗、縦軸がバッファ消費率のグラフで、緑・黄・赤のゾーンに観測点が線で結ばれている。">
         <figcaption>横軸はプロジェクト進捗、縦軸はバッファ消費率です。終了日がCCPM基準終了日を超えた分だけ点が上へ移動します。</figcaption>
     </figure>
     <p>
@@ -225,7 +252,7 @@
         CCPMの分析は現在の依存関係、カレンダー、リソース割り当てを基に計算されます。タスク期間、残存期間、担当者、平準化条件を変更した後は、必ず<strong>プレビュー</strong>を実行してグラフを更新してください。
     </div>
     <div class="warn">
-        <code>.pod</code>はProjectLibreの標準形式のまま保存され、CCPMの拡張状態は追加されません。CCPM設定を再読込後も保持したい場合や、OneDriveなどの共有フォルダーで同時編集する場合は<code>.mpo</code>(MPOF)を使用してください。
+        <code>.pod</code>は旧形式の読み込みだけに対応しており、CCPMの拡張状態は含まれません。CCPM設定を再読込後も保持したい場合や、OneDriveなどの共有フォルダーで同時編集する場合は<code>.mpo</code>(MPOF)で保存してください。
     </div>
     <div class="tip">
         <strong>CCPMのショートカット:</strong>
@@ -326,7 +353,7 @@
 <h3>日程が想定と違う</h3>
 <p>先行関係、制約、稼働カレンダー、残存期間、リソース割り当てを確認し、Ctrl+Rで再計算します。CCPMではプレビューで競合を確認します。</p>
 <h3>CCPM設定が保存されない</h3>
-<p>.mpo形式で保存してください。.podにはCCPM拡張状態が入りません。読み取り専用のプロジェクトでは設定・適用を変更できません。</p>
+<p>.mpo形式で保存してください。.pod などほかの形式にはCCPM拡張状態が入りません。読み取り専用のプロジェクトでは設定・適用を変更できません。</p>
 <h3>問題を報告する</h3>
 <p>
 <a href="https://github.com/tetsuji16/microProject/issues">GitHub Issues</a>にバージョン、再現手順、期待した結果、実際の結果を記載します。機密情報を除いたサンプルがあると原因を調べやすくなります。</p>

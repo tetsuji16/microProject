@@ -77,6 +77,25 @@ class CriticalChainBufferHistoryServiceTest {
 		assertTrue(history.retractions().isEmpty());
 	}
 
+	@Test
+	void recordingIsExplicitUndoableAndDoesNotDuplicateOrWriteReadOnlyProjects() {
+		var project = project();
+		var service = new CriticalChainBufferHistoryService();
+		var point = new CriticalChainBufferHistory.Point(Instant.now(), "local", "Planner", 20D, 10D, "GREEN", "");
+		project.setReadOnly(true);
+		assertFalse(service.record(project, point).changed());
+		assertTrue(project.findTransientDocumentState(CriticalChainBufferHistory.class) == null);
+		project.setReadOnly(false);
+		project.setDirty(false);
+		assertTrue(service.record(project, point).changed());
+		assertTrue(project.isDirty());
+		assertFalse(service.record(project, point).changed());
+		project.getUndoController().undo();
+		assertTrue(project.findTransientDocumentState(CriticalChainBufferHistory.class) == null);
+		project.getUndoController().redo();
+		assertEquals(java.util.List.of(point), project.findTransientDocumentState(CriticalChainBufferHistory.class).points());
+	}
+
 	private static Project project() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ccpm-history", undo);
