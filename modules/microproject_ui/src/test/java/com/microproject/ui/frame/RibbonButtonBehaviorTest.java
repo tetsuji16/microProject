@@ -2693,6 +2693,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonDetails",
 			"RibbonTaskForm",
 			"RibbonResourceForm",
+			"RibbonReportDetailGantt",
 			"RibbonResourceUsage",
 			"RibbonNoTextNoSubWindow");
 		add(map, Strategy.VIEW_ONLY, "RibbonZoomEntireProject", "RibbonZoomSelectedTasks", "RibbonScrollToToday");

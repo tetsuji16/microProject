@@ -146,6 +146,7 @@ View,Window,Arrange All,RibbonArrangeAll,REQUIRED,S36
 View,Window,New Window,RibbonNewWindow,REQUIRED,S36
 View,Split View,Details,RibbonDetails,REQUIRED,S32
 View,Split View,Resource Form,RibbonResourceForm,EXTENSION,read-only resource sheet detail pane
+View,Split View,Gantt Chart (Details),RibbonReportDetailGantt,EXTENSION,direct choice for the documented Report above Gantt split; Project chooses secondary views through its gallery
 View,Split View,Task Form,RibbonTaskForm,EXTENSION,direct split-pane shortcut; MSP selects lower views through its view gallery
 View,Window,Privacy Mask,RibbonPrivacyMask,EXTENSION,product-only privacy display toggle
 View,Data,Filter,RibbonChooseFilter,REQUIRED,S9a

@@ -354,6 +354,7 @@ class MspRibbonOrderDiffTest {
 		Map.entry("RibbonRBS", after("ResourceSheetViewGallery", "RBS view; no Microsoft gallery entry point")),
 		Map.entry("RibbonProjects", after("ResourceSheetViewGallery", "projects view; no Microsoft gallery entry point")),
 		Map.entry("RibbonResourceForm", after("FormViewShow", "read-only Resource Form shortcut after Details")),
+		Map.entry("RibbonReportDetailGantt", after("FormViewShow", "direct selector for supplementary Gantt; Project chooses it through the split view gallery")),
 		Map.entry("RibbonTaskForm", after("FormViewShow", "direct Task Form choice after the Details checkbox; Project uses a gallery")),
 		Map.entry("RibbonPrivacyMask", after("WindowsArrangeAll", "window-level display toggle")),
 				Map.entry("RibbonAboutMicroProject", after(END, "product About; no Microsoft control mapped")));

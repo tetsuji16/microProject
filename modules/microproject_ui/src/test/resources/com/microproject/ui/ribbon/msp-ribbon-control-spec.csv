@@ -122,6 +122,7 @@ RibbonSwitchWindows,WindowSwitchWindowsMenuWord,MENU,POPUP,DOCUMENTED,ViewRibbon
 RibbonArrangeAll,WindowsArrangeAll,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/ViewWindowRibbonBand,
 RibbonDetails,FormViewShow,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,ViewRibbonTask/ViewSplitRibbonBand,Details check box in Split View
 RibbonResourceForm,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ViewRibbonTask/ViewSplitRibbonBand,read-only resource sheet details
+RibbonReportDetailGantt,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ViewRibbonTask/ViewSplitRibbonBand,direct selector for Gantt as the lower view
 RibbonTaskForm,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ViewRibbonTask/ViewSplitRibbonBand,product shortcut for the Task Form lower pane
 RibbonPrivacyMask,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ViewRibbonTask/ViewWindowRibbonBand,product-only
 RibbonHighlight,HighlightFiltersGroup,COMBO_BOX,POPUP,DOCUMENTED,ViewRibbonTask/ViewDataRibbonBand,Highlight list with current highlight shown / No Highlight; task conditions without parameters
