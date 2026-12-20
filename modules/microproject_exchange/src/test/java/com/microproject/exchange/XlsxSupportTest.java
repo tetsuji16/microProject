@@ -289,6 +289,8 @@ public class XlsxSupportTest {
 			writeRow(tasks, 3, 3.0, 3.0, null, "OtherSucc", null);
 			writeRow(tasks, 4, 4.0, 4.0, null, "PercentSucc", null);
 			writeRow(tasks, 5, 5.0, 5.0, null, "ElapsedSucc", null);
+			writeRow(tasks, 6, 6.0, 6.0, null, "TextMillisSucc", null);
+			writeRow(tasks, 7, 7.0, 7.0, null, "ElapsedYearSucc", null);
 			org.apache.poi.ss.usermodel.Sheet resources = workbook.createSheet("Resources");
 			writeRow(resources, 0, "UID", "ID", "Name", "Notes", "Group", "Email", "MaxUnits");
 			org.apache.poi.ss.usermodel.Sheet assignments = workbook.createSheet("Assignments");
@@ -299,6 +301,8 @@ public class XlsxSupportTest {
 			writeRow(deps, 2, 3.0, 1.0, 0.0, "-1.0h");           // negative lead
 			writeRow(deps, 3, 4.0, 1.0, 0.0, "50.0%");           // MPXJ percent form
 			writeRow(deps, 4, 5.0, 1.0, 0.0, "2.0ed");           // elapsed
+			writeRow(deps, 5, 6.0, 1.0, 0.0, "-3600250");       // summary writer uses text cells
+			writeRow(deps, 6, 7.0, 1.0, 0.0, "1ey");
 			workbook.write(out);
 		}
 
@@ -317,6 +321,12 @@ public class XlsxSupportTest {
 		org.mpxj.Duration percentLag = byName.get("PercentSucc").getPredecessors().get(0).getLag();
 		assertEquals(org.mpxj.TimeUnit.PERCENT, percentLag.getUnits());
 		assertEquals(50.0, percentLag.getDuration(), 0.0001);
+		var textLag = byName.get("TextMillisSucc").getPredecessors().get(0).getLag();
+		assertEquals(-3_600_250L, com.microproject.exchange.normalize.ExternalDuration.toMillis(textLag, null));
+		var yearLag = byName.get("ElapsedYearSucc").getPredecessors().get(0).getLag();
+		long yearMillis = com.microproject.exchange.normalize.ExternalDuration.toMillis(yearLag, null);
+		assertEquals(31_536_000_000L, yearMillis);
+		assertEquals(com.microproject.exchange.normalize.ExternalDuration.parseMspdiMillis("P1Y").longValue(), yearMillis);
 		org.mpxj.Duration elapsedLag = byName.get("ElapsedSucc").getPredecessors().get(0).getLag();
 		assertEquals(2L * 24L * 60L * 60L * 1000L,
 				com.microproject.datatype.Duration.millis(com.microproject.exchange.mpx.converter.MpxUtils.toMillis(elapsedLag, null)));

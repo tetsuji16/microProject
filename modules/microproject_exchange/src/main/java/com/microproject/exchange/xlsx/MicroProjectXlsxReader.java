@@ -40,14 +40,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 
 import org.mpxj.MPXJException;
 import org.mpxj.Duration;
 import org.mpxj.RelationType;
 import org.mpxj.TimeUnit;
+import com.microproject.exchange.normalize.ExternalDuration;
 import org.mpxj.ProjectFile;
 import org.mpxj.reader.AbstractProjectReader;
 import org.mpxj.mspdi.MSPDIReader;
@@ -509,49 +508,9 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 			if (Math.abs(value) >= ENCODED_LAG_THRESHOLD) {
 				return decodeEncodedLag(value); // old writer format
 			}
-			return Duration.getInstance(value / 60000.0, TimeUnit.MINUTES); // plain millis
+			return ExternalDuration.xlsxPlainMillis(value); // plain millis
 		}
-		String text = stringCell(row, column).trim();
-		if (text.length() == 0) {
-			return null;
-		}
-		if (text.startsWith("%") || text.startsWith("e%")) {
-			boolean elapsed = text.startsWith("e");
-			try {
-				double fraction = Double.parseDouble(text.substring(elapsed ? 2 : 1));
-				return Duration.getInstance(fraction * 100.0,
-						elapsed ? TimeUnit.ELAPSED_PERCENT : TimeUnit.PERCENT);
-			} catch (NumberFormatException e) {
-				return null;
-			}
-		}
-		Matcher matcher = MPXJ_DURATION_PATTERN.matcher(text);
-		if (matcher.matches()) {
-			double value = Double.parseDouble(matcher.group(2));
-			if (matcher.group(1) != null) {
-				value = -value;
-			}
-			boolean elapsed = matcher.group(3) != null;
-			TimeUnit unit = mpxjUnit(matcher.group(4), elapsed);
-			return Duration.getInstance(value, unit);
-		}
-		return null;
-	}
-
-	private static final Pattern MPXJ_DURATION_PATTERN =
-			Pattern.compile("^(-)?(\\d+(?:\\.\\d+)?)(e)?([mhdw]|mo|y|%)$");
-
-	private static TimeUnit mpxjUnit(String unit, boolean elapsed) {
-		switch (unit) {
-		case "m": return elapsed ? TimeUnit.ELAPSED_MINUTES : TimeUnit.MINUTES;
-		case "h": return elapsed ? TimeUnit.ELAPSED_HOURS : TimeUnit.HOURS;
-		case "d": return elapsed ? TimeUnit.ELAPSED_DAYS : TimeUnit.DAYS;
-		case "w": return elapsed ? TimeUnit.ELAPSED_WEEKS : TimeUnit.WEEKS;
-		case "mo": return elapsed ? TimeUnit.ELAPSED_MONTHS : TimeUnit.MONTHS;
-		case "y": return elapsed ? TimeUnit.ELAPSED_YEARS : TimeUnit.YEARS;
-		case "%": return elapsed ? TimeUnit.ELAPSED_PERCENT : TimeUnit.PERCENT;
-		default: return TimeUnit.MINUTES;
-		}
+		return ExternalDuration.parseXlsxLagText(stringCell(row, column));
 	}
 
 	/**
@@ -567,7 +526,7 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 			return Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0, TimeUnit.ELAPSED_PERCENT);
 		}
 		long millis = com.microproject.datatype.Duration.millis(encoded);
-		TimeUnit unit = mpxjUnit(unitSuffix(type), com.microproject.datatype.Duration.isElapsed(encoded));
+		TimeUnit unit = ExternalDuration.xlsxUnit(unitSuffix(type), com.microproject.datatype.Duration.isElapsed(encoded));
 		return Duration.getInstance(millis / 60000.0, unit);
 	}
 

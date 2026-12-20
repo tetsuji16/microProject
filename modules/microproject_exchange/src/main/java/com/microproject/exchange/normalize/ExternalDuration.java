@@ -238,6 +238,78 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 	}
 
 
+	public static org.mpxj.Duration parseXlsxLagText(String raw) {
+		String text = raw.trim();
+		if (text.length() == 0) {
+			return null;
+		}
+		if (text.matches("-?\\d+")) {
+			try {
+				return xlsxPlainMillis(Long.parseLong(text));
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		if (text.startsWith("%") || text.startsWith("e%")) {
+			boolean elapsed = text.startsWith("e");
+			try {
+				double fraction = Double.parseDouble(text.substring(elapsed ? 2 : 1));
+				return org.mpxj.Duration.getInstance(fraction * 100.0,
+						elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT);
+			} catch (NumberFormatException e) {
+				return null;
+			}
+		}
+		java.util.regex.Matcher matcher = XLSX_DURATION_PATTERN.matcher(text);
+		if (matcher.matches()) {
+			double value = Double.parseDouble(matcher.group(2));
+			if (matcher.group(1) != null) {
+				value = -value;
+			}
+			boolean elapsed = matcher.group(3) != null;
+			org.mpxj.TimeUnit unit = xlsxUnit(matcher.group(4), elapsed);
+			return org.mpxj.Duration.getInstance(value, unit);
+		}
+		return null;
+	}
+
+	private static final java.util.regex.Pattern XLSX_DURATION_PATTERN =
+			java.util.regex.Pattern.compile("^(-)?(\\d+(?:\\.\\d+)?)(e)?([mhdw]|mo|y|%)$");
+
+	public static org.mpxj.TimeUnit xlsxUnit(String unit, boolean elapsed) {
+		switch (unit) {
+		case "m": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
+		case "h": return elapsed ? org.mpxj.TimeUnit.ELAPSED_HOURS : org.mpxj.TimeUnit.HOURS;
+		case "d": return elapsed ? org.mpxj.TimeUnit.ELAPSED_DAYS : org.mpxj.TimeUnit.DAYS;
+		case "w": return elapsed ? org.mpxj.TimeUnit.ELAPSED_WEEKS : org.mpxj.TimeUnit.WEEKS;
+		case "mo": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MONTHS : org.mpxj.TimeUnit.MONTHS;
+		case "y": return elapsed ? org.mpxj.TimeUnit.ELAPSED_YEARS : org.mpxj.TimeUnit.YEARS;
+		case "%": return elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT;
+		default: return org.mpxj.TimeUnit.MINUTES;
+		}
+	}
+
+	public static org.mpxj.Duration xlsxPlainMillis(long value) {
+		return org.mpxj.Duration.getInstance(value / 60000.0, org.mpxj.TimeUnit.MINUTES);
+	}
+
+	/**
+	 * Renders a dependency lag for the Dependencies sheet (issue #162).
+	 * Time-based lags are written as plain milliseconds so the value survives
+	 * the text cell round-trip exactly (the old encoded form lost low bits
+	 * through the double cell and, worse, was never read back). Percent lags
+	 * are written as {@code %<fraction>} ({@code e%<fraction>} when elapsed)
+	 * so the reader can rebuild the percent encoding.
+	 */
+	public static String formatXlsxLag(long lag) {
+		int type = com.microproject.datatype.Duration.getType(lag);
+		if (type == com.microproject.datatype.TimeUnit.PERCENT)
+			return "%" + com.microproject.datatype.Duration.getPercentAsDecimal(lag);
+		if (type == com.microproject.datatype.TimeUnit.ELAPSED_PERCENT)
+			return "e%" + com.microproject.datatype.Duration.getPercentAsDecimal(lag);
+		return String.valueOf(com.microproject.datatype.Duration.millis(lag));
+	}
+
 	private double fixedMinutesPerUnit() {
 		return switch (unit) {
 			case MINUTES -> 1.0d;
