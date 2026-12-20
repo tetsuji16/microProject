@@ -54,7 +54,7 @@ public final class MspdiProjectBoundary {
 
 	/** Parses an MSPDI wall-clock timestamp as UTC epoch milliseconds; malformed text throws a {@code DateTimeException}. */
 	public static long parseWallTime(String value) {
-		return java.time.LocalDateTime.parse(value).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+		return com.microproject.exchange.normalize.ExternalInstant.parseWallTime(value);
 	}
 
 	/** Matches by local name (or tag name for non-namespace-aware nodes) and namespace. */
