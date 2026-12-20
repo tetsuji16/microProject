@@ -87,6 +87,7 @@ class GanttWheelZoomTest {
 		try {
 			CoordinatesConverter coord = new CoordinatesConverter(gantt.getProject());
 			gantt.setCoord(coord);
+			assertEquals(java.util.List.of(gantt), java.util.Arrays.asList(coord.getTimeScaleListeners()));
 			assertTrue(coord.canZoomOut(), "default scale must allow zooming out for the test to be meaningful");
 
 			JScrollPane chartPane = chartPaneForTest(gantt);
