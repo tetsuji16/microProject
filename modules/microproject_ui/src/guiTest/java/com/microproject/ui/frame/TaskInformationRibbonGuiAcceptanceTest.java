@@ -8059,13 +8059,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		assertEquals(dirtyBeforeMenu, project.needsSaving(), "Display preferences must not edit tasks");
 		assertEquals(undoBeforeMenu, project.getUndoController().canUndo(), "Display preferences must not add task Undo");
-		JMenuItem ignored = (JMenuItem) openTaskInspectorMenu(robot).getComponent(3);
-		click(robot, ignored);
-		GuiAcceptanceSupport.await(() -> !successor.isIgnoreWarnings(), "Ignored Problems must clear the active project");
-		assertTrue(otherTask.isIgnoreWarnings(), "Inactive project must retain its ignored problem");
-		SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
-		assertTrue(successor.isIgnoreWarnings(), "One Undo must restore the owning task");
-		assertTrue(otherTask.isIgnoreWarnings());
 		click(robot, (JMenuItem) openTaskInspectorMenu(robot).getComponent(0));
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().taskInspectorVisible()
 				&& manager.getCurrentFrame().getSelectedImpls(false).contains(successor),
@@ -8204,6 +8197,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"hidden predecessor navigation must preserve the selected task identity");
 		assertEquals(dirtyBeforeHiddenClick, project.needsSaving(), "hidden navigation must not mutate the project");
 		assertEquals(undoBeforeHiddenClick, project.getUndoController().canUndo(), "hidden navigation must not change Undo history");
+		JMenuItem ignored = (JMenuItem) openTaskInspectorMenu(robot).getComponent(3);
+		click(robot, ignored);
+		GuiAcceptanceSupport.await(() -> !successor.isIgnoreWarnings(), "Ignored Problems must clear the active project");
+		assertTrue(otherTask.isIgnoreWarnings(), "Inactive project must retain its ignored problem");
+		SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
+		assertTrue(successor.isIgnoreWarnings(), "One Undo must restore the owning task");
+		assertTrue(otherTask.isIgnoreWarnings());
 	}
 
 	private boolean taskInspectorTitleContains(String text) {
