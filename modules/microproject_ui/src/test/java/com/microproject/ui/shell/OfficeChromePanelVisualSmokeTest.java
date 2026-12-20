@@ -150,21 +150,33 @@ class OfficeChromePanelVisualSmokeTest {
 
 	private static void assertTaskCommandsUseOneLeadingSurfaceInset(JPanel panel) {
 		JComponent tabBody = findNamedComponent(panel, "microProjectRibbonTabBody");
-		AbstractButton paste = UiComponentWalker.flatten(tabBody).stream()
+		int leadingInset = UiComponentWalker.flatten(tabBody).stream()
 			.filter(AbstractButton.class::isInstance)
 			.map(AbstractButton.class::cast)
-			.filter(button -> "RibbonTaskViewGantt".equals(button.getActionCommand()))
-			.findFirst()
-			.orElseThrow(() -> new AssertionError("Task ribbon did not expose its leading View command"));
-		Rectangle bounds = javax.swing.SwingUtilities.convertRectangle(paste.getParent(), paste.getBounds(), tabBody);
+			.filter(button -> isVisibleWithin(button, tabBody) && button.getWidth() > 0 && button.getHeight() > 0)
+			.mapToInt(button -> javax.swing.SwingUtilities.convertPoint(button, 0, 0, tabBody).x)
+			.min()
+			.orElseThrow(() -> new AssertionError("Task ribbon did not expose any command"));
 		// Microsoft documents Project's ribbon tabs and command groups at
 		// https://support.microsoft.com/en-us/project/edit-a-project-in-project-desktop,
 		// but does not specify a pixel inset. Treat 16 logical pixels as a
 		// document-derived visual decision. Swing component bounds are logical
 		// layout coordinates; the rule removes the duplicated shell/row inset
 		// while preserving the shell gutter and the band's own 8px content padding.
-		assertEquals(16, bounds.x,
+		assertEquals(16, leadingInset,
 			"the first command should start after only the band-row and band-content insets");
+	}
+
+	private static boolean isVisibleWithin(Component component, Component ancestor) {
+		for (Component current = component; current != null; current = current.getParent()) {
+			if (!current.isVisible()) {
+				return false;
+			}
+			if (current == ancestor) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Test
