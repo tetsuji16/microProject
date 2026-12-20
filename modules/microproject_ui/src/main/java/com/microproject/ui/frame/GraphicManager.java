@@ -4551,8 +4551,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
-	private void refreshTransformDropDowns() {
+	void refreshNamedFilterRibbon() {
 		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
+	}
+
+	private void refreshTransformDropDowns() {
+		refreshNamedFilterRibbon();
 		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
 		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
 	}
@@ -4770,7 +4774,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (model == null || index < 0 || index >= model.getSize())
 				return;
 			setMeAsLastGraphicManager();
-			CommonSpreadSheet spreadSheet = getCurrentFrame().getTopSpreadSheet();
+			DocumentFrame frame = getCurrentFrame();
+			CommonSpreadSheet spreadSheet = RIBBON_FILTER_ID.equals(commandId) && frame.getNamedFilterChart() != null
+				? null : frame.getTopSpreadSheet();
 			if (spreadSheet != null) {
 				if (spreadSheet.isEditing())
 					spreadSheet.getCellEditor().stopCellEditing();
@@ -4873,9 +4879,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
 					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-				frame.setComboBoxesViewName(frame.getTopViewId());
+				if (frame.getNamedFilterChart() == null)
+					frame.setComboBoxesViewName(frame.getTopViewId());
 			}
-			setButtonState(frame.getSelectedImpl(), frame.getProject());
+			refreshNamedFilterRibbon();
 		}
 		@Override protected boolean allowed(boolean enable) {
 			// This action is reachable only by the document-wide F3 binding.  Keep it
@@ -5736,12 +5743,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
 		if (frame == null) return null;
-		if (type == TransformComboBoxModel.FILTER && frame.getActiveBottomView() instanceof ChartView chart) {
-			java.awt.Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-			if (frame.getActiveResourceGraphView() == chart
-				|| (focus != null && javax.swing.SwingUtilities.isDescendingFrom(focus, chart)))
-				return chart.getFilterConfiguration();
-		}
+		if (type == TransformComboBoxModel.FILTER && frame.getNamedFilterChart() != null)
+			return frame.getNamedFilterChart().getFilterConfiguration();
 		String viewId = frame.getTopViewId();
 		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
 		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
