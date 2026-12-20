@@ -84,6 +84,26 @@ class ResourceLevelingDialogBoxTest {
 	}
 
 	@Test
+	void inputSummaryReadsLocalTaskActualsWithoutCreatingCcpmState() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("actuals", undo);
+		pool.setLocal(true);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		var done = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		project.createLocalTaskNode(null);
+		long finish = Instant.parse("2026-12-21T17:00:00Z").toEpochMilli();
+		done.setActualFinish(finish);
+		assertEquals(finish, done.getActualFinish());
+		var service = new CriticalChainService();
+		assertEquals(java.text.MessageFormat.format(UsabilityStrings.text("ccpm.planInputs"),
+			1, 1, "2026-12-21", UsabilityStrings.text("ccpm.planNoDate")),
+			ResourceLevelingDialogBox.projectInputsText(project, service.findBaseline(project)));
+		assertNull(service.findSettings(project));
+		assertNull(service.findBaseline(project));
+	}
+
+	@Test
 	void emptyResourceSelectionUsesTheSameAllResourceScopeForPreviewAndApply() {
 		// #2344: Preview and Apply both read the list through resourceScope, so an
 		// empty selection can never mean "no resources" for Apply alone.
