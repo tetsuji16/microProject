@@ -88,6 +88,31 @@ class HelpUtilContextGestureTest {
 		assertEquals(List.of("Gantt"), opened);
 	}
 
+	@Test
+	void changingFocusedPaneCancelsEvenWhenTheOwningWindowDidNotChange() {
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
+		gesture.cancel(); // the focusOwner property changed inside the same frame.
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, second));
+		assertFalse(dispatch(KeyEvent.KEY_RELEASED, 0, second));
+		assertEquals(List.of(), opened);
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, second));
+		assertTrue(dispatch(KeyEvent.KEY_RELEASED, 0, second));
+		assertEquals(List.of("Gantt"), opened);
+	}
+
+	@Test
+	void releaseLostOutsideTheAppMakesOneAmbiguousTapResetWithoutOpening() {
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
+		gesture.cancel();
+		// The OS delivered key-up outside this app. No release reaches the dispatcher.
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first)); // First genuinely fresh tap.
+		assertFalse(dispatch(KeyEvent.KEY_RELEASED, 0, first));
+		assertEquals(List.of(), opened);
+		assertTrue(dispatch(KeyEvent.KEY_PRESSED, 0, first));
+		assertTrue(dispatch(KeyEvent.KEY_RELEASED, 0, first));
+		assertEquals(List.of("Gantt"), opened);
+	}
+
 	private boolean dispatch(int id, int modifiers, Component window) {
 		return gesture.dispatch(key(id, modifiers), window, () -> "Gantt", opened::add);
 	}
