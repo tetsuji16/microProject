@@ -4018,20 +4018,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public class ZoomInAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doZoomIn();
-			setZoomButtons();
+			applyZoom(true);
 
 		}
 	}
 	public class ZoomOutAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doZoomOut();
-			setZoomButtons();
+			applyZoom(false);
 		}
 	}
 	public class ZoomSelectedTasksAction extends MenuActionsMap.DocumentMenuAction {
@@ -7112,25 +7106,30 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		@Override
 		public boolean isEnabled() {
 			DocumentFrame frame = getCurrentFrame();
-			return frame != null && isDocumentActive() && frame.getActiveTopView() instanceof GanttView;
+			return frame != null && isDocumentActive() && supportsGanttKeypadZoom(frame.getActiveTopView());
 		}
 
 		@Override
 		public void actionPerformed(ActionEvent event) {
 			if (!isEnabled())
 				return;
-			DocumentFrame frame = getCurrentFrame();
-			dispatchGanttKeypadZoom(frame.getActiveTopView(), zoomIn);
+			applyZoom(zoomIn);
 		}
 	}
 
-	static void dispatchGanttKeypadZoom(BaseView activeTopView, boolean zoomIn) {
-		if (!(activeTopView instanceof GanttView ganttView))
-			return;
-		if (zoomIn)
-			ganttView.zoomIn();
-		else
-			ganttView.zoomOut();
+	static boolean supportsGanttKeypadZoom(BaseView activeTopView) {
+		return activeTopView instanceof GanttView;
+	}
+
+	/** Shared execution and command-state refresh for Ribbon and document shortcuts. */
+	private void applyZoom(boolean zoomIn) {
+		setMeAsLastGraphicManager();
+		if (isDocumentActive()) {
+			DocumentFrame frame = getCurrentFrame();
+			if (zoomIn) frame.doZoomIn();
+			else frame.doZoomOut();
+		}
+		setZoomButtons();
 	}
 
 	/**

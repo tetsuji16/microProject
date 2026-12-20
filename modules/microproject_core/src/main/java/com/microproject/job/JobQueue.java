@@ -26,6 +26,8 @@ package com.microproject.job;
 import java.util.function.Consumer;
 import java.util.EventListener;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Map;
 import java.lang.reflect.Array;
 import java.util.logging.Level;
@@ -74,14 +76,24 @@ public class JobQueue extends ThreadGroup{
 			}
 		}
 	}
+	/**
+	 * Cancel admitted work, including jobs waiting for the critical section before Thread.start().
+	 * A waiting job marked {@link Job#setKeptOnQueueCancel(boolean)} (a save or an export) is left
+	 * to run: a workspace rebuild cancels this queue while its projects stay open.
+	 */
 	public synchronized void cancel(){
-		int count=activeCount();
-		if (count==0) return;
-		Thread[] threads=new Thread[count];
-		count=enumerate(threads);
-		for (int i=0;i<count;i++){
-			if (threads[i] instanceof Job job) job.cancel();
+		Set<Job> jobs = new LinkedHashSet<>();
+		synchronized (executingJobs) {
+			for (AdmissionState state : executingJobs.values())
+				if (!state.terminal && !state.job.isKeptOnQueueCancel()) jobs.add(state.job);
 		}
+		// Preserve cancellation for directly started threads that never acquired admission.
+		Thread[] threads = new Thread[activeCount()];
+		int count = enumerate(threads);
+		for (int i = 0; i < count; i++)
+			if (threads[i] instanceof Job job) jobs.add(job);
+		// Never call Job code while holding the admission lock.
+		for (Job job : jobs) job.cancel();
 	}
 
 	private final Map<String, AdmissionState> executingJobs = new HashMap<>();
