@@ -185,6 +185,12 @@ class CriticalChainStatusContentTest {
 	void zeroIsNotAMissingMeasurementOrDifferentPolicy() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var pane = new CriticalChainStatusContent();
+			for (Surface surface : List.of(Surface.NETWORK, Surface.BUFFER_STATUS)) {
+				pane.display(pane.begin(true), surface, analysis(new Buffer(60_000, 180_000, 0, 1, BufferStatus.RED)), new JPanel());
+				assertEquals(MessageFormat.format(UsabilityStrings.text("ccpm.summary.overrun"),
+					UsabilityStrings.ccpmDuration(120_000), UsabilityStrings.ccpmDuration(60_000)),
+					line(part(pane, BorderLayout.NORTH), 1));
+			}
 			var exhausted = analysis(new Buffer(1, 1, 0, 1, BufferStatus.RED));
 			pane.display(pane.begin(true), Surface.BUFFER_STATUS, exhausted, new JPanel());
 			var heading = part(pane, BorderLayout.NORTH);
@@ -340,7 +346,7 @@ class CriticalChainStatusContentTest {
 		var en = ResourceBundle.getBundle(name, Locale.ROOT);
 		var ja = ResourceBundle.getBundle(name, Locale.JAPANESE);
 		for (String suffix : List.of("network", "monitor", "title", "buffer", "unavailable",
-				"explore", "history", "hour", "minute", "seconds", "none", "exhausted", "recorded", "reopen",
+				"explore", "history", "hour", "minute", "seconds", "none", "exhausted", "overrun", "recorded", "reopen",
 				"exploreHelp", "historyHelp")) {
 			String key = "ccpm.summary." + suffix;
 			assertFalse(en.getString(key).isBlank());
