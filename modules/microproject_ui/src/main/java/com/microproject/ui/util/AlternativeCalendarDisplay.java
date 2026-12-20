@@ -55,6 +55,32 @@ public final class AlternativeCalendarDisplay {
 		return labels == null ? "" : labels.day(isoDate);
 	}
 
+	private record PrimaryKey(java.text.DateFormat source, Locale locale, boolean showTime, java.util.TimeZone zone) { }
+	private static PrimaryKey lastPrimaryKey;
+	private static java.text.DateFormat lastPrimary;
+
+	/**
+	 * The Gregorian primary format for display and editing. A Unicode calendar preference (for example
+	 * {@code ja-JP-u-ca-japanese}) must not displace the primary date, so the cell, its editor and the value
+	 * typed back all use the same calendar. A format that is already Gregorian is returned unchanged.
+	 * Callers are on the EDT; the last conversion is reused so painting does not rebuild a format per cell.
+	 */
+	public static java.text.DateFormat gregorianPrimary(java.text.DateFormat format, Locale locale, boolean showTime) {
+		if ("gregory".equals(format.getCalendar().getCalendarType())) return format;
+		var key = new PrimaryKey(format, locale, showTime, format.getTimeZone());
+		if (key.equals(lastPrimaryKey)) return lastPrimary;
+		// Rebuild the localized short/timed pattern rather than retaining an era-dependent pattern.
+		Locale isoLocale = new Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("ca", "gregory").build();
+		java.text.DateFormat primary = showTime
+			? java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.DEFAULT, java.text.DateFormat.DEFAULT, isoLocale)
+			: java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, isoLocale);
+		primary.setCalendar(new java.util.GregorianCalendar(format.getTimeZone(), isoLocale));
+		primary.setLenient(format.isLenient());
+		lastPrimaryKey = key;
+		lastPrimary = primary;
+		return primary;
+	}
+
 	public static boolean hasAlternateCalendar(Locale locale) {
 		return selection(locale) != null;
 	}
