@@ -677,7 +677,7 @@ class PreferencesDialogGuiAcceptanceTest {
 
 
 	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.EnumSource(value = CalendarDisplayPreference.class, names = {"JAPANESE", "CHINESE_LUNISOLAR"})
+	@org.junit.jupiter.params.provider.EnumSource(value = CalendarDisplayPreference.class, names = {"SYSTEM", "JAPANESE", "CHINESE_LUNISOLAR"})
 	void secondaryCalendarCanBeSelectedWithoutChangingTheOpenedMpo(CalendarDisplayPreference preferred, @org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		prepareFormats();
