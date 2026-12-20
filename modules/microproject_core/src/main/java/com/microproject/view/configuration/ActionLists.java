@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.view.configuration;
 
+import com.microproject.formula.TextFormula;
+
 
 import org.apache.commons.digester3.Digester;
 
@@ -31,7 +33,7 @@ import com.microproject.configuration.Dictionary;
 /**
  *
  */
-public class ActionLists extends FormulaCatalog<ActionList, ActionListFactory> {
+public class ActionLists extends FormulaCatalog<TextFormula, ActionListFactory> {
 	public static final String category="ActionListsCategory";
 	public String getCategory() {
 		return category;
@@ -43,10 +45,10 @@ public class ActionLists extends FormulaCatalog<ActionList, ActionListFactory> {
 		register(factory);
 	}
 
-	public ActionList getActionList(String id) {
+	public TextFormula getActionList(String id) {
 		return resolve(id);
 	}
-	public ActionList getDefaultActionList(){
+	public TextFormula getDefaultActionList(){
 	    return getActionList("ActionList.default");
 	}
 

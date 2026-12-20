@@ -794,6 +794,12 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	/**
 	 * @return
 	 */
+	/** Roll back a failed rename even when the public setter itself failed after writing. */
+	public final Runnable captureNameRollback() {
+		String saved = hasKey.getName();
+		return () -> hasKey.setName(saved);
+	}
+
 	public String getName() {
 		return hasKey.getName();
 	}
@@ -1717,6 +1723,21 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
  	public abstract boolean hasDuration();
+	public final Runnable captureSchedulingRollback() {
+		var early = (TaskSchedule) earlySchedule.clone();
+		var late = (TaskSchedule) lateSchedule.clone();
+		var current = (TaskSchedule) getCurrentSchedule().clone();
+		int generation = calculationStateCount;
+		boolean marker = markerStatus;
+		return () -> {
+			earlySchedule.restoreCalculatedState(early);
+			lateSchedule.restoreCalculatedState(late);
+			getCurrentSchedule().restoreCalculatedState(current);
+			calculationStateCount = generation;
+			markerStatus = marker;
+		};
+	}
+
 	/**
 	 * @param markerStatus The markerStatus to set.
 	 */

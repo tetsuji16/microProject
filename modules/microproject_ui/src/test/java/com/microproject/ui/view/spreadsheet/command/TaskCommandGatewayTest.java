@@ -767,6 +767,57 @@ class TaskCommandGatewayTest {
 	}
 
 	@Test
+	void readOnlyAfterCaptureBlocksBothTaskFieldRoutesWithoutPublishing() throws Exception {
+		Fixture f = createFixture();
+		var projection = f.cache().getVisibleNodes().getProjectionIndex();
+		var field = FieldDictionary.getInstance().getFieldFromId("Field.name");
+		var intent = new TaskFieldEditIntent(f.taskKey(), 0, projection.topologyRevision(), field, "Before", "After");
+		var node = f.cache().getModel().search(f.task());
+		var run = new java.util.concurrent.FutureTask<Void>(() -> {
+			f.project().setReadOnly(true);
+			var undo = f.project().getUndoController();
+			var before = undo.getUndoPresentationName();
+			var revision = f.project().getMutationState().revision();
+			boolean dirty = f.project().isDirty();
+			var notifications = new AtomicInteger();
+			ObjectEvent.Listener listener = event -> notifications.incrementAndGet();
+			f.project().addObjectListener(listener);
+			try {
+				assertEquals(TaskCommandResult.Status.NO_CHANGE,
+					TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "Before", this).status());
+				assertEquals(TaskCommandResult.Status.NO_CHANGE,
+					TaskCommandGateway.execute(f.model(), new TaskFieldEditIntent(f.taskKey(), 0,
+						projection.topologyRevision(), field, "Before", "Before"), this).status());
+				assertEquals(TaskCommandResult.Status.STALE_VALUE,
+					TaskCommandGateway.execute(f.model(), new TaskFieldEditIntent(f.taskKey(), 0,
+						projection.topologyRevision(), field, "Outdated", "After"), this).status());
+				var stableKeyRejection = TaskCommandGateway.execute(f.model(), intent, this);
+				assertEquals(TaskCommandResult.Status.REJECTED, stableKeyRejection.status());
+				assertEquals("document-read-only", stableKeyRejection.reason());
+				var resolvedRejection = TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this);
+				assertEquals(TaskCommandResult.Status.REJECTED, resolvedRejection.status());
+				assertEquals("document-read-only", resolvedRejection.reason());
+			} finally {
+				f.project().removeObjectListener(listener);
+			}
+			assertEquals(0, notifications.get());
+			assertEquals("Before", f.task().getName());
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertEquals(before, undo.getUndoPresentationName());
+			assertEquals(dirty, f.project().isDirty());
+
+			f.project().setReadOnly(false);
+			assertEquals(TaskCommandResult.Status.CHANGED,
+				TaskCommandGateway.executeOnResolvedTask(f.model(), node, field, "After", this).status());
+			assertEquals("After", f.task().getName());
+			assertEquals(revision + 1, f.project().getMutationState().revision());
+			return null;
+		});
+		SwingUtilities.invokeAndWait(run);
+		run.get();
+	}
+
+	@Test
 	void stableKeyEditUpdatesTheIntendedTaskAndNoOpDoesNotCreateAnotherMutation() throws Exception {
 		Fixture fixture = createFixture();
 		long revisionBefore = fixture.project().getMutationState().revision();
