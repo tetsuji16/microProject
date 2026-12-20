@@ -3010,6 +3010,20 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			assertTrue(title.contains(productName), commandId + " dialog title did not render " + productName);
 			assertFalse(title.contains("ProjectLibre"), commandId + " dialog title still renders the upstream product name");
 		}
+		if (dialog instanceof HelpDialog || dialog instanceof AboutDialog) {
+			var visibleLabels = flatten(dialog).stream()
+				.filter(javax.swing.JLabel.class::isInstance).map(javax.swing.JLabel.class::cast)
+				.filter(Component::isShowing).map(javax.swing.JLabel::getText).toList();
+			String version = com.microproject.util.VersionUtils.getVersion();
+			assertEquals(dialog instanceof AboutDialog,
+				visibleLabels.stream().anyMatch(text -> text != null
+					&& text.endsWith("Version " + (version == null ? "Unknown" : version))));
+			assertEquals(dialog instanceof AboutDialog,
+				visibleLabels.contains(Messages.getString("AboutDialog.copyright")));
+			if (dialog instanceof HelpDialog) {
+				assertTrue(findButton(dialog, Messages.getString("HelpDialog.GoToOnlineHelp")).isShowing());
+			}
+		}
 		assertDialogBodyIsRendered(dialog, commandId);
 		if (dialog instanceof HelpDialog)
 			DialogLayoutAssertions.assertTextControlsAtPreferredHeight(dialog, "Help dialog (#590 body image 3)");
