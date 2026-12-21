@@ -63,7 +63,7 @@ final class GanttDrawingCommand {
 		long rev = initial.project().getMutationState().revision();
 		String boxText = text;
 		SwingUtilities.invokeLater(() -> {
-			if (initial.equals(target(manager))) initial.chart().armDrawingGesture(
+			if (initial.equals(target(manager))) initial.chart().armDrawingGesture(kind == GanttDrawing.Kind.LINE,
 				bounds -> addGesture(manager, initial, rev, bounds, kind, boxText));
 		});
 	}
@@ -202,7 +202,7 @@ final class GanttDrawingCommand {
 			var kind = draw.isSelected() ? GanttDrawing.Kind.RECTANGLE : line.isSelected() ? GanttDrawing.Kind.LINE : GanttDrawing.Kind.TEXT_BOX;
 			String text = textBox.isSelected() ? input.getText() : "";
 			SwingUtilities.invokeLater(() -> {
-				if (initial.equals(target(manager))) now.chart().armDrawingGesture(
+				if (initial.equals(target(manager))) now.chart().armDrawingGesture(kind == GanttDrawing.Kind.LINE,
 					bounds -> addGesture(manager, initial, rev, bounds, kind, text));
 			});
 			return;
