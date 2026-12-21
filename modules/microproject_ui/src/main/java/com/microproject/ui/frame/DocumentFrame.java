@@ -184,6 +184,7 @@ public class DocumentFrame extends NamedFrame implements
 	protected UsageDetailView taskUsageView;
 	private ResourceFormView resourceFormView;
 	private TaskFormView taskFormView;
+	private TaskFormView taskDetailsFormView;
 	private final java.util.concurrent.atomic.AtomicBoolean taskFormRefreshPending = new java.util.concurrent.atomic.AtomicBoolean();
 	private final ScheduleEventListener taskFormScheduleListener = event -> queueTaskFormRefresh();
 	private final ObjectEvent.Listener taskFormResourceListener = event -> queueTaskFormRefresh();
@@ -235,7 +236,8 @@ public class DocumentFrame extends NamedFrame implements
 		ACTION_TASK_USAGE,
 		ACTION_RESOURCE_USAGE,
 		ACTION_RESOURCE_FORM,
-		ACTION_TASK_FORM
+		ACTION_TASK_FORM,
+		ACTION_TASK_DETAILS_FORM
 	};
 	Workspace workspace;
 	FilterToolBarManager filterToolBarManager = null;
@@ -1368,13 +1370,25 @@ public class DocumentFrame extends NamedFrame implements
 	private TaskFormView getTaskFormView() {
 		if (taskFormView == null) {
 			taskFormView = new TaskFormView(project, this);
-			if (!taskFormListenersRegistered) {
-				taskFormListenersRegistered = true;
-				project.addScheduleListener(taskFormScheduleListener);
-				bindTaskFormResourcePool(project.getResourcePool());
-			}
+			registerTaskFormListeners();
 		}
 		return taskFormView;
+	}
+
+	private TaskFormView getTaskDetailsFormView() {
+		if (taskDetailsFormView == null) {
+			taskDetailsFormView = new TaskFormView(project, this, true);
+			registerTaskFormListeners();
+		}
+		return taskDetailsFormView;
+	}
+
+	private void registerTaskFormListeners() {
+		if (!taskFormListenersRegistered) {
+			taskFormListenersRegistered = true;
+			project.addScheduleListener(taskFormScheduleListener);
+			bindTaskFormResourcePool(project.getResourcePool());
+		}
 	}
 
 	private void bindTaskFormResourcePool(ResourcePool pool) {
@@ -1402,7 +1416,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Never use lastSelectionEvent or a previous editing row for an inactive or empty sheet. */
 	private void refreshTaskFormSelection() {
-		if (taskFormView == null || activeBottomView != taskFormView)
+		if (!(activeBottomView instanceof TaskFormView form))
 			return;
 		SpreadSheet sheet = supportsTaskForm() ? getTopSpreadSheet() : null;
 		Node row = null;
@@ -1410,7 +1424,7 @@ public class DocumentFrame extends NamedFrame implements
 			int lead = sheet.getSelectionModel().getLeadSelectionIndex();
 			row = sheet.getNodeAtViewRow(lead >= 0 && sheet.isRowSelected(lead) ? lead : sheet.getSelectedRow());
 		}
-		taskFormView.showSelection(row);
+		form.showSelection(row);
 	}
 
 	public boolean activateView(String viewName) {
@@ -1473,6 +1487,10 @@ public class DocumentFrame extends NamedFrame implements
 			if (!supportsTaskForm()) return false;
 			bottomView = getTaskFormView();
 		}
+		else if (viewName.equals(ACTION_TASK_DETAILS_FORM)) {
+			if (!supportsTaskForm()) return false;
+			bottomView = getTaskDetailsFormView();
+		}
 		else if (viewName.equals(ACTION_DETAILS)) {
 			if (activeBottomView != null)
 				deactivateBottomView();
@@ -1526,7 +1544,7 @@ public class DocumentFrame extends NamedFrame implements
 			else
 				deactivateBottomView();
 		}
-		if (taskFormView != null && activeBottomView == taskFormView) {
+		if (activeBottomView instanceof TaskFormView) {
 			if (!supportsTaskForm())
 				deactivateBottomView();
 			else
@@ -1718,6 +1736,7 @@ public class DocumentFrame extends NamedFrame implements
 			case ACTION_RESOURCE_USAGE -> getResourceUsageView();
 			case ACTION_RESOURCE_FORM -> getResourceFormView();
 			case ACTION_TASK_FORM -> getTaskFormView();
+			case ACTION_TASK_DETAILS_FORM -> getTaskDetailsFormView();
 			default -> getTaskUsageView();
 		};
 	}
@@ -1735,7 +1754,7 @@ public class DocumentFrame extends NamedFrame implements
 			return topIsResource;
 		if (ACTION_RESOURCE_FORM.equals(bottomViewName))
 			return supportsResourceForm();
-		if (ACTION_TASK_FORM.equals(bottomViewName))
+		if (ACTION_TASK_FORM.equals(bottomViewName) || ACTION_TASK_DETAILS_FORM.equals(bottomViewName))
 			return supportsTaskForm();
 		return true;
 	}
@@ -2394,6 +2413,7 @@ public class DocumentFrame extends NamedFrame implements
 			new HostedViewSlot(() -> resourceUsageView, () -> resourceUsageView = null),
 			new HostedViewSlot(() -> resourceFormView, () -> resourceFormView = null),
 			new HostedViewSlot(() -> taskFormView, () -> taskFormView = null),
+			new HostedViewSlot(() -> taskDetailsFormView, () -> taskDetailsFormView = null),
 			new HostedViewSlot(() -> reportView, () -> reportView = null),
 			new HostedViewSlot(() -> timelineView, () -> timelineView = null),
 			new HostedViewSlot(() -> calendarView, () -> calendarView = null),
