@@ -137,11 +137,13 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 			ctrl(app.robot(), KeyEvent.VK_Z);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 1), "second Undo did not restore the shape");
 
-			// Line and text box from the ribbon.
-			int lx = x0 + 120, tx = x0 + 200;
+			// Line and text box from the ribbon, inside the free space that area() verified (at least 95 px wide).
+			// A shape that leaves the visible chart is refused, so fixed offsets beyond that space fail on small screens.
+			int right = origin.x + region.x + region.width;
+			int lx = x0 + 4, tx = right - 44;
 			clickRibbon(app, "RibbonDrawLine");
 			GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "line tool was not armed");
-			drag(app.robot(), lx, y0, lx + 40, y1, null);
+			drag(app.robot(), lx, y0, lx + 36, y1, null);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 2), "line was not added");
 			assertEquals(GanttDrawing.Kind.LINE, project.getGanttDrawings().getDrawings().get(1).kind());
 			clickRibbon(app, "RibbonDrawTextBox");
@@ -159,7 +161,7 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 				GuiAcceptanceSupport.findShowingButtonByText(dialog, javax.swing.UIManager.getString("OptionPane.okButtonText")));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "text box prompt did not close");
 			GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "text box tool was not armed");
-			drag(app.robot(), tx, y0, tx + 56, y1, null);
+			drag(app.robot(), tx, y0, tx + 40, y1, null);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 3), "text box was not added");
 			var box = project.getGanttDrawings().getDrawings().get(2);
 			assertEquals(GanttDrawing.Kind.TEXT_BOX, box.kind());
