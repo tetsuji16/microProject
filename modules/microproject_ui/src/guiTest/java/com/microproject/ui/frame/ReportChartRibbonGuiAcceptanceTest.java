@@ -269,9 +269,15 @@ class ReportChartRibbonGuiAcceptanceTest {
 		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !liveGroup.isShowing() && !livePicker.isShowing()),
 				"Esc must dismiss the compact popup before breaking its layout");
-		SwingUtilities.invokeAndWait(() -> window.setSize(1190, 700));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == 1190),
-				"medium-width window bounds did not settle");
+		int mediumWidth = onEdt(() -> {
+			var screen = window.getGraphicsConfiguration();
+			var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(screen);
+			return Math.min(1190, screen.getBounds().width - insets.left - insets.right);
+		});
+		assertTrue(mediumWidth > 840, "medium-width range needs more screen area than the compact fixture");
+		SwingUtilities.invokeAndWait(() -> window.setSize(mediumWidth, 700));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == mediumWidth),
+				"medium-width window bounds did not settle at " + mediumWidth);
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "medium-width ribbon layout after closing the compact group");
 		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
 		RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt");
