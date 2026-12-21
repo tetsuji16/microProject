@@ -76,6 +76,7 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 	JButton cancelEditorButton;
 	JPanel editorsButtons=null;
 	List<NormalTask> selectedTasks = null;
+	SpreadSheet selectionSheet;
 
 	@FunctionalInterface
 	private interface AssignmentMutation {
@@ -99,8 +100,8 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
         taskNames = new JLabel();
         Project project=documentFrame.getProject();
 		spreadSheetPane.setProject(project); //init content of spreadsheet
-		SpreadSheet activeSpreadSheet = mf.getCurrentFrame() == null ? null : mf.getCurrentFrame().getTopSpreadSheet();
-		setSelectedTasks(activeSpreadSheet == null ? emptyList : activeSpreadSheet.getSelectedNodes()); //update
+		selectionSheet = documentFrame.getActiveSpreadSheet();
+		setSelectedTasks(selectionSheet == null ? emptyList : selectionSheet.getSelectedNodes());
         
         AbstractAction assignAction = new AbstractAction(Messages.getString("Text.Assign")) { //$NON-NLS-1$
     		private static final long serialVersionUID = 1L;
@@ -161,17 +162,18 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 	private void updateSharedPoolAvailability() {
 		boolean available = documentFrame == null || documentFrame.getProject() == null
 				|| !documentFrame.getProject().isSharedResourcePoolUnresolved();
+		boolean hasTarget = selectionSheet != null && selectedTasks != null && !selectedTasks.isEmpty();
 		String explanation = available ? null : Messages.getString("SharedResourcePool.poolNotOpen");
 		if (assignButton != null) {
-			assignButton.setEnabled(available);
+			assignButton.setEnabled(available && hasTarget);
 			assignButton.setToolTipText(explanation);
 		}
 		if (removeButton != null) {
-			removeButton.setEnabled(available);
+			removeButton.setEnabled(available && hasTarget);
 			removeButton.setToolTipText(explanation);
 		}
 		if (replaceButton != null) {
-			replaceButton.setEnabled(available);
+			replaceButton.setEnabled(available && hasTarget);
 			replaceButton.setToolTipText(explanation);
 		}
 	}
@@ -235,7 +237,7 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 	}	
 	
 	void replace() {
-		if (documentFrame.getProject().isSharedResourcePoolUnresolved())
+		if (selectedTaskSnapshot().isEmpty() || documentFrame.getProject().isSharedResourcePoolUnresolved())
 			return;
 		List<Resource> list = spreadSheetPane.getSelectedResources(true);
 		if (list.size() > 1) {
@@ -283,7 +285,9 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 	}
 
 	private List<NormalTask> selectedTaskSnapshot() {
-		if (selectedTasks == null || selectedTasks.isEmpty())
+		if (documentFrame == null || selectionSheet == null
+				|| selectionSheet != documentFrame.getActiveSpreadSheet()
+				|| selectedTasks == null || selectedTasks.isEmpty())
 			return List.of();
 		List<NormalTask> tasks = new ArrayList<NormalTask>(selectedTasks.size());
 		for (NormalTask task : selectedTasks) {
@@ -414,13 +418,23 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 		if (getDocumentFrame() != null) {
 			spreadSheetPane.setProject(getDocumentFrame().getProject());
 		}
-		updateSharedPoolAvailability();
+		selectionSheet = null;
 		setSelectedTasks(emptyList);
 	}
 
+	/** Drop a modeless target when its owning spreadsheet is no longer the document target. */
+	public void taskSheetChanged(DocumentFrame owner) {
+		if (owner != null && owner == documentFrame && selectionSheet != null && selectionSheet != owner.getActiveSpreadSheet()) {
+			selectionSheet = null;
+			setSelectedTasks(emptyList);
+		}
+	}
+
 	public void selectionChanged(SelectionNodeEvent e) {
-		if (e.getCategory() != GanttView.spreadsheetCategory) // Keep spreadsheet events scoped to the assignment pane.
+		if (documentFrame == null || e.getCategory() != GanttView.spreadsheetCategory
+				|| e.getSource() != documentFrame.getActiveSpreadSheet())
 			return;
+		selectionSheet = (SpreadSheet) e.getSource();
 		List<? extends Node> selectedNodes = e.getNodes();
 		setSelectedTasks(selectedNodes);
 	}
@@ -435,10 +449,12 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 			names = NodeSelections.stringListWithMaxAndMessage(selectedTasks,Settings.STRING_LIST_LIMIT,Messages.getString("Message.tooManyTasksSelectedToList")); //$NON-NLS-1$
 
 		String label = Messages.format("Format.labelValue", Messages.getString("Text.Tasks"), names); //$NON-NLS-1$
-		if (documentFrame.getProject().isSharedResourcePoolUnresolved())
+		if (documentFrame != null && documentFrame.getProject() != null
+				&& documentFrame.getProject().isSharedResourcePoolUnresolved())
 			label += " — " + Messages.getString("SharedResourcePool.poolNotOpen");
 		taskNames.setText(label);
 		spreadSheetPane.setSelectedTasks(selectedTasks);
+		updateSharedPoolAvailability();
 	}
 	
 	public List<Resource> getSelectedResources(){

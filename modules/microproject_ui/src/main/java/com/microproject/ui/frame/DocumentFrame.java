@@ -1824,6 +1824,7 @@ public class DocumentFrame extends NamedFrame implements
 		menuManager.setActionSelected(ACTION_DETAILS,
 			selectedAction != null && !ACTION_NO_SUB_WINDOW.equals(selectedAction));
 		menuManager.refreshRibbonDropDown(GraphicManager.RIBBON_LOWER_VIEW_PICKER_ID);
+		graphicManager.refreshSearchActions(this);
 	}
 
 	private BaseView getBottomViewForRestore(String restoreName) {
