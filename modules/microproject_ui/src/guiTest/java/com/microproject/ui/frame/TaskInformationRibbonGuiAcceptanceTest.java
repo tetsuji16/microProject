@@ -819,8 +819,17 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var task = project.createScriptedTask();
 		task.setName("Gantt output task");
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		var completed = project.createScriptedTask();
+		completed.setName("Completed hidden task");
+		completed.setPercentComplete(1.0);
 		project.recalculate();
 		showProject(project);
+		var activeFrame = manager.getCurrentFrame();
+		var existingGantt = activeFrame.getGanttViewIfInitialized();
+		assertNotNull(existingGantt, "the opened Gantt must already exist");
+		var ganttFilter = ((com.microproject.ui.view.model.transform.NodeCacheTransformer)
+			existingGantt.getCache().getVisibleNodes().getTransformer()).getTransformer();
+		SwingUtilities.invokeAndWait(() -> ganttFilter.setUserFilterId("Filter.IncompleteTasks"));
 		SwingUtilities.invokeAndWait(() -> manager.showReportView());
 		var frame = manager.getCurrentFrame();
 		var report = frame.getActiveTopView();
@@ -851,7 +860,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			assertTrue(document.getNumberOfPages() >= 1);
 			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
 			org.junit.jupiter.api.Assertions.assertSame(hostedGantt, frame.getGanttViewIfInitialized(), "preview must not initialize a Gantt view");
-			com.microproject.ui.export.GanttPreviewGuiEvidence.assertTaskInPdf(document, folder, "Gantt output task");
+			com.microproject.ui.export.GanttPreviewGuiEvidence.assertTaskInPdf(document, folder, "Gantt output task", "Completed hidden task");
+			org.junit.jupiter.api.Assertions.assertEquals("Filter.IncompleteTasks", ganttFilter.getUserFilterId());
 
 		} finally {
 			SwingUtilities.invokeAndWait(preview.get()::dispose);

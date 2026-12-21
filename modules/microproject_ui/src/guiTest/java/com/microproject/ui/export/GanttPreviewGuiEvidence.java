@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public final class GanttPreviewGuiEvidence {
     private GanttPreviewGuiEvidence() { }
 
-    public static void assertTaskInPdf(GraphPageable document, Path folder, String task) throws Exception {
+    public static void assertTaskInPdf(GraphPageable document, Path folder, String task, String excluded) throws Exception {
         Path output = folder.resolve("report-gantt.pdf");
         new PageablePdfWriter().write(document, output.toFile(), ignored -> { });
         try (PdfReader reader = new PdfReader(Files.readAllBytes(output))) {
@@ -25,6 +25,7 @@ public final class GanttPreviewGuiEvidence {
             var text = new StringBuilder();
             for (int page = 1; page <= reader.getNumberOfPages(); page++) text.append(extractor.getTextFromPage(page));
             assertTrue(text.toString().contains(task), "PDF must contain the current document's task");
+            org.junit.jupiter.api.Assertions.assertFalse(text.toString().contains(excluded), "filtered task must not be printed");
         }
     }
 }
