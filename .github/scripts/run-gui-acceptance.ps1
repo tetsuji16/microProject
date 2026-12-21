@@ -338,7 +338,9 @@ function Write-GuiForegroundWindowInfo {
     $separator = $info.IndexOf('|')
     $foregroundPid = [int]$info.Substring(0, $separator)
     $processName = (Get-Process -Id $foregroundPid -ErrorAction SilentlyContinue).ProcessName
-    Write-Host "Foreground window at failure: process=$processName (PID $foregroundPid) title=$($info.Substring($separator + 1))"
+    # The title of another application can hold personal text, so it is logged on the hosted runner only.
+    $titleText = if ($script:isGitHubActions) { " title=$($info.Substring($separator + 1))" } else { '' }
+    Write-Host "Foreground window at failure: process=$processName (PID $foregroundPid)$titleText"
   } catch {
     Write-Warning "Could not read the foreground window: $_"
   }

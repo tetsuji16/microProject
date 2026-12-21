@@ -1,28 +1,23 @@
 ## Summary
 
-Closes #2187
-
-- What changed and why: Investigation of MPP export feasibility. Determined that no standalone, freely distributable Java library exists for writing MPP files. MPXJ (current dependency) explicitly does not support MPP export and recommends MSPDI XML instead. Commercial alternatives (Aspose.Tasks) require paid licenses. Open-source template-based approach (pymppwriter) requires Python and a licensed MS Project template file, unsuitable for standalone Java desktop distribution. Decision: No-Go for MPP export; document MSPDI XML as the supported interoperability format.
+- Issue: Closes #2862
+- What changed and why: `Save-GuiFailureScreenshot` keeps the full virtual-screen capture only when `GITHUB_ACTIONS` is `true`. On other machines it captures only the visible, non-minimized windows of the Java processes below the gate process the script started (found with `EnumWindows`, `GetWindowThreadProcessId`, `IsWindowVisible`, `GetWindowRect`), one PNG per window, and nothing when there is none. The foreground window's process name and PID are logged as text; its title is logged only on the hosted runner (`GITHUB_ACTIONS` is `true`), because titles of other applications can contain personal text. This narrows the issue's step 3 for privacy. On a gate timeout the screenshot is now taken before the process tree is killed, so the windows still exist.
 
 ## Verification
 
-- [x] Web research on MPXJ capabilities (official FAQ, docs, changes report) → MPXJ FAQ confirms "Not at present" for MPP write, recommends MSPDI XML
-- [x] Web research on Aspose.Tasks → Commercial only, FOSS version "coming soon" not released
-- [x] Web research on pymppwriter → Alpha Python library, requires licensed Project template, not suitable for standalone Java app
-- [x] Web research on Apache POI → No MPP support
-- [x] Documentation of findings in `docs/work/issue-2187.md`
+- [x] `[Parser]::ParseFile('.github/scripts/run-gui-acceptance.ps1')` → 0 parse errors (powershell.exe; pwsh is not installed)
+- [x] Harness calling the extracted functions with a Java Swing window started by the harness (`GITHUB_ACTIONS` unset): `local-case.failure.window1.png` 320x200 (that window only); with no target window: no image and the log line "No screenshot for none-case: no visible window ..."; the image was deleted afterwards
 - [x] `git diff --check` is empty.
 
 ## Completion criteria
 
-- [x] スタンドアロンの実装候補、ライセンスと制約、Go/No-Go判断、残る検証要件を記録した → Investigation documented in `docs/work/issue-2187.md` with all findings
-- [x] 実装に進まない判断とし、実験扱いとしないことを記録した → Decision recorded as No-Go with rationale
-- [x] MPO の独自機能、旧MPOの読込と保存時のみの移行、および既存のMPP読込/MSPDIの振る舞いを損なわない → No code changes made; existing behavior preserved
+- [x] `GITHUB_ACTIONS` が `true` でないとき、`Save-GuiFailureScreenshot` が試験対象のプロセスのウィンドウの範囲だけを撮る → harness: 320x200 image of the Java test window only
+- [x] 対象のウィンドウがないときは画像を作らず、ログに理由を出す → harness: no file created, log line "No screenshot for none-case: no visible window of the GUI test Java process (GITHUB_ACTIONS is not true)."
+- [x] ホストの CI では、今と同じ全体の画像が保存される → the `$script:isGitHubActions` branch uses the same `VirtualScreen` capture and file name `<label>.failure.png`; not run locally to avoid capturing the desktop
+- [x] スクリプトの構文の確認が通る → ParseFile reports 0 errors
+- [ ] PR の `build` と `GUI acceptance` が通る
 
 ## Risk / remaining work
 
-- This is an investigation-only issue with no code changes. The PR documents the No-Go decision.
-- No GUI acceptance test needed as no user-visible changes were made.
-- MPP export remains "unsupported · feasibility confirmed unavailable" per #796 boundary.
-- Future re-evaluation only if MPXJ adds MPPWriter or a suitable LGPL/MIT Java library emerges.
-- Pre-existing test failure in `CalendarDefaultPreferencesTest.emptyLegacyAndMalformedStoresOpenSafelyWithoutAnAutomaticWrite()` on master (unrelated to this issue); build verification pending CI on clean master.
+- `.\gradlew.bat :microproject_ui:guiTest --tests "*AssignmentInformationGuiAcceptanceTest"` did not finish locally while other agents used the desktop; the hosted `GUI acceptance` check runs this script.
+- The hosted-runner path is unchanged in behavior and file name but could not be exercised locally without a desktop capture.
