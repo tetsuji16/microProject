@@ -7233,11 +7233,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		// A menu that keeps no focus of its own, such as a collapsed ribbon group that stays open
 		// after its command runs, cannot take Escape itself. Escape closes that menu first, as in
-		// any menu, and leaves chart tools such as Split mode running.
+		// any menu, ends an armed Format Painter and leaves chart tools such as Split mode running.
 		MenuElement[] menuPath = MenuSelectionManager.defaultManager().getSelectedPath();
 		if (menuPath.length != 0 && menuPath[0] instanceof JPopupMenu popup && popup.getInvoker() != null
 				&& SwingUtilities.getRootPane(popup.getInvoker()) == root) {
 			MenuSelectionManager.defaultManager().clearSelectedPath();
+			// Format Painter stays armed behind that popup (a second click on it means continuous mode),
+			// so the same Escape ends the mode too; no key press may be left that has no effect.
+			document.cancelFormatPainter();
 			return;
 		}
 		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
