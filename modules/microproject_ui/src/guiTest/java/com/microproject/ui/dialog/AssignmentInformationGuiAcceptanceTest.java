@@ -348,9 +348,7 @@ class AssignmentInformationGuiAcceptanceTest {
 				.append(" showing=").append(window.isShowing()).append(" bounds=").append(window.getBounds()).append('\n');
 		});
 		Files.writeString(directory.resolve("assignment-information-route-failure.txt"), state);
-		Rectangle desktop = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-		BufferedImage screenshot = new Robot().createScreenCapture(desktop);
-		javax.imageio.ImageIO.write(screenshot, "png", directory.resolve("assignment-information-route-failure.png").toFile());
+		com.microproject.ui.testsupport.GuiEnvironmentExtension.captureShowingWindows(directory, "assignment-information-route-failure");
 	}
 
 	private static <T> T named(Container root, String name) {
