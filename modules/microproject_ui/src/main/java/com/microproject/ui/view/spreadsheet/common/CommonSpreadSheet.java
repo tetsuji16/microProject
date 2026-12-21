@@ -31,6 +31,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.InputMethodEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.lang.reflect.Method;
@@ -67,6 +68,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.plaf.UIResource;
 import javax.swing.plaf.basic.ComboPopup;
 import javax.swing.table.TableCellEditor;
+import javax.swing.text.DefaultEditorKit;
 import javax.swing.text.JTextComponent;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Utilities;
@@ -1704,6 +1706,22 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super.removeEditor();
 	}
 
+	/**
+	 * A one-line text field leaves Ctrl+Shift+Home / End unbound, so the key would fall
+	 * through to the table's "extend the selection to the first / last row" binding, which
+	 * ends the edit and moves the table selection.  While a cell is edited these keys select
+	 * the text up to the start / end of the input (#2873).
+	 */
+	private static void installEditorSelectionKeys(JTextComponent text) {
+		var inputMap = text.getInputMap(JComponent.WHEN_FOCUSED);
+		var toBegin = KeyStroke.getKeyStroke(KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+		var toEnd = KeyStroke.getKeyStroke(KeyEvent.VK_END, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+		if (inputMap.get(toBegin) == null)
+			inputMap.put(toBegin, DefaultEditorKit.selectionBeginAction);
+		if (inputMap.get(toEnd) == null)
+			inputMap.put(toEnd, DefaultEditorKit.selectionEndAction);
+	}
+
 	private void configureEditorComponentAfterStart(int row, int column, EventObject e) {
 		Component component;
 		var nameCell = false;
@@ -1751,6 +1769,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		// synchronously, before focus is transferred, so the second edit cannot
 		// consume the keystroke before the document root-pane route sees it.
 		removeDocumentHierarchyShortcutBindings(text);
+		installEditorSelectionKeys(text);
 		if (editorComp instanceof JComponent editor && editor != text)
 			removeDocumentHierarchyShortcutBindings(editor);
 		removeDocumentHierarchyShortcutsOnFocus(text);
