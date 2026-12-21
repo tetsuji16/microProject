@@ -1228,12 +1228,13 @@ class RibbonTabGuiAcceptanceTest {
 		// Compare the physical text lane, away from the divider and the right-edge chevron.
 		Rectangle caption = new Rectangle(arrowBounds.x + 4, arrowBounds.y + 2,
 			arrowBounds.width - 24, arrowBounds.height - 4);
-		robot.mouseMove(bodyBounds.x + bodyBounds.width / 2, bodyBounds.y + 4);
+		robot.mouseMove(Math.max(0, bodyBounds.x - 2), bodyBounds.y + bodyBounds.height + 6);
 		robot.waitForIdle();
 		int initialInk = captionInk(robot, caption);
 		assertTrue(initialInk > 7, "the idle screenshot must contain the caption, not just the arrow");
 		robot.mouseMove(arrowBounds.x + arrowBounds.width / 3, arrowBounds.y + arrowBounds.height / 2);
-		GuiAcceptanceSupport.await(() -> onEdt(() -> arrow.getModel().isRollover()), "pointer did not reach the arrow");
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> arrow.getModel().isRollover()), "pointer did not reach the arrow");
 		robot.waitForIdle();
 		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "arrow hover erased the large Gantt caption");
 		String action = manager.getToolBarFactory().getActionStringFromId("RibbonGantt");

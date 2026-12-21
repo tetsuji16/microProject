@@ -797,6 +797,15 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	@Override public Color getNonWorkingBoundaryColor() { return nonWorkingBoundaryColor; }
 	@Override public void setNonWorkingBoundaryColor(Color color) { nonWorkingBoundaryColor = color; repaint(); }
 
+	private boolean trackingBarStyle;
+
+	public boolean isTrackingBarStyle() { return trackingBarStyle; }
+
+	public void setTrackingBarStyle(boolean selected) {
+		trackingBarStyle = selected;
+		repaint();
+	}
+
 	public String getFormatViewName() {
 		return formatViewName;
 	}

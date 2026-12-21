@@ -45,9 +45,11 @@ final class MpoGanttBarFormats {
 			if (wireToLive.put(identity.getValue(), live) != null)
 				throw new IOException("Duplicate MPO task identity for Gantt bar formats");
 		}
-		if (wireToLive.isEmpty()) return null;
+		if (wireToLive.isEmpty() && !formats.standardUsesTracking() && !formats.trackingUsesStandard()) return null;
 		var root = MpoFileImporter.JSON.createObjectNode();
 		root.put("version", VERSION);
+		if (formats.standardUsesTracking()) root.put("standardUsesTracking", true);
+		if (formats.trackingUsesStandard()) root.put("trackingUsesStandard", true);
 		var values = root.putArray("barFormats");
 		for (var task : wireToLive.entrySet()) {
 			for (String view : VIEWS) {
@@ -78,6 +80,12 @@ final class MpoGanttBarFormats {
 		for (var task : project.getTaskList()) tasks.putIfAbsent(task.getUniqueId(), task);
 		var processed = new HashSet<ViewTask>();
 		var restored = new GanttBarFormatOverrides();
+		for (String name : List.of("standardUsesTracking", "trackingUsesStandard")) {
+			if (root.has(name) && !root.get(name).isBoolean())
+				throw new IOException("Invalid Gantt bar profile: " + name);
+		}
+		restored.setTrackingProfile(false, root.path("standardUsesTracking").asBoolean(false));
+		restored.setTrackingProfile(true, !root.path("trackingUsesStandard").asBoolean(false));
 		for (JsonNode value : root.path("barFormats")) {
 			JsonNode uid = value.path("taskUid");
 			if (!uid.isIntegralNumber() || !uid.canConvertToLong() || !value.path("view").isTextual())
