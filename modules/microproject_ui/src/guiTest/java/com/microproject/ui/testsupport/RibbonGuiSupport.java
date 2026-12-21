@@ -64,6 +64,12 @@ public final class RibbonGuiSupport {
 				if (!(value instanceof JPopupMenu popup)) continue;
 				AbstractButton command = findSwingCommand(popup, commandId);
 				if (command != null) {
+					// A mounted heavyweight popup is not in the ribbon component tree.
+					// Reuse its live control: clicking the toggle again would hide it.
+					if (popup.isShowing() && command.isShowing()) {
+						visible.set(command);
+						return;
+					}
 					if (fullyVisibleInViewport(button)) {
 						collapsedTrigger.set(button);
 						collapsedPopup.set(popup);
