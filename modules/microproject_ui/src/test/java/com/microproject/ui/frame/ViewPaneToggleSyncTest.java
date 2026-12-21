@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import javax.swing.Action;
 
@@ -25,16 +26,23 @@ class ViewPaneToggleSyncTest {
 			// The real timeline panel needs a window owner, which a headless run cannot create.
 			HeadlessDocumentFixture.onEdt(() -> fx.frame.timelineView = new com.microproject.ui.view.views.DockableProjectToolView(fx.project,
 				MenuActionConstants.ACTION_TIMELINE, new javax.swing.JPanel()));
+			var originalTop = fx.frame.getActiveTopView();
+			assertEquals(false, fx.frame.isTimelineVisible());
 			assertEquals(false, pressed(fx, MenuActionConstants.ACTION_TIMELINE));
+			assertEquals(true, pressed(fx, MenuActionConstants.ACTION_GANTT));
 			HeadlessDocumentFixture.onEdt(fx.frame::toggleTimelineView);
 			assertEquals(true, pressed(fx, MenuActionConstants.ACTION_TIMELINE));
-			assertEquals(MenuActionConstants.ACTION_TIMELINE, fx.frame.getTopViewId());
-			assertEquals(false, pressed(fx, MenuActionConstants.ACTION_GANTT));
+			assertEquals(true, fx.frame.isTimelineVisible());
+			assertEquals(MenuActionConstants.ACTION_GANTT, fx.frame.getTopViewId());
+			assertSame(originalTop, fx.frame.getActiveTopView());
+			assertEquals(true, pressed(fx, MenuActionConstants.ACTION_GANTT));
 
 			HeadlessDocumentFixture.onEdt(fx.frame::toggleTimelineView);
 			assertEquals(false, pressed(fx, MenuActionConstants.ACTION_TIMELINE));
 			assertEquals(true, pressed(fx, MenuActionConstants.ACTION_GANTT));
 			assertEquals(MenuActionConstants.ACTION_GANTT, fx.frame.getTopViewId());
+			assertEquals(false, fx.frame.isTimelineVisible());
+			assertSame(originalTop, fx.frame.getActiveTopView());
 		}
 	}
 

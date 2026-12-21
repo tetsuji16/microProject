@@ -192,6 +192,7 @@ class MspRibbonOrderDiffTest {
 		Map.entry("FormatRibbonTask/GanttBarStylesRibbonBand", "GroupGanttChartBarStyles"),
 		Map.entry("FormatRibbonTask/GanttStylesRibbonBand", "GroupGanttChartSyles"),
 		Map.entry("FormatRibbonTask/SheetShowHideRibbonBand", "GroupGanttChartShowHide"),
+		Map.entry("FormatRibbonTask/GanttDrawingRibbonBand", "GroupDrawings"),
 		Map.entry("TaskSheetFormatRibbonTask/SheetFormatRibbonBand", "GroupSheetFormat"),
 		Map.entry("TaskSheetFormatRibbonTask/SheetColumnsRibbonBand", "GroupColumns"),
 		Map.entry("TaskSheetFormatRibbonTask/SheetShowHideRibbonBand", "GroupGanttChartShowHide"),
@@ -258,8 +259,6 @@ class MspRibbonOrderDiffTest {
 			Map.entry("TabProject/GroupOfficeExtension",
 				OFFICE_ADDIN),
 			Map.entry("TabProject/GroupProofing", "Spelling; " + PHASE_1B),
-			Map.entry("TabGanttChartFormat/GroupDrawings",
-				"Gantt draws persisted annotations; Task drawings in Extras manages rectangles, not the full Project drawing tools group"),
 			Map.entry("TabTimelineViewFormat/GroupSwitchTimeline",
 				"the lower pane offers only the Timeline and Details check boxes; there is no lower-pane view picker, so the Timeline label, the view gallery and More Views have nothing to switch between"),
 			Map.entry("TabView/GroupMacros",
@@ -355,6 +354,7 @@ class MspRibbonOrderDiffTest {
 		Map.entry("RibbonProjects", after("ResourceSheetViewGallery", "projects view; no Microsoft gallery entry point")),
 		Map.entry("RibbonResourceForm", after("FormViewShow", "read-only Resource Form shortcut after Details")),
 		Map.entry("RibbonTaskForm", after("FormViewShow", "direct Task Form choice after the Details checkbox; Project uses a gallery")),
+		Map.entry("RibbonTaskDetailsForm", after("FormViewShow", "direct Task Details Form choice after the Details checkbox; Project uses a gallery")),
 		Map.entry("RibbonPrivacyMask", after("WindowsArrangeAll", "window-level display toggle")),
 				Map.entry("RibbonAboutMicroProject", after(END, "product About; no Microsoft control mapped")));
 
