@@ -2667,7 +2667,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		@Override public void actionPerformed(ActionEvent event) {
 			setMeAsLastGraphicManager();
 			DocumentFrame frame = getCurrentFrame();
-			if (frame != null) frame.showIgnoredProblems();
+			if (frame != null) frame.showIgnoredDiagnostics();
 		}
 	}
 
@@ -6513,7 +6513,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_INSPECT_TASK, taskInfoEnabled);
 		getMenuManager().setActionEnabled(ACTION_SHOW_TASK_WARNINGS, isDocumentActive());
 		getMenuManager().setActionEnabled(ACTION_SHOW_TASK_SUGGESTIONS, isDocumentActive());
-		getMenuManager().setActionEnabled(ACTION_SHOW_IGNORED_PROBLEMS, isDocumentWritable());
+		getMenuManager().setActionEnabled(ACTION_SHOW_IGNORED_PROBLEMS, getCurrentFrame() != null);
 		syncTaskDiagnosticToggles();
 		getMenuManager().setActionEnabled("RibbonResourceInformation", resourceInfoEnabled);
 		boolean assignmentInformationEnabled = getCurrentFrame() != null

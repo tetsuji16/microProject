@@ -1969,7 +1969,21 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
-	/** Show Ignored Problems: clears Ignore Warnings on every task of the project. */
+	/** Presentation-only state. Not stored with the project or workspace. */
+	private boolean ignoredDiagnosticsVisible;
+
+	public void showIgnoredDiagnostics() {
+		if (ignoredDiagnosticsVisible) return;
+		ignoredDiagnosticsVisible = true;
+		repaint();
+	}
+
+	public static boolean showsIgnoredDiagnostics(java.awt.Component view) {
+		return view != null && SwingUtilities.getAncestorOfClass(DocumentFrame.class, view)
+			instanceof DocumentFrame frame && frame.ignoredDiagnosticsVisible;
+	}
+
+	/** Explicit legacy reset: clears Ignore Warnings on every task of the project. */
 	public boolean showIgnoredProblems() {
 		if (project == null || project.isReadOnly()) return false;
 		try {

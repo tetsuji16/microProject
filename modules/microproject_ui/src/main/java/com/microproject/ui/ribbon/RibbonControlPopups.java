@@ -190,7 +190,7 @@ final class RibbonControlPopups {
 			arrow.removeActionListener(listener);
 		}
 		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
+			if (arrow.isShowing() && arrow.isEnabled() && prepareForShow(popup)) {
 				selectNestedPopupPath(menu, popup, selectionManager);
 			}
 		});
@@ -243,6 +243,8 @@ final class RibbonControlPopups {
 			for (String property : new String[] { "text", "icon", "toolTipText", "enabled", "mnemonic", "actionCommand" }) {
 				source.addPropertyChangeListener(property, event -> copyPresentation());
 			}
+			if (splitHost && source.getClientProperty(ARROW_BUTTON_PROPERTY) instanceof AbstractButton arrow)
+				arrow.addPropertyChangeListener("enabled", event -> copyPresentation());
 			// A dropdown updates its full accessible value separately from its abbreviated
 			// text. The latter may not change (e.g. two values share the same prefix).
 			source.getAccessibleContext().addPropertyChangeListener(event -> {
@@ -283,7 +285,8 @@ final class RibbonControlPopups {
 			setText(splitHost ? null : source.getText());
 			setIcon(splitHost ? null : source.getIcon());
 			setToolTipText(source.getToolTipText());
-			setEnabled(source.isEnabled());
+			setEnabled(splitHost && source.getClientProperty(ARROW_BUTTON_PROPERTY) instanceof AbstractButton arrow
+				? arrow.isEnabled() : source.isEnabled());
 			setMnemonic(source.getMnemonic());
 			setActionCommand(splitHost ? null : source.getActionCommand());
 			setFont(source.getFont());
@@ -541,7 +544,9 @@ final class RibbonControlPopups {
 				popup.addSeparator();
 				continue;
 			}
-			JMenuItem item = new JMenuItem(commandSource.createAction(itemId));
+			Action action = commandSource.createAction(itemId);
+			JMenuItem item = "checkBox".equals(text.apply(itemId + ".popupItem"))
+				? new javax.swing.JCheckBoxMenuItem(action) : new JMenuItem(action);
 			String itemText = text.apply(itemId + ".text");
 			item.setText(itemText == null ? itemId : itemText);
 			String tooltip = text.apply(itemId + ".tooltip");
@@ -870,14 +875,26 @@ final class RibbonControlPopups {
 		arrow.setBorderPainted(false);
 		arrow.setContentAreaFilled(false);
 		arrow.setOpaque(false);
-		arrow.setEnabled(button.isEnabled());
+		// Inspector mixes a task-only primary action with document-level diagnostics.
+		// Other split buttons keep their established primary/arrow enablement.
+		boolean diagnostics = "RibbonTaskInspector".equals(commandId);
+		Runnable syncEnabled = () -> arrow.setEnabled(diagnostics
+			? java.util.Arrays.stream(popup.getComponents()).anyMatch(item -> item instanceof JMenuItem && item.isEnabled())
+			: button.isEnabled());
+		if (diagnostics) {
+			for (java.awt.Component item : popup.getComponents())
+				if (item instanceof JMenuItem)
+					item.addPropertyChangeListener("enabled", event -> syncEnabled.run());
+		} else {
+			button.addPropertyChangeListener("enabled", event -> syncEnabled.run());
+		}
+		syncEnabled.run();
 		arrow.getAccessibleContext().setAccessibleName(button.getText() == null ? commandId : button.getText());
 		arrow.addActionListener(popupToggle(arrow, popup, () -> {
-			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
+			if (arrow.isShowing() && arrow.isEnabled() && prepareForShow(popup)) {
 				popup.show(button, 0, button.getHeight());
 			}
 		}));
-		button.addPropertyChangeListener("enabled", event -> arrow.setEnabled(button.isEnabled()));
 		button.putClientProperty(ARROW_BUTTON_PROPERTY, arrow);
 		button.setLayout(null);
 		button.add(arrow);
