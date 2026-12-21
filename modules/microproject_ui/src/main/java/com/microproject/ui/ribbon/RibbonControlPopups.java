@@ -243,6 +243,12 @@ final class RibbonControlPopups {
 			for (String property : new String[] { "text", "icon", "toolTipText", "enabled", "mnemonic", "actionCommand" }) {
 				source.addPropertyChangeListener(property, event -> copyPresentation());
 			}
+			// A dropdown updates its full accessible value separately from its abbreviated
+			// text. The latter may not change (e.g. two values share the same prefix).
+			source.getAccessibleContext().addPropertyChangeListener(event -> {
+				if (javax.accessibility.AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY.equals(event.getPropertyName()))
+					getAccessibleContext().setAccessibleDescription(source.getAccessibleContext().getAccessibleDescription());
+			});
 			putClientProperty(CONTROL_KIND_PROPERTY, source.getClientProperty(CONTROL_KIND_PROPERTY));
 			putClientProperty(POPUP_PROPERTY, popup);
 			putClientProperty(KEY_TIP_PROPERTY, splitHost ? null : source.getClientProperty(KEY_TIP_PROPERTY));
