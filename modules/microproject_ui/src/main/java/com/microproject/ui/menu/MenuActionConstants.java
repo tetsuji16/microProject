@@ -85,6 +85,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_CHARTS                  = "Charts";
 	public static final String ACTION_RESOURCE_FORM           = "ResourceForm";
 	public static final String ACTION_TASK_FORM               = "TaskForm";
+	public static final String ACTION_TASK_DETAILS_FORM       = "TaskDetailsForm";
 	public static final String ACTION_TASK_USAGE              = "TaskUsage";
 	public static final String ACTION_RESOURCE_USAGE          = "ResourceUsage";
 	public static final String ACTION_DETAILS                 = "Details";
