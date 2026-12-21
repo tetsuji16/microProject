@@ -8,15 +8,31 @@ package com.microproject.exchange.mpp;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
+import org.mpxj.AssignmentField;
 import org.mpxj.ResourceAssignment;
+import org.mpxj.TimephasedWork;
 
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.task.Project;
 
 /** Keeps MPP-only custom values with the imported assignment while its document is open. */
 public final class MppAssignmentFields {
+	private record Profile(Integer uid, LocalDateTime start, LocalDateTime finish, LocalDateTime stop,
+			LocalDateTime resume, List<TimephasedWork> actual, List<TimephasedWork> remaining) {}
+	private record Schedule(long start, long end, long work, long actual, double units, Object contour,
+			boolean imported, Object resource, long taskStart, long taskEnd, List<?> splits) {
+		static Schedule of(Assignment a) {
+			return new Schedule(a.getStart(), a.getEnd(), a.getWork(null), a.getActualWork(null), a.getUnits(),
+				a.getWorkContourTypeKind(), a.hasImportedTimephasedWork(), a.getResource(), a.getTask().getStart(), a.getTask().getEnd(),
+				a.getTask() instanceof com.microproject.model.task.NormalTask task ? List.copyOf(task.getTaskSplitIntervals()) : List.of());
+		}
+	}
+	private final Map<Assignment, Profile> profiles = new IdentityHashMap<>();
+	private final Map<Assignment, Schedule> schedules = new IdentityHashMap<>();
+
 	private record Fields(Map<Integer, String> text, int flags) {}
 	private final Map<Assignment, Fields> fields = new IdentityHashMap<>();
 
@@ -42,6 +58,7 @@ public final class MppAssignmentFields {
 	/** Only suppress the exact placeholder created at import, while its work is unchanged. */
 	public static void capturePlaceholders(Project project, org.mpxj.ProjectFile source) {
 		var state = project.getOrCreateTransientDocumentState(MppAssignmentFields.class, MppAssignmentFields::new);
+		state.profiles.keySet().forEach(a -> state.schedules.put(a, Schedule.of(a)));
 		if (source.getTasks().size() > 1 && source.getTaskByUniqueID(0) != null) {
 			project.getOrCreateTransientDocumentState(MppSummary.class, () -> new MppSummary(source.getTaskByUniqueID(0).getName()));
 		}
@@ -102,6 +119,15 @@ public final class MppAssignmentFields {
 	}
 
 	public static void capture(Project project, Assignment assignment, ResourceAssignment source) {
+		var actual = source.getRawTimephasedActualRegularWork();
+		var remaining = source.getRawTimephasedRemainingRegularWork();
+		boolean binary = Integer.valueOf(14).equals(source.getParentFile().getProjectProperties().getMppFileType());
+		if (binary || !actual.isEmpty() || !remaining.isEmpty()) {
+			var state = project.getOrCreateTransientDocumentState(MppAssignmentFields.class, MppAssignmentFields::new);
+			state.profiles.put(assignment, new Profile(source.getUniqueID(), source.getStart(), source.getFinish(),
+				source.getStop(), source.getResume(), actual.stream().map(TimephasedWork::new).toList(),
+				remaining.stream().map(TimephasedWork::new).toList()));
+		}
 		Map<Integer, String> text = new HashMap<>();
 		int flags = 0;
 		for (int i = 1; i <= 30; i++) {
@@ -115,7 +141,23 @@ public final class MppAssignmentFields {
 		}
 	}
 
+	boolean unchangedProfile(Assignment assignment) {
+		return profiles.containsKey(assignment) && Schedule.of(assignment).equals(schedules.get(assignment));
+	}
+
 	void apply(Assignment assignment, ResourceAssignment target) {
+		var profile = profiles.get(assignment);
+		if (profile != null && unchangedProfile(assignment)) {
+			Mpp14SourceData.bind(assignment.getProject(), profile.uid(), target);
+			if (!Mpp14SourceData.assignmentFields(target).isEmpty() || !profile.remaining().isEmpty() || !profile.actual().isEmpty()) {
+				target.setStart(profile.start());
+				target.setFinish(profile.finish());
+				target.setStop(profile.stop());
+				target.setResume(profile.resume());
+				target.set(AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK, profile.actual());
+				target.set(AssignmentField.RAW_TIMEPHASED_REMAINING_REGULAR_WORK, profile.remaining());
+			}
+		}
 		Fields saved = fields.get(assignment);
 		if (saved == null || target == null) return;
 		saved.text().forEach(target::setText);

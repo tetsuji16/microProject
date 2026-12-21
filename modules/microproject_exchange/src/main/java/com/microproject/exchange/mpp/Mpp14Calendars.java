@@ -12,7 +12,9 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -41,9 +43,6 @@ final class Mpp14Calendars {
 			Integer id = calendar.getUniqueID();
 			if (id == null || id <= 0 || !ids.add(id)) {
 				throw new IOException("Invalid or duplicate MPP14 calendar ID: " + id);
-			}
-			if (!calendar.getWorkWeeks().isEmpty()) {
-				throw new IOException("MPP14 calendar work weeks are not yet supported");
 			}
 			Integer parent = calendar.getParentUniqueID();
 			int resourceId = 0;
@@ -78,28 +77,107 @@ final class Mpp14Calendars {
 				putHours(days, offset + 2, offset + 8, offset + 20, hours);
 			}
 		}
-		if (calendar.getCalendarExceptions().size() > 32767) {
+		List<ProjectCalendarException> exceptions = new ArrayList<>();
+		for (ProjectCalendarException exception : calendar.getCalendarExceptions()) {
+			var rule = exception.getRecurring();
+			if (rule == null || !rule.getWorkingDaysOnly() && !(rule.getRecurrenceType() == org.mpxj.RecurrenceType.YEARLY
+					&& rule.getFrequency() != null && rule.getFrequency() > 1)) {
+				exceptions.add(exception);
+			} else {
+				// The format has no working-days-only bit or multi-year interval.
+				var expandedCalendar = new ProjectFile().addCalendar();
+				for (LocalDate occurrence : rule.getDates()) {
+					var expanded = expandedCalendar.addCalendarException(occurrence, occurrence);
+					expanded.setName(exception.getName());
+					for (var range : exception) expanded.add(range);
+					exceptions.add(expanded);
+				}
+			}
+		}
+		if (exceptions.size() > 32767) {
 			throw new IOException("Too many MPP14 calendar exceptions");
 		}
-		days.putShort(420, (short) calendar.getCalendarExceptions().size());
+		days.putShort(420, (short) exceptions.size());
 		data.writeBytes(days.array());
-		for (ProjectCalendarException exception : calendar.getCalendarExceptions()) {
-			if (exception.getRecurring() != null) {
-				throw new IOException("Recurring MPP14 calendar exceptions are not yet supported");
-			}
+		for (ProjectCalendarException exception : exceptions) {
 			byte[] name = exception.getName() == null ? new byte[0] : Mpp14Binary.text(exception.getName());
 			int padded = (name.length + 3) & ~3;
 			ByteBuffer record = Mpp14Binary.buffer(92 + padded);
 			record.putShort(0, date(exception.getFromDate()));
 			record.putShort(2, date(exception.getToDate()));
-			record.putShort(72, (short) 1);
+			putRecurrence(record, exception);
 			putHours(record, 14, 20, 32, exception);
 			record.putInt(88, name.length);
 			record.position(92);
 			record.put(name);
 			data.writeBytes(record.array());
 		}
+		if (!calendar.getWorkWeeks().isEmpty()) {
+			// Four-byte work week section header precedes the dated week records.
+			data.writeBytes(new byte[4]);
+			for (var week : calendar.getWorkWeeks()) {
+				var range = week.getDateRange();
+				if (range == null) throw new IOException("Missing MPP14 work week date range");
+				ByteBuffer record = Mpp14Binary.buffer(436);
+				for (int index = 0; index < 7; index++) {
+					DayOfWeek day = DayOfWeek.of((index + 6) % 7 + 1);
+					int offset = index * 60;
+					if (week.getCalendarDayType(day) == DayType.DEFAULT) {
+						record.putShort(offset, (short) 1);
+					} else {
+						putHours(record, offset + 2, offset + 8, offset + 20, week.getCalendarHours(day));
+					}
+				}
+				record.putShort(420, date(range.getStart()));
+				record.putShort(422, date(range.getEnd()));
+				byte[] name = week.getName() == null ? new byte[0] : Mpp14Binary.text(week.getName());
+				record.putInt(432, name.length);
+				data.writeBytes(record.array());
+				data.writeBytes(name);
+				data.writeBytes(new byte[(-name.length) & 3]);
+			}
+		}
 		return data.toByteArray();
+	}
+
+	private static void putRecurrence(ByteBuffer record, ProjectCalendarException exception) throws IOException {
+		var rule = exception.getRecurring();
+		if (rule == null) {
+			record.putShort(72, (short) 1);
+			return;
+		}
+		int count = rule.getDates().length;
+		int frequency = rule.getFrequency() == null ? 1 : rule.getFrequency();
+		if (count < 1 || count > 65535 || frequency < 1 || frequency > 65535)
+			throw new IOException("Invalid calendar recurrence count or frequency");
+		record.putShort(4, (short) count);
+		switch (rule.getRecurrenceType()) {
+			case DAILY -> {
+				record.putShort(72, (short) 7);
+				record.putShort(76, (short) frequency);
+			}
+			case WEEKLY -> {
+				int mask = 0;
+				for (DayOfWeek day : DayOfWeek.values()) {
+					if (rule.getWeeklyDay(day)) mask |= 1 << (day.getValue() % 7);
+				}
+				if (mask == 0) throw new IOException("Weekly exception has no weekdays");
+				record.putShort(72, (short) 6);
+				record.put(76, (byte) mask);
+				record.putShort(78, (short) frequency);
+			}
+			case MONTHLY, YEARLY -> {
+				boolean yearly = rule.getRecurrenceType() == org.mpxj.RecurrenceType.YEARLY;
+				boolean relative = rule.getRelative();
+				if (!yearly && !relative && frequency > 255) throw new IOException("Monthly interval exceeds MPP14 limit");
+				record.putShort(72, (short) ((yearly ? 2 : 4) + (relative ? 1 : 0)));
+				if (yearly) record.put(76, (byte) (rule.getMonthNumber() - 1));
+				else record.putShort(78, (short) frequency);
+				int offset = yearly ? 77 : 76;
+				record.put(offset, (byte) (rule.getDayNumber() - (relative ? 1 : 0)));
+				if (relative) record.put(offset + 1, (byte) (rule.getDayOfWeek().getValue() % 7 + 3));
+			}
+		}
 	}
 
 	private static short date(LocalDate date) throws IOException {

@@ -60,22 +60,21 @@ public final class Mpp14Export {
 		var data = serializer.serializeProject(project);
 		var document = project.findTransientDocumentState(MppDocumentFields.class);
 		if (document != null) document.apply(project, data.getProjectProperties());
+		Mpp14SourceData.prepare(project, data);
 		MppResourceFields.apply(project, data, serializer);
 		var fields = project.findTransientDocumentState(MppAssignmentFields.class);
-		if (fields != null) {
-			fields.restoreActualDates(serializer);
-			for (var entry : serializer.exportedAssignmentUniqueIds().entrySet()) {
-				var target = data.getResourceAssignments().getByUniqueID(entry.getValue());
-				if (target == null) continue;
-				fields.restoreTaskWork(entry.getKey(), target);
-				if (fields.unchangedPlaceholder(entry.getKey())) {
-					target.remove();
-				} else {
-					fields.apply(entry.getKey(), target);
-				}
-			}
-			fields.restoreSummary(project, data);
+		if (fields != null) fields.restoreActualDates(serializer);
+		for (var entry : serializer.exportedAssignmentUniqueIds().entrySet()) {
+			var target = data.getResourceAssignments().getByUniqueID(entry.getValue());
+			if (target == null) continue;
+			var source = entry.getKey();
+			boolean split = (fields == null || !fields.unchangedProfile(source)) && Mpp14Splits.apply(source, target);
+			if (fields == null) continue;
+			fields.restoreTaskWork(source, target);
+			if (!split && fields.unchangedPlaceholder(source)) target.remove();
+			else fields.apply(source, target);
 		}
+		if (fields != null) fields.restoreSummary(project, data);
 		data.updateStructure();
 		var summary = project.findTransientDocumentState(MppSummary.class);
 		if (summary != null) summary.restore(data);

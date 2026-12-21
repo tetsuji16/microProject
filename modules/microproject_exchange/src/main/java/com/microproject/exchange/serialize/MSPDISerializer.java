@@ -386,16 +386,19 @@ public class MSPDISerializer {
 			java.util.Map<Long, WorkingCalendar> aggregateCalendarSources = new java.util.HashMap<>();
 			boolean aggregateProject = project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null;
 			for (WorkingCalendar workCalendar : calendars) {
-				ProjectCalendar cal = aggregateProject && workCalendar.getId() > 0L
-					? aggregateCalendarIds.get(workCalendar.getId()) : null;
+				// MPO can recreate several objects for the same MPP calendar UID.
+				long calendarKey = aggregateProject ? workCalendar.getId() : mppExport ? workCalendar.getUniqueId() : 0L;
+				boolean reuse = aggregateProject ? calendarKey > 0L : mppExport;
+				ProjectCalendar cal = reuse
+					? aggregateCalendarIds.get(calendarKey) : null;
 				if (cal == null) {
 					cal = projectFile.addCalendar();
 					MPXConverter.toMpxCalendar(workCalendar, cal);
-					if (aggregateProject && workCalendar.getId() > 0L) {
-						aggregateCalendarIds.put(workCalendar.getId(), cal);
-						aggregateCalendarSources.put(workCalendar.getId(), workCalendar);
+					if (reuse) {
+						aggregateCalendarIds.put(calendarKey, cal);
+						aggregateCalendarSources.put(calendarKey, workCalendar);
 					}
-				} else if (!aggregateCalendarSources.get(workCalendar.getId()).hasSameDefinition(workCalendar)) {
+				} else if (!aggregateCalendarSources.get(calendarKey).hasSameDefinition(workCalendar)) {
 					throw new IllegalStateException("Conflicting aggregate calendar identities");
 				}
 				ImportedCalendarService.getInstance().addExportedCalendar(cal, workCalendar);

@@ -49,6 +49,7 @@ public final class Mpp14Writer implements ProjectWriter {
 		Map<String, byte[]> streams = new HashMap<>();
 		try {
 			Mpp14Properties.encode(project, streams);
+			Mpp14SourceData.writeViews(project, streams);
 			Mpp14Calendars.encode(project, streams);
 			Mpp14Tasks.encode(project, streams);
 			Mpp14Resources.encode(project, streams);

@@ -141,6 +141,7 @@ public class MspImporter {
 		});
 	}
 	private final List<ImportedAssignmentScheduleDelays> importedAssignmentScheduleDelays = new ArrayList<>();
+	private com.microproject.exchange.mpp.Mpp14SourceData mppSource;
 	private boolean importTaskWorkSplits = true;
 	private boolean importMspdiUnassignedWork = true;
 
@@ -230,6 +231,7 @@ public class MspImporter {
 		state.validatePostSchedule();
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
+			if (mppSource != null) mppSource.attach(project);
 			com.microproject.exchange.mpp.MppDocumentFields.capture(project, mpxProjectFile.getProjectProperties());
 			com.microproject.exchange.mpp.MppAssignmentFields.capturePlaceholders(project, mpxProjectFile);
 			for (var source : mpxProjectFile.getResources()) {
@@ -300,6 +302,13 @@ public class MspImporter {
 
 			reader = createReader(effectiveExtension);
 			mpxProjectFile = readProjectFile(prepareProjectStream(new ByteArrayInputStream(data)));
+			if (reader instanceof MPPReader && Integer.valueOf(14).equals(mpxProjectFile.getProjectProperties().getMppFileType())) {
+				try {
+					mppSource = com.microproject.exchange.mpp.Mpp14SourceData.read(data);
+				} catch (java.io.IOException | IllegalArgumentException ex) {
+					importWarnings.add("Cannot retain optional MPP view and work streams: " + ex.getMessage());
+				}
+			}
 			state.setMpxProjectFile(mpxProjectFile);
 		}
 	}
@@ -334,6 +343,7 @@ public class MspImporter {
 
 	private void resetRawMspdiInputState() {
 		importWarnings.clear();
+		mppSource = null;
 		nativeLinkOnly = Map.of();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		mpxProjectFile = null;

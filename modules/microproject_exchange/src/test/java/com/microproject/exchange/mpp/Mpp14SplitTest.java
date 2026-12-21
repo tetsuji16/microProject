@@ -18,6 +18,27 @@ import com.microproject.exchange.mpx.MspImporter;
 
 class Mpp14SplitTest {
 	@Test
+	void manualSplitSurvivesSaveAndSecondGeneration() throws Exception {
+		Path path = Path.of("testdata/mpxj/project2019/assignment-assignments-project2019-mpp14.mpp");
+		var model = new MspImporter().importProject(path.toAbsolutePath().toString(), (v, l) -> {});
+		var task = (com.microproject.model.task.NormalTask) model.findByUniqueId(1);
+		long day = 86400000L;
+		task.split(this, task.getStart() + day, task.getStart() + 2 * day);
+		assertEquals(1, task.getTaskSplitIntervals().size());
+		for (int i = 0; i < 2; i++) {
+			var out = new java.io.ByteArrayOutputStream();
+			new Mpp14Writer().write(Mpp14Export.snapshot(model), out);
+			var read = new MPPReader().read(new java.io.ByteArrayInputStream(out.toByteArray()));
+			var saved = read.getTaskByUniqueID(1);
+			assertEquals(2, saved.getWorkSplits().size(), saved.getWorkSplits().toString());
+			assertEquals(LocalDateTime.of(2016, 1, 4, 17, 0), saved.getWorkSplits().getFirst().getEnd());
+			assertEquals(LocalDateTime.of(2016, 1, 6, 8, 0), saved.getWorkSplits().getLast().getStart());
+			assertEquals(80.0, saved.getWork().getDuration(), 0.001);
+			model = new MspImporter().importProject(new java.io.ByteArrayInputStream(out.toByteArray()), "mpp", (v, l) -> {});
+		}
+	}
+
+	@Test
 	void preservesContinuousWorkRangeFinishOnMppExport(@TempDir Path directory) throws Exception {
 		Path source = Path.of("testdata/mpxj/mpp9timephasedsegments.mpp").toAbsolutePath();
 		var raw = new MPPReader().read(source.toFile()).getTaskByUniqueID(8);
@@ -26,7 +47,16 @@ class Mpp14SplitTest {
 		project.findByUniqueId(8).setName("Edited");
 		Path output = directory.resolve("copy.mpp");
 		new Mpp14Writer().write(Mpp14Export.snapshot(project), output.toFile());
-		var saved = new MPPReader().read(output.toFile()).getTaskByUniqueID(8);
+		var result = new MPPReader().read(output.toFile());
+		var saved = result.getTaskByUniqueID(8);
+		var original = new MPPReader().read(source.toFile());
+		for (int uid : new int[] {4, 5, 10, 11, 12, 13, 14, 17}) {
+			var a = original.getTaskByUniqueID(uid).getResourceAssignments().getFirst();
+			var b = result.getTaskByUniqueID(uid).getResourceAssignments().getFirst();
+			assertEquals(a.getResume(), b.getResume(), "resume " + uid);
+			Mpp14CorpusTest.comparePeriods(a.getRawTimephasedActualRegularWork(), b.getRawTimephasedActualRegularWork());
+			Mpp14CorpusTest.comparePeriods(a.getRawTimephasedRemainingRegularWork(), b.getRawTimephasedRemainingRegularWork());
+		}
 		assertEquals("Edited", saved.getName());
 		assertEquals(raw.getStart(), saved.getStart());
 		assertEquals(raw.getFinish(), saved.getFinish());

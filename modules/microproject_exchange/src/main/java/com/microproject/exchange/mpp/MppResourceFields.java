@@ -16,7 +16,7 @@ import com.microproject.model.task.Project;
 
 /** Preserve source codes and types by object identity, including when export renumbers resource UIDs. */
 public final class MppResourceFields {
-	private record Fields(String code, org.mpxj.ResourceType type, String label, Kind importedKind) {}
+	public record Fields(String code, org.mpxj.ResourceType type, String label, Kind importedKind) {}
 	private final Map<Resource, Fields> fields = new IdentityHashMap<>();
 
 	private MppResourceFields() {
@@ -28,6 +28,32 @@ public final class MppResourceFields {
 			project.getOrCreateTransientDocumentState(MppResourceFields.class, MppResourceFields::new)
 				.fields.put(resource, new Fields(source.getCode(), source.getType(),
 					source.getMaterialLabel(), resource.getResourceTypeKind()));
+		}
+	}
+
+	public static boolean present(Project project) {
+		return project.findTransientDocumentState(MppResourceFields.class) != null;
+	}
+
+	public static java.util.Map<Long, Fields> snapshot(Project project, java.util.Map<Long, Long> ids) {
+		var state = project.findTransientDocumentState(MppResourceFields.class);
+		var result = new java.util.LinkedHashMap<Long, Fields>();
+		if (state == null) return result;
+		for (Resource resource : project.getResourcePool().getResourceList()) {
+			var fields = state.fields.get(resource);
+			var id = ids.get(resource.getUniqueId());
+			if (fields != null && id != null) result.put(id, fields);
+		}
+		return result;
+	}
+
+	public static void restore(Project project, java.util.Map<Long, Fields> values) {
+		for (Resource resource : project.getResourcePool().getResourceList()) {
+			var fields = values.get(resource.getUniqueId());
+			if (fields != null) {
+				project.getOrCreateTransientDocumentState(MppResourceFields.class, MppResourceFields::new)
+					.fields.put(resource, fields);
+			}
 		}
 	}
 

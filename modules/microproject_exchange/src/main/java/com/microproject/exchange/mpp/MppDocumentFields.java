@@ -27,6 +27,25 @@ public record MppDocumentFields(String title, String author, String subject, Str
 			source.getGUID(), source.getSplitInProgressTasks(), source.getHonorConstraints()));
 	}
 
+	public MppDocumentFields forSave(Project model) {
+		return new MppDocumentFields(title, author, subject, company, keywords, category, template,
+			presentationFormat, language, contentType, contentStatus, documentVersion, currencyCode,
+			currencySymbol, currencyDigits, fiscalMonth, model.isForward() && model.getStartDate() == importedStart ? start : null,
+			model.getStartDate(), guid, splitInProgressTasks, honorConstraints);
+	}
+
+	public void restore(Project model) {
+		model.getOrCreateTransientDocumentState(MppDocumentFields.class, () -> new MppDocumentFields(title, author,
+			subject, company, keywords, category, template, presentationFormat, language, contentType, contentStatus,
+			documentVersion, currencyCode, currencySymbol, currencyDigits, fiscalMonth, start, model.getStartDate(),
+			guid, splitInProgressTasks, honorConstraints));
+	}
+
+	public static MppDocumentFields current(Project model) {
+		var fields = model.findTransientDocumentState(MppDocumentFields.class);
+		return fields == null ? null : fields.forSave(model);
+	}
+
 	void apply(Project model, ProjectProperties target) {
 		if (model.isForward() && start != null && model.getStartDate() == importedStart) target.setStartDate(start);
 		target.setFiscalYearStartMonth(fiscalMonth);

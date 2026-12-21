@@ -103,6 +103,8 @@ final class Mpp14Resources {
 				? EnterpriseResource.UNASSIGNED_ID : id(assignment.getResourceUniqueID()));
 			row.putInt(12, Mpp14Binary.timestamp(assignment.getStart()));
 			row.putInt(16, Mpp14Binary.timestamp(assignment.getFinish()));
+			row.putInt(20, Mpp14Binary.timestamp(assignment.getResume() == null ? assignment.getStart() : assignment.getResume()));
+			row.putInt(24, Mpp14Binary.timestamp(assignment.getStop()));
 			row.putDouble(46, hundredths(assignment.getUnits()));
 			row.putDouble(54, work(assignment.getWork(), project));
 			row.putDouble(62, work(assignment.getActualWork(), project));
@@ -113,6 +115,15 @@ final class Mpp14Resources {
 			row.putDouble(102, hundredths(assignment.getRemainingCost()));
 			assignments.add(row.array());
 			int uid = assignment.getUniqueID();
+			var raw = Mpp14SourceData.assignmentFields(assignment);
+			if (raw.isEmpty()) {
+				byte[] planned = Mpp14Timephased.remaining(assignment);
+				if (planned != null) details.add(uid, 49, planned);
+				byte[] actual = Mpp14Timephased.actual(assignment);
+				if (actual != null) details.add(uid, 50, actual);
+			} else {
+				raw.forEach((field, bytes) -> details.add(uid, field, bytes));
+			}
 			for (int i = 1; i <= 30; i++) {
 				details.text(uid, i <= 10 ? 87 + i : 207 + i, assignment.getText(i));
 			}

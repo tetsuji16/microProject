@@ -30,9 +30,12 @@ final class Mpp14Properties {
 		root.small(893386767, p.getAutoFilter() ? 1 : 0);
 		streams.put("Props14", root.bytes());
 		var view = new Mpp14Properties();
+		byte[] fonts = Mpp14SourceData.fonts(project);
+		if (fonts != null) view.add(54525952, 0, fonts);
 		view.small(54525961, p.getShowProjectSummaryTask() ? 1 : 0);
 		streams.put("   214/Props", view.bytes());
 		var data = new Mpp14Properties();
+		if (!project.getResourceAssignments().isEmpty()) data.add(131095, 0, Mpp14AssignmentMap.encode());
 		data.integer(37748738, timestamp(p.getStartDate()));
 		data.integer(37748739, timestamp(p.getFinishDate()));
 		data.integer(37748805, timestamp(p.getStatusDate()));

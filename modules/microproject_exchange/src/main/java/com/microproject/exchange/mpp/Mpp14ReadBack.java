@@ -9,12 +9,15 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 
 import org.mpxj.MPXJException;
 import org.mpxj.ProjectFile;
+import org.mpxj.TimeUnit;
+import org.mpxj.TimephasedWork;
 import org.mpxj.mpp.MPPReader;
 
 import com.microproject.model.resource.EnterpriseResource;
@@ -100,8 +103,33 @@ final class Mpp14ReadBack {
 				|| !Objects.equals(resourceId(assignment.getResourceUniqueID()), resourceId(actual.getResourceUniqueID()))) {
 				throw new IOException("MPP14 assignment mismatch for " + assignment.getUniqueID());
 			}
-			checkCustom("assignment " + assignment.getUniqueID(), assignment::getText, actual::getText,
+			String key = "assignment " + assignment.getUniqueID();
+			checkWork(key + " actual", assignment.getRawTimephasedActualRegularWork(),
+				actual.getRawTimephasedActualRegularWork(), assignment, actual);
+			checkWork(key + " remaining", assignment.getRawTimephasedRemainingRegularWork(),
+				actual.getRawTimephasedRemainingRegularWork(), assignment, actual);
+			checkCustom(key, assignment::getText, actual::getText,
 				assignment::getFlag, actual::getFlag, null, null);
+		}
+	}
+
+	private static void checkWork(String field, List<TimephasedWork> source, List<TimephasedWork> saved,
+			org.mpxj.ResourceAssignment before, org.mpxj.ResourceAssignment after) throws IOException {
+		if (source.isEmpty()) return;
+		var expected = source.stream().filter(item -> item.getTotalAmount().getDuration() > 0).toList();
+		var actual = saved.stream().filter(item -> item.getTotalAmount().getDuration() > 0).toList();
+		check(field + " intervals", expected.size(), actual.size());
+		for (int i = 0; i < expected.size(); i++) {
+			var a = expected.get(i);
+			var b = actual.get(i);
+			double minutes = a.getTotalAmount().convertUnits(TimeUnit.MINUTES, before.getParentFile().getProjectProperties()).getDuration();
+			double read = b.getTotalAmount().convertUnits(TimeUnit.MINUTES, after.getParentFile().getProjectProperties()).getDuration();
+			if (!Double.isFinite(read) || Math.abs(minutes - read) > 1.0 / 60 + 1e-7)
+				throw new IOException("MPP14 work changed for " + field + " interval " + i);
+			var calendar = after.getEffectiveCalendar();
+			if (Math.abs(calendar.getWork(a.getStart(), b.getStart(), TimeUnit.MINUTES).getDuration()) > 0.1
+					|| Math.abs(calendar.getWork(a.getFinish(), b.getFinish(), TimeUnit.MINUTES).getDuration()) > 0.1)
+				throw new IOException("MPP14 work dates changed for " + field + " interval " + i);
 		}
 	}
 

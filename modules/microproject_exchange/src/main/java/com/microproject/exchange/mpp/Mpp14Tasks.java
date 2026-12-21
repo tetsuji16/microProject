@@ -91,6 +91,8 @@ final class Mpp14Tasks {
 			secondary.putLong(second + 16, number(task.getID()));
 			fixed.putInt(start, uid);
 			fixed.putInt(start + 4, number(task.getID()));
+			fixed.putInt(start + 16, optionalTimestamp(task.getStop()));
+			fixed.putInt(start + 20, optionalTimestamp(task.getResume() == null ? task.getStart() : task.getResume()));
 			fixed.putInt(start + 36, task.getParentTaskUniqueID() == null ? -1 : task.getParentTaskUniqueID());
 			fixed.putShort(start + 40, (short) number(task.getOutlineLevel()));
 			Duration duration = task.getDuration();

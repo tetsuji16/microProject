@@ -88,16 +88,35 @@ writing the destination. This includes overflow during currency scaling.
 Those checks cannot detect losses during import or model conversion.
 `Mpp14ExportTest` also reopens edited output through microProject.
 The writer encodes scalar task and assignment baselines 0–10, selected custom
-fields, calendar periods and nonrecurring exceptions. Views, formatting,
-embedded objects, timephased contours, split tasks, complex rate tables and
-native MPO extensions can be lost. Non-hourly work rates are normalized to hourly rates using the project calendar settings. Unsupported working weeks and recurring
-exceptions reaching the encoder are rejected. Keep the original. Do not use
-this output as the sole copy or assume Microsoft Project can open it.
+fields, dated working weeks and calendar exceptions. MPP14 imports retain
+the original view, table, filter and grouping streams and the base font table.
+These preserve existing Gantt formatting, including bar styles, fonts and
+timescale settings. The exporter does not translate microProject UI changes
+into new Project views. VBA, command bars and embedded objects are excluded. The MPP9 and MPP12
+view layouts are not converted. In a local smoke test the two identical
+MPP9 files under samples retained 146 tasks and 159 assignments on MPP14
+export, but the source Gantt view was absent from the output.
+
+Regular assignment work is encoded as actual and remaining intervals. The
+writer checks the nonzero intervals against MPXJ before publishing. Unchanged
+MPP14 assignments can reuse their original regular-work blocks. A manual or
+leveling split on an unstarted flat assignment is encoded using zero-work gaps.
+Redistributing an edited split across started or non-flat work is unsupported.
+Overtime contours, baseline contours and complex rate tables can be lost.
+Non-hourly work rates are normalized using project calendar settings.
+
+The writer encodes weekly, monthly and yearly rules and daily intervals.
+Consecutive daily exceptions can read back as a single date range. Working-day
+only and multi-year patterns are expanded to individual exceptions. A working
+day can have up to five intervals with whole-minute precision.
+
+Keep the original. Do not use this output as the sole copy or assume Microsoft
+Project can open it.
 
 Run the standalone checks without installing Project:
 
 ```powershell
-.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*ProjectWriterFactoryTest" --console=plain
+.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*MpoMpp*" --tests "*ProjectWriterFactoryTest" --console=plain
 ```
 
 Mpp14CorpusTest imports 21 Project 2019 files and compares original and
@@ -123,11 +142,14 @@ boundary is unchanged. Missing actual dates can be recovered when the
 task's start and completion still match their imported values.
 The suite compares resource types, codes, labels, contact details and maximum units,
 plus assigned resources' dates, units, work, actual work, remaining work and cost.
-Seven files have no ordinary tasks. The additional document metadata, original
-unassigned task work, imported resource codes, material and cost
-types mapped to work resources, assignment text and flags and the
-distinction between missing rows and implicit unassigned work depend on
-in-memory import metadata that does not survive an MPO save and reload.
+Seven files have no ordinary tasks. Optional versioned MPO entries retain
+document properties, selected resource codes, types and units, and the
+allowlisted view data (up to 16 MiB). Files without these entries still open.
+Assignment custom text and flags, original regular-work binary blocks and the
+distinction between missing and implicit unassigned rows remain transient.
+Mpp14ViewsTest checks view and font preservation, including native reload.
+Mpp14SplitTest checks two generations of a manual gap and MPP9 timephased
+work. Mpp14CalendarsTest checks dated exceptions, work weeks and recurrence.
 The MPP export restores source resource types for unchanged work resources.
 This preserves the file field without providing material or cost scheduling
 semantics in the editor. An explicit conversion to material uses the edited

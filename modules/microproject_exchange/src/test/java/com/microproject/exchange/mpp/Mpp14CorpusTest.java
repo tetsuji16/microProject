@@ -159,6 +159,9 @@ class Mpp14CorpusTest {
 			if (a.getResourceUniqueID() == null || a.getResourceUniqueID() <= 0) continue;
 			var copy = after.getTaskByUniqueID(a.getTaskUniqueID()).getResourceAssignments().stream()
 				.filter(b -> Objects.equals(a.getResourceUniqueID(), b.getResourceUniqueID())).findFirst().orElseThrow();
+			assertEquals(a.getResume(), copy.getResume());
+			comparePeriods(a.getRawTimephasedActualRegularWork(), copy.getRawTimephasedActualRegularWork());
+			comparePeriods(a.getRawTimephasedRemainingRegularWork(), copy.getRawTimephasedRemainingRegularWork());
 			org.junit.jupiter.api.Assertions.assertAll("assignment " + a.getUniqueID(),
 				() -> assertEquals(a.getStart(), copy.getStart(), "Start"),
 				() -> assertEquals(a.getFinish(), copy.getFinish(), "Finish"),
@@ -173,6 +176,15 @@ class Mpp14CorpusTest {
 			}
 		}
 	}
+	static void comparePeriods(List<org.mpxj.TimephasedWork> expected, List<org.mpxj.TimephasedWork> actual) {
+		assertEquals(expected.size(), actual.size());
+		for (int i = 0; i < expected.size(); i++) {
+			assertEquals(expected.get(i).getStart(), actual.get(i).getStart());
+			assertEquals(expected.get(i).getFinish(), actual.get(i).getFinish());
+			assertEquals(expected.get(i).getTotalAmount(), actual.get(i).getTotalAmount());
+		}
+	}
+
 	/** Check the independent Project XML without passing it through either project's importer. */
 	private static void compareCompanionXml(Path path, ProjectFile project) throws Exception {
 		String name = path.getFileName().toString();
