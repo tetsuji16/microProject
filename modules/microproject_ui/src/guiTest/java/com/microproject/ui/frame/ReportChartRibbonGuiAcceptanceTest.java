@@ -239,7 +239,17 @@ class ReportChartRibbonGuiAcceptanceTest {
 		assertTrue(onEdt(() -> liveGroup != null && liveGroup.isShowing()),
 				"Details toggle must start with a live compact selector");
 		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
-		clickCommand(robot, "RibbonDetails");
+		var liveDetails = onEdt(() -> RibbonGuiSupport.findCommand(liveGroup, "RibbonDetails"));
+		assertTrue(onEdt(() -> liveDetails instanceof AbstractButton && liveDetails.isShowing()),
+				"Details checkbox must be in the same visible popup");
+		var groupHidden = new java.util.concurrent.atomic.AtomicInteger();
+		SwingUtilities.invokeAndWait(() -> ((javax.swing.JPopupMenu) liveGroup).addPopupMenuListener(
+				new javax.swing.event.PopupMenuListener() {
+					public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent event) { }
+					public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) { groupHidden.incrementAndGet(); }
+					public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) { groupHidden.incrementAndGet(); }
+				}));
+		click(robot, screenBounds(liveDetails));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& frame.getActiveBottomView() == null && !frame.getGanttView().isShowing()),
 				"Details must close only the lower Gantt");
@@ -249,12 +259,13 @@ class ReportChartRibbonGuiAcceptanceTest {
 		assertPickerCaption(livePicker, "RibbonDetailsViewPicker");
 		assertEquals(0L, onEdt(() -> java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 				.filter(listener -> listener == frame).count()));
-		clickCommand(robot, "RibbonDetails");
+		click(robot, screenBounds(liveDetails));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
 		assertTrue(onEdt(() -> livePicker.isShowing() && liveGroup.isShowing()),
 				"re-enabling Details must still use the same compact picker");
 		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
+		assertEquals(0, groupHidden.get(), "the same compact group must never close during either toggle");
 		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1190, 700));
 		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
