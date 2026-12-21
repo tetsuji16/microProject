@@ -232,6 +232,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	/** Sets where drop-down controls read their value and choices; may be called after {@link #build()}. */
+	void refreshVisibleTransientValues(String id) {
+		bandFactory.refreshVisibleTransientValues(id);
+	}
+
 	void setDropDownSource(Supplier<RibbonDropDownSource> source) {
 		this.dropDownSource = Objects.requireNonNull(source);
 	}
@@ -451,6 +455,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	@Override
 	public void removeNotify() {
+		bandFactory.clearVisibleTransientValues();
 		stopAutoHideReveal();
 		applyDisplayMode();
 		uninstallKeyTips();
@@ -2064,12 +2069,14 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private void unregisterButtons(Iterable<? extends Component> bodies) {
 		List<AbstractButton> buttons = new ArrayList<>();
 		for (Component body : bodies) {
+			bandFactory.unregisterTransientValuesWithin(body);
 			collectButtons(body, buttons);
 		}
 		commandSource.unregisterButtons(buttons);
 	}
 
 	private void unregisterButtons(Component component, RibbonCommandSource source) {
+		bandFactory.unregisterTransientValuesWithin(component);
 		List<AbstractButton> buttons = new ArrayList<>();
 		collectButtons(component, buttons);
 		source.unregisterButtons(buttons);

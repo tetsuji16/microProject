@@ -62,6 +62,27 @@ final class RibbonBandFactory {
 	private final RibbonCommandSource commandSource;
 	private final UnaryOperator<String> strings;
 	private final Supplier<RibbonDropDownSource> dropDownSource;
+	private final java.util.Map<AbstractButton, TransientValue> visibleTransientValues = new java.util.IdentityHashMap<>();
+
+	private record TransientValue(String commandId, JPopupMenu owner, Runnable readCurrentValue) { }
+
+	void refreshVisibleTransientValues(String commandId) {
+		for (TransientValue value : List.copyOf(visibleTransientValues.values())) {
+			if (value.commandId().equals(commandId) && value.owner().isVisible())
+				value.readCurrentValue().run();
+		}
+	}
+
+	void unregisterTransientValuesWithin(Component retired) {
+		visibleTransientValues.values().removeIf(value -> {
+			Component invoker = value.owner().getInvoker();
+			return invoker == retired || invoker != null && javax.swing.SwingUtilities.isDescendingFrom(invoker, retired);
+		});
+	}
+
+	void clearVisibleTransientValues() {
+		visibleTransientValues.clear();
+	}
 
 	RibbonBandFactory(RibbonTheme theme, RibbonButtonStyler buttonStyler, RibbonCommandSource commandSource,
 		UnaryOperator<String> strings, Supplier<RibbonDropDownSource> dropDownSource) {
@@ -346,9 +367,16 @@ final class RibbonBandFactory {
 			// registry. Refresh their live dropdown label before exposing the group.
 			if (command.getClientProperty(RibbonControlPopups.REFRESH_PROPERTY) instanceof Runnable refresh) {
 				popup.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
-					@Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent event) { refresh.run(); }
-					@Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) { }
-					@Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) { }
+					@Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent event) {
+						visibleTransientValues.put(command, new TransientValue(specification.getId(), popup, refresh));
+						refresh.run();
+					}
+					@Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) {
+						visibleTransientValues.remove(command);
+					}
+					@Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) {
+						visibleTransientValues.remove(command);
+					}
 				});
 			}
 			if (command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu commandPopup) {

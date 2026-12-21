@@ -231,17 +231,31 @@ class ReportChartRibbonGuiAcceptanceTest {
 		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> oldName.equals(task.getName())),
 				"one Undo must reverse the physical lower task edit");
+		SwingUtilities.invokeAndWait(() -> window.setSize(840, originalWindowBounds.height));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == 840),
+				"same-proxy check requires the compact width");
+		var livePicker = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker");
+		var liveGroup = onEdt(() -> SwingUtilities.getAncestorOfClass(javax.swing.JPopupMenu.class, livePicker));
+		assertTrue(onEdt(() -> liveGroup != null && liveGroup.isShowing()),
+				"Details toggle must start with a live compact selector");
+		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
 		clickCommand(robot, "RibbonDetails");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& frame.getActiveBottomView() == null && !frame.getGanttView().isShowing()),
 				"Details must close only the lower Gantt");
-		assertLowerPickerCaption(robot, "RibbonDetailsViewPicker");
+		assertTrue(onEdt(() -> livePicker.isShowing() && liveGroup.isShowing()
+				&& SwingUtilities.getAncestorOfClass(javax.swing.JPopupMenu.class, livePicker) == liveGroup),
+				"Details must leave this same compact group and picker open");
+		assertPickerCaption(livePicker, "RibbonDetailsViewPicker");
 		assertEquals(0L, onEdt(() -> java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 				.filter(listener -> listener == frame).count()));
 		clickCommand(robot, "RibbonDetails");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
-		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		assertTrue(onEdt(() -> livePicker.isShowing() && liveGroup.isShowing()),
+				"re-enabling Details must still use the same compact picker");
+		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
+		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
 		SwingUtilities.invokeAndWait(() -> window.setSize(1190, 700));
 		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
 		RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt");
@@ -542,11 +556,16 @@ class ReportChartRibbonGuiAcceptanceTest {
 	}
 
 	private void assertLowerPickerCaption(Robot robot, String currentId) throws Exception {
-		var picker = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker");
+		assertPickerCaption(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker"), currentId);
+	}
+
+	private void assertPickerCaption(AbstractButton picker, String currentId) throws Exception {
 		String label = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString(currentId + ".text");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> label.equals(picker.getAccessibleContext().getAccessibleDescription())
 				&& (label.equals(picker.getText()) || label.startsWith(picker.getText().replace("…", "")))),
-				"the displayed lower-view selection must name " + label);
+				"the displayed lower-view selection must name " + label
+						+ " (actual text=" + onEdt(picker::getText)
+						+ ", accessible description=" + onEdt(() -> picker.getAccessibleContext().getAccessibleDescription()) + ")");
 	}
 
 	private static void press(Robot robot, int key) {
