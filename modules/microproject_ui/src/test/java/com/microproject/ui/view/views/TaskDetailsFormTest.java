@@ -47,9 +47,14 @@ class TaskDetailsFormTest {
 
 	@Test void hasTrackingAndSchedulingFieldsThatTheBasicFormLacks() throws Exception {
 		run(f -> {
-			for (String id : new String[] { "Field.constraintType", "Field.constraintDate", "Field.deadline",
+			for (String id : new String[] { "Field.constraintDate", "Field.deadline",
 				"Field.percentComplete", "Field.priority", "Field.wbs" })
 				assertNotNull(f.field(id), id);
+			assertNull(f.field("Field.constraintType"), "constraint type must not be free text");
+			var box = TaskFormDraftTest.find(f.form(), javax.swing.JComboBox.class, "Field.constraintType");
+			assertNotNull(box);
+			assertFalse(box.isEditable());
+			assertTrue(box.getItemCount() > 1);
 			assertEquals("TaskDetailsForm", f.form().getViewName());
 			var basic = new TaskFormView(f.project(), null);
 			assertNull(TaskFormDraftTest.find(basic, JTextField.class, "Field.deadline"));
@@ -107,6 +112,35 @@ class TaskDetailsFormTest {
 			} catch (Exception e) {
 				throw new AssertionError(e);
 			}
+		});
+	}
+
+	@Test void choosingAConstraintTypeIsOneUndoStepAndCancelCommitsNothing() throws Exception {
+		run(f -> {
+			@SuppressWarnings("unchecked")
+			javax.swing.JComboBox<Object> box = TaskFormDraftTest.find(f.form(), javax.swing.JComboBox.class,
+				"Field.constraintType");
+			int before = f.task().getConstraintType();
+			Object original = box.getSelectedItem();
+			Object other = null;
+			for (int i = 0; i < box.getItemCount(); i++)
+				if (!box.getItemAt(i).equals(original)) { other = box.getItemAt(i); if (i > 1) break; }
+			box.setSelectedItem(other);
+			assertEquals(before, f.task().getConstraintType(), "choosing alone must not commit");
+			TaskFormDraftTest.find(f.form(), javax.swing.JButton.class, "TaskForm.button.cancel").doClick(0);
+			assertEquals(before, f.task().getConstraintType());
+			assertEquals(original, box.getSelectedItem());
+			assertFalse(f.undo().canUndo());
+			box.setSelectedItem(other);
+			f.ok();
+			assertNotEquals(before, f.task().getConstraintType());
+			int after = f.task().getConstraintType();
+			assertTrue(f.undo().canUndo());
+			f.undo().undo();
+			assertEquals(before, f.task().getConstraintType());
+			assertFalse(f.undo().canUndo());
+			f.undo().redo();
+			assertEquals(after, f.task().getConstraintType());
 		});
 	}
 }

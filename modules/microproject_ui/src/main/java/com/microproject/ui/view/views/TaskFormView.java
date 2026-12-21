@@ -20,6 +20,7 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.InputVerifier;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -45,6 +46,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.ProjectTaskSnapshot;
+import com.microproject.model.task.TaskSheetScheduleWorkflow;
 import com.microproject.node.model.NodeModel;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.node.Node;
@@ -70,10 +72,12 @@ public final class TaskFormView extends JPanel implements BaseView {
 		"Field.constraintType", "Field.constraintDate", "Field.deadline", "Field.percentComplete",
 		"Field.priority", "Field.wbs"
 	};
-	/** Fields whose change can move other tasks; they are undone as one exact schedule snapshot. */
-	private static final java.util.Set<String> SCHEDULE_AFFECTING = java.util.Set.of(
-		"Field.duration", "Field.start", "Field.finish", "Field.constraintType", "Field.constraintDate",
-		"Field.percentComplete");
+	/**
+	 * Fields that {@link TaskSheetScheduleWorkflow#isScheduleField} does not cover but whose change
+	 * can still move this or other tasks in this form, so they are undone as one exact schedule snapshot.
+	 */
+	private static final java.util.Set<String> DETAIL_SCHEDULE_EXTRAS = java.util.Set.of(
+		"Field.constraintType", "Field.constraintDate", "Field.percentComplete");
 	private final String[] TASK_FIELDS;
 	private final String viewName;
 	private final Project project;
@@ -84,6 +88,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 
 	// Editing support
 	private static final Logger LOG = Logger.getLogger(TaskFormView.class.getName());
+	private final JComboBox<Object>[] choices;
 	private final String[] initial;
 	private final Object[] expected;
 	private Node editingRow;
@@ -110,6 +115,8 @@ public final class TaskFormView extends JPanel implements BaseView {
 		this.TASK_FIELDS = details ? DETAIL_FIELDS : BASIC_FIELDS;
 		this.viewName = details ? ACTION_TASK_DETAILS_FORM : ACTION_TASK_FORM;
 		this.fields = new JTextField[TASK_FIELDS.length];
+		@SuppressWarnings("unchecked") JComboBox<Object>[] boxes = new JComboBox[TASK_FIELDS.length];
+		this.choices = boxes;
 		this.initial = new String[TASK_FIELDS.length];
 		this.expected = new Object[TASK_FIELDS.length];
 		setName(viewName);
@@ -128,6 +135,20 @@ public final class TaskFormView extends JPanel implements BaseView {
 			input.setEditable(true);
 			labels[i].setLabelFor(input);
 			fields[i] = input;
+			Field selectField = Configuration.getFieldFromId(TASK_FIELDS[i]);
+			if ("Field.constraintType".equals(TASK_FIELDS[i]) && selectField != null && selectField.getOptions(null) != null) {
+				// Constraint type is a drop-down, filled from the field's own option list as in the task sheet.
+				JComboBox<Object> box = new JComboBox<>(selectField.getOptions(null));
+				box.setEditable(false);
+				box.setSelectedItem(null);
+				box.setName(TASK_FIELDS[i]);
+				input.setName(TASK_FIELDS[i] + ".draft");
+				labels[i].setLabelFor(box);
+				choices[i] = box;
+				box.addActionListener(e -> {
+					if (!rendering && box.getSelectedItem() != null) input.setText(String.valueOf(box.getSelectedItem()));
+				});
+			}
 			// Add input verifier for validation
 			addFieldVerifier(input, i);
 			// Track edits via document listener
@@ -141,7 +162,8 @@ public final class TaskFormView extends JPanel implements BaseView {
 			for (int c = 0; c < perRow; c++)
 				fieldList.add(start + c < fields.length ? labels[start + c] : new JLabel());
 			for (int c = 0; c < perRow; c++)
-				fieldList.add(start + c < fields.length ? fields[start + c] : new JLabel());
+				fieldList.add(start + c >= fields.length ? new JLabel()
+					: choices[start + c] != null ? choices[start + c] : fields[start + c]);
 		}
 		header.add(rowState, BorderLayout.NORTH);
 		header.add(fieldList, BorderLayout.CENTER);
@@ -184,6 +206,10 @@ public final class TaskFormView extends JPanel implements BaseView {
 
 		showSelection(null);
 		updateButtonState();
+	}
+
+	private static boolean isScheduleAffecting(String id) {
+		return TaskSheetScheduleWorkflow.isScheduleField(id) || DETAIL_SCHEDULE_EXTRAS.contains(id);
 	}
 
 	private static String label(String key) {
@@ -280,6 +306,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
 			fields[i].setText(task == null || field == null ? "" : field.getText(task, context()));
 			fields[i].setToolTipText(null);
+			if (choices[i] != null) choices[i].setSelectedItem(fields[i].getText().isEmpty() ? null : fields[i].getText());
 			initial[i] = fields[i].getText();
 			expected[i] = task == null || field == null ? null : currentValue(task, field, context());
 		}
@@ -397,7 +424,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 					if (field.isDate() && !initial[i].isBlank()
 						&& value.equals(FieldConverter.convert(initial[i], field.getDisplayType(), context))) continue;
 					values[i] = value;
-					schedule |= SCHEDULE_AFFECTING.contains(TASK_FIELDS[i]);
+					schedule |= isScheduleAffecting(TASK_FIELDS[i]);
 				}
 				if (java.util.Arrays.stream(values).allMatch(Objects::isNull)) return false;
 				apply(values, schedule, context);
@@ -427,7 +454,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 				Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
 				if (field.isReadOnly(editingRow, project.getTaskModel(), context))
 					throw new FieldParseException(Messages.getString("Message.readOnlyTask"));
-				boolean scheduled = SCHEDULE_AFFECTING.contains(TASK_FIELDS[i]);
+				boolean scheduled = isScheduleAffecting(TASK_FIELDS[i]);
 				project.getTaskModel().setFieldValue(field, editingRow, this, values[i], context,
 					scheduled ? NodeModel.EVENT : NodeModel.NORMAL);
 			}
@@ -494,7 +521,9 @@ public final class TaskFormView extends JPanel implements BaseView {
 		cancelButton.setEnabled(hasUncommittedEdits);
 		for (int i = 0; i < fields.length; i++) {
 			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
-			fields[i].setEnabled(editable && field != null && !field.isReadOnly(editingRow, project.getTaskModel(), context()));
+			boolean enabled = editable && field != null && !field.isReadOnly(editingRow, project.getTaskModel(), context());
+			fields[i].setEnabled(enabled);
+			if (choices[i] != null) choices[i].setEnabled(enabled);
 		}
 	}
 
