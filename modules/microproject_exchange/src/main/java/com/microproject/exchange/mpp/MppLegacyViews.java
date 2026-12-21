@@ -24,6 +24,22 @@ final class MppLegacyViews {
 	private static final List<String> TABLES = List.of("CV_iew", "CTable", "CFilter", "CGrouping");
 	private static final List<String> PARTS = List.of("FixedMeta", "FixedData", "VarMeta", "Var2Data");
 
+	// Legacy palette in RGB order, matching MPXJ ColorType. MPP14 stores
+	// R, G, B and an automatic-color indicator in separate bytes.
+	private static final int[] RGB = {
+		0x000000, 0xff0000, 0xffff00, 0x94ff94, 0xc2dcff, 0x0000ff, 0xff00ff, 0xffffff,
+		0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0x808080, 0xc0c0c0
+	};
+
+	static void color(byte index, byte[] dst, int offset) {
+		int code = Byte.toUnsignedInt(index);
+		int rgb = code < RGB.length ? RGB[code] : 0;
+		dst[offset] = (byte) (rgb >> 16);
+		dst[offset + 1] = (byte) (rgb >> 8);
+		dst[offset + 2] = (byte) rgb;
+		dst[offset + 3] = (byte) (code < RGB.length ? 0 : 1);
+	}
+
 	private MppLegacyViews() {
 	}
 

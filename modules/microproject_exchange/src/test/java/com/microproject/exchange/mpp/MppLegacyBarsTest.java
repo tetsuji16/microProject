@@ -17,6 +17,21 @@ import org.junit.jupiter.api.Test;
 import org.mpxj.mpp.ColorType;
 
 class MppLegacyBarsTest {
+	@Test
+	void mapsLegacyPaletteAndAutomaticColor() {
+		var record = new byte[4];
+		for (int i = 0; i <= 255; i++) {
+			MppLegacyViews.color((byte) i, record, 0);
+			var expected = ColorType.getInstance(i).getColor();
+			assertEquals(expected == null ? 1 : 0, record[3]);
+			if (expected != null) {
+				assertEquals(expected.getRed(), Byte.toUnsignedInt(record[0]));
+				assertEquals(expected.getGreen(), Byte.toUnsignedInt(record[1]));
+				assertEquals(expected.getBlue(), Byte.toUnsignedInt(record[2]));
+			}
+		}
+	}
+
 	private static final int STYLE = 574619656;
 	private static final int EXCEPTIONS = 574619661;
 	private static final int ALTERNATE = 574619686;

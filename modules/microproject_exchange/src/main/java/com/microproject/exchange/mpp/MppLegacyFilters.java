@@ -5,15 +5,12 @@
  *******************************************************************************/
 package com.microproject.exchange.mpp;
 
-import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Map;
-
-import org.mpxj.mpp.ColorType;
 
 /** Converts legacy group clauses and automatic filter headers to MPP14 layouts. */
 final class MppLegacyFilters {
@@ -93,8 +90,8 @@ final class MppLegacyFilters {
 			int to = 12 + 71 * i;
 			result.putInt(to, MppLegacyBars.displayField(source.getInt(from)));
 			for (int j = 4; j < 10; j++) result.put(to + j, bytes[from + j]);
-			color(result, to + 10, Byte.toUnsignedInt(bytes[from + 10]));
-			color(result, to + 22, Byte.toUnsignedInt(bytes[from + 12]));
+			MppLegacyViews.color(bytes[from + 10], result.array(), to + 10);
+			MppLegacyViews.color(bytes[from + 12], result.array(), to + 22);
 			result.put(to + 34, bytes[from + 13]);
 			result.put(to + 38, bytes[from + 14]);
 			for (int j = 0; j < 8; j++) {
@@ -103,14 +100,6 @@ final class MppLegacyFilters {
 			}
 		}
 		return result.array();
-	}
-
-	private static void color(ByteBuffer target, int offset, int index) {
-		Color color = ColorType.getInstance(index).getColor();
-		if (color == null) { target.put(offset + 3, (byte) 1); return; }
-		target.put(offset, (byte) color.getRed());
-		target.put(offset + 1, (byte) color.getGreen());
-		target.put(offset + 2, (byte) color.getBlue());
 	}
 
 	// Criteria nodes shrink from 80 bytes to 36. Links are relative to the

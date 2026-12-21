@@ -12,7 +12,6 @@ import java.util.Map;
 
 import org.mpxj.TaskField;
 import org.mpxj.common.FieldTypeHelper;
-import org.mpxj.mpp.ColorType;
 
 /** Translate the compact bar records used by MPP9 and MPP12. */
 final class MppLegacyBars {
@@ -40,11 +39,11 @@ final class MppLegacyBars {
 				int b = 2255 + i * 195;
 				dest.put(b, source.get(a));
 				dest.put(b + 1, source.get(a + 1));
-				color(source, a + 2, dest, b + 2);
+				MppLegacyViews.color(source.get(a + 2), dest.array(), b + 2);
 				shape(source, a + 4, dest, b + 15);
-				color(source, a + 5, dest, b + 16);
+				MppLegacyViews.color(source.get(a + 5), dest.array(), b + 16);
 				shape(source, a + 6, dest, b + 28);
-				color(source, a + 7, dest, b + 29);
+				MppLegacyViews.color(source.get(a + 7), dest.array(), b + 29);
 				fields(source, a + 8, dest, b + 41, 2);
 				copy(source, a + 16, dest, b + 49, 6);
 				copy(source, a + 24, dest, b + 57, 6);
@@ -69,11 +68,11 @@ final class MppLegacyBars {
 				copy(source, a, dest, b, 6);
 				dest.put(b + 6, source.get(a + 6));
 				dest.put(b + 7, source.get(a + 7));
-				color(source, a + 8, dest, b + 8);
+				MppLegacyViews.color(source.get(a + 8), dest.array(), b + 8);
 				shape(source, a + 9, dest, b + 20);
-				color(source, a + 10, dest, b + 21);
+				MppLegacyViews.color(source.get(a + 10), dest.array(), b + 21);
 				shape(source, a + 11, dest, b + 33);
-				color(source, a + 12, dest, b + 34);
+				MppLegacyViews.color(source.get(a + 12), dest.array(), b + 34);
 				fields(source, a + 16, dest, b + 49, 5);
 			}
 			props.put(exceptionKey, dest.array());
@@ -104,17 +103,5 @@ final class MppLegacyBars {
 		int converted = value % 21 + (value / 21) * 25;
 		if (converted > 255) throw new IOException("Invalid legacy bar shape");
 		b.put(y, (byte) converted);
-	}
-	private static void color(ByteBuffer a, int x, ByteBuffer b, int y) throws IOException {
-		ColorType type = ColorType.getInstance(Byte.toUnsignedInt(a.get(x)));
-		if (type == null || type.getColor() == null) {
-			b.put(y + 3, (byte) 1);
-			return;
-		}
-		var color = type.getColor();
-		b.put(y, (byte) color.getRed());
-		b.put(y + 1, (byte) color.getGreen());
-		b.put(y + 2, (byte) color.getBlue());
-		b.put(y + 3, (byte) 0);
 	}
 }

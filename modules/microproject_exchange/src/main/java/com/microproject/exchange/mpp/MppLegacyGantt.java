@@ -5,7 +5,6 @@
  *******************************************************************************/
 package com.microproject.exchange.mpp;
 
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -19,7 +18,6 @@ import java.util.stream.Collectors;
 
 import org.mpxj.ProjectFile;
 import org.mpxj.mpp.BackgroundPattern;
-import org.mpxj.mpp.ColorType;
 import org.mpxj.mpp.GanttChartView;
 
 /** Upgrade CV_iew properties without interpreting non-Gantt layouts as Gantt records. */
@@ -133,7 +131,7 @@ final class MppLegacyGantt {
 		}
 		System.arraycopy(old, 352, out, 1422, 800);
 		out[2222] = old[1152];
-		color(old[1153], out, 2223);
+		MppLegacyViews.color(old[1153], out, 2223);
 		System.arraycopy(old, 1154, out, 2235, 10);
 		out[2247] = old[1182];
 		out[2251] = old[1186];
@@ -142,25 +140,15 @@ final class MppLegacyGantt {
 	}
 
 	private static void grid(byte[] src, int from, byte[] dst, int to) {
-		color(src[from], dst, to);
+		MppLegacyViews.color(src[from], dst, to);
 		System.arraycopy(src, from + 3, dst, to + 13, 3);
-		color(src[from + 6], dst, to + 16);
-	}
-
-	private static void color(byte index, byte[] dst, int to) {
-		var color = ColorType.getInstance(Byte.toUnsignedInt(index)).getColor();
-		if (color == null) dst[to + 3] = 1;
-		else {
-			dst[to] = (byte) color.getRed();
-			dst[to + 1] = (byte) color.getGreen();
-			dst[to + 2] = (byte) color.getBlue();
-		}
+		MppLegacyViews.color(src[from + 6], dst, to + 16);
 	}
 
 	private static void font(byte[] src, int from, byte[] dst, int to) {
 		dst[to] = src[from];
 		dst[to + 3] = (byte) (src[from + 1] & 7);
-		color(src[from + 2], dst, to + 4);
+		MppLegacyViews.color(src[from + 2], dst, to + 4);
 		dst[to + 28] = (byte) BackgroundPattern.SOLID.getValue();
 		dst[to + 19] = 1; // automatic background
 	}
@@ -188,7 +176,7 @@ final class MppLegacyGantt {
 		System.arraycopy(old, 0, out, 0, 60);
 		font(old, 60, out, 60);
 		for (int i = 0; i < 4; i++) {
-			color(old[64 + 2 * i], out, 92 + 13 * i);
+			MppLegacyViews.color(old[64 + 2 * i], out, 92 + 13 * i);
 			out[104 + 13 * i] = old[65 + 2 * i];
 		}
 		System.arraycopy(old, 72, out, 144, old.length - 72);
