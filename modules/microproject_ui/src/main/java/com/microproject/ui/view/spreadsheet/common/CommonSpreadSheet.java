@@ -815,13 +815,15 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		boolean control = event.isControlDown();
 		switch (event.getKeyCode()) {
 		case KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN -> {
-			if (shift || control)
+			if (shift)
 				return false;
+			// Microsoft Project: Ctrl+Left / Ctrl+Right = first / last field in the
+			// row; Ctrl+Up / Ctrl+Down = first / last row.
 			switch (event.getKeyCode()) {
-			case KeyEvent.VK_LEFT -> targetColumn--;
-			case KeyEvent.VK_RIGHT -> targetColumn++;
-			case KeyEvent.VK_UP -> targetRow--;
-			default -> targetRow++;
+			case KeyEvent.VK_LEFT -> targetColumn = control ? 0 : targetColumn - 1;
+			case KeyEvent.VK_RIGHT -> targetColumn = control ? getColumnCount() - 1 : targetColumn + 1;
+			case KeyEvent.VK_UP -> targetRow = control ? 0 : targetRow - 1;
+			default -> targetRow = control ? Math.max(0, lastNavigableRow()) : targetRow + 1;
 			}
 		}
 		// Microsoft Project: Tab / Shift+Tab move one field right / left.

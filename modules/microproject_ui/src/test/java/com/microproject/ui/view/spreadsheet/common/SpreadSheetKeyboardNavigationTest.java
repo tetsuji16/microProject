@@ -99,6 +99,28 @@ class SpreadSheetKeyboardNavigationTest {
 	}
 
 	@Test
+	void ctrlArrowKeysMoveToTheEdgesOfTheRowAndOfTheTaskList() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			int lastTaskRow = 2; // three tasks, followed by blank entry rows
+			sheet.changeSelection(1, 1, false, false);
+
+			// Microsoft Project: Ctrl+Right / Ctrl+Left = last / first field in the row.
+			press(sheet, KeyEvent.VK_RIGHT, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, 1, sheet.getColumnCount() - 1);
+			press(sheet, KeyEvent.VK_LEFT, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, 1, 0);
+
+			// Ctrl+Down / Ctrl+Up = last / first row, staying in the same field.
+			sheet.changeSelection(1, 2, false, false);
+			press(sheet, KeyEvent.VK_DOWN, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, lastTaskRow, 2);
+			press(sheet, KeyEvent.VK_UP, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, 0, 2);
+		});
+	}
+
+	@Test
 	void navigationStartsFromTheActiveCellOfAWholeRowSelection() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = createSheet();
