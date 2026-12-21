@@ -95,6 +95,9 @@ final class CriticalChainStatusContent extends JPanel {
 	private static String bufferText(Buffer buffer) {
 		if (buffer.plannedMillis() == 0) return UsabilityStrings.text("ccpm.summary.none");
 		String planned = UsabilityStrings.ccpmDuration(buffer.plannedMillis());
+		if (buffer.consumedMillis() > buffer.plannedMillis())
+			return MessageFormat.format(UsabilityStrings.text("ccpm.summary.overrun"),
+				UsabilityStrings.ccpmDuration(buffer.consumedMillis() - buffer.plannedMillis()), planned);
 		if (buffer.remainingMillis() == 0)
 			return MessageFormat.format(UsabilityStrings.text("ccpm.summary.exhausted"), planned);
 		return MessageFormat.format(UsabilityStrings.text("ccpm.summary.buffer"),

@@ -44,4 +44,29 @@ class BarStylesMalformedZoomTest {
 		assertEquals(1, styles.defaultZoomIndexX);
 		assertEquals(1, styles.defaultZoomIndexY);
 	}
+
+	@Test
+	void replacingAUsedConfigurationRefreshesOnlyItsAxisAndItsInstance() {
+		BarStyles first = new BarStyles();
+		BarStyles other = new BarStyles();
+		for (BarStyles styles : new BarStyles[]{first, other}) {
+			styles.setZoomX("2;*;4");
+			styles.setZoomY("3;*;6");
+			assertEquals(4.0, styles.getRatioX(0, true));
+			assertEquals(6.0, styles.getRatioY(0, true));
+		}
+		first.setZoomX("8|16");
+		assertEquals(8.0, first.getRatioX(0, true));
+		assertEquals(1.0 / 8, first.getRatioX(1, false));
+		assertEquals(6.0, first.getRatioY(0, true));
+		assertEquals(4.0, other.getRatioX(0, true));
+		first.setZoomY(null);
+		assertEquals(1.0, first.getRatioY(0, true));
+		assertEquals(0, first.getMinZoom());
+		assertEquals(0, first.getMaxZoom());
+		first.setZoomY("5::10");
+		assertEquals(5.0, first.getRatioY(0, true));
+		assertEquals(1, first.getMaxZoom());
+		assertEquals(6.0, other.getRatioY(0, true));
+	}
 }

@@ -73,7 +73,7 @@ class RibbonControlContractTest {
 		assertEquals(RibbonControlKind.TOGGLE_BUTTON, button(model, "RibbonFormatPainter").getControlKind());
 		assertEquals(RibbonControlKind.GALLERY, button(model, "RibbonChooseSort").getControlKind());
 		assertTrue(button(model, "RibbonCut").getItemIds().isEmpty());
-		assertNull(button(model, "RibbonDelete").getKeyTip());
+		assertEquals("DL", button(model, "RibbonDelete").getKeyTip());
 	}
 
 	@Test
@@ -269,11 +269,13 @@ class RibbonControlContractTest {
 	}
 
 	@Test
-		void taskInspectorIsAButtonThatOpensADialog() {
-			SwingRibbonModel.RibbonButton inspector = button(model(Map.of()), "RibbonTaskInspector");
-			assertEquals(RibbonControlKind.BUTTON, inspector.getControlKind());
-			assertTrue(inspector.getItemIds().isEmpty());
-		}
+	void taskInspectorSeparatesTheDockedPaneFromItsDiagnosticMenu() {
+		SwingRibbonModel.RibbonButton inspector = button(model(Map.of()), "RibbonTaskInspector");
+		assertEquals(RibbonControlKind.SPLIT_BUTTON, inspector.getControlKind());
+		assertEquals(RibbonActivation.DOCKED_PANE, inspector.getActivation());
+		assertEquals(List.of("RibbonInspectTask", "RibbonShowTaskWarnings", "RibbonShowTaskSuggestions",
+			"RibbonShowIgnoredProblems"), inspector.getItemIds());
+	}
 
 	@Test
 	void clipboardInsertAndFindAreSplitButtonsWithTheirCommandsInThePopup() {
@@ -664,8 +666,18 @@ class RibbonControlContractTest {
 		((JMenuItem) popup.getComponent(1)).doClick(0);
 		assertEquals(List.of("RibbonTopBarUndo:1"), chosen);
 
+		// The title-bar owner is independent from both the ribbon and a subsequent QAT rebuild.
+		var chrome = RibbonControlPopups.createQuickAccessHistory("RibbonTopBarUndo", () -> source);
+		var rebuilt = RibbonControlPopups.createQuickAccessHistory("RibbonTopBarUndo", () -> source);
+		assertTrue(chrome != popup && chrome != rebuilt);
+		assertNull(RibbonControlPopups.createQuickAccessHistory("RibbonTopBarSaveProject", () -> source));
+		assertNull(RibbonControlPopups.createQuickAccessHistory("RibbonFind", () -> source));
+		assertTrue(RibbonControlPopups.prepareForShow(chrome));
+		assertEquals("Edit B", assertInstanceOf(JMenuItem.class, chrome.getComponent(1)).getText());
 		history.clear();
 		assertFalse(RibbonControlPopups.prepareForShow(popup));
+		assertFalse(RibbonControlPopups.prepareForShow(chrome));
+		assertFalse(RibbonControlPopups.prepareForShow(rebuilt));
 	}
 
 	private static SwingRibbonModel.RibbonButton specification(RibbonControlKind kind) {

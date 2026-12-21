@@ -78,6 +78,23 @@ public class ViewTransformer{
 
 
 
+    /** Copies configured capabilities and mandatory transforms, not another view's interactive selections. */
+    ViewTransformer freshViewInstance() {
+        ViewTransformer result = new ViewTransformer();
+        result.filters = filters == null ? null : List.copyOf(filters);
+        result.sorters = sorters == null ? null : List.copyOf(sorters);
+        result.groupers = groupers == null ? null : List.copyOf(groupers);
+        result.hiddenFilterId = hiddenFilterId;
+        result.hiddenFilterIdDirty = hiddenFilterId != null;
+        result.hiddenSorterId = hiddenSorterId;
+        result.hiddenSorterIdDirty = hiddenSorterId != null;
+        result.hiddenGrouperId = hiddenGrouperId;
+        result.hiddenGrouperIdDirty = hiddenGrouperId != null;
+        result.transformerId = transformerId;
+        result.transformerIdDirty = transformerId != null;
+        return result;
+    }
+
     public List<String> getFilterList() {
         return filters;
     }

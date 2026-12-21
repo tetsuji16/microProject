@@ -62,6 +62,27 @@ final class RibbonBandFactory {
 	private final RibbonCommandSource commandSource;
 	private final UnaryOperator<String> strings;
 	private final Supplier<RibbonDropDownSource> dropDownSource;
+	private final java.util.Map<AbstractButton, TransientValue> visibleTransientValues = new java.util.IdentityHashMap<>();
+
+	private record TransientValue(String commandId, JPopupMenu owner, Runnable readCurrentValue) { }
+
+	void refreshVisibleTransientValues(String commandId) {
+		for (TransientValue value : List.copyOf(visibleTransientValues.values())) {
+			if (value.commandId().equals(commandId) && value.owner().isVisible())
+				value.readCurrentValue().run();
+		}
+	}
+
+	void unregisterTransientValuesWithin(Component retired) {
+		visibleTransientValues.values().removeIf(value -> {
+			Component invoker = value.owner().getInvoker();
+			return invoker == retired || invoker != null && javax.swing.SwingUtilities.isDescendingFrom(invoker, retired);
+		});
+	}
+
+	void clearVisibleTransientValues() {
+		visibleTransientValues.clear();
+	}
 
 	RibbonBandFactory(RibbonTheme theme, RibbonButtonStyler buttonStyler, RibbonCommandSource commandSource,
 		UnaryOperator<String> strings, Supplier<RibbonDropDownSource> dropDownSource) {
@@ -315,7 +336,7 @@ final class RibbonBandFactory {
 		}
 		trigger.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
 		trigger.putClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY, Boolean.TRUE);
-		trigger.addActionListener(event -> popup.show(trigger, 0, trigger.getHeight()));
+		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup));
 		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		content.setOpaque(false);
 		content.add(trigger);
@@ -342,6 +363,22 @@ final class RibbonBandFactory {
 		boolean constrainWidth) {
 		for (SwingRibbonModel.RibbonButton specification : specifications) {
 			AbstractButton command = createButton(specification, false);
+			// Transient overflow controls deliberately do not belong to the shared command
+			// registry. Refresh their live dropdown label before exposing the group.
+			if (command.getClientProperty(RibbonControlPopups.REFRESH_PROPERTY) instanceof Runnable refresh) {
+				popup.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+					@Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent event) {
+						visibleTransientValues.put(command, new TransientValue(specification.getId(), popup, refresh));
+						refresh.run();
+					}
+					@Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) {
+						visibleTransientValues.remove(command);
+					}
+					@Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) {
+						visibleTransientValues.remove(command);
+					}
+				});
+			}
 			if (command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu commandPopup) {
 				// A selected gallery item closes its own popup, but Swing keeps the
 				// containing responsive group open. Dismiss that group only after a
@@ -460,14 +497,16 @@ final class RibbonBandFactory {
 
 	private AbstractButton buildOverflowButton(SwingRibbonModel.RibbonBand band, List<SwingRibbonModel.RibbonButton> specifications) {
 		JButton overflow = new JButton("…");
-		overflow.setFocusable(false);
 		overflow.setToolTipText(band.getTitle());
 		overflow.getAccessibleContext().setAccessibleName(band.getTitle());
 		theme.styleSmallButton(overflow);
+		// This disclosure is a navigation stop, even when its commands no longer fit.
+		overflow.setFocusable(true);
+		overflow.setFocusPainted(true);
 		JPopupMenu popup = new JPopupMenu();
 		addTransientCommandButtons(popup, specifications, false);
 		overflow.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
-		overflow.addActionListener(event -> popup.show(overflow, 0, overflow.getHeight()));
+		overflow.addActionListener(RibbonControlPopups.popupToggle(overflow, popup));
 		return overflow;
 	}
 
@@ -520,6 +559,7 @@ final class RibbonBandFactory {
 		button.setAlignmentY(Component.TOP_ALIGNMENT);
 		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
 		button.setActionCommand(buttonId);
+		ReportChartPaneToggle.mark(button, buttonId);
 		if (specification.getIconKey() != null) {
 			button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, specification.getIconKey());
 		}

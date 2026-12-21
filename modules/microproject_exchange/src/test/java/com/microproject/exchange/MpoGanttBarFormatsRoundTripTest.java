@@ -27,6 +27,25 @@ class MpoGanttBarFormatsRoundTripTest {
 	@TempDir Path temp;
 
 	@Test
+	void profileWithoutIndividualTaskFormatsSurvivesSaveReopenAndReset() throws Exception {
+		Project first = newProject();
+		Project second = newProject();
+		formats(first).setTrackingProfile(false, true);
+		formats(first).setTrackingProfile(true, false);
+		Path path = temp.resolve("profiles.mpo");
+		save(first, path);
+		var reopened = open(path);
+		assertTrue(formats(reopened).usesTracking(false));
+		assertFalse(formats(reopened).usesTracking(true));
+		assertFalse(formats(second).usesTracking(false));
+		assertTrue(formats(second).usesTracking(true));
+		formats(reopened).setTrackingProfile(false, false);
+		formats(reopened).setTrackingProfile(true, true);
+		save(reopened, path);
+		assertTrue(formats(open(path)).isEmpty());
+	}
+
+	@Test
 	void currentArchiveRetainsBothViewsByTaskUidAndClearingRemovesTheSidecar() throws Exception {
 		Project project = newProject();
 		var task = project.getTaskList().getFirst();
