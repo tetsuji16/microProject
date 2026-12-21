@@ -660,6 +660,25 @@ class ReportChartRibbonGuiAcceptanceTest {
 		click(robot, taskCell(frame, aSecond));
 		assertAssignmentLabel(assignment, frame, String.valueOf(aSecond.getId()));
 
+		// A view transition can invalidate the selected task without a row selection event.
+		var aWorker = a.getResourcePool().createScriptedResource();
+		aWorker.setName("audit only A worker");
+		selectRibbonTab(robot, "ViewRibbonTask");
+		clickCommand(robot, "RibbonDetails");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == null
+				&& assignment.isShowing()), "Details must close the task sheet without closing the modeless dialog");
+		assertAssignmentLabel(assignment, frame, com.microproject.i18n.Messages.getString("AssignmentDialog.none"));
+		assertFalse(onEdt(() -> namedShownUnchecked(assignment, "assignResources").isEnabled()),
+				"Assign must be disabled without a currently selected task sheet");
+		SwingUtilities.invokeAndWait(() -> assignment.assign(aWorker, 1.0));
+		assertTrue(onEdt(() -> aSecond.findAssignment(aWorker) == null && aFirst.findAssignment(aWorker) == null),
+				"queued Assign must not mutate a task from the closed sheet");
+		clickCommand(robot, "RibbonDetails");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() != null
+				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
+		click(robot, taskCell(frame, aFirst));
+		assertAssignmentLabel(assignment, frame, String.valueOf(aFirst.getId()));
+
 		var b = filterProject("Search B");
 		var bWorker = b.getResourcePool().createScriptedResource();
 		bWorker.setName("audit unique B worker");
@@ -710,8 +729,12 @@ class ReportChartRibbonGuiAcceptanceTest {
 	}
 
 	private static Component namedShown(Container root, String name) throws Exception {
-		return onEdt(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(root).stream()
-				.filter(c -> c.isShowing() && name.equals(c.getName())).findFirst().orElseThrow());
+		return onEdt(() -> namedShownUnchecked(root, name));
+	}
+
+	private static Component namedShownUnchecked(Container root, String name) {
+		return com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(root).stream()
+				.filter(c -> c.isShowing() && name.equals(c.getName())).findFirst().orElseThrow();
 	}
 
 	private static void enterFindQuery(JDialog find, String query, String fieldId) throws Exception {

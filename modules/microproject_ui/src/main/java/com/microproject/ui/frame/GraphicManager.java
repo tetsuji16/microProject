@@ -2765,6 +2765,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	void refreshSearchActions(DocumentFrame owner) {
 		if (owner == null || owner != getCurrentFrame() || Environment.isPlugin())
 			return;
+		assignmentDialogCoordinator.taskSheetChanged(owner);
 		boolean searchable = currentSearchSheet() != null;
 		getMenuManager().setActionEnabled(ACTION_FIND, searchable);
 		getMenuManager().setActionEnabled(ACTION_GOTO, searchable);
@@ -4931,6 +4932,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	void setEnabledDocumentMenuActions(boolean enable) {
 		if (Environment.isPlugin()) return;
        actionsMap.setEnabledDocumentMenuActions(enable);
+		assignmentDialogCoordinator.taskSheetChanged(getCurrentFrame());
         if (getCurrentFrame() != null && getCurrentFrame().getFilterToolBarManager() != null) {
         	getCurrentFrame().getFilterToolBarManager().setEnabled(enable);
         }
