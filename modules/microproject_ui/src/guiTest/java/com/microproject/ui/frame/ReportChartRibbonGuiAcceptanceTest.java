@@ -267,7 +267,12 @@ class ReportChartRibbonGuiAcceptanceTest {
 		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
 		assertEquals(0, groupHidden.get(), "the same compact group must never close during either toggle");
 		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !liveGroup.isShowing() && !livePicker.isShowing()),
+				"Esc must dismiss the compact popup before breaking its layout");
 		SwingUtilities.invokeAndWait(() -> window.setSize(1190, 700));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == 1190),
+				"medium-width window bounds did not settle");
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "medium-width ribbon layout after closing the compact group");
 		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
 		RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt");
 		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
