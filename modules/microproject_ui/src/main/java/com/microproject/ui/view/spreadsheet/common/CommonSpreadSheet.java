@@ -340,6 +340,23 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super.valueChanged(event);
 		if (rowHeader != null)
 			rowHeader.repaint();
+		if (!event.getValueIsAdjusting())
+			rememberSelectedRowIdentities();
+	}
+
+	/** View rows selected when last seen, and what each showed, so an update can find them again. */
+	private int[] rememberedRows = new int[0];
+	private Object[] rememberedIdentities = new Object[0];
+
+	private void rememberSelectedRowIdentities() {
+		int[] rows = getSelectedRows();
+		if (rows.length == 0)
+			return; // a cleared selection is kept apart: an update that clears it is what we undo
+		Object[] identities = new Object[rows.length];
+		for (int i = 0; i < rows.length; i++)
+			identities[i] = rowIdentity(rows[i]);
+		rememberedRows = rows;
+		rememberedIdentities = identities;
 	}
 
 	/**
@@ -1843,7 +1860,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	/**
 	 * A row update that spans several rows (a schedule refresh after a Gantt drawing is deleted, restored or
 	 * moved, for example) is widened by the table to a whole-table change, which clears the selection and the
-	 * active cell. The rows did not move, so the selection is put back and the ribbon commands that depend on
+	 * active cell. The selection is put back on the same rows (found again by identity, so a reorder follows
+	 * the rows to their new place) and the ribbon commands that depend on
 	 * a selected task stay enabled.
 	 */
 	@Override
@@ -1854,26 +1872,63 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return;
 		}
 		int rowCount = getRowCount();
+		// Rows are matched by what they showed before the update, never by position: an update that
+		// reorders rows must not move the selection onto the task that took the old index. By the time
+		// the table hears of the update the model already shows the new order, so the identities were
+		// remembered when the selection was made.
 		int[] rows = getSelectedRows();
+		Object[] identities = rememberedIdentities;
+		if (!java.util.Arrays.equals(rows, rememberedRows)) {
+			super.tableChanged(event);
+			return;
+		}
+		for (Object identity : identities) {
+			if (identity == null) {
+				super.tableChanged(event);
+				return;
+			}
+		}
 		int[] columns = getSelectedColumns();
 		int activeRow = getSelection().getActiveRow(), activeColumn = getSelection().getActiveColumn();
+		Object activeIdentity = null;
+		for (int i = 0; i < rows.length; i++)
+			if (rows[i] == activeRow) activeIdentity = identities[i];
 		boolean headerColumns = headerColumnSelectionActive, rowHeader = rowHeaderSelectionActive;
 		super.tableChanged(event);
 		if (getSelectedRowCount() != 0 || getRowCount() != rowCount || !hasSelectionModel())
 			return;
+		java.util.Map<Object, Integer> viewRows = new java.util.IdentityHashMap<>();
+		for (int row = 0; row < rowCount; row++) {
+			Object identity = rowIdentity(row);
+			if (identity != null) viewRows.putIfAbsent(identity, row);
+		}
 		var rowModel = getSelectionModel();
 		var columnModel = getColumnModel().getSelectionModel();
+		int restoredActive = -1;
 		rowModel.setValueIsAdjusting(true);
-		for (int row : rows)
-			if (row >= 0 && row < rowCount) rowModel.addSelectionInterval(row, row);
+		for (Object identity : identities) {
+			Integer row = viewRows.get(identity);
+			if (row == null) continue;
+			rowModel.addSelectionInterval(row, row);
+			if (identity == activeIdentity) restoredActive = row;
+		}
 		rowModel.setValueIsAdjusting(false);
+		if (getSelectedRowCount() == 0)
+			return;
 		for (int column : columns)
 			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
 		headerColumnSelectionActive = headerColumns;
 		rowHeaderSelectionActive = rowHeader;
-		if (activeRow >= 0 && activeColumn >= 0 && rowModel.isSelectedIndex(activeRow)
-				&& activeColumn < getColumnCount())
-			getSelection().setActiveCell(activeRow, activeColumn);
+		if (restoredActive >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
+			getSelection().setActiveCell(restoredActive, activeColumn);
+	}
+
+	/** The object a view row stands for (its node's task, resource, ...), or null when it cannot be told. */
+	private Object rowIdentity(int viewRow) {
+		Node node = getNodeAtViewRow(viewRow);
+		if (node == null) return null;
+		Object impl = node.getImpl();
+		return impl != null ? impl : node;
 	}
 
 	public void clearSelection() {
