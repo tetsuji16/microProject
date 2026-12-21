@@ -136,7 +136,8 @@ class AssignmentDialogTableRouteTest {
 		SwingUtilities.invokeAndWait(() -> {
 			try {
 				AssignmentDialog dialog = allocateWithoutConstructor(AssignmentDialog.class);
-				dialog.documentFrame = allocateWithoutConstructor(ProjectFrame.class).with(project);
+				dialog.selectionSheet = new SpreadSheet();
+				dialog.documentFrame = allocateWithoutConstructor(ProjectFrame.class).with(project, dialog.selectionSheet);
 				dialog.selectedTasks = List.copyOf(tasks);
 				dialog.spreadSheetPane = new AssignmentEntryPane(new FakeDialog(), null, null, false, null);
 				dialog.spreadSheetPane.setProject(project);
@@ -166,9 +167,16 @@ class AssignmentDialogTableRouteTest {
 			throw new UnsupportedOperationException("allocated reflectively in tests");
 		}
 
-		private ProjectFrame with(Project value) {
+		private SpreadSheet assignmentSource;
+
+		private ProjectFrame with(Project value, SpreadSheet source) {
 			this.project = value;
+			this.assignmentSource = source;
 			return this;
+		}
+
+		@Override public SpreadSheet getActiveSpreadSheet() {
+			return assignmentSource;
 		}
 	}
 

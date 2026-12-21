@@ -184,6 +184,7 @@ public class DocumentFrame extends NamedFrame implements
 	protected UsageDetailView taskUsageView;
 	private ResourceFormView resourceFormView;
 	private TaskFormView taskFormView;
+	private TaskFormView taskDetailsFormView;
 	private final java.util.concurrent.atomic.AtomicBoolean taskFormRefreshPending = new java.util.concurrent.atomic.AtomicBoolean();
 	private final ScheduleEventListener taskFormScheduleListener = event -> queueTaskFormRefresh();
 	private final ObjectEvent.Listener taskFormResourceListener = event -> queueTaskFormRefresh();
@@ -210,8 +211,15 @@ public class DocumentFrame extends NamedFrame implements
 	BaseView activeTopView = null;
 	BaseView activeBottomView = null;
 	/** True while the Resource Graph in the bottom pane holds the user's focus, so its contextual tab shows. */
-	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView, () -> this.histogramView,
-		() -> getGraphicManager().updateRibbonContext(getRibbonContextViewId()),
+	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView,
+		() -> activeBottomView instanceof ChartView chart ? chart : null,
+		() -> {
+			GraphicManager manager = getGraphicManager();
+			if (manager.getCurrentFrame() == this) {
+				manager.updateRibbonContext(getRibbonContextViewId());
+				manager.refreshNamedFilterRibbon();
+			}
+		},
 		() -> getGraphicManager().syncGanttViewRibbonState());
 	private CalendarViewDialogBox calendarViewDialog;
 	private CustomReportDialogBox customReportDialog;
@@ -229,13 +237,16 @@ public class DocumentFrame extends NamedFrame implements
 	String lastTopButton = null;
 	String lastBottomButton = ACTION_NO_SUB_WINDOW;
 	private String lastBottomViewName;
+	private CommonSpreadSheet reportDetailSelectionSource;
 	private static final String[] BOTTOM_VIEW_ACTIONS = {
 		ACTION_HISTOGRAM,
 		ACTION_CHARTS,
 		ACTION_TASK_USAGE,
 		ACTION_RESOURCE_USAGE,
 		ACTION_RESOURCE_FORM,
-		ACTION_TASK_FORM
+		ACTION_TASK_FORM,
+		ACTION_TASK_DETAILS_FORM,
+		ACTION_REPORT_DETAIL_GANTT
 	};
 	Workspace workspace;
 	FilterToolBarManager filterToolBarManager = null;
@@ -313,7 +324,12 @@ public class DocumentFrame extends NamedFrame implements
 		// The previous main view lives inside the previous inspector split. Remove that split:
 		// BorderLayout keeps only the newest CENTER child in layout, so a stale split would stay
 		// at its old bounds, paint first-index on top, and cover the document with gray (#1447).
-		if (taskInspectorSplit != null)
+		if (timelineSplit != null) {
+			timelineFocus.detach();
+			remove(timelineSplit);
+			timelineSplit = null;
+		}
+		else if (taskInspectorSplit != null)
 			remove(taskInspectorSplit);
 		else if (mainView != null)
 			remove(mainView);
@@ -560,25 +576,45 @@ public class DocumentFrame extends NamedFrame implements
 		new RecurringTaskCoordinator().openDialogAndInsert(this);
 	}
 
-	/** Top view shown before the timeline, so hiding the timeline returns to it. */
-	private String topViewBeforeTimeline;
+	private JSplitPane timelineSplit;
+	private final ResourceGraphPaneFocus timelineFocus = new ResourceGraphPaneFocus(() -> this, () -> timelineView,
+		() -> {
+			if (getGraphicManager().getCurrentFrame() == this)
+				getGraphicManager().updateRibbonContext(getRibbonContextViewId());
+		}, null);
 
-	/**
-	 * Timeline check box: shows the timeline pane, or hides it by returning to the view that
-	 * was shown before it. The pressed state follows the active top view (activateTopView /
-	 * deactivateTopView), never the button's own toggling.
-	 */
+	public boolean isTimelineVisible() {
+		return timelineSplit != null && timelineSplit.getTopComponent() != null;
+	}
+
 	void toggleTimelineView() {
 		finishAnyOperations();
-		if (activeTopView != null && activeTopView == timelineView) {
-			String restore = topViewBeforeTimeline == null || ACTION_TIMELINE.equals(topViewBeforeTimeline)
-				? ACTION_GANTT : topViewBeforeTimeline;
-			activateView(restore);
-			return;
+		setTimelineVisible(!isTimelineVisible());
+	}
+
+	private void setTimelineVisible(boolean show) {
+		if (show == isTimelineVisible()) return;
+		if (show && activeTopView instanceof GanttView view && view.getGantt() != null
+				&& view.getGantt().getInteractor() != null)
+			view.getGantt().getInteractor().cancelSplitMode();
+		if (show) {
+			remove(taskInspectorSplit);
+			timelineSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, getTimelineView(), taskInspectorSplit);
+			timelineSplit.setBorder(null);
+			timelineSplit.setDividerLocation(Math.min(200, Math.max(50, getHeight() / 3)));
+			add(timelineSplit, BorderLayout.CENTER);
+		} else {
+			remove(timelineSplit);
+			timelineSplit.setTopComponent(null);
+			timelineSplit.setBottomComponent(null);
+			timelineSplit = null;
+			add(taskInspectorSplit, BorderLayout.CENTER);
 		}
-		if (lastTopButton != null && !ACTION_TIMELINE.equals(lastTopButton))
-			topViewBeforeTimeline = lastTopButton;
-		activateTopView(getTimelineView(), ACTION_TIMELINE);
+		timelineFocus.track(show, false);
+		if (getGraphicManager().getCurrentFrame() == this)
+			menuManager.setActionSelected(ACTION_TIMELINE, show);
+		revalidate();
+		repaint();
 	}
 
 	void doCalendarViewDialog() {
@@ -887,6 +923,9 @@ public class DocumentFrame extends NamedFrame implements
 		private final Object impl;
 		private final int row;
 		private final int column;
+		/** The chart held the keyboard focus, so restoring the rows must not pull it into the table. */
+		private final boolean focusInChart = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+			.getPermanentFocusOwner() instanceof com.microproject.ui.view.gantt.Gantt;
 
 		private SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
 				List<Node> selectedNodes) {
@@ -935,7 +974,8 @@ public class DocumentFrame extends NamedFrame implements
 				int targetRow = resolveRow();
 				if (targetRow < 0 || targetRow >= spreadSheet.getRowCount() || column >= spreadSheet.getColumnCount())
 					return;
-				spreadSheet.requestFocusInWindow();
+				if (!focusInChart)
+					spreadSheet.requestFocusInWindow();
 				spreadSheet.changeSelection(targetRow, column, false, false);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
@@ -961,7 +1001,8 @@ public class DocumentFrame extends NamedFrame implements
 					}
 					rows.add(row);
 				}
-				taskSheet.requestFocusInWindow();
+				if (!focusInChart)
+					taskSheet.requestFocusInWindow();
 				taskSheet.clearSelection();
 				taskSheet.setRowHeaderSelectionActive(true);
 				taskSheet.getSelectionModel().setSelectionInterval(rows.getFirst(), rows.getFirst());
@@ -1348,6 +1389,10 @@ public class DocumentFrame extends NamedFrame implements
 		coord.toggleMinWidth(normalMinWidth);
 	}
 
+	boolean supportsReportDetailGantt() {
+		return reportView != null && activeTopView == reportView && ACTION_REPORT.equals(getTopViewId());
+	}
+
 	boolean supportsResourceForm() {
 		return activeTopView instanceof ResourceView && getTopSpreadSheet() != null;
 	}
@@ -1368,13 +1413,25 @@ public class DocumentFrame extends NamedFrame implements
 	private TaskFormView getTaskFormView() {
 		if (taskFormView == null) {
 			taskFormView = new TaskFormView(project, this);
-			if (!taskFormListenersRegistered) {
-				taskFormListenersRegistered = true;
-				project.addScheduleListener(taskFormScheduleListener);
-				bindTaskFormResourcePool(project.getResourcePool());
-			}
+			registerTaskFormListeners();
 		}
 		return taskFormView;
+	}
+
+	private TaskFormView getTaskDetailsFormView() {
+		if (taskDetailsFormView == null) {
+			taskDetailsFormView = new TaskFormView(project, this, true);
+			registerTaskFormListeners();
+		}
+		return taskDetailsFormView;
+	}
+
+	private void registerTaskFormListeners() {
+		if (!taskFormListenersRegistered) {
+			taskFormListenersRegistered = true;
+			project.addScheduleListener(taskFormScheduleListener);
+			bindTaskFormResourcePool(project.getResourcePool());
+		}
 	}
 
 	private void bindTaskFormResourcePool(ResourcePool pool) {
@@ -1402,7 +1459,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Never use lastSelectionEvent or a previous editing row for an inactive or empty sheet. */
 	private void refreshTaskFormSelection() {
-		if (taskFormView == null || activeBottomView != taskFormView)
+		if (!(activeBottomView instanceof TaskFormView form))
 			return;
 		SpreadSheet sheet = supportsTaskForm() ? getTopSpreadSheet() : null;
 		Node row = null;
@@ -1410,7 +1467,7 @@ public class DocumentFrame extends NamedFrame implements
 			int lead = sheet.getSelectionModel().getLeadSelectionIndex();
 			row = sheet.getNodeAtViewRow(lead >= 0 && sheet.isRowSelected(lead) ? lead : sheet.getSelectedRow());
 		}
-		taskFormView.showSelection(row);
+		form.showSelection(row);
 	}
 
 	public boolean activateView(String viewName) {
@@ -1452,7 +1509,7 @@ public class DocumentFrame extends NamedFrame implements
 		else if (viewName.equals(ACTION_PROJECTS))
 			topView = getProjectView();
 		else if (viewName.equals(ACTION_TIMELINE))
-			topView = getTimelineView();
+			setTimelineVisible(true);
 		else if (viewName.equals(ACTION_CALENDAR_VIEW))
 			topView = getCalendarView();
 		else if (viewName.equals(ACTION_DELEGATE_TASKS))
@@ -1465,6 +1522,10 @@ public class DocumentFrame extends NamedFrame implements
 			bottomView = getTaskUsageView();
 		else if (viewName.equals(ACTION_RESOURCE_USAGE))
 			bottomView = getResourceUsageView();
+		else if (viewName.equals(ACTION_REPORT_DETAIL_GANTT)) {
+			if (!supportsReportDetailGantt()) return false;
+			bottomView = reportDetailGantt();
+		}
 		else if (viewName.equals(ACTION_RESOURCE_FORM)) {
 			if (!supportsResourceForm()) return false;
 			bottomView = getResourceFormView();
@@ -1472,6 +1533,10 @@ public class DocumentFrame extends NamedFrame implements
 		else if (viewName.equals(ACTION_TASK_FORM)) {
 			if (!supportsTaskForm()) return false;
 			bottomView = getTaskFormView();
+		}
+		else if (viewName.equals(ACTION_TASK_DETAILS_FORM)) {
+			if (!supportsTaskForm()) return false;
+			bottomView = getTaskDetailsFormView();
 		}
 		else if (viewName.equals(ACTION_DETAILS)) {
 			if (activeBottomView != null)
@@ -1500,6 +1565,10 @@ public class DocumentFrame extends NamedFrame implements
 		return top;
 	}
 	private void activateTopView(BaseView view,String viewName) {
+		// Report is the only top workspace allowed to host the canonical Gantt below it.
+		if (ACTION_REPORT_DETAIL_GANTT.equals(lastBottomButton)
+				&& (view != reportView || !ACTION_REPORT.equals(viewName)))
+			deactivateBottomView();
 		showWaitCursor(true);
 		if (findDialog != null)
 			findDialog.setVisible(false);
@@ -1526,7 +1595,7 @@ public class DocumentFrame extends NamedFrame implements
 			else
 				deactivateBottomView();
 		}
-		if (taskFormView != null && activeBottomView == taskFormView) {
+		if (activeBottomView instanceof TaskFormView) {
 			if (!supportsTaskForm())
 				deactivateBottomView();
 			else
@@ -1541,6 +1610,7 @@ public class DocumentFrame extends NamedFrame implements
 		refreshUndoButtons();
 		getGraphicManager().setEnabledDocumentMenuActions(true);
 		resourceGraphFocus.reset();
+		timelineFocus.reset();
 		getGraphicManager().updateRibbonContext(getRibbonContextViewId());
 		showWaitCursor(false);
 //this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
@@ -1588,6 +1658,21 @@ public class DocumentFrame extends NamedFrame implements
 		activateTopView(getResourceView(),ACTION_RESOURCES);
 	}
 
+	/** Gantt, Tracking Gantt and Task Sheet share a component but not an active view. */
+	public boolean isStandardGanttViewActive() {
+		return ganttView != null && activeTopView == ganttView && ACTION_GANTT.equals(getTopViewId());
+	}
+
+	private GanttView reportDetailGantt() {
+		GanttView view = getGanttView();
+		if (activeTopView == view || mainView.getTopComponent() == view)
+			throw new IllegalStateException("Gantt is already the primary view");
+		view.setBarStyles("standard");
+		view.setTracking(false);
+		view.setTaskSheet(false);
+		return view;
+	}
+
 	public void activateGanttView() {
 		getGanttView().setBarStyles("standard");
 		getGanttView().setTracking(false);
@@ -1622,8 +1707,10 @@ public class DocumentFrame extends NamedFrame implements
 			return;
 		}
 
-		if (activeBottomView != null && activeBottomView != view)
+		if (activeBottomView != null && activeBottomView != view) {
+			detachReportDetailGanttSelection();
 			activeBottomView.onActivate(false);
+		}
 		if (mainView.getBottomComponent() != view) {
 			mainView.removeBottom();
 			mainView.setBottom((Component) view);
@@ -1635,7 +1722,9 @@ public class DocumentFrame extends NamedFrame implements
 		setBottomActionSelected(viewName);
 		toggleMinWidth();
 		refreshUndoButtons();
-		trackBottomPaneFocus(view == histogramView);
+		trackBottomPaneFocus(view instanceof ChartView);
+		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
+			attachReportDetailGanttSelection(view.getSpreadSheet());
 
 		if (view instanceof TaskFormView)
 			refreshTaskFormSelection();
@@ -1661,7 +1750,29 @@ public class DocumentFrame extends NamedFrame implements
 			selectionListener.selectionChanged(lastSelectionEvent);
 	}
 
+	boolean isActiveBottomView(String viewName) {
+		return activeBottomView != null && activeBottomView == mainView.getBottomComponent()
+			&& viewName.equals(lastBottomButton);
+	}
+
+	private void attachReportDetailGanttSelection(CommonSpreadSheet source) {
+		if (reportDetailSelectionSource == source)
+			return;
+		detachReportDetailGanttSelection();
+		reportDetailSelectionSource = source;
+		if (source != null)
+			source.addSelectionNodeListener(this);
+	}
+
+	private void detachReportDetailGanttSelection() {
+		if (reportDetailSelectionSource != null) {
+			reportDetailSelectionSource.removeSelectionNodeListener(this);
+			reportDetailSelectionSource = null;
+		}
+	}
+
 	public void deactivateBottomView() {
+		detachReportDetailGanttSelection();
 		if (activeBottomView != null)
 			lastBottomViewName = lastBottomButton;
 		if (activeBottomView != null)
@@ -1682,14 +1793,27 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** The view whose contextual ribbon tab applies: the Resource Graph while its pane is active, else the top view. */
 	String getRibbonContextViewId() {
+		if (isTimelineVisible() && timelineFocus.isActive()) return ACTION_TIMELINE;
 		if (resourceGraphFocus.isActive() && histogramView != null && activeBottomView == histogramView)
 			return ACTION_HISTOGRAM;
 		return getTopViewId();
 	}
 
+	/** The document-local logical filter pane, retained while the ribbon owns focus. */
+	ChartView getNamedFilterChart() {
+		return activeBottomView instanceof ChartView chart && resourceGraphFocus.isActive() ? chart : null;
+	}
+
 	/** The Resource Graph view while it is the active pane, otherwise null. */
 	public ChartView getActiveResourceGraphView() {
 		return ACTION_HISTOGRAM.equals(getRibbonContextViewId()) ? histogramView : null;
+	}
+
+	String currentLowerViewRibbonItem() {
+		for (String action : BOTTOM_VIEW_ACTIONS)
+			if (isActiveBottomView(action))
+				return "Ribbon" + action;
+		return null;
 	}
 
 	private void setBottomActionSelected(String selectedAction) {
@@ -1699,15 +1823,19 @@ public class DocumentFrame extends NamedFrame implements
 			ACTION_NO_SUB_WINDOW.equals(selectedAction));
 		menuManager.setActionSelected(ACTION_DETAILS,
 			selectedAction != null && !ACTION_NO_SUB_WINDOW.equals(selectedAction));
+		menuManager.refreshRibbonDropDown(GraphicManager.RIBBON_LOWER_VIEW_PICKER_ID);
+		graphicManager.refreshSearchActions(this);
 	}
 
 	private BaseView getBottomViewForRestore(String restoreName) {
 		return switch (restoreName) {
+			case ACTION_REPORT_DETAIL_GANTT -> reportDetailGantt();
 			case ACTION_HISTOGRAM -> getHistogramView();
 			case ACTION_CHARTS -> getChartView();
 			case ACTION_RESOURCE_USAGE -> getResourceUsageView();
 			case ACTION_RESOURCE_FORM -> getResourceFormView();
 			case ACTION_TASK_FORM -> getTaskFormView();
+			case ACTION_TASK_DETAILS_FORM -> getTaskDetailsFormView();
 			default -> getTaskUsageView();
 		};
 	}
@@ -1717,6 +1845,8 @@ public class DocumentFrame extends NamedFrame implements
 	 * never shows task usage. Histogram and Charts apply to both kinds; an unknown name falls back to compatible.
 	 */
 	private boolean isBottomViewNameCompatibleWithTop(String bottomViewName, boolean topIsResource) {
+		if (ACTION_REPORT_DETAIL_GANTT.equals(bottomViewName))
+			return supportsReportDetailGantt();
 		if (ACTION_HISTOGRAM.equals(bottomViewName) || ACTION_CHARTS.equals(bottomViewName))
 			return true;
 		if (ACTION_TASK_USAGE.equals(bottomViewName))
@@ -1725,7 +1855,7 @@ public class DocumentFrame extends NamedFrame implements
 			return topIsResource;
 		if (ACTION_RESOURCE_FORM.equals(bottomViewName))
 			return supportsResourceForm();
-		if (ACTION_TASK_FORM.equals(bottomViewName))
+		if (ACTION_TASK_FORM.equals(bottomViewName) || ACTION_TASK_DETAILS_FORM.equals(bottomViewName))
 			return supportsTaskForm();
 		return true;
 	}
@@ -1839,7 +1969,21 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
-	/** Show Ignored Problems: clears Ignore Warnings on every task of the project. */
+	/** Presentation-only state. Not stored with the project or workspace. */
+	private boolean ignoredDiagnosticsVisible;
+
+	public void showIgnoredDiagnostics() {
+		if (ignoredDiagnosticsVisible) return;
+		ignoredDiagnosticsVisible = true;
+		repaint();
+	}
+
+	public static boolean showsIgnoredDiagnostics(java.awt.Component view) {
+		return view != null && SwingUtilities.getAncestorOfClass(DocumentFrame.class, view)
+			instanceof DocumentFrame frame && frame.ignoredDiagnosticsVisible;
+	}
+
+	/** Explicit legacy reset: clears Ignore Warnings on every task of the project. */
 	public boolean showIgnoredProblems() {
 		if (project == null || project.isReadOnly()) return false;
 		try {
@@ -2058,7 +2202,7 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 	public void editPosted(UndoableEdit edit) {
-		UndoController undoController = activeTopView == null ? null : activeTopView.getUndoController();
+		UndoController undoController = workspaceUndoController();
 		if (undoController == null || !undoController.getEditSupport().hasPendingHistory()) refreshUndoButtonsSafely();
 	}
 
@@ -2076,6 +2220,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	void refreshViewButtons(boolean enable) {
+		menuManager.setActionSelected(ACTION_TIMELINE, enable && isTimelineVisible());
 		if (enable)
 			refreshUndoButtons();
 		if (lastTopButton != null)
@@ -2092,10 +2237,17 @@ public class DocumentFrame extends NamedFrame implements
 			menuManager.setActionSelected(ACTION_TOGGLE_PRIVACY_MASK,
 				com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project));
 	}
+	private UndoController workspaceUndoController() {
+		// Report has no history of its own. Only its real editable Gantt detail
+		// may supply the same document history the primary Gantt normally uses.
+		if (supportsReportDetailGantt() && activeBottomView == ganttView
+				&& isActiveBottomView(ACTION_REPORT_DETAIL_GANTT))
+			return activeBottomView.getUndoController();
+		return activeTopView == null ? null : activeTopView.getUndoController();
+	}
+
 	public void refreshUndoButtons() {
-		UndoController undoController = null;
-		if (activeTopView != null)
-			undoController = activeTopView.getUndoController();
+		UndoController undoController = workspaceUndoController();
 
 		if (undoController!=currentUndoController){
 			if (currentUndoController!=null)
@@ -2284,9 +2436,11 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
+		timelineFocus.detach();
 		// Native artifacts survive a view-only rebuild of the same open document.
 		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
@@ -2384,6 +2538,7 @@ public class DocumentFrame extends NamedFrame implements
 			new HostedViewSlot(() -> resourceUsageView, () -> resourceUsageView = null),
 			new HostedViewSlot(() -> resourceFormView, () -> resourceFormView = null),
 			new HostedViewSlot(() -> taskFormView, () -> taskFormView = null),
+			new HostedViewSlot(() -> taskDetailsFormView, () -> taskDetailsFormView = null),
 			new HostedViewSlot(() -> reportView, () -> reportView = null),
 			new HostedViewSlot(() -> timelineView, () -> timelineView = null),
 			new HostedViewSlot(() -> calendarView, () -> calendarView = null),
@@ -2416,12 +2571,14 @@ public class DocumentFrame extends NamedFrame implements
 		}
 		coord.restoreWorkspace(ws.getCoord(), context);
 
-		activateView(resolveRestoredTopViewName(ws.topViewName));
+		boolean legacyTimeline = ACTION_TIMELINE.equals(ws.topViewName);
+		activateView(legacyTimeline ? ACTION_GANTT : resolveRestoredTopViewName(ws.topViewName));
 		activateView(ws.bottomViewName);
 		if (activeTopView == null) {
 			activateGanttView();
 		}
 		mainView.restoreWorkspace(ws.mainView, context);
+		setTimelineVisible(legacyTimeline || ws.timelineVisible);
 		// Lazy view construction restores its workspace in the getter. Reapply only to views
 		// that existed before this restore, once each, so a same-session workspace reload also
 		// updates cached views without restoring newly-created views twice.
@@ -2473,6 +2630,7 @@ public class DocumentFrame extends NamedFrame implements
 		Workspace ws = new Workspace();
 		ws.projectId = getProject().getUniqueId();
 		ws.topViewName = getTopViewId();
+		ws.timelineVisible = isTimelineVisible();
 		ws.bottomViewName = lastBottomButton;
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
@@ -2501,6 +2659,9 @@ public class DocumentFrame extends NamedFrame implements
 		long projectId;
 		String topViewName;
 		String bottomViewName;
+		boolean timelineVisible;
+		public boolean isTimelineVisible() { return timelineVisible; }
+		public void setTimelineVisible(boolean value) { timelineVisible = value; }
 		WorkspaceSetting coord;
 		WorkspaceSetting mainView;
 		HashMap views = new HashMap(20);

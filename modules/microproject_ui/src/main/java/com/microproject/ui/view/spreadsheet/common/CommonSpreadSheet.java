@@ -340,6 +340,23 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super.valueChanged(event);
 		if (rowHeader != null)
 			rowHeader.repaint();
+		if (!event.getValueIsAdjusting())
+			rememberSelectedRowIdentities();
+	}
+
+	/** View rows selected when last seen, and what each showed, so an update can find them again. */
+	private int[] rememberedRows = new int[0];
+	private Object[] rememberedIdentities = new Object[0];
+
+	private void rememberSelectedRowIdentities() {
+		int[] rows = getSelectedRows();
+		if (rows.length == 0)
+			return; // a cleared selection is kept apart: an update that clears it is what we undo
+		Object[] identities = new Object[rows.length];
+		for (int i = 0; i < rows.length; i++)
+			identities[i] = rowIdentity(rows[i]);
+		rememberedRows = rows;
+		rememberedIdentities = identities;
 	}
 
 	/**
@@ -513,6 +530,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	@Override
 	protected void processKeyEvent(KeyEvent e) {
+		if (e != null && !isEditing() && com.microproject.ui.util.WorkspaceRibbonShortcut.dispatchBeforeTooltip(this, e))
+			return;
 		if (e != null && !isEditing() && handleTaskCellExtension(e)) {
 			e.consume();
 			return;
@@ -794,15 +813,19 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		int targetColumn = column;
 		boolean shift = event.isShiftDown();
 		boolean control = event.isControlDown();
+		if (shift && extendSelectionWithKey(event, row, column))
+			return true;
 		switch (event.getKeyCode()) {
 		case KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN -> {
-			if (shift || control)
+			if (shift)
 				return false;
+			// Microsoft Project: Ctrl+Left / Ctrl+Right = first / last field in the
+			// row; Ctrl+Up / Ctrl+Down = first / last row.
 			switch (event.getKeyCode()) {
-			case KeyEvent.VK_LEFT -> targetColumn--;
-			case KeyEvent.VK_RIGHT -> targetColumn++;
-			case KeyEvent.VK_UP -> targetRow--;
-			default -> targetRow++;
+			case KeyEvent.VK_LEFT -> targetColumn = control ? 0 : targetColumn - 1;
+			case KeyEvent.VK_RIGHT -> targetColumn = control ? getColumnCount() - 1 : targetColumn + 1;
+			case KeyEvent.VK_UP -> targetRow = control ? 0 : targetRow - 1;
+			default -> targetRow = control ? Math.max(0, lastNavigableRow()) : targetRow + 1;
 			}
 		}
 		// Microsoft Project: Tab / Shift+Tab move one field right / left.
@@ -844,6 +867,58 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return true;
 	}
 
+
+	/**
+	 * Microsoft Project "Select in a view": Shift+Home / Shift+End extend the
+	 * selection to the first / last field of the row, Ctrl+Shift+Home / End to the
+	 * first field of the first row / last field of the last row, Ctrl+Shift+Up /
+	 * Down to the first / last row, and Shift+PageUp / PageDown by one page.
+	 * The range grows from the selection anchor to the moving end, which becomes
+	 * the active cell as it does for F8 extension.
+	 */
+	private boolean extendSelectionWithKey(KeyEvent event, int row, int column) {
+		boolean control = event.isControlDown();
+		int targetRow = row;
+		int targetColumn = column;
+		switch (event.getKeyCode()) {
+		case KeyEvent.VK_HOME -> {
+			targetColumn = 0;
+			if (control)
+				targetRow = 0;
+		}
+		case KeyEvent.VK_END -> {
+			targetColumn = getColumnCount() - 1;
+			if (control)
+				targetRow = Math.max(0, lastNavigableRow());
+		}
+		case KeyEvent.VK_UP -> {
+			if (!control)
+				return false;
+			targetRow = 0;
+		}
+		case KeyEvent.VK_DOWN -> {
+			if (!control)
+				return false;
+			targetRow = Math.max(0, lastNavigableRow());
+		}
+		case KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN -> {
+			if (control)
+				return false;
+			int page = Math.max(1, getVisibleRect().height / Math.max(1, getRowHeight()));
+			targetRow = event.getKeyCode() == KeyEvent.VK_PAGE_UP
+				? Math.max(0, row - page)
+				: Math.min(Math.max(0, lastNavigableRow()), row + page);
+		}
+		default -> {
+			return false;
+		}
+		}
+		if (targetRow >= getRowCount() || targetColumn >= getColumnCount())
+			return true;
+		changeSelection(targetRow, targetColumn, false, true);
+		scrollRectToVisible(getCellRect(targetRow, targetColumn, true));
+		return true;
+	}
 
 	/**
 	 * The last row Ctrl+End moves to.  Sheets with trailing blank rows override
@@ -1837,6 +1912,80 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 
+
+	/**
+	 * A row update that spans several rows (a schedule refresh after a Gantt drawing is deleted, restored or
+	 * moved, for example) is widened by the table to a whole-table change, which clears the selection and the
+	 * active cell. The selection is put back on the same rows (found again by identity, so a reorder follows
+	 * the rows to their new place) and the ribbon commands that depend on
+	 * a selected task stay enabled.
+	 */
+	@Override
+	public void tableChanged(javax.swing.event.TableModelEvent event) {
+		if (event == null || event.getType() != javax.swing.event.TableModelEvent.UPDATE
+				|| event.getFirstRow() < 0 || getSelectedRowCount() == 0 || !hasSelectionModel()) {
+			super.tableChanged(event);
+			return;
+		}
+		int rowCount = getRowCount();
+		// Rows are matched by what they showed before the update, never by position: an update that
+		// reorders rows must not move the selection onto the task that took the old index. By the time
+		// the table hears of the update the model already shows the new order, so the identities were
+		// remembered when the selection was made.
+		int[] rows = getSelectedRows();
+		Object[] identities = rememberedIdentities;
+		if (!java.util.Arrays.equals(rows, rememberedRows)) {
+			super.tableChanged(event);
+			return;
+		}
+		for (Object identity : identities) {
+			if (identity == null) {
+				super.tableChanged(event);
+				return;
+			}
+		}
+		int[] columns = getSelectedColumns();
+		int activeRow = getSelection().getActiveRow(), activeColumn = getSelection().getActiveColumn();
+		Object activeIdentity = null;
+		for (int i = 0; i < rows.length; i++)
+			if (rows[i] == activeRow) activeIdentity = identities[i];
+		boolean headerColumns = headerColumnSelectionActive, rowHeader = rowHeaderSelectionActive;
+		super.tableChanged(event);
+		if (getSelectedRowCount() != 0 || getRowCount() != rowCount || !hasSelectionModel())
+			return;
+		java.util.Map<Object, Integer> viewRows = new java.util.IdentityHashMap<>();
+		for (int row = 0; row < rowCount; row++) {
+			Object identity = rowIdentity(row);
+			if (identity != null) viewRows.putIfAbsent(identity, row);
+		}
+		var rowModel = getSelectionModel();
+		var columnModel = getColumnModel().getSelectionModel();
+		int restoredActive = -1;
+		rowModel.setValueIsAdjusting(true);
+		for (Object identity : identities) {
+			Integer row = viewRows.get(identity);
+			if (row == null) continue;
+			rowModel.addSelectionInterval(row, row);
+			if (identity == activeIdentity) restoredActive = row;
+		}
+		rowModel.setValueIsAdjusting(false);
+		if (getSelectedRowCount() == 0)
+			return;
+		for (int column : columns)
+			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
+		headerColumnSelectionActive = headerColumns;
+		rowHeaderSelectionActive = rowHeader;
+		if (restoredActive >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
+			getSelection().setActiveCell(restoredActive, activeColumn);
+	}
+
+	/** The object a view row stands for (its node's task, resource, ...), or null when it cannot be told. */
+	private Object rowIdentity(int viewRow) {
+		Node node = getNodeAtViewRow(viewRow);
+		if (node == null) return null;
+		Object impl = node.getImpl();
+		return impl != null ? impl : node;
+	}
 
 	public void clearSelection() {
 		headerColumnSelectionActive = false;

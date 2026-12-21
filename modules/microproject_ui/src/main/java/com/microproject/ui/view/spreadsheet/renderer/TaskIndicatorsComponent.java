@@ -101,6 +101,10 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 	
 	
 	public void setIndicators(Object value,JComponent label,StringBuilder text,boolean isSelected, boolean hasFocus){
+		setIndicators(value, label, text, isSelected, hasFocus, false);
+	}
+
+	void setIndicators(Object value,JComponent label,StringBuilder text,boolean isSelected, boolean hasFocus, boolean showIgnored){
 		NormalTask indicators = adapt(value);
 		if (indicators == null) return;
 
@@ -140,11 +144,15 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 		
 		if (indicators instanceof Task) {
 			Task t = (Task)indicators;
-			if (com.microproject.preference.GlobalPreferences.isTaskWarningsShown() && !t.isIgnoreWarnings()
+			if (com.microproject.preference.GlobalPreferences.isTaskWarningsShown() && (!t.isIgnoreWarnings() || showIgnored)
 					&& ScheduleDiagnosticsService.hasDependencyConflict(t)) {
 				setLook(dependencyConflict,isSelected,hasFocus);
+				dependencyConflict.setText(t.isIgnoreWarnings() ? "○" : " ");
 				label.add(dependencyConflict);
-				text.append(Messages.getString("TaskIndicatorsComponent.DependencyConflict")); //$NON-NLS-1$
+				String conflictText = Messages.getString(t.isIgnoreWarnings()
+					? "TaskIndicatorsComponent.IgnoredDependencyConflict" : "TaskIndicatorsComponent.DependencyConflict");
+				dependencyConflict.getAccessibleContext().setAccessibleName(conflictText.replace("<br>", ""));
+				text.append(conflictText); //$NON-NLS-1$
 			}
 			if (t.isSubproject()) {
 				SubProj s = (SubProj)t;
