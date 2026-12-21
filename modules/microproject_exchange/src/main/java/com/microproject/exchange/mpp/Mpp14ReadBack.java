@@ -64,8 +64,8 @@ final class Mpp14ReadBack {
 			checkCustom(key, task::getText, actual::getText, task::getFlag, actual::getFlag,
 				task::getNumber, actual::getNumber);
 			check(key + " name", task.getName(), actual.getName());
-			check(key + " start", Mpp14Binary.timestamp(task.getStart()), Mpp14Binary.timestamp(actual.getStart()));
-			check(key + " finish", Mpp14Binary.timestamp(task.getFinish()), Mpp14Binary.timestamp(actual.getFinish()));
+			check(key + " start", task.getStart(), actual.getStart());
+			check(key + " finish", task.getFinish(), actual.getFinish());
 			check(key + " parent", task.getParentTaskUniqueID(), actual.getParentTaskUniqueID());
 			check(key + " predecessor count", task.getPredecessors().size(), actual.getPredecessors().size());
 			for (var link : task.getPredecessors()) {

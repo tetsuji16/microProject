@@ -28,6 +28,23 @@ import org.mpxj.mpp.MPPReader;
 
 class Mpp14WriterTest {
 	@Test
+	void rejectsLossyTaskDatesBeforePublishing(@TempDir Path directory) {
+		for (boolean start : List.of(true, false)) {
+			var project = new ProjectFile();
+			var task = project.addTask();
+			task.setName("Precision");
+			task.setStart(LocalDateTime.of(2026, 12, 21, 9, 0, start ? 5 : 0));
+			task.setFinish(LocalDateTime.of(2026, 12, 21, 17, 0, 0, start ? 0 : 1));
+			var file = directory.resolve("lossy.mpp");
+			assertThrows(IOException.class, () -> new Mpp14Writer().write(project, file.toFile()));
+			assertFalse(Files.exists(file));
+			var bytes = new ByteArrayOutputStream();
+			assertThrows(IOException.class, () -> new Mpp14Writer().write(project, bytes));
+			assertEquals(0, bytes.size());
+		}
+	}
+
+	@Test
 	void rejectsLossyCustomTextBeforePublishing(@TempDir Path folder) {
 		for (String text : List.of("A\0B", "x\ud800")) {
 			var project = new ProjectFile();
