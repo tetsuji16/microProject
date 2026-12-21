@@ -342,6 +342,15 @@ final class RibbonBandFactory {
 		boolean constrainWidth) {
 		for (SwingRibbonModel.RibbonButton specification : specifications) {
 			AbstractButton command = createButton(specification, false);
+			// Transient overflow controls deliberately do not belong to the shared command
+			// registry. Refresh their live dropdown label before exposing the group.
+			if (command.getClientProperty(RibbonControlPopups.REFRESH_PROPERTY) instanceof Runnable refresh) {
+				popup.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+					@Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent event) { refresh.run(); }
+					@Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) { }
+					@Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) { }
+				});
+			}
 			if (command.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu commandPopup) {
 				// A selected gallery item closes its own popup, but Swing keeps the
 				// containing responsive group open. Dismiss that group only after a

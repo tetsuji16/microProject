@@ -211,8 +211,15 @@ public class DocumentFrame extends NamedFrame implements
 	BaseView activeTopView = null;
 	BaseView activeBottomView = null;
 	/** True while the Resource Graph in the bottom pane holds the user's focus, so its contextual tab shows. */
-	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView, () -> this.histogramView,
-		() -> getGraphicManager().updateRibbonContext(getRibbonContextViewId()),
+	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView,
+		() -> activeBottomView instanceof ChartView chart ? chart : null,
+		() -> {
+			GraphicManager manager = getGraphicManager();
+			if (manager.getCurrentFrame() == this) {
+				manager.updateRibbonContext(getRibbonContextViewId());
+				manager.refreshNamedFilterRibbon();
+			}
+		},
 		() -> getGraphicManager().syncGanttViewRibbonState());
 	private CalendarViewDialogBox calendarViewDialog;
 	private CustomReportDialogBox customReportDialog;
@@ -1663,7 +1670,7 @@ public class DocumentFrame extends NamedFrame implements
 		setBottomActionSelected(viewName);
 		toggleMinWidth();
 		refreshUndoButtons();
-		trackBottomPaneFocus(view == histogramView);
+		trackBottomPaneFocus(view instanceof ChartView);
 
 		if (view instanceof TaskFormView)
 			refreshTaskFormSelection();
@@ -1718,6 +1725,11 @@ public class DocumentFrame extends NamedFrame implements
 		if (resourceGraphFocus.isActive() && histogramView != null && activeBottomView == histogramView)
 			return ACTION_HISTOGRAM;
 		return getTopViewId();
+	}
+
+	/** The document-local logical filter pane, retained while the ribbon owns focus. */
+	ChartView getNamedFilterChart() {
+		return activeBottomView instanceof ChartView chart && resourceGraphFocus.isActive() ? chart : null;
 	}
 
 	/** The Resource Graph view while it is the active pane, otherwise null. */
