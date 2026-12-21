@@ -2757,6 +2757,20 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	// Document actions
+	private SpreadSheet currentSearchSheet() {
+		DocumentFrame frame = getCurrentFrame();
+		return frame != null && frame.isActive() ? frame.getActiveSpreadSheet() : null;
+	}
+
+	void refreshSearchActions(DocumentFrame owner) {
+		if (owner == null || owner != getCurrentFrame() || Environment.isPlugin())
+			return;
+		boolean searchable = currentSearchSheet() != null;
+		getMenuManager().setActionEnabled(ACTION_FIND, searchable);
+		getMenuManager().setActionEnabled(ACTION_GOTO, searchable);
+		getMenuManager().setActionEnabled("ReplaceAction", searchable && isDocumentWritable());
+	}
+
 	public class FindAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
@@ -2764,12 +2778,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (isDocumentActive()) {
 				String query = arg0.getSource() instanceof JTextField ? arg0.getActionCommand() : null;
 				Field field = query == null || query.isBlank() ? null : Configuration.getFieldFromId("Field.name");
-				doFind(getCurrentFrame().getTopSpreadSheet(), field, query);
+				doFind(currentSearchSheet(), field, query);
 			}
 		}
 		protected boolean allowed(boolean enable) {
 			if (enable==false) return true;
-			return getCurrentFrame() != null && getCurrentFrame().getActiveSpreadSheet() != null;
+			return currentSearchSheet() != null;
 		}
 	}
 
@@ -2778,11 +2792,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		public void actionPerformed(ActionEvent arg0) {
 			setMeAsLastGraphicManager();
 			if (isDocumentActive())
-				doFind(getCurrentFrame().getTopSpreadSheet(),Configuration.getFieldFromId("Field.id"));
+				doFind(currentSearchSheet(), Configuration.getFieldFromId("Field.id"));
 		}
 		protected boolean allowed(boolean enable) {
 			if (enable==false) return true;
-			return getCurrentFrame() != null && getCurrentFrame().getActiveSpreadSheet() != null;
+			return currentSearchSheet() != null;
 		}
 	}
 
@@ -4429,12 +4443,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent event) {
 			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				doFind(getCurrentFrame().getTopSpreadSheet(), null, null, true);
+			if (isDocumentWritable())
+				doFind(currentSearchSheet(), null, null, true);
 		}
 		protected boolean allowed(boolean enable) {
 			if (enable==false) return true;
-			return isDocumentWritable() && getCurrentFrame() != null && getCurrentFrame().getActiveSpreadSheet() != null;
+			return isDocumentWritable() && currentSearchSheet() != null;
 		}
 	}
 

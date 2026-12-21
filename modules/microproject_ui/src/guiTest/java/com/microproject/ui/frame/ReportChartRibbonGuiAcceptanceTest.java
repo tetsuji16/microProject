@@ -581,6 +581,162 @@ class ReportChartRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !chooser.isPopupVisible() && id.equals(legendFilter(chooser))), "legend choice was not committed");
 	}
 
+	@Test
+	void reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument() throws Exception {
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		var a = filterProject("Search A");
+		var aFirst = a.createScriptedTask();
+		aFirst.setName("audit alpha");
+		var aSecond = a.createScriptedTask();
+		aSecond.setName("audit beta");
+		var nextMatch = a.createScriptedTask();
+		nextMatch.setName("audit beta copy");
+		a.recalculate();
+		showProject(a);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		var frame = onEdt(manager::getCurrentFrame);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTopSpreadSheet() != null), "ordinary Gantt did not initialize");
+		click(robot, taskCell(frame, aFirst));
+		shortcut(robot, java.awt.event.KeyEvent.VK_F);
+		JDialog find = awaitDialog(com.microproject.ui.dialog.FindDialog.class);
+		click(robot, screenBounds(namedShown(find, "findDialogClose")));
+		selectRibbonTab(robot, "ReportRibbonTask");
+		clickCommand(robot, "RibbonReport");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == null
+				&& !manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_FIND).isEnabled()
+				&& !manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_GOTO).isEnabled()
+				&& !manager.getAction("ReplaceAction").isEnabled()), "Report alone must not offer sheet search actions");
+		selectRibbonTab(robot, "ViewRibbonTask");
+		click(robot, screenBounds(RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getTopSpreadSheet() == null && frame.getGanttView().isShowing()), "lower Gantt did not open");
+		click(robot, taskCell(frame, aFirst));
+		shortcut(robot, java.awt.event.KeyEvent.VK_F);
+		find = awaitDialog(com.microproject.ui.dialog.FindDialog.class);
+		enterFindQuery(find, "audit beta", "Field.name");
+		click(robot, screenBounds(namedShown(find, "findDialogFindNext")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet().getSelectedNodes().contains(a.getTaskModel().search(aSecond))),
+				"Find must select the rendered lower row from this document");
+		click(robot, screenBounds(namedShown(find, "findDialogClose")));
+		click(robot, taskCell(frame, aFirst));
+		shortcut(robot, java.awt.event.KeyEvent.VK_G);
+		find = awaitDialog(com.microproject.ui.dialog.FindDialog.class);
+		enterFindQuery(find, String.valueOf(aSecond.getId()), null);
+		click(robot, screenBounds(namedShown(find, "findDialogFindNext")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet().getSelectedNodes().contains(a.getTaskModel().search(aSecond))),
+				"Go To must select the lower task by ID");
+		click(robot, screenBounds(namedShown(find, "findDialogClose")));
+
+		var replaceAction = manager.getAction("ReplaceAction");
+		assertTrue(onEdt(replaceAction::isEnabled), "Replace must be enabled for the writable lower Gantt");
+		SwingUtilities.invokeAndWait(() -> replaceAction.actionPerformed(new java.awt.event.ActionEvent(window,
+				java.awt.event.ActionEvent.ACTION_PERFORMED, "ReplaceAction")));
+		JDialog replace = awaitDialog(com.microproject.ui.dialog.FindDialog.class);
+		enterFindQuery(replace, "audit beta", "Field.name");
+		var replacement = (javax.swing.JTextField) namedShown(replace, "findDialogReplaceWith");
+		SwingUtilities.invokeAndWait(() -> replacement.setText("audit revised"));
+		click(robot, screenBounds(namedShown(replace, "findDialogReplace")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> "audit revised".equals(aSecond.getName())
+				&& "audit alpha".equals(aFirst.getName()) && "audit beta copy".equals(nextMatch.getName())),
+				"Replace must affect only the current match even when a later row also matches");
+		click(robot, screenBounds(namedShown(replace, "findDialogClose")));
+		click(robot, taskCell(frame, aSecond));
+		shortcut(robot, java.awt.event.KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> "audit beta".equals(aSecond.getName())),
+				"one Undo must restore the replacement");
+
+		click(robot, taskCell(frame, aFirst));
+		selectRibbonTab(robot, "ResourceRibbonTask");
+		clickCommand(robot, "RibbonAssignResources");
+		var assignment = awaitDialog(com.microproject.ui.dialog.assignment.AssignmentDialog.class);
+		assertAssignmentLabel(assignment, frame, String.valueOf(aFirst.getId()));
+		click(robot, taskCell(frame, aSecond));
+		assertAssignmentLabel(assignment, frame, String.valueOf(aSecond.getId()));
+
+		var b = filterProject("Search B");
+		var bWorker = b.getResourcePool().createScriptedResource();
+		bWorker.setName("audit unique B worker");
+		var bTask = b.createScriptedTask();
+		bTask.setName("audit B only");
+		var peer = onEdt(() -> manager.addProjectFrame(b));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> peer.getTopSpreadSheet() != null
+				&& assignment.getDocumentFrame() == peer), "Assign Resources did not transfer to B");
+		var staleSheet = onEdt(() -> frame.getGanttView().getSpreadSheet());
+		SwingUtilities.invokeAndWait(() -> assignment.selectionChanged(
+				new com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent(staleSheet, 0,
+						List.of(a.getTaskModel().search(aSecond)), a.getTaskModel().search(aSecond),
+						com.microproject.ui.view.views.GanttView.spreadsheetCategory)));
+		assertAssignmentLabel(assignment, peer, com.microproject.i18n.Messages.getString("AssignmentDialog.none"));
+		click(robot, taskCell(peer, bTask));
+		assertAssignmentLabel(assignment, peer, String.valueOf(bTask.getId()));
+		SwingUtilities.invokeAndWait(() -> assignment.assign(bWorker, 1.0));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> bTask.findAssignment(bWorker) != null
+				&& aSecond.findAssignment(bWorker) == null && aFirst.findAssignment(bWorker) == null),
+				"assigning B resource must not touch either A task");
+		assertEquals("audit beta", onEdt(aSecond::getName));
+		assertEquals("audit B only", onEdt(bTask::getName));
+	}
+
+	private java.awt.Rectangle taskCell(DocumentFrame frame, com.microproject.model.task.Task task) throws Exception {
+		return onEdt(() -> {
+			var sheet = frame.getActiveSpreadSheet();
+			int row = sheet.taskNodeToViewRow(frame.getProject().getTaskModel().search(task));
+			assertTrue(row >= 0 && sheet.isShowing(), "target row must exist in the rendered active sheet");
+			var bounds = sheet.getCellRect(row, 0, true);
+			var origin = sheet.getLocationOnScreen();
+			bounds.translate(origin.x, origin.y);
+			return bounds;
+		});
+	}
+
+	private static void shortcut(Robot robot, int key) {
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, key);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+	}
+
+	private static <T extends JDialog> T awaitDialog(Class<T> type) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> java.util.Arrays.stream(Window.getWindows())
+				.anyMatch(w -> type.isInstance(w) && w.isShowing())), "dialog did not open: " + type.getSimpleName());
+		return onEdt(() -> java.util.Arrays.stream(Window.getWindows()).filter(Window::isShowing)
+				.filter(type::isInstance).map(type::cast).findFirst().orElseThrow());
+	}
+
+	private static Component namedShown(Container root, String name) throws Exception {
+		return onEdt(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(root).stream()
+				.filter(c -> c.isShowing() && name.equals(c.getName())).findFirst().orElseThrow());
+	}
+
+	private static void enterFindQuery(JDialog find, String query, String fieldId) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			if (fieldId != null) {
+				var fields = showing(find, javax.swing.JComboBox.class);
+				fields.setSelectedItem(com.microproject.configuration.Configuration.getFieldFromId(fieldId));
+			}
+			var search = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(find).stream()
+					.filter(c -> c instanceof javax.swing.JTextField && c.isShowing() && c.getName() == null)
+					.map(javax.swing.JTextField.class::cast).findFirst().orElseThrow();
+			search.setText(query);
+		});
+	}
+
+	private static void assertAssignmentLabel(com.microproject.ui.dialog.assignment.AssignmentDialog dialog,
+			DocumentFrame owner, String labelValue) throws Exception {
+		String expected = com.microproject.i18n.Messages.format("Format.labelValue",
+				com.microproject.i18n.Messages.getString("Text.Tasks"), labelValue);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dialog.getDocumentFrame() == owner
+				&& com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
+						.anyMatch(c -> c instanceof javax.swing.JLabel label && c.isShowing() && expected.equals(label.getText()))),
+				"Assign Resources must display " + expected + " in the owning document");
+	}
+
 	private void assertCompactLowerPickerCaption(Robot robot, String currentId) throws Exception {
 		var picker = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker");
 		assertTrue(onEdt(() -> {

@@ -99,7 +99,7 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
         taskNames = new JLabel();
         Project project=documentFrame.getProject();
 		spreadSheetPane.setProject(project); //init content of spreadsheet
-		SpreadSheet activeSpreadSheet = mf.getCurrentFrame() == null ? null : mf.getCurrentFrame().getTopSpreadSheet();
+		SpreadSheet activeSpreadSheet = documentFrame.getActiveSpreadSheet();
 		setSelectedTasks(activeSpreadSheet == null ? emptyList : activeSpreadSheet.getSelectedNodes()); //update
         
         AbstractAction assignAction = new AbstractAction(Messages.getString("Text.Assign")) { //$NON-NLS-1$
@@ -419,7 +419,8 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
 	}
 
 	public void selectionChanged(SelectionNodeEvent e) {
-		if (e.getCategory() != GanttView.spreadsheetCategory) // Keep spreadsheet events scoped to the assignment pane.
+		if (documentFrame == null || e.getCategory() != GanttView.spreadsheetCategory
+				|| e.getSource() != documentFrame.getActiveSpreadSheet())
 			return;
 		List<? extends Node> selectedNodes = e.getNodes();
 		setSelectedTasks(selectedNodes);
