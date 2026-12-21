@@ -3285,6 +3285,58 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotTaskDetailsFormEditsPercentCompleteAsOneUndoStep() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		NormalTask first = createTask();
+		Project project = first.getOwningProject();
+		first.setName("Details form row");
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1580, 820));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "Robot click did not select the View tab");
+
+		DocumentFrame frame = manager.getCurrentFrame();
+		SpreadSheet sheet = frame.getTopSpreadSheet();
+		int firstRow = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
+		assertTrue(firstRow >= 0);
+		clickUntilSelected(robot, window, sheet, firstRow, 1);
+		click(robot, findShowingButtonByCommand("RibbonTaskDetailsForm"));
+		GuiAcceptanceSupport.await(() -> frame.getMainView().getBottomComponent()
+			instanceof com.microproject.ui.view.views.TaskFormView form && form.isShowing()
+			&& "TaskDetailsForm".equals(form.getViewName()), "Task Details Form is not visible");
+		findInTaskForm(frame, "Field.deadline");
+		findInTaskForm(frame, "Field.constraintType");
+		var undo = project.getUndoController();
+		click(robot, findInTaskForm(frame, "Field.percentComplete"));
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_5);
+		robot.keyRelease(KeyEvent.VK_5);
+		robot.keyPress(KeyEvent.VK_0);
+		robot.keyRelease(KeyEvent.VK_0);
+		robot.waitForIdle();
+		assertEquals(0.0d, first.getPercentComplete(), 1e-9, "typing alone must not commit");
+		click(robot, findInTaskForm(frame, "TaskForm.button.ok"));
+		assertEquals(0.5d, first.getPercentComplete(), 0.01d);
+		SwingUtilities.invokeAndWait(() -> undo.undo());
+		assertEquals(0.0d, first.getPercentComplete(), 1e-9);
+		SwingUtilities.invokeAndWait(() -> undo.redo());
+		assertEquals(0.5d, first.getPercentComplete(), 0.01d);
+		SwingUtilities.invokeAndWait(() -> undo.undo());
+		assertEquals(0.0d, first.getPercentComplete(), 1e-9);
+	}
+
+	@Test
 	void robotCalendarOptionsRibbonRouteOpensUsableDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();

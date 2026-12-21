@@ -67,4 +67,33 @@ class UndoControllerHistoryNamesTest {
 		assertEquals("A", controller.getUndoName());
 		assertEquals("B", controller.getRedoName());
 	}
+
+	@Test
+	void unlistedEditInvalidatesAHistorySelectionInEitherDirection() {
+		UndoController controller = controllerWithEdits("visible", "other");
+		var beforeAppend = controller.snapshotHistory(true, 10);
+		int[] hiddenUndo = {0};
+		controller.getEditSupport().postEdit(new AbstractUndoableEdit() {
+			@Override public boolean isSignificant() { return false; }
+			@Override public void undo() { super.undo(); hiddenUndo[0]++; }
+		});
+		assertEquals(List.of("other", "visible"), controller.getUndoNames(10));
+		if (beforeAppend.matchesRemainingPrefix(0, 1)) controller.undo();
+		assertEquals(0, hiddenUndo[0], "a stale selection must not replay an unlisted new edit");
+		var fresh = controller.snapshotHistory(true, 10);
+		org.junit.jupiter.api.Assertions.assertTrue(fresh.matchesRemainingPrefix(0, 2));
+		controller.undo();
+		assertEquals(1, hiddenUndo[0], "ordinary Swing replay includes the insignificant edit");
+		org.junit.jupiter.api.Assertions.assertTrue(fresh.matchesRemainingPrefix(1, 2),
+			"the menu can continue through its original steps after its own canonical Undo");
+
+		controller.undo();
+		var beforeTrim = controller.snapshotHistory(false, 10);
+		assertEquals(List.of("visible", "other"), beforeTrim.names());
+		controller.setLimit(2); // trims only the now-redoable insignificant tail
+		assertEquals(beforeTrim.names(), controller.getRedoNames(10));
+		org.junit.jupiter.api.Assertions.assertFalse(beforeTrim.matchesRemainingPrefix(0, 2),
+			"a structural change invalidates Redo even when visible names are identical");
+	}
+
 }
