@@ -8001,6 +8001,55 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return null;
 	}
 
+	@Test
+	void physicalTaskInspectorDiagnosticsAreAvailableWithoutATask() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop session required");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		Project empty = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("Empty inspection", undo), undo);
+		empty.initialize(false, false);
+		showProject(empty);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1320, 760));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		clickAndAwaitSelected(robot, findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("TaskRibbonTask.title")), "Task ribbon must open on an empty project");
+		AbstractButton launcher = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
+		assertFalse(launcher.isEnabled(), "Blank project has no task to inspect");
+		JPopupMenu popup = openTaskInspectorMenu(robot);
+		assertFalse(popup.getComponent(0).isEnabled(), "Menu Inspect must also require a task");
+		assertTrue(popup.getComponent(1).isEnabled(), "Document-level Warnings must be available");
+		assertTrue(popup.getComponent(2).isEnabled(), "Document-level Suggestions must be available");
+		assertTrue(popup.getComponent(3).isEnabled(), "Document-level Ignored Problems must be available");
+		assertFalse(manager.getCurrentFrame().taskInspectorVisible());
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "Escape must close diagnostics without opening the pane");
+		var prefs = manager.getPreferences();
+		boolean warnings = prefs.isShowTaskWarnings();
+		try {
+			click(robot, (JMenuItem) openTaskInspectorMenu(robot).getComponent(1));
+			GuiAcceptanceSupport.await(() -> prefs.isShowTaskWarnings() != warnings,
+				"Document diagnostics must remain executable from a blank project");
+			assertFalse(manager.getCurrentFrame().taskInspectorVisible());
+		} finally {
+			prefs.setShowTaskWarnings(warnings);
+		}
+		var owningFrame = manager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> {
+			// This fixture is freshly constructed and unregistered; close it as a clean document.
+			empty.setDirty(false);
+			empty.setGroupDirty(false);
+			manager.closeDocumentWindow(owningFrame);
+		});
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() == null, "Fixture close must reach the no-document state");
+		assertFalse(launcher.isShowing(), "No-document ribbon must not expose this document action");
+	}
+
 	private JPopupMenu openTaskInspectorMenu(Robot robot) throws Exception {
 		AbstractButton launcher = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
 		AbstractButton arrow = UiComponentWalker.flatten(launcher).stream()
