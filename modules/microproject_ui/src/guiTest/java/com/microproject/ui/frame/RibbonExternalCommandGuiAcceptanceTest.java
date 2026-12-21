@@ -1234,6 +1234,24 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	}
 
 	@Test
+	void robotOpensHelpAndAboutWithCurrentArtwork() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject — Help and About acceptance");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		click(robot, findRibbonTab(window.getRibbonPanel(), "Help", "ヘルプ"));
+		robot.waitForIdle();
+		clickAndClose(robot, "RibbonMicroProjectDocumentation", HelpDialog.class);
+		clickAndClose(robot, "RibbonAboutMicroProject", AboutDialog.class);
+	}
+
+	@Test
 	void robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
@@ -3005,6 +3023,23 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			commandId + " did not open " + dialogType.getSimpleName());
 		Window dialog = visibleDialog(dialogType);
 		if (dialog instanceof HelpDialog || dialog instanceof AboutDialog) {
+			javax.swing.Icon expectedLogo = com.microproject.ui.view.IconManager.getIcon("application.icon");
+			assertNotNull(expectedLogo);
+			assertTrue(flatten(dialog).stream().filter(javax.swing.JLabel.class::isInstance)
+				.map(javax.swing.JLabel.class::cast).filter(javax.swing.JLabel::isShowing)
+				.anyMatch(label -> label.getIcon() != null
+					&& label.getIcon().getIconWidth() == expectedLogo.getIconWidth()
+					&& label.getIcon().getIconHeight() == expectedLogo.getIconHeight()),
+				commandId + " must show the current application artwork");
+			if (dialog instanceof AboutDialog) {
+				assertTrue(flatten(dialog).stream().filter(javax.swing.JLabel.class::isInstance)
+					.map(javax.swing.JLabel.class::cast).filter(javax.swing.JLabel::isShowing)
+					.anyMatch(label -> label.getText() != null && label.getText().startsWith("Version ")),
+					"About must display the product version");
+			} else {
+				assertTrue(findButton(dialog, Messages.getString("HelpDialog.GoToOnlineHelp"), "Help must offer documentation").isShowing());
+				assertTrue(findButton(dialog, UsabilityStrings.text("help.support"), "Help must offer support").isShowing());
+			}
 			String productName = Messages.getContextString("Text.ApplicationTitle");
 			String title = ((java.awt.Dialog) dialog).getTitle();
 			assertTrue(title.contains(productName), commandId + " dialog title did not render " + productName);
