@@ -212,6 +212,8 @@ Never validate against an older `build/install` copy. For UI changes, record the
 
 ## Packaging and release work
 
+- Keep microProject releases on the 0.1 series using the existing Gradle base version and workflow build number. The alpha label applies only to MPP import and export. It does not change the product version or release channel.
+
 - Run packaging only when the change touches distribution, runtime modules, dependencies, icons, licenses, file associations, or release behavior.
 - Useful tasks are `stageAppDist`, `verifyPackagedFileImports`, `packageWindowsAppImage`, `packageWindowsMsi`, and `packageWindowsExe`.
 - `jpackage` requires a full JDK; MSI/EXE creation also requires WiX. Outputs belong under `build/releases/v<version>/`.

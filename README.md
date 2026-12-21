@@ -35,8 +35,8 @@ the right.*
   as the project moves.
 - **Feels like Office** — a Microsoft 365-style ribbon, Microsoft Project
   shortcut keys, Undo/Redo, printing, and PDF output.
-- **Edit an MPP and export a copy** — open a Microsoft Project file, edit it
-  locally and choose **Save As → Microsoft Project MPP14** (experimental).
+- **MPP import and export (alpha)** — open a Microsoft Project file, edit it
+  locally and choose **Save As → Microsoft Project MPP14**.
   Keep the original and save your working document as MPO.
 - **Ready to run** — every package bundles the Java runtime; no separate Java
   installation is needed.
@@ -91,7 +91,7 @@ or simply telling others how you use it.
 | Format | Role |
 |---|---|
 | `.mpo` (MPO) | Native format and default save format. Newer releases keep reading files from earlier supported releases. |
-| `.mpp` | Save As creates a new [experimental MPP14 copy](docs/msp-exchange-format-inventory.md#mpp-write-feasibility). Dates, assignments and formatting may change. Opening in Microsoft Project is unverified. |
+| `.mpp` | MPP import and export are in alpha. Save As creates a new [MPP14 copy](docs/msp-exchange-format-inventory.md#mpp-write-feasibility). Dates, assignments and formatting may change. Opening in Microsoft Project is unverified. |
 | Project XML | Interchange format — open and save. |
 | XLSX | Spreadsheet exchange — open and save within the supported range. Use MPO for CCPM settings, baselines, and buffer history. |
 | MPX | Older Microsoft Project exchange format — open only. |
@@ -273,7 +273,7 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
   どの配布物も Java ランタイムを同梱しているので、ダウンロードしたらすぐ使えます。
 - **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/) · [和暦・イスラム暦などの併記設定](docs/audit/issue-413-alternative-calendar.md)
 - **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
-- **MPP対応（α版）｜受け取ったMPPを編集し、別のMPPに書き出す**
+- **MPP読み書き（α版）｜受け取ったMPPを編集し、別のMPPに書き出す**
   「名前を付けて保存」で「Microsoft Project MPP14」を選び、新しいファイル名を指定します。
   元のMPPは上書きしません。作業中の文書は別途MPOで保存してください。
   日程・割り当て・書式が変わる場合があります。Microsoft Projectでの再読込は未検証です。
