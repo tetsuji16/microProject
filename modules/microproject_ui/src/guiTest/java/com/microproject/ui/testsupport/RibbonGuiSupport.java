@@ -64,6 +64,12 @@ public final class RibbonGuiSupport {
 				if (!(value instanceof JPopupMenu popup)) continue;
 				AbstractButton command = findSwingCommand(popup, commandId);
 				if (command != null) {
+					// A mounted heavyweight popup is not in the ribbon component tree.
+					// Reuse its live control: clicking the toggle again would hide it.
+					if (popup.isShowing() && command.isShowing()) {
+						visible.set(command);
+						return;
+					}
 					if (fullyVisibleInViewport(button)) {
 						collapsedTrigger.set(button);
 						collapsedPopup.set(popup);
@@ -242,6 +248,25 @@ public final class RibbonGuiSupport {
 		Rectangle[] result = new Rectangle[1];
 		SwingUtilities.invokeAndWait(() -> result[0] = new Rectangle(component.getLocationOnScreen(), component.getSize()));
 		return result[0];
+	}
+
+	public static AbstractButton openAndFindLowerView(Robot robot, Component root, String itemId) throws Exception {
+		var picker = findVisibleOrExpand(robot, root, "RibbonDetailsViewPicker");
+		NetworkDiagramGuiSupport.click(robot, NetworkDiagramGuiSupport.screenBounds(picker));
+		String popupName = "microproject.ribbon.controlMenu.RibbonDetailsViewPicker";
+		var result = new java.util.concurrent.atomic.AtomicReference<AbstractButton>();
+		GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(() -> {
+			for (var entry : javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
+				if (entry instanceof javax.swing.JPopupMenu popup && popup.isShowing() && popupName.equals(popup.getName()))
+					for (Component child : popup.getComponents())
+						if (child instanceof AbstractButton item && item.isShowing()
+								&& (popupName + "." + itemId).equals(item.getName())) {
+							result.set(item);
+							return true;
+						}
+			return false;
+		}), "live lower-view option not found: " + itemId);
+		return result.get();
 	}
 
 	public static Component findCommand(Component root, String commandId) {

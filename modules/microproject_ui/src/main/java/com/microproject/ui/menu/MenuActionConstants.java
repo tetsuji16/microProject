@@ -68,6 +68,7 @@ public interface MenuActionConstants {
 	public static final String ACTION_GOTO                    = "GoTo";
 	public static final String ACTION_RECALCULATE             = "Recalculate";
 
+	public static final String ACTION_REPORT_DETAIL_GANTT = "ReportDetailGantt";
 	public static final String ACTION_GANTT                   = "Gantt";
 	public static final String ACTION_TRACKING_GANTT          = "TrackingGantt";
 	public static final String ACTION_TASK_SHEET              = "TaskSheet";

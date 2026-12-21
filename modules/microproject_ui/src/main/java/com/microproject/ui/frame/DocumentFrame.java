@@ -237,6 +237,7 @@ public class DocumentFrame extends NamedFrame implements
 	String lastTopButton = null;
 	String lastBottomButton = ACTION_NO_SUB_WINDOW;
 	private String lastBottomViewName;
+	private CommonSpreadSheet reportDetailSelectionSource;
 	private static final String[] BOTTOM_VIEW_ACTIONS = {
 		ACTION_HISTOGRAM,
 		ACTION_CHARTS,
@@ -244,7 +245,8 @@ public class DocumentFrame extends NamedFrame implements
 		ACTION_RESOURCE_USAGE,
 		ACTION_RESOURCE_FORM,
 		ACTION_TASK_FORM,
-		ACTION_TASK_DETAILS_FORM
+		ACTION_TASK_DETAILS_FORM,
+		ACTION_REPORT_DETAIL_GANTT
 	};
 	Workspace workspace;
 	FilterToolBarManager filterToolBarManager = null;
@@ -1362,6 +1364,10 @@ public class DocumentFrame extends NamedFrame implements
 		coord.toggleMinWidth(normalMinWidth);
 	}
 
+	boolean supportsReportDetailGantt() {
+		return reportView != null && activeTopView == reportView && ACTION_REPORT.equals(getTopViewId());
+	}
+
 	boolean supportsResourceForm() {
 		return activeTopView instanceof ResourceView && getTopSpreadSheet() != null;
 	}
@@ -1491,6 +1497,10 @@ public class DocumentFrame extends NamedFrame implements
 			bottomView = getTaskUsageView();
 		else if (viewName.equals(ACTION_RESOURCE_USAGE))
 			bottomView = getResourceUsageView();
+		else if (viewName.equals(ACTION_REPORT_DETAIL_GANTT)) {
+			if (!supportsReportDetailGantt()) return false;
+			bottomView = reportDetailGantt();
+		}
 		else if (viewName.equals(ACTION_RESOURCE_FORM)) {
 			if (!supportsResourceForm()) return false;
 			bottomView = getResourceFormView();
@@ -1530,6 +1540,10 @@ public class DocumentFrame extends NamedFrame implements
 		return top;
 	}
 	private void activateTopView(BaseView view,String viewName) {
+		// Report is the only top workspace allowed to host the canonical Gantt below it.
+		if (ACTION_REPORT_DETAIL_GANTT.equals(lastBottomButton)
+				&& (view != reportView || !ACTION_REPORT.equals(viewName)))
+			deactivateBottomView();
 		showWaitCursor(true);
 		if (findDialog != null)
 			findDialog.setVisible(false);
@@ -1623,6 +1637,16 @@ public class DocumentFrame extends NamedFrame implements
 		return ganttView != null && activeTopView == ganttView && ACTION_GANTT.equals(getTopViewId());
 	}
 
+	private GanttView reportDetailGantt() {
+		GanttView view = getGanttView();
+		if (activeTopView == view || mainView.getTopComponent() == view)
+			throw new IllegalStateException("Gantt is already the primary view");
+		view.setBarStyles("standard");
+		view.setTracking(false);
+		view.setTaskSheet(false);
+		return view;
+	}
+
 	public void activateGanttView() {
 		getGanttView().setBarStyles("standard");
 		getGanttView().setTracking(false);
@@ -1657,8 +1681,10 @@ public class DocumentFrame extends NamedFrame implements
 			return;
 		}
 
-		if (activeBottomView != null && activeBottomView != view)
+		if (activeBottomView != null && activeBottomView != view) {
+			detachReportDetailGanttSelection();
 			activeBottomView.onActivate(false);
+		}
 		if (mainView.getBottomComponent() != view) {
 			mainView.removeBottom();
 			mainView.setBottom((Component) view);
@@ -1671,6 +1697,8 @@ public class DocumentFrame extends NamedFrame implements
 		toggleMinWidth();
 		refreshUndoButtons();
 		trackBottomPaneFocus(view instanceof ChartView);
+		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
+			attachReportDetailGanttSelection(view.getSpreadSheet());
 
 		if (view instanceof TaskFormView)
 			refreshTaskFormSelection();
@@ -1701,7 +1729,24 @@ public class DocumentFrame extends NamedFrame implements
 			&& viewName.equals(lastBottomButton);
 	}
 
+	private void attachReportDetailGanttSelection(CommonSpreadSheet source) {
+		if (reportDetailSelectionSource == source)
+			return;
+		detachReportDetailGanttSelection();
+		reportDetailSelectionSource = source;
+		if (source != null)
+			source.addSelectionNodeListener(this);
+	}
+
+	private void detachReportDetailGanttSelection() {
+		if (reportDetailSelectionSource != null) {
+			reportDetailSelectionSource.removeSelectionNodeListener(this);
+			reportDetailSelectionSource = null;
+		}
+	}
+
 	public void deactivateBottomView() {
+		detachReportDetailGanttSelection();
 		if (activeBottomView != null)
 			lastBottomViewName = lastBottomButton;
 		if (activeBottomView != null)
@@ -1737,6 +1782,13 @@ public class DocumentFrame extends NamedFrame implements
 		return ACTION_HISTOGRAM.equals(getRibbonContextViewId()) ? histogramView : null;
 	}
 
+	String currentLowerViewRibbonItem() {
+		for (String action : BOTTOM_VIEW_ACTIONS)
+			if (isActiveBottomView(action))
+				return "Ribbon" + action;
+		return null;
+	}
+
 	private void setBottomActionSelected(String selectedAction) {
 		for (String action : BOTTOM_VIEW_ACTIONS)
 			menuManager.setActionSelected(action, action.equals(selectedAction));
@@ -1744,10 +1796,12 @@ public class DocumentFrame extends NamedFrame implements
 			ACTION_NO_SUB_WINDOW.equals(selectedAction));
 		menuManager.setActionSelected(ACTION_DETAILS,
 			selectedAction != null && !ACTION_NO_SUB_WINDOW.equals(selectedAction));
+		menuManager.refreshRibbonDropDown(GraphicManager.RIBBON_LOWER_VIEW_PICKER_ID);
 	}
 
 	private BaseView getBottomViewForRestore(String restoreName) {
 		return switch (restoreName) {
+			case ACTION_REPORT_DETAIL_GANTT -> reportDetailGantt();
 			case ACTION_HISTOGRAM -> getHistogramView();
 			case ACTION_CHARTS -> getChartView();
 			case ACTION_RESOURCE_USAGE -> getResourceUsageView();
@@ -1763,6 +1817,8 @@ public class DocumentFrame extends NamedFrame implements
 	 * never shows task usage. Histogram and Charts apply to both kinds; an unknown name falls back to compatible.
 	 */
 	private boolean isBottomViewNameCompatibleWithTop(String bottomViewName, boolean topIsResource) {
+		if (ACTION_REPORT_DETAIL_GANTT.equals(bottomViewName))
+			return supportsReportDetailGantt();
 		if (ACTION_HISTOGRAM.equals(bottomViewName) || ACTION_CHARTS.equals(bottomViewName))
 			return true;
 		if (ACTION_TASK_USAGE.equals(bottomViewName))
@@ -2104,7 +2160,7 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 	public void editPosted(UndoableEdit edit) {
-		UndoController undoController = activeTopView == null ? null : activeTopView.getUndoController();
+		UndoController undoController = workspaceUndoController();
 		if (undoController == null || !undoController.getEditSupport().hasPendingHistory()) refreshUndoButtonsSafely();
 	}
 
@@ -2138,10 +2194,17 @@ public class DocumentFrame extends NamedFrame implements
 			menuManager.setActionSelected(ACTION_TOGGLE_PRIVACY_MASK,
 				com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project));
 	}
+	private UndoController workspaceUndoController() {
+		// Report has no history of its own. Only its real editable Gantt detail
+		// may supply the same document history the primary Gantt normally uses.
+		if (supportsReportDetailGantt() && activeBottomView == ganttView
+				&& isActiveBottomView(ACTION_REPORT_DETAIL_GANTT))
+			return activeBottomView.getUndoController();
+		return activeTopView == null ? null : activeTopView.getUndoController();
+	}
+
 	public void refreshUndoButtons() {
-		UndoController undoController = null;
-		if (activeTopView != null)
-			undoController = activeTopView.getUndoController();
+		UndoController undoController = workspaceUndoController();
 
 		if (undoController!=currentUndoController){
 			if (currentUndoController!=null)
@@ -2330,6 +2393,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
