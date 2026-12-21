@@ -1667,7 +1667,7 @@ public class DocumentFrame extends NamedFrame implements
 		GanttView view = getGanttView();
 		if (activeTopView == view || mainView.getTopComponent() == view)
 			throw new IllegalStateException("Gantt is already the primary view");
-		view.setBarStyles("standard");
+		// Use the saved Standard presentation; opening a pane must not edit its profile.
 		view.setTracking(false);
 		view.setTaskSheet(false);
 		return view;

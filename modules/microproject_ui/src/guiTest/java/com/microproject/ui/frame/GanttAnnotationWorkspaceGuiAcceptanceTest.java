@@ -259,6 +259,25 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 					.equals(app.manager().getCurrentFrame().getTopViewId()))
 				&& coloredRows(app, true) > 0 && magentaRows(app) == 0,
 				"the actual Tracking Gantt must paint its own green task override after reopen, not Standard's magenta");
+			var frame = onEdt(app.manager()::getCurrentFrame);
+			var reopened = frame.getProject();
+			var beforeReport = reopened.getGanttBarFormatOverrides().snapshot();
+			assertTrue(!reopened.needsSaving(), "reopen and navigation must not dirty the saved document");
+			selectTab(app, "ReportRibbonTask.title");
+			clickRibbon(app, "RibbonReport");
+			selectTab(app, "ViewRibbonTask.title");
+			WindowAcceptanceAssertions.clickComponent(app.robot(),
+				RibbonGuiSupport.openAndFindLowerView(app.robot(), app.window(), "RibbonReportDetailGantt"));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& frame.getActiveBottomView() == frame.getGanttView() && frame.getGanttView().isShowing()),
+				"Report and the real lower Standard Gantt must both stay visible");
+			assertEquals(beforeReport, reopened.getGanttBarFormatOverrides().snapshot(),
+				"navigation from Tracking Gantt into the Report lower pane must not write either saved profile");
+			assertTrue(!reopened.needsSaving(), "opening the lower Gantt is not a document edit");
+			assertTrue(onEdt(() -> frame.getGanttView().getGantt().isTrackingBarStyle()),
+				"the lower Standard view must apply its saved compact profile");
+			GuiAcceptanceSupport.await(() -> magentaRows(app) > 0 && coloredRows(app, true) == 0,
+				"the compact lower Standard Gantt must paint its own saved magenta override");
 			assertArrayEquals(bytes, Files.readAllBytes(file));
 		}
 	}
