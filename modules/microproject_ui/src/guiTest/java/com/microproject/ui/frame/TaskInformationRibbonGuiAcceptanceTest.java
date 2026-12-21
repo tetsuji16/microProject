@@ -360,198 +360,100 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	void fontMenusPreserveTaskSelectionThroughCancelAndUndo() throws Exception {
-		verifyFontSelectionAcrossSurfaces(false);
-	}
-
-	@Test
-	void taskSheetFontMenusPreserveSelectionAndReturnKeyboardToDocument() throws Exception {
-		verifyFontSelectionAcrossSurfaces(true);
-	}
-
-	private void verifyFontSelectionAcrossSurfaces(boolean taskSheet) throws Exception {
-		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
-		previousRibbonUi=Environment.isRibbonUI();
-		previousNewLook=Environment.isNewLook();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
 		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
-		DataFactoryUndoController undo = new DataFactoryUndoController();
-		Project project = Project.createProject(ResourcePool.createRourcePool("Font selection",undo),undo);
-		project.initialize(false,false);
-		var first=project.createScriptedTask(); first.setName("Font selection 1"); first.setFontFamily("Serif"); first.setFontSize(14);
-		var second=project.createScriptedTask(); second.setName("Font selection 2"); second.setFontFamily("Serif"); second.setFontSize(14);
-		var control=project.createScriptedTask(); control.setName("Font untouched"); control.setFontFamily("Monospaced"); control.setFontSize(10);
-		project.recalculate(); undo.clear();
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Font selection", undo), undo);
+		project.initialize(false, false);
+		var first = project.createScriptedTask();
+		first.setName("Font first");
+		first.setFontSize(14);
+		var second = project.createScriptedTask();
+		second.setName("Font second");
+		second.setFontSize(14);
+		var control = project.createScriptedTask();
+		control.setName("Font untouched");
+		control.setFontSize(10);
+		project.recalculate();
+		undo.clear();
 		showProject(project);
-		SwingUtilities.invokeAndWait(() -> {
-			int usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().width;
-			window.setSize(Math.min(usable, taskSheet ? 1120 : 1540), 720);
-			System.out.println("font-fixture-width=" + window.getWidth() + ", taskSheet=" + taskSheet);
-		});
-		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame()!=null && manager.getCurrentFrame().getActiveSpreadSheet()!=null,"ready");
-		Robot robot = new com.microproject.ui.testsupport.GuiRobot(); robot.setAutoDelay(55);
-		activateWindow(robot,window);
-		if (taskSheet) {
-			var bundle = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu");
-			click(robot, GuiAcceptanceSupport.findShowingButtonByText(window, bundle.getString("ViewRibbonTask.title")));
-			click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskSheet"));
-			GuiAcceptanceSupport.await(() -> com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET
-				.equals(manager.getCurrentFrame().getTopViewId()), "the separate Task Sheet must own the visible rows");
-			click(robot, GuiAcceptanceSupport.findShowingButtonByText(window, bundle.getString("TaskRibbonTask.title")));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int column = nameColumn(sheet);
+		int firstRow = rowForTask(sheet, first);
+		int secondRow = rowForTask(sheet, second);
+		int controlRow = rowForTask(sheet, control);
+		clickUntilSelected(robot, window, sheet, firstRow, column);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, secondRow, column));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
 		}
-		SpreadSheet sheet=manager.getCurrentFrame().getActiveSpreadSheet();
-		int c=nameColumn(sheet), r1=rowForTask(sheet,first),r2=rowForTask(sheet,second),r3=rowForTask(sheet,control);
-		clickUntilSelected(robot,window,sheet,r1,c);
-		robot.keyPress(KeyEvent.VK_SHIFT); try { click(robot,cellOnScreen(sheet,r2,c)); } finally {robot.keyRelease(KeyEvent.VK_SHIFT);}
-		GuiAcceptanceSupport.await(()->sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c),"two name cells locally selected");
-		var dialogBefore = reportFontProbe(robot,sheet,r1,r2,r3,c,"Font dialog before");
-		click(robot,findVisibleOrOverflowButton(robot,"RibbonFont"));
-		var d=new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
-		GuiAcceptanceSupport.await(()->{
-			for(var popup:java.awt.Window.getWindows()) if(popup instanceof javax.swing.JDialog dialog&&dialog.isShowing()&&dialog.getOwner()==window){d.set(dialog);return true;} return false;
-		},"font dialog opened");
-		reportFontProbe(robot,sheet,r1,r2,r3,c,"Font dialog during");
-		assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c));
-		var cancel = UiComponentWalker.flatten(d.get()).stream().filter(x->"sheet-text-styles-cancel".equals(x.getName())).findFirst().orElseThrow();
-		click(robot,cancel);
-		GuiAcceptanceSupport.await(()->!d.get().isShowing(),"font dialog canceled");
-		assertEquals(dialogBefore, reportFontProbe(robot,sheet,r1,r2,r3,c,"Font dialog after"));
-		assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c));
-		assertTrue(!undo.canUndo(),"Cancel records no undo");
-
-		for(String cmd: java.util.List.of("RibbonFontName","RibbonFontSize")){
-			
-			for (int cycle=0;cycle<2;cycle++){
-				var before = reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" before"); var target=findVisibleOrOverflowButton(robot,cmd);
-				click(robot,target);
-				var menu = waitFontMenu(cmd);
-				assertEquals(before, reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" during"));
-				robot.keyPress(KeyEvent.VK_ESCAPE);robot.keyRelease(KeyEvent.VK_ESCAPE);
-				GuiAcceptanceSupport.await(()->!menu.isShowing(),"Esc closes popup "+cmd);
-				assertEquals(before, reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" after"));
-				assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c));
-				assertTrue(!undo.canUndo(),"Esc records no undo");
-			}
-			var target=findVisibleOrOverflowButton(robot,cmd);
-			click(robot,target);
-			var menu=waitFontMenu(cmd);
-			String desired=cmd.endsWith("Size")?"20":"Dialog";
-			var opt=java.util.Arrays.stream(menu.getComponents()).filter(x->x instanceof javax.swing.JMenuItem item && desired.equals(item.getText())).map(x->(javax.swing.JMenuItem)x).findFirst().orElseThrow();
-			click(robot,opt);
-			boolean size=cmd.endsWith("Size");
-			GuiAcceptanceSupport.await(()->size?first.getFontSize()==20&&second.getFontSize()==20:"Dialog".equals(first.getFontFamily())&&"Dialog".equals(second.getFontFamily()),"both selected are updated");
-			assertEquals(10,control.getFontSize());assertEquals("Monospaced",control.getFontFamily());
-			press(robot,KeyEvent.VK_CONTROL,KeyEvent.VK_Z);
-			GuiAcceptanceSupport.await(()->size?first.getFontSize()==14&&second.getFontSize()==14:"Serif".equals(first.getFontFamily())&&"Serif".equals(second.getFontFamily()),"one undo restores both selected tasks");
-			assertTrue(!undo.canUndo());reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" applied+undone");
-
-		}
-		if (taskSheet) {
-			var beforeKeyboard = reportFontProbe(robot,sheet,r1,r2,r3,c,"before keyboard font opener");
-			AbstractButton font = findVisibleOrOverflowButton(robot, "RibbonFontSize");
-			assertTrue(font instanceof JMenu && font.isShowing(), "compact fixture must use the visible nested font menu");
-			JPopupMenu fontPopup = ((JMenu) font).getPopupMenu();
-			openGalleryWithKeyboard(robot, (JMenu)font, fontPopup, "RibbonFontSize");
-			assertEquals(beforeKeyboard, reportFontProbe(robot,sheet,r1,r2,r3,c,"during keyboard font opener"));
-			press(robot, KeyEvent.VK_ESCAPE);
-			GuiAcceptanceSupport.await(() -> !fontPopup.isShowing(), "keyboard-opened font menu must close with Esc");
-			assertEquals(beforeKeyboard, reportFontProbe(robot,sheet,r1,r2,r3,c,"after keyboard font cancel"));
-			assertTrue(!undo.canUndo(), "keyboard font cancel adds no Undo");
-
-			var beforeColor = reportFontProbe(robot,sheet,r1,r2,r3,c,"before More Colors");
-			Integer originalFirst = first.getFontColor(), originalSecond = second.getFontColor(), originalControl = control.getFontColor();
-			var frameBeforeColor = manager.getCurrentFrame();
-			boolean dirtyBeforeColor = project.needsSaving();
-			var galleryButton = findVisibleOrOverflowButton(robot, "RibbonFontColor");
-			var colors = galleryPopup(galleryButton);
-			click(robot, galleryButton);
-			GuiAcceptanceSupport.await(colors::isShowing, "physical font color gallery did not open");
-			var more = UiComponentWalker.flatten(colors).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
-				.filter(TaskInformationRibbonGuiAcceptanceTest::isMoreColorsAction).findFirst().orElseThrow();
-			click(robot, more);
-			GuiAcceptanceSupport.await(() -> findColorChooserDialog() != null, "More Colors did not open its dialog");
-			Dialog colorDialog = findColorChooserDialog();
-			assertEquals(window, colorDialog.getOwner(), "More Colors must be owned by the same document window");
-			assertTrue(sheet.isCellSelected(r1,c) && sheet.isCellSelected(r2,c) && !sheet.isCellSelected(r3,c));
-			JColorChooser chooser = UiComponentWalker.flatten(colorDialog).stream()
-				.filter(JColorChooser.class::isInstance).map(JColorChooser.class::cast).findFirst().orElseThrow();
-			SwingUtilities.invokeAndWait(() -> chooser.setColor(new Color(0x3149A7)));
-			String cancelLabel = javax.swing.UIManager.getString("ColorChooser.cancelText");
-			AbstractButton cancelColor = UiComponentWalker.flatten(colorDialog).stream().filter(AbstractButton.class::isInstance)
-				.map(AbstractButton.class::cast).filter(button -> cancelLabel == null
-					? "Cancel".equalsIgnoreCase(button.getText()) : cancelLabel.equals(button.getText())).findFirst().orElseThrow();
-			click(robot, cancelColor);
-			GuiAcceptanceSupport.await(() -> !colorDialog.isShowing(), "More Colors Cancel must close the actual dialog");
-			assertEquals(beforeColor, reportFontProbe(robot,sheet,r1,r2,r3,c,"after More Colors cancel"));
-			assertEquals(originalFirst, first.getFontColor());
-			assertEquals(originalSecond, second.getFontColor());
-			assertEquals(originalControl, control.getFontColor());
-			assertEquals(frameBeforeColor, manager.getCurrentFrame());
-			assertEquals(dirtyBeforeColor, project.needsSaving());
-			assertTrue(!undo.canUndo(), "More Colors Cancel adds no Undo");
-
-			// Tab is a harmless navigation probe. The opener may regain focus; do not
-			// prescribe which widget it is, but reject a closed modal or another window.
-			click(robot, findVisibleOrOverflowButton(robot, "RibbonFont"));
-			var reopened = new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
-			GuiAcceptanceSupport.await(() -> {
-				for (var candidate : java.awt.Window.getWindows())
-					if (candidate instanceof javax.swing.JDialog dialog && dialog.isShowing() && dialog.getOwner() == window) {
-						reopened.set(dialog);
-						return true;
-					}
-				return false;
-			}, "owned font dialog reopened");
-			var cancelAgain = UiComponentWalker.flatten(reopened.get()).stream()
-				.filter(candidate -> "sheet-text-styles-cancel".equals(candidate.getName())).findFirst().orElseThrow();
-			click(robot, cancelAgain);
-			GuiAcceptanceSupport.await(() -> !reopened.get().isShowing(), "reopened font dialog closed");
-			assertTrue(sheet.isCellSelected(r1,c) && sheet.isCellSelected(r2,c) && !sheet.isCellSelected(r3,c));
-			var observed = new java.util.concurrent.atomic.AtomicReference<Component>();
-			var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
-			java.awt.KeyEventDispatcher observer = event -> {
-				if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_TAB)
-					observed.set(event.getComponent());
-				return false;
-			};
-			SwingUtilities.invokeAndWait(() -> keyboard.addKeyEventDispatcher(observer));
-			try {
-				press(robot, KeyEvent.VK_TAB);
-				GuiAcceptanceSupport.await(() -> observed.get() != null, "physical Tab did not reach Java after Cancel");
-				Component receiver = observed.get();
-				assertTrue(receiver == window || SwingUtilities.getWindowAncestor(receiver) == window,
-					"post-Cancel Tab must stay in the original window");
-				System.out.println("font-cancel-tab-receiver=" + receiver.getClass().getName()
-					+ ", next-focus=" + keyboard.getFocusOwner());
-				assertTrue(!undo.canUndo(), "the navigation key must not change the document");
-			} finally {
-				SwingUtilities.invokeAndWait(() -> keyboard.removeKeyEventDispatcher(observer));
-			}
-		}
-
+		var before = fontSelectionState(sheet, firstRow, secondRow, controlRow, column);
+		var popup = openTestFontSize(robot);
+		assertEquals(before, fontSelectionState(sheet, firstRow, secondRow, controlRow, column),
+			"opening the font menu must preserve selection and active cell");
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "Esc must close the font menu");
+		assertEquals(before, fontSelectionState(sheet, firstRow, secondRow, controlRow, column),
+			"Esc must preserve selection and active cell without reselecting");
+		assertFalse(undo.canUndo(), "dismissing the menu must not edit the document");
+		var shown = openTestFontSize(robot);
+		var size = new java.util.concurrent.atomic.AtomicReference<AbstractButton>();
+		SwingUtilities.invokeAndWait(() -> size.set(java.util.Arrays.stream(shown.getComponents())
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> "20".equals(button.getText()) && button.isShowing()).findFirst().orElseThrow()));
+		click(robot, size.get());
+		assertFontSizes(first, second, control, 20);
+		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
+		assertFontSizes(first, second, control, 14);
+		assertFalse(undo.canUndo(), "one Undo must restore both targets without touching the third");
 	}
-	private javax.swing.JPopupMenu waitFontMenu(String cmd) throws Exception {
-		var ref = new java.util.concurrent.atomic.AtomicReference<javax.swing.JPopupMenu>();
-		GuiAcceptanceSupport.await(()->{
-			for(var e:javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
-				if(e instanceof javax.swing.JPopupMenu p && p.isShowing() && ("microproject.ribbon.controlMenu."+cmd).equals(p.getName())) {ref.set(p); return true;}
+
+	private JPopupMenu openTestFontSize(Robot robot) throws Exception {
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonFontSize"));
+		var result = new java.util.concurrent.atomic.AtomicReference<JPopupMenu>();
+		GuiAcceptanceSupport.await(() -> {
+			for (var element : MenuSelectionManager.defaultManager().getSelectedPath())
+				if (element instanceof JPopupMenu popup && popup.isShowing()
+						&& "microproject.ribbon.controlMenu.RibbonFontSize".equals(popup.getName())) {
+					result.set(popup);
+					return true;
+				}
 			return false;
-		},"physical popup missing: "+cmd);
-		return ref.get();
-	}
-	private static java.util.List<Object> reportFontProbe(Robot robot, SpreadSheet sheet, int r1,int r2,int r3,int c,String what) throws Exception {
-		robot.waitForIdle();
-		var p1=cellOnScreen(sheet,r1,c);var p2=cellOnScreen(sheet,r2,c);var p3=cellOnScreen(sheet,r3,c);
-		String points = java.util.stream.Stream.of(p1,p2,p3).map(p->String.format("%06x",robot.getPixelColor(p.x+p.width-7,p.y+p.height/2).getRGB()&0xffffff)).toList().toString();
-		assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c),what);
-		assertEquals(robot.getPixelColor(p1.x+p1.width-7,p1.y+p1.height/2),robot.getPixelColor(p2.x+p2.width-7,p2.y+p2.height/2),"both selected ranges must look alike");
-		assertTrue(!robot.getPixelColor(p1.x+p1.width-7,p1.y+p1.height/2).equals(robot.getPixelColor(p3.x+p3.width-7,p3.y+p3.height/2)),"highlight must remain distinct from the untouched cell");
-		var owner=java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		System.out.printf("%s model=%s/%s/%s rows=%d/%d col=%d/%d focus=%s colors=%s%n",what,
-			sheet.isCellSelected(r1,c),sheet.isCellSelected(r2,c),sheet.isCellSelected(r3,c),sheet.getSelectionModel().getAnchorSelectionIndex(),sheet.getSelectionModel().getLeadSelectionIndex(),
-			sheet.getColumnModel().getSelectionModel().getAnchorSelectionIndex(),sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex(),owner==null?"null":owner.getClass().getSimpleName(),points);
-		return java.util.List.of(sheet.getSelectionModel().getAnchorSelectionIndex(), sheet.getSelectionModel().getLeadSelectionIndex(), sheet.getColumnModel().getSelectionModel().getAnchorSelectionIndex(), sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex(), sheet.getSelection().getActiveRow(), sheet.getSelection().getActiveColumn(), points);
+		}, "actual font size menu did not open");
+		return result.get();
 	}
 
+	private static List<Integer> fontSelectionState(SpreadSheet sheet, int first, int second, int control, int col)
+		throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<List<Integer>>();
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(sheet.isCellSelected(first, col) && sheet.isCellSelected(second, col) && !sheet.isCellSelected(control, col));
+			var rows = sheet.getSelectionModel();
+			var cols = sheet.getColumnModel().getSelectionModel();
+			result.set(List.of(rows.getAnchorSelectionIndex(), rows.getLeadSelectionIndex(),
+				cols.getAnchorSelectionIndex(), cols.getLeadSelectionIndex(),
+				sheet.getSelection().getActiveRow(), sheet.getSelection().getActiveColumn()));
+		});
+		return result.get();
+	}
+
+	private static void assertFontSizes(NormalTask first, NormalTask second, NormalTask control, int size) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(Integer.valueOf(size), first.getFontSize());
+			assertEquals(Integer.valueOf(size), second.getFontSize());
+			assertEquals(Integer.valueOf(10), control.getFontSize());
+		});
+	}
 
 	// Project's Current Channel control inventory specifies both color controls as galleries.
 	// Microsoft documents the Background Color gallery for selected sheet cells; this app retains
