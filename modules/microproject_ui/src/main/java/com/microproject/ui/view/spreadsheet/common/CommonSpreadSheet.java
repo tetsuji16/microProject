@@ -1840,6 +1840,42 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 
 
+	/**
+	 * A row update that spans several rows (a schedule refresh after a Gantt drawing is deleted, restored or
+	 * moved, for example) is widened by the table to a whole-table change, which clears the selection and the
+	 * active cell. The rows did not move, so the selection is put back and the ribbon commands that depend on
+	 * a selected task stay enabled.
+	 */
+	@Override
+	public void tableChanged(javax.swing.event.TableModelEvent event) {
+		if (event == null || event.getType() != javax.swing.event.TableModelEvent.UPDATE
+				|| event.getFirstRow() < 0 || getSelectedRowCount() == 0 || !hasSelectionModel()) {
+			super.tableChanged(event);
+			return;
+		}
+		int rowCount = getRowCount();
+		int[] rows = getSelectedRows();
+		int[] columns = getSelectedColumns();
+		int activeRow = getSelection().getActiveRow(), activeColumn = getSelection().getActiveColumn();
+		boolean headerColumns = headerColumnSelectionActive, rowHeader = rowHeaderSelectionActive;
+		super.tableChanged(event);
+		if (getSelectedRowCount() != 0 || getRowCount() != rowCount || !hasSelectionModel())
+			return;
+		var rowModel = getSelectionModel();
+		var columnModel = getColumnModel().getSelectionModel();
+		rowModel.setValueIsAdjusting(true);
+		for (int row : rows)
+			if (row >= 0 && row < rowCount) rowModel.addSelectionInterval(row, row);
+		rowModel.setValueIsAdjusting(false);
+		for (int column : columns)
+			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
+		headerColumnSelectionActive = headerColumns;
+		rowHeaderSelectionActive = rowHeader;
+		if (activeRow >= 0 && activeColumn >= 0 && rowModel.isSelectedIndex(activeRow)
+				&& activeColumn < getColumnCount())
+			getSelection().setActiveCell(activeRow, activeColumn);
+	}
+
 	public void clearSelection() {
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = false;
