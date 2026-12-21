@@ -311,19 +311,30 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	private java.util.function.Consumer<Rectangle> drawingGesture;
 	private Point drawingStart, drawingPointer;
+	private boolean drawingLine;
 	private boolean suppressDrawingRelease;
 	/** True once the armed chart owns the keyboard focus; only a later focus loss cancels the tool. */
 	private boolean drawingFocusOwned;
 
 	/** One-shot drawing tool. Before release no project edit exists. */
+	/** Same as {@link #armDrawingGesture(java.util.function.Consumer)}; a line may also be dragged exactly horizontally or vertically. */
+	public void armDrawingGesture(boolean line, java.util.function.Consumer<Rectangle> completion) {
+		armDrawingGesture(completion);
+		drawingLine = line;
+	}
+
 	public void armDrawingGesture(java.util.function.Consumer<Rectangle> completion) {
 		drawingGesture = java.util.Objects.requireNonNull(completion);
+		drawingLine = false;
 		drawingStart = drawingPointer = null;
 		// The tool is armed after a modal dialog closes, when focus may still be on its way back to the previous
 		// owner. A focus loss before the chart ever held the focus must not disarm the tool silently.
 		drawingFocusOwned = isFocusOwner();
 		requestFocusInWindow();
 	}
+
+	/** True while a drawing tool waits for (or tracks) the drag that creates a shape. */
+	public boolean isDrawingGestureArmed() { return drawingGesture != null; }
 
 	public void cancelDrawingGesture() {
 		drawingGesture = null;
@@ -339,9 +350,21 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	public long getSelectedDrawingId() { return selectedDrawingId; }
 
-	private void selectDrawing(long id) {
+	/** The selected drawing, or null when none is selected or it no longer exists. */
+	public GanttDrawing getSelectedDrawing() {
+		var store = getProject() == null ? null : getProject().findGanttDrawings();
+		return selectedDrawingId == 0 || store == null ? null : store.find(selectedDrawingId);
+	}
+
+	@Override public long getDrawingPreviewId() { return movingDrawing == null || isPaintingForPrint() ? 0 : movingDrawing.id(); }
+	@Override public Point getDrawingPreviewDelta() { return movingDrawing == null || isPaintingForPrint() ? null : moveDelta; }
+
+	/** Selects a drawing as view state; listeners of "selectedDrawingId" refresh the ribbon. */
+	public void selectDrawing(long id) {
 		if (selectedDrawingId == id) return;
+		long old = selectedDrawingId;
 		selectedDrawingId = id;
+		firePropertyChange("selectedDrawingId", old, id);
 		repaint();
 	}
 
@@ -358,7 +381,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		var store = project == null ? null : project.findGanttDrawings();
 		long id = selectedDrawingId;
 		if (id == 0 || store == null || project.isReadOnly()) return false;
-		selectedDrawingId = 0;
+		selectDrawing(0);
 		boolean removed = project.runModelMutation(applied -> {
 			if (store.find(id) == null) return false;
 			applied.run();
@@ -449,9 +472,13 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 			if (suppressDrawingRelease && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
 				var completion = drawingGesture;
 				var bounds = drawingStart == null ? null : drawingBounds(drawingStart, e.getPoint());
+				boolean drawsLine = drawingLine;
 				cancelDrawingGesture();
-				if (completion != null && bounds != null && bounds.width >= 4 && bounds.height >= 4
-						&& getVisibleRect().contains(bounds)) completion.accept(bounds);
+				boolean big = bounds != null && (drawsLine ? Math.max(bounds.width, bounds.height) >= 4 : bounds.width >= 4 && bounds.height >= 4);
+				var visible = getVisibleRect();
+				// Rectangle.contains rejects an empty box, which a horizontal or vertical line is.
+				if (completion != null && big && bounds.x >= visible.x && bounds.y >= visible.y
+						&& bounds.x + bounds.width <= visible.x + visible.width && bounds.y + bounds.height <= visible.y + visible.height) completion.accept(bounds);
 				return;
 			}
 			break;

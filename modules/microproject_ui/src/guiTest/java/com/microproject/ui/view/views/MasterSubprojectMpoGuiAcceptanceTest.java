@@ -704,8 +704,9 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 	}
 
 	private void captureDesktop(Robot robot, String artifactName) throws Exception {
-		Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-		BufferedImage image = robot.createScreenCapture(bounds);
+		Rectangle bounds = com.microproject.ui.testsupport.GuiEnvironmentExtension.showingWindowsBounds();
+		if (bounds == null) return;
+		BufferedImage image = com.microproject.ui.testsupport.GuiEnvironmentExtension.captureShowingWindowsOnly(robot, bounds);
 		Path artifact = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"),
 				artifactName);
 		Files.createDirectories(artifact.getParent());

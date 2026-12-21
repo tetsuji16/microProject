@@ -257,21 +257,139 @@ function Complete-GuiAcceptanceCleanup {
   Stop-HostedWarningWatcher
 }
 
+# Process ID of the gate process the script started; the failure screenshot on a developer machine is limited to its windows (#2862).
+$script:guiGateRootProcessId = 0
+
+function Initialize-GuiWindowProbe {
+  if ('MicroProject.GuiWindowProbe' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace MicroProject {
+  public static class GuiWindowProbe {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    private delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
+
+    // Returns "left,top,right,bottom" for each visible, non-minimized top-level window owned by one of the processes.
+    public static string[] VisibleWindowRects(int[] processIds) {
+      HashSet<uint> owners = new HashSet<uint>();
+      foreach (int id in processIds) owners.Add((uint)id);
+      List<string> result = new List<string>();
+      EnumWindows(delegate(IntPtr window, IntPtr parameter) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        Rect rect;
+        if (owners.Contains(owner) && IsWindowVisible(window) && !IsIconic(window) && GetWindowRect(window, out rect)) {
+          result.Add(rect.Left + "," + rect.Top + "," + rect.Right + "," + rect.Bottom);
+        }
+        return true;
+      }, IntPtr.Zero);
+      return result.ToArray();
+    }
+
+    // Returns "processId|title" of the foreground window, or null when there is none.
+    public static string ForegroundWindow() {
+      IntPtr window = GetForegroundWindow();
+      if (window == IntPtr.Zero) return null;
+      uint owner;
+      GetWindowThreadProcessId(window, out owner);
+      StringBuilder title = new StringBuilder(512);
+      GetWindowText(window, title, title.Capacity);
+      return owner + "|" + title;
+    }
+  }
+}
+'@
+}
+
+# The process tree below the gate process, limited to Java processes (java.exe / javaw.exe).
+function Get-GuiGateJavaProcessIds([int]$rootProcessId) {
+  if ($rootProcessId -le 0) { return @() }
+  $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
+  $tree = [System.Collections.Generic.HashSet[int]]::new()
+  [void]$tree.Add($rootProcessId)
+  $grew = $true
+  while ($grew) {
+    $grew = $false
+    foreach ($candidate in $all) {
+      if ($tree.Contains([int]$candidate.ParentProcessId) -and $tree.Add([int]$candidate.ProcessId)) { $grew = $true }
+    }
+  }
+  return @($all | Where-Object { $tree.Contains([int]$_.ProcessId) -and $_.Name -match '^javaw?\.exe$' } |
+    ForEach-Object { [int]$_.ProcessId })
+}
+
+function Write-GuiForegroundWindowInfo {
+  try {
+    Initialize-GuiWindowProbe
+    $info = [MicroProject.GuiWindowProbe]::ForegroundWindow()
+    if (-not $info) { Write-Host 'Foreground window at failure: none'; return }
+    $separator = $info.IndexOf('|')
+    $foregroundPid = [int]$info.Substring(0, $separator)
+    $processName = (Get-Process -Id $foregroundPid -ErrorAction SilentlyContinue).ProcessName
+    # The title of another application can hold personal text, so it is logged on the hosted runner only.
+    $titleText = if ($script:isGitHubActions) { " title=$($info.Substring($separator + 1))" } else { '' }
+    Write-Host "Foreground window at failure: process=$processName (PID $foregroundPid)$titleText"
+  } catch {
+    Write-Warning "Could not read the foreground window: $_"
+  }
+}
+
 function Save-GuiFailureScreenshot([string]$label) {
   try {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
-    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-    if ($bounds.Width -le 0 -or $bounds.Height -le 0) { return }
-    $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    try {
-      $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
-      $safe = ($label -replace '[^A-Za-z0-9_.-]', '_')
-      $bitmap.Save((Join-Path $gateLogs "$safe.failure.png"), [Drawing.Imaging.ImageFormat]::Png)
-    } finally {
-      $graphics.Dispose()
-      $bitmap.Dispose()
+    Write-GuiForegroundWindowInfo
+    $safe = ($label -replace '[^A-Za-z0-9_.-]', '_')
+    $virtual = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    if ($virtual.Width -le 0 -or $virtual.Height -le 0) { return }
+    if ($script:isGitHubActions) {
+      # Hosted runner: the whole screen shows what took the foreground.
+      $regions = @(@{ Bounds = $virtual; File = "$safe.failure.png" })
+    } else {
+      # Developer machine: only the visible windows of the Java processes this script started, so unrelated apps
+      # and the desktop are never captured.
+      Initialize-GuiWindowProbe
+      $javaIds = @(Get-GuiGateJavaProcessIds $script:guiGateRootProcessId)
+      $regions = @()
+      if ($javaIds.Count -gt 0) {
+        $index = 0
+        foreach ($text in [MicroProject.GuiWindowProbe]::VisibleWindowRects([int[]]$javaIds)) {
+          $edges = $text.Split(',') | ForEach-Object { [int]$_ }
+          $rect = [System.Drawing.Rectangle]::Intersect(
+            [System.Drawing.Rectangle]::FromLTRB($edges[0], $edges[1], $edges[2], $edges[3]), $virtual)
+          if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+          $index++
+          $regions += @{ Bounds = $rect; File = "$safe.failure.window$index.png" }
+        }
+      }
+      if ($regions.Count -eq 0) {
+        Write-Host "No screenshot for ${label}: no visible window of the GUI test Java process (GITHUB_ACTIONS is not true)."
+        return
+      }
+    }
+    foreach ($region in $regions) {
+      $bounds = $region.Bounds
+      $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+      $graphics = [Drawing.Graphics]::FromImage($bitmap)
+      try {
+        $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+        $bitmap.Save((Join-Path $gateLogs $region.File), [Drawing.Imaging.ImageFormat]::Png)
+      } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+      }
     }
   } catch {
     Write-Warning "Could not capture GUI failure screenshot: $_"
@@ -489,11 +607,12 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
     -ArgumentList $childArguments `
     -PassThru -RedirectStandardOutput $stdout `
     -RedirectStandardError $stderr -WindowStyle Hidden
+  $script:guiGateRootProcessId = $process.Id
   $timer = [System.Diagnostics.Stopwatch]::StartNew()
   if (-not $process.WaitForExit($timeoutSeconds * 1000)) {
     $timer.Stop()
-    taskkill.exe /PID $process.Id /T /F | Out-Null
     Save-GuiFailureScreenshot $label
+    taskkill.exe /PID $process.Id /T /F | Out-Null
     if (Test-Path -LiteralPath $contentionMarker) {
       $markerText = Get-Content -LiteralPath $contentionMarker -Raw
       throw "GUI_ENVIRONMENT_CONTENDED: desktop interference was recorded and the GUI gate also timed out: $label marker=$markerText"
@@ -796,6 +915,8 @@ try {
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
       'com.microproject.ui.frame.RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp',
+      'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep',
+      'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryRejectsQueuedSelectionsAfterHistoryOrDocumentChanges',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
