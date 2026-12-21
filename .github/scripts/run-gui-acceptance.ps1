@@ -908,6 +908,7 @@ try {
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissesWithoutSelectingAReport',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.splitAndCommandDisclosuresDoNotDispatchOnDismissal',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher',
