@@ -47,6 +47,8 @@ public final class SwingRibbonFactory {
 	private final ResourceBundle[] bundles;
 	private volatile RibbonDropDownSource dropDownSource;
 	private final RibbonIconRegistry iconRegistry;
+	private final java.util.List<java.lang.ref.WeakReference<ModernRibbonPanel>> panels =
+		new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	public SwingRibbonFactory(RibbonCommandSource commandSource, ResourceBundle... bundles) {
 		this.commandSource = Objects.requireNonNull(commandSource);
@@ -200,6 +202,8 @@ public final class SwingRibbonFactory {
 		ModernRibbonPanel panel = new ModernRibbonPanel(model, commandSource, bundles, helpAction);
 		panel.setDropDownSource(() -> dropDownSource);
 		panel.build();
+		panels.removeIf(reference -> reference.get() == null);
+		panels.add(new java.lang.ref.WeakReference<>(panel));
 		JPanel host = new JPanel(new BorderLayout());
 		host.setOpaque(true);
 		host.setBackground(new FlatLafRibbonTheme().chromeBackground());
@@ -221,12 +225,22 @@ public final class SwingRibbonFactory {
 					action.run();
 				}
 			}
+			for (var reference : panels) {
+				ModernRibbonPanel panel = reference.get();
+				if (panel != null)
+					panel.refreshVisibleTransientValues(id);
+			}
 		};
 		if (javax.swing.SwingUtilities.isEventDispatchThread()) {
 			refresh.run();
 		} else {
 			javax.swing.SwingUtilities.invokeLater(refresh);
 		}
+	}
+
+	/** A fresh shell-owned Undo/Redo menu using this window's current history source, never a borrowed ribbon popup. */
+	public javax.swing.JPopupMenu createQuickAccessHistory(String id) {
+		return RibbonControlPopups.createQuickAccessHistory(id, () -> dropDownSource);
 	}
 
 	/**
@@ -241,6 +255,12 @@ public final class SwingRibbonFactory {
 			}
 		}
 		return null;
+	}
+
+	/** Creates one opener for a menu anchored outside the ribbon, using the same dismissal rules. */
+	public static java.awt.event.ActionListener createPopupToggle(javax.swing.AbstractButton trigger,
+		javax.swing.JPopupMenu popup, Runnable show) {
+		return RibbonControlPopups.popupToggle(trigger, popup, show);
 	}
 
 	/** Re-reads the dynamic entries of {@code popup}; false when it then has nothing to show. */

@@ -147,6 +147,9 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		settings.setEnabled(true);
 		service.apply(fixture, null, settings);
 		this.project = fixture;
+		var historyBeforeOpen = fixture.findTransientDocumentState(CriticalChainBufferHistory.class);
+		var originalPoints = historyBeforeOpen == null ? java.util.List.of() : historyBeforeOpen.points();
+		var dirtyBeforeOpen = fixture.captureDirtyState();
 		observer = new DialogObserver(); observer.open();
 		SwingUtilities.invokeLater(() -> CriticalChainStatusDialogBox.show(null, fixture,
 			CriticalChainStatusDialogBox.Surface.BUFFER_STATUS));
@@ -156,9 +159,19 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> visibleComponentExists(dialog, CriticalChainBufferChartPanel.class), "CCPM buffer chart did not render");
 		CriticalChainBufferChartPanel chart = findComponent(dialog, CriticalChainBufferChartPanel.class);
 		assertNotNull(chart);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		var viewed = fixture.findTransientDocumentState(CriticalChainBufferHistory.class);
+		assertEquals(historyBeforeOpen, viewed, "viewing must not allocate a history");
+		assertEquals(originalPoints, viewed == null ? java.util.List.of() : viewed.points());
+		assertEquals(dirtyBeforeOpen, fixture.captureDirtyState());
+		assertEquals(originalPoints, reopenedPoints(fixture), "Save As after preview must not persist a tentative point");
+		recordCurrent(robot, dialog, fixture);
 		CriticalChainBufferHistory history = fixture.findTransientDocumentState(CriticalChainBufferHistory.class);
 		assertTrue(chart.activeObservationCount() > 0, "the dialog must contain an active observation");
 		CriticalChainBufferHistory.Point point = history.points().getLast();
+		assertEquals(history.points(), reopenedPoints(fixture),
+			"Save As after recording must preserve the exact stored observations, including their IDs");
 		// A second observer recorded the same values. Both IDs share one marker.
 		var earlier = new CriticalChainBufferHistory.Point(point.observedAt().minusNanos(1),
 			"other", "other", point.progressPercent(), point.consumptionPercent(), point.zone(), point.baselineId());
@@ -173,7 +186,6 @@ class CcpmSampleProgressGuiAcceptanceTest {
 			if (center == null) throw new AssertionError("observation marker is not physically visible");
 			marker.setBounds(center.x - 5, center.y - 5, 10, 10);
 		});
-		Robot robot = new com.microproject.ui.testsupport.GuiRobot(); robot.setAutoDelay(35);
 		robot.waitForIdle();
 		robot.mouseMove(marker.x + 5, marker.y + 5); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
@@ -342,6 +354,7 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		assertNotNull(chart, "CCPM buffer chart is missing");
 		assertEquals(1, CriticalChainBufferChartPanel.observationCount(chart), "the initial safe observation must be visible");
 		assertEquals(0D, project.getPercentComplete(), 0.00001D, "the first chart point must be 0% / 0%");
+		recordCurrent(robot, dialog, project);
 		closeDialog(robot, dialog);
 
 		Task completion = task(project, "プロジェクト完了");
@@ -361,6 +374,7 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		dialog = openBufferDialog(project);
 		chart = findComponent(dialog, CriticalChainBufferChartPanel.class);
 		assertEquals(2, CriticalChainBufferChartPanel.observationCount(chart), "the early checkpoint must follow 0% / 0%");
+		recordCurrent(robot, dialog, project);
 		closeDialog(robot, dialog);
 
 		setAllLeafTaskProgressThroughVisibleSpreadsheet(robot, 0.50D);
@@ -373,6 +387,7 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		dialog = openBufferDialog(project);
 		chart = findComponent(dialog, CriticalChainBufferChartPanel.class);
 		assertEquals(3, CriticalChainBufferChartPanel.observationCount(chart), "the mid-project checkpoint must be retained");
+		recordCurrent(robot, dialog, project);
 		closeDialog(robot, dialog);
 
 		setAllLeafTaskProgressThroughVisibleSpreadsheet(robot, 0.75D);
@@ -387,7 +402,34 @@ class CcpmSampleProgressGuiAcceptanceTest {
 		assertEquals(4, CriticalChainBufferChartPanel.observationCount(chart),
 			"the chart must retain the initial, early, mid-project, and recovery checkpoints");
 		capture(robot, dialog, "ccpm-sample-progress-buffer-transition.png");
+		recordCurrent(robot, dialog, project);
 		closeDialog(robot, dialog);
+	}
+
+	private static java.util.List<CriticalChainBufferHistory.Point> reopenedPoints(Project project) throws Exception {
+		var archive = new java.io.ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, archive));
+		var reopened = new MpoFileImporter().loadProject(new java.io.ByteArrayInputStream(archive.toByteArray()));
+		var history = reopened.findTransientDocumentState(CriticalChainBufferHistory.class);
+		return history == null ? java.util.List.of() : history.points();
+	}
+
+	private static void recordCurrent(Robot robot, CriticalChainStatusDialogBox dialog, Project project) throws Exception {
+		var button = findButton(dialog, UsabilityStrings.text("ccpm.recordObservation"));
+		assertNotNull(button);
+		assertTrue(button.isEnabled());
+		var before = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		int count = before == null ? 0 : before.points().size();
+		var bounds = onScreen(button);
+		robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		var beforeClick = java.time.Instant.now();
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> {
+			var history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+			return history != null && history.points().size() == count + 1 && !button.isEnabled();
+		}, "explicit record must append exactly one observation");
+		var saved = project.findTransientDocumentState(CriticalChainBufferHistory.class).points().getLast();
+		assertTrue(!saved.observedAt().isBefore(beforeClick), "record time must not be the preview time");
 	}
 
 	private CriticalChainStatusDialogBox openBufferDialog(Project project) throws Exception {

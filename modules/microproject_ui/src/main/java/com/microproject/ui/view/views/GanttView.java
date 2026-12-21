@@ -247,16 +247,20 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	}
 
 	public void setBarStyles(String styleName) {
-		if (gantt == null)
-			return;
-		currentBarStyleName = styleName == null ? DEFAULT_GANTT_BAR_STYLE : styleName;
-		BarStyles styles = (BarStyles) Dictionary.get(BarStyles.category, currentBarStyleName);
-		if (styles == null) {
-			currentBarStyleName = DEFAULT_GANTT_BAR_STYLE;
-			styles = (BarStyles) Dictionary.get(BarStyles.category, DEFAULT_GANTT_BAR_STYLE);
+		boolean selected = "Tracking".equals(styleName);
+		if (selected == "Tracking".equals(currentBarStyleName)) return;
+		if (!project.isReadOnly()) {
+			project.getGanttBarFormatOverrides().setTrackingProfile(tracking, selected);
+			project.setDirty(true);
 		}
-		gantt.setBarStyles(styles);
-    }
+		applyBarStyle(selected);
+	}
+
+	private void applyBarStyle(boolean trackingStyle) {
+		currentBarStyleName = trackingStyle ? "Tracking" : DEFAULT_GANTT_BAR_STYLE;
+		// A layout preset changes presentation, never which actual view owns task overrides.
+		if (gantt != null) gantt.setTrackingBarStyle(trackingStyle);
+	}
 
 	protected JScrollPane createLeftScrollPane() {
         spreadSheet = new SpreadSheet();
@@ -300,6 +304,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.setDefaultTaskBarColor(documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarColor());
 		gantt.setDefaultMilestoneShape(documentFrame.getGraphicManager().getPreferences().getDefaultMilestoneShape());
 		gantt.setTrackingView(tracking);
+		applyBarStyle(project.getGanttBarFormatOverrides().usesTracking(tracking));
 		gantt.setProgressLineEnabled(tracking ? trackingProgressLineEnabled : standardProgressLineEnabled);
 		gantt.setBarStyles((BarStyles) Dictionary.get(BarStyles.category, DEFAULT_GANTT_BAR_STYLE));
 		ganttScrollPane = new ScaledScrollPane(gantt, coord, documentFrame, spreadSheet.getRowHeight());
@@ -1085,6 +1090,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		this.tracking = tracking;
 		if (gantt != null) {
 			gantt.setTrackingView(tracking);
+		applyBarStyle(project.getGanttBarFormatOverrides().usesTracking(tracking));
 			gantt.setProgressLineEnabled(tracking ? trackingProgressLineEnabled : standardProgressLineEnabled);
 		}
 		HelpUtil.addDocHelp(this,tracking ? "Tracking_Gantt_Chart":"Gantt_Chart");

@@ -10,10 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -221,6 +229,90 @@ class MspdiSplitRoundTripTest {
 		Element embedded = assignmentElement(MpoSidecarJson.serializeProjectXml(source));
 		assertEquals(field(embedded, "Work"), field(standalone, "Work"));
 		assertEquals(0, standalone.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
+	}
+
+	@Test
+	void threeGapTaskKeepsFourSegmentsOverTwoXmlSaves() throws Exception {
+		Project source = project(MONDAY, 1, null, true);
+		NormalTask original = task(source);
+		assertEquals(2, original.getManualTaskSplitIntervals().size(), "the fixture starts with two gaps");
+		assertEquals(3, segments(original).size());
+		var calendar = original.getEffectiveWorkCalendar();
+		long third = calendar.add(original.getEnd(), -8L * HOUR, false);
+		long afterThird = calendar.add(third, 8L * HOUR, false);
+		DataFactoryUndoController undo = source.getUndoController();
+		assertTrue(ScheduleService.getInstance().split(this, original, third, afterThird, undo.getEditSupport()));
+		assertEquals(3, original.getManualTaskSplitIntervals().size());
+		assertEquals(4, segments(original).size());
+		Project current = source;
+		for (int pass = 0; pass < 2; pass++) {
+			current = reopen(export(current));
+			NormalTask restored = task(current);
+			assertEquals(4, segments(restored).size());
+			assertEquals(segments(original), segments(restored));
+			assertEquals(original.getStart(), restored.getStart());
+			assertEquals(original.getEnd(), restored.getEnd());
+			assertEquals(original.getWork(null), restored.getWork(null));
+		}
+	}
+
+	@Test
+	void taskLevelStopResumeDoesNotOverrideTimephasedSegments() throws Exception {
+		Project source = project(MONDAY, 1, null, true);
+		NormalTask original = task(source);
+		byte[] xml = withStopResume(export(source), original);
+		NormalTask restored = task(reopen(xml));
+		assertEquals(3, segments(restored).size());
+		assertEquals(segments(original), segments(restored),
+			"TimephasedData describes every segment; a single Stop/Resume pair must not change them");
+		assertEquals(original.getEnd(), restored.getEnd());
+	}
+
+	@Test
+	void stopResumeWithoutTimephasedDataIsNotConvertedToASplit() throws Exception {
+		Project source = project(MONDAY, 1, null, true);
+		NormalTask original = task(source);
+		String stripped = new String(export(source), StandardCharsets.UTF_8)
+			.replaceAll("(?s)<TimephasedData>.*?</TimephasedData>", "");
+		assertEquals(0, MspdiProjectBoundary.parseSecureDocument(stripped.getBytes(StandardCharsets.UTF_8))
+			.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
+		NormalTask restored = task(reopen(withStopResume(stripped.getBytes(StandardCharsets.UTF_8), original)));
+		assertEquals(1, segments(restored).size(), "documented limit: Stop/Resume alone creates no split segment");
+		assertTrue(restored.getImportedTaskSplitIntervals().isEmpty());
+	}
+
+	/** Adds Stop (end of the first segment) and Resume (start of the second) to the split task's own element. */
+	private static byte[] withStopResume(byte[] xml, NormalTask split) throws Exception {
+		var document = MspdiProjectBoundary.parseSecureDocument(xml);
+		var segments = segments(split);
+		var format = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+		String stop = LocalDateTime.ofInstant(Instant.ofEpochMilli(segments.get(0).end()), ZoneOffset.UTC).format(format);
+		String resume = LocalDateTime.ofInstant(Instant.ofEpochMilli(segments.get(1).start()), ZoneOffset.UTC).format(format);
+		Element target = null;
+		var tasks = document.getElementsByTagNameNS(MSPDI, "Task");
+		for (int i = 0; i < tasks.getLength(); i++) {
+			Element candidate = (Element) tasks.item(i);
+			if (TASK.equals(field(candidate, "Name"))) target = candidate;
+		}
+		assertTrue(target != null, "the split task is present in the XML");
+		Element finish = (Element) target.getElementsByTagNameNS(MSPDI, "Finish").item(0);
+		Element stopElement = document.createElementNS(MSPDI, "Stop");
+		stopElement.setTextContent(stop);
+		Element resumeElement = document.createElementNS(MSPDI, "Resume");
+		resumeElement.setTextContent(resume);
+		target.insertBefore(resumeElement, finish.getNextSibling());
+		target.insertBefore(stopElement, resumeElement);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		TransformerFactory.newInstance().newTransformer()
+			.transform(new DOMSource(document), new StreamResult(out));
+		byte[] result = out.toByteArray();
+		Element written = null;
+		var check = MspdiProjectBoundary.parseSecureDocument(result).getElementsByTagNameNS(MSPDI, "Task");
+		for (int i = 0; i < check.getLength(); i++)
+			if (TASK.equals(field((Element) check.item(i), "Name"))) written = (Element) check.item(i);
+		assertEquals(stop, field(written, "Stop"));
+		assertEquals(resume, field(written, "Resume"));
+		return result;
 	}
 
 	private static void assertSameSplit(NormalTask before, NormalTask after) {

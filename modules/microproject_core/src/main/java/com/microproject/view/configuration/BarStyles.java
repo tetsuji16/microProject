@@ -253,6 +253,8 @@ public class BarStyles implements NamedItem {
 	}
 	public void setZoomX(String zoomX) {
 		this.zoomX = zoomX;
+		zoomRatioX = null;
+		defaultZoomIndexX = 0;
 	}
 	String zoomY = null;
 	public String getZoomY() {
@@ -260,70 +262,66 @@ public class BarStyles implements NamedItem {
 	}
 	public void setZoomY(String zoomY) {
 		this.zoomY = zoomY;
+		zoomRatioY = null;
+		defaultZoomIndexY = 0;
 	}
 
 	double[] zoomRatioX=null;
 	int defaultZoomIndexX;
 	public double getRatioX(int zoom,boolean in){
 		initZoomX();
-		if (zoomX==null) return 1.0;
-		int index=defaultZoomIndexX+zoom-((in)?0:1);
-		if (index<0||index>=zoomRatioX.length) return 1.0;
-		return (in)?zoomRatioX[index]:1.0/zoomRatioX[index];
+		return ratioAt(zoomRatioX, defaultZoomIndexX, zoom, in);
 	}
-	protected void initZoomX(){
-		if (zoomRatioX==null){
-			if (zoomX==null) return;
-			StringTokenizer st=new StringTokenizer(zoomX,",;:|");
-			zoomRatioX=new double[st.countTokens()];
-			int index=0;
-			while (st.hasMoreTokens()){
-				String s=st.nextToken();
-				if ("*".equals(s)) defaultZoomIndexX=index;
-				else {
-					try {
-						// parse before assigning: if it throws, index must not have been incremented,
-						// otherwise the catch below would skip a slot and could overflow the array
-						double ratio = Double.parseDouble(s);
-						zoomRatioX[index++] = ratio;
-					} catch (NumberFormatException e) {
-						logger.log(Level.WARNING, "Ignoring malformed zoom ratio ''{0}'' in zoomX", s);
-						zoomRatioX[index++] = 1.0;
-					}
-				}
-			}
+	protected void initZoomX() {
+		if (zoomRatioX == null && zoomX != null) {
+			ZoomSteps steps = ZoomSteps.parse(zoomX, "zoomX");
+			zoomRatioX = steps.ratios();
+			defaultZoomIndexX = steps.defaultIndex();
 		}
 	}
 	double[] zoomRatioY=null;
 	int defaultZoomIndexY;
 	public double getRatioY(int zoom,boolean in){
 		initZoomY();
-		if (zoomY==null) return 1.0;
-		int index=defaultZoomIndexY+zoom-((in)?0:1);
-		if (index<0||index>=zoomRatioY.length) return 1.0;
-		return (in)?zoomRatioY[index]:1.0/zoomRatioY[index];
+		return ratioAt(zoomRatioY, defaultZoomIndexY, zoom, in);
 	}
-	protected void initZoomY(){
-		if (zoomRatioY==null){
-			if (zoomY==null) return;
-			StringTokenizer st=new StringTokenizer(zoomY,",;:|");
-			zoomRatioY=new double[st.countTokens()];
-			int index=0;
-			while (st.hasMoreTokens()){
-				String s=st.nextToken();
-				if ("*".equals(s)) defaultZoomIndexY=index;
-				else {
-					try {
-						// parse before assigning: if it throws, index must not have been incremented,
-						// otherwise the catch below would skip a slot and could overflow the array
-						double ratio = Double.parseDouble(s);
-						zoomRatioY[index++] = ratio;
-					} catch (NumberFormatException e) {
-						logger.log(Level.WARNING, "Ignoring malformed zoom ratio ''{0}'' in zoomY", s);
-						zoomRatioY[index++] = 1.0;
-					}
+	protected void initZoomY() {
+		if (zoomRatioY == null && zoomY != null) {
+			ZoomSteps steps = ZoomSteps.parse(zoomY, "zoomY");
+			zoomRatioY = steps.ratios();
+			defaultZoomIndexY = steps.defaultIndex();
+		}
+	}
+
+	private static double ratioAt(double[] ratios, int defaultIndex, int zoom, boolean in) {
+		int index = defaultIndex + zoom - (in ? 0 : 1);
+		if (ratios == null || index < 0 || index >= ratios.length) return 1.0;
+		return in ? ratios[index] : 1.0 / ratios[index];
+	}
+
+	private record ZoomSteps(double[] ratios, int defaultIndex) {
+		static ZoomSteps parse(String config, String axis) {
+			var tokens = new StringTokenizer(config, ",;:|");
+			// Keep the historical token-count length (including the default marker):
+			// getMaxZoom uses that extra slot to identify the last reachable level.
+			var ratios = new double[tokens.countTokens()];
+			int defaultIndex = 0;
+			int next = 0;
+			while (tokens.hasMoreTokens()) {
+				String token = tokens.nextToken();
+				if ("*".equals(token)) {
+					defaultIndex = next;
+					continue;
 				}
+				try {
+					ratios[next] = Double.parseDouble(token);
+				} catch (NumberFormatException e) {
+					logger.log(Level.WARNING, "Ignoring malformed zoom ratio ''{0}'' in {1}", new Object[]{token, axis});
+					ratios[next] = 1.0;
+				}
+				next++;
 			}
+			return new ZoomSteps(ratios, defaultIndex);
 		}
 	}
 
