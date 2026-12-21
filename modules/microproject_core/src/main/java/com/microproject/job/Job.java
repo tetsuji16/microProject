@@ -63,7 +63,7 @@ public class Job extends Thread {
 	protected Mutex mutex;
 	protected Mutex globalMutex,groupMutex;
 	protected InternalRunnable previousRunnable=null;
-	protected boolean queued=true;
+
 	protected boolean customCriticalSection;
 	protected Object monitorComponent;
 	private volatile Exception failureException;
@@ -139,10 +139,6 @@ public class Job extends Thread {
 	}
 
 
-	public boolean isQueued() {
-		return queued;
-	}
-
 
 	public boolean isCustomCriticalSection() {
 		return customCriticalSection;
@@ -153,16 +149,6 @@ public class Job extends Thread {
 		this.customCriticalSection = customCriticalSection;
 	}
 
-
-	/**
-	 * Marks the job as a free (non-queued) job, which {@link JobQueue#tryBeginCriticalSection}
-	 * lets another job take the critical section from. No production code calls this with
-	 * {@code false}, so that path is unreachable today (#1891); kept for the free-job design
-	 * that {@link JobQueue#executeCriticalSectionClosure} serves.
-	 */
-	public void setQueued(boolean queued) {
-		this.queued = queued;
-	}
 
 	public void setCancelMonitorClosure(Consumer<Object> cancelMonitorClosure){
 		this.cancelMonitorClosure=cancelMonitorClosure;

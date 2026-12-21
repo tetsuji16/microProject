@@ -25,7 +25,6 @@ package com.microproject.ui.view.spreadsheet.renderer;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 
-import com.microproject.ui.view.IconManager;
 import com.microproject.configuration.Configuration;
 import com.microproject.field.Field;
 import com.microproject.model.task.NormalTask;
@@ -72,30 +71,18 @@ public class TaskIndicatorsComponent extends IndicatorsComponent{
 
 	
 	public void init() {
-		calendar = new JLabel(" ",IconManager.getIcon("indicator.calendar"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		calendar.setOpaque(false);
-		constraint = new JLabel(" ", IconManager.getIcon("indicator.constraint"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		constraint.setOpaque(false);
-		invalidCalendar = new JLabel(" ", IconManager.getIcon("indicator.invalidCalendar"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		invalidCalendar.setOpaque(false);
-		notes = new JLabel(" ",IconManager.getIcon("indicator.note"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		notes.setOpaque(false);
-		parentAssignment = new JLabel(" ",IconManager.getIcon("indicator.parentAssignment"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		parentAssignment.setOpaque(false);
-		completed = new JLabel(" ",IconManager.getIcon("indicator.completed"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		completed.setOpaque(false);
-		missedDeadline = new JLabel(" ",IconManager.getIcon("indicator.missedDeadline"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		missedDeadline.setOpaque(false);
-		subproject = new JLabel(" ",IconManager.getIcon("indicator.subproject"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		subproject.setOpaque(false);
-		invalidProject = new JLabel(" ",IconManager.getIcon("indicator.invalidProject"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		invalidProject.setOpaque(false);
-		dependencyConflict = new JLabel(" ",IconManager.getIcon("indicator.invalidProject"), JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		dependencyConflict.setOpaque(false);
-		delegated = new JLabel(" ",IconManager.getIcon("indicator.delegated"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		delegated.setOpaque(false);
-		delegatedMe = new JLabel(" ",IconManager.getIcon("indicator.delegatedMe"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		delegatedMe.setOpaque(false);
+		calendar = indicator("indicator.calendar");
+		constraint = indicator("indicator.constraint");
+		invalidCalendar = indicator("indicator.invalidCalendar");
+		notes = indicator("indicator.note");
+		parentAssignment = indicator("indicator.parentAssignment");
+		completed = indicator("indicator.completed");
+		missedDeadline = indicator("indicator.missedDeadline");
+		subproject = indicator("indicator.subproject");
+		invalidProject = indicator("indicator.invalidProject");
+		dependencyConflict = indicator("indicator.invalidProject");
+		delegated = indicator("indicator.delegated");
+		delegatedMe = indicator("indicator.delegatedMe");
 	}
 	
 	

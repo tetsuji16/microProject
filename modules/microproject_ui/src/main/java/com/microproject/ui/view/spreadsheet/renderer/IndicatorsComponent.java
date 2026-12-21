@@ -25,7 +25,11 @@ package com.microproject.ui.view.spreadsheet.renderer;
 
 import java.awt.Color;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
+
+import com.microproject.ui.view.IconManager;
 
 public abstract class IndicatorsComponent {
 
@@ -38,6 +42,20 @@ public abstract class IndicatorsComponent {
 	public abstract void setIndicators(Object value,JComponent label,StringBuilder text,boolean isSelected, boolean hasFocus);
 	public abstract boolean acceptValue(Object value);
 	
+	/** Space on each side of an icon, so neighbouring indicators do not touch. */
+	static final int ICON_SIDE_GAP = 1;
+
+	/**
+	 * An icon-only indicator. A label with text would add the text and the icon-text gap beside the
+	 * icon, and the cell would centre that wider box instead of the icon itself.
+	 */
+	protected static JLabel indicator(String iconKey) {
+		JLabel indicator = new JLabel(IconManager.getIcon(iconKey));
+		indicator.setOpaque(false);
+		indicator.setBorder(BorderFactory.createEmptyBorder(0, ICON_SIDE_GAP, 0, ICON_SIDE_GAP));
+		return indicator;
+	}
+
 	protected Color bgColor;
 	protected void setLook(JComponent c,boolean isSelected, boolean hasFocus){
 		c.setOpaque(false);
