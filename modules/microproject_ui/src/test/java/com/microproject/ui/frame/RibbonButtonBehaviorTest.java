@@ -2760,6 +2760,8 @@ class RibbonButtonBehaviorTest {
 		add(map, Strategy.STRUCTURAL_ONLY, "RibbonFormatPainter");
 		// Task drawings (#1416): needs an active Gantt with one selected task; covered by GanttDrawingLayerTest and GanttAnnotationWorkspaceGuiAcceptanceTest (guiTest).
 		add(map, Strategy.STRUCTURAL_ONLY, "RibbonGanttDrawings");
+		// Drawing group (#1416): enabled only for a selected task (tools) or a selected drawing (properties); covered by GanttDrawingEditTest and GanttDrawingRibbonGuiAcceptanceTest (guiTest).
+		add(map, Strategy.STRUCTURAL_ONLY, "RibbonDrawRectangle", "RibbonDrawLine", "RibbonDrawTextBox", "RibbonDrawingProperties");
 		// Ribbon remaining groups (#1166): behavior asserted in SpreadSheetFillPlanTest / TaskFormatPainterServiceTest.
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonTaskViewGantt", "RibbonBold", "RibbonItalic", "RibbonFontColor", "RibbonFont", "RibbonFill",
