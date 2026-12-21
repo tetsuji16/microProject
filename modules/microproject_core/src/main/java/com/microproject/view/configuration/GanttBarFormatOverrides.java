@@ -41,6 +41,23 @@ public final class GanttBarFormatOverrides implements Serializable {
 	public static final String STANDARD_VIEW = "Gantt";
 	public static final String TRACKING_VIEW = "TrackingGantt";
 
+	// Defaults follow the actual view; store only explicitly inverted profiles.
+	private boolean standardUsesTracking;
+	private boolean trackingUsesStandard;
+
+	public synchronized boolean usesTracking(boolean trackingView) {
+		return trackingView ? !trackingUsesStandard : standardUsesTracking;
+	}
+
+	public void setTrackingProfile(boolean trackingView, boolean trackingStyle) {
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			synchronized (this) {
+				if (trackingView) trackingUsesStandard = !trackingStyle;
+				else standardUsesTracking = trackingStyle;
+			}
+		});
+	}
+
 	private final Map<String, BarFormat> formats = new HashMap<>();
 
 	public synchronized BarFormat get(String viewName, long taskUniqueId) {
@@ -62,19 +79,19 @@ public final class GanttBarFormatOverrides implements Serializable {
 
 	/** Immutable authored values for archive bytes and the matching save receipt. */
 	public synchronized Snapshot snapshot() {
-		return new Snapshot(formats);
+		return new Snapshot(formats, standardUsesTracking, trackingUsesStandard);
 	}
 
-	public record Snapshot(Map<String, BarFormat> formats) {
+	public record Snapshot(Map<String, BarFormat> formats, boolean standardUsesTracking, boolean trackingUsesStandard) {
 		public Snapshot { formats = Map.copyOf(formats); }
-		public boolean isEmpty() { return formats.isEmpty(); }
+		public boolean isEmpty() { return formats.isEmpty() && !standardUsesTracking && !trackingUsesStandard; }
 		public BarFormat get(String viewName, long taskUniqueId) {
 			return formats.getOrDefault(key(viewName, taskUniqueId), BarFormat.automatic());
 		}
 	}
 
 	public synchronized boolean isEmpty() {
-		return formats.isEmpty();
+		return formats.isEmpty() && !standardUsesTracking && !trackingUsesStandard;
 	}
 
 	static String key(String viewName, long taskUniqueId) {
