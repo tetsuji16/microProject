@@ -213,6 +213,127 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 	}
 
 	@Test
+	void trackingLayoutReopensAndPaintsItsSavedProfile(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+		var first = project("Tracking profile owner");
+		var task = addTasks(first);
+		final int magenta = 0xef19c2;
+		first.getGanttBarFormatOverrides().set("TrackingGantt", task.getUniqueId(),
+			new com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat(0x22bb33, 0x22bb33, 0x22bb33));
+		first.getGanttBarFormatOverrides().set("Gantt", task.getUniqueId(),
+			new com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat(magenta, magenta, magenta));
+		Path file = temp.resolve("tracking-profile.mpo");
+		try (var app = GuiProjectWindow.open(first)) {
+			selectTab(app, "GanttChartFormat.contextualTitle");
+			GuiAcceptanceSupport.await(() -> magentaRows(app) > 3, "standard view must paint its own custom color");
+			int standardHeight = magentaRows(app);
+			styleDialog(app, "RibbonLayout", "standard", "Tracking", true);
+			styleDialog(app, "RibbonLayout", "Tracking", "standard", false);
+			styleDialog(app, "RibbonBarStyles", "Tracking", null, false);
+			GuiAcceptanceSupport.await(() -> { int h = magentaRows(app); return h > 0 && h < standardHeight; },
+				"Tracking layout should paint a narrower current bar without taking the other view's color");
+			UiServices.setFileChooserProvider((save, selected, owner) -> file.toString());
+			selectTab(app, "FileRibbonTask.title");
+			clickNamed(app, "officeBackstageNav-saveAs");
+			clickNamed(app, "officeBackstageCommand-RibbonSaveProjectAs");
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(file) && onEdt(() ->
+				file.toString().equals(first.getFileName()) && !first.isDirty() && !app.manager().getJobQueue().hasExecutingJobs()),
+				"native Save As did not complete");
+			byte[] bytes = Files.readAllBytes(file);
+			close(app, first);
+			selectTab(app, "FileRibbonTask.title");
+			clickNamed(app, "officeBackstageNav-open");
+			clickNamed(app, "officeBackstageCommand-RibbonOpenProject");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> {
+				var frame = app.manager().findFrameForProjectFile(file.toString());
+				return frame != null && frame == app.manager().getCurrentFrame() && frame.getProject() != first
+					&& !app.manager().getJobQueue().hasExecutingJobs();
+			}), "fresh document did not reopen");
+			GuiAcceptanceSupport.await(() -> { int h = magentaRows(app); return h > 0 && h < standardHeight; },
+				"Tracking layout should paint a narrower current bar without taking the other view's color");
+			selectTab(app, "GanttChartFormat.contextualTitle");
+			styleDialog(app, "RibbonLayout", "Tracking", null, false);
+			selectTab(app, "ViewRibbonTask.title");
+			clickRibbon(app, "RibbonTrackingGantt");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> com.microproject.ui.menu.MenuActionConstants.ACTION_TRACKING_GANTT
+					.equals(app.manager().getCurrentFrame().getTopViewId()))
+				&& coloredRows(app, true) > 0 && magentaRows(app) == 0,
+				"the actual Tracking Gantt must paint its own green task override after reopen, not Standard's magenta");
+			var frame = onEdt(app.manager()::getCurrentFrame);
+			var reopened = frame.getProject();
+			var beforeReport = reopened.getGanttBarFormatOverrides().snapshot();
+			assertTrue(!reopened.needsSaving(), "reopen and navigation must not dirty the saved document");
+			selectTab(app, "ReportRibbonTask.title");
+			clickRibbon(app, "RibbonReport");
+			selectTab(app, "ViewRibbonTask.title");
+			WindowAcceptanceAssertions.clickComponent(app.robot(),
+				RibbonGuiSupport.openAndFindLowerView(app.robot(), app.window(), "RibbonReportDetailGantt"));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& frame.getActiveBottomView() == frame.getGanttView() && frame.getGanttView().isShowing()),
+				"Report and the real lower Standard Gantt must both stay visible");
+			assertEquals(beforeReport, reopened.getGanttBarFormatOverrides().snapshot(),
+				"navigation from Tracking Gantt into the Report lower pane must not write either saved profile");
+			assertTrue(!reopened.needsSaving(), "opening the lower Gantt is not a document edit");
+			assertTrue(onEdt(() -> frame.getGanttView().getGantt().isTrackingBarStyle()),
+				"the lower Standard view must apply its saved compact profile");
+			GuiAcceptanceSupport.await(() -> magentaRows(app) > 0 && coloredRows(app, true) == 0,
+				"the compact lower Standard Gantt must paint its own saved magenta override");
+			assertArrayEquals(bytes, Files.readAllBytes(file));
+		}
+	}
+
+	private static int magentaRows(GuiProjectWindow app) {
+		return coloredRows(app, false);
+	}
+
+	private static int coloredRows(GuiProjectWindow app, boolean green) {
+		Rectangle bounds = onEdt(() -> {
+			var chart = app.manager().getCurrentFrame().getGanttView().getGantt();
+			var visible = chart.getVisibleRect();
+			var origin = chart.getLocationOnScreen();
+			visible.translate(origin.x, origin.y);
+			return visible;
+		});
+		if (bounds.isEmpty()) return 0;
+		var shot = app.robot().createScreenCapture(bounds);
+		int rows = 0;
+		for (int y = 0; y < shot.getHeight(); y++) {
+			int matches = 0;
+			for (int x = 0; x < shot.getWidth(); x++) {
+				int rgb = shot.getRGB(x, y);
+				int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+				if ((green ? g > r + 100 && g > b + 85 : r > g + 65 && b > g + 55) && ++matches >= 6) { rows++; break; }
+			}
+		}
+		return rows;
+	}
+
+	private static void styleDialog(GuiProjectWindow app, String command, String expected, String next, boolean accept)
+			throws Exception {
+		clickRibbon(app, command);
+		String title = menuText(command + ".text");
+		java.util.function.Supplier<JDialog> showing = () -> java.util.Arrays.stream(Window.getWindows())
+			.filter(w -> w instanceof JDialog d && d.isShowing() && title.equals(d.getTitle()))
+			.map(JDialog.class::cast).findFirst().orElse(null);
+		GuiAcceptanceSupport.await(() -> onEdt(showing::get) != null, "bar style dialog did not open");
+		var dialog = onEdt(showing::get);
+		JComboBox<?> combo = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+			.filter(c -> c instanceof JComboBox<?> box && box.getItemCount() == 2 && "Tracking".equals(box.getItemAt(1)))
+			.map(JComboBox.class::cast).findFirst().orElseThrow());
+		assertEquals(expected, onEdt(combo::getSelectedItem));
+		if (next != null) {
+			WindowAcceptanceAssertions.clickComponent(app.robot(), combo);
+			int key = next.equals("Tracking") ? KeyEvent.VK_END : KeyEvent.VK_HOME;
+			app.robot().keyPress(key); app.robot().keyRelease(key);
+			app.robot().keyPress(KeyEvent.VK_ENTER); app.robot().keyRelease(KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> next.equals(combo.getSelectedItem())), "style not chosen");
+		}
+		WindowAcceptanceAssertions.clickComponent(app.robot(), GuiAcceptanceSupport.findShowingButtonByText(dialog,
+			UIManager.getString(accept ? "OptionPane.okButtonText" : "OptionPane.cancelButtonText")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "bar style dialog did not close");
+	}
+
+	@Test
 	void fileOpenPaintsTheSavedDrawingAtItsAnchoredScreenPosition(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
 		Project original = project("Gantt drawing round trip");
