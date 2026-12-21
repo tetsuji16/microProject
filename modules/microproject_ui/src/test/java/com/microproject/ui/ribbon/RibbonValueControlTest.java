@@ -39,6 +39,27 @@ class RibbonValueControlTest {
 	private final List<String> committed = new ArrayList<>();
 
 	@Test
+	void collapsedDropdownMirrorsFullAccessibleValueEvenWithoutATextChange() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var source = new JButton("Common prefix…");
+			source.setToolTipText("Filter options");
+			source.putClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY, RibbonControlKind.DROP_DOWN);
+			source.putClientProperty(RibbonControlPopups.POPUP_PROPERTY, new JPopupMenu());
+			source.getAccessibleContext().setAccessibleDescription("Common prefix: Work");
+			var nested = RibbonControlPopups.createNestedMenu(source);
+			assertEquals("Common prefix: Work", nested.getAccessibleContext().getAccessibleDescription());
+			source.getAccessibleContext().setAccessibleDescription("Common prefix: Material");
+			assertEquals("Common prefix…", nested.getText());
+			assertEquals("Filter options", nested.getToolTipText());
+			assertEquals("Common prefix: Material", nested.getAccessibleContext().getAccessibleDescription());
+			source.setText("No Filter");
+			source.getAccessibleContext().setAccessibleDescription("No Filter");
+			assertEquals("No Filter", nested.getText());
+			assertEquals("No Filter", nested.getAccessibleContext().getAccessibleDescription());
+		});
+	}
+
+	@Test
 	void galleryIsAPopupGridWithFourColumnsAndCommitsTheItemId() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			JComponent control = RibbonControlPopups.createInputControl(

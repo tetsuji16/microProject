@@ -47,6 +47,8 @@ public final class SwingRibbonFactory {
 	private final ResourceBundle[] bundles;
 	private volatile RibbonDropDownSource dropDownSource;
 	private final RibbonIconRegistry iconRegistry;
+	private final java.util.List<java.lang.ref.WeakReference<ModernRibbonPanel>> panels =
+		new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	public SwingRibbonFactory(RibbonCommandSource commandSource, ResourceBundle... bundles) {
 		this.commandSource = Objects.requireNonNull(commandSource);
@@ -200,6 +202,8 @@ public final class SwingRibbonFactory {
 		ModernRibbonPanel panel = new ModernRibbonPanel(model, commandSource, bundles, helpAction);
 		panel.setDropDownSource(() -> dropDownSource);
 		panel.build();
+		panels.removeIf(reference -> reference.get() == null);
+		panels.add(new java.lang.ref.WeakReference<>(panel));
 		JPanel host = new JPanel(new BorderLayout());
 		host.setOpaque(true);
 		host.setBackground(new FlatLafRibbonTheme().chromeBackground());
@@ -220,6 +224,11 @@ public final class SwingRibbonFactory {
 				if (button.getClientProperty(RibbonControlPopups.REFRESH_PROPERTY) instanceof Runnable action) {
 					action.run();
 				}
+			}
+			for (var reference : panels) {
+				ModernRibbonPanel panel = reference.get();
+				if (panel != null)
+					panel.refreshVisibleTransientValues(id);
 			}
 		};
 		if (javax.swing.SwingUtilities.isEventDispatchThread()) {

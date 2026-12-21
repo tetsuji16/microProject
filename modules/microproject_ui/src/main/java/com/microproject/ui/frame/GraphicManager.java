@@ -2281,6 +2281,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_HISTOGRAM, new ViewAction(ACTION_HISTOGRAM));
 		actionsMap.addHandler(ACTION_CHARTS, new ViewAction(ACTION_CHARTS));
 		actionsMap.addHandler(ACTION_TASK_USAGE, new ViewAction(ACTION_TASK_USAGE));
+		actionsMap.addHandler(ACTION_REPORT_DETAIL_GANTT, new ViewAction(ACTION_REPORT_DETAIL_GANTT) {
+			@Override protected boolean allowed(boolean enable) {
+				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsReportDetailGantt();
+			}
+		});
 		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
 			@Override protected boolean allowed(boolean enable) {
 				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
@@ -4586,8 +4591,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
-	private void refreshTransformDropDowns() {
+	void refreshNamedFilterRibbon() {
 		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
+	}
+
+	private void refreshTransformDropDowns() {
+		refreshNamedFilterRibbon();
 		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
 		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
 	}
@@ -4718,6 +4727,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		@Override
 		public String currentValue(String commandId) {
+			if (RIBBON_LOWER_VIEW_PICKER_ID.equals(commandId)) {
+				DocumentFrame active = isDocumentActive() ? getCurrentFrame() : null;
+				String item = active == null ? null : active.currentLowerViewRibbonItem();
+				return getMenuManager().getString((item == null ? commandId : item) + ".text");
+			}
 			if (RIBBON_TIMESCALE_ID.equals(commandId)) {
 				com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
 				if (planner != null)
@@ -4822,7 +4836,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (model == null || index < 0 || index >= model.getSize())
 				return;
 			setMeAsLastGraphicManager();
-			CommonSpreadSheet spreadSheet = getCurrentFrame().getTopSpreadSheet();
+			DocumentFrame frame = getCurrentFrame();
+			CommonSpreadSheet spreadSheet = RIBBON_FILTER_ID.equals(commandId) && frame.getNamedFilterChart() != null
+				? null : frame.getTopSpreadSheet();
 			if (spreadSheet != null) {
 				if (spreadSheet.isEditing())
 					spreadSheet.getCellEditor().stopCellEditing();
@@ -4922,12 +4938,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			com.microproject.node.transform.ViewConfiguration view =
 				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
+			boolean chart = frame.getNamedFilterChart() != null;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
 					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-				frame.setComboBoxesViewName(frame.getTopViewId());
+				if (!chart)
+					frame.setComboBoxesViewName(frame.getTopViewId());
 			}
-			setButtonState(frame.getSelectedImpl(), frame.getProject());
+			if (chart)
+				refreshNamedFilterRibbon();
+			else
+				setButtonState(frame.getSelectedImpl(), frame.getProject());
 		}
 		@Override protected boolean allowed(boolean enable) {
 			// This action is reachable only by the document-wide F3 binding.  Keep it
@@ -5535,6 +5556,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private static final String RIBBON_TIMESCALE_ID = "RibbonTimescaleGallery";
+	static final String RIBBON_LOWER_VIEW_PICKER_ID = "RibbonDetailsViewPicker";
 	private static final String RIBBON_SWITCH_WINDOWS_ID = "RibbonSwitchWindows";
 	private static final String RIBBON_RECENT_REPORTS_ID = "RibbonReportRecent";
 	private static final int RECENT_REPORT_LIMIT = 8;
@@ -5788,6 +5810,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
 		if (frame == null) return null;
+		if (type == TransformComboBoxModel.FILTER && frame.getNamedFilterChart() != null)
+			return frame.getNamedFilterChart().getFilterConfiguration();
 		String viewId = frame.getTopViewId();
 		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
 		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
