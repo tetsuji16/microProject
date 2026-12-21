@@ -1874,6 +1874,7 @@ class RibbonButtonBehaviorTest {
 		assertView(harness, "RibbonTaskUsage", MenuActionConstants.ACTION_TASK_USAGE);
 		assertView(harness, "RibbonDetails", MenuActionConstants.ACTION_DETAILS);
 		assertView(harness, "RibbonTaskForm", MenuActionConstants.ACTION_TASK_FORM);
+		assertView(harness, "RibbonTaskDetailsForm", MenuActionConstants.ACTION_TASK_DETAILS_FORM);
 		assertView(harness, "RibbonResourceForm", MenuActionConstants.ACTION_RESOURCE_FORM);
 		assertView(harness, "RibbonResourceUsage", MenuActionConstants.ACTION_RESOURCE_USAGE);
 		assertView(harness, "RibbonNoTextNoSubWindow", MenuActionConstants.ACTION_NO_SUB_WINDOW);
@@ -2692,6 +2693,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonTaskUsage",
 			"RibbonDetails",
 			"RibbonTaskForm",
+			"RibbonTaskDetailsForm",
 			"RibbonResourceForm",
 			"RibbonResourceUsage",
 			"RibbonNoTextNoSubWindow");
