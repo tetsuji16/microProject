@@ -500,6 +500,35 @@ class SpreadSheetKeyboardNavigationTest {
 		});
 	}
 
+	/**
+	 * While a cell is edited, Ctrl+Home / Ctrl+End move the caret to the start / end of the input.
+	 * The table selection, the active cell and the edit are unchanged (#2884).
+	 */
+	@Test
+	void ctrlHomeAndEndWhileEditingMoveTheEditorCaretOnly() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeFalse(
+			System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac"));
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 1, false, false);
+			assertTrue(sheet.editActiveCell());
+			assertTrue(sheet.isEditing());
+			javax.swing.text.JTextComponent text = editorText(sheet);
+			text.setSize(400, 24);
+			text.setText("Alpha beta gamma");
+			int length = text.getDocument().getLength();
+			text.setCaretPosition(length);
+
+			keyInEditor(text, KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK);
+			assertEditorSelection(text, "Ctrl+Home", 0, 0);
+			assertEditStillOnOriginalCell(sheet, "Ctrl+Home");
+			keyInEditor(text, KeyEvent.VK_END, InputEvent.CTRL_DOWN_MASK);
+			assertEditorSelection(text, "Ctrl+End", length, length);
+			assertEditStillOnOriginalCell(sheet, "Ctrl+End");
+			assertEquals("Alpha beta gamma", text.getText());
+		});
+	}
+
 	private static javax.swing.text.JTextComponent editorText(SpreadSheet sheet) {
 		java.awt.Component editor = sheet.getEditorComponent();
 		if (editor instanceof com.microproject.ui.view.spreadsheet.renderer.NameCellComponent name)
