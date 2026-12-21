@@ -782,7 +782,7 @@ class MicrosoftShortcutsRootPaneTest {
 		try {
 			ShortcutTestFrame testFrame = allocate(ShortcutTestFrame.class);
 			testFrame.viewId = view.getName();
-			GraphicManager manager = new F3GraphicManager(testFrame);
+			F3GraphicManager manager = new F3GraphicManager(testFrame);
 			DispatchPanel shortcutHost = new DispatchPanel();
 			InputMap inputMap = shortcutHost.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
 			ActionMap actionMap = shortcutHost.getActionMap();
@@ -801,6 +801,7 @@ class MicrosoftShortcutsRootPaneTest {
 			assertTrue(shortcutHost.dispatch(f3Key, f3Event), "F3 must dispatch through the document root-pane map");
 
 			assertTrue(transform.isNoneFilter(), "F3 must clear the active view filter and show all tasks");
+			assertEquals(1, manager.buttonStateRefreshes, "Top-pane F3 must refresh selection-dependent commands");
 		} finally {
 			Dictionary.remove(view);
 		}
@@ -845,6 +846,7 @@ class MicrosoftShortcutsRootPaneTest {
 
 	private static final class F3GraphicManager extends GraphicManager {
 		private final DocumentFrame frame;
+		private int buttonStateRefreshes;
 
 		private F3GraphicManager(DocumentFrame frame) {
 			super(new JPanel());
@@ -855,7 +857,7 @@ class MicrosoftShortcutsRootPaneTest {
 
 		@Override public boolean isDocumentActive() { return true; }
 		@Override public DocumentFrame getCurrentFrame() { return frame; }
-		@Override void setButtonState(Object currentImpl, Project project) { }
+		@Override void setButtonState(Object currentImpl, Project project) { buttonStateRefreshes++; }
 	}
 
 	private static final class ShortcutTestFrame extends DocumentFrame {

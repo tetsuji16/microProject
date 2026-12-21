@@ -26,6 +26,21 @@ import com.microproject.formula.builtin.SummaryTaskFormula;
 import com.microproject.undo.DataFactoryUndoController;
 
 class NodeCacheTransformerTest {
+    @Test
+    void chartCachesWithTheSameViewNameKeepIndependentOrdinaryFilters() {
+        var first = com.microproject.node.transform.ViewConfiguration.createLocalView("Histogram");
+        var second = com.microproject.node.transform.ViewConfiguration.createLocalView("Histogram");
+        var cacheA = new ViewNodeModelCache(createRefCache(createTestProject()), "Histogram", null, first);
+        var cacheB = new ViewNodeModelCache(createRefCache(createTestProject()), "Histogram", null, second);
+        assertTrue(first.getTransform() == cacheA.getViewTransformer());
+        assertTrue(second.getTransform() == cacheB.getViewTransformer());
+        cacheA.getViewTransformer().setUserFilterId("Filter.ResourcesWork");
+        cacheB.getViewTransformer().setUserFilterId("Filter.ResourcesMaterial");
+        first.getTransform().setUserFilterId(ViewTransformer.FILTER_NONE_ID);
+        assertEquals(ViewTransformer.FILTER_NONE_ID, cacheA.getViewTransformer().getUserFilterId());
+        assertEquals("Filter.ResourcesMaterial", cacheB.getViewTransformer().getUserFilterId());
+    }
+
 
     @Test
     void projectSummaryTaskNotShownWhenFlagOff() {

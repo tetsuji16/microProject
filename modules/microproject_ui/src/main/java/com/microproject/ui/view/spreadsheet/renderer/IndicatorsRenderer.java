@@ -73,7 +73,11 @@ public class IndicatorsRenderer extends DefaultTableCellRenderer implements Offl
 			// with the html tag, since there is no way to refrence the image from the jar (darn)
 			// This could be accomplished via a custom tooltip UI.  See http://www.javareference.com/jrexamples/viewexample.jsp?id=83
 			
-			indicatorsComponent.setIndicators(value, label, text, isSelected, hasFocus);
+			if (indicatorsComponent instanceof TaskIndicatorsComponent taskIndicators)
+				taskIndicators.setIndicators(value, label, text, isSelected, hasFocus,
+					com.microproject.ui.frame.DocumentFrame.showsIgnoredDiagnostics(table));
+			else
+				indicatorsComponent.setIndicators(value, label, text, isSelected, hasFocus);
 			
 			if (text.length() == 0)
 				return emptyCell(table, isSelected, hasFocus, row, column);

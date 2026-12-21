@@ -78,6 +78,13 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
                 new VisibleDependencies(viewName), ownsReference);
         this.viewName=viewName;
     }
+    public ViewNodeModelCache(ReferenceNodeModelCache reference, String viewName,
+            Consumer<Object> transformerClosure, com.microproject.node.transform.ViewConfiguration configuration) {
+        this(reference, new VisibleNodes(viewName, new NodeCacheTransformer(viewName, reference, transformerClosure, configuration)),
+            new VisibleDependencies(viewName), false);
+        this.viewName = viewName;
+    }
+
     /**
      * @param reference
      * @param visibleNodes

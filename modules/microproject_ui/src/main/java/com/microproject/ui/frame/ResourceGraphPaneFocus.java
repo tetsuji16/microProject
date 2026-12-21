@@ -42,9 +42,13 @@ final class ResourceGraphPaneFocus {
 	}
 
 	void track(boolean enabled) {
+		track(enabled, enabled);
+	}
+
+	void track(boolean enabled, boolean initiallyActive) {
 		detach();
-		boolean changed = active != enabled;
-		active = enabled;
+		boolean changed = active != initiallyActive;
+		active = initiallyActive;
 		if (enabled) {
 			Toolkit.getDefaultToolkit().addAWTEventListener(listener,
 				AWTEvent.MOUSE_EVENT_MASK | AWTEvent.FOCUS_EVENT_MASK);
@@ -69,6 +73,6 @@ final class ResourceGraphPaneFocus {
 			active = inGraph;
 			contextChanged.run();
 		}
-		if (inGraph) SwingUtilities.invokeLater(synchronizeGraph);
+		if (inGraph && synchronizeGraph != null) SwingUtilities.invokeLater(synchronizeGraph);
 	}
 }

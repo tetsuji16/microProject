@@ -260,15 +260,7 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 		writeDesktopSessionSnapshot(directory, safeName);
 		writeForegroundOverlapEvidence(context, directory, safeName);
 		if (GraphicsEnvironment.isHeadless()) return;
-		Rectangle desktop = null;
-		for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
-			Rectangle bounds = device.getDefaultConfiguration().getBounds();
-			desktop = desktop == null ? new Rectangle(bounds) : desktop.union(bounds);
-		}
-		if (desktop != null && desktop.width > 0 && desktop.height > 0) {
-			BufferedImage screenshot = new Robot().createScreenCapture(desktop);
-			ImageIO.write(screenshot, "png", directory.resolve(safeName + ".failure.png").toFile());
-		}
+		captureShowingWindows(directory, safeName + ".failure");
 		StringBuilder windows = new StringBuilder();
 		for (Window window : Window.getWindows()) {
 			windows.append(window.getClass().getName())
@@ -280,6 +272,65 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 		}
 		Files.writeString(directory.resolve(safeName + ".windows.txt"), windows.toString());
 		captureNativeDesktopState(directory, safeName);
+	}
+
+	/**
+	 * Writes one PNG per showing application window, covering only that window's bounds, and never the desktop.
+	 * Writes nothing and logs when no application window is showing.
+	 * The first window is {@code baseName.png}; further windows are {@code baseName-2.png}, {@code baseName-3.png}, ...
+	 */
+	public static java.util.List<Path> captureShowingWindows(Path directory, String baseName) throws Exception {
+		java.util.List<Path> written = new java.util.ArrayList<>();
+		if (GraphicsEnvironment.isHeadless()) return written;
+		Robot robot = null;
+		int index = 0;
+		for (Window window : Window.getWindows()) {
+			if (!window.isShowing()) continue;
+			Rectangle bounds = window.getBounds();
+			if (bounds.width <= 0 || bounds.height <= 0) continue;
+			if (robot == null) robot = new Robot();
+			index++;
+			Path file = directory.resolve(index == 1 ? baseName + ".png" : baseName + "-" + index + ".png");
+			ImageIO.write(robot.createScreenCapture(bounds), "png", file.toFile());
+			written.add(file);
+		}
+		if (written.isEmpty()) {
+			System.err.println("GUI failure screenshot skipped for " + baseName
+				+ ": no showing application window; the desktop is never captured.");
+		}
+		return written;
+	}
+
+	/** Union of the bounds of every showing application window, or null when none is showing. */
+	public static Rectangle showingWindowsBounds() {
+		Rectangle union = null;
+		for (Window window : Window.getWindows()) {
+			if (!window.isShowing() || window.getWidth() <= 0 || window.getHeight() <= 0) continue;
+			union = union == null ? window.getBounds() : union.union(window.getBounds());
+		}
+		return union;
+	}
+
+	/**
+	 * Captures {@code region} but keeps pixels only inside showing application windows; everything else is white,
+	 * so other applications and the desktop never reach the image.
+	 */
+	public static BufferedImage captureShowingWindowsOnly(Robot robot, Rectangle region) {
+		BufferedImage image = new BufferedImage(region.width, region.height, BufferedImage.TYPE_INT_RGB);
+		java.awt.Graphics2D graphics = image.createGraphics();
+		try {
+			graphics.setColor(java.awt.Color.WHITE);
+			graphics.fillRect(0, 0, region.width, region.height);
+			for (Window window : Window.getWindows()) {
+				if (!window.isShowing()) continue;
+				Rectangle part = window.getBounds().intersection(region);
+				if (part.isEmpty()) continue;
+				graphics.drawImage(robot.createScreenCapture(part), part.x - region.x, part.y - region.y, null);
+			}
+		} finally {
+			graphics.dispose();
+		}
+		return image;
 	}
 
 	private static void writeDesktopSessionSnapshot(Path directory, String safeName) throws IOException {

@@ -78,6 +78,9 @@ public interface GanttParams extends GraphParams{
 	default void setTimescaleMajorLineColor(Color color) { }
 	default Color getTimescaleMinorLineColor() { return null; }
 	default void setTimescaleMinorLineColor(Color color) { }
+	/** Id of the drawing being dragged on screen, or 0. Print and export copies never preview a drag. */
+	default long getDrawingPreviewId() { return 0; }
+	default java.awt.Point getDrawingPreviewDelta() { return null; }
 	default Color getNonWorkingBoundaryColor() { return null; }
 	default void setNonWorkingBoundaryColor(Color color) { }
 }
