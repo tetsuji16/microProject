@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -119,18 +120,25 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().find(drawing.id()).x() > beforeX + 30), "Redo did not move again");
 
 			// Delete the selected shape; one Undo brings it back.
+			int[] rowsBefore = onEdt(() -> frame.getActiveSpreadSheet().getSelectedRows());
+			assertTrue(rowsBefore.length == 1, "one task row is selected before Delete");
 			key(app.robot(), KeyEvent.VK_DELETE);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().isEmpty()), "Delete did not remove the shape");
 			GuiAcceptanceSupport.await(() -> !onEdt(() -> command(app, "RibbonDrawingProperties").isEnabled()), "properties stay enabled without a shape");
 			shot(app, "4-deleted");
 			ctrl(app.robot(), KeyEvent.VK_Z);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 1), "Undo did not restore the deleted shape");
+			assertArrayEquals(rowsBefore, onEdt(() -> frame.getActiveSpreadSheet().getSelectedRows()), "Undo keeps the task row selected");
+			assertTrue(onEdt(() -> GanttDrawingCommand.available(app.manager())), "drawing tools stay available after Undo");
+			ctrl(app.robot(), KeyEvent.VK_Y);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().isEmpty()), "Redo did not remove the shape again");
+			assertArrayEquals(rowsBefore, onEdt(() -> frame.getActiveSpreadSheet().getSelectedRows()), "Redo keeps the task row selected");
+			assertTrue(onEdt(() -> GanttDrawingCommand.available(app.manager())), "drawing tools stay available after Redo");
+			ctrl(app.robot(), KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 1), "second Undo did not restore the shape");
 
 			// Line and text box from the ribbon.
 			int lx = x0 + 120, tx = x0 + 200;
-			// The undo/redo and Delete above refresh the sheet and drop the task selection, which the tools need.
-			selectTask(app, frame, chart, task);
-			GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingCommand.available(app.manager())), "task not selected again");
 			clickRibbon(app, "RibbonDrawLine");
 			GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "line tool was not armed");
 			drag(app.robot(), lx, y0, lx + 40, y1, null);
