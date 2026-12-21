@@ -184,6 +184,7 @@ public class DocumentFrame extends NamedFrame implements
 	protected UsageDetailView taskUsageView;
 	private ResourceFormView resourceFormView;
 	private TaskFormView taskFormView;
+	private TaskFormView taskDetailsFormView;
 	private final java.util.concurrent.atomic.AtomicBoolean taskFormRefreshPending = new java.util.concurrent.atomic.AtomicBoolean();
 	private final ScheduleEventListener taskFormScheduleListener = event -> queueTaskFormRefresh();
 	private final ObjectEvent.Listener taskFormResourceListener = event -> queueTaskFormRefresh();
@@ -210,8 +211,15 @@ public class DocumentFrame extends NamedFrame implements
 	BaseView activeTopView = null;
 	BaseView activeBottomView = null;
 	/** True while the Resource Graph in the bottom pane holds the user's focus, so its contextual tab shows. */
-	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView, () -> this.histogramView,
-		() -> getGraphicManager().updateRibbonContext(getRibbonContextViewId()),
+	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView,
+		() -> activeBottomView instanceof ChartView chart ? chart : null,
+		() -> {
+			GraphicManager manager = getGraphicManager();
+			if (manager.getCurrentFrame() == this) {
+				manager.updateRibbonContext(getRibbonContextViewId());
+				manager.refreshNamedFilterRibbon();
+			}
+		},
 		() -> getGraphicManager().syncGanttViewRibbonState());
 	private CalendarViewDialogBox calendarViewDialog;
 	private CustomReportDialogBox customReportDialog;
@@ -237,6 +245,7 @@ public class DocumentFrame extends NamedFrame implements
 		ACTION_RESOURCE_USAGE,
 		ACTION_RESOURCE_FORM,
 		ACTION_TASK_FORM,
+		ACTION_TASK_DETAILS_FORM,
 		ACTION_REPORT_DETAIL_GANTT
 	};
 	Workspace workspace;
@@ -889,6 +898,9 @@ public class DocumentFrame extends NamedFrame implements
 		private final Object impl;
 		private final int row;
 		private final int column;
+		/** The chart held the keyboard focus, so restoring the rows must not pull it into the table. */
+		private final boolean focusInChart = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+			.getPermanentFocusOwner() instanceof com.microproject.ui.view.gantt.Gantt;
 
 		private SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
 				List<Node> selectedNodes) {
@@ -937,7 +949,8 @@ public class DocumentFrame extends NamedFrame implements
 				int targetRow = resolveRow();
 				if (targetRow < 0 || targetRow >= spreadSheet.getRowCount() || column >= spreadSheet.getColumnCount())
 					return;
-				spreadSheet.requestFocusInWindow();
+				if (!focusInChart)
+					spreadSheet.requestFocusInWindow();
 				spreadSheet.changeSelection(targetRow, column, false, false);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
@@ -963,7 +976,8 @@ public class DocumentFrame extends NamedFrame implements
 					}
 					rows.add(row);
 				}
-				taskSheet.requestFocusInWindow();
+				if (!focusInChart)
+					taskSheet.requestFocusInWindow();
 				taskSheet.clearSelection();
 				taskSheet.setRowHeaderSelectionActive(true);
 				taskSheet.getSelectionModel().setSelectionInterval(rows.getFirst(), rows.getFirst());
@@ -1374,13 +1388,25 @@ public class DocumentFrame extends NamedFrame implements
 	private TaskFormView getTaskFormView() {
 		if (taskFormView == null) {
 			taskFormView = new TaskFormView(project, this);
-			if (!taskFormListenersRegistered) {
-				taskFormListenersRegistered = true;
-				project.addScheduleListener(taskFormScheduleListener);
-				bindTaskFormResourcePool(project.getResourcePool());
-			}
+			registerTaskFormListeners();
 		}
 		return taskFormView;
+	}
+
+	private TaskFormView getTaskDetailsFormView() {
+		if (taskDetailsFormView == null) {
+			taskDetailsFormView = new TaskFormView(project, this, true);
+			registerTaskFormListeners();
+		}
+		return taskDetailsFormView;
+	}
+
+	private void registerTaskFormListeners() {
+		if (!taskFormListenersRegistered) {
+			taskFormListenersRegistered = true;
+			project.addScheduleListener(taskFormScheduleListener);
+			bindTaskFormResourcePool(project.getResourcePool());
+		}
 	}
 
 	private void bindTaskFormResourcePool(ResourcePool pool) {
@@ -1408,7 +1434,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Never use lastSelectionEvent or a previous editing row for an inactive or empty sheet. */
 	private void refreshTaskFormSelection() {
-		if (taskFormView == null || activeBottomView != taskFormView)
+		if (!(activeBottomView instanceof TaskFormView form))
 			return;
 		SpreadSheet sheet = supportsTaskForm() ? getTopSpreadSheet() : null;
 		Node row = null;
@@ -1416,7 +1442,7 @@ public class DocumentFrame extends NamedFrame implements
 			int lead = sheet.getSelectionModel().getLeadSelectionIndex();
 			row = sheet.getNodeAtViewRow(lead >= 0 && sheet.isRowSelected(lead) ? lead : sheet.getSelectedRow());
 		}
-		taskFormView.showSelection(row);
+		form.showSelection(row);
 	}
 
 	public boolean activateView(String viewName) {
@@ -1483,6 +1509,10 @@ public class DocumentFrame extends NamedFrame implements
 			if (!supportsTaskForm()) return false;
 			bottomView = getTaskFormView();
 		}
+		else if (viewName.equals(ACTION_TASK_DETAILS_FORM)) {
+			if (!supportsTaskForm()) return false;
+			bottomView = getTaskDetailsFormView();
+		}
 		else if (viewName.equals(ACTION_DETAILS)) {
 			if (activeBottomView != null)
 				deactivateBottomView();
@@ -1540,7 +1570,7 @@ public class DocumentFrame extends NamedFrame implements
 			else
 				deactivateBottomView();
 		}
-		if (taskFormView != null && activeBottomView == taskFormView) {
+		if (activeBottomView instanceof TaskFormView) {
 			if (!supportsTaskForm())
 				deactivateBottomView();
 			else
@@ -1666,7 +1696,7 @@ public class DocumentFrame extends NamedFrame implements
 		setBottomActionSelected(viewName);
 		toggleMinWidth();
 		refreshUndoButtons();
-		trackBottomPaneFocus(view == histogramView);
+		trackBottomPaneFocus(view instanceof ChartView);
 		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
 			attachReportDetailGanttSelection(view.getSpreadSheet());
 
@@ -1742,6 +1772,11 @@ public class DocumentFrame extends NamedFrame implements
 		return getTopViewId();
 	}
 
+	/** The document-local logical filter pane, retained while the ribbon owns focus. */
+	ChartView getNamedFilterChart() {
+		return activeBottomView instanceof ChartView chart && resourceGraphFocus.isActive() ? chart : null;
+	}
+
 	/** The Resource Graph view while it is the active pane, otherwise null. */
 	public ChartView getActiveResourceGraphView() {
 		return ACTION_HISTOGRAM.equals(getRibbonContextViewId()) ? histogramView : null;
@@ -1772,6 +1807,7 @@ public class DocumentFrame extends NamedFrame implements
 			case ACTION_RESOURCE_USAGE -> getResourceUsageView();
 			case ACTION_RESOURCE_FORM -> getResourceFormView();
 			case ACTION_TASK_FORM -> getTaskFormView();
+			case ACTION_TASK_DETAILS_FORM -> getTaskDetailsFormView();
 			default -> getTaskUsageView();
 		};
 	}
@@ -1791,7 +1827,7 @@ public class DocumentFrame extends NamedFrame implements
 			return topIsResource;
 		if (ACTION_RESOURCE_FORM.equals(bottomViewName))
 			return supportsResourceForm();
-		if (ACTION_TASK_FORM.equals(bottomViewName))
+		if (ACTION_TASK_FORM.equals(bottomViewName) || ACTION_TASK_DETAILS_FORM.equals(bottomViewName))
 			return supportsTaskForm();
 		return true;
 	}
@@ -2458,6 +2494,7 @@ public class DocumentFrame extends NamedFrame implements
 			new HostedViewSlot(() -> resourceUsageView, () -> resourceUsageView = null),
 			new HostedViewSlot(() -> resourceFormView, () -> resourceFormView = null),
 			new HostedViewSlot(() -> taskFormView, () -> taskFormView = null),
+			new HostedViewSlot(() -> taskDetailsFormView, () -> taskDetailsFormView = null),
 			new HostedViewSlot(() -> reportView, () -> reportView = null),
 			new HostedViewSlot(() -> timelineView, () -> timelineView = null),
 			new HostedViewSlot(() -> calendarView, () -> calendarView = null),

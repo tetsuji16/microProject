@@ -70,7 +70,12 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
     protected boolean showProjectSummaryTask = false;
 
     public NodeCacheTransformer(String viewName,ReferenceNodeModelCache refCache,Consumer<Object> transformerClosure){
-	view=ViewConfiguration.getView(viewName);
+        this(viewName, refCache, transformerClosure, ViewConfiguration.getView(viewName));
+    }
+
+    public NodeCacheTransformer(String viewName, ReferenceNodeModelCache refCache,
+            Consumer<Object> transformerClosure, ViewConfiguration configuration) {
+        view = configuration;
         if (view == null || view.getTransform() == null) {
             view = new ViewConfiguration();
             view.setName(viewName);

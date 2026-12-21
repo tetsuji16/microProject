@@ -2124,6 +2124,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (beforeChooserRoute(ACTION_DRAWINGS)) GanttDrawingCommand.show(GraphicManager.this);
 			}
 		});
+		actionsMap.addHandler(ACTION_DRAW_RECTANGLE, drawingToolAction(ACTION_DRAW_RECTANGLE, com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE));
+		actionsMap.addHandler(ACTION_DRAW_LINE, drawingToolAction(ACTION_DRAW_LINE, com.microproject.model.gantt.GanttDrawing.Kind.LINE));
+		actionsMap.addHandler(ACTION_DRAW_TEXT_BOX, drawingToolAction(ACTION_DRAW_TEXT_BOX, com.microproject.model.gantt.GanttDrawing.Kind.TEXT_BOX));
+		actionsMap.addHandler(ACTION_DRAWING_PROPERTIES, new MenuActionsMap.DocumentMenuAction() {
+			public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (beforeChooserRoute(ACTION_DRAWING_PROPERTIES)) GanttDrawingCommand.showProperties(GraphicManager.this);
+			}
+		});
 		actionsMap.addHandler(ACTION_LAYOUT, new LayoutAction());
 		// Gantt Chart Format contextual tab
 		actionsMap.addHandler(ACTION_GFMT_INSERT_COLUMN, sheetFormatAction(ACTION_GFMT_INSERT_COLUMN, view -> view.getSpreadSheet().insertColumnFromRibbon()));
@@ -2278,6 +2287,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 		});
 		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
+			@Override protected boolean allowed(boolean enable) {
+				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
+			}
+		});
+		actionsMap.addHandler(ACTION_TASK_DETAILS_FORM, new ViewAction(ACTION_TASK_DETAILS_FORM) {
 			@Override protected boolean allowed(boolean enable) {
 				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
 			}
@@ -3315,6 +3329,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (view == null) return;
 				body.accept(view);
 				syncGanttViewRibbonState();
+			}
+		};
+	}
+
+	/** Adapter of one Drawing-group tool: arms the shape gesture on the active Gantt chart. */
+	private MenuActionsMap.DocumentMenuAction drawingToolAction(String actionId, com.microproject.model.gantt.GanttDrawing.Kind kind) {
+		return new MenuActionsMap.DocumentMenuAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (beforeChooserRoute(actionId)) GanttDrawingCommand.arm(GraphicManager.this, kind);
 			}
 		};
 	}
@@ -4566,8 +4591,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
-	private void refreshTransformDropDowns() {
+	void refreshNamedFilterRibbon() {
 		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
+	}
+
+	private void refreshTransformDropDowns() {
+		refreshNamedFilterRibbon();
 		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
 		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
 	}
@@ -4597,20 +4626,43 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					names.add(getMenuManager().getString("Ribbon" + actionId + ".text"));
 				return names;
 			}
+			return isHistoryCommand(commandId) ? historyPopupSnapshot(commandId).labels() : List.of();
+		}
+
+		@Override
+		public PopupSnapshot popupSnapshot(String commandId) {
+			return isHistoryCommand(commandId) ? historyPopupSnapshot(commandId)
+				: RibbonDropDownSource.super.popupSnapshot(commandId);
+		}
+
+		private boolean isHistoryCommand(String commandId) {
+			return RIBBON_UNDO_ID.equals(commandId) || RIBBON_REDO_ID.equals(commandId);
+		}
+
+		private PopupSnapshot historyPopupSnapshot(String commandId) {
 			boolean undo = RIBBON_UNDO_ID.equals(commandId);
-			if (!undo && !RIBBON_REDO_ID.equals(commandId))
-				return List.of();
-			DocumentFrame frame = getCurrentFrame();
-			UndoController controller = frame == null || !isDocumentActive() ? null : frame.getUndoController();
-			if (controller == null)
-				return List.of();
-			List<String> names = undo ? controller.getUndoNames(HISTORY_LIST_SIZE) : controller.getRedoNames(HISTORY_LIST_SIZE);
+			DocumentFrame owner = getCurrentFrame();
+			Project project = owner == null ? null : owner.getProject();
+			UndoController controller = project == null || !isDocumentActive() ? null : owner.getUndoController();
+			long generation = documentGeneration.current();
+			if (controller == null) return new PopupSnapshot(List.of(), index -> {});
+			UndoController.HistorySnapshot history = controller.snapshotHistory(undo, HISTORY_LIST_SIZE);
+			List<String> names = history.names();
 			List<String> entries = new ArrayList<>(names.size());
 			for (int index = 0; index < names.size(); index++) {
 				String name = names.get(index);
 				entries.add(name == null || name.isBlank() ? "#" + (index + 1) : name);
 			}
-			return entries;
+			return new PopupSnapshot(entries, index -> {
+				if (index < 0 || index >= names.size()) return;
+				for (int step = 0; step <= index; step++) {
+					if (getCurrentFrame() != owner || !isDocumentActive() || owner.getProject() != project
+						|| owner.getUndoController() != controller || documentGeneration.current() != generation
+						|| !history.matchesRemainingPrefix(step, index + 1)) return;
+					if (step == 0) setMeAsLastGraphicManager();
+					if (!replayHistoryStep(owner, undo)) return;
+				}
+			});
 		}
 
 		/** Choosing entry {@code n} undoes or redoes the steps up to and including it. */
@@ -4629,13 +4681,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				openRecentReport(index);
 				return;
 			}
-			boolean undo = RIBBON_UNDO_ID.equals(commandId);
-			if (index < 0 || (!undo && !RIBBON_REDO_ID.equals(commandId)))
-				return;
-			setMeAsLastGraphicManager();
-			DocumentFrame owner = getCurrentFrame();
-			for (int step = 0; step <= index; step++)
-				if (!replayHistoryStep(owner, undo)) break;
+			if (isHistoryCommand(commandId)) historyPopupSnapshot(commandId).choose().accept(index);
 		}
 
 		/** The parameterless task conditions of the active task view that the Highlight list offers after "No Highlight". */
@@ -4790,7 +4836,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (model == null || index < 0 || index >= model.getSize())
 				return;
 			setMeAsLastGraphicManager();
-			CommonSpreadSheet spreadSheet = getCurrentFrame().getTopSpreadSheet();
+			DocumentFrame frame = getCurrentFrame();
+			CommonSpreadSheet spreadSheet = RIBBON_FILTER_ID.equals(commandId) && frame.getNamedFilterChart() != null
+				? null : frame.getTopSpreadSheet();
 			if (spreadSheet != null) {
 				if (spreadSheet.isEditing())
 					spreadSheet.getCellEditor().stopCellEditing();
@@ -4890,12 +4938,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			com.microproject.node.transform.ViewConfiguration view =
 				transformConfiguration(frame, TransformComboBoxModel.FILTER);
 			if (view == null || view.getTransform() == null) return;
+			boolean chart = frame.getNamedFilterChart() != null;
 			if (!view.getTransform().isNoneFilter()) {
 				view.getTransform().setUserFilterId(
 					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-				frame.setComboBoxesViewName(frame.getTopViewId());
+				if (!chart)
+					frame.setComboBoxesViewName(frame.getTopViewId());
 			}
-			setButtonState(frame.getSelectedImpl(), frame.getProject());
+			if (chart)
+				refreshNamedFilterRibbon();
+			else
+				setButtonState(frame.getSelectedImpl(), frame.getProject());
 		}
 		@Override protected boolean allowed(boolean enable) {
 			// This action is reachable only by the document-wide F3 binding.  Keep it
@@ -5757,6 +5810,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private static com.microproject.node.transform.ViewConfiguration transformConfiguration(DocumentFrame frame, int type) {
 		if (frame == null) return null;
+		if (type == TransformComboBoxModel.FILTER && frame.getNamedFilterChart() != null)
+			return frame.getNamedFilterChart().getFilterConfiguration();
 		String viewId = frame.getTopViewId();
 		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
 		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
@@ -6431,6 +6486,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		boolean readOnly = !isDocumentWritable();
 		getMenuManager().setActionEnabled(ACTION_DRAWINGS, !readOnly && GanttDrawingCommand.available(this));
+		boolean drawingTarget = !readOnly && GanttDrawingCommand.available(this);
+		getMenuManager().setActionEnabled(ACTION_DRAW_RECTANGLE, drawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_LINE, drawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_TEXT_BOX, drawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAWING_PROPERTIES, !readOnly && GanttDrawingCommand.propertiesAvailable(this));
 		getMenuManager().setActionEnabled(ACTION_INFORMATION,infoEnabled);
 		getMenuManager().setActionEnabled("RibbonTaskInformation", taskInfoEnabled);
 		getMenuManager().setActionEnabled("RibbonTaskInspector", taskInfoEnabled);
@@ -6701,6 +6761,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_BAR_STYLES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_LAYOUT, ganttActive);
 		getMenuManager().setActionEnabled(ACTION_DRAWINGS, ganttActive && GanttDrawingCommand.available(this));
+		boolean ganttDrawingTarget = ganttActive && GanttDrawingCommand.available(this);
+		getMenuManager().setActionEnabled(ACTION_DRAW_RECTANGLE, ganttDrawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_LINE, ganttDrawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_TEXT_BOX, ganttDrawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAWING_PROPERTIES, ganttActive && GanttDrawingCommand.propertiesAvailable(this));
 		getMenuManager().setActionEnabled(ACTION_GFMT_INSERT_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_HIDE_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_FIELD_SETTINGS, sheetActive);
@@ -7192,11 +7257,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		// A menu that keeps no focus of its own, such as a collapsed ribbon group that stays open
 		// after its command runs, cannot take Escape itself. Escape closes that menu first, as in
-		// any menu, and leaves chart tools such as Split mode running.
+		// any menu, ends an armed Format Painter and leaves chart tools such as Split mode running.
 		MenuElement[] menuPath = MenuSelectionManager.defaultManager().getSelectedPath();
 		if (menuPath.length != 0 && menuPath[0] instanceof JPopupMenu popup && popup.getInvoker() != null
 				&& SwingUtilities.getRootPane(popup.getInvoker()) == root) {
 			MenuSelectionManager.defaultManager().clearSelectedPath();
+			// Format Painter stays armed behind that popup (a second click on it means continuous mode),
+			// so the same Escape ends the mode too; no key press may be left that has no effect.
+			document.cancelFormatPainter();
 			return;
 		}
 		var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();

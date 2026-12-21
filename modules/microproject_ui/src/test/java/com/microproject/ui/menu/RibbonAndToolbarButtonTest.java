@@ -444,7 +444,7 @@ class RibbonAndToolbarButtonTest {
 	void formatRibbonIncludesDisplayAndBarBands() {
 		assertEquals(
 			List.of("GanttFormatRibbonBand", "SheetColumnsRibbonBand", "GanttBarStylesRibbonBand", "GanttStylesRibbonBand",
-				"SheetShowHideRibbonBand", "GanttFormatExtrasRibbonBand"),
+				"SheetShowHideRibbonBand", "GanttDrawingRibbonBand", "GanttFormatExtrasRibbonBand"),
 			ribbonBandIds("FormatRibbonTask"));
 		assertEquals(List.of("NetworkDisplayRibbonBand", "NetworkFormatRibbonBand", "NetworkShowHideRibbonBand", "NetworkLayoutRibbonBand"), ribbonBandIds("NetworkFormatRibbonTask"));
 		assertEquals(List.of("CalendarFormatRibbonBand", "CalendarLayoutRibbonBand", "CalendarShowHideRibbonBand"), ribbonBandIds("CalendarFormatRibbonTask"));

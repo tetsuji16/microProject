@@ -88,6 +88,15 @@ class GanttDrawingLayerTest {
 				assertEquals(FILL, pixels(g -> { g.translate(40 - exportX, 0); export.paint(g); }).getRGB(50, exportY + 12));
 				var printCopy = export.createSafePrintCopy();
 				assertEquals(FILL, pixels(g -> { g.translate(40 - exportX, 0); printCopy.paint(g); }).getRGB(50, exportY + 12));
+				// The export carries all three kinds at the same chart positions; the line has zero height.
+				var exported = pixels(g -> { g.translate(40 - exportX, 0); export.paint(g); });
+				int exportEnd = 40 + end - x;
+				assertEquals(EDGE, exported.getRGB(exportEnd + 12, exportY + 5), "exported zero-height line");
+				assertEquals(TEXT, exported.getRGB(40 + 90, exportY + 3), "exported text box border");
+				var lineHit = GanttDrawingLayer.hit(view.getCoord(), cache.getVisibleNodes().getProjectionIndex(),
+						new java.awt.Point(end + 14, 5));
+				assertNotNull(lineHit, "zero-height line is hittable");
+				assertEquals(GanttDrawing.Kind.LINE, lineHit.kind());
 				PrivacyDisplayMode.toggle(project);
 				try {
 					assertFalse(hasInk(pixels(view::paint), 0, 0, 1000, 200, TEXT));

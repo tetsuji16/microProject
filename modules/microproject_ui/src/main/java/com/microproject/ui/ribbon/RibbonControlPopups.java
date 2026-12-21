@@ -243,6 +243,12 @@ final class RibbonControlPopups {
 			for (String property : new String[] { "text", "icon", "toolTipText", "enabled", "mnemonic", "actionCommand" }) {
 				source.addPropertyChangeListener(property, event -> copyPresentation());
 			}
+			// A dropdown updates its full accessible value separately from its abbreviated
+			// text. The latter may not change (e.g. two values share the same prefix).
+			source.getAccessibleContext().addPropertyChangeListener(event -> {
+				if (javax.accessibility.AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY.equals(event.getPropertyName()))
+					getAccessibleContext().setAccessibleDescription(source.getAccessibleContext().getAccessibleDescription());
+			});
 			putClientProperty(CONTROL_KIND_PROPERTY, source.getClientProperty(CONTROL_KIND_PROPERTY));
 			putClientProperty(POPUP_PROPERTY, popup);
 			putClientProperty(KEY_TIP_PROPERTY, splitHost ? null : source.getClientProperty(KEY_TIP_PROPERTY));
@@ -585,6 +591,15 @@ final class RibbonControlPopups {
 		refresh.run();
 	}
 
+	/** Each Quick Access history arrow owns its popup, independently of ribbon proxies and prior toolbar instances. */
+	static JPopupMenu createQuickAccessHistory(String commandId, Supplier<RibbonDropDownSource> source) {
+		if (!"RibbonTopBarUndo".equals(commandId) && !"RibbonTopBarRedo".equals(commandId)) return null;
+		JPopupMenu popup = new JPopupMenu();
+		popup.setName(POPUP_NAME_PREFIX + commandId);
+		installDynamicEntries(popup, commandId, source);
+		return popup;
+	}
+
 	/**
 	 * Lists the {@link RibbonDropDownSource#popupEntries entries} of the source in the
 	 * popup each time it is about to open, so they follow the active document.
@@ -611,12 +626,14 @@ final class RibbonControlPopups {
 
 	private static void rebuildEntries(JPopupMenu popup, String commandId, RibbonDropDownSource source) {
 		popup.removeAll();
-		List<String> entries = source == null ? List.of() : new ArrayList<>(source.popupEntries(commandId));
+		if (source == null) return;
+		var snapshot = source.popupSnapshot(commandId);
+		List<String> entries = snapshot.labels();
 		for (int index = 0; index < entries.size(); index++) {
 			int entry = index;
 			JMenuItem item = new JMenuItem(entries.get(index));
 			item.setName(popup.getName() + ".entry." + index);
-			item.addActionListener(event -> source.selectPopupEntry(commandId, entry));
+			item.addActionListener(event -> snapshot.choose().accept(entry));
 			popup.add(item);
 		}
 	}

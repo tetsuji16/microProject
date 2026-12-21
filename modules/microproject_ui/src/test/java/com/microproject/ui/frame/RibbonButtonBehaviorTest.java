@@ -1874,6 +1874,7 @@ class RibbonButtonBehaviorTest {
 		assertView(harness, "RibbonTaskUsage", MenuActionConstants.ACTION_TASK_USAGE);
 		assertView(harness, "RibbonDetails", MenuActionConstants.ACTION_DETAILS);
 		assertView(harness, "RibbonTaskForm", MenuActionConstants.ACTION_TASK_FORM);
+		assertView(harness, "RibbonTaskDetailsForm", MenuActionConstants.ACTION_TASK_DETAILS_FORM);
 		assertView(harness, "RibbonResourceForm", MenuActionConstants.ACTION_RESOURCE_FORM);
 		assertView(harness, "RibbonResourceUsage", MenuActionConstants.ACTION_RESOURCE_USAGE);
 		assertView(harness, "RibbonNoTextNoSubWindow", MenuActionConstants.ACTION_NO_SUB_WINDOW);
@@ -2692,6 +2693,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonTaskUsage",
 			"RibbonDetails",
 			"RibbonTaskForm",
+			"RibbonTaskDetailsForm",
 			"RibbonResourceForm",
 			"RibbonReportDetailGantt",
 			"RibbonResourceUsage",
@@ -2762,6 +2764,8 @@ class RibbonButtonBehaviorTest {
 		add(map, Strategy.STRUCTURAL_ONLY, "RibbonFormatPainter");
 		// Task drawings (#1416): needs an active Gantt with one selected task; covered by GanttDrawingLayerTest and GanttAnnotationWorkspaceGuiAcceptanceTest (guiTest).
 		add(map, Strategy.STRUCTURAL_ONLY, "RibbonGanttDrawings");
+		// Drawing group (#1416): enabled only for a selected task (tools) or a selected drawing (properties); covered by GanttDrawingEditTest and GanttDrawingRibbonGuiAcceptanceTest (guiTest).
+		add(map, Strategy.STRUCTURAL_ONLY, "RibbonDrawRectangle", "RibbonDrawLine", "RibbonDrawTextBox", "RibbonDrawingProperties");
 		// Ribbon remaining groups (#1166): behavior asserted in SpreadSheetFillPlanTest / TaskFormatPainterServiceTest.
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonTaskViewGantt", "RibbonBold", "RibbonItalic", "RibbonFontColor", "RibbonFont", "RibbonFill",
