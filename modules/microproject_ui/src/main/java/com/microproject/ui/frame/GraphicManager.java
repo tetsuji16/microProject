@@ -5730,7 +5730,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** The active embedded Timeline view's dialog, else null. */
 	com.microproject.ui.dialog.TimelineDialogBox getActiveTimelineDialog() {
 		DocumentFrame frame = getCurrentFrame();
-		if (frame == null || frame.getProject() == null || !ACTION_TIMELINE.equals(frame.getTopViewId()))
+		if (frame == null || frame.getProject() == null || !ACTION_TIMELINE.equals(frame.getRibbonContextViewId()))
 			return null;
 		return frame.getEmbeddedTimelineDialog();
 	}

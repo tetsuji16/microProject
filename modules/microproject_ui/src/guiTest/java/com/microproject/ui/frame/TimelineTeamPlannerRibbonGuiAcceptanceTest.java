@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -105,7 +106,10 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		click(robot, screenBounds(viewTab));
 		GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab click did not select the View ribbon");
 		clickCommand(robot, "RibbonTimeline");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "Timeline did not open");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline pane did not open");
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane must not steal editing context");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "clicking Timeline must activate its editing context");
 		com.microproject.ui.dialog.TimelineDialogBox timeline = onEdt(() -> manager.getActiveTimelineDialog());
 		AbstractButton timelineTab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("TimelineFormat.contextualTitle"));
 		click(robot, screenBounds(timelineTab));
@@ -281,6 +285,64 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonTeamPlannerTextStyles");
 		confirmDialog(robot, dialog -> ((javax.swing.JSpinner) find(dialog, javax.swing.JSpinner.class).get(0)).setValue(15));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> planner.getSettings().getTextStyle().size() == 15), "Text Styles did not set the text size");
+
+	}
+
+	@Test
+	void timelinePaneKeepsDocumentSelectionAndEditingOwnership() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		showProject(project());
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getTopSpreadSheet() != null), "Gantt task sheet did not open");
+		var sheet = onEdt(() -> manager.getCurrentFrame().getTopSpreadSheet());
+		onEdt(() -> { sheet.changeSelection(1, 1, false, false); return null; });
+		var viewTitle = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window, viewTitle);
+		click(robot, screenBounds(viewTab));
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline must be visible");
+		assertEquals(1, (int) onEdt(sheet::getSelectedRow));
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane is not editing it");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "timeline must own formatting after its click");
+		var target = onEdt(() -> { var cell = sheet.getCellRect(1, 1, true); var origin = sheet.getLocationOnScreen(); cell.translate(origin.x, origin.y); return cell; });
+		click(robot, target);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() == null && manager.getCurrentFrame().isTimelineVisible()),
+			"clicking the working sheet must return its editing context without hiding the timeline");
+		// The pane and the checkbox belong to the document, not the shared ribbon.
+		DocumentFrame first = onEdt(manager::getCurrentFrame);
+		DocumentFrame.Workspace saved = onEdt(() -> (DocumentFrame.Workspace) first.createWorkspace(0));
+		assertTrue(saved.isTimelineVisible());
+		Project other = project();
+		DocumentFrame second = onEdt(() -> manager.addProjectFrame(other));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == second && second.getActiveTopView() != null),
+			"second document did not activate");
+		assertFalse(onEdt(second::isTimelineVisible));
+		assertFalse(onEdt(this::timelineChecked));
+		onEdt(() -> {
+			// Simulate an old workspace saved when Timeline WAS the exclusive top view.
+			saved.setTimelineVisible(false);
+			saved.setTopViewName(com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE);
+			first.restoreWorkspace(saved, 0);
+			return null;
+		});
+		assertTrue(onEdt(first::isTimelineVisible));
+		assertFalse(onEdt(second::isTimelineVisible));
+		assertFalse(onEdt(this::timelineChecked), "background restoration must not check the front document's ribbon");
+		onEdt(() -> { manager.setCurrentFrame(first); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(this::timelineChecked), "returning to the first document must restore its check");
+		assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, onEdt(first::getTopViewId));
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "legacy restoration must not steal task editing");
+		onEdt(() -> { manager.setCurrentFrame(second); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
 	}
 
 	/**
@@ -405,18 +467,20 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		return result;
 	}
 
+	/** A dialog from a different document must not satisfy the test. */
+	private JDialog showingOwnedModal() {
+		for (Window candidate : Window.getWindows()) {
+			if (!(candidate instanceof JDialog dialog) || !dialog.isShowing() || !dialog.isModal()) continue;
+			for (Window owner = dialog.getOwner(); owner != null; owner = owner.getOwner())
+				if (owner == window) return dialog;
+		}
+		return null;
+	}
+
 	/** Waits for the option dialog, lets the test change it, and confirms it with OK. */
 	private void confirmDialog(Robot robot, java.util.function.Consumer<Container> edit) throws Exception {
-		GuiAcceptanceSupport.await(() -> onEdt(() -> {
-			for (Window w : Window.getWindows())
-				if (w instanceof JDialog d && d.isShowing() && d.isModal()) return true;
-			return false;
-		}), "the option dialog did not open");
-		JDialog dialog = onEdt(() -> {
-			for (Window w : Window.getWindows())
-				if (w instanceof JDialog d && d.isShowing() && d.isModal()) return d;
-			return null;
-		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showingOwnedModal() != null), "the document's option dialog did not open");
+		JDialog dialog = onEdt(this::showingOwnedModal);
 		onEdt(() -> { edit.accept(dialog.getContentPane()); return null; });
 		String okText = javax.swing.UIManager.getString("OptionPane.okButtonText");
 		AbstractButton ok = onEdt(() -> {
@@ -424,8 +488,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 				if (okText.equals(b.getText())) return b;
 			return null;
 		});
-		click(robot, screenBounds(ok));
-		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "the option dialog did not close after OK");
+		assertNotNull(ok, "the open option dialog must contain OK");
+		com.microproject.ui.testsupport.WindowAcceptanceAssertions.clickComponent(robot, ok);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "the option dialog did not close after clicking its OK: " + dialog.getTitle());
 	}
 
 	@Test
@@ -483,7 +548,10 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		click(robot, screenBounds(viewTab));
 		GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab did not open");
 		clickCommand(robot, "RibbonTimeline");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "Timeline did not open");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame().isTimelineVisible()), "Timeline pane did not open");
+		assertEquals(null, onEdt(manager::getActiveTimelineDialog), "showing the pane must not steal editing context");
+		click(robot, screenBounds(onEdt(() -> manager.getCurrentFrame().getTimelineView())));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getActiveTimelineDialog() != null), "clicking Timeline must activate its editing context");
 		TimelineDialogBox timeline = onEdt(manager::getActiveTimelineDialog);
 		AbstractButton timelineTab = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("TimelineFormat.contextualTitle"));
 		click(robot, screenBounds(timelineTab));
@@ -637,6 +705,11 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			project.getTaskOutlines().addToAll(task, null);
 		}
 		return project;
+	}
+
+	private boolean timelineChecked() {
+		return Boolean.TRUE.equals(manager.getMenuManager().getActionFromId(
+			com.microproject.ui.menu.MenuActionConstants.ACTION_TIMELINE).getValue(javax.swing.Action.SELECTED_KEY));
 	}
 
 	private void clickCommand(Robot robot, String commandId) throws Exception {

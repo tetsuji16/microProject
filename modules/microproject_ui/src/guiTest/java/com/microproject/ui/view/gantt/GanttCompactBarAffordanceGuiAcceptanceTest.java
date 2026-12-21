@@ -136,15 +136,36 @@ class GanttCompactBarAffordanceGuiAcceptanceTest {
 			WindowAcceptanceAssertions.clickComponent(robot,
 				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
 			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
-				!chart.isShowing() && !chart.getInteractor().isSplitMode() && document.getEmbeddedTimelineDialog() != null
-					&& document.getActiveTopView() == document.getTimelineView()),
-				"the actual embedded Timeline must replace the chart and retire Split");
+				chart.isShowing() && !chart.getInteractor().isSplitMode() && document.getEmbeddedTimelineDialog() != null
+					&& document.getActiveTopView() == document.getGanttView() && document.getTimelineView().isShowing()
+					&& document.getTimelineView().getLocationOnScreen().y + document.getTimelineView().getHeight() <= chart.getLocationOnScreen().y),
+				"Timeline and Gantt must be visible together, with Timeline above Gantt and Split retired");
 			WindowAcceptanceAssertions.clickComponent(robot,
 				RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
 			GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
 				chart.isShowing() && !chart.getInteractor().isSplitMode()
-					&& document.getActiveTopView() == document.getGanttView()),
+					&& document.getActiveTopView() == document.getGanttView() && !document.isTimelineVisible()),
 				"the real Timeline toggle must restore Gantt without re-arming Split");
+			// Showing the pane from Tracking is not navigation to Standard. The selected
+			// sheet cell, scroll position and working Gantt instance remain owned by Tracking.
+			SwingUtilities.invokeAndWait(document::activateTrackingGanttView);
+			var sheet = SwingUiDispatcher.callAndWait(document::getTopSpreadSheet);
+			SwingUtilities.invokeAndWait(() -> {
+				sheet.changeSelection(12, 1, false, false);
+				sheet.scrollRectToVisible(sheet.getCellRect(12, 1, true));
+			});
+			var selected = SwingUiDispatcher.callAndWait(sheet::getSelectedRow);
+			var leading = SwingUiDispatcher.callAndWait(() -> sheet.getSelectionModel().getLeadSelectionIndex());
+			var scroll = SwingUiDispatcher.callAndWait(() -> ((JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, sheet)).getViewPosition());
+			for (boolean shown : new boolean[]{true, false}) {
+				WindowAcceptanceAssertions.clickComponent(robot, RibbonGuiSupport.findVisibleOrExpand(robot, ui.window(), "RibbonTimeline"));
+				GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> document.isTimelineVisible() == shown
+						&& chart.isShowing() && document.getActiveTopView() == document.getGanttView() && document.getGanttView().isTracking()),
+					"Timeline must not leave Tracking");
+				assertEquals(selected, SwingUiDispatcher.callAndWait(sheet::getSelectedRow));
+				assertEquals(leading, SwingUiDispatcher.callAndWait(() -> sheet.getSelectionModel().getLeadSelectionIndex()));
+				assertEquals(scroll, SwingUiDispatcher.callAndWait(() -> ((JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, sheet)).getViewPosition()));
+			}
 			assertEquals(beforeHistory, SwingUiDispatcher.callAndWait(undo::getEditNames));
 			assertEquals(dirty, SwingUiDispatcher.callAndWait(project::needsSaving));
 		}

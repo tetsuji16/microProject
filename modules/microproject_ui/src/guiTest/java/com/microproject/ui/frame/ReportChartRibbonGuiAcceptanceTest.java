@@ -183,6 +183,19 @@ class ReportChartRibbonGuiAcceptanceTest {
 				"dismissing the compact selector must not change the lower view");
 		SwingUtilities.invokeAndWait(() -> window.setBounds(originalWindowBounds));
 		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		var actualReport = onEdt(frame::getReportView);
+		var actualLower = onEdt(frame::getActiveBottomView);
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.isTimelineVisible()
+				&& frame.getActiveTopView() == actualReport && ((Component) actualReport).isShowing()
+				&& frame.getActiveBottomView() == actualLower && ((Component) actualLower).isShowing()),
+				"adding Timeline must preserve the exact visible Report and lower Gantt");
+		clickCommand(robot, "RibbonTimeline");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !frame.isTimelineVisible()
+				&& frame.getActiveTopView() == actualReport && ((Component) actualReport).isShowing()
+				&& frame.getActiveBottomView() == actualLower && ((Component) actualLower).isShowing()),
+				"removing Timeline must restore the exact visible Report and lower Gantt");
+		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
 		var lowerSheet = onEdt(() -> frame.getGanttView().getSpreadSheet());
 		int workspaceContext = com.microproject.workspace.SavableToWorkspace.VIEW;
 		SwingUtilities.invokeAndWait(() -> {
