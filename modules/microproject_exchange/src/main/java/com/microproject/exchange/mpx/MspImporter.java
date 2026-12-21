@@ -302,9 +302,9 @@ public class MspImporter {
 
 			reader = createReader(effectiveExtension);
 			mpxProjectFile = readProjectFile(prepareProjectStream(new ByteArrayInputStream(data)));
-			if (reader instanceof MPPReader && Integer.valueOf(14).equals(mpxProjectFile.getProjectProperties().getMppFileType())) {
+			if (reader instanceof MPPReader && java.util.Arrays.asList(9, 12, 14).contains(mpxProjectFile.getProjectProperties().getMppFileType())) {
 				try {
-					mppSource = com.microproject.exchange.mpp.Mpp14SourceData.read(data);
+					mppSource = com.microproject.exchange.mpp.Mpp14SourceData.read(data, mpxProjectFile);
 				} catch (java.io.IOException | IllegalArgumentException ex) {
 					importWarnings.add("Cannot retain optional MPP view and work streams: " + ex.getMessage());
 				}

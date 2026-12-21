@@ -34,7 +34,7 @@ public final class Mpp14SourceData {
 	private static final String FONTS = "fontBases";
 	private static final List<String> VIEW_KEYS = java.util.stream.Stream.concat(java.util.stream.Stream.of(FONTS),
 		TABLES.stream().flatMap(table -> PARTS.stream().map(part -> "   214/" + table + "/" + part))).toList();
-	private static final int MAX_VIEW_BYTES = 16 * 1024 * 1024;
+	static final int MAX_VIEW_BYTES = 16 * 1024 * 1024;
 	private final Map<String, byte[]> views = new HashMap<>();
 	private final Map<Integer, Map<Integer, byte[]>> work = new HashMap<>();
 	// MPXJ's final ProjectFile has no extension slot. Values must not reference their weak keys.
@@ -45,9 +45,19 @@ public final class Mpp14SourceData {
 	}
 
 	public static Mpp14SourceData read(byte[] bytes) throws IOException {
+		return read(bytes, null);
+	}
+
+	public static Mpp14SourceData read(byte[] bytes, ProjectFile project) throws IOException {
 		var source = new Mpp14SourceData();
 		try (var file = new POIFSFileSystem(new ByteArrayInputStream(bytes))) {
 			var root = file.getRoot();
+			int version = project == null || project.getProjectProperties().getMppFileType() == null ? 14 : project.getProjectProperties().getMppFileType();
+			if ((version == 9 || version == 12) && root.hasEntry("   " + (version == 9 ? 29 : 212))
+					&& root.getEntry("   " + (version == 9 ? 29 : 212)) instanceof DirectoryNode settings) {
+				MppLegacyViews.convert(settings, source.views, bytes.length, version, project);
+				if (settings.hasEntry("Props")) source.readFonts(read(settings, "Props", bytes.length));
+			}
 			if (root.hasEntry("   214") && root.getEntry("   214") instanceof DirectoryNode settings) {
 				if (settings.hasEntry("Props")) source.readFonts(read(settings, "Props", bytes.length));
 				for (String name : TABLES) {
@@ -66,7 +76,7 @@ public final class Mpp14SourceData {
 		return source;
 	}
 
-	private static byte[] read(DirectoryNode table, String part, int limit) throws IOException {
+	static byte[] read(DirectoryNode table, String part, int limit) throws IOException {
 		if (!(table.getEntry(part) instanceof DocumentEntry entry) || entry.getSize() < 0 || entry.getSize() > limit)
 			throw new IOException("Invalid MPP table stream " + part);
 		try (var input = table.createDocumentInputStream(part)) {

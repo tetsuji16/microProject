@@ -66,7 +66,10 @@ final class Mpp14Timephased {
 
 	/** Encode completed regular work using the 20-byte MPP14 records. */
 	static byte[] actual(ResourceAssignment assignment) throws IOException {
-		var work = assignment.getRawTimephasedActualRegularWork();
+		return actual(assignment, assignment.getRawTimephasedActualRegularWork());
+	}
+
+	static byte[] actual(ResourceAssignment assignment, List<TimephasedWork> work) throws IOException {
 		if (work.isEmpty()) return null;
 		var blocks = blocks(assignment, work, assignment.getStart());
 		var data = Mpp14Binary.buffer(Math.addExact(36, Math.multiplyExact(20, blocks.size())));

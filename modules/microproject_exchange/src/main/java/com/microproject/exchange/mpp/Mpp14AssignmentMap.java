@@ -34,6 +34,8 @@ final class Mpp14AssignmentMap {
 			map.fixed(key, offset, AMOUNT);
 			offset += 8;
 		}
+		for (int key : new int[] {9, 13, 14, 30, 31}) map.variable(key, AMOUNT);
+		map.variable(51, 29);
 		map.variable(49, 29);
 		map.variable(50, 29);
 		for (int i = 1; i <= 30; i++) map.variable(i <= 10 ? 87 + i : 207 + i, 0x2000008);

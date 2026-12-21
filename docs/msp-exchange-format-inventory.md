@@ -92,17 +92,30 @@ fields, dated working weeks and calendar exceptions. MPP14 imports retain
 the original view, table, filter and grouping streams and the base font table.
 These preserve existing Gantt formatting, including bar styles, fonts and
 timescale settings. The exporter does not translate microProject UI changes
-into new Project views. VBA, command bars and embedded objects are excluded. The MPP9 and MPP12
-view layouts are not converted. In a local smoke test the two identical
-MPP9 files under samples retained 146 tasks and 159 assignments on MPP14
-export, but the source Gantt view was absent from the output.
+into new Project views. VBA, command bars and embedded objects are excluded.
+For MPP9 and MPP12, the converter maps legacy view records and table
+columns to MPP14. MppLegacyViewsTest compares view and table names,
+column fields, widths and titles. The legacy numeric Duration column
+maps to Scheduled Duration. Legacy Gantt bar styles and timescale settings
+are not converted. Filter and grouping behavior is unverified.
+A local MPO save and reload before MPP14 export preserved all four views
+and tables in mpp9timephasedsegments.mpp and the single view and table
+in task-links-project2007-mpp12.mpp.
+A local MPXJ round trip of samples/sampledata.mpp retained 146 tasks,
+159 assignments and one view.
 
-Regular assignment work is encoded as actual and remaining intervals. The
-writer checks the nonzero intervals against MPXJ before publishing. Unchanged
-MPP14 assignments can reuse their original regular-work blocks. A manual or
-leveling split on an unstarted flat assignment is encoded using zero-work gaps.
-Redistributing an edited split across started or non-flat work is unsupported.
-Overtime contours, baseline contours and complex rate tables can be lost.
+Regular assignment work is encoded as actual and remaining intervals.
+When a task in progress is split, the exporter keeps completed work
+and places the remaining contour into the available working periods.
+Mpp14SplitTest checks a ten-interval MPP9 contour across a new gap.
+Overtime has separate totals and actual intervals. MPXJ derives remaining
+overtime from remaining regular work and the overtime balance. Edited
+overtime is apportioned by progress. Mpp14OvertimeTest checks two gaps
+over two saves and unequal actual overtime intervals after a rename
+and a new split in the remaining work.
+The writer reads the result back with MPXJ and compares nonzero intervals
+and overtime totals before publishing. Exact imported assignment profiles
+are transient. Baseline contours and complex rate tables can be lost.
 Non-hourly work rates are normalized using project calendar settings.
 
 The writer encodes weekly, monthly and yearly rules and daily intervals.
@@ -116,7 +129,7 @@ Project can open it.
 Run the standalone checks without installing Project:
 
 ```powershell
-.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*MpoMpp*" --tests "*ProjectWriterFactoryTest" --console=plain
+.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*MppLegacyViewsTest" --tests "*MpoMpp*" --tests "*ProjectWriterFactoryTest" --console=plain
 ```
 
 Mpp14CorpusTest imports 21 Project 2019 files and compares original and

@@ -21,12 +21,12 @@ import com.microproject.model.task.Project;
 /** Keeps MPP-only custom values with the imported assignment while its document is open. */
 public final class MppAssignmentFields {
 	private record Profile(Integer uid, LocalDateTime start, LocalDateTime finish, LocalDateTime stop,
-			LocalDateTime resume, List<TimephasedWork> actual, List<TimephasedWork> remaining) {}
+			LocalDateTime resume, List<TimephasedWork> actual, List<TimephasedWork> remaining, Mpp14Overtime overtime) {}
 	private record Schedule(long start, long end, long work, long actual, double units, Object contour,
-			boolean imported, Object resource, long taskStart, long taskEnd, List<?> splits) {
+			long overtime, boolean imported, Object resource, long taskStart, long taskEnd, List<?> splits) {
 		static Schedule of(Assignment a) {
 			return new Schedule(a.getStart(), a.getEnd(), a.getWork(null), a.getActualWork(null), a.getUnits(),
-				a.getWorkContourTypeKind(), a.hasImportedTimephasedWork(), a.getResource(), a.getTask().getStart(), a.getTask().getEnd(),
+				a.getWorkContourTypeKind(), a.getDetail().getOvertimeWork(), a.hasImportedTimephasedWork(), a.getResource(), a.getTask().getStart(), a.getTask().getEnd(),
 				a.getTask() instanceof com.microproject.model.task.NormalTask task ? List.copyOf(task.getTaskSplitIntervals()) : List.of());
 		}
 	}
@@ -122,11 +122,11 @@ public final class MppAssignmentFields {
 		var actual = source.getRawTimephasedActualRegularWork();
 		var remaining = source.getRawTimephasedRemainingRegularWork();
 		boolean binary = Integer.valueOf(14).equals(source.getParentFile().getProjectProperties().getMppFileType());
-		if (binary || !actual.isEmpty() || !remaining.isEmpty()) {
+		if (binary || source.getOvertimeWork() != null || !actual.isEmpty() || !remaining.isEmpty()) {
 			var state = project.getOrCreateTransientDocumentState(MppAssignmentFields.class, MppAssignmentFields::new);
 			state.profiles.put(assignment, new Profile(source.getUniqueID(), source.getStart(), source.getFinish(),
 				source.getStop(), source.getResume(), actual.stream().map(TimephasedWork::new).toList(),
-				remaining.stream().map(TimephasedWork::new).toList()));
+				remaining.stream().map(TimephasedWork::new).toList(), Mpp14Overtime.capture(source)));
 		}
 		Map<Integer, String> text = new HashMap<>();
 		int flags = 0;
@@ -141,6 +141,21 @@ public final class MppAssignmentFields {
 		}
 	}
 
+	/** A new gap in remaining work must not flatten previously recorded actuals. */
+	Mpp14Overtime prepareSplit(Assignment assignment, ResourceAssignment target) {
+		var before = schedules.get(assignment);
+		if (before == null || !(assignment.getTask() instanceof com.microproject.model.task.NormalTask task)
+				|| task.getTaskSplitIntervals().isEmpty()) return null;
+		var now = Schedule.of(assignment);
+		if (before.start() != now.start() || before.work() != now.work() || before.actual() != now.actual()
+				|| before.resource() != now.resource() || before.overtime() != now.overtime()
+				|| before.units() != now.units() || before.contour() != now.contour()) return null;
+		var profile = profiles.get(assignment);
+		if (!profile.actual().isEmpty()) target.set(AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK, profile.actual());
+		if (!profile.remaining().isEmpty()) target.set(AssignmentField.RAW_TIMEPHASED_REMAINING_REGULAR_WORK, profile.remaining());
+		return profile.overtime();
+	}
+
 	boolean unchangedProfile(Assignment assignment) {
 		return profiles.containsKey(assignment) && Schedule.of(assignment).equals(schedules.get(assignment));
 	}
@@ -148,6 +163,7 @@ public final class MppAssignmentFields {
 	void apply(Assignment assignment, ResourceAssignment target) {
 		var profile = profiles.get(assignment);
 		if (profile != null && unchangedProfile(assignment)) {
+			if (profile.overtime() != null) profile.overtime().restore(target);
 			Mpp14SourceData.bind(assignment.getProject(), profile.uid(), target);
 			if (!Mpp14SourceData.assignmentFields(target).isEmpty() || !profile.remaining().isEmpty() || !profile.actual().isEmpty()) {
 				target.setStart(profile.start());

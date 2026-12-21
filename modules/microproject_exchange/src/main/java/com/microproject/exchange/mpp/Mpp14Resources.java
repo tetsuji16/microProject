@@ -115,6 +115,13 @@ final class Mpp14Resources {
 			row.putDouble(102, hundredths(assignment.getRemainingCost()));
 			assignments.add(row.array());
 			int uid = assignment.getUniqueID();
+			if (assignment.getOvertimeWork() != null) details.number(uid, 9, work(assignment.getOvertimeWork(), project));
+			if (assignment.getActualOvertimeWork() != null) details.number(uid, 13, work(assignment.getActualOvertimeWork(), project));
+			if (assignment.getRemainingOvertimeWork() != null) details.number(uid, 14, work(assignment.getRemainingOvertimeWork(), project));
+			if (assignment.getActualOvertimeCost() != null) details.number(uid, 30, hundredths(assignment.getActualOvertimeCost()));
+			if (assignment.getRemainingOvertimeCost() != null) details.number(uid, 31, hundredths(assignment.getRemainingOvertimeCost()));
+			byte[] overtime = Mpp14Timephased.actual(assignment, assignment.getRawTimephasedActualOvertimeWork());
+			if (overtime != null) details.add(uid, 51, overtime);
 			var raw = Mpp14SourceData.assignmentFields(assignment);
 			if (raw.isEmpty()) {
 				byte[] planned = Mpp14Timephased.remaining(assignment);

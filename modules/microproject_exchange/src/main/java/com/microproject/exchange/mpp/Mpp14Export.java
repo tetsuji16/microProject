@@ -68,7 +68,13 @@ public final class Mpp14Export {
 			var target = data.getResourceAssignments().getByUniqueID(entry.getValue());
 			if (target == null) continue;
 			var source = entry.getKey();
-			boolean split = (fields == null || !fields.unchangedProfile(source)) && Mpp14Splits.apply(source, target);
+			boolean changed = fields == null || !fields.unchangedProfile(source);
+			var originalOvertime = changed && fields != null ? fields.prepareSplit(source, target) : null;
+			boolean split = changed && Mpp14Splits.apply(source, target);
+			if (changed && source.hasOvertimeWork()) {
+				if (split && originalOvertime != null) originalOvertime.restoreAfterSplit(target);
+				else Mpp14Overtime.fromModel(source, target);
+			}
 			if (fields == null) continue;
 			fields.restoreTaskWork(source, target);
 			if (!split && fields.unchangedPlaceholder(source)) target.remove();

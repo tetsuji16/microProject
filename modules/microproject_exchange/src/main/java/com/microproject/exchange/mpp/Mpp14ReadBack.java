@@ -108,6 +108,11 @@ final class Mpp14ReadBack {
 				actual.getRawTimephasedActualRegularWork(), assignment, actual);
 			checkWork(key + " remaining", assignment.getRawTimephasedRemainingRegularWork(),
 				actual.getRawTimephasedRemainingRegularWork(), assignment, actual);
+			Mpp14Overtime.verify(assignment, actual);
+			checkWork(key + " overtime actual", assignment.getRawTimephasedActualOvertimeWork(),
+				actual.getRawTimephasedActualOvertimeWork(), assignment, actual);
+			checkWork(key + " overtime remaining", assignment.getRawTimephasedRemainingOvertimeWork(),
+				actual.getRawTimephasedRemainingOvertimeWork(), assignment, actual);
 			checkCustom(key, assignment::getText, actual::getText,
 				assignment::getFlag, actual::getFlag, null, null);
 		}

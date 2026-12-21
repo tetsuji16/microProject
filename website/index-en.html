@@ -242,6 +242,11 @@
       html { scroll-behavior: auto; }
       .btn { transition: none; }
     }
+    .mpp-link { display: inline-block; margin-top: 16px; padding: 9px 18px; color: #fff; font-weight: 700; background: #2348a1; border: 1px solid #99baff; border-radius: 24px; }
+    .mpp-link:hover, .mpp-link:focus-visible { background: #16377c; text-decoration: underline; }
+    .mpp-alpha { scroll-margin-top: 90px; width: min(1160px, calc(100% - 40px)); margin: 24px auto; padding: clamp(20px, 4vw, 36px); background: #eef3ff; border: 1px solid #a9bfff; border-radius: 22px; }
+    .mpp-alpha h2 { margin: 0; color: #1c4fd6; }
+    .mpp-alpha p { margin: 8px 0 0; }
   </style>
 </head>
 <body>
@@ -278,11 +283,13 @@
           <a class="btn btn-ghost" href="https://github.com/sponsors/tetsuji16"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4.4.6 1.2.6 1.6 0 .8-1.2 2.2-2.4 4.4-2.4 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg>Support development</a>
         </div>
         <p class="hero-note">Free (MIT License) · Java runtime included · No account needed · <a href="#download">Linux / macOS builds</a></p>
+        <a class="mpp-link" href="#mpp-alpha">MPP support (alpha) · Open, edit and save a copy →</a>
         <div class="shot">
           <img src="images/site-gantt-en.png" width="1440" height="880" alt="microProject showing a commercial building project plan: a task table on the left and a Gantt chart with linked tasks on the right.">
         </div>
       </div>
     </section>
+    <section class="mpp-alpha" id="mpp-alpha" aria-labelledby="mpp-alpha-title"><h2 id="mpp-alpha-title">MPP support (alpha)</h2><p>In development builds, open and edit Microsoft Project MPP files, then use Save As to export a new MPP14 file. MPO remains the default save format. Keep the original file.</p><p>The exporter converts selected legacy views and supports splits on tasks in progress and timephased overtime.</p><p>Exported files have been checked by reopening with MPXJ. Behavior in Microsoft Project desktop is unverified. Schedules and formatting may change.</p></section>
 
     <section class="block" id="features">
       <div class="wrap">
@@ -416,7 +423,7 @@
           <table class="formats">
             <tbody>
               <tr><th><code>.mpo</code></th><td>microProject's native format and default save format. Files from earlier releases still open.</td></tr>
-              <tr><th><code>.mpp</code></th><td>Open Microsoft Project files (saving as MPP is out of scope; save as <code>.mpo</code>).</td></tr>
+              <tr><th><code>.mpp</code></th><td>Open Microsoft Project files and export a new MPP14 copy with Save As (alpha). See <a href="#mpp-alpha">MPP support</a>.</td></tr>
               <tr><th>Project XML / XLSX</th><td>Open and save.</td></tr>
               <tr><th>MPX</th><td>Open only.</td></tr>
               <tr><th><code>.pod</code></th><td>Open legacy files (read only). Save them as <code>.mpo</code> after opening.</td></tr>

@@ -83,6 +83,18 @@ public class MpxAssignmentConverter {
 		long sourceRemainingWork = rawWork != null && rawWork.remainingWork() != null
 				? rawWork.remainingWork().longValue() : hasSourceRemainingWork ? toLong(mpxAssignment.getRemainingWork(), state)
 				: Math.max(0L, sourceWork - sourceActualWork);
+		// The domain adds overtime to its regular contour. MPP totals already include it.
+		long overtime = snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null
+			? toLong(mpxAssignment.getOvertimeWork(), state) : 0;
+		if (overtime != 0) {
+			long actualOvertime = toLong(mpxAssignment.getActualOvertimeWork(), state);
+			if (actualOvertime < 0 || actualOvertime > overtime || actualOvertime > sourceActualWork
+					|| overtime - actualOvertime > sourceRemainingWork || overtime > sourceWork)
+				throw new IllegalArgumentException("Inconsistent MPP overtime totals");
+			sourceWork -= overtime;
+			sourceActualWork -= actualOvertime;
+			sourceRemainingWork -= overtime - actualOvertime;
+		}
 		CustomWorkPlan customWorkPlan = customWorkContour
 				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
 		assignment.setTaskAndResource(task, resource);
@@ -167,6 +179,7 @@ public class MpxAssignmentConverter {
 			else
 				assignment.setActualWork(sourceActualWork, null);
 		}
+		if (overtime != 0) assignment.setOvertimeWork(overtime);
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
 	}

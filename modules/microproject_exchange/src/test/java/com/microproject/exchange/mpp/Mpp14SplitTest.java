@@ -18,6 +18,46 @@ import com.microproject.exchange.mpx.MspImporter;
 
 class Mpp14SplitTest {
 	@Test
+	void movesImportedContourPastGap() throws Exception {
+		var path = Path.of("testdata/mpxj/mpp9timephasedsegments.mpp").toAbsolutePath();
+		var model = new MspImporter().importProject(path.toString(), (v, l) -> {});
+		var task = (com.microproject.model.task.NormalTask) model.findByUniqueId(17);
+		long day = 86400000L;
+		task.split(this, task.getStart() + day, task.getStart() + 2 * day);
+		var out = new java.io.ByteArrayOutputStream();
+		new Mpp14Writer().write(Mpp14Export.snapshot(model), out);
+		var saved = new MPPReader().read(new java.io.ByteArrayInputStream(out.toByteArray()))
+			.getTaskByUniqueID(17).getResourceAssignments().getFirst();
+		var actual = saved.getRawTimephasedRemainingRegularWork().stream()
+			.map(p -> p.getTotalAmount().getDuration()).filter(n -> n > 0).toList();
+		var original = new MPPReader().read(path.toFile()).getTaskByUniqueID(17).getResourceAssignments().getFirst();
+		assertEquals(original.getRawTimephasedRemainingRegularWork().stream()
+			.map(p -> p.getTotalAmount().getDuration()).filter(n -> n > 0).toList(), actual);
+		assertEquals(2, saved.getTask().getWorkSplits().size());
+	}
+
+	@Test
+	void startedTaskRetainsActualWorkWhenSplit() throws Exception {
+		Path path = Path.of("testdata/mpxj/project2019/assignment-assignments-project2019-mpp14.mpp");
+		var model = new MspImporter().importProject(path.toAbsolutePath().toString(), (v, l) -> {});
+		var task = (com.microproject.model.task.NormalTask) model.findByUniqueId(2);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		long actual = assignment.getActualWork(null);
+		long remaining = assignment.getRemainingWork();
+		org.junit.jupiter.api.Assertions.assertTrue(actual > 0);
+		long day = 86400000L;
+		task.split(this, assignment.getStop() + day, assignment.getStop() + 2 * day);
+		var out = new java.io.ByteArrayOutputStream();
+		new Mpp14Writer().write(Mpp14Export.snapshot(model), out);
+		var saved = new MPPReader().read(new java.io.ByteArrayInputStream(out.toByteArray()))
+			.getTaskByUniqueID(2).getResourceAssignments().getFirst();
+		org.junit.jupiter.api.Assertions.assertTrue(saved.getTask().getWorkSplits().size() >= 2);
+		assertEquals(actual / 3600000d, saved.getActualWork().convertUnits(org.mpxj.TimeUnit.HOURS,
+			saved.getParentFile().getProjectProperties()).getDuration(), 0.001);
+		assertEquals(remaining / 3600000d, saved.getRemainingWork().convertUnits(org.mpxj.TimeUnit.HOURS,
+			saved.getParentFile().getProjectProperties()).getDuration(), 0.001);
+	}
+	@Test
 	void manualSplitSurvivesSaveAndSecondGeneration() throws Exception {
 		Path path = Path.of("testdata/mpxj/project2019/assignment-assignments-project2019-mpp14.mpp");
 		var model = new MspImporter().importProject(path.toAbsolutePath().toString(), (v, l) -> {});

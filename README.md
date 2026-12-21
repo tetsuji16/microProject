@@ -273,7 +273,7 @@ microProject は、タスク表と Gantt チャートを並べて編集できる
   どの配布物も Java ランタイムを同梱しているので、ダウンロードしたらすぐ使えます。
 - **使い方**: [紹介ページと使い方ガイド](https://o-server.main.jp/micro-project/) · [和暦・イスラム暦などの併記設定](docs/audit/issue-413-alternative-calendar.md)
 - **ファイル形式**: `.mpo`（MPO）がネイティブ形式で、標準の保存形式です。
-- **受け取ったMPPを編集し、別のMPPに書き出す（実験版）**
+- **MPP対応（α版）｜受け取ったMPPを編集し、別のMPPに書き出す**
   「名前を付けて保存」で「Microsoft Project MPP14」を選び、新しいファイル名を指定します。
   元のMPPは上書きしません。作業中の文書は別途MPOで保存してください。
   日程・割り当て・書式が変わる場合があります。Microsoft Projectでの再読込は未検証です。
