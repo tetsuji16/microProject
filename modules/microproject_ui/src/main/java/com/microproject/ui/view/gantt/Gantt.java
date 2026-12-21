@@ -31,12 +31,14 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import javax.swing.JToolTip;
 import javax.swing.JViewport;
 import javax.swing.UIManager;
 import javax.swing.undo.AbstractUndoableEdit;
@@ -58,6 +60,7 @@ import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.ui.view.timescale.ScaledComponent;
+import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.Task;
@@ -167,7 +170,6 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		var coord = getCoord();
 		if (coord != null) {
 			coord.removeTimeScaleListener(this);
-			coord.removeTimeScaleListener((GanttModel) model);
 		}
 		super.cleanUp();
 	}
@@ -309,19 +311,30 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	private java.util.function.Consumer<Rectangle> drawingGesture;
 	private Point drawingStart, drawingPointer;
+	private boolean drawingLine;
 	private boolean suppressDrawingRelease;
 	/** True once the armed chart owns the keyboard focus; only a later focus loss cancels the tool. */
 	private boolean drawingFocusOwned;
 
 	/** One-shot drawing tool. Before release no project edit exists. */
+	/** Same as {@link #armDrawingGesture(java.util.function.Consumer)}; a line may also be dragged exactly horizontally or vertically. */
+	public void armDrawingGesture(boolean line, java.util.function.Consumer<Rectangle> completion) {
+		armDrawingGesture(completion);
+		drawingLine = line;
+	}
+
 	public void armDrawingGesture(java.util.function.Consumer<Rectangle> completion) {
 		drawingGesture = java.util.Objects.requireNonNull(completion);
+		drawingLine = false;
 		drawingStart = drawingPointer = null;
 		// The tool is armed after a modal dialog closes, when focus may still be on its way back to the previous
 		// owner. A focus loss before the chart ever held the focus must not disarm the tool silently.
 		drawingFocusOwned = isFocusOwner();
 		requestFocusInWindow();
 	}
+
+	/** True while a drawing tool waits for (or tracks) the drag that creates a shape. */
+	public boolean isDrawingGestureArmed() { return drawingGesture != null; }
 
 	public void cancelDrawingGesture() {
 		drawingGesture = null;
@@ -330,11 +343,85 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	/** The drawing chosen by a click on the chart, or 0. Selection is view state and never touches the project. */
+	private long selectedDrawingId;
+	private GanttDrawing movingDrawing;
+	private Point moveStart, moveDelta;
+
+	public long getSelectedDrawingId() { return selectedDrawingId; }
+
+	/** The selected drawing, or null when none is selected or it no longer exists. */
+	public GanttDrawing getSelectedDrawing() {
+		var store = getProject() == null ? null : getProject().findGanttDrawings();
+		return selectedDrawingId == 0 || store == null ? null : store.find(selectedDrawingId);
+	}
+
+	@Override public long getDrawingPreviewId() { return movingDrawing == null || isPaintingForPrint() ? 0 : movingDrawing.id(); }
+	@Override public Point getDrawingPreviewDelta() { return movingDrawing == null || isPaintingForPrint() ? null : moveDelta; }
+
+	/** Selects a drawing as view state; listeners of "selectedDrawingId" refresh the ribbon. */
+	public void selectDrawing(long id) {
+		if (selectedDrawingId == id) return;
+		long old = selectedDrawingId;
+		selectedDrawingId = id;
+		firePropertyChange("selectedDrawingId", old, id);
+		repaint();
+	}
+
+	private GanttDrawing drawingAt(Point p) {
+		var cache = getCache();
+		var coord = getCoord();
+		if (cache == null || coord == null || cache.getVisibleNodes() == null) return null;
+		return GanttDrawingLayer.hit(coord, cache.getVisibleNodes().getProjectionIndex(), p);
+	}
+
+	/** Deletes the selected drawing as one undoable operation. */
+	public boolean deleteSelectedDrawing() {
+		var project = getProject();
+		var store = project == null ? null : project.findGanttDrawings();
+		long id = selectedDrawingId;
+		if (id == 0 || store == null || project.isReadOnly()) return false;
+		selectDrawing(0);
+		boolean removed = project.runModelMutation(applied -> {
+			if (store.find(id) == null) return false;
+			applied.run();
+			store.remove(project, id);
+			project.setDirty(true);
+			return true;
+		});
+		repaint();
+		return removed;
+	}
+
+	private void commitDrawingMove(GanttDrawing drawing, Point delta) {
+		var project = getProject();
+		var store = project == null ? null : project.findGanttDrawings();
+		if (store == null || project.isReadOnly() || (delta.x == 0 && delta.y == 0)) return;
+		project.runModelMutation(applied -> {
+			var current = store.find(drawing.id());
+			if (current == null) return false;
+			applied.run();
+			store.move(project, drawing.id(), current.x() + delta.x, current.y() + delta.y);
+			project.setDirty(true);
+			return true;
+		});
+	}
+
 	@Override protected boolean processKeyBinding(javax.swing.KeyStroke key, java.awt.event.KeyEvent event,
 			int condition, boolean pressed) {
 		if (drawingGesture != null && pressed && event.getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
 			cancelDrawingGesture();
 			return true;
+		}
+		if (selectedDrawingId != 0 && pressed && drawingGesture == null
+				&& event.getKeyCode() == java.awt.event.KeyEvent.VK_DELETE) {
+			var store = getProject() == null ? null : getProject().findGanttDrawings();
+			if (store != null && store.find(selectedDrawingId) != null) {
+				deleteSelectedDrawing();
+				return true;
+			}
+			// The selected drawing is gone (for example after Undo): drop the selection and let Delete act as usual.
+			selectDrawing(0);
 		}
 		return super.processKeyBinding(key, event, condition, pressed);
 	}
@@ -357,14 +444,41 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				suppressDrawingRelease = true;
 				return;
 			}
+			if (drawingGesture == null && javax.swing.SwingUtilities.isLeftMouseButton(e) && !e.isPopupTrigger()) {
+				var hit = drawingAt(e.getPoint());
+				if (hit != null) {
+					// A click on a shape selects the shape only; it does not reach the row selection.
+					selectDrawing(hit.id());
+					movingDrawing = hit;
+					moveStart = e.getPoint();
+					moveDelta = new Point();
+					suppressDrawingRelease = true;
+					requestFocusInWindow();
+					return;
+				}
+				selectDrawing(0);
+			}
 			break;
 		case java.awt.event.MouseEvent.MOUSE_RELEASED:
+			if (suppressDrawingRelease && movingDrawing != null && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+				var moved = movingDrawing;
+				var delta = moveDelta;
+				movingDrawing = null;
+				moveStart = moveDelta = null;
+				commitDrawingMove(moved, delta);
+				repaint();
+				return;
+			}
 			if (suppressDrawingRelease && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
 				var completion = drawingGesture;
 				var bounds = drawingStart == null ? null : drawingBounds(drawingStart, e.getPoint());
+				boolean drawsLine = drawingLine;
 				cancelDrawingGesture();
-				if (completion != null && bounds != null && bounds.width >= 4 && bounds.height >= 4
-						&& getVisibleRect().contains(bounds)) completion.accept(bounds);
+				boolean big = bounds != null && (drawsLine ? Math.max(bounds.width, bounds.height) >= 4 : bounds.width >= 4 && bounds.height >= 4);
+				var visible = getVisibleRect();
+				// Rectangle.contains rejects an empty box, which a horizontal or vertical line is.
+				if (completion != null && big && bounds.x >= visible.x && bounds.y >= visible.y
+						&& bounds.x + bounds.width <= visible.x + visible.width && bounds.y + bounds.height <= visible.y + visible.height) completion.accept(bounds);
 				return;
 			}
 			break;
@@ -381,7 +495,10 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	@Override protected void processMouseMotionEvent(java.awt.event.MouseEvent e) {
 		if (suppressDrawingRelease && e.getID() == java.awt.event.MouseEvent.MOUSE_DRAGGED) {
-			if (drawingGesture != null) {
+			if (movingDrawing != null) {
+				moveDelta = new Point(e.getX() - moveStart.x, e.getY() - moveStart.y);
+				repaint();
+			} else if (drawingGesture != null) {
 				drawingPointer = e.getPoint();
 				repaint();
 			}
@@ -404,6 +521,24 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				preview.drawRect(rect.x, rect.y, rect.width, rect.height);
 			} finally { preview.dispose(); }
 		}
+		if (!isPaintingForPrint() && selectedDrawingId != 0 && getCache() != null && getCoord() != null
+				&& !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(getProject())) {
+			var store = getProject() == null ? null : getProject().findGanttDrawings();
+			var selected = store == null ? null : store.find(selectedDrawingId);
+			var box = selected == null ? null : GanttDrawingLayer.bounds(getCoord(),
+					getCache().getVisibleNodes().getProjectionIndex(), selected);
+			if (box != null) {
+				var outline = graphics.create();
+				try {
+					int dx = moveDelta == null ? 0 : moveDelta.x, dy = moveDelta == null ? 0 : moveDelta.y;
+					outline.setColor(new Color(0xff005a57));
+					((java.awt.Graphics2D) outline).setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
+							java.awt.BasicStroke.JOIN_MITER, 10f, new float[] {3f, 3f}, 0f));
+					outline.drawRect((int) Math.round(box.getX()) + dx - 2, (int) Math.round(box.getY()) + dy - 2,
+							(int) Math.round(box.getWidth()) + 4, (int) Math.round(box.getHeight()) + 4);
+				} finally { outline.dispose(); }
+			}
+		}
 		if (!isPaintingForPrint()) durationFeedback.paint(graphics);
 		if (isPaintingForPrint() || compactBarMarker == null) return;
 		// Revalidate the hover against the current scale/row after scrolling or
@@ -418,6 +553,21 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		graphics.setColor(edge.getRed() + edge.getGreen() + edge.getBlue() >= 384 ? Color.BLACK : Color.WHITE);
 		graphics.drawLine(marker.x, marker.y, marker.x, marker.y);
 		graphics.setColor(before);
+	}
+
+	// Observe only our own Swing-created tooltip, not menus or ad-hoc popups.
+	private transient WeakReference<JToolTip> swingTooltip;
+
+	@Override
+	public JToolTip createToolTip() {
+		JToolTip tip = super.createToolTip();
+		swingTooltip = new WeakReference<>(tip);
+		return tip;
+	}
+
+	JToolTip visibleSwingTooltip() {
+		JToolTip tip = swingTooltip == null ? null : swingTooltip.get();
+		return tip != null && tip.isShowing() && tip.getComponent() == this ? tip : null;
 	}
 
 	/** Task details on a bar; every other chart point keeps the chart-wide hint. */
@@ -646,6 +796,15 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	@Override public void setTimescaleMinorLineColor(Color color) { timescaleMinorLineColor = color; repaint(); }
 	@Override public Color getNonWorkingBoundaryColor() { return nonWorkingBoundaryColor; }
 	@Override public void setNonWorkingBoundaryColor(Color color) { nonWorkingBoundaryColor = color; repaint(); }
+
+	private boolean trackingBarStyle;
+
+	public boolean isTrackingBarStyle() { return trackingBarStyle; }
+
+	public void setTrackingBarStyle(boolean selected) {
+		trackingBarStyle = selected;
+		repaint();
+	}
 
 	public String getFormatViewName() {
 		return formatViewName;

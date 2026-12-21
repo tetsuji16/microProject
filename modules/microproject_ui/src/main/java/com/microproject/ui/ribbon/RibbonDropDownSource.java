@@ -24,6 +24,7 @@
 package com.microproject.ui.ribbon;
 
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /**
  * Supplies the current value and the choices of ribbon drop-downs
@@ -50,6 +51,17 @@ public interface RibbonDropDownSource {
 	 */
 	default List<String> popupEntries(String commandId) {
 		return List.of();
+	}
+
+	/** One opening's labels and action; document-owned sources can reject stale selection. */
+	record PopupSnapshot(List<String> labels, IntConsumer choose) {
+		public PopupSnapshot {
+			labels = List.copyOf(labels);
+		}
+	}
+
+	default PopupSnapshot popupSnapshot(String commandId) {
+		return new PopupSnapshot(popupEntries(commandId), index -> selectPopupEntry(commandId, index));
 	}
 
 	/** Runs the entry at {@code index} of the list last returned by {@link #popupEntries}. */

@@ -176,7 +176,8 @@ public class DefaultFrameManager implements FrameManager {
 		single.setName("showActiveProjectOnly");
 		single.addActionListener(event -> arrangeAll(WindowArrangement.SINGLE));
 		popup.add(single);
-		button.addActionListener(event -> popup.show(button, 0, button.getHeight()));
+		button.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(button, popup,
+			() -> popup.show(button, 0, button.getHeight())));
 		return button;
 	}
 

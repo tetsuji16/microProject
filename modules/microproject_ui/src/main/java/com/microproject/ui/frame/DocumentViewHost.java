@@ -49,8 +49,10 @@ final class DocumentViewHost implements MenuActionConstants {
 			view.init(frame.getTaskNodeModelCache(), frame.getTaskModel(), frame.coord);
 			view.setSpreadsheetGridVisible(showRowLines());
 			Gantt gantt = view.getGantt();
-			if (gantt != null)
+			if (gantt != null) {
 				gantt.getInteractor().setModeListener(frame.statusBar::setMode);
+				gantt.addPropertyChangeListener("selectedDrawingId", e -> frame.graphicManager.syncGanttViewRibbonState());
+			}
 			if (frame.restoreWorkspaceFor(view) == null)
 				view.fitProjectRangeOnInitialDisplay();
 		}
@@ -122,10 +124,21 @@ final class DocumentViewHost implements MenuActionConstants {
 		return frame.reportView;
 	}
 
+	/** A chart owns its transformer; only the active pane may update the shared ribbon. */
+	private ChartView createChart(ChartMode mode) {
+		ChartView view = new ChartView(frame, mode, frame.graphicManager.getMenuManager(),
+			frame.mainView.getSynchronizer(), frame.addTransformerInitializationClosure());
+		view.getFilterConfiguration().getTransform().addViewTransformerListener(event ->
+			SwingUtilities.invokeLater(() -> {
+				if (frame.graphicManager.getCurrentFrame() == frame && frame.getNamedFilterChart() == view)
+					frame.graphicManager.refreshNamedFilterRibbon();
+			}));
+		return view;
+	}
+
 	ChartView chartView() {
 		if (frame.chartView == null) {
-			ChartView view = new ChartView(frame, ChartMode.REPORT_CHART, frame.graphicManager.getMenuManager(),
-				frame.mainView.getSynchronizer(), frame.addTransformerInitializationClosure());
+			ChartView view = createChart(ChartMode.REPORT_CHART);
 			frame.chartView = view;
 			view.init(frame.coord);
 			frame.restoreWorkspaceFor(view);
@@ -135,8 +148,7 @@ final class DocumentViewHost implements MenuActionConstants {
 
 	ChartView histogramView() {
 		if (frame.histogramView == null) {
-			ChartView view = new ChartView(frame, ChartMode.RESOURCE_GRAPH, frame.graphicManager.getMenuManager(),
-				frame.mainView.getSynchronizer(), frame.addTransformerInitializationClosure());
+			ChartView view = createChart(ChartMode.RESOURCE_GRAPH);
 			frame.histogramView = view;
 			view.init(frame.coord);
 			view.setResourceSelectionListener(() -> SwingUtilities.invokeLater(() -> {
