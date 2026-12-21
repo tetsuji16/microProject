@@ -29,6 +29,9 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.view.configuration.SpreadSheetCategories;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import javax.swing.JComponent;
@@ -105,6 +108,77 @@ class GanttDrawingEditTest {
 				view.cleanUp(); cache.close(); ref.close();
 			}
 		});
+	}
+
+	@Test
+	void deleteUndoRedoKeepTheTaskRowSelected() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("edit-selection", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		project.connectTask(task);
+		project.getTaskOutlines().addToAll(task, null);
+		// Several rows: a schedule refresh then reports one multi-row update to the table.
+		for (int i = 0; i < 2; i++) {
+			var other = project.createScriptedTask();
+			project.connectTask(other);
+			project.getTaskOutlines().addToAll(other, null);
+		}
+		project.recalculate();
+		var drawing = project.getGanttDrawings().add(project, GanttDrawing.Kind.RECTANGLE, task.getUniqueId(),
+				GanttDrawing.AnchorSide.START, 10, 8, 30, 12, 0xff000000, 0xff00ff00, "");
+		project.getUndoController().clear();
+		var ref = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+		var holder = new com.microproject.ui.view.model.cache.NodeModelCache[1];
+		Gantt[] views = new Gantt[1];
+		SpreadSheet[] sheets = new SpreadSheet[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				var view = views[0] = new Gantt(project, "Gantt");
+				var sheet = sheets[0] = new SpreadSheet();
+				var cache = holder[0] = NodeModelCacheFactory.getInstance().createFilteredCache(ref, "drawing-selection", null);
+				cache.update();
+				view.setCache(cache);
+				view.setCoord(new CoordinatesConverter(project));
+				view.setSize(1000, 200);
+				sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+				SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+						"Spreadsheet.Task.entry", true);
+				sheet.getSelectionModel().setSelectionInterval(0, 0);
+				view.selectDrawing(drawing.id());
+			});
+			var view = views[0];
+			var sheet = sheets[0];
+			SwingUtilities.invokeAndWait(() -> assertTrue(view.deleteSelectedDrawing()));
+			settle();
+			assertSelected(sheet, "Delete");
+			SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
+			settle();
+			assertEquals(1, project.getGanttDrawings().size());
+			assertSelected(sheet, "Undo");
+			SwingUtilities.invokeAndWait(() -> project.getUndoController().redo());
+			settle();
+			assertTrue(project.getGanttDrawings().isEmpty());
+			assertSelected(sheet, "Redo");
+			assertFalse(project.getUndoController().canRedo());
+			SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
+			settle();
+			assertFalse(project.getUndoController().canUndo(), "Delete and restore are one undo step each");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> { if (views[0] != null) views[0].cleanUp(); if (holder[0] != null) holder[0].close(); ref.close(); });
+		}
+	}
+
+	/** Lets the asynchronous cache and table refresh that follows a model change run. */
+	private static void settle() throws Exception {
+		for (int i = 0; i < 20; i++) {
+			Thread.sleep(25);
+			SwingUtilities.invokeAndWait(() -> { });
+		}
+	}
+
+	private static void assertSelected(SpreadSheet sheet, String step) {
+		assertArrayEquals(new int[] { 0 }, sheet.getSelectedRows(), "task row stays selected after " + step);
 	}
 
 	private static boolean pressDelete(Gantt view) {

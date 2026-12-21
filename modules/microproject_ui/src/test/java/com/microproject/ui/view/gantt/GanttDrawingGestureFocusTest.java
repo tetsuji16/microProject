@@ -49,6 +49,25 @@ class GanttDrawingGestureFocusTest {
 		});
 	}
 
+	@Test
+	void aLineMayBeExactlyHorizontalOrVerticalButARectangleMayNot() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Gantt gantt = newGantt();
+			List<Rectangle> drawn = new ArrayList<>();
+			gantt.armDrawingGesture(true, drawn::add);
+			drag(gantt, 20, 20, 80, 20);
+			gantt.armDrawingGesture(true, drawn::add);
+			drag(gantt, 30, 20, 30, 90);
+			gantt.armDrawingGesture(true, drawn::add);
+			drag(gantt, 40, 40, 41, 41);
+			assertEquals(List.of(new Rectangle(20, 20, 60, 0), new Rectangle(30, 20, 0, 70)), drawn);
+			drawn.clear();
+			gantt.armDrawingGesture(false, drawn::add);
+			drag(gantt, 20, 20, 80, 20);
+			assertEquals(List.of(), drawn);
+		});
+	}
+
 	private static void drag(Gantt gantt, int x1, int y1, int x2, int y2) {
 		long now = System.currentTimeMillis();
 		gantt.processMouseEvent(new MouseEvent(gantt, MouseEvent.MOUSE_PRESSED, now, InputEvent.BUTTON1_DOWN_MASK,
