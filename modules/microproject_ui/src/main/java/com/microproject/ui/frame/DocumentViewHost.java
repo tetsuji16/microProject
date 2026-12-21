@@ -49,8 +49,10 @@ final class DocumentViewHost implements MenuActionConstants {
 			view.init(frame.getTaskNodeModelCache(), frame.getTaskModel(), frame.coord);
 			view.setSpreadsheetGridVisible(showRowLines());
 			Gantt gantt = view.getGantt();
-			if (gantt != null)
+			if (gantt != null) {
 				gantt.getInteractor().setModeListener(frame.statusBar::setMode);
+				gantt.addPropertyChangeListener("selectedDrawingId", e -> frame.graphicManager.syncGanttViewRibbonState());
+			}
 			if (frame.restoreWorkspaceFor(view) == null)
 				view.fitProjectRangeOnInitialDisplay();
 		}

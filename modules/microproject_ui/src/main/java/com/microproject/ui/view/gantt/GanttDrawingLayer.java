@@ -22,6 +22,12 @@ final class GanttDrawingLayer {
 	private GanttDrawingLayer() {}
 
 	static void paint(Graphics2D target, CoordinatesConverter coord, RevisionedProjectionIndex projection) {
+		paint(target, coord, projection, 0, null);
+	}
+
+	/** Paints every drawing; the one with {@code previewId} is drawn shifted by {@code delta} while it is being dragged. */
+	static void paint(Graphics2D target, CoordinatesConverter coord, RevisionedProjectionIndex projection,
+			long previewId, java.awt.Point delta) {
 		if (coord == null || coord.getProject() == null) return;
 		var project = coord.getProject();
 		var drawings = project.findGanttDrawings();
@@ -36,7 +42,8 @@ final class GanttDrawingLayer {
 				if (!ProjectTaskKey.isAssignedId(uid)) continue;
 				double anchor = anchorX(coord, projection, drawing);
 				if (Double.isNaN(anchor)) continue;
-				paintShape(g, drawing, anchor);
+				if (drawing.id() == previewId && delta != null) paintShape(g, drawing.withPosition(drawing.x() + delta.x, drawing.y() + delta.y), anchor);
+				else paintShape(g, drawing, anchor);
 			}
 		} finally {
 			g.dispose();
