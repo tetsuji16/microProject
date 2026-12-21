@@ -2695,10 +2695,12 @@ class RibbonButtonBehaviorTest {
 			"RibbonTaskForm",
 			"RibbonTaskDetailsForm",
 			"RibbonResourceForm",
+			"RibbonReportDetailGantt",
 			"RibbonResourceUsage",
 			"RibbonNoTextNoSubWindow");
 		add(map, Strategy.VIEW_ONLY, "RibbonZoomEntireProject", "RibbonZoomSelectedTasks", "RibbonScrollToToday");
 		add(map, Strategy.ROUTE_CHOOSER,
+			"RibbonDetailsViewPicker",
 			"RibbonHighlight",
 			"RibbonChooseFilter",
 			"RibbonChooseSort",

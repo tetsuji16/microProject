@@ -164,12 +164,134 @@ class ReportChartRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonReport");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& ((Component) frame.getActiveTopView()).isShowing()), "Report did not replace the upper view");
+		var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window,
+				ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(viewTab));
+		var originalWindowBounds = onEdt(window::getBounds);
+		SwingUtilities.invokeAndWait(() -> window.setSize(840, originalWindowBounds.height));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == 840),
+				"test requires a compact window");
+		assertCompactLowerPickerCaption(robot, "RibbonDetailsViewPicker");
+		click(robot, screenBounds(RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& ((Component) frame.getReportView()).isShowing()
+				&& frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()), "Report and lower Gantt must both stay visible");
+		assertCompactLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()),
+				"dismissing the compact selector must not change the lower view");
+		SwingUtilities.invokeAndWait(() -> window.setBounds(originalWindowBounds));
+		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		var lowerSheet = onEdt(() -> frame.getGanttView().getSpreadSheet());
+		int workspaceContext = com.microproject.workspace.SavableToWorkspace.VIEW;
+		SwingUtilities.invokeAndWait(() -> {
+			var saved = frame.createWorkspace(workspaceContext);
+			frame.restoreWorkspace(saved, workspaceContext);
+			frame.restoreWorkspace(saved, workspaceContext);
+			assertTrue(frame.getActiveTopView() == frame.getReportView());
+			assertTrue(frame.getActiveBottomView() == frame.getGanttView());
+			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
+					.filter(listener -> listener == frame).count(),
+					"same-session restores must leave only one lower selection listener");
+		});
+		var taskNode = project.getTaskModel().search(task);
+		var lowerCell = onEdt(() -> {
+			int row = lowerSheet.taskNodeToViewRow(taskNode);
+			assertTrue(row >= 0, "the lower Gantt must contain the actual project task");
+			int nameColumn = -1;
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) lowerSheet.getModel();
+			for (int col = 0; col < lowerSheet.getColumnCount(); col++) {
+				var field = model.getFieldInColumn(lowerSheet.convertColumnIndexToModel(col));
+				if (field != null && field.isNameField()) { nameColumn = col; break; }
+			}
+			assertTrue(nameColumn >= 0, "the lower Gantt task name must be editable");
+			var bounds = lowerSheet.getCellRect(row, nameColumn, true);
+			var origin = lowerSheet.getLocationOnScreen();
+			bounds.translate(origin.x, origin.y);
+			return bounds;
+		});
+		click(robot, lowerCell);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == lowerSheet
+				&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
+				"clicking the lower Gantt task must focus and select the real project row");
+		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
+		String oldName = onEdt(task::getName);
+		press(robot, java.awt.event.KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> onEdt(lowerSheet::isEditing), "lower task cell did not enter editing");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_X);
+		press(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> "x".equals(task.getName()) && !lowerSheet.isEditing()),
+				"lower task edit must commit to the document");
+		robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+		press(robot, java.awt.event.KeyEvent.VK_Z);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> oldName.equals(task.getName())),
+				"one Undo must reverse the physical lower task edit");
+		SwingUtilities.invokeAndWait(() -> window.setSize(840, originalWindowBounds.height));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == 840),
+				"same-proxy check requires the compact width");
+		var livePicker = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker");
+		var liveGroup = onEdt(() -> SwingUtilities.getAncestorOfClass(javax.swing.JPopupMenu.class, livePicker));
+		assertTrue(onEdt(() -> liveGroup != null && liveGroup.isShowing()),
+				"Details toggle must start with a live compact selector");
+		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
+		var liveDetails = onEdt(() -> RibbonGuiSupport.findCommand(liveGroup, "RibbonDetails"));
+		assertTrue(onEdt(() -> liveDetails instanceof AbstractButton && liveDetails.isShowing()),
+				"Details checkbox must be in the same visible popup");
+		var groupHidden = new java.util.concurrent.atomic.AtomicInteger();
+		SwingUtilities.invokeAndWait(() -> ((javax.swing.JPopupMenu) liveGroup).addPopupMenuListener(
+				new javax.swing.event.PopupMenuListener() {
+					public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent event) { }
+					public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) { groupHidden.incrementAndGet(); }
+					public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) { groupHidden.incrementAndGet(); }
+				}));
+		click(robot, screenBounds(liveDetails));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
+				&& frame.getActiveBottomView() == null && !frame.getGanttView().isShowing()),
+				"Details must close only the lower Gantt");
+		assertTrue(onEdt(() -> livePicker.isShowing() && liveGroup.isShowing()
+				&& SwingUtilities.getAncestorOfClass(javax.swing.JPopupMenu.class, livePicker) == liveGroup),
+				"Details must leave this same compact group and picker open");
+		assertPickerCaption(livePicker, "RibbonDetailsViewPicker");
+		assertEquals(0L, onEdt(() -> java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
+				.filter(listener -> listener == frame).count()));
+		click(robot, screenBounds(liveDetails));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getGanttView().isShowing()), "Details must restore the lower Gantt");
+		assertTrue(onEdt(() -> livePicker.isShowing() && liveGroup.isShowing()),
+				"re-enabling Details must still use the same compact picker");
+		assertPickerCaption(livePicker, "RibbonReportDetailGantt");
+		assertEquals(0, groupHidden.get(), "the same compact group must never close during either toggle");
+		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !liveGroup.isShowing() && !livePicker.isShowing()),
+				"Esc must dismiss the compact popup before breaking its layout");
+		int mediumWidth = onEdt(() -> {
+			var screen = window.getGraphicsConfiguration();
+			var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(screen);
+			return Math.min(1190, screen.getBounds().width - insets.left - insets.right);
+		});
+		assertTrue(mediumWidth > 840, "medium-width range needs more screen area than the compact fixture");
+		SwingUtilities.invokeAndWait(() -> window.setSize(mediumWidth, 700));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> window.getWidth() == mediumWidth),
+				"medium-width window bounds did not settle at " + mediumWidth);
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "medium-width ribbon layout after closing the compact group");
+		assertLowerPickerCaption(robot, "RibbonReportDetailGantt");
+		RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt");
+		press(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()
+				&& frame.getActiveTopView() == frame.getReportView()), "closing the picker must keep the same lower view");
+		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
 		var gantt = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
 		click(robot, screenBounds(gantt));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame
 				&& frame.getActiveTopView() == frame.getGanttView()
 				&& frame.getGanttView().isShowing()
+				&& frame.getActiveBottomView() == null
 				&& com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT.equals(frame.getTopViewId())),
 				"Report did not display the same document's standard Gantt chart");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTopSpreadSheet() != null
@@ -182,6 +304,10 @@ class ReportChartRibbonGuiAcceptanceTest {
 		clickCommand(robot, "RibbonReport");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveTopView() == frame.getReportView()
 				&& ((Component) frame.getActiveTopView()).isShowing()), "report A did not reopen");
+		if (!onEdt(viewTab::isSelected)) click(robot, screenBounds(viewTab));
+		click(robot, screenBounds(RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonReportDetailGantt")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == frame.getGanttView()),
+				"document A must have an active split before switching to document B");
 		var inactiveReportButton = GuiAcceptanceSupport.findShowingButtonByText(window,
 				com.microproject.i18n.Messages.getString("ReportView.ShowGantt"));
 		// A queued action from report A must not change document B's current view.
@@ -192,9 +318,15 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var peerFrame = manager.addProjectFrame(peer);
 			manager.setCurrentFrame(peerFrame);
 			peerFrame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET);
+			var detailAction = manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT_DETAIL_GANTT);
+			assertFalse(detailAction.isEnabled(), "the lower Gantt action must be disabled outside Report");
 			inactiveReportButton.doClick(0);
 			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET, peerFrame.getTopViewId());
+			assertTrue(peerFrame.getActiveBottomView() == null, "B must not inherit A's lower pane");
 			assertTrue(frame.getActiveTopView() == frame.getReportView());
+			assertTrue(frame.getActiveBottomView() == frame.getGanttView(), "A retains its own split");
+			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
+					.filter(listener -> listener == frame).count());
 		});
 	}
 
@@ -434,6 +566,33 @@ class ReportChartRibbonGuiAcceptanceTest {
 		});
 		click(robot, box);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !chooser.isPopupVisible() && id.equals(legendFilter(chooser))), "legend choice was not committed");
+	}
+
+	private void assertCompactLowerPickerCaption(Robot robot, String currentId) throws Exception {
+		var picker = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker");
+		assertTrue(onEdt(() -> {
+			var compactGroup = SwingUtilities.getAncestorOfClass(javax.swing.JPopupMenu.class, picker);
+			return compactGroup != null && compactGroup.isShowing();
+		}), "840 px must exercise the real collapsed group instead of the wide control");
+		assertLowerPickerCaption(robot, currentId);
+	}
+
+	private void assertLowerPickerCaption(Robot robot, String currentId) throws Exception {
+		assertPickerCaption(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonDetailsViewPicker"), currentId);
+	}
+
+	private void assertPickerCaption(AbstractButton picker, String currentId) throws Exception {
+		String label = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString(currentId + ".text");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> label.equals(picker.getAccessibleContext().getAccessibleDescription())
+				&& (label.equals(picker.getText()) || label.startsWith(picker.getText().replace("…", "")))),
+				"the displayed lower-view selection must name " + label
+						+ " (actual text=" + onEdt(picker::getText)
+						+ ", accessible description=" + onEdt(() -> picker.getAccessibleContext().getAccessibleDescription()) + ")");
+	}
+
+	private static void press(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
 	}
 
 	private static <T extends Component> T showing(Container parent, Class<T> kind) {

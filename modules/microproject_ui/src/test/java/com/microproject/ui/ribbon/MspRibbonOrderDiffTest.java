@@ -300,7 +300,6 @@ class MspRibbonOrderDiffTest {
 		Map.entry("TabView/TablesGallery", "views have no named table definitions to switch; columns are edited per view"),
 		Map.entry("TabView/TimescaleLabel", "static label control is not supported by the ribbon; the Timescale list shows the current value"),
 		Map.entry("TabView/GalleryTimelineView", "the lower pane offers only the Timeline and Details check boxes; no lower-pane view picker exists"),
-		Map.entry("TabView/ViewDetailsGallery", "the lower pane offers only the Details check box; no lower-pane view picker exists"),
 		Map.entry("TabView/WindowNew", "one document frame per project (addProjectFrame reuses it); a second window on the same project is not supported"),
 		Map.entry("TabView/HideWindowMenu", "the frame manager has no hidden-window state to back Hide/Unhide"),
 		Map.entry("HelpTab/OfficeFeedbackHelpTab", "Office feedback service is outside the standalone desktop goal"),
@@ -352,9 +351,6 @@ class MspRibbonOrderDiffTest {
 		Map.entry("RibbonCCPMNetwork", after("CalendarViewGallery", "CCPM view, a supported extension")),
 		Map.entry("RibbonRBS", after("ResourceSheetViewGallery", "RBS view; no Microsoft gallery entry point")),
 		Map.entry("RibbonProjects", after("ResourceSheetViewGallery", "projects view; no Microsoft gallery entry point")),
-		Map.entry("RibbonResourceForm", after("FormViewShow", "read-only Resource Form shortcut after Details")),
-		Map.entry("RibbonTaskForm", after("FormViewShow", "direct Task Form choice after the Details checkbox; Project uses a gallery")),
-		Map.entry("RibbonTaskDetailsForm", after("FormViewShow", "direct Task Details Form choice after the Details checkbox; Project uses a gallery")),
 		Map.entry("RibbonPrivacyMask", after("WindowsArrangeAll", "window-level display toggle")),
 				Map.entry("RibbonAboutMicroProject", after(END, "product About; no Microsoft control mapped")));
 
@@ -451,6 +447,7 @@ class MspRibbonOrderDiffTest {
 	 * reason. Items listed in {@link #ITEM_CONTROLS} are always checked.
 	 */
 	private static final Map<String, String> UNORDERED_ITEM_POPUPS = Map.ofEntries(
+		Map.entry("RibbonDetailsViewPicker", "known lower-view choices; Microsoft complete menu list is not verified"),
 		Map.entry("RibbonResourceGraphData",
 			"the menu lists the ten Graph options; the published control list gives GraphViewGallery no children"),
 		Map.entry("RibbonClear",
