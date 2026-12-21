@@ -253,11 +253,21 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 				"Tracking layout should paint a narrower current bar without taking the other view's color");
 			selectTab(app, "GanttChartFormat.contextualTitle");
 			styleDialog(app, "RibbonLayout", "Tracking", null, false);
+			selectTab(app, "ViewRibbonTask.title");
+			clickRibbon(app, "RibbonTrackingGantt");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> com.microproject.ui.menu.MenuActionConstants.ACTION_TRACKING_GANTT
+					.equals(app.manager().getCurrentFrame().getTopViewId()))
+				&& coloredRows(app, true) > 0 && magentaRows(app) == 0,
+				"the actual Tracking Gantt must paint its own green task override after reopen, not Standard's magenta");
 			assertArrayEquals(bytes, Files.readAllBytes(file));
 		}
 	}
 
 	private static int magentaRows(GuiProjectWindow app) {
+		return coloredRows(app, false);
+	}
+
+	private static int coloredRows(GuiProjectWindow app, boolean green) {
 		Rectangle bounds = onEdt(() -> {
 			var chart = app.manager().getCurrentFrame().getGanttView().getGantt();
 			var visible = chart.getVisibleRect();
@@ -273,7 +283,7 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 			for (int x = 0; x < shot.getWidth(); x++) {
 				int rgb = shot.getRGB(x, y);
 				int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
-				if (r > g + 65 && b > g + 55 && ++matches >= 6) { rows++; break; }
+				if ((green ? g > r + 100 && g > b + 85 : r > g + 65 && b > g + 55) && ++matches >= 6) { rows++; break; }
 			}
 		}
 		return rows;
