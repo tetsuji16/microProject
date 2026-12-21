@@ -609,6 +609,18 @@ public final class FlatUiSupport {
 			button.getVerticalTextPosition(), button.getHorizontalTextPosition(),
 			view, icon, label, button.getIconTextGap());
 		var modelArea = ribbonSplitArrowBounds(button);
+		if (button.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey) instanceof javax.swing.text.View html) {
+			var copy = (Graphics2D) g2.create();
+			try {
+				if (copy.getClip() == null)
+					copy.setClip(0, 0, area.width, area.height);
+				label.translate(area.x - modelArea.x, area.y - modelArea.y);
+				html.paint(copy, label);
+			} finally {
+				copy.dispose();
+			}
+			return;
+		}
 		g2.setColor(button.getForeground());
 		javax.swing.plaf.basic.BasicGraphicsUtils.drawStringUnderlineCharAt(button, g2, visibleText,
 			button.getDisplayedMnemonicIndex(), area.x + label.x - modelArea.x,

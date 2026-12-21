@@ -1211,7 +1211,14 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical ribbon painting needs a desktop.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		var factory = manager.getRibbonFactory();
+		var full = factory.createModel(MenuManager.STANDARD_RIBBON);
+		var tab = full.getTabs().stream().filter(t -> "ViewRibbonTask".equals(t.getId())).findFirst().orElseThrow();
+		var band = tab.getBands().stream().filter(b -> "ViewTaskRibbonBand".equals(b.getId())).findFirst().orElseThrow();
+		// Retain the production tab and band while allowing the large presentation to fit the desktop.
+		var fixture = new com.microproject.ribbon.SwingRibbonModel(full.getId(), java.util.List.of(
+			new com.microproject.ribbon.SwingRibbonModel.RibbonTab(tab.getId(), tab.getTitle(), java.util.List.of(band))), java.util.List.of());
+		JPanel host = factory.createPanel(fixture, null);
 		show(host, 1200, true);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(50);
