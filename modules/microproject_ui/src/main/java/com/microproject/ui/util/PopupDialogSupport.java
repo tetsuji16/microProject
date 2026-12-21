@@ -48,9 +48,33 @@ public final class PopupDialogSupport {
 
 	public static void bindEscapeToDispose(JDialog dialog) {
 		bindRootPaneAction(dialog.getRootPane(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ESCAPE_ACTION_KEY, event -> {
+			// A dialog root binding can precede the look-and-feel menu binding. Let Esc dismiss
+			// only this dialog's transient popup; the next Esc can still cancel the dialog.
+			if (dismissOwnedPopup(dialog)) return;
 			dialog.setVisible(false);
 			dialog.dispose();
 		});
+	}
+
+	/** Bind a direct command menu in a dialog which normally closes on Escape. */
+	public static void bindDirectMenu(javax.swing.JButton opener, javax.swing.JPopupMenu menu, Runnable show) {
+		menu.putClientProperty("microproject.directDialogMenu", Boolean.TRUE);
+		opener.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(opener, menu, show));
+	}
+
+	private static boolean dismissOwnedPopup(JDialog dialog) {
+		javax.swing.MenuSelectionManager menus = javax.swing.MenuSelectionManager.defaultManager();
+		javax.swing.MenuElement[] path = menus.getSelectedPath();
+		for (int index = path.length - 1; index >= 0; index--) {
+			if (!(path[index] instanceof javax.swing.JPopupMenu popup)) continue;
+			// Never intercept a combo, a submenu or another window's popup.
+			if (!Boolean.TRUE.equals(popup.getClientProperty("microproject.directDialogMenu"))
+				|| !popup.isShowing() || popup.getInvoker() == null
+				|| javax.swing.SwingUtilities.getWindowAncestor(popup.getInvoker()) != dialog) return false;
+			menus.clearSelectedPath();
+			return true;
+		}
+		return false;
 	}
 
 	public static void bindEscapeToOptionPane(JDialog dialog, JOptionPane optionPane, int escapeResult) {

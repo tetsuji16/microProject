@@ -448,7 +448,26 @@ class DefaultFrameManagerGuiAcceptanceTest {
 			assertFalse(first.isActive() || first.isVisible());
 		});
 
-		SwingUtilities.invokeAndWait(() -> manager[0].arrangeAll(FrameManager.WindowArrangement.HORIZONTAL));
+		var arrange = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() ->
+			(javax.swing.JButton) java.util.Arrays.stream(manager[0].getProjectComboPanel().getComponents())
+				.filter(component -> "windowArrangementMenu".equals(component.getName())).findFirst().orElseThrow());
+		WindowAcceptanceAssertions.clickComponent(robot, arrange);
+		GuiAcceptanceSupport.await(() -> WindowAcceptanceAssertions.openPopupOf(arrange) != null, "Windows menu didn't open");
+		WindowAcceptanceAssertions.clickComponent(robot, arrange);
+		GuiAcceptanceSupport.await(() -> WindowAcceptanceAssertions.openPopupOf(arrange) == null,
+			"repeated Windows button must close its menu");
+		WindowAcceptanceAssertions.assertKeyboardMenuCycle(robot, arrange);
+		SwingUtilities.invokeAndWait(() -> {
+			assertSame(second, manager[0].getSelectedFrame());
+			assertEquals(FrameManager.WindowArrangement.SINGLE, manager[0].getCurrentArrangement());
+		});
+		WindowAcceptanceAssertions.clickComponent(robot, arrange);
+		GuiAcceptanceSupport.await(() -> WindowAcceptanceAssertions.openPopupOf(arrange) != null, "Windows menu didn't reopen");
+		var horizontal = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() ->
+			java.util.Arrays.stream(WindowAcceptanceAssertions.openPopupOf(arrange).getComponents())
+				.filter(entry -> entry instanceof javax.swing.JMenuItem item && "arrangeHORIZONTAL".equals(item.getName()))
+				.map(javax.swing.JMenuItem.class::cast).findFirst().orElseThrow());
+		WindowAcceptanceAssertions.clickComponent(robot, horizontal);
 		GuiAcceptanceSupport.await(() -> manager[0].getCurrentArrangement() == FrameManager.WindowArrangement.HORIZONTAL,
 				"horizontal arrangement was not applied");
 		capture(robot, "msp-window-switch-horizontal.png");

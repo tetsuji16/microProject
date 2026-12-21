@@ -907,13 +907,18 @@ try {
     # Full discovery includes these journeys already. Keep the curated smoke
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissesWithoutSelectingAReport',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.splitAndCommandDisclosuresDoNotDispatchOnDismissal',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs',
       'com.microproject.ui.view.spreadsheet.TaskTextInputGuiAcceptanceTest.firstHalfTimeResourcePreservesFixedWork',
       'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.robotCanSeeAndUseAnUpperLinkEdgeWithoutChangingProgress',
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
+      'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartNamedFilterDismissalAndClearOnlyAffectTheFocusedDocumentPane',
       'com.microproject.ui.frame.RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryRejectsQueuedSelectionsAfterHistoryOrDocumentChanges',
@@ -928,7 +933,11 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
+      'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest.titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes',
+      'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.resetSelectedTabAndResetAllRestoreOnlyTheirOwnScope',
+      'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.exportResetImportAndApplyRestoreTheCustomization',
+      'com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest.robotSwitchesBetweenTwoOpenProjectsWithoutMixingFrames',
       'com.microproject.ui.frame.NetworkCalendarRibbonGuiAcceptanceTest.networkAndCalendarFormatTabsActOnTheirViews'
     )
     Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, task-table Ctrl+F1 / Help, locale/format, legacy POD, and document-owned dialogs / Save As (Japanese 100%).'

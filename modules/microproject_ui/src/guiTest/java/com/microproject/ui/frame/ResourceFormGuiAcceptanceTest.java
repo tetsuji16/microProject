@@ -140,7 +140,7 @@ class ResourceFormGuiAcceptanceTest {
 	}
 
 	private static void openForm(GuiProjectWindow window) throws Exception {
-		click(window.robot(), screenBounds(RibbonGuiSupport.findVisibleOrExpand(window.robot(), window.window(), "RibbonResourceForm")));
+		click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonResourceForm")));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> find(window, "ResourceForm.assignments") instanceof JList<?>),
 			"Resource Form did not open");
 	}

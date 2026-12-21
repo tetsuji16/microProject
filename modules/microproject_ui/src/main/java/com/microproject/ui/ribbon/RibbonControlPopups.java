@@ -190,7 +190,7 @@ final class RibbonControlPopups {
 			arrow.removeActionListener(listener);
 		}
 		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
+			if (arrow.isShowing() && arrow.isEnabled() && prepareForShow(popup)) {
 				selectNestedPopupPath(menu, popup, selectionManager);
 			}
 		});
@@ -243,6 +243,14 @@ final class RibbonControlPopups {
 			for (String property : new String[] { "text", "icon", "toolTipText", "enabled", "mnemonic", "actionCommand" }) {
 				source.addPropertyChangeListener(property, event -> copyPresentation());
 			}
+			if (splitHost && source.getClientProperty(ARROW_BUTTON_PROPERTY) instanceof AbstractButton arrow)
+				arrow.addPropertyChangeListener("enabled", event -> copyPresentation());
+			// A dropdown updates its full accessible value separately from its abbreviated
+			// text. The latter may not change (e.g. two values share the same prefix).
+			source.getAccessibleContext().addPropertyChangeListener(event -> {
+				if (javax.accessibility.AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY.equals(event.getPropertyName()))
+					getAccessibleContext().setAccessibleDescription(source.getAccessibleContext().getAccessibleDescription());
+			});
 			putClientProperty(CONTROL_KIND_PROPERTY, source.getClientProperty(CONTROL_KIND_PROPERTY));
 			putClientProperty(POPUP_PROPERTY, popup);
 			putClientProperty(KEY_TIP_PROPERTY, splitHost ? null : source.getClientProperty(KEY_TIP_PROPERTY));
@@ -277,7 +285,8 @@ final class RibbonControlPopups {
 			setText(splitHost ? null : source.getText());
 			setIcon(splitHost ? null : source.getIcon());
 			setToolTipText(source.getToolTipText());
-			setEnabled(source.isEnabled());
+			setEnabled(splitHost && source.getClientProperty(ARROW_BUTTON_PROPERTY) instanceof AbstractButton arrow
+				? arrow.isEnabled() : source.isEnabled());
 			setMnemonic(source.getMnemonic());
 			setActionCommand(splitHost ? null : source.getActionCommand());
 			setFont(source.getFont());
@@ -535,7 +544,9 @@ final class RibbonControlPopups {
 				popup.addSeparator();
 				continue;
 			}
-			JMenuItem item = new JMenuItem(commandSource.createAction(itemId));
+			Action action = commandSource.createAction(itemId);
+			JMenuItem item = "checkBox".equals(text.apply(itemId + ".popupItem"))
+				? new javax.swing.JCheckBoxMenuItem(action) : new JMenuItem(action);
 			String itemText = text.apply(itemId + ".text");
 			item.setText(itemText == null ? itemId : itemText);
 			String tooltip = text.apply(itemId + ".tooltip");
@@ -711,6 +722,7 @@ final class RibbonControlPopups {
 	static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup, Runnable show) {
 		class Toggle implements ActionListener, PopupMenuListener {
 			private java.awt.event.MouseEvent dismissedBy;
+			private long popupGeneration;
 
 			@Override
 			public void popupMenuCanceled(PopupMenuEvent event) {
@@ -722,10 +734,39 @@ final class RibbonControlPopups {
 				} else {
 					dismissedBy = null;
 				}
+				if (java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.KeyEvent key
+					&& key.getID() == java.awt.event.KeyEvent.KEY_PRESSED
+					&& key.getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
+					restoreAbandonedFocusAfterEscape();
+				}
+			}
+
+			private void restoreAbandonedFocusAfterEscape() {
+				javax.swing.JRootPane root = javax.swing.SwingUtilities.getRootPane(trigger);
+				java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(trigger);
+				java.awt.KeyboardFocusManager focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				if (root == null || owner == null || focus.getActiveWindow() != owner || focus.getFocusedWindow() != owner) {
+					return;
+				}
+				long generation = popupGeneration;
+				// Swing may leave keyboard focus on the bare root after dismissing a popup.
+				// Let native focus/menus settle first; never reclaim another control's focus.
+				javax.swing.SwingUtilities.invokeLater(() -> {
+					if (generation == popupGeneration && !popup.isVisible() && root.isFocusOwner()
+						&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0
+						&& trigger.isShowing() && trigger.isEnabled() && trigger.isFocusable()
+						&& !trigger.getVisibleRect().isEmpty() && javax.swing.SwingUtilities.getRootPane(trigger) == root
+						&& javax.swing.SwingUtilities.getWindowAncestor(trigger) == owner
+						&& focus.getActiveWindow() == owner && focus.getFocusedWindow() == owner
+						&& !trigger.requestFocusInWindow()) {
+						trigger.requestFocus();
+					}
+				});
 			}
 
 			@Override
 			public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
+				popupGeneration++;
 				dismissedBy = null;
 			}
 
@@ -834,14 +875,26 @@ final class RibbonControlPopups {
 		arrow.setBorderPainted(false);
 		arrow.setContentAreaFilled(false);
 		arrow.setOpaque(false);
-		arrow.setEnabled(button.isEnabled());
+		// Inspector mixes a task-only primary action with document-level diagnostics.
+		// Other split buttons keep their established primary/arrow enablement.
+		boolean diagnostics = "RibbonTaskInspector".equals(commandId);
+		Runnable syncEnabled = () -> arrow.setEnabled(diagnostics
+			? java.util.Arrays.stream(popup.getComponents()).anyMatch(item -> item instanceof JMenuItem && item.isEnabled())
+			: button.isEnabled());
+		if (diagnostics) {
+			for (java.awt.Component item : popup.getComponents())
+				if (item instanceof JMenuItem)
+					item.addPropertyChangeListener("enabled", event -> syncEnabled.run());
+		} else {
+			button.addPropertyChangeListener("enabled", event -> syncEnabled.run());
+		}
+		syncEnabled.run();
 		arrow.getAccessibleContext().setAccessibleName(button.getText() == null ? commandId : button.getText());
-		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
+		arrow.addActionListener(popupToggle(arrow, popup, () -> {
+			if (arrow.isShowing() && arrow.isEnabled() && prepareForShow(popup)) {
 				popup.show(button, 0, button.getHeight());
 			}
-		});
-		button.addPropertyChangeListener("enabled", event -> arrow.setEnabled(button.isEnabled()));
+		}));
 		button.putClientProperty(ARROW_BUTTON_PROPERTY, arrow);
 		button.setLayout(null);
 		button.add(arrow);

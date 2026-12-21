@@ -37,6 +37,7 @@ import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListene
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.views.ChartView;
 import com.microproject.document.ObjectEvent;
+import com.microproject.node.transform.ViewConfiguration;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.resource.Resource;
@@ -58,6 +59,7 @@ public class ChartInfo implements Serializable, SelectionNodeListener, ScheduleE
 	ChartView chartView;
 	
 	ChartMode mode = ChartMode.REPORT_CHART;
+	private ViewConfiguration filterConfiguration;
 	List<Object> selectedObjects = new ArrayList<>();
 	ChartModel model;
 	ChartLegend chartLegend;
@@ -174,7 +176,14 @@ public class ChartInfo implements Serializable, SelectionNodeListener, ScheduleE
 	public ChartMode getMode() {
 		return mode;
 	}
+	/** Shared by the legend, named-filter action and resource projection of this chart only. */
+	public ViewConfiguration getFilterConfiguration() {
+		if (filterConfiguration == null)
+			filterConfiguration = ViewConfiguration.createLocalView(mode.getViewAction());
+		return filterConfiguration;
+	}
 	public void setMode(ChartMode mode) {
+		if (this.mode != mode) filterConfiguration = null;
 		this.mode = mode;
 		histogram = mode.isResourceGraph();
 	}
