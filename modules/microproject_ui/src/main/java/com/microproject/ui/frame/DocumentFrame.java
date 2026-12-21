@@ -887,6 +887,9 @@ public class DocumentFrame extends NamedFrame implements
 		private final Object impl;
 		private final int row;
 		private final int column;
+		/** The chart held the keyboard focus, so restoring the rows must not pull it into the table. */
+		private final boolean focusInChart = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+			.getPermanentFocusOwner() instanceof com.microproject.ui.view.gantt.Gantt;
 
 		private SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
 				List<Node> selectedNodes) {
@@ -935,7 +938,8 @@ public class DocumentFrame extends NamedFrame implements
 				int targetRow = resolveRow();
 				if (targetRow < 0 || targetRow >= spreadSheet.getRowCount() || column >= spreadSheet.getColumnCount())
 					return;
-				spreadSheet.requestFocusInWindow();
+				if (!focusInChart)
+					spreadSheet.requestFocusInWindow();
 				spreadSheet.changeSelection(targetRow, column, false, false);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
@@ -961,7 +965,8 @@ public class DocumentFrame extends NamedFrame implements
 					}
 					rows.add(row);
 				}
-				taskSheet.requestFocusInWindow();
+				if (!focusInChart)
+					taskSheet.requestFocusInWindow();
 				taskSheet.clearSelection();
 				taskSheet.setRowHeaderSelectionActive(true);
 				taskSheet.getSelectionModel().setSelectionInterval(rows.getFirst(), rows.getFirst());
