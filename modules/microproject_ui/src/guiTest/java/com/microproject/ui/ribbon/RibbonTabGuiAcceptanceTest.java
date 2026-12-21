@@ -1235,6 +1235,8 @@ class RibbonTabGuiAcceptanceTest {
 		// Compare the physical text lane, away from the divider and the right-edge chevron.
 		Rectangle caption = new Rectangle(arrowBounds.x + 4, arrowBounds.y + 2,
 			arrowBounds.width - 24, arrowBounds.height - 4);
+		SwingUtilities.invokeAndWait(() -> body.setSelected(true));
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "Gantt must be selected before checking its caption");
 		robot.mouseMove(Math.max(0, bodyBounds.x - 2), bodyBounds.y + bodyBounds.height + 6);
 		robot.waitForIdle();
 		int initialInk = captionInk(robot, caption);
@@ -1242,12 +1244,14 @@ class RibbonTabGuiAcceptanceTest {
 		robot.mouseMove(arrowBounds.x + arrowBounds.width / 3, arrowBounds.y + arrowBounds.height / 2);
 		robot.waitForIdle();
 		assertTrue(onEdt(() -> arrow.getModel().isRollover()), "pointer did not reach the arrow");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "arrow hover must preserve selection");
 		robot.waitForIdle();
 		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "arrow hover erased the large Gantt caption");
 		String action = manager.getToolBarFactory().getActionStringFromId("RibbonGantt");
 		int before = actions.count(action);
 		clickCommand(robot, arrow);
 		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == body, "the arrow did not open its own menu");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "opening the menu must preserve selection");
 		robot.waitForIdle();
 		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "opening the arrow menu erased the caption");
 		assertEquals(before, actions.count(action), "arrow must not execute primary Gantt");
