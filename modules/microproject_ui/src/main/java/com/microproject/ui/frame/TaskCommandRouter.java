@@ -324,7 +324,7 @@ final class TaskCommandRouter implements MenuActionConstants {
 	 * the Timeline's selected tasks while the Timeline is the top view, otherwise the table selection.
 	 */
 	private EditableTaskTargets resolveViewTaskTargets(CommandId command, String lockLabel) {
-		return ACTION_TIMELINE.equals(frame.getTopViewId())
+		return ACTION_TIMELINE.equals(frame.getRibbonContextViewId())
 			? resolveTimelineTaskTargets(command, lockLabel)
 			: resolveEditableTaskTargets(command, lockLabel);
 	}

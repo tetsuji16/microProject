@@ -37,6 +37,8 @@ public enum RibbonActivation {
 	COMMAND(false, false),
 	/** Opens a dialog or window; the control returns to its normal look. */
 	DIALOG(false, true),
+	/** Operates an embedded task pane without opening a new window or latching the launcher. */
+	DOCKED_PANE(false, true),
 	/** Opens a popup anchored to the control; the control looks pressed while the popup is open. */
 	POPUP(false, true),
 	/** Flips an on/off state; the control stays highlighted while the state is on. */
@@ -64,7 +66,7 @@ public enum RibbonActivation {
 		return keepsPressedState;
 	}
 
-	/** True when the click opens a dialog, popup or Backstage page instead of changing the document directly. */
+	/** True when the click opens a dialog, docked pane, popup or Backstage page instead of changing the document directly. */
 	public boolean opensSurface() {
 		return opensSurface;
 	}

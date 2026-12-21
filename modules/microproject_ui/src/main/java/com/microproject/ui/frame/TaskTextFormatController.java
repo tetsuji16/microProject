@@ -111,7 +111,7 @@ final class TaskTextFormatController {
 	List<Task> selectedFormattableTasks() {
 		if (project() == null || project().isReadOnly())
 			return List.of();
-		if (MenuActionConstants.ACTION_TIMELINE.equals(frame.getTopViewId())) {
+		if (MenuActionConstants.ACTION_TIMELINE.equals(frame.getRibbonContextViewId())) {
 			TimelineDialogBox timeline = frame.getEmbeddedTimelineDialog();
 			if (timeline == null)
 				return List.of();

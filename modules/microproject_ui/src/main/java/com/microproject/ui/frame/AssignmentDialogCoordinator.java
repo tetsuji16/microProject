@@ -32,6 +32,11 @@ final class AssignmentDialogCoordinator {
 		dialog.setVisible(true);
 	}
 
+	void taskSheetChanged(DocumentFrame owner) {
+		if (dialog != null)
+			dialog.taskSheetChanged(owner);
+	}
+
 	void selectionChanged(SelectionNodeEvent event) {
 		if (dialog != null)
 			dialog.selectionChanged(event);

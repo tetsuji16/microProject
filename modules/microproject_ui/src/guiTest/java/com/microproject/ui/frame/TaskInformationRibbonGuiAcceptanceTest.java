@@ -3170,7 +3170,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int secondRow = sheet.taskNodeToViewRow(project.getTaskModel().search(second));
 		assertTrue(firstRow >= 0 && secondRow >= 0);
 		clickUntilSelected(robot, window, sheet, firstRow, 1);
-		click(robot, findShowingButtonByCommand("RibbonTaskForm"));
+		click(robot, RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonTaskForm"));
 		assertEquals("First task form row", visibleTaskFormName(frame));
 		var undo = project.getUndoController();
 		for (String key : java.util.List.of("cancel", "ok")) {
@@ -3282,6 +3282,58 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
 			.filter(field -> "Field.name".equals(field.getName())).findFirst().orElseThrow().getText()));
 		return name.get();
+	}
+
+	@Test
+	void robotTaskDetailsFormEditsPercentCompleteAsOneUndoStep() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		NormalTask first = createTask();
+		Project project = first.getOwningProject();
+		first.setName("Details form row");
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1580, 820));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "Robot click did not select the View tab");
+
+		DocumentFrame frame = manager.getCurrentFrame();
+		SpreadSheet sheet = frame.getTopSpreadSheet();
+		int firstRow = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
+		assertTrue(firstRow >= 0);
+		clickUntilSelected(robot, window, sheet, firstRow, 1);
+		click(robot, RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonTaskDetailsForm"));
+		GuiAcceptanceSupport.await(() -> frame.getMainView().getBottomComponent()
+			instanceof com.microproject.ui.view.views.TaskFormView form && form.isShowing()
+			&& "TaskDetailsForm".equals(form.getViewName()), "Task Details Form is not visible");
+		findInTaskForm(frame, "Field.deadline");
+		findInTaskForm(frame, "Field.constraintType");
+		var undo = project.getUndoController();
+		click(robot, findInTaskForm(frame, "Field.percentComplete"));
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_5);
+		robot.keyRelease(KeyEvent.VK_5);
+		robot.keyPress(KeyEvent.VK_0);
+		robot.keyRelease(KeyEvent.VK_0);
+		robot.waitForIdle();
+		assertEquals(0.0d, first.getPercentComplete(), 1e-9, "typing alone must not commit");
+		click(robot, findInTaskForm(frame, "TaskForm.button.ok"));
+		assertEquals(0.5d, first.getPercentComplete(), 0.01d);
+		SwingUtilities.invokeAndWait(() -> undo.undo());
+		assertEquals(0.0d, first.getPercentComplete(), 1e-9);
+		SwingUtilities.invokeAndWait(() -> undo.redo());
+		assertEquals(0.5d, first.getPercentComplete(), 0.01d);
+		SwingUtilities.invokeAndWait(() -> undo.undo());
+		assertEquals(0.0d, first.getPercentComplete(), 1e-9);
 	}
 
 	@Test
@@ -7950,6 +8002,76 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void physicalTaskInspectorDiagnosticsAreAvailableWithoutATask() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop session required");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		Project empty = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("Empty inspection", undo), undo);
+		empty.initialize(false, false);
+		showProject(empty);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1320, 760));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		clickAndAwaitSelected(robot, findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("TaskRibbonTask.title")), "Task ribbon must open on an empty project");
+		AbstractButton launcher = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
+		assertFalse(launcher.isEnabled(), "Blank project has no task to inspect");
+		JPopupMenu popup = openTaskInspectorMenu(robot);
+		assertFalse(popup.getComponent(0).isEnabled(), "Menu Inspect must also require a task");
+		assertTrue(popup.getComponent(1).isEnabled(), "Document-level Warnings must be available");
+		assertTrue(popup.getComponent(2).isEnabled(), "Document-level Suggestions must be available");
+		assertTrue(popup.getComponent(3).isEnabled(), "Document-level Ignored Problems must be available");
+		assertFalse(manager.getCurrentFrame().taskInspectorVisible());
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "Escape must close diagnostics without opening the pane");
+		var prefs = manager.getPreferences();
+		boolean warnings = prefs.isShowTaskWarnings();
+		try {
+			click(robot, (JMenuItem) openTaskInspectorMenu(robot).getComponent(1));
+			GuiAcceptanceSupport.await(() -> prefs.isShowTaskWarnings() != warnings,
+				"Document diagnostics must remain executable from a blank project");
+			assertFalse(manager.getCurrentFrame().taskInspectorVisible());
+		} finally {
+			prefs.setShowTaskWarnings(warnings);
+		}
+		var owningFrame = manager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> {
+			// This fixture is freshly constructed and unregistered; close it as a clean document.
+			empty.setDirty(false);
+			empty.setGroupDirty(false);
+			manager.closeDocumentWindow(owningFrame);
+		});
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() == null, "Fixture close must reach the no-document state");
+		assertFalse(launcher.isShowing(), "No-document ribbon must not expose this document action");
+	}
+
+	private JPopupMenu openTaskInspectorMenu(Robot robot) throws Exception {
+		AbstractButton launcher = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
+		AbstractButton arrow = UiComponentWalker.flatten(launcher).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> "microproject.ribbon.controlMenuButton.RibbonTaskInspector".equals(button.getName()))
+			.findFirst().orElseThrow(() -> new AssertionError("Inspect Task has no diagnostic dropdown"));
+		click(robot, arrow);
+		java.util.concurrent.atomic.AtomicReference<JPopupMenu> result = new java.util.concurrent.atomic.AtomicReference<>();
+		GuiAcceptanceSupport.await(() -> {
+			for (MenuElement entry : MenuSelectionManager.defaultManager().getSelectedPath()) {
+				if (entry instanceof JPopupMenu popup && popup.isShowing()
+					&& "microproject.ribbon.controlMenu.RibbonTaskInspector".equals(popup.getName())) {
+					result.set(popup);
+					return true;
+				}
+			}
+			return false;
+		}, "Inspector menu did not open");
+		return result.get();
+	}
+
+	@Test
 	@GuiJourney(InputMechanism.TASK_ROW_CLICK)
 	void physicalTaskInspectorFollowsSelectionAndNavigatesOnlyVisiblePredecessors() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
@@ -7970,8 +8092,22 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Assignment successorAssignment = AssignmentService.getInstance().newAssignment(
 			successor, inspectorResource, 1D, 0L, this);
 		project.recalculate();
-		showProject(project);
-		SwingUtilities.invokeAndWait(() -> window.setSize(1320, 760));
+		NormalTask otherTask = createTask();
+		otherTask.getOwningProject().setName("Inspector inactive document");
+		otherTask.setIgnoreWarnings(true);
+		successor.setIgnoreWarnings(true);
+		showProject(otherTask.getOwningProject());
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(project));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getProject() == project,
+			"Inspector fixture must have the intended document active");
+		DocumentFrame owningFrame = manager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> {
+			window.setAlwaysOnTop(false);
+			window = (MainRibbonFrame) SwingUtilities.getWindowAncestor(owningFrame.getActiveSpreadSheet());
+			window.setSize(1320, 760);
+			window.setAlwaysOnTop(true);
+			window.toFront();
+		});
 		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null
 				&& manager.getCurrentFrame().getActiveSpreadSheet() != null,
 			"the task Inspector project did not become visible");
@@ -7982,7 +8118,49 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(robot, window, sheet, rowForTask(sheet, successor), nameColumn(sheet));
 		clickAndAwaitSelected(robot, findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("TaskRibbonTask.title")), "Robot click did not select the Task ribbon tab");
-		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
+		var preferences = manager.getPreferences();
+		boolean initialWarnings = preferences.isShowTaskWarnings();
+		boolean initialSuggestions = preferences.isShowTaskSuggestions();
+		boolean dirtyBeforeMenu = project.needsSaving();
+		boolean undoBeforeMenu = project.getUndoController().canUndo();
+		var originalWindows = java.util.Arrays.stream(Window.getWindows())
+			.filter(w -> w.isShowing() && (w instanceof java.awt.Frame || w instanceof Dialog)).toList();
+		JPopupMenu inspectorMenu = openTaskInspectorMenu(robot);
+		assertEquals(4, inspectorMenu.getComponentCount());
+		assertFalse(owningFrame.taskInspectorVisible(), "Opening the dropdown must not open the pane");
+		assertEquals(originalWindows, java.util.Arrays.stream(Window.getWindows())
+			.filter(w -> w.isShowing() && (w instanceof java.awt.Frame || w instanceof Dialog)).toList());
+		assertTrue(owningFrame.getSelectedImpls(false).contains(successor));
+		assertEquals(dirtyBeforeMenu, project.needsSaving());
+		assertEquals(undoBeforeMenu, project.getUndoController().canUndo());
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !inspectorMenu.isShowing(), "Escape did not dismiss the menu");
+		assertFalse(owningFrame.taskInspectorVisible());
+		try {
+			for (int pass = 0; pass < 2; pass++) {
+				boolean expectedWarnings = preferences.isShowTaskWarnings();
+				var warning = (javax.swing.JCheckBoxMenuItem) openTaskInspectorMenu(robot).getComponent(1);
+				assertEquals(expectedWarnings, warning.isSelected(), "Warnings check must reflect its preference on reopen");
+				click(robot, warning);
+				GuiAcceptanceSupport.await(() -> preferences.isShowTaskWarnings() != expectedWarnings,
+					"Warnings click did not change the real preference");
+				boolean expectedSuggestions = preferences.isShowTaskSuggestions();
+				var suggestion = (javax.swing.JCheckBoxMenuItem) openTaskInspectorMenu(robot).getComponent(2);
+				assertEquals(expectedSuggestions, suggestion.isSelected(), "Suggestions check must reflect its preference on reopen");
+				click(robot, suggestion);
+				GuiAcceptanceSupport.await(() -> preferences.isShowTaskSuggestions() != expectedSuggestions,
+					"Suggestions click did not change the real preference");
+			}
+			assertEquals(initialWarnings, preferences.isShowTaskWarnings());
+			assertEquals(initialSuggestions, preferences.isShowTaskSuggestions());
+		} finally {
+			preferences.setShowTaskWarnings(initialWarnings);
+			preferences.setShowTaskSuggestions(initialSuggestions);
+		}
+		assertEquals(dirtyBeforeMenu, project.needsSaving(), "Display preferences must not edit tasks");
+		assertEquals(undoBeforeMenu, project.getUndoController().canUndo(), "Display preferences must not add task Undo");
+		click(robot, (JMenuItem) openTaskInspectorMenu(robot).getComponent(0));
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().taskInspectorVisible()
 				&& manager.getCurrentFrame().getSelectedImpls(false).contains(successor),
 			"Inspect Task did not open its pane for the selected task");
@@ -8027,7 +8205,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		boolean assignmentUndoBefore = project.getUndoController().canUndo();
 		long[] assignmentScheduleBefore = { predecessor.getStart(), predecessor.getEnd(),
 			successor.getStart(), successor.getEnd() };
-		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
+		RibbonGuiSupport.clickSplitPrimary(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInspector"));
 		GuiAcceptanceSupport.await(() -> !manager.getCurrentFrame().taskInspectorVisible(),
 			"the existing Task Inspector must close before opening it from an assignment row");
 		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame()
@@ -8045,7 +8223,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		AbstractButton inspectorButton = findVisibleOrOverflowButton(robot, "RibbonTaskInspector");
 		GuiAcceptanceSupport.await(inspectorButton::isEnabled,
 			"Task Inspector must remain enabled for a selected Task Usage assignment");
-		click(robot, inspectorButton);
+		RibbonGuiSupport.clickSplitPrimary(robot, inspectorButton);
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().taskInspectorVisible()
 				&& taskInspectorTitleContains("Inspector successor"),
 			"Task Inspector did not resolve the selected assignment row to its owning task");
@@ -8120,6 +8298,55 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"hidden predecessor navigation must preserve the selected task identity");
 		assertEquals(dirtyBeforeHiddenClick, project.needsSaving(), "hidden navigation must not mutate the project");
 		assertEquals(undoBeforeHiddenClick, project.getUndoController().canUndo(), "hidden navigation must not change Undo history");
+		SwingUtilities.invokeAndWait(() -> successor.setManualDates(predecessor.getStart(), predecessor.getEnd()));
+		assertTrue(com.microproject.model.task.ScheduleDiagnosticsService.hasDependencyConflict(successor),
+			"An actual ignored dependency conflict is required for the display oracle");
+		SpreadSheet diagnosticSheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		assertFalse(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Ignored conflict is initially hidden");
+		boolean dirtyBeforeOverlay = project.needsSaving();
+		boolean undoBeforeOverlay = project.getUndoController().canUndo();
+		JMenuItem ignored = (JMenuItem) openTaskInspectorMenu(robot).getComponent(3);
+		click(robot, ignored);
+		GuiAcceptanceSupport.await(() -> DocumentFrame.showsIgnoredDiagnostics(diagnosticSheet), "Ignored Problems must show the active document's ignored diagnostics");
+		assertTrue(successor.isIgnoreWarnings(), "Viewing ignored problems must not clear the owning task's flag");
+		assertFalse(DocumentFrame.showsIgnoredDiagnostics(manager.getFrameForProject(otherTask.getOwningProject()).getActiveSpreadSheet()),
+			"Inactive document must not inherit the display overlay");
+		assertTrue(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Ignored conflict is visibly distinguished from normal warnings");
+		assertFalse(showsIgnoredConflictIndicator(diagnosticSheet, predecessor), "Non-conflicting task gains no warning");
+		click(robot, (JMenuItem) openTaskInspectorMenu(robot).getComponent(3));
+		assertTrue(showsIgnoredConflictIndicator(diagnosticSheet, successor), "Show again must not hide warnings");
+		assertTrue(successor.isIgnoreWarnings());
+		assertEquals(dirtyBeforeOverlay, project.needsSaving());
+		assertEquals(undoBeforeOverlay, project.getUndoController().canUndo());
+
+		var archive = new java.io.ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project, archive), "MPO must save ignored warning");
+		Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(archive.toByteArray()));
+		assertTrue(taskNamed(reopened, "Inspector successor").isIgnoreWarnings(),
+			"The ignore flag must survive an MPO roundtrip");
+		showProject(reopened);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getProject() == reopened,
+			"Reloaded MPO must own the active document");
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getTopSpreadSheet() != null,
+			"Reloaded document must display its task table");
+		SpreadSheet reopenedSheet = manager.getCurrentFrame().getTopSpreadSheet();
+		assertFalse(DocumentFrame.showsIgnoredDiagnostics(reopenedSheet), "The transient overlay must not survive reopen");
+		assertTrue(otherTask.isIgnoreWarnings());
+	}
+
+	private static boolean showsIgnoredConflictIndicator(SpreadSheet sheet, Task task) throws Exception {
+		java.util.concurrent.atomic.AtomicBoolean has = new java.util.concurrent.atomic.AtomicBoolean();
+		SwingUtilities.invokeAndWait(() -> {
+			var renderer = new com.microproject.ui.view.spreadsheet.renderer.IndicatorsRenderer();
+			var component = renderer.getTableCellRendererComponent(sheet, task, false, false, 0, 0);
+			has.set(UiComponentWalker.flatten(component).stream()
+				.anyMatch(child -> child instanceof JLabel marker && "○".equals(marker.getText())
+					&& Messages.getString("TaskIndicatorsComponent.IgnoredDependencyConflict").replace("<br>", "")
+						.equals(marker.getAccessibleContext().getAccessibleName())));
+		});
+		return has.get();
 	}
 
 	private boolean taskInspectorTitleContains(String text) {
