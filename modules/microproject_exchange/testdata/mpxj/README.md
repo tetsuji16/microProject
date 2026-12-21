@@ -40,3 +40,20 @@ and [WorkingTime element](https://learn.microsoft.com/en-us/office-project/xml-d
 specify the weekday, working-day flag, and time intervals used by the calendar
 fixture assertions. These are document-derived format interpretations, not
 measurements from a Microsoft Project desktop run.
+
+## Legacy view conversion fixtures
+
+The six files below are unmodified MPXJ test data from
+[commit 9b86a4670ae324e67572acec399729ebe1ef3191](https://github.com/joniles/mpxj/tree/9b86a4670ae324e67572acec399729ebe1ef3191/junit/data).
+The [LGPL-2.1 license](LICENSE-LGPL-2.1.txt) applies. They cover Gantt
+formatting, alternate bar styles, saved filters, boolean expressions,
+automatic filters and grouping. The original filenames are retained.
+
+| File | SHA-256 |
+|---|---|
+| mpp12gantt.mpp | 305CE5621AFBA83A8929F20B12FEF4E67C65B610FD910A32A1C80439C6C96BB1 |
+| mpp9barstyle.mpp | E723D9AAC19C2EFEC318BE5ABB464E513BA794B740275F492CD00905899D8A25 |
+| mpp9autofilter-from12.mpp | E8BF611CF529D3668DF4277F76A161E04B7DF1CA8572BD1E53B69229A8EA148D |
+| mpp9filter.mpp | B38595D83B0006E9F22613F8A79F5788542655FC5C9A81D84D879CE560B13C20 |
+| mpp12group.mpp | F2BA8E2F3341367AABA983B5D6673FEAE0E8BC847D4CFF76451906AD097F17BE |
+| mpp9filterlogic.mpp | 7C7E8C95751B09F6A3FA0F21504047EA253984EC45CB8BBEFD7C5A0EC5D51DCF |

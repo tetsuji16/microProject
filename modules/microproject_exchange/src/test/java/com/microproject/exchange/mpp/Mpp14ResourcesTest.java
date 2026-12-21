@@ -40,7 +40,7 @@ class Mpp14ResourcesTest {
 			task.setCost(200);
 		}
 		data.updateStructure();
-		new MppSummary("Project").restore(data);
+		new MppSummary("Project", null).restore(data);
 		var output = new ByteArrayOutputStream();
 		new Mpp14Writer().write(data, output);
 		var read = new MPPReader().read(new ByteArrayInputStream(output.toByteArray()));

@@ -96,8 +96,25 @@ into new Project views. VBA, command bars and embedded objects are excluded.
 For MPP9 and MPP12, the converter maps legacy view records and table
 columns to MPP14. MppLegacyViewsTest compares view and table names,
 column fields, widths and titles. The legacy numeric Duration column
-maps to Scheduled Duration. Legacy Gantt bar styles and timescale settings
-are not converted. Filter and grouping behavior is unverified.
+maps to Scheduled Duration. MppLegacyGanttTest also checks the bar styles,
+individual overrides, label fields, font and grid settings, nonworking time,
+progress lines and three timescale tiers after an intermediate MPO save.
+The tested user-visible settings follow Microsoft's documentation for
+[Gantt bars](https://support.microsoft.com/en-us/project/format-the-bar-chart-of-a-gantt-chart-view)
+and [timescale tiers](https://support.microsoft.com/en-us/project/change-the-timescale-in-a-project-view-in-project-desktop).
+MppLegacyFiltersTest compares named task and resource filters, logical
+expressions, automatic filters, group clauses, order and intervals.
+See [filtering](https://support.microsoft.com/en-us/project/filter-tasks-or-resources)
+and [grouping](https://support.microsoft.com/en-us/project/group-tasks-or-resources).
+The byte layouts are inferred from the fixtures and MPXJ readers.
+
+The comparison covers file properties. It does not establish identical
+rendering or filter execution in Project Desktop. The MPP14 reader exposes
+an empty top tier and grid when a two-tier source omits them. The Duration
+column font can reference Duration Text in the new layout. The group-on
+code is one byte in the MPP14 reader, so higher bits cannot be verified.
+Down-saved MPP9 files with 230-byte grouping rows can expose additional
+indexed groups after conversion. The legacy reader assumes 110-byte rows.
 A local MPO save and reload before MPP14 export preserved all four views
 and tables in mpp9timephasedsegments.mpp and the single view and table
 in task-links-project2007-mpp12.mpp.
@@ -129,7 +146,7 @@ Project can open it.
 Run the standalone checks without installing Project:
 
 ```powershell
-.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*MppLegacyViewsTest" --tests "*MpoMpp*" --tests "*ProjectWriterFactoryTest" --console=plain
+.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*MppLegacy*" --tests "*MpoMpp*" --tests "*ProjectWriterFactoryTest" --console=plain
 ```
 
 Mpp14CorpusTest imports 21 Project 2019 files and compares original and

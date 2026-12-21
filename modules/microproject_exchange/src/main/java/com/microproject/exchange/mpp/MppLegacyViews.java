@@ -42,6 +42,8 @@ final class MppLegacyViews {
 		if (version == 9) {
 			for (String name : List.of("CV_iew", "CFilter", "CGrouping")) convertIndex(output, name);
 		}
+		MppLegacyFilters.convert(output, version);
+		MppLegacyGantt.convert(output, version, project);
 		// MPP9 view rows are 122 bytes, MPP14 uses 138 bytes.
 		if (version == 9) {
 			String prefix = "   214/CV_iew/";
@@ -60,7 +62,8 @@ final class MppLegacyViews {
 				rows.put(data, offset, 122);
 			}
 			output.put(prefix + "FixedData", rows.array());
-			output.put(prefix + "FixedMeta", Mpp14Binary.fixedMeta(10, count, 138));
+			index.putInt(12, rows.capacity());
+			for (int i = 0; i < count; i++) index.putInt(20 + i * 10, i * 138);
 		}
 	}
 

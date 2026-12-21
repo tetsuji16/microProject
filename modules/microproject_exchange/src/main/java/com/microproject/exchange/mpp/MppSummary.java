@@ -14,7 +14,7 @@ import org.mpxj.Task;
 import org.mpxj.TimeUnit;
 
 /** Recreate the Project summary from the current outline, excluding nested subtotals. */
-record MppSummary(String name) {
+record MppSummary(String name, LocalDateTime created) {
 	void restore(ProjectFile data) {
 		if (data.getTaskByUniqueID(0) != null || data.getTasks().isEmpty()) return;
 		var roots = data.getChildTasks().stream().filter(t -> !t.getNull()).toList();
@@ -27,6 +27,7 @@ record MppSummary(String name) {
 		summary.setUniqueID(0);
 		summary.setOutlineLevel(0);
 		summary.setName(name);
+		summary.setCreateDate(created);
 		summary.setSummary(true);
 		summary.setStart(start);
 		summary.setFinish(finish);

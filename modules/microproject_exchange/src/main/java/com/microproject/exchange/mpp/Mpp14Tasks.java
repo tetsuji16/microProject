@@ -111,6 +111,7 @@ final class Mpp14Tasks {
 			fixed.putShort(start + 90, (short) number(task.getPercentageComplete()));
 			fixed.putShort(start + 92, (short) number(task.getPercentageWorkComplete()));
 			fixed.putShort(start + 94, (short) (task.getType() == null ? 0 : task.getType().ordinal()));
+			if (task.getCreateDate() != null) fixed.putInt(start + 98, optionalTimestamp(task.getCreateDate()));
 			fixed.putShort(start + 96, (short) (task.getFixedCostAccrual() == null ? 0 : task.getFixedCostAccrual().getValue()));
 			fixed.putInt(start + 118, task.getCalendarUniqueID() == null ? -1 : task.getCalendarUniqueID());
 			fixed.putInt(start + 122, optionalTimestamp(task.getDeadline()));

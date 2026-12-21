@@ -60,7 +60,7 @@ public final class MppAssignmentFields {
 		var state = project.getOrCreateTransientDocumentState(MppAssignmentFields.class, MppAssignmentFields::new);
 		state.profiles.keySet().forEach(a -> state.schedules.put(a, Schedule.of(a)));
 		if (source.getTasks().size() > 1 && source.getTaskByUniqueID(0) != null) {
-			project.getOrCreateTransientDocumentState(MppSummary.class, () -> new MppSummary(source.getTaskByUniqueID(0).getName()));
+			project.getOrCreateTransientDocumentState(MppSummary.class, () -> new MppSummary(source.getTaskByUniqueID(0).getName(), source.getTaskByUniqueID(0).getCreateDate()));
 		}
 		if (source.getTasks().size() == 1 && source.getTaskByUniqueID(0) != null) {
 			state.summary = project.findByUniqueId(0);
