@@ -88,4 +88,25 @@ class TaskDetailsFormTest {
 			assertFalse(f.undo().canUndo());
 		});
 	}
+
+	@Test void committedEditSurvivesMpoSaveAndReload() throws Exception {
+		run(f -> {
+			f.field("Field.percentComplete").setText("40%");
+			f.field("Field.priority").setText("700");
+			f.ok();
+			try {
+				var saved = new java.io.ByteArrayOutputStream();
+				var importer = new com.microproject.exchange.MpoFileImporter();
+				assertTrue(importer.saveProject(f.project(), saved));
+				Project reloaded = importer.loadProject(new java.io.ByteArrayInputStream(saved.toByteArray()));
+				NormalTask again = null;
+				for (var t : reloaded.getTaskList()) if ("Before".equals(t.getName())) again = (NormalTask) t;
+				assertNotNull(again);
+				assertEquals(0.4d, again.getPercentComplete(), 0.01d);
+				assertEquals(700, again.getPriority());
+			} catch (Exception e) {
+				throw new AssertionError(e);
+			}
+		});
+	}
 }
