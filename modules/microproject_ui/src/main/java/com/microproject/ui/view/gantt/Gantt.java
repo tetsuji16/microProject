@@ -323,6 +323,9 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		requestFocusInWindow();
 	}
 
+	/** True while a drawing tool waits for (or tracks) the drag that creates a shape. */
+	public boolean isDrawingGestureArmed() { return drawingGesture != null; }
+
 	public void cancelDrawingGesture() {
 		drawingGesture = null;
 		drawingFocusOwned = false;
@@ -337,9 +340,21 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	public long getSelectedDrawingId() { return selectedDrawingId; }
 
-	private void selectDrawing(long id) {
+	/** The selected drawing, or null when none is selected or it no longer exists. */
+	public GanttDrawing getSelectedDrawing() {
+		var store = getProject() == null ? null : getProject().findGanttDrawings();
+		return selectedDrawingId == 0 || store == null ? null : store.find(selectedDrawingId);
+	}
+
+	@Override public long getDrawingPreviewId() { return movingDrawing == null || isPaintingForPrint() ? 0 : movingDrawing.id(); }
+	@Override public Point getDrawingPreviewDelta() { return movingDrawing == null || isPaintingForPrint() ? null : moveDelta; }
+
+	/** Selects a drawing as view state; listeners of "selectedDrawingId" refresh the ribbon. */
+	public void selectDrawing(long id) {
 		if (selectedDrawingId == id) return;
+		long old = selectedDrawingId;
 		selectedDrawingId = id;
+		firePropertyChange("selectedDrawingId", old, id);
 		repaint();
 	}
 
@@ -356,7 +371,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		var store = project == null ? null : project.findGanttDrawings();
 		long id = selectedDrawingId;
 		if (id == 0 || store == null || project.isReadOnly()) return false;
-		selectedDrawingId = 0;
+		selectDrawing(0);
 		boolean removed = project.runModelMutation(applied -> {
 			if (store.find(id) == null) return false;
 			applied.run();

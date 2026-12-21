@@ -2124,6 +2124,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (beforeChooserRoute(ACTION_DRAWINGS)) GanttDrawingCommand.show(GraphicManager.this);
 			}
 		});
+		actionsMap.addHandler(ACTION_DRAW_RECTANGLE, drawingToolAction(ACTION_DRAW_RECTANGLE, com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE));
+		actionsMap.addHandler(ACTION_DRAW_LINE, drawingToolAction(ACTION_DRAW_LINE, com.microproject.model.gantt.GanttDrawing.Kind.LINE));
+		actionsMap.addHandler(ACTION_DRAW_TEXT_BOX, drawingToolAction(ACTION_DRAW_TEXT_BOX, com.microproject.model.gantt.GanttDrawing.Kind.TEXT_BOX));
+		actionsMap.addHandler(ACTION_DRAWING_PROPERTIES, new MenuActionsMap.DocumentMenuAction() {
+			public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (beforeChooserRoute(ACTION_DRAWING_PROPERTIES)) GanttDrawingCommand.showProperties(GraphicManager.this);
+			}
+		});
 		actionsMap.addHandler(ACTION_LAYOUT, new LayoutAction());
 		// Gantt Chart Format contextual tab
 		actionsMap.addHandler(ACTION_GFMT_INSERT_COLUMN, sheetFormatAction(ACTION_GFMT_INSERT_COLUMN, view -> view.getSpreadSheet().insertColumnFromRibbon()));
@@ -3310,6 +3319,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				if (view == null) return;
 				body.accept(view);
 				syncGanttViewRibbonState();
+			}
+		};
+	}
+
+	/** Adapter of one Drawing-group tool: arms the shape gesture on the active Gantt chart. */
+	private MenuActionsMap.DocumentMenuAction drawingToolAction(String actionId, com.microproject.model.gantt.GanttDrawing.Kind kind) {
+		return new MenuActionsMap.DocumentMenuAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				setMeAsLastGraphicManager();
+				if (beforeChooserRoute(actionId)) GanttDrawingCommand.arm(GraphicManager.this, kind);
 			}
 		};
 	}
@@ -6437,6 +6457,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		boolean readOnly = !isDocumentWritable();
 		getMenuManager().setActionEnabled(ACTION_DRAWINGS, !readOnly && GanttDrawingCommand.available(this));
+		boolean drawingTarget = !readOnly && GanttDrawingCommand.available(this);
+		getMenuManager().setActionEnabled(ACTION_DRAW_RECTANGLE, drawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_LINE, drawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_TEXT_BOX, drawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAWING_PROPERTIES, !readOnly && GanttDrawingCommand.propertiesAvailable(this));
 		getMenuManager().setActionEnabled(ACTION_INFORMATION,infoEnabled);
 		getMenuManager().setActionEnabled("RibbonTaskInformation", taskInfoEnabled);
 		getMenuManager().setActionEnabled("RibbonTaskInspector", taskInfoEnabled);
@@ -6707,6 +6732,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled(ACTION_BAR_STYLES, ganttActive || getActiveResourceGraphView() != null);
 		getMenuManager().setActionEnabled(ACTION_LAYOUT, ganttActive);
 		getMenuManager().setActionEnabled(ACTION_DRAWINGS, ganttActive && GanttDrawingCommand.available(this));
+		boolean ganttDrawingTarget = ganttActive && GanttDrawingCommand.available(this);
+		getMenuManager().setActionEnabled(ACTION_DRAW_RECTANGLE, ganttDrawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_LINE, ganttDrawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAW_TEXT_BOX, ganttDrawingTarget);
+		getMenuManager().setActionEnabled(ACTION_DRAWING_PROPERTIES, ganttActive && GanttDrawingCommand.propertiesAvailable(this));
 		getMenuManager().setActionEnabled(ACTION_GFMT_INSERT_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_HIDE_COLUMN, sheetActive);
 		getMenuManager().setActionEnabled(ACTION_GFMT_FIELD_SETTINGS, sheetActive);

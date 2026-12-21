@@ -168,7 +168,11 @@ Format,Gantt Chart Format,Label Resource Names,RibbonLabelResourceNames,EXTENSIO
 Format,Gantt Chart Format,Label Task Name,RibbonLabelTaskName,EXTENSION,one-click bar text toggle; MSP uses the Bar Styles text tab
 Format,Format,Gridlines,RibbonGridlines,REQUIRED,S38
 Format,Gantt Chart Format,Critical Chain,RibbonToggleCriticalChain,EXTENSION,CCPM is a product feature (#453 section 5)
-Format,Gantt Chart Format,Task Drawings,RibbonGanttDrawings,EXTENSION,task-anchored rectangles and text boxes; the full Project Drawing group (lines, ordering, properties) remains open on #1416
+Format,Gantt Chart Format,Rectangle,RibbonDrawRectangle,REQUIRED,S38
+Format,Gantt Chart Format,Line,RibbonDrawLine,REQUIRED,S38
+Format,Gantt Chart Format,Text Box,RibbonDrawTextBox,REQUIRED,S38
+Format,Gantt Chart Format,Drawing Properties,RibbonDrawingProperties,REQUIRED,S38
+Format,Gantt Chart Format,Task Drawings,RibbonGanttDrawings,EXTENSION,dialog route to add or remove a task-anchored drawing; kept next to the Drawing group tools
 Format,Format,Timescale,RibbonTimescale,REQUIRED,S20
 Format,Bar Styles,Bar Styles,RibbonBarStyles,REQUIRED,S38
 Format,Format,Text Styles,RibbonTextStyles,REQUIRED,S38

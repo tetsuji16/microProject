@@ -142,6 +142,10 @@ RibbonGridlines,GridlinesMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttFormat
 RibbonToggleCriticalChain,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,R,規則による割り当て
 RibbonTimescale,Timescale,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatExtrasRibbonBand,,TM,規則による割り当て
 RibbonGanttDrawings,,BUTTON,DIALOG,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,GD,規則による割り当て
+RibbonDrawRectangle,DrawFilledRectangle,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttDrawingRibbonBand,Drawing group in Format the bar chart of a Gantt Chart view (support.microsoft.com format-the-bar-chart-of-a-gantt-chart-view),DR,規則による割り当て
+RibbonDrawLine,DrawLine,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttDrawingRibbonBand,Drawing group in Format the bar chart of a Gantt Chart view (support.microsoft.com format-the-bar-chart-of-a-gantt-chart-view),DL,規則による割り当て
+RibbonDrawTextBox,DrawTextBox,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttDrawingRibbonBand,Drawing group in Format the bar chart of a Gantt Chart view (support.microsoft.com format-the-bar-chart-of-a-gantt-chart-view),DT,規則による割り当て
+RibbonDrawingProperties,DrawingProperties,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttDrawingRibbonBand,Drawing group in Format the bar chart of a Gantt Chart view (support.microsoft.com format-the-bar-chart-of-a-gantt-chart-view),DP,規則による割り当て
 RibbonBarStyles,BarStylesFormat,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttStylesRibbonBand,,BS,規則による割り当て
 RibbonTextStyles,TextStyles,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,,TS,規則による割り当て
 RibbonLayout,LayoutDialog,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,,LY,規則による割り当て
