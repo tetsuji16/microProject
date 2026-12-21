@@ -34,7 +34,7 @@ RibbonCollapse,OutlineSubtasksHide,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/View
 RibbonAssignResources,ResourcesAssign,BUTTON,DIALOG,DOCUMENTED,ResourceRibbonTask/ResourceAssignmentsRibbonBand,,,
 RibbonDelegateTasks,,BUTTON,DIALOG,BASELINE,TaskRibbonTask/TaskTasksRibbonBand,product-only,DT,規則による割り当て
 RibbonTaskInformation,TaskInformation,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,,TI,規則による割り当て
-RibbonTaskInspector,InspectTasksMenu,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskTasksRibbonBand,Inspect Task / Show Warnings / Show Suggestions / Show Ignored Problems,IT,規則による割り当て
+RibbonTaskInspector,InspectTasksMenu,SPLIT_BUTTON,DOCKED_PANE,DOCUMENTED,TaskRibbonTask/TaskTasksRibbonBand,Inspect Task / Show Warnings / Show Suggestions / Show Ignored Problems,IT,規則による割り当て
 RibbonNotes,TaskNotes,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,,NO,規則による割り当て
 RibbonAddToTimeline,TaskAddToTimeline,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,Pressed when every selected task is on the timeline,AT,規則による割り当て
 RibbonTaskDetails,TaskDetailsDisplay,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,,TD,規則による割り当て

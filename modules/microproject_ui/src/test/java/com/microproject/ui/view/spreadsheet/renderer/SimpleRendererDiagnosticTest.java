@@ -46,6 +46,8 @@ class SimpleRendererDiagnosticTest {
 			preferences.setShowTaskWarnings(true);
 			successor.setIgnoreWarnings(true);
 			assertEquals(SimpleRenderer.Diagnostic.NONE, SimpleRenderer.diagnosticFor(successor, "Field.start"));
+			assertEquals(SimpleRenderer.Diagnostic.WARNING, SimpleRenderer.diagnosticFor(successor, "Field.start", true));
+			assertTrue(successor.isIgnoreWarnings(), "display does not change stored ignore status");
 		} finally {
 			preferences.setShowTaskWarnings(originalWarnings);
 			preferences.setShowTaskSuggestions(originalSuggestions);
