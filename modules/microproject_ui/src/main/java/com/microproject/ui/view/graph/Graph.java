@@ -72,6 +72,12 @@ public abstract class Graph extends JComponent implements GraphListener, GraphPa
 	}
 	
 	
+	@Override
+	protected void processKeyEvent(java.awt.event.KeyEvent event) {
+		if (!com.microproject.ui.util.WorkspaceRibbonShortcut.dispatchBeforeTooltip(this, event))
+			super.processKeyEvent(event);
+	}
+
 	public GraphUI getUI(){
 		return (GraphUI)ui;
 	}

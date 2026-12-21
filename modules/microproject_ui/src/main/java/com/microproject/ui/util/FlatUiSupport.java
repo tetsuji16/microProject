@@ -959,32 +959,47 @@ public final class FlatUiSupport {
 	}
 
 	public static Border withRowGridOverlay(Border baseBorder, Color gridColor) {
+		return withGridOverlay(baseBorder, gridColor, true, false);
+	}
+
+	/**
+	 * Paints the sheet grid on a cell's own border. Spreadsheet tables use no intercell spacing, so every
+	 * opaque cell covers the lines JTable draws; the cell repaints its bottom (row) and right (column) edges.
+	 */
+	public static Border withGridOverlay(Border baseBorder, Color gridColor, boolean rowLines, boolean columnLines) {
+		if (!rowLines && !columnLines)
+			return baseBorder;
 		Color resolved = gridColor == null ? tableGridColor() : gridColor;
-		synchronized (ROW_GRID_OVERLAY_CACHE) {
-			for (RowGridOverlayBorder cached : ROW_GRID_OVERLAY_CACHE) {
-				if (cached != null && cached.baseBorder == baseBorder && cached.gridColor.equals(resolved))
+		synchronized (GRID_OVERLAY_CACHE) {
+			for (GridOverlayBorder cached : GRID_OVERLAY_CACHE) {
+				if (cached != null && cached.baseBorder == baseBorder && cached.gridColor.equals(resolved)
+						&& cached.rowLines == rowLines && cached.columnLines == columnLines)
 					return cached;
 			}
-			RowGridOverlayBorder created = new RowGridOverlayBorder(baseBorder, resolved);
-			ROW_GRID_OVERLAY_CACHE[rowGridOverlayNext] = created;
-			rowGridOverlayNext = (rowGridOverlayNext + 1) % ROW_GRID_OVERLAY_CACHE.length;
+			GridOverlayBorder created = new GridOverlayBorder(baseBorder, resolved, rowLines, columnLines);
+			GRID_OVERLAY_CACHE[gridOverlayNext] = created;
+			gridOverlayNext = (gridOverlayNext + 1) % GRID_OVERLAY_CACHE.length;
 			return created;
 		}
 	}
 
-	/** Tiny identity(base)+color keyed cache; a theme switch changes the base or color and so misses. */
-	private static final RowGridOverlayBorder[] ROW_GRID_OVERLAY_CACHE = new RowGridOverlayBorder[6];
-	private static int rowGridOverlayNext;
+	/** Tiny identity(base)+color+lines keyed cache; a theme switch changes the base or color and so misses. */
+	private static final GridOverlayBorder[] GRID_OVERLAY_CACHE = new GridOverlayBorder[8];
+	private static int gridOverlayNext;
 
-	private static final class RowGridOverlayBorder extends AbstractBorder {
+	private static final class GridOverlayBorder extends AbstractBorder {
 		private static final long serialVersionUID = 6874837498917515255L;
 
 		private final Border baseBorder;
 		private final Color gridColor;
+		private final boolean rowLines;
+		private final boolean columnLines;
 
-		private RowGridOverlayBorder(Border baseBorder, Color gridColor) {
+		private GridOverlayBorder(Border baseBorder, Color gridColor, boolean rowLines, boolean columnLines) {
 			this.baseBorder = baseBorder;
 			this.gridColor = gridColor;
+			this.rowLines = rowLines;
+			this.columnLines = columnLines;
 		}
 
 		@Override
@@ -1005,7 +1020,10 @@ public final class FlatUiSupport {
 				return;
 			Color oldColor = graphics.getColor();
 			graphics.setColor(gridColor);
-			graphics.drawLine(x, y + height - 1, x + width - 1, y + height - 1);
+			if (rowLines)
+				graphics.drawLine(x, y + height - 1, x + width - 1, y + height - 1);
+			if (columnLines)
+				graphics.drawLine(x + width - 1, y, x + width - 1, y + height - 1);
 			graphics.setColor(oldColor);
 			if (baseBorder != null)
 				baseBorder.paintBorder(component, graphics, x, y, width, height);

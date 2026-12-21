@@ -97,7 +97,8 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 				GraphicNode node = model.getNode(row);
 				Object impl = node == null || node.getNode() == null ? null : node.getNode().getImpl();
 				TaskFontStyle.apply(component, impl, isSelected, SheetTextStyles.resolve(impl));
-				diagnostic = diagnosticFor(impl, fieldIdInColumn(table, model, column));
+				diagnostic = diagnosticFor(impl, fieldIdInColumn(table, model, column),
+					com.microproject.ui.frame.DocumentFrame.showsIgnoredDiagnostics(table));
 			}
 		}
 				
@@ -184,12 +185,16 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 
 	/** Warnings and suggestions are shown under the Start, Finish and Duration cells of the affected task only. */
 	public static Diagnostic diagnosticFor(Object impl, String fieldId) {
-		if (!(impl instanceof Task task) || fieldId == null) return Diagnostic.NONE;
+		return diagnosticFor(impl, fieldId, false);
+	}
+
+	static Diagnostic diagnosticFor(Object impl, String fieldId, boolean showIgnored) {
+		if (!(impl instanceof Task task) || fieldId == null || (task.isIgnoreWarnings() && !showIgnored)) return Diagnostic.NONE;
 		if (!"Field.start".equals(fieldId) && !"Field.finish".equals(fieldId) && !"Field.duration".equals(fieldId))
 			return Diagnostic.NONE;
-		if (GlobalPreferences.isTaskWarningsShown() && ScheduleDiagnosticsService.showsWarning(task))
+		if (GlobalPreferences.isTaskWarningsShown() && ScheduleDiagnosticsService.hasWarning(task))
 			return Diagnostic.WARNING;
-		if (GlobalPreferences.isTaskSuggestionsShown() && ScheduleDiagnosticsService.showsSuggestion(task))
+		if (GlobalPreferences.isTaskSuggestionsShown() && ScheduleDiagnosticsService.hasSuggestion(task))
 			return Diagnostic.SUGGESTION;
 		return Diagnostic.NONE;
 	}

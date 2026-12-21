@@ -1098,8 +1098,9 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		robot.delay(750);
 		Path artifactDirectory = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"));
 		Files.createDirectories(artifactDirectory);
-		Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-		BufferedImage image = robot.createScreenCapture(bounds);
+		Rectangle bounds = com.microproject.ui.testsupport.GuiEnvironmentExtension.showingWindowsBounds();
+		assertTrue(bounds != null, "An application window must be showing to capture evidence");
+		BufferedImage image = com.microproject.ui.testsupport.GuiEnvironmentExtension.captureShowingWindowsOnly(robot, bounds);
 		for (Path projectFile : List.of(firstFile, secondFile)) {
 			DocumentFrame frame = manager.findFrameForProjectFile(projectFile.toString());
 			Window documentWindow = SwingUtilities.getWindowAncestor(frame);

@@ -136,7 +136,7 @@ CSV の `mspActivation` 列が Microsoft Project での挙動です。`MspRibbon
 契約と一致していても、次の点は未確認または未対応です。
 
 - `DIALOG` / `EXCLUSIVE_VIEW` / `MODE` の GUI 受け入れテスト（`RibbonDialogCommandGuiAcceptanceTest`、`RibbonViewStateGuiAcceptanceTest`）は CI のデスクトップで実行する
-- 製品独自の `RibbonTaskInspector` は状態を切り替えるのに押下表示が無い
+- `InspectTasksMenu` が分割ボタンであることと、[インスペクターが作業ウィンドウに表示されること](https://support.microsoft.com/ja-jp/project/view-and-track-scheduling-factors)は Microsoft 資料で確認済みです。主ボタン再押下で閉じる動作・押下色は実機比較未確認のため、現行の操作を維持します。
 - チェック ボックスは押下時の背景を JToggleButton と共有しており、Office の見た目と少し異なる
 
 ## 検証コマンド

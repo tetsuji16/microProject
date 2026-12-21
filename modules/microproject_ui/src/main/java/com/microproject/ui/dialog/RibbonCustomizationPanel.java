@@ -120,7 +120,7 @@ final class RibbonCustomizationPanel extends CustomizeSupport.Page {
 		resetMenu.setName("ribbonCustomizeResetMenu");
 		resetMenu.add(resetTabItem);
 		resetMenu.add(resetAllItem);
-		reset.addActionListener(event -> {
+		com.microproject.ui.util.PopupDialogSupport.bindDirectMenu(reset, resetMenu, () -> {
 			resetTabItem.setEnabled(selected() != null);
 			resetMenu.show(reset, 0, reset.getHeight());
 		});
