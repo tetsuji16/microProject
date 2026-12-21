@@ -1720,6 +1720,13 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			inputMap.put(toBegin, DefaultEditorKit.selectionBeginAction);
 		if (inputMap.get(toEnd) == null)
 			inputMap.put(toEnd, DefaultEditorKit.selectionEndAction);
+		// Likewise Ctrl+Home / Ctrl+End would fall through to the table's "first / last row" move (#2884).
+		var caretToBegin = KeyStroke.getKeyStroke(KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK);
+		var caretToEnd = KeyStroke.getKeyStroke(KeyEvent.VK_END, InputEvent.CTRL_DOWN_MASK);
+		if (inputMap.get(caretToBegin) == null)
+			inputMap.put(caretToBegin, DefaultEditorKit.beginAction);
+		if (inputMap.get(caretToEnd) == null)
+			inputMap.put(caretToEnd, DefaultEditorKit.endAction);
 	}
 
 	private void configureEditorComponentAfterStart(int row, int column, EventObject e) {

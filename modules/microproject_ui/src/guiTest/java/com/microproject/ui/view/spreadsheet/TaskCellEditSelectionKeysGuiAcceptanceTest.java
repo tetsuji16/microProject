@@ -110,6 +110,12 @@ class TaskCellEditSelectionKeysGuiAcceptanceTest {
 		press(robot, KeyEvent.VK_END, true, true);
 		assertSelection(fixture, "Ctrl+Shift+End", 0, length);
 		assertTableUntouched(fixture, rows, columns, activeRow, activeColumn, "Shift/Ctrl+Shift+Home/End");
+		// Ctrl+Home / Ctrl+End without Shift move the caret to the start / end of the input (#2884).
+		press(robot, KeyEvent.VK_HOME, false, true);
+		assertSelection(fixture, "Ctrl+Home", 0, 0);
+		press(robot, KeyEvent.VK_END, false, true);
+		assertSelection(fixture, "Ctrl+End", length, length);
+		assertTableUntouched(fixture, rows, columns, activeRow, activeColumn, "Ctrl+Home/End");
 		assertEquals(TEXT, onEdt(() -> editorText(fixture).getText()), "selection keys must not change the text");
 	}
 
