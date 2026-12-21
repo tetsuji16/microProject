@@ -446,6 +446,49 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 		}
 		if (taskSheet) {
+			var beforeKeyboard = reportFontProbe(robot,sheet,r1,r2,r3,c,"before keyboard font opener");
+			AbstractButton font = findVisibleOrOverflowButton(robot, "RibbonFontSize");
+			assertTrue(font instanceof JMenu && font.isShowing(), "compact fixture must use the visible nested font menu");
+			JPopupMenu fontPopup = ((JMenu) font).getPopupMenu();
+			openGalleryWithKeyboard(robot, (JMenu)font, fontPopup, "RibbonFontSize");
+			assertEquals(beforeKeyboard, reportFontProbe(robot,sheet,r1,r2,r3,c,"during keyboard font opener"));
+			press(robot, KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !fontPopup.isShowing(), "keyboard-opened font menu must close with Esc");
+			assertEquals(beforeKeyboard, reportFontProbe(robot,sheet,r1,r2,r3,c,"after keyboard font cancel"));
+			assertTrue(!undo.canUndo(), "keyboard font cancel adds no Undo");
+
+			var beforeColor = reportFontProbe(robot,sheet,r1,r2,r3,c,"before More Colors");
+			Integer originalFirst = first.getFontColor(), originalSecond = second.getFontColor(), originalControl = control.getFontColor();
+			var frameBeforeColor = manager.getCurrentFrame();
+			boolean dirtyBeforeColor = project.needsSaving();
+			var galleryButton = findVisibleOrOverflowButton(robot, "RibbonFontColor");
+			var colors = galleryPopup(galleryButton);
+			click(robot, galleryButton);
+			GuiAcceptanceSupport.await(colors::isShowing, "physical font color gallery did not open");
+			var more = UiComponentWalker.flatten(colors).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
+				.filter(TaskInformationRibbonGuiAcceptanceTest::isMoreColorsAction).findFirst().orElseThrow();
+			click(robot, more);
+			GuiAcceptanceSupport.await(() -> findColorChooserDialog() != null, "More Colors did not open its dialog");
+			Dialog colorDialog = findColorChooserDialog();
+			assertEquals(window, colorDialog.getOwner(), "More Colors must be owned by the same document window");
+			assertTrue(sheet.isCellSelected(r1,c) && sheet.isCellSelected(r2,c) && !sheet.isCellSelected(r3,c));
+			JColorChooser chooser = UiComponentWalker.flatten(colorDialog).stream()
+				.filter(JColorChooser.class::isInstance).map(JColorChooser.class::cast).findFirst().orElseThrow();
+			SwingUtilities.invokeAndWait(() -> chooser.setColor(new Color(0x3149A7)));
+			String cancelLabel = javax.swing.UIManager.getString("ColorChooser.cancelText");
+			AbstractButton cancelColor = UiComponentWalker.flatten(colorDialog).stream().filter(AbstractButton.class::isInstance)
+				.map(AbstractButton.class::cast).filter(button -> cancelLabel == null
+					? "Cancel".equalsIgnoreCase(button.getText()) : cancelLabel.equals(button.getText())).findFirst().orElseThrow();
+			click(robot, cancelColor);
+			GuiAcceptanceSupport.await(() -> !colorDialog.isShowing(), "More Colors Cancel must close the actual dialog");
+			assertEquals(beforeColor, reportFontProbe(robot,sheet,r1,r2,r3,c,"after More Colors cancel"));
+			assertEquals(originalFirst, first.getFontColor());
+			assertEquals(originalSecond, second.getFontColor());
+			assertEquals(originalControl, control.getFontColor());
+			assertEquals(frameBeforeColor, manager.getCurrentFrame());
+			assertEquals(dirtyBeforeColor, project.needsSaving());
+			assertTrue(!undo.canUndo(), "More Colors Cancel adds no Undo");
+
 			// Tab is a harmless navigation probe. The opener may regain focus; do not
 			// prescribe which widget it is, but reject a closed modal or another window.
 			click(robot, findVisibleOrOverflowButton(robot, "RibbonFont"));
