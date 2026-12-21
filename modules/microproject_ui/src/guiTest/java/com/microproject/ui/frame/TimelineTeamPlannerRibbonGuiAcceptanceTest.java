@@ -345,6 +345,55 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> !timelineChecked()), "second document must still be unchecked");
 	}
 
+	@Test
+	void backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		showProject(project());
+		DocumentFrame first = onEdt(manager::getCurrentFrame);
+		var saved = onEdt(() -> first.createWorkspace(0));
+		Project other = project();
+		other.getResourcePool().setLocal(true);
+		other.getResourcePool().createScriptedResource().setName("Foreground resource");
+		DocumentFrame second = onEdt(() -> manager.addProjectFrame(other));
+		onEdt(() -> { second.activateResourceView(); return null; });
+		var sheet = onEdt(second::getTopSpreadSheet);
+		var menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+		var resourceFormat = menu.getString("ResourceSheetFormat.contextualTitle");
+		var ganttFormat = menu.getString("GanttChartFormat.contextualTitle");
+		var formatTab = GuiAcceptanceSupport.findShowingButtonByText(window, resourceFormat);
+		Robot robot = new GuiRobot();
+		click(robot, screenBounds(formatTab));
+		var target = onEdt(() -> {
+			var cell = sheet.getCellRect(0, 1, true);
+			var origin = sheet.getLocationOnScreen();
+			cell.translate(origin.x, origin.y);
+			return cell;
+		});
+		click(robot, target);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.isFocusOwner() && sheet.getSelectedRow() == 0),
+			"the resource sheet must own visible keyboard focus");
+		var node = onEdt(() -> sheet.getNodeAtViewRow(sheet.getSelectedRow()));
+		assertTrue(node != null);
+		boolean formatWasSelected = onEdt(formatTab::isSelected);
+		onEdt(() -> { first.restoreWorkspace(saved, 0); return null; });
+		robot.waitForIdle();
+		org.junit.jupiter.api.Assertions.assertSame(second, onEdt(manager::getCurrentFrame));
+		assertTrue(onEdt(formatTab::isShowing), "restoring background Gantt hid the current Resource Sheet Format");
+		assertEquals(formatWasSelected, onEdt(formatTab::isSelected));
+		assertTrue(onEdt(sheet::isFocusOwner));
+		org.junit.jupiter.api.Assertions.assertSame(node, onEdt(() -> sheet.getNodeAtViewRow(sheet.getSelectedRow())));
+		onEdt(() -> { manager.setCurrentFrame(first); return null; });
+		assertTrue(onEdt(GuiAcceptanceSupport.findShowingButtonByText(window, ganttFormat)::isShowing));
+		onEdt(() -> { manager.setCurrentFrame(second); return null; });
+		assertTrue(onEdt(GuiAcceptanceSupport.findShowingButtonByText(window, resourceFormat)::isShowing));
+	}
+
 	/**
 	 * While the Team Planner is shown, the View tab's Zoom In / Zoom Out and its Timescale gallery move the
 	 * planner's own unit one step at a time, and none of them changes the Gantt chart's timescale.
