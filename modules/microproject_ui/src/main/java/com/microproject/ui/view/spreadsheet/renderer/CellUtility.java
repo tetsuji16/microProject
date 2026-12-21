@@ -89,7 +89,7 @@ public class CellUtility {
 				component.setForeground(FlatUiSupport.spreadsheetReadOnlyForeground());
 			}
 		}
-		// Issue #349: the row grid must survive opaque special renderers (icons,
+		// Issues #349 and #2805: the row and column grid must survive opaque special renderers (icons,
 		// name cells), whose own surface hides the table's native grid line.
 		// Applying the overlay here — after any renderer-internal border — is the
 		// single canonical place; do not re-wrap in individual renderers.
@@ -193,9 +193,10 @@ public class CellUtility {
 	}
 
 	static Border withRowGridOverlay(JTable table, Border baseBorder) {
-		if (table == null || !table.getShowHorizontalLines())
+		if (table == null)
 			return baseBorder;
-		return FlatUiSupport.withRowGridOverlay(baseBorder, table.getGridColor());
+		return FlatUiSupport.withGridOverlay(baseBorder, table.getGridColor(),
+			table.getShowHorizontalLines(), table.getShowVerticalLines());
 	}
 
 	static boolean isActiveCell(JTable table, int row, int column, boolean hasFocus) {
