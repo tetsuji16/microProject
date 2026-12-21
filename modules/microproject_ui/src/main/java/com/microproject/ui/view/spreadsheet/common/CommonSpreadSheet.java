@@ -813,6 +813,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		int targetColumn = column;
 		boolean shift = event.isShiftDown();
 		boolean control = event.isControlDown();
+		if (shift && extendSelectionWithKey(event, row, column))
+			return true;
 		switch (event.getKeyCode()) {
 		case KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN -> {
 			if (shift)
@@ -865,6 +867,58 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return true;
 	}
 
+
+	/**
+	 * Microsoft Project "Select in a view": Shift+Home / Shift+End extend the
+	 * selection to the first / last field of the row, Ctrl+Shift+Home / End to the
+	 * first field of the first row / last field of the last row, Ctrl+Shift+Up /
+	 * Down to the first / last row, and Shift+PageUp / PageDown by one page.
+	 * The range grows from the selection anchor to the moving end, which becomes
+	 * the active cell as it does for F8 extension.
+	 */
+	private boolean extendSelectionWithKey(KeyEvent event, int row, int column) {
+		boolean control = event.isControlDown();
+		int targetRow = row;
+		int targetColumn = column;
+		switch (event.getKeyCode()) {
+		case KeyEvent.VK_HOME -> {
+			targetColumn = 0;
+			if (control)
+				targetRow = 0;
+		}
+		case KeyEvent.VK_END -> {
+			targetColumn = getColumnCount() - 1;
+			if (control)
+				targetRow = Math.max(0, lastNavigableRow());
+		}
+		case KeyEvent.VK_UP -> {
+			if (!control)
+				return false;
+			targetRow = 0;
+		}
+		case KeyEvent.VK_DOWN -> {
+			if (!control)
+				return false;
+			targetRow = Math.max(0, lastNavigableRow());
+		}
+		case KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN -> {
+			if (control)
+				return false;
+			int page = Math.max(1, getVisibleRect().height / Math.max(1, getRowHeight()));
+			targetRow = event.getKeyCode() == KeyEvent.VK_PAGE_UP
+				? Math.max(0, row - page)
+				: Math.min(Math.max(0, lastNavigableRow()), row + page);
+		}
+		default -> {
+			return false;
+		}
+		}
+		if (targetRow >= getRowCount() || targetColumn >= getColumnCount())
+			return true;
+		changeSelection(targetRow, targetColumn, false, true);
+		scrollRectToVisible(getCellRect(targetRow, targetColumn, true));
+		return true;
+	}
 
 	/**
 	 * The last row Ctrl+End moves to.  Sheets with trailing blank rows override

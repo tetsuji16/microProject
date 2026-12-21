@@ -29,11 +29,11 @@ Microsoft の公開文書に記述がないため、この表では判定しま�
 | F5 / Shift+F5 / Ctrl+F | [KB] 移動 (Go To) / 検索 | F5 = Go To、Shift+F5 と Ctrl+F = 検索 | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 |
 | Alt+Home / Alt+End / Alt+左 / Alt+右 | [KB] タイムスケールを先頭・末尾・左・右へ | `GanttTimescaleKeys` | `GanttTimescaleKeysTest` | 一致 |
 | Ctrl+Delete | [KB] 選択項目を消去またはリセット | 割り当てなし (Delete のみ) | なし | 差あり (#2866) |
-| Shift+Home / Shift+End、Ctrl+Shift+Home / End / 上 / 下、Shift+PageUp / PageDown | [KB] 選択を行頭・行末・情報の先頭・末尾・最初/最後の行・1 ページ分だけ拡張 | 独自の割り当てなし。Swing 既定に任せている。結果は未確認 | なし | 未確認 (#2867) |
+| Shift+Home / Shift+End、Ctrl+Shift+Home / End / 上 / 下、Shift+PageUp / PageDown | [KB] 選択を行の最初・最後の項目、最初の行の最初の項目・最後の行の最後の項目、最初・最後の行、1 ページ分だけ拡張 | 基点から移動側の端までの範囲に拡張し、移動側の端をアクティブなセルにする。末尾は空入力行を除く | `SpreadSheetKeyboardNavigationTest` | 一致 (#2867) |
 | Ctrl+F2 / Ctrl+Shift+F2 (リンク / 解除) | [KB] 割り当て | リボンと同じ経路。個別の試験は本表の範囲外 | 既存のリボン試験 | 未確認 |
 
 ## 結論
 
 文書に書かれたセル移動 (Home / End、Ctrl+方向キー、Tab / Enter) は実装・検証済みです。Ctrl+方向キーは本 PR で追加しました。
-ファイル形式と日程の結果は変えていません。Ctrl+Delete と範囲拡張キーの結果は#2866 と #2867 に切り出しました。
+ファイル形式と日程の結果は変えていません。Ctrl+Delete と範囲拡張キーの結果は#2866 に切り出しました。範囲拡張キーは #2867 で確認しました。
 このコミットでは、Issue #2692 の「両製品の実機比較」のうちマウス操作・貼り付け・2030-06-03 の通し確認は未実施です。
