@@ -358,6 +358,96 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return total;
 	}
 
+	@Test
+	void fontMenusPreserveTaskSelectionThroughCancelAndUndo() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		previousRibbonUi=Environment.isRibbonUI();
+		previousNewLook=Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("Font selection",undo),undo);
+		project.initialize(false,false);
+		var first=project.createScriptedTask(); first.setName("Font selection 1"); first.setFontFamily("Serif"); first.setFontSize(14);
+		var second=project.createScriptedTask(); second.setName("Font selection 2"); second.setFontFamily("Serif"); second.setFontSize(14);
+		var control=project.createScriptedTask(); control.setName("Font untouched"); control.setFontFamily("Monospaced"); control.setFontSize(10);
+		project.recalculate(); undo.clear();
+		showProject(project); SwingUtilities.invokeAndWait(()->window.setSize(1540,720));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame()!=null && manager.getCurrentFrame().getActiveSpreadSheet()!=null,"ready");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot(); robot.setAutoDelay(55);
+		activateWindow(robot,window);
+		SpreadSheet sheet=manager.getCurrentFrame().getActiveSpreadSheet();
+		int c=nameColumn(sheet), r1=rowForTask(sheet,first),r2=rowForTask(sheet,second),r3=rowForTask(sheet,control);
+		clickUntilSelected(robot,window,sheet,r1,c);
+		robot.keyPress(KeyEvent.VK_SHIFT); try { click(robot,cellOnScreen(sheet,r2,c)); } finally {robot.keyRelease(KeyEvent.VK_SHIFT);}
+		GuiAcceptanceSupport.await(()->sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c),"two name cells locally selected");
+		var dialogBefore = reportFontProbe(robot,sheet,r1,r2,r3,c,"Font dialog before");
+		click(robot,findVisibleOrOverflowButton(robot,"RibbonFont"));
+		var d=new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
+		GuiAcceptanceSupport.await(()->{
+			for(var popup:java.awt.Window.getWindows()) if(popup instanceof javax.swing.JDialog dialog&&dialog.isShowing()&&dialog.getOwner()==window){d.set(dialog);return true;} return false;
+		},"font dialog opened");
+		reportFontProbe(robot,sheet,r1,r2,r3,c,"Font dialog during");
+		assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c));
+		var cancel = UiComponentWalker.flatten(d.get()).stream().filter(x->"sheet-text-styles-cancel".equals(x.getName())).findFirst().orElseThrow();
+		click(robot,cancel);
+		GuiAcceptanceSupport.await(()->!d.get().isShowing(),"font dialog canceled");
+		assertEquals(dialogBefore, reportFontProbe(robot,sheet,r1,r2,r3,c,"Font dialog after"));
+		assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c));
+		assertTrue(!undo.canUndo(),"Cancel records no undo");
+
+		for(String cmd: java.util.List.of("RibbonFontName","RibbonFontSize")){
+			
+			for (int cycle=0;cycle<2;cycle++){
+				var before = reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" before"); var target=findVisibleOrOverflowButton(robot,cmd);
+				click(robot,target);
+				var menu = waitFontMenu(cmd);
+				assertEquals(before, reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" during"));
+				robot.keyPress(KeyEvent.VK_ESCAPE);robot.keyRelease(KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(()->!menu.isShowing(),"Esc closes popup "+cmd);
+				assertEquals(before, reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" after"));
+				assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c));
+				assertTrue(!undo.canUndo(),"Esc records no undo");
+			}
+			var target=findVisibleOrOverflowButton(robot,cmd);
+			click(robot,target);
+			var menu=waitFontMenu(cmd);
+			String desired=cmd.endsWith("Size")?"20":"Dialog";
+			var opt=java.util.Arrays.stream(menu.getComponents()).filter(x->x instanceof javax.swing.JMenuItem item && desired.equals(item.getText())).map(x->(javax.swing.JMenuItem)x).findFirst().orElseThrow();
+			click(robot,opt);
+			boolean size=cmd.endsWith("Size");
+			GuiAcceptanceSupport.await(()->size?first.getFontSize()==20&&second.getFontSize()==20:"Dialog".equals(first.getFontFamily())&&"Dialog".equals(second.getFontFamily()),"both selected are updated");
+			assertEquals(10,control.getFontSize());assertEquals("Monospaced",control.getFontFamily());
+			press(robot,KeyEvent.VK_CONTROL,KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(()->size?first.getFontSize()==14&&second.getFontSize()==14:"Serif".equals(first.getFontFamily())&&"Serif".equals(second.getFontFamily()),"one undo restores both selected tasks");
+			assertTrue(!undo.canUndo());reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" applied+undone");
+
+		}
+	}
+	private javax.swing.JPopupMenu waitFontMenu(String cmd) throws Exception {
+		var ref = new java.util.concurrent.atomic.AtomicReference<javax.swing.JPopupMenu>();
+		GuiAcceptanceSupport.await(()->{
+			for(var e:javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
+				if(e instanceof javax.swing.JPopupMenu p && p.isShowing() && ("microproject.ribbon.controlMenu."+cmd).equals(p.getName())) {ref.set(p); return true;}
+			return false;
+		},"physical popup missing: "+cmd);
+		return ref.get();
+	}
+	private static java.util.List<Object> reportFontProbe(Robot robot, SpreadSheet sheet, int r1,int r2,int r3,int c,String what) throws Exception {
+		robot.waitForIdle();
+		var p1=cellOnScreen(sheet,r1,c);var p2=cellOnScreen(sheet,r2,c);var p3=cellOnScreen(sheet,r3,c);
+		String points = java.util.stream.Stream.of(p1,p2,p3).map(p->String.format("%06x",robot.getPixelColor(p.x+p.width-7,p.y+p.height/2).getRGB()&0xffffff)).toList().toString();
+		assertTrue(sheet.isCellSelected(r1,c)&&sheet.isCellSelected(r2,c)&&!sheet.isCellSelected(r3,c),what);
+		assertEquals(robot.getPixelColor(p1.x+p1.width-7,p1.y+p1.height/2),robot.getPixelColor(p2.x+p2.width-7,p2.y+p2.height/2),"both selected ranges must look alike");
+		assertTrue(!robot.getPixelColor(p1.x+p1.width-7,p1.y+p1.height/2).equals(robot.getPixelColor(p3.x+p3.width-7,p3.y+p3.height/2)),"highlight must remain distinct from the untouched cell");
+		var owner=java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		System.out.printf("%s model=%s/%s/%s rows=%d/%d col=%d/%d focus=%s colors=%s%n",what,
+			sheet.isCellSelected(r1,c),sheet.isCellSelected(r2,c),sheet.isCellSelected(r3,c),sheet.getSelectionModel().getAnchorSelectionIndex(),sheet.getSelectionModel().getLeadSelectionIndex(),
+			sheet.getColumnModel().getSelectionModel().getAnchorSelectionIndex(),sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex(),owner==null?"null":owner.getClass().getSimpleName(),points);
+		return java.util.List.of(sheet.getSelectionModel().getAnchorSelectionIndex(), sheet.getSelectionModel().getLeadSelectionIndex(), sheet.getColumnModel().getSelectionModel().getAnchorSelectionIndex(), sheet.getColumnModel().getSelectionModel().getLeadSelectionIndex(), sheet.getSelection().getActiveRow(), sheet.getSelection().getActiveColumn(), points);
+	}
+
+
 	// Project's Current Channel control inventory specifies both color controls as galleries.
 	// Microsoft documents the Background Color gallery for selected sheet cells; this app retains
 	// its persisted selected-task text-style contract and routes each chosen value through the
