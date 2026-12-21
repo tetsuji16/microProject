@@ -448,6 +448,10 @@ class SpreadSheetKeyboardNavigationTest {
 	 */
 	@Test
 	void selectionKeysWhileEditingSelectTheEditorTextOnly() throws Exception {
+		// The Aqua text-field key bindings (the default look and feel on macOS) differ from the
+		// Windows/Linux ones that Microsoft Project's documented keys map to.
+		org.junit.jupiter.api.Assumptions.assumeFalse(
+			System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac"));
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = createSheet();
 			sheet.changeSelection(1, 1, false, false);
