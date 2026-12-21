@@ -717,6 +717,7 @@ final class RibbonControlPopups {
 	static ActionListener popupToggle(AbstractButton trigger, JPopupMenu popup, Runnable show) {
 		class Toggle implements ActionListener, PopupMenuListener {
 			private java.awt.event.MouseEvent dismissedBy;
+			private long popupGeneration;
 
 			@Override
 			public void popupMenuCanceled(PopupMenuEvent event) {
@@ -728,10 +729,39 @@ final class RibbonControlPopups {
 				} else {
 					dismissedBy = null;
 				}
+				if (java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.KeyEvent key
+					&& key.getID() == java.awt.event.KeyEvent.KEY_PRESSED
+					&& key.getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
+					restoreAbandonedFocusAfterEscape();
+				}
+			}
+
+			private void restoreAbandonedFocusAfterEscape() {
+				javax.swing.JRootPane root = javax.swing.SwingUtilities.getRootPane(trigger);
+				java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(trigger);
+				java.awt.KeyboardFocusManager focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				if (root == null || owner == null || focus.getActiveWindow() != owner || focus.getFocusedWindow() != owner) {
+					return;
+				}
+				long generation = popupGeneration;
+				// Swing may leave keyboard focus on the bare root after dismissing a popup.
+				// Let native focus/menus settle first; never reclaim another control's focus.
+				javax.swing.SwingUtilities.invokeLater(() -> {
+					if (generation == popupGeneration && !popup.isVisible() && root.isFocusOwner()
+						&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0
+						&& trigger.isShowing() && trigger.isEnabled() && trigger.isFocusable()
+						&& !trigger.getVisibleRect().isEmpty() && javax.swing.SwingUtilities.getRootPane(trigger) == root
+						&& javax.swing.SwingUtilities.getWindowAncestor(trigger) == owner
+						&& focus.getActiveWindow() == owner && focus.getFocusedWindow() == owner
+						&& !trigger.requestFocusInWindow()) {
+						trigger.requestFocus();
+					}
+				});
 			}
 
 			@Override
 			public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
+				popupGeneration++;
 				dismissedBy = null;
 			}
 
@@ -842,11 +872,11 @@ final class RibbonControlPopups {
 		arrow.setOpaque(false);
 		arrow.setEnabled(button.isEnabled());
 		arrow.getAccessibleContext().setAccessibleName(button.getText() == null ? commandId : button.getText());
-		arrow.addActionListener(event -> {
+		arrow.addActionListener(popupToggle(arrow, popup, () -> {
 			if (arrow.isShowing() && button.isEnabled() && prepareForShow(popup)) {
 				popup.show(button, 0, button.getHeight());
 			}
-		});
+		}));
 		button.addPropertyChangeListener("enabled", event -> arrow.setEnabled(button.isEnabled()));
 		button.putClientProperty(ARROW_BUTTON_PROPERTY, arrow);
 		button.setLayout(null);

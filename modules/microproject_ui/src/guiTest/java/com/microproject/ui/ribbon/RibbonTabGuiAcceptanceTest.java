@@ -185,6 +185,93 @@ class RibbonTabGuiAcceptanceTest {
 		}
 	}
 
+	/** Exercise the actual split body vs its arrow, then shrink the same ribbon to a command overflow. */
+	@Test
+	void splitAndCommandDisclosuresDoNotDispatchOnDismissal() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical menu gestures need a desktop.");
+		RecordingActionMap actions = new RecordingActionMap();
+		MenuManager manager = MenuManager.getInstance(actions);
+		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		show(host, 1200, false);
+		javax.swing.JTextField outside = new javax.swing.JTextField();
+		SwingUtilities.invokeAndWait(() -> {
+			frame.add(outside, BorderLayout.SOUTH);
+			frame.validate();
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		clickRibbonTab(robot, host, "TaskRibbonTask");
+		AbstractButton body = onEdt(() -> UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(this::isInsideTestWindow)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY) == RibbonControlKind.SPLIT_BUTTON)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof AbstractButton a && a.isShowing())
+			.findFirst().orElse(null));
+		assertNotNull(body, "Task tab must expose a direct split button");
+		AbstractButton arrow = (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
+		assertNotNull(arrow, "the split button must have a separate disclosure target");
+		JPopupMenu split = (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY);
+		String action = manager.getToolBarFactory().getActionStringFromId(body.getActionCommand());
+		assertNotNull(action, "the chosen split button must map to a primary command");
+		int before = onEdt(() -> actions.count(action));
+		checkDisclosure(robot, arrow, body, split);
+		assertEquals(before, onEdt(() -> actions.count(action)).intValue(), "disclosure must not execute the primary command");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, body);
+		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "the split body must still execute the primary command once");
+		assertTrue(onEdt(() -> !split.isShowing()), "the split body opened its menu");
+
+		AbstractButton overflow = null;
+		for (String tab : List.of("ViewRibbonTask", "TaskRibbonTask")) {
+			clickRibbonTab(robot, host, tab);
+			for (int width : new int[] {950, 800, 720, 640, 560, 480, 400}) {
+				resizeWindow(width);
+				robot.waitForIdle();
+				overflow = onEdt(() -> UiComponentWalker.flatten(host).stream()
+					.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+					.filter(button -> button.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu
+						&& !Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY)))
+					.filter(this::isInsideTestWindow)
+					.filter(button -> button.getVisibleRect().contains(button.getWidth() / 2, button.getHeight() / 2))
+					.findFirst().orElse(null));
+				if (overflow != null) break;
+			}
+			if (overflow != null) break;
+		}
+		assertNotNull(overflow, "did not find a physical command overflow; a collapsed group is not equivalent");
+		AbstractButton trigger = overflow;
+		JPopupMenu menu = (JPopupMenu) trigger.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY);
+		assertTrue(onEdt(() -> menu.getComponentCount() > 0), "the command overflow must contain real commands");
+		checkDisclosure(robot, trigger, trigger, menu);
+		clickCommand(robot, trigger);
+		GuiAcceptanceSupport.await(menu::isShowing, "command overflow did not reopen after Escape");
+		Rectangle field = onEdt(() -> new Rectangle(outside.getLocationOnScreen(), outside.getSize()));
+		robot.mouseMove(field.x + 5, field.y + field.height / 2);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		GuiAcceptanceSupport.await(() -> !menu.isShowing() && outside.isFocusOwner(),
+			"outside click must dismiss without stealing the destination's focus");
+	}
+
+	private static void checkDisclosure(Robot robot, AbstractButton trigger, AbstractButton anchor, JPopupMenu popup) throws Exception {
+		clickCommand(robot, trigger);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == anchor, "wrong or missing anchored menu");
+		clickCommand(robot, trigger);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !popup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+			"second click reopened a popup or left the menu path active");
+		clickCommand(robot, trigger);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == anchor, "third click did not reopen the same menu");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing() && trigger.isFocusOwner(),
+			"Escape must return keyboard control to the visible disclosure");
+		robot.keyPress(KeyEvent.VK_SPACE);
+		robot.keyRelease(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == anchor,
+			"Space must reopen the same disclosure immediately after Escape without clicking");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing() && trigger.isFocusOwner(), "second keyboard dismissal failed");
+	}
+
 	private static void pressEscape(Robot robot) {
 		robot.keyPress(KeyEvent.VK_ESCAPE);
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
@@ -1303,6 +1390,18 @@ class RibbonTabGuiAcceptanceTest {
 			"last group's command menu was not reachable after horizontal navigation");
 		assertTrue(onEdt(() -> tailPopup.getComponentCount() > 0),
 			"last group's command menu must expose its commands after horizontal navigation");
+		click(robot, tail.command());
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !tailPopup.isVisible()), "second physical group click reopened the menu");
+		click(robot, tail.command());
+		GuiAcceptanceSupport.await(tailPopup::isVisible, "third physical group click did not reopen the menu");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !tailPopup.isShowing() && tail.command().isFocusOwner(),
+			"Escape must return keyboard control to the current group disclosure");
+		robot.keyPress(KeyEvent.VK_SPACE);
+		robot.keyRelease(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(tailPopup::isShowing, "Space must reopen the group after Escape without a pointer click");
+		pressEscape(robot);
 	}
 
 	@Test
@@ -1398,7 +1497,18 @@ class RibbonTabGuiAcceptanceTest {
 		clickCommand(robot, overflow);
 		JPopupMenu mousePopup = (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
 		GuiAcceptanceSupport.await(mousePopup::isVisible, "tab overflow menu did not open from its physical control");
-		AbstractButton mouseSelectedTab = onEdt(() -> UiComponentWalker.flatten(mousePopup).stream()
+		clickCommand(robot, overflow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !((JPopupMenu) overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)).isVisible()),
+			"second physical tab overflow click reopened the menu");
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(() -> ((JPopupMenu) overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)).isVisible(),
+			"third physical tab overflow click did not reopen the menu");
+		JPopupMenu reopenedPopup = onEdt(() -> (JPopupMenu) overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY));
+		AbstractButton mouseSelectedTab = onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String)
 			.findFirst().orElse(null));
@@ -1406,13 +1516,35 @@ class RibbonTabGuiAcceptanceTest {
 		String mouseHiddenTabId = onEdt(() -> (String) mouseSelectedTab.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY));
 		robot.keyPress(KeyEvent.VK_ESCAPE);
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !mousePopup.isVisible(), "Escape did not close the preview tab overflow menu");
+		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && overflow.isFocusOwner(), "Escape did not return to the visible tab overflow control");
+		robot.keyPress(KeyEvent.VK_SPACE);
+		robot.keyRelease(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "Space after Escape must reopen without a pointer click");
+		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().anyMatch(component ->
+			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			"precondition: contextual Format tab must be present in the open menu");
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of()));
+		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"hidden contextual tab remained available to the open tab menu");
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "could not reopen the updated tab list");
+		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().noneMatch(component ->
+			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			"updated menu offered a contextual tab absent from this view");
+		pressEscape(robot);
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		clickRibbonTab(robot, host, mouseHiddenTabId);
 		AbstractButton mouseRevealedTab = findTab(host, mouseHiddenTabId);
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),
 			"mouse selection from the overflow menu did not reveal the hidden tab: " + mouseHiddenTabId);
 
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "precondition: tab overflow must be open before resize");
 		resizeWindow(1200);
+		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing()
+			&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"resizing hid the trigger but left the tab menu or its keyboard selection path active");
+		assertTrue(onEdt(mouseRevealedTab::isSelected), "resizing must not activate stale tab menu items");
 		GuiAcceptanceSupport.await(() -> UiComponentWalker.flatten(host).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String)
