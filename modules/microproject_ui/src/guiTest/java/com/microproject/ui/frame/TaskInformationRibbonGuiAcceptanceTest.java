@@ -360,6 +360,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	void fontMenusPreserveTaskSelectionThroughCancelAndUndo() throws Exception {
+		verifyFontSelectionAcrossSurfaces(false);
+	}
+
+	@Test
+	void taskSheetFontMenusPreserveSelectionAndReturnKeyboardToDocument() throws Exception {
+		verifyFontSelectionAcrossSurfaces(true);
+	}
+
+	private void verifyFontSelectionAcrossSurfaces(boolean taskSheet) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		previousRibbonUi=Environment.isRibbonUI();
 		previousNewLook=Environment.isNewLook();
@@ -372,10 +381,23 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var second=project.createScriptedTask(); second.setName("Font selection 2"); second.setFontFamily("Serif"); second.setFontSize(14);
 		var control=project.createScriptedTask(); control.setName("Font untouched"); control.setFontFamily("Monospaced"); control.setFontSize(10);
 		project.recalculate(); undo.clear();
-		showProject(project); SwingUtilities.invokeAndWait(()->window.setSize(1540,720));
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> {
+			int usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().width;
+			window.setSize(Math.min(usable, taskSheet ? 1120 : 1540), 720);
+			System.out.println("font-fixture-width=" + window.getWidth() + ", taskSheet=" + taskSheet);
+		});
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame()!=null && manager.getCurrentFrame().getActiveSpreadSheet()!=null,"ready");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot(); robot.setAutoDelay(55);
 		activateWindow(robot,window);
+		if (taskSheet) {
+			var bundle = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+			click(robot, GuiAcceptanceSupport.findShowingButtonByText(window, bundle.getString("ViewRibbonTask.title")));
+			click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskSheet"));
+			GuiAcceptanceSupport.await(() -> com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET
+				.equals(manager.getCurrentFrame().getTopViewId()), "the separate Task Sheet must own the visible rows");
+			click(robot, GuiAcceptanceSupport.findShowingButtonByText(window, bundle.getString("TaskRibbonTask.title")));
+		}
 		SpreadSheet sheet=manager.getCurrentFrame().getActiveSpreadSheet();
 		int c=nameColumn(sheet), r1=rowForTask(sheet,first),r2=rowForTask(sheet,second),r3=rowForTask(sheet,control);
 		clickUntilSelected(robot,window,sheet,r1,c);
@@ -423,6 +445,46 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			assertTrue(!undo.canUndo());reportFontProbe(robot,sheet,r1,r2,r3,c,cmd+" applied+undone");
 
 		}
+		if (taskSheet) {
+			// Tab is a harmless navigation probe. The opener may regain focus; do not
+			// prescribe which widget it is, but reject a closed modal or another window.
+			click(robot, findVisibleOrOverflowButton(robot, "RibbonFont"));
+			var reopened = new java.util.concurrent.atomic.AtomicReference<javax.swing.JDialog>();
+			GuiAcceptanceSupport.await(() -> {
+				for (var candidate : java.awt.Window.getWindows())
+					if (candidate instanceof javax.swing.JDialog dialog && dialog.isShowing() && dialog.getOwner() == window) {
+						reopened.set(dialog);
+						return true;
+					}
+				return false;
+			}, "owned font dialog reopened");
+			var cancelAgain = UiComponentWalker.flatten(reopened.get()).stream()
+				.filter(candidate -> "sheet-text-styles-cancel".equals(candidate.getName())).findFirst().orElseThrow();
+			click(robot, cancelAgain);
+			GuiAcceptanceSupport.await(() -> !reopened.get().isShowing(), "reopened font dialog closed");
+			assertTrue(sheet.isCellSelected(r1,c) && sheet.isCellSelected(r2,c) && !sheet.isCellSelected(r3,c));
+			var observed = new java.util.concurrent.atomic.AtomicReference<Component>();
+			var keyboard = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			java.awt.KeyEventDispatcher observer = event -> {
+				if (event.getID() == KeyEvent.KEY_PRESSED && event.getKeyCode() == KeyEvent.VK_TAB)
+					observed.set(event.getComponent());
+				return false;
+			};
+			SwingUtilities.invokeAndWait(() -> keyboard.addKeyEventDispatcher(observer));
+			try {
+				press(robot, KeyEvent.VK_TAB);
+				GuiAcceptanceSupport.await(() -> observed.get() != null, "physical Tab did not reach Java after Cancel");
+				Component receiver = observed.get();
+				assertTrue(receiver == window || SwingUtilities.getWindowAncestor(receiver) == window,
+					"post-Cancel Tab must stay in the original window");
+				System.out.println("font-cancel-tab-receiver=" + receiver.getClass().getName()
+					+ ", next-focus=" + keyboard.getFocusOwner());
+				assertTrue(!undo.canUndo(), "the navigation key must not change the document");
+			} finally {
+				SwingUtilities.invokeAndWait(() -> keyboard.removeKeyEventDispatcher(observer));
+			}
+		}
+
 	}
 	private javax.swing.JPopupMenu waitFontMenu(String cmd) throws Exception {
 		var ref = new java.util.concurrent.atomic.AtomicReference<javax.swing.JPopupMenu>();
