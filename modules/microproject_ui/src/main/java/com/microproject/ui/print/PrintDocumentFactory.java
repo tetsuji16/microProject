@@ -63,7 +63,24 @@ public class PrintDocumentFactory {
 	}
 
 	public GraphPageable createGanttPreview(DocumentFrame frame,PrintService[] services,PrintService defaultService){
-		return createDocumentForView(frame,frame.getGanttView(),false,false,services,defaultService);
+		GanttView existing = frame.getGanttViewIfInitialized();
+		if (existing != null) return createDocumentForView(frame,existing,false,false,services,defaultService);
+		// Print from the task model when the Gantt workspace has never been opened.
+		GanttSVGRenderer renderer = new GanttSVGRenderer();
+		var cache = frame.createCache(true, "OfflineGantt");
+		try {
+			renderer.init(frame.getProject(), cache, frame.getProject().getFieldArray(), null, -1, true);
+			renderer.getParams().setSupportLeftAndRightParts(true);
+			renderer.prepareWrappedGeometry();
+			return new GraphPageable(renderer, false, false, services, defaultService) {
+				@Override public void cleanUp() {
+					try { super.cleanUp(); } finally { cache.close(); }
+				}
+			};
+		} catch (RuntimeException | Error failure) {
+			cache.close();
+			throw failure;
+		}
 	}
 
 	private GraphPageable createDocumentForView(DocumentFrame frame,BaseView view,boolean printOnly,

@@ -25,7 +25,6 @@ package com.microproject.ui.view.spreadsheet.renderer;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 
-import com.microproject.ui.view.IconManager;
 import com.microproject.user.ApplicationUser;
 import com.microproject.user.UserUtil;
 import com.microproject.model.resource.ResourceImpl;
@@ -39,20 +38,13 @@ public class ResourceIndicatorsComponent extends IndicatorsComponent{
 	protected JLabel userPowerUser,userLiteUser,userPowerUserExternal,userLiteUserExternal,userAdmin,userInactive;
 
 	public void init() {
-		team = new JLabel(" ",IconManager.getIcon("indicator.team"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		team.setOpaque(false);
-		userAdmin = new JLabel(" ", IconManager.getIcon("indicator.user.admin"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		userAdmin.setOpaque(false);
-		userPowerUser = new JLabel(" ", IconManager.getIcon("indicator.user.pm"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		userPowerUser.setOpaque(false);
-		userLiteUser = new JLabel(" ", IconManager.getIcon("indicator.user.tm"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		userLiteUser.setOpaque(false);
-		userPowerUserExternal = new JLabel(" ", IconManager.getIcon("indicator.user.external_pm"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		userPowerUserExternal.setOpaque(false);
-		userLiteUserExternal = new JLabel(" ", IconManager.getIcon("indicator.user.external_tm"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		userLiteUserExternal.setOpaque(false);
-		userInactive = new JLabel(" ", IconManager.getIcon("indicator.user.inactive"),  JLabel.RIGHT); //$NON-NLS-1$ //$NON-NLS-2$
-		userInactive.setOpaque(false);
+		team = indicator("indicator.team");
+		userAdmin = indicator("indicator.user.admin");
+		userPowerUser = indicator("indicator.user.pm");
+		userLiteUser = indicator("indicator.user.tm");
+		userPowerUserExternal = indicator("indicator.user.external_pm");
+		userLiteUserExternal = indicator("indicator.user.external_tm");
+		userInactive = indicator("indicator.user.inactive");
 	}
 	
 	public boolean acceptValue(Object value){

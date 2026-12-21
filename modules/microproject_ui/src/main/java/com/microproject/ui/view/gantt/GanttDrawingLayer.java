@@ -22,6 +22,12 @@ final class GanttDrawingLayer {
 	private GanttDrawingLayer() {}
 
 	static void paint(Graphics2D target, CoordinatesConverter coord, RevisionedProjectionIndex projection) {
+		paint(target, coord, projection, 0, null);
+	}
+
+	/** Paints every drawing; the one with {@code previewId} is drawn shifted by {@code delta} while it is being dragged. */
+	static void paint(Graphics2D target, CoordinatesConverter coord, RevisionedProjectionIndex projection,
+			long previewId, java.awt.Point delta) {
 		if (coord == null || coord.getProject() == null) return;
 		var project = coord.getProject();
 		var drawings = project.findGanttDrawings();
@@ -34,20 +40,55 @@ final class GanttDrawingLayer {
 			for (var drawing : drawings.getDrawings()) {
 				long uid = drawing.anchorTaskUniqueId();
 				if (!ProjectTaskKey.isAssignedId(uid)) continue;
-				var key = new ProjectTaskKey(project, projectId, uid);
-				int row = projection.rowForKey(new ProjectionRowKey.TaskRow(key, 0));
-				if (row < 0) continue; // Filtered/collapsed or no longer present.
-				var node = projection.nodeAt(row);
-				long start = node.getStart(), end = node.getEnd();
-				if (start == 0 || end == 0) continue;
-				double left = coord.toX(start);
-				double anchor = drawing.anchorSide() == GanttDrawing.AnchorSide.START ? left
-						: CoordinatesConverter.adaptSmallBarEndX(left, coord.toX(end), node, null);
-				paintShape(g, drawing, anchor);
+				double anchor = anchorX(coord, projection, drawing);
+				if (Double.isNaN(anchor)) continue;
+				if (drawing.id() == previewId && delta != null) paintShape(g, drawing.withPosition(drawing.x() + delta.x, drawing.y() + delta.y), anchor);
+				else paintShape(g, drawing, anchor);
 			}
 		} finally {
 			g.dispose();
 		}
+	}
+
+	/** X of the bar end a drawing is anchored to, or NaN when its task is filtered out, removed or undated. */
+	static double anchorX(CoordinatesConverter coord, RevisionedProjectionIndex projection, GanttDrawing drawing) {
+		var project = coord.getProject();
+		long projectId = project.getUniqueId();
+		long uid = drawing.anchorTaskUniqueId();
+		if (!ProjectTaskKey.isAssignedId(projectId) || !ProjectTaskKey.isAssignedId(uid)) return Double.NaN;
+		int row = projection.rowForKey(new ProjectionRowKey.TaskRow(new ProjectTaskKey(project, projectId, uid), 0));
+		if (row < 0) return Double.NaN; // Filtered/collapsed or no longer present.
+		var node = projection.nodeAt(row);
+		long start = node.getStart(), end = node.getEnd();
+		if (start == 0 || end == 0) return Double.NaN;
+		double left = coord.toX(start);
+		return drawing.anchorSide() == GanttDrawing.AnchorSide.START ? left
+				: CoordinatesConverter.adaptSmallBarEndX(left, coord.toX(end), node, null);
+	}
+
+	/** Chart-space box of a drawing, or null when it is not shown. */
+	public static Rectangle2D bounds(CoordinatesConverter coord, RevisionedProjectionIndex projection, GanttDrawing drawing) {
+		double anchor = anchorX(coord, projection, drawing);
+		if (Double.isNaN(anchor)) return null;
+		return new Rectangle2D.Double(anchor + drawing.x(), drawing.y(), drawing.width(), drawing.height());
+	}
+
+	/** The topmost shown drawing under a chart point, or null. Later drawings paint on top. */
+	public static GanttDrawing hit(CoordinatesConverter coord, RevisionedProjectionIndex projection, java.awt.Point point) {
+		if (coord == null || coord.getProject() == null || PrivacyDisplayMode.isMasked(coord.getProject())) return null;
+		var drawings = coord.getProject().findGanttDrawings();
+		if (drawings == null) return null;
+		var list = drawings.getDrawings();
+		for (int i = list.size() - 1; i >= 0; i--) {
+			var box = bounds(coord, projection, list.get(i));
+			if (box == null) continue;
+			if (list.get(i).kind() == GanttDrawing.Kind.LINE) {
+				if (new Line2D.Double(box.getMinX(), box.getMinY(), box.getMaxX(), box.getMaxY())
+						.ptSegDist(point.x, point.y) <= 4) return list.get(i);
+			} else if (new Rectangle2D.Double(box.getX() - 3, box.getY() - 3, box.getWidth() + 6, box.getHeight() + 6)
+					.contains(point)) return list.get(i);
+		}
+		return null;
 	}
 
 	private static void paintShape(Graphics2D g, GanttDrawing d, double anchor) {

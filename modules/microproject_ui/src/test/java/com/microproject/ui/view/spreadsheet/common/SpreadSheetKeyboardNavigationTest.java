@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
@@ -95,6 +96,28 @@ class SpreadSheetKeyboardNavigationTest {
 
 			press(sheet, KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK);
 			assertActiveCell(sheet, 0, 0);
+		});
+	}
+
+	@Test
+	void ctrlArrowKeysMoveToTheEdgesOfTheRowAndOfTheTaskList() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			int lastTaskRow = 2; // three tasks, followed by blank entry rows
+			sheet.changeSelection(1, 1, false, false);
+
+			// Microsoft Project: Ctrl+Right / Ctrl+Left = last / first field in the row.
+			press(sheet, KeyEvent.VK_RIGHT, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, 1, sheet.getColumnCount() - 1);
+			press(sheet, KeyEvent.VK_LEFT, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, 1, 0);
+
+			// Ctrl+Down / Ctrl+Up = last / first row, staying in the same field.
+			sheet.changeSelection(1, 2, false, false);
+			press(sheet, KeyEvent.VK_DOWN, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, lastTaskRow, 2);
+			press(sheet, KeyEvent.VK_UP, InputEvent.CTRL_DOWN_MASK);
+			assertActiveCell(sheet, 0, 2);
 		});
 	}
 
@@ -343,6 +366,195 @@ class SpreadSheetKeyboardNavigationTest {
 			org.junit.jupiter.api.Assertions.assertArrayEquals(rows, sheet.getSelectedRows());
 			org.junit.jupiter.api.Assertions.assertArrayEquals(columns, sheet.getSelectedColumns());
 		});
+	}
+
+	@Test
+	void shiftHomeAndShiftEndExtendTheSelectionToTheFirstAndLastFieldOfTheRow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			int last = sheet.getColumnCount() - 1;
+			sheet.changeSelection(1, 2, false, false);
+
+			press(sheet, KeyEvent.VK_END, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 1, last, new int[] {1}, range(2, last));
+
+			sheet.changeSelection(1, 2, false, false);
+			press(sheet, KeyEvent.VK_HOME, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 1, 0, new int[] {1}, range(0, 2));
+			assertFalse(sheet.isEditing());
+		});
+	}
+
+	@Test
+	void ctrlShiftHomeAndEndExtendTheSelectionToTheCornersOfTheInformation() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			int last = sheet.getColumnCount() - 1;
+			sheet.changeSelection(1, 2, false, false);
+
+			press(sheet, KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 0, 0, new int[] {0, 1}, range(0, 2));
+
+			sheet.changeSelection(1, 2, false, false);
+			press(sheet, KeyEvent.VK_END, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 2, last, new int[] {1, 2}, range(2, last));
+		});
+	}
+
+	@Test
+	void ctrlShiftUpAndDownExtendTheSelectionToTheFirstAndLastRow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 2, false, false);
+
+			press(sheet, KeyEvent.VK_UP, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 0, 2, new int[] {0, 1}, new int[] {2});
+
+			sheet.changeSelection(1, 2, false, false);
+			press(sheet, KeyEvent.VK_DOWN, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 2, 2, new int[] {1, 2}, new int[] {2});
+		});
+	}
+
+	@Test
+	void shiftPageDownAndPageUpExtendTheSelectionByOnePageWithoutLeavingTheTaskRows() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(0, 2, false, false);
+
+			press(sheet, KeyEvent.VK_PAGE_DOWN, InputEvent.SHIFT_DOWN_MASK);
+			int end = sheet.getSelection().getActiveRow();
+			assertTrue(end >= 1 && end <= 2, "one page down stays within the task rows: " + end);
+			assertEquals(0, sheet.getSelectedRows()[0]);
+			assertEquals(end, sheet.getSelectedRows()[sheet.getSelectedRowCount() - 1]);
+			assertEquals(2, sheet.getSelection().getActiveColumn());
+
+			sheet.changeSelection(2, 2, false, false);
+			press(sheet, KeyEvent.VK_PAGE_UP, InputEvent.SHIFT_DOWN_MASK);
+			int top = sheet.getSelection().getActiveRow();
+			assertTrue(top >= 0 && top <= 1, "one page up moves up: " + top);
+			assertEquals(top, sheet.getSelectedRows()[0]);
+			assertEquals(2, sheet.getSelectedRows()[sheet.getSelectedRowCount() - 1]);
+		});
+	}
+
+	/**
+	 * While a cell is edited, Shift+Home/End, Shift+Left/Right and Ctrl+Shift+Left/Right/Home/End
+	 * act on the characters in the editor (Microsoft Project's entry-bar rows: Shift+Home and
+	 * Shift+End extend the selection to the start or end of the text).  The table selection, the
+	 * active cell and the edit are unchanged (#2873).  The keys go to the editor component, as the
+	 * keyboard focus manager delivers them; the same keys sent to the table while an editor is
+	 * attached but not focused are a harness artifact, not a product path (see the PR for #2873).
+	 */
+	@Test
+	void selectionKeysWhileEditingSelectTheEditorTextOnly() throws Exception {
+		// The Aqua text-field key bindings (the default look and feel on macOS) differ from the
+		// Windows/Linux ones that Microsoft Project's documented keys map to.
+		org.junit.jupiter.api.Assumptions.assumeFalse(
+			System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac"));
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 1, false, false);
+			assertTrue(sheet.editActiveCell());
+			assertTrue(sheet.isEditing());
+			javax.swing.text.JTextComponent text = editorText(sheet);
+			// Line navigation needs a laid-out view; the editor is not on screen in a unit test.
+			text.setSize(400, 24);
+			text.setText("Alpha beta gamma");
+			text.setCaretPosition(text.getDocument().getLength());
+			int length = text.getDocument().getLength();
+
+			keyInEditor(text, KeyEvent.VK_HOME, InputEvent.SHIFT_DOWN_MASK);
+			assertEditorSelection(text, "Shift+Home", 0, length);
+			assertEditStillOnOriginalCell(sheet, "Shift+Home");
+
+			// Character moves need a painted view to compute the next position, which a headless
+			// unit test does not have; the real-key GUI test checks the selected characters.
+			// Here the editor itself must own the keys, so they never reach the table.
+			for (int arrow : new int[] {KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT}) {
+				text.setCaretPosition(0);
+				assertTrue(text.getInputMap().get(KeyStroke.getKeyStroke(arrow, InputEvent.SHIFT_DOWN_MASK)) != null);
+				keyInEditor(text, arrow, InputEvent.SHIFT_DOWN_MASK);
+			}
+			assertEditStillOnOriginalCell(sheet, "Shift+Left/Right");
+
+			text.setCaretPosition(0);
+			int wordMask = InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK;
+			keyInEditor(text, KeyEvent.VK_RIGHT, wordMask);
+			assertEditorSelection(text, "Ctrl+Shift+Right", 0, "Alpha ".length());
+			keyInEditor(text, KeyEvent.VK_LEFT, wordMask);
+			assertEditorSelection(text, "Ctrl+Shift+Left", 0, 0);
+			assertEditStillOnOriginalCell(sheet, "Ctrl+Shift+Left/Right");
+
+			text.setCaretPosition(0);
+			keyInEditor(text, KeyEvent.VK_END, InputEvent.SHIFT_DOWN_MASK);
+			assertEditorSelection(text, "Shift+End", 0, length);
+			text.setCaretPosition(length);
+			keyInEditor(text, KeyEvent.VK_HOME, wordMask);
+			assertEditorSelection(text, "Ctrl+Shift+Home", 0, length);
+			text.setCaretPosition(0);
+			keyInEditor(text, KeyEvent.VK_END, wordMask);
+			assertEditorSelection(text, "Ctrl+Shift+End", 0, length);
+			assertEditStillOnOriginalCell(sheet, "Shift/Ctrl+Shift+Home/End");
+			assertEquals("Alpha beta gamma", text.getText());
+		});
+	}
+
+	/**
+	 * While a cell is edited, Ctrl+Home / Ctrl+End move the caret to the start / end of the input.
+	 * The table selection, the active cell and the edit are unchanged (#2884).
+	 */
+	@Test
+	void ctrlHomeAndEndWhileEditingMoveTheEditorCaretOnly() throws Exception {
+		org.junit.jupiter.api.Assumptions.assumeFalse(
+			System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac"));
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 1, false, false);
+			assertTrue(sheet.editActiveCell());
+			assertTrue(sheet.isEditing());
+			javax.swing.text.JTextComponent text = editorText(sheet);
+			text.setSize(400, 24);
+			text.setText("Alpha beta gamma");
+			int length = text.getDocument().getLength();
+			text.setCaretPosition(length);
+
+			keyInEditor(text, KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK);
+			assertEditorSelection(text, "Ctrl+Home", 0, 0);
+			assertEditStillOnOriginalCell(sheet, "Ctrl+Home");
+			keyInEditor(text, KeyEvent.VK_END, InputEvent.CTRL_DOWN_MASK);
+			assertEditorSelection(text, "Ctrl+End", length, length);
+			assertEditStillOnOriginalCell(sheet, "Ctrl+End");
+			assertEquals("Alpha beta gamma", text.getText());
+		});
+	}
+
+	private static javax.swing.text.JTextComponent editorText(SpreadSheet sheet) {
+		java.awt.Component editor = sheet.getEditorComponent();
+		if (editor instanceof com.microproject.ui.view.spreadsheet.renderer.NameCellComponent name)
+			return (javax.swing.text.JTextComponent) name.getTextComponent();
+		return (javax.swing.text.JTextComponent) editor;
+	}
+
+	private static void keyInEditor(javax.swing.text.JTextComponent text, int keyCode, int modifiers) {
+		KeyEvent event = new KeyEvent(text, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+			modifiers, keyCode, KeyEvent.CHAR_UNDEFINED);
+		SwingUtilities.processKeyBindings(event);
+	}
+
+	private static void assertEditorSelection(javax.swing.text.JTextComponent text, String key, int start, int end) {
+		assertEquals(start, text.getSelectionStart(), key + ": selection start");
+		assertEquals(end, text.getSelectionEnd(), key + ": selection end");
+	}
+
+	private static void assertEditStillOnOriginalCell(SpreadSheet sheet, String key) {
+		assertTrue(sheet.isEditing(), key + ": the edit continues");
+		assertEquals(1, sheet.getEditingRow(), key + ": editing row");
+		assertRangeFocus(sheet, 1, 1, new int[] {1}, new int[] {1});
+	}
+
+	private static int[] range(int from, int to) {
+		return java.util.stream.IntStream.rangeClosed(from, to).toArray();
 	}
 
 	private static void assertRangeFocus(SpreadSheet sheet, int row, int column, int[] rows, int[] columns) {

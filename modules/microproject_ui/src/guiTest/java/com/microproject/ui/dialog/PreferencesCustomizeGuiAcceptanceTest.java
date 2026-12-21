@@ -213,6 +213,7 @@ class PreferencesCustomizeGuiAcceptanceTest {
 
 		// Reset of the selected tab: Cancel changes nothing, OK removes only that tab.
 		clickRow(tree, "Tab A", 2);
+		assertRepeatedMenuCloses("ribbonCustomizeReset", "ribbonCustomizeResetTab", "ribbonCustomizeResetMenu");
 		click(button("ribbonCustomizeReset"));
 		click(menuItem("ribbonCustomizeResetTab"));
 		answerConfirm(false);
@@ -291,11 +292,22 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		try {
 			PreferencesDialogBox dialog = openDialog(PreferencesDialogBox.CATEGORY_CUSTOMIZE_RIBBON);
 			awaitShowing("ribbonCustomizeTree", JTree.class);
+			assertRepeatedMenuCloses("ribbonCustomizeImportExport", "ribbonCustomizeExport", "ribbonCustomizeImportExportMenu");
 			click(button("ribbonCustomizeImportExport"));
 			click(menuItem("ribbonCustomizeExport"));
 			GuiAcceptanceSupport.await(() -> java.nio.file.Files.exists(file), "Export did not write the file");
-			click(findButton(dialog, UsabilityStrings.text("preferences.cancel")));
-			GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Cancel");
+			JTree workingTree = awaitShowing("ribbonCustomizeTree", JTree.class);
+			click(button("ribbonCustomizeNewTab"));
+			String newTabLabel = UsabilityStrings.text("ribbonCustomize.newTabName");
+			awaitSelectedLabel(workingTree, newTabLabel);
+			com.microproject.ui.testsupport.WindowAcceptanceAssertions.assertKeyboardMenuCycle(robot,
+				button("ribbonCustomizeImportExport"));
+			assertTrue(onEdt(() -> dialog.isShowing() && tabLabels(workingTree).contains(newTabLabel)),
+				"Escape on the open menu must retain the unsaved tab");
+			assertEquals(original, RibbonDisplayPreferences.loadRibbonCustomization(), "Escape must not apply the draft");
+			tap(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> findDialog() == null, "Escape without an open menu must still close Preferences");
+			assertEquals(original, RibbonDisplayPreferences.loadRibbonCustomization(), "dialog Escape must discard the draft");
 
 			// Reset the stored settings, then bring them back from the file.
 			RibbonDisplayPreferences.saveRibbonCustomization(RibbonCustomization.none());
@@ -668,6 +680,15 @@ class PreferencesCustomizeGuiAcceptanceTest {
 
 	private static AbstractButton button(String name) throws Exception {
 		return awaitShowing(name, AbstractButton.class);
+	}
+
+	private void assertRepeatedMenuCloses(String triggerName, String itemName, String menuName) throws Exception {
+		AbstractButton trigger = button(triggerName);
+		click(trigger);
+		menuItem(itemName);
+		click(trigger);
+		GuiAcceptanceSupport.await(() -> com.microproject.ui.testsupport.WindowAcceptanceAssertions.openPopupOf(trigger) == null,
+			"repeated button must close " + menuName);
 	}
 
 	private static AbstractButton menuItem(String name) throws Exception {

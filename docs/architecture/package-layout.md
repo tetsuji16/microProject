@@ -38,6 +38,24 @@ in production sources, including packages shared at a boundary.
 - `view.configuration`, `view.network`: view configuration and network position state.
 - `workspace`: workspace state.
 
+## Queue ownership migration
+
+The internal `com.microproject.job` package no longer supports the non-queued
+job that could lose ownership before finishing. All automatic acquisitions now
+wait for the current owner to release. Admission coalescing, retaining requests
+during UI completion, and cancellation behavior are unchanged.
+
+This is a source and binary incompatible change for external Java clients
+calling `Job.isQueued()`, `Job.setQueued(boolean)`,
+`JobQueue.executeCriticalSectionClosure(Job, Consumer<Object>, Object)`, or
+accessing the protected field `Job.queued`. Remove those calls, field access,
+and overrides and recompile against the current version. Submit normal work
+through `JobQueue.schedule(Job)`; jobs using the existing explicit ownership
+path should proceed only after `tryBeginCriticalSection(Job)` returns true
+and release exactly once in a `finally` block. That path is not reentrant;
+do not acquire again while the same job owns the section. No project file
+format changed.
+
 ## Other modules
 
 - `microproject_application`: `application` coordinates document open/save and application workflows.
