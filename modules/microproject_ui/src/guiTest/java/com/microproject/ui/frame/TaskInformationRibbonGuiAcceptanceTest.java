@@ -3170,7 +3170,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int secondRow = sheet.taskNodeToViewRow(project.getTaskModel().search(second));
 		assertTrue(firstRow >= 0 && secondRow >= 0);
 		clickUntilSelected(robot, window, sheet, firstRow, 1);
-		click(robot, findShowingButtonByCommand("RibbonTaskForm"));
+		click(robot, RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonTaskForm"));
 		assertEquals("First task form row", visibleTaskFormName(frame));
 		var undo = project.getUndoController();
 		for (String key : java.util.List.of("cancel", "ok")) {
@@ -3308,7 +3308,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int firstRow = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
 		assertTrue(firstRow >= 0);
 		clickUntilSelected(robot, window, sheet, firstRow, 1);
-		click(robot, findShowingButtonByCommand("RibbonTaskDetailsForm"));
+		click(robot, RibbonGuiSupport.openAndFindLowerView(robot, window, "RibbonTaskDetailsForm"));
 		GuiAcceptanceSupport.await(() -> frame.getMainView().getBottomComponent()
 			instanceof com.microproject.ui.view.views.TaskFormView form && form.isShowing()
 			&& "TaskDetailsForm".equals(form.getViewName()), "Task Details Form is not visible");

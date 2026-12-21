@@ -232,6 +232,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	/** Sets where drop-down controls read their value and choices; may be called after {@link #build()}. */
+	void refreshVisibleTransientValues(String id) {
+		bandFactory.refreshVisibleTransientValues(id);
+	}
+
 	void setDropDownSource(Supplier<RibbonDropDownSource> source) {
 		this.dropDownSource = Objects.requireNonNull(source);
 	}
@@ -451,6 +455,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	@Override
 	public void removeNotify() {
+		bandFactory.clearVisibleTransientValues();
 		stopAutoHideReveal();
 		applyDisplayMode();
 		uninstallKeyTips();
@@ -1844,7 +1849,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setFont(theme.tabFont());
 		button.setFocusable(true);
 		button.setFocusPainted(true);
-		button.addActionListener(event -> showTabOverflow(button));
+		JPopupMenu popup = new JPopupMenu();
+		button.addActionListener(RibbonControlPopups.popupToggle(button, popup, () -> showTabOverflow(button, popup)));
 		// Keep the control attached until the first allocated-width layout pass.
 		// This also preserves the ribbon's construction-time component contract.
 		button.setVisible(true);
@@ -1903,6 +1909,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 					changed = true;
 				}
 			}
+			// The open menu is a snapshot. A contextual tab can disappear from
+			// the model while its strip button was already hidden, so 'changed'
+			// alone cannot tell whether a visible menu entry became stale.
+			if (tabOverflowButton.getClientProperty(TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu popup
+				&& popup.isShowing() && !tabOverflowContentsMatch(popup, visibleTabs, shownIds)) {
+				popup.setVisible(false);
+			}
 			if (changed) {
 				tabStrip.revalidate();
 				tabStrip.repaint();
@@ -1912,8 +1925,21 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		}
 	}
 
-	private void showTabOverflow(AbstractButton anchor) {
-		JPopupMenu popup = new JPopupMenu();
+	private boolean tabOverflowContentsMatch(JPopupMenu popup, List<SwingRibbonModel.RibbonTab> visibleTabs,
+		java.util.Set<String> shownIds) {
+		int index = 0;
+		for (SwingRibbonModel.RibbonTab tab : visibleTabs) {
+			if (shownIds.contains(tab.getId())) continue;
+			if (index == popup.getComponentCount()
+				|| !(popup.getComponent(index++) instanceof JRadioButtonMenuItem item)
+				|| !tab.getId().equals(item.getClientProperty(TAB_ID_PROPERTY))
+				|| !Objects.equals(tabTitle(tab), item.getText())) return false;
+		}
+		return index == popup.getComponentCount();
+	}
+
+	private void showTabOverflow(AbstractButton anchor, JPopupMenu popup) {
+		popup.removeAll();
 		ButtonGroup hiddenTabs = new ButtonGroup();
 		for (SwingRibbonModel.RibbonTab tab : model.getTabs()) {
 			JToggleButton tabButton = tabButtons.get(tab.getId());
@@ -2064,12 +2090,14 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private void unregisterButtons(Iterable<? extends Component> bodies) {
 		List<AbstractButton> buttons = new ArrayList<>();
 		for (Component body : bodies) {
+			bandFactory.unregisterTransientValuesWithin(body);
 			collectButtons(body, buttons);
 		}
 		commandSource.unregisterButtons(buttons);
 	}
 
 	private void unregisterButtons(Component component, RibbonCommandSource source) {
+		bandFactory.unregisterTransientValuesWithin(component);
 		List<AbstractButton> buttons = new ArrayList<>();
 		collectButtons(component, buttons);
 		source.unregisterButtons(buttons);

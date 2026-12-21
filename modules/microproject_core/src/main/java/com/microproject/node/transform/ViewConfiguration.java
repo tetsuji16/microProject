@@ -65,6 +65,16 @@ public class ViewConfiguration implements NamedItem {
         this.transform = transform;
     }
     
+    public static ViewConfiguration createLocalView(String viewName) {
+        ViewConfiguration template = getView(viewName);
+        ViewConfiguration local = new ViewConfiguration();
+        local.id = template == null ? viewName : template.id;
+        local.name = template == null ? viewName : template.name;
+        local.transform = template == null || template.transform == null
+            ? new ViewTransformer() : template.transform.freshViewInstance();
+        return local;
+    }
+
     public static void addDigesterEvents(Digester digester){
 		// main properties of bar
 		digester.addObjectCreate("*/views/view", "com.microproject.node.transform.ViewConfiguration");
