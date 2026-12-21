@@ -144,19 +144,8 @@ class RibbonViewStateGuiAcceptanceTest {
 				"Slack is not drawn as a check box");
 			assertChecks(fixture, gantt, critical, slack, true, false, "initial state");
 
-			fixture.click(slack);
-			assertChecks(fixture, gantt, critical, slack, true, true, "Slack on");
-			fixture.click(critical);
-			assertChecks(fixture, gantt, critical, slack, false, true, "Critical Tasks off");
-			fixture.click(critical);
-			assertChecks(fixture, gantt, critical, slack, true, true, "both on");
-			fixture.click(slack);
-			assertChecks(fixture, gantt, critical, slack, true, false, "re-click clears only Slack");
-			fixture.click(critical);
-			assertChecks(fixture, gantt, critical, slack, false, false, "re-click clears only Critical Tasks");
-
-			// With the input focus back in the sheet, use actual Alt sequences, without a pointer click
-			// between the final letter and the observed chart state.
+			// A physical click on the label text (not the box icon) fires the Action exactly once and
+			// posts no Undo edit.
 			AtomicInteger criticalCommands = new AtomicInteger();
 			AtomicInteger slackCommands = new AtomicInteger();
 			fixture.onEdt(() -> {
@@ -164,6 +153,24 @@ class RibbonViewStateGuiAcceptanceTest {
 				slack.addActionListener(e -> slackCommands.incrementAndGet());
 				return null;
 			});
+			clickLabel(fixture, slack);
+			assertChecks(fixture, gantt, critical, slack, true, true, "Slack on");
+			assertEquals(0, criticalCommands.get(), "a Slack label click must not fire Critical Tasks");
+			assertEquals(1, slackCommands.get(), "one label click must fire the Slack action exactly once");
+			clickLabel(fixture, critical);
+			assertChecks(fixture, gantt, critical, slack, false, true, "Critical Tasks off");
+			assertEquals(1, criticalCommands.get(), "one label click must fire the Critical Tasks action exactly once");
+			fixture.click(critical);
+			assertChecks(fixture, gantt, critical, slack, true, true, "both on");
+			fixture.click(slack);
+			assertChecks(fixture, gantt, critical, slack, true, false, "re-click clears only Slack");
+			fixture.click(critical);
+			assertChecks(fixture, gantt, critical, slack, false, false, "re-click clears only Critical Tasks");
+			criticalCommands.set(0);
+			slackCommands.set(0);
+
+			// With the input focus back in the sheet, use actual Alt sequences, without a pointer click
+			// between the final letter and the observed chart state.
 			fixture.clickRow(1);
 			formatKeyTip(fixture, KeyEvent.VK_C);
 			assertChecks(fixture, gantt, critical, slack, true, false, "keyboard enables critical tasks only");
@@ -227,6 +234,28 @@ class RibbonViewStateGuiAcceptanceTest {
 			step + ": checks critical=" + pressed(fixture, critical) + " slack=" + pressed(fixture, slack)
 				+ " drawing critical=" + drawn(fixture, gantt, true) + " slack=" + drawn(fixture, gantt, false)
 				+ ", expected " + criticalOn + "/" + slackOn);
+	}
+
+	/** Click the centre of the label text, away from the box icon, with a physical pointer. */
+	private static void clickLabel(RibbonCommandGuiFixture fixture, AbstractButton button) throws Exception {
+		java.awt.Point target = fixture.onEdt(() -> {
+			java.awt.Rectangle view = new java.awt.Rectangle();
+			java.awt.Rectangle icon = new java.awt.Rectangle();
+			java.awt.Rectangle text = new java.awt.Rectangle();
+			java.awt.Insets in = button.getInsets();
+			view.setBounds(in.left, in.top, button.getWidth() - in.left - in.right, button.getHeight() - in.top - in.bottom);
+			javax.swing.SwingUtilities.layoutCompoundLabel(button, button.getFontMetrics(button.getFont()),
+				button.getText(), button.getIcon(), button.getVerticalAlignment(), button.getHorizontalAlignment(),
+				button.getVerticalTextPosition(), button.getHorizontalTextPosition(), view, icon, text,
+				button.getIconTextGap());
+			java.awt.Point origin = button.getLocationOnScreen();
+			return new java.awt.Point(origin.x + text.x + text.width / 2, origin.y + text.y + text.height / 2);
+		});
+		fixture.robot.mouseMove(target.x, target.y);
+		fixture.robot.waitForIdle();
+		fixture.robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		fixture.robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		fixture.robot.waitForIdle();
 	}
 
 	private static void formatKeyTip(RibbonCommandGuiFixture fixture, int control) {

@@ -511,10 +511,13 @@ final class OfficeChromePanel extends JPanel {
 			.filter(id -> menuManager != null && menuManager.getActionFromId(id) != null).toList();
 		if (!visibleCommands.isEmpty()) quickAccessCommands.add(new VerticalDivider());
 		for (String id : visibleCommands) {
-			quickAccessCommands.add(createActionButton(id));
-			javax.swing.JPopupMenu popup = menuManager == null || menuManager.getRibbonFactory() == null ? null
-				: menuManager.getRibbonFactory().getControlPopup(id);
-			if (popup != null) quickAccessCommands.add(createPopupArrowButton(id, popup));
+			AbstractButton body = createActionButton(id);
+			quickAccessCommands.add(body);
+			SwingRibbonFactory factory = menuManager.getRibbonFactory();
+			if (factory == null) continue;
+			JPopupMenu history = factory.createQuickAccessHistory(id);
+			JPopupMenu popup = history != null ? history : factory.getControlPopup(id);
+			if (popup != null) quickAccessCommands.add(createPopupArrowButton(id, body, popup, history != null));
 		}
 		quickAccessCommands.setVisible(RibbonDisplayPreferences.loadQuickAccessVisible());
 		quickAccessCommands.revalidate();
@@ -609,18 +612,36 @@ final class OfficeChromePanel extends JPanel {
 	}
 
 	/** The arrow half of a split button in the quick access bar: opens the popup of the command. */
-	private AbstractButton createPopupArrowButton(String actionId, javax.swing.JPopupMenu popup) {
+	private AbstractButton createPopupArrowButton(String actionId, AbstractButton body, JPopupMenu popup, boolean ownedHistory) {
 		java.awt.Dimension size = new java.awt.Dimension(12, ICON_BUTTON_SIZE.height);
 		OfficeIconButton arrow = new OfficeIconButton(GlyphIcon.dropArrow(), "microproject.ribbon.controlMenuButton." + actionId, false);
 		arrow.setPreferredSize(size);
 		arrow.setMinimumSize(size);
 		arrow.setMaximumSize(size);
 		arrow.setToolTipText(resolveTooltip(actionId));
-		arrow.addActionListener(event -> {
-			Action command = menuManager.getActionFromId(actionId);
-			if (command != null && !command.isEnabled()) return;
-			if (SwingRibbonFactory.prepareControlPopup(popup)) popup.show(arrow, 0, arrow.getHeight());
-		});
+		Runnable show = () -> {
+			if (body.isEnabled() && SwingRibbonFactory.prepareControlPopup(popup)) popup.show(arrow, 0, arrow.getHeight());
+		};
+		if (ownedHistory) {
+			String label = UsabilityStrings.text("RibbonTopBarUndo".equals(actionId) ? "chrome.undoHistory" : "chrome.redoHistory");
+			arrow.setToolTipText(label);
+			arrow.getAccessibleContext().setAccessibleName(label);
+			arrow.setFocusable(true);
+			arrow.setFocusPainted(true);
+			arrow.setEnabled(body.isEnabled());
+			body.addPropertyChangeListener("enabled", event -> {
+				arrow.setEnabled(body.isEnabled());
+				if (!body.isEnabled() && popup.isVisible()) popup.setVisible(false);
+			});
+			arrow.addHierarchyListener(event -> {
+				if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0
+					&& !arrow.isShowing() && popup.isVisible()) popup.setVisible(false);
+			});
+			arrow.addActionListener(SwingRibbonFactory.createPopupToggle(arrow, popup, show));
+		} else {
+			// A user-added control may expose a shared popup. Do not attach a shell-lifetime listener to it.
+			arrow.addActionListener(event -> show.run());
+		}
 		return arrow;
 	}
 
