@@ -71,7 +71,9 @@ public class MpxImportState {
 	private Map<Long, List<RawMpoMaterialRate>> rawMpoMaterialRates = Map.of();
 	private Map<Long, RawMpoMaterialAssignment> rawMpoMaterialAssignments = Map.of();
 
-	public record RawMspdiWorkInterval(int type, long start, long finish, long work) { }
+	public record RawMspdiWorkInterval(int type, long start, long finish, long work, boolean omitted) {
+		public RawMspdiWorkInterval(int type, long start, long finish, long work) { this(type, start, finish, work, false); }
+	}
 	public record RawMspdiCostInterval(int type, long start, long finish, double cost) { }
 	public record RawMspdiAssignmentBaseline(Long start, Long finish, Long work) { }
 	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost) { }
@@ -93,7 +95,11 @@ public class MpxImportState {
 		return assignmentBaselineWorkType(slot) + 1;
 	}
 	public record RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,
-		Long remainingWork, List<RawMspdiWorkInterval> intervals) {
+		Long remainingWork, List<RawMspdiWorkInterval> intervals, boolean explicitUnassignedResource) {
+		public RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,
+			Long remainingWork, List<RawMspdiWorkInterval> intervals) {
+			this(start, finish, stop, work, actualWork, remainingWork, intervals, false);
+		}
 		public RawMspdiAssignmentWork {
 			intervals = List.copyOf(intervals);
 		}

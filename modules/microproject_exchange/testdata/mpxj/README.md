@@ -62,3 +62,9 @@ and [WorkingTime element](https://learn.microsoft.com/en-us/office-project/xml-d
 specify the weekday, working-day flag, and time intervals used by the calendar
 fixture assertions. These are document-derived format interpretations, not
 measurements from a Microsoft Project desktop run.
+
+## Project 2007 MSPDI unassigned split tasks
+
+[`junit/data/mspdisplittask.xml`](https://github.com/joniles/mpxj/blob/f94c3de33bcbb7cb69bc3c18b7e93d418cc85c53/junit/data/mspdisplittask.xml) is copied byte-for-byte from that MPXJ revision (LGPL-2.1; see LICENSE-LGPL-2.1.txt). SHA-256: `07672bdbb70b9f8e3473b962cab79a2510ddcf2e2cdee905142b8226c48bdac2`.
+
+The SaveVersion 12 document declares task Work = 0 but Duration = 80 h and 120 h. Its two unassigned placeholders contain respectively 19 and 28 daily schedule buckets, of which 6 and 8 omit Value over nonworking intervals. Positive buckets describe active schedule time, not employee effort.

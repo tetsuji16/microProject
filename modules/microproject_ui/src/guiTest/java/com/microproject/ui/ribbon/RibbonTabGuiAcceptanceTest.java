@@ -134,7 +134,7 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
-	void directRecentReportsDismissesWithoutSelectingAReport() throws Exception {
+	void directRecentReportsDismissAndReopenWithMouseAndKeyboard() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
 			frame = fixture.window;
@@ -182,7 +182,74 @@ class RibbonTabGuiAcceptanceTest {
 			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT, onEdt(fixture.manager::getTopViewId),
 				"dismissal must not run a recent report or change the active view");
 			assertTrue(repeatClosed, "second click left a visible popup or reopened one");
+
+			// Selecting a real item must close the popup, change the document's view,
+			// and allow reopening without reusing a stale reference across ribbon layouts.
+			fixture.restoreGanttView();
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton mouseTrigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(mouseTrigger);
+			clickCommand(robot, mouseTrigger);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(mouseTrigger) != null),
+				"Recent Reports did not reopen from Gantt");
+			javax.swing.JMenuItem item = onEdt(() -> recentReportItem(showingRecentPopup(mouseTrigger)));
+			assertNotNull(item, "Recent Reports must offer the actual seeded report");
+			clickCommand(robot, item);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(mouseTrigger) == null
+				&& "Report".equals(fixture.manager.getTopViewId())), "mouse selection did not close Recent and activate Report");
+
+			fixture.restoreGanttView();
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton keyboardTrigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(keyboardTrigger);
+			assertTrue(onEdt(keyboardTrigger::isFocusable), "direct Recent Reports has no keyboard focus route");
+			for (int step = 0; step < 90 && !onEdt(keyboardTrigger::isFocusOwner); step++) tapRecentKey(robot, KeyEvent.VK_TAB);
+			assertTrue(onEdt(keyboardTrigger::isFocusOwner), "physical Tab could not reach Recent Reports");
+			tapRecentKey(robot, KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) != null),
+				"Space did not open Recent Reports");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) == null
+				&& keyboardTrigger.isFocusOwner() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape did not return focus to the same live Recent Reports opener");
+			assertEquals("Gantt", onEdt(fixture.manager::getTopViewId), "Escape must not activate a report");
+			tapRecentKey(robot, KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) != null),
+				"Space did not reopen after Escape");
+			tapRecentKey(robot, KeyEvent.VK_DOWN);
+			GuiAcceptanceSupport.await(() -> recentState(() -> java.util.Arrays.asList(MenuSelectionManager.defaultManager().getSelectedPath())
+				.contains(recentReportItem(showingRecentPopup(keyboardTrigger)))), "Down did not select the actual report item");
+			tapRecentKey(robot, KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) == null
+				&& "Report".equals(fixture.manager.getTopViewId())), "Enter did not close Recent and activate Report");
 		}
+	}
+
+	private static boolean recentState(java.util.concurrent.Callable<Boolean> read) {
+		try { return onEdt(read); } catch (Exception error) { throw new AssertionError(error); }
+	}
+
+	private static void tapRecentKey(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.waitForIdle();
+	}
+
+	private static JPopupMenu showingRecentPopup(AbstractButton trigger) {
+		if (trigger.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu popup && popup.isShowing())
+			return popup;
+		for (var selected : MenuSelectionManager.defaultManager().getSelectedPath())
+			if (selected instanceof JPopupMenu popup && popup.isShowing() && popup.getInvoker() == trigger)
+				return popup;
+		return null;
+	}
+
+	private static javax.swing.JMenuItem recentReportItem(JPopupMenu popup) {
+		if (popup == null) return null;
+		String text = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("RibbonReport.text");
+		for (var component : popup.getComponents())
+			if (component instanceof javax.swing.JMenuItem item && text.equals(item.getText())) return item;
+		return null;
 	}
 
 	/** Exercise the actual split body vs its arrow, then shrink the same ribbon to a command overflow. */
@@ -1221,6 +1288,73 @@ class RibbonTabGuiAcceptanceTest {
 				"Backstage " + page + " stretches " + component.getClass().getSimpleName() + " '" + component.getName()
 					+ "' to " + component.getHeight() + "px (natural " + natural + "px)");
 		}
+	}
+
+	@Test
+	void largeGanttCaptionSurvivesArrowRolloverAndOpenMenu() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical ribbon painting needs a desktop.");
+		RecordingActionMap actions = new RecordingActionMap();
+		MenuManager manager = MenuManager.getInstance(actions);
+		var factory = manager.getRibbonFactory();
+		var full = factory.createModel(MenuManager.STANDARD_RIBBON);
+		var tab = full.getTabs().stream().filter(t -> "ViewRibbonTask".equals(t.getId())).findFirst().orElseThrow();
+		var band = tab.getBands().stream().filter(b -> "ViewTaskRibbonBand".equals(b.getId())).findFirst().orElseThrow();
+		// Retain the production tab and band while allowing the large presentation to fit the desktop.
+		var fixture = new com.microproject.ribbon.SwingRibbonModel(full.getId(), java.util.List.of(
+			new com.microproject.ribbon.SwingRibbonModel.RibbonTab(tab.getId(), tab.getTitle(), java.util.List.of(band))), java.util.List.of());
+		JPanel host = factory.createPanel(fixture, null);
+		show(host, 1200, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(50);
+		clickRibbonTab(robot, host, "ViewRibbonTask");
+		AbstractButton body = findAttachedButtonByCommand(host, "RibbonGantt");
+		assertNotNull(body, "View must contain a direct Gantt button");
+		assertTrue(onEdt(() -> FlatUiSupport.isLargeRibbonButton(body)), "Gantt must use large split geometry");
+		AbstractButton arrow = onEdt(() -> (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY));
+		assertNotNull(arrow, "Gantt must provide a separate arrow target");
+		JPopupMenu popup = onEdt(() -> (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
+		Rectangle bodyBounds = safeScreenBounds(body);
+		Rectangle arrowBounds = safeScreenBounds(arrow);
+		assertTrue(bodyBounds.contains(arrowBounds), "arrow must remain inside its parent");
+		// Compare the physical text lane, away from the divider and the right-edge chevron.
+		Rectangle caption = new Rectangle(arrowBounds.x + 4, arrowBounds.y + 2,
+			arrowBounds.width - 24, arrowBounds.height - 4);
+		SwingUtilities.invokeAndWait(() -> body.setSelected(true));
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "Gantt must be selected before checking its caption");
+		robot.mouseMove(Math.max(0, bodyBounds.x - 2), bodyBounds.y + bodyBounds.height + 6);
+		robot.waitForIdle();
+		int initialInk = captionInk(robot, caption);
+		assertTrue(initialInk > 7, "the idle screenshot must contain the caption, not just the arrow");
+		robot.mouseMove(arrowBounds.x + arrowBounds.width / 3, arrowBounds.y + arrowBounds.height / 2);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> arrow.getModel().isRollover()), "pointer did not reach the arrow");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "arrow hover must preserve selection");
+		robot.waitForIdle();
+		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "arrow hover erased the large Gantt caption");
+		String action = manager.getToolBarFactory().getActionStringFromId("RibbonGantt");
+		int before = actions.count(action);
+		clickCommand(robot, arrow);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == body, "the arrow did not open its own menu");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "opening the menu must preserve selection");
+		robot.waitForIdle();
+		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "opening the arrow menu erased the caption");
+		assertEquals(before, actions.count(action), "arrow must not execute primary Gantt");
+		clickCommand(robot, arrow);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "repeat click must still dismiss the arrow menu");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, body);
+		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "primary area must still dispatch exactly once");
+	}
+
+	private static int captionInk(Robot robot, Rectangle caption) {
+		BufferedImage image = robot.createScreenCapture(caption);
+		int pixels = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				var rgb = new java.awt.Color(image.getRGB(x, y));
+				if (Math.max(rgb.getRed(), Math.max(rgb.getGreen(), rgb.getBlue())) < 135) pixels++;
+			}
+		}
+		return pixels;
 	}
 
 	@Test
