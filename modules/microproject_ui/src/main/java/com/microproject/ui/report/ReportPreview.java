@@ -19,8 +19,10 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 
+import com.microproject.i18n.Messages;
 import com.microproject.reports.adapter.ReportViewer;
 import com.microproject.reports.render.ReportPrintable;
+import com.microproject.ui.util.FlatUiSupport;
 
 /** Scrollable page preview for report Pageable content. */
 public final class ReportPreview extends JPanel {
@@ -30,9 +32,12 @@ public final class ReportPreview extends JPanel {
 
 	public ReportPreview(ReportPrintable report) {
 		super(new BorderLayout());
-		pages.setBackground(new Color(0xE8E8E8));
+		FlatUiSupport.applyPanelSurface(pages);
 		pages.setLayout(new javax.swing.BoxLayout(pages, javax.swing.BoxLayout.Y_AXIS));
-		add(new JScrollPane(pages), BorderLayout.CENTER);
+		JScrollPane scrollPane = new JScrollPane(pages);
+		FlatUiSupport.applyViewportSurface(scrollPane.getViewport());
+		FlatUiSupport.applyPanelSurface(scrollPane);
+		add(scrollPane, BorderLayout.CENTER);
 		setReport(report);
 	}
 	public void setReport(ReportPrintable report) {
@@ -55,19 +60,24 @@ public final class ReportPreview extends JPanel {
 	}
 
 	private static final class PagePanel extends JPanel {
+		private static final int MARGIN = 12;
 		private final ReportPrintable report;
 		private final int index;
+		private final JLabel label;
+		private final Dimension paper = new Dimension();
 		PagePanel(ReportPrintable report, int index) {
 			this.report = report; this.index = index;
 			setLayout(new BorderLayout());
-			add(new JLabel("Page " + (index + 1), SwingConstants.CENTER), BorderLayout.SOUTH);
-			setBackground(Color.WHITE);
-			setBorder(BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12),
-				BorderFactory.createLineBorder(Color.GRAY)));
+			label = new JLabel(Messages.format("ReportPreview.Page", index + 1), SwingConstants.CENTER);
+			add(label, BorderLayout.SOUTH);
+			FlatUiSupport.applyPanelSurface(this);
+			setBorder(BorderFactory.createEmptyBorder(MARGIN, MARGIN, MARGIN, MARGIN));
 		}
 		void updateSize(float zoom) {
 			PageFormat f = report.getPageFormat(index);
-			Dimension size = new Dimension((int)(f.getWidth() * zoom), (int)(f.getHeight() * zoom) + 32);
+			paper.setSize(Math.round(f.getWidth() * zoom), Math.round(f.getHeight() * zoom));
+			Dimension size = new Dimension(paper.width + 2 * MARGIN,
+				paper.height + 2 * MARGIN + label.getPreferredSize().height + MARGIN / 2);
 			setPreferredSize(size); setMinimumSize(size); setMaximumSize(size); setSize(size);
 		}
 		@Override protected void paintComponent(Graphics graphics) {
@@ -75,12 +85,21 @@ public final class ReportPreview extends JPanel {
 			PageFormat f = report.getPageFormat(index);
 			Graphics2D g = (Graphics2D) graphics.create();
 			try {
-				g.translate(12, 12);
-				double scale = Math.max(0.1, (getWidth() - 24d) / f.getWidth());
-				g.scale(scale, scale);
-				report.print(g, f, index);
-			} catch (java.awt.print.PrinterException ignored) {
-				g.setColor(Color.RED); g.drawString("Unable to render page", 10, 20);
+				g.translate(MARGIN, MARGIN);
+				// Printable paper stays white in every theme.
+				g.setColor(Color.WHITE);
+				g.fillRect(0, 0, paper.width, paper.height);
+				Graphics2D page = (Graphics2D) g.create(0, 0, paper.width, paper.height);
+				try {
+					page.setColor(Color.BLACK);
+					page.scale(paper.width / f.getWidth(), paper.height / f.getHeight());
+					report.print(page, f, index);
+				} catch (java.awt.print.PrinterException ignored) {
+					g.setColor(Color.RED); g.drawString(Messages.getString("ReportPreview.RenderError"), 10, 20);
+				} finally { page.dispose(); }
+				// Read at paint time so the frame follows a theme change.
+				g.setColor(FlatUiSupport.color("Component.borderColor", Color.GRAY));
+				g.drawRect(-1, -1, paper.width + 1, paper.height + 1);
 			} finally { g.dispose(); }
 		}
 	}
