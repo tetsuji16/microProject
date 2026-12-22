@@ -1274,8 +1274,12 @@ public class MspImporter {
 		// MPO's regular unassigned leaf Work is in the native task extension. Marked
 		// milestones use the same embedded Task/Work as standalone MSPDI so legacy
 		// readers do not encounter a sidecar value they would refuse to load.
+		// Microsoft Project keeps a placeholder assignment for a task without resources, and in
+		// MPP its Work is duration-based; the task's own Work (0 hours when no resource is
+		// assigned) is what Project shows. Read that instead of keeping the 1-day constructor work.
 		Duration sourceWork = sourceLeaf && state.isMspdi() && (importMspdiUnassignedWork || markedMilestone)
-			? declaredUnassignedWork(mpxTask) : null;
+			? declaredUnassignedWork(mpxTask)
+			: sourceLeaf && reader instanceof MPPReader ? declaredMppTaskWork(mpxTask) : null;
 		if (markedMilestone && sourceWork == null)
 			return; // retain the legacy fallback if neither row declared Work
 		long work = sourceWork != null
@@ -1290,7 +1294,7 @@ public class MspImporter {
 		// Keeping the total but discarding declared actual work would incorrectly turn it
 		// all into remaining work. Restore the flat assignment's completion prefix only
 		// when the explicitly stored totals and stop agree; leave contours and split tasks alone.
-		if (sourceWork != null && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty()) {
+		if (sourceWork != null && state.isMspdi() && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty()) {
 			if (markedMilestone) restoreMarkedMilestoneStop(mpxTask, assignment, work);
 			else if (work > 0L) restoreUnassignedActualWork(mpxTask, assignment, work);
 		}
@@ -1601,6 +1605,12 @@ public class MspImporter {
 	private static long explicitWorkMillis(Object value, org.mpxj.TimeUnitDefaultsContainer defaults) {
 		return value instanceof Duration work && Double.isFinite(work.getDuration()) && work.getDuration() >= 0D
 			? com.microproject.datatype.Duration.millis(MpxUtils.toMillis(work, defaults)) : -1L;
+	}
+
+	/** The task Work stored in an MPP file; the placeholder assignment's Work is not used. */
+	private static Duration declaredMppTaskWork(org.mpxj.Task mpxTask) {
+		return mpxTask.getCachedValue(TaskField.WORK) instanceof Duration taskWork && taskWork.getDuration() >= 0D
+			? taskWork : null;
 	}
 
 	private static Duration declaredUnassignedWork(org.mpxj.Task mpxTask) {
