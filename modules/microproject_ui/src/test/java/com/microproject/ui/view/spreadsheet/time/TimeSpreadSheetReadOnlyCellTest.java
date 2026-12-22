@@ -199,6 +199,51 @@ class TimeSpreadSheetReadOnlyCellTest {
 		});
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+	void retiredExternalColumnsLeaveEveryInstalledModelConverter(boolean replaceColumns) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new com.microproject.undo.DataFactoryUndoController();
+			var project = com.microproject.model.task.Project.createProject(
+				com.microproject.model.resource.ResourcePool.createRourcePool("external-columns", undo), undo);
+			var first = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			var second = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			var sheet = new TimeSpreadSheet(project);
+			var a = new StubTimeModel(false);
+			a.setCoord(first);
+			sheet.setModel(a);
+			class ExternalColumns extends javax.swing.table.DefaultTableColumnModel
+					implements com.microproject.timescale.TimeScaleListener {
+				int calls;
+				@Override public void timeScaleChanged(com.microproject.timescale.TimeScaleEvent event) { calls++; }
+			}
+			var columns = new ExternalColumns();
+			var unrelated = new ExternalColumns();
+			first.addTimeScaleListener(columns);
+			first.addTimeScaleListener(unrelated);
+			sheet.setColumnModel(columns);
+
+			var b = new StubTimeModel(false);
+			b.setCoord(second);
+			sheet.setModel(b);
+			first.zoomOut();
+			assertEquals(1, columns.calls, "still-installed columns receive their original scale event");
+			second.addTimeScaleListener(columns);
+			b.setCoord(first); // extension rebinds its own model before the next JTable call
+			sheet.setModel(new StubTimeModel(false));
+			if (replaceColumns) sheet.setColumnModel(new javax.swing.table.DefaultTableColumnModel());
+			sheet.cleanUp();
+			sheet.cleanUp();
+
+			first.zoomOut();
+			second.zoomOut();
+			assertEquals(2, unrelated.calls, "other listeners stay attached");
+			assertEquals(1, columns.calls, "retired columns must not receive another event");
+			assertEquals(1, first.getTimeScaleListeners().length);
+			assertEquals(0, second.getTimeScaleListeners().length);
+		});
+	}
+
 	private static void assertReadOnlyCellIsReadable() {
 		JLabel cell = cell(FlatUiSupport.spreadsheetBodyBackground());
 		// CellUtility paints spreadsheetReadOnlyForeground() on a read-only cell,

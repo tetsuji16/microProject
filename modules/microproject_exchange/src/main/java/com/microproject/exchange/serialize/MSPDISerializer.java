@@ -681,6 +681,8 @@ public class MSPDISerializer {
 		preserveNativeMaterialRates(document, namespace, materialResources);
 		org.w3c.dom.NodeList assignmentNodes = document.getElementsByTagNameNS(namespace, "Assignment");
 		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
+		if (nativeMpo == null)
+			MspdiZeroEffortSplit.write(document, assignmentNodes, exportedAssignments);
 		preserveExactWork(taskNodes, exactMilestoneWork.tasks());
 		preserveExactWork(assignmentNodes, exactMilestoneWork.assignments());
 		preserveNativeStartedAssignments(assignmentNodes, nativeStartedAssignments);
@@ -1306,14 +1308,14 @@ public class MSPDISerializer {
 		}
 	}
 
-	private static void appendTextElement(org.w3c.dom.Document document, org.w3c.dom.Element parent,
+	static void appendTextElement(org.w3c.dom.Document document, org.w3c.dom.Element parent,
 		String name, String value) {
 		org.w3c.dom.Element element = document.createElementNS(parent.getNamespaceURI(), name);
 		element.setTextContent(value);
 		parent.appendChild(element);
 	}
 
-	private static String formatMspdiWallTime(long millis) {
+	static String formatMspdiWallTime(long millis) {
 		return java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(
 			java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(millis), java.time.ZoneOffset.UTC));
 	}
@@ -1332,7 +1334,7 @@ public class MSPDISerializer {
 		return com.microproject.exchange.normalize.ExternalDuration.formatMspdiMillis(millis);
 	}
 
-	private static org.w3c.dom.Element childElement(org.w3c.dom.Element parent, String name) {
+	static org.w3c.dom.Element childElement(org.w3c.dom.Element parent, String name) {
 		for (org.w3c.dom.Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
 			if (child instanceof org.w3c.dom.Element element
 					&& isNamedElement(element, name, parent.getNamespaceURI())) return element;
@@ -1364,7 +1366,7 @@ public class MSPDISerializer {
 		}
 	}
 
-	private static String childText(org.w3c.dom.Element parent, String name) {
+	static String childText(org.w3c.dom.Element parent, String name) {
 		return MspdiProjectBoundary.childText(parent, name, parent.getNamespaceURI());
 	}
 

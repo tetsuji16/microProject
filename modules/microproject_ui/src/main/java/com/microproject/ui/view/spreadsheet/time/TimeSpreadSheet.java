@@ -28,6 +28,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
 import javax.swing.table.DefaultTableColumnModel;
@@ -59,6 +60,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	protected Project project;
 	protected ArrayList<Field> fieldArray;
 	private SpreadSheet wrappedRowSource;
+	// An external column model owns its registrations but exposes no converter accessor.
+	private transient ArrayList<WeakReference<CoordinatesConverter>> externalColumnSources;
 
 	public void setWrappedRowSource(SpreadSheet source) {
 		wrappedRowSource = source;
@@ -146,10 +149,12 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	@Override
 	public void setModel(TableModel model) {
 		TableModel previous = getModel();
+		if (previous != model) rememberExternalColumnSource(previous);
 		super.setModel(model);
 		if (previous == model) return;
 		if (previous instanceof TimeSpreadSheetModel old) old.detachTimeScaleSubscription();
 		if (model instanceof TimeSpreadSheetModel added) added.resumeTimeScaleSubscription();
+		rememberExternalColumnSource(model);
 	}
 
 	@Override
@@ -159,6 +164,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		if (previous == columns) return;
 		detachColumnTimeScaleSubscription(previous);
 		if (columns instanceof TimeSpreadSheetColumnModel added) added.resumeTimeScaleSubscription();
+		else rememberExternalColumnSource(getModel());
 	}
 
 	public void setModel(CommonSpreadSheetModel spreadSheetModel,
@@ -195,14 +201,31 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		super.cleanUp();
 	}
 
+	private void rememberExternalColumnSource(TableModel model) {
+		if (getColumnModel() instanceof TimeSpreadSheetColumnModel
+				|| !(getColumnModel() instanceof TimeScaleListener)
+				|| !(model instanceof TimeSpreadSheetModel time)) return;
+		CoordinatesConverter source = time.getCoord();
+		if (source == null) return;
+		if (externalColumnSources == null) externalColumnSources = new ArrayList<>();
+		externalColumnSources.removeIf(ref -> ref.get() == null || ref.get() == source);
+		externalColumnSources.add(new WeakReference<>(source));
+	}
+
 	private void detachColumnTimeScaleSubscription(TableColumnModel model) {
 		if (model instanceof TimeSpreadSheetColumnModel columns) {
 			columns.detachTimeScaleSubscription();
-		} else if (model instanceof TimeScaleListener listener
-				&& getModel() instanceof TimeSpreadSheetModel time && time.getCoord() != null) {
-			// The sheet knows only its data-model converter for external columns.
-			time.getCoord().removeTimeScaleListener(listener);
+		} else if (model instanceof TimeScaleListener listener) {
+			var current = getModel() instanceof TimeSpreadSheetModel time ? time.getCoord() : null;
+			if (current != null) current.removeTimeScaleListener(listener);
+			if (externalColumnSources != null) {
+				for (var ref : externalColumnSources) {
+					var source = ref.get();
+					if (source != null && source != current) source.removeTimeScaleListener(listener);
+				}
+			}
 		}
+		externalColumnSources = null;
 	}
 
 	protected void initRowHeader(CommonSpreadSheetModel spreadSheetModel){
