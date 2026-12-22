@@ -91,7 +91,12 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 		setFocusable(true);
 		addFocusListener(new java.awt.event.FocusAdapter() {
 			@Override public void focusGained(java.awt.event.FocusEvent event) { repaint(); }
-			@Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
+			@Override public void focusLost(java.awt.event.FocusEvent event) {
+				// Repaint the focus rectangle area explicitly and sync the toolkit to ensure
+				// the cleared focus cue reaches the screen on high-DPI / high-resolution displays.
+				repaint(3, 3, Math.max(0, getWidth() - 6), Math.max(0, getHeight() - 6));
+				java.awt.Toolkit.getDefaultToolkit().sync();
+			}
 		});
 		addMouseListener(new MouseAdapter() {
 			@Override public void mousePressed(MouseEvent event) {
