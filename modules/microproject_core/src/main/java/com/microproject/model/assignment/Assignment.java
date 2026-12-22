@@ -650,6 +650,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return timesheet.hasHistory() || getTimesheetAssignment() != null;
 	}
 
+	/** A flat, ordinary implicit assignment can recover its nominal rate on explicit Work edits. */
+	public boolean hasFlatLaborScheduleShape() {
+		return isDefault() && isFlatOrdinaryReplacementSource();
+	}
+
 	boolean isFlatOrdinaryReplacementSource() {
 		return isOrdinaryStandardWork() && getWorkContourTypeKind() == ContourTypes.Kind.FLAT;
 	}
