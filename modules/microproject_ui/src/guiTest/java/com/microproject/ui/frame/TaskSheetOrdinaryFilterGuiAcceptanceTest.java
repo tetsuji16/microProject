@@ -76,7 +76,7 @@ class TaskSheetOrdinaryFilterGuiAcceptanceTest {
         var frame = manager.getCurrentFrame();
         GuiAcceptanceSupport.await(() -> frame.getActiveSpreadSheet() != null, "task sheet must open");
         var sheet = frame.getActiveSpreadSheet();
-        var transform = com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId()).getTransform();
+        var transform = frame.topTransformConfiguration().getTransform();
         var previous = transform.getUserFilterId();
         var sort = transform.getTaskSortSpec();
         restore = () -> { transform.setUserFilterId(previous); transform.setTaskSortSpec(sort); };
