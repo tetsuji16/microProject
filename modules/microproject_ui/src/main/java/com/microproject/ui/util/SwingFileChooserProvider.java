@@ -73,6 +73,11 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		});
 	}
 
+	/** Makes sure the app-wide file chooser state store is installed before another class opens a chooser. */
+	public static void installStateStore() {
+		// Calling this runs the static initializer above.
+	}
+
 	private final Supplier<SystemFileChooser> chooserFactory;
 	private final Supplier<Preferences> directoryPreferences;
 	private final Supplier<File> homeDirectory;
@@ -127,8 +132,13 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	}
 
 	private static boolean confirmExistingSaveTarget(Component parent, String fileName) {
-		return JOptionPane.showOptionDialog(parent, Messages.format("Message.overwriteFileConfirmation", fileName),
-			Messages.getString("Text.confirmOverwrite"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+		return confirmReplace(parent, Messages.format("Message.overwriteFileConfirmation", fileName),
+			Messages.getString("Text.confirmOverwrite"));
+	}
+
+	/** The app's overwrite question: Replace or Cancel, with Cancel as the default. */
+	public static boolean confirmReplace(Component parent, String message, String title) {
+		return JOptionPane.showOptionDialog(parent, message, title, JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
 			null, new Object[] { Messages.getString("Text.Replace"), Messages.getString("Text.Cancel") },
 			Messages.getString("Text.Cancel")) == 0;
 	}

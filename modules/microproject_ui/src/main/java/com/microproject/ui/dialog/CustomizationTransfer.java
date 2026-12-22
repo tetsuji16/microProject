@@ -6,6 +6,7 @@
 package com.microproject.ui.dialog;
 
 import java.awt.Component;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,16 +16,15 @@ import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 import javax.swing.JButton;
-import javax.swing.JFileChooser;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
-import javax.swing.SwingUtilities;
-import javax.swing.filechooser.FileNameExtensionFilter;
 
+import com.formdev.flatlaf.util.SystemFileChooser;
 import com.microproject.ui.ribbon.RibbonCustomization;
 import com.microproject.ui.ribbon.RibbonCustomizationFile;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
+import com.microproject.ui.util.SwingFileChooserProvider;
 
 /**
  * The Import/Export dropdown shared by the Customize Ribbon and Quick Access Toolbar pages. The file always holds both
@@ -32,13 +32,20 @@ import com.microproject.ui.ribbon.RibbonDisplayPreferences;
  * working copies only when the whole file was accepted; the stored values change when the dialog is applied.
  */
 final class CustomizationTransfer {
-	/** Chooses the file to read or write; {@code null} means the user cancelled. */
+	/** Chooses the file to read or write; {@code null} means the user cancelled or declined to replace a file. */
 	interface FileChoice {
 		Path choose(Component parent, boolean forSave);
 	}
 
 	/** The file dialog. Tests replace it so that no native chooser opens. */
 	static volatile FileChoice fileChoice = CustomizationTransfer::chooseWithDialog;
+
+	/** Creates the operating system's file chooser. Tests replace it so that no native chooser opens. */
+	static volatile Supplier<SystemFileChooser> chooserFactory = SystemFileChooser::new;
+
+	/** Asks before an existing file is replaced. Tests replace it so that no modal dialog opens. */
+	static volatile java.util.function.BiPredicate<Component, String> overwriteConfirmation = (parent, message) ->
+		SwingFileChooserProvider.confirmReplace(parent, message, UsabilityStrings.text("ribbonTransfer.title"));
 
 	/** Shows why an import was refused. Tests replace it so that no modal dialog opens. */
 	static volatile java.util.function.BiConsumer<Component, String> importRefusal = (parent, message) ->
@@ -86,10 +93,6 @@ final class CustomizationTransfer {
 	void exportTo(Component parent) {
 		Path path = fileChoice.choose(parent, true);
 		if (path == null) return;
-		if (Files.exists(path) && JOptionPane.showConfirmDialog(parent,
-			MessageFormat.format(UsabilityStrings.text("ribbonTransfer.confirmOverwrite"), path.getFileName()),
-			UsabilityStrings.text("ribbonTransfer.title"), JOptionPane.OK_CANCEL_OPTION,
-			JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
 		try {
 			RibbonCustomizationFile.write(path, ribbon.get(), quickAccess.get());
 		} catch (IOException failure) {
@@ -126,19 +129,25 @@ final class CustomizationTransfer {
 	}
 
 	private static Path chooseWithDialog(Component parent, boolean forSave) {
-		JFileChooser chooser = new JFileChooser();
-		chooser.setName("ribbonTransferFileChooser");
+		SwingFileChooserProvider.installStateStore();
+		SystemFileChooser chooser = chooserFactory.get();
 		chooser.setAcceptAllFileFilterUsed(false);
-		chooser.setFileFilter(new FileNameExtensionFilter(UsabilityStrings.text("ribbonTransfer.filter"),
-			RibbonCustomizationFile.EXTENSION));
+		chooser.setFileFilter(new SystemFileChooser.FileNameExtensionFilter(
+			UsabilityStrings.text("ribbonTransfer.filter"), RibbonCustomizationFile.EXTENSION));
 		chooser.setDialogTitle(UsabilityStrings.text(forSave ? "ribbonTransfer.export.title" : "ribbonTransfer.import.title"));
-		Component owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
-		int result = forSave ? chooser.showSaveDialog(owner) : chooser.showOpenDialog(owner);
-		if (result != JFileChooser.APPROVE_OPTION) return null;
+		if (forSave) {
+			chooser.setSelectedFile(new File(UsabilityStrings.text("ribbonTransfer.export.fileName")
+				+ "." + RibbonCustomizationFile.EXTENSION));
+		}
+		int result = forSave ? chooser.showSaveDialog(parent) : chooser.showOpenDialog(parent);
+		if (result != SystemFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null) return null;
 		Path path = chooser.getSelectedFile().toPath();
 		String name = path.getFileName().toString();
 		if (forSave && !name.toLowerCase(java.util.Locale.ROOT).endsWith("." + RibbonCustomizationFile.EXTENSION)) {
 			path = path.resolveSibling(name + "." + RibbonCustomizationFile.EXTENSION);
+			// The chooser asked only about the name as selected, not about the one with the extension added.
+			if (Files.exists(path) && !overwriteConfirmation.test(parent,
+				MessageFormat.format(UsabilityStrings.text("ribbonTransfer.confirmOverwrite"), path.getFileName()))) return null;
 		}
 		return path;
 	}
