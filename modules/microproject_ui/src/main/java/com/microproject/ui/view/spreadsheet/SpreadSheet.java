@@ -414,10 +414,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	@Override
 	protected boolean processKeyBinding(KeyStroke keyStroke, KeyEvent event, int condition, boolean pressed) {
-		if (shouldYieldMultiplyToRootPane(keyStroke, event, condition, pressed)) {
+		if (shouldYieldMultiplyToRootPane(keyStroke, event, condition, pressed)
+				|| shouldYieldDeleteRowToRootPane(keyStroke, event, condition, pressed)) {
 			// NetBeans ETable consumes Ctrl+* in processKeyBinding before Swing reaches
 			// the window-level bindings. When Gantt zoom-out is the active root action,
 			// yield this one chord so the document root pane remains its only owner.
+			// Ctrl+minus / Ctrl+numpad minus (delete row) are the same case: ETable would
+			// resize the columns and drop the row selection instead (#2692).
 			return false;
 		}
 		return super.processKeyBinding(keyStroke, event, condition, pressed);
@@ -432,6 +435,14 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return true;
 		}
 		return false;
+	}
+
+	private boolean shouldYieldDeleteRowToRootPane(KeyStroke keyStroke, KeyEvent event, int condition, boolean pressed) {
+		return pressed && (condition == JComponent.WHEN_FOCUSED
+				|| condition == JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT) && event != null
+				&& (event.getKeyCode() == KeyEvent.VK_SUBTRACT || event.getKeyCode() == KeyEvent.VK_MINUS)
+				&& !isEditing() && event.isControlDown() && !event.isAltDown() && !event.isShiftDown()
+				&& hasEnabledRootPaneBinding(keyStroke);
 	}
 
 	private boolean hasEnabledRootPaneBinding(KeyStroke keyStroke) {
