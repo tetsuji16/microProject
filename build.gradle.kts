@@ -1138,6 +1138,7 @@ val windowsRuntimeModules = listOf(
     "java.xml",
     "java.xml.crypto",
     "jdk.charsets",
+    "jdk.localedata",
     "jdk.unsupported"
 )
 
@@ -1210,6 +1211,10 @@ tasks.register<Exec>("packageWindowsAppImage") {
     }
 
     doLast {
+        val runtimeRelease = windowsAppImageDir.get().file("microProject/runtime/release").asFile
+        val packagedModules = runtimeRelease.readLines().single { it.startsWith("MODULES=") }
+            .substringAfter('=').trim('"').split(' ')
+        check("jdk.localedata" in packagedModules) { "Packaged runtime lacks localized date names: $runtimeRelease" }
         val launcherConfig = windowsAppImageDir.get()
             .file("microProject/app/microProject.cfg").asFile
         check(launcherConfig.isFile) {
