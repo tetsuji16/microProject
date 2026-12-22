@@ -118,7 +118,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 				if (pageSetup!=null) pageSetup.saveDialogSettings();
 			}
 			@Override public void windowClosed(WindowEvent e) {
-				document.cleanUp();
+				document.previewClosed();
 			}
 		});
 

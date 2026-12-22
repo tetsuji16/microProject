@@ -18,7 +18,6 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.print.PrintDocumentFactory;
-import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -29,10 +28,9 @@ class GanttPreviewWithoutViewTest {
         com.microproject.ui.view.model.cache.ReferenceNodeModelCache reference;
         UnopenedFrame() { super(null, null, "unused"); }
         @Override public Project getProject() { return testProject; }
-        @Override public NodeModelCache createCache(boolean task, String name) {
+        @Override public com.microproject.ui.view.model.cache.ReferenceNodeModelCache getReferenceCache(boolean task) {
             assertTrue(task);
-            var cache = NodeModelCacheFactory.getInstance().createFilteredCache(reference, name, null);
-            return cache;
+            return reference;
         }
     }
 
@@ -48,6 +46,46 @@ class GanttPreviewWithoutViewTest {
         frame.testProject = project;
         frame.reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
         return frame;
+    }
+
+    @Test
+    void closingAnOwnerDoesNotReleaseItsQueuedPdf(@TempDir Path folder) throws Exception {
+        var frame = frame("Still bound while writing");
+        var document = PrintDocumentFactory.getInstance().createGanttPreview(frame, null, null);
+        var cache = document.getRenderer().getParams().getCache();
+        final var admittedJob = new java.util.concurrent.atomic.AtomicReference<com.microproject.job.Job>();
+        var queue = new com.microproject.job.JobQueue("controlled PDF admission", false) {
+            @Override public boolean trySchedule(com.microproject.job.Job job) {
+                admittedJob.set(job);
+                return true;
+            }
+        };
+        var job = new com.microproject.job.Job(queue, "PDF", "PDF", false, null);
+        Path target = folder.resolve("after-close.pdf");
+        job.addRunnable(new com.microproject.job.JobRunnable("write", 1) {
+            @Override public Object run() throws Exception {
+                new PageablePdfWriter().write(document, target.toFile(), ignored -> { });
+                return null;
+            }
+        });
+        var done = new java.util.concurrent.CountDownLatch(1);
+        try {
+            document.scheduleRetainedOutput(job, queue);
+            document.cleanUp();
+            assertTrue(java.util.Arrays.asList(cache.getNodeModelListeners()).contains(cache), "queued job must retain its projection");
+            admittedJob.get().addCompletionRunnable(done::countDown);
+            admittedJob.get().execute();
+            assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS), "queued PDF did not finish");
+            try (var reader = new PdfReader(Files.readAllBytes(target))) {
+                assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("Still bound while writing"));
+            }
+            document.cleanUp();
+            assertFalse(java.util.Arrays.asList(cache.getNodeModelListeners()).contains(cache), "last job did not detach the cache");
+        } finally {
+            queue.cancel();
+            document.cleanUp();
+            frame.reference.close();
+        }
     }
 
     @Test

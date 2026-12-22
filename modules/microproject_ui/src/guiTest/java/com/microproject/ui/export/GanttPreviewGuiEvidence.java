@@ -35,49 +35,8 @@ public final class GanttPreviewGuiEvidence {
         try {
             for (boolean cancel : new boolean[] {true, false}) {
                 Path target = folder.resolve(cancel ? "cancelled.pdf" : "report-gantt.pdf");
-                assertFalse(Files.exists(target));
-                var opener = new AtomicReference<AbstractButton>();
-                SwingUtilities.invokeAndWait(() -> opener.set(UiComponentWalker.flatten(preview).stream()
-                    .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-                    .filter(b -> b.isShowing() && "PDF".equalsIgnoreCase(b.getToolTipText())).findFirst()
-                    .orElseThrow(() -> new AssertionError("preview PDF toolbar control missing"))));
-                click(robot, opener.get());
-                var chooser = new AtomicReference<JFileChooser>();
-                GuiAcceptanceSupport.await(() -> {
-                    try {
-                        SwingUtilities.invokeAndWait(() -> chooser.set(java.util.Arrays.stream(Window.getWindows())
-                            .filter(w -> w.isShowing())
-                            .filter(w -> w.getOwner() == preview)
-                            .flatMap(w -> UiComponentWalker.flatten(w).stream())
-                            .filter(JFileChooser.class::isInstance).map(JFileChooser.class::cast)
-                            .filter(c -> c.isShowing() && c.getDialogType() == JFileChooser.SAVE_DIALOG)
-                            .findFirst().orElse(null)));
-                    } catch (Exception error) { throw new AssertionError(error); }
-                    return chooser.get() != null;
-                }, "preview did not open its document-owned PDF chooser");
-                SwingUtilities.invokeAndWait(() -> chooser.get().setSelectedFile(target.toFile()));
-                var button = GuiAcceptanceSupport.findShowingButtonByText(chooser.get(),
-                    UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.get().getLocale()));
-                click(robot, button);
-                GuiAcceptanceSupport.await(() -> !chooser.get().isShowing(), "PDF chooser did not dismiss");
-                if (cancel) {
-                    assertFalse(Files.exists(target), "Cancel created a file");
-                    assertTrue(preview.isShowing(), "Cancel dismissed the preview itself");
-                } else {
-                    long deadline = System.nanoTime() + Duration.ofSeconds(35).toNanos();
-                    String[] pages = null;
-                    while (System.nanoTime() < deadline) {
-                        if (Files.isRegularFile(target)) {
-                            try (var reader = new PdfReader(Files.readAllBytes(target))) {
-                                var extractor = new PdfTextExtractor(reader);
-                                pages = new String[reader.getNumberOfPages()];
-                                for (int i = 0; i < pages.length; i++) pages[i] = extractor.getTextFromPage(i + 1);
-                                break;
-                            } catch (java.io.IOException incomplete) { pages = null; }
-                        }
-                        robot.delay(75);
-                    }
-                    assertNotNull(pages, "the export job did not complete a readable PDF");
+                String[] pages = choose(robot, preview, target, cancel);
+                if (!cancel) {
                     assertTrue(pages.length >= 2, "expected multiple PDF pages");
                     int firstPage = -1, lastPage = -1;
                     for (int i = 0; i < pages.length; i++) {
@@ -93,6 +52,66 @@ public final class GanttPreviewGuiEvidence {
             }
         } finally {
             if (previous == null) System.clearProperty(key); else System.setProperty(key, previous);
+        }
+    }
+
+    public static String saveOnce(Robot robot, PrintPreviewFrame preview, Path target) throws Exception {
+        String key = "flatlaf.useSystemFileChooser";
+        String previous = System.getProperty(key);
+        System.setProperty(key, "false");
+        try {
+            return String.join("\n", choose(robot, preview, target, false));
+        } finally {
+            if (previous == null) System.clearProperty(key); else System.setProperty(key, previous);
+        }
+    }
+
+    private static String[] choose(Robot robot, PrintPreviewFrame preview, Path target, boolean cancel) throws Exception {
+        assertFalse(Files.exists(target));
+        var opener = new AtomicReference<AbstractButton>();
+        SwingUtilities.invokeAndWait(() -> opener.set(UiComponentWalker.flatten(preview).stream()
+            .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+            .filter(b -> b.isShowing() && "PDF".equalsIgnoreCase(b.getToolTipText())).findFirst()
+            .orElseThrow(() -> new AssertionError("preview PDF toolbar control missing"))));
+        click(robot, opener.get());
+        var chooser = new AtomicReference<JFileChooser>();
+        GuiAcceptanceSupport.await(() -> {
+            try {
+                SwingUtilities.invokeAndWait(() -> chooser.set(java.util.Arrays.stream(Window.getWindows())
+                    .filter(w -> w.isShowing())
+                    .filter(w -> w.getOwner() == preview)
+                    .flatMap(w -> UiComponentWalker.flatten(w).stream())
+                    .filter(JFileChooser.class::isInstance).map(JFileChooser.class::cast)
+                    .filter(c -> c.isShowing() && c.getDialogType() == JFileChooser.SAVE_DIALOG)
+                    .findFirst().orElse(null)));
+            } catch (Exception error) { throw new AssertionError(error); }
+            return chooser.get() != null;
+        }, "preview did not open its document-owned PDF chooser");
+        SwingUtilities.invokeAndWait(() -> chooser.get().setSelectedFile(target.toFile()));
+        var button = GuiAcceptanceSupport.findShowingButtonByText(chooser.get(),
+            UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.get().getLocale()));
+        click(robot, button);
+        GuiAcceptanceSupport.await(() -> !chooser.get().isShowing(), "PDF chooser did not dismiss");
+        if (cancel) {
+            assertFalse(Files.exists(target), "Cancel created a file");
+            assertTrue(preview.isShowing(), "Cancel dismissed the preview itself");
+            return new String[0];
+        } else {
+            long deadline = System.nanoTime() + Duration.ofSeconds(35).toNanos();
+            String[] pages = null;
+            while (System.nanoTime() < deadline) {
+                if (Files.isRegularFile(target)) {
+                    try (var reader = new PdfReader(Files.readAllBytes(target))) {
+                        var extractor = new PdfTextExtractor(reader);
+                        pages = new String[reader.getNumberOfPages()];
+                        for (int i = 0; i < pages.length; i++) pages[i] = extractor.getTextFromPage(i + 1);
+                        break;
+                    } catch (java.io.IOException incomplete) { pages = null; }
+                }
+                robot.delay(75);
+            }
+            assertNotNull(pages, "the export job did not complete a readable PDF");
+            return pages;
         }
     }
 

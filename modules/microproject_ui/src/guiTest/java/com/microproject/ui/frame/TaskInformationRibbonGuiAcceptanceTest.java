@@ -843,7 +843,29 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		second.setName("B-project");
 		second.setFileName("B-project.mpo");
 		second.setUniqueId(project.getUniqueId() + 1);
+		var bComplete = second.createScriptedTask();
+		bComplete.setName("B-complete");
+		bComplete.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		second.recalculate();
+		bComplete.setPercentComplete(1.0);
+		assertEquals(1.0, bComplete.getPercentComplete(), 0.0001);
+		// A restored Report workspace doesn't visit Gantt during frame initialization.
 		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(second));
+		SwingUtilities.invokeAndWait(() -> { });
+		var previousWorkspace = WorkspaceTransferStore.restore();
+		var other = new java.util.concurrent.atomic.AtomicReference<DocumentFrame>();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				WorkspaceTransferStore.capture(new GraphicManager.Workspace());
+				other.set(new DocumentFrame(manager, second, "b-report-restore-before-first-gantt"));
+				other.get().activateView(MenuActionConstants.ACTION_REPORT);
+			});
+			SwingUtilities.invokeAndWait(() -> { }); // let deferred initial-view selection finish
+		} finally {
+			if (previousWorkspace == null) WorkspaceTransferStore.clear();
+			else WorkspaceTransferStore.capture(previousWorkspace);
+		}
+		assertNull(other.get().getGanttViewIfInitialized(), "B started directly in its Report workspace");
 		assertTrue(manager.getFrameManager().getAllFrames().size() >= 2, "both projects must be open");
 		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(Window.getWindows())
 			.anyMatch(w -> w instanceof MainRibbonFrame && w != window && w.isShowing()),
@@ -893,11 +915,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 			return false;
 		}, "Gantt print preview did not open");
+		var aCache = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.view.model.cache.NodeModelCache>();
 		try {
 			var documentField = com.microproject.ui.print.PrintPreviewFrame.class.getDeclaredField("document");
 			documentField.setAccessible(true);
 			var document = (GraphPageable) documentField.get(preview.get());
 			var renderer = (com.microproject.ui.export.svg.GanttSVGRenderer) document.getRenderer();
+			aCache.set(renderer.getParams().getCache());
 			org.junit.jupiter.api.Assertions.assertSame(project, renderer.getProject());
 			assertTrue(document.getNumberOfPages() >= 2, "fixture must paginate rather than fitting on one page");
 			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
@@ -907,10 +931,34 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
 			org.junit.jupiter.api.Assertions.assertEquals(wasDirty, project.isDirty(), "output must not edit the document");
 			org.junit.jupiter.api.Assertions.assertEquals("Filter.IncompleteTasks", ganttFilter.getUserFilterId());
-
+			var bPreview = new java.util.concurrent.atomic.AtomicReference<GraphPageable>();
+			SwingUtilities.invokeAndWait(() -> {
+				bPreview.set(com.microproject.ui.print.PrintDocumentFactory.getInstance().createGanttPreview(other.get(), null, null));
+				bPreview.get().preview();
+			});
+			try {
+				assertNull(other.get().getGanttViewIfInitialized());
+				assertTrue(other.get().getActiveTopView() instanceof ReportView);
+				var output = com.microproject.ui.export.GanttPreviewGuiEvidence.saveOnce(robot, bPreview.get().getPrintPreviewFrame(), folder.resolve("b.pdf"));
+				assertTrue(output.contains("B-complete"), "B inherited A's incomplete-only filter");
+				assertTrue(output.contains("B-foreign"));
+				assertFalse(output.contains("A-first"));
+			} finally {
+				SwingUtilities.invokeAndWait(bPreview.get().getPrintPreviewFrame()::dispose);
+			}
+			var bCache = bPreview.get().getRenderer().getParams().getCache();
+			GuiAcceptanceSupport.await(() -> !java.util.Arrays.asList(bCache.getNodeModelListeners()).contains(bCache),
+				"disposed B preview is still registered");
+			assertTrue(java.util.Arrays.asList(aCache.get().getNodeModelListeners()).contains(aCache.get()), "closing B removed A's preview cache");
+			String again = com.microproject.ui.export.GanttPreviewGuiEvidence.saveOnce(robot, preview.get(), folder.resolve("a-again.pdf"));
+			assertTrue(again.contains("A-first") && again.contains("A-last"));
+			assertFalse(again.contains("A-hidden") || again.contains("B-complete"), "opening and closing B must leave A's projection intact");
 		} finally {
 			SwingUtilities.invokeAndWait(preview.get()::dispose);
+			SwingUtilities.invokeAndWait(other.get()::cleanUp);
 		}
+		GuiAcceptanceSupport.await(() -> !java.util.Arrays.asList(aCache.get().getNodeModelListeners()).contains(aCache.get()),
+			"disposed initialized-Gantt preview is still registered");
 	}
 
 	@Test
