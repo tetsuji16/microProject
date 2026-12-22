@@ -811,6 +811,41 @@ class RibbonTabGuiAcceptanceTest {
 		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, hiddenCommand);
 		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1 && !popup.isShowing(),
 			"collapsed Paste must dispatch exactly once and close the enclosing popup");
+
+		for (int attempt = 0; attempt < 4; attempt++) {
+			// Put focus on the competing opener through real input. A fast group
+			// click must not let the nested Escape restore that unrelated opener.
+			clickCommand(robot, tabOverflow);
+			GuiAcceptanceSupport.await(() -> tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+				instanceof JPopupMenu tabs && tabs.isShowing(), "tab overflow did not open in the nested Escape control");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(tabOverflow::isFocusOwner, "tab overflow did not own the preceding focus");
+			Point groupCenter = onEdt(overflow::getLocationOnScreen);
+			groupCenter.translate(overflow.getWidth() / 2, overflow.getHeight() / 2);
+			robot.mouseMove(groupCenter.x, groupCenter.y);
+			int delay = robot.getAutoDelay();
+			robot.setAutoDelay(0);
+			try {
+				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			} finally {
+				robot.setAutoDelay(delay);
+			}
+			GuiAcceptanceSupport.await(() -> popup.isShowing() && nestedArrow.isShowing(), "fast group click did not open");
+			clickCommand(robot, nestedArrow);
+			GuiAcceptanceSupport.await(nested::isShowing, "nested Paste menu did not open after fast group click");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !nested.isShowing() && !popup.isShowing() && overflow.isFocusOwner(),
+				"nested Escape did not restore the live group opener");
+			robot.keyPress(KeyEvent.VK_SPACE);
+			robot.keyRelease(KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> popup.isShowing()
+				&& tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+					instanceof JPopupMenu tabs && !tabs.isShowing(), "Space reopened the wrong ribbon menu");
+			assertEquals(before + 1, onEdt(() -> actions.count(actionId)).intValue(),
+				"nested menu opener or Escape/Space dispatched Paste");
+			pressEscape(robot);
+		}
 	}
 
 	@Test

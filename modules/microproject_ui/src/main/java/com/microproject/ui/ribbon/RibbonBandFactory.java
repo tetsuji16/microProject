@@ -336,7 +336,8 @@ final class RibbonBandFactory {
 		}
 		trigger.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
 		trigger.putClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY, Boolean.TRUE);
-		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup));
+		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup,
+			() -> showGroupPopupAfterMouseFocus(trigger, popup)));
 		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		content.setOpaque(false);
 		content.add(trigger);
@@ -352,6 +353,65 @@ final class RibbonBandFactory {
 		return Math.max(BAND_MIN_WIDTH, Math.max(
 			contentWidth + BAND_HORIZONTAL_INSETS,
 			titleWidth + BAND_HORIZONTAL_INSETS));
+	}
+
+	/**
+	 * A physical release can run before Swing handles the group button's queued
+	 * FocusEvent. Opening a focusable popup then makes Swing remember the *other*
+	 * ribbon control. For a mouse release in this owner, open after the actual
+	 * focus transfer; ignore an abandoned press rather than restoring stale focus.
+	 */
+	private static void showGroupPopupAfterMouseFocus(JButton trigger, JPopupMenu popup) {
+		Runnable open = () -> popup.show(trigger, 0, trigger.getHeight());
+		var current = java.awt.EventQueue.getCurrentEvent();
+		var owner = javax.swing.SwingUtilities.getWindowAncestor(trigger);
+		var manager = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		if (!(current instanceof java.awt.event.MouseEvent release)
+				|| release.getID() != java.awt.event.MouseEvent.MOUSE_RELEASED
+				|| release.getComponent() != trigger || trigger.isFocusOwner()
+				|| !trigger.isFocusable() || owner == null || owner != manager.getFocusedWindow()) {
+			open.run();
+			return;
+		}
+		final class PendingGroupOpen extends java.awt.event.FocusAdapter
+				implements java.awt.event.AWTEventListener, java.awt.event.HierarchyListener {
+			private boolean pending = true;
+			void detach() {
+				if (!pending) return;
+				pending = false;
+				trigger.removeFocusListener(this);
+				trigger.removeHierarchyListener(this);
+				java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(this);
+			}
+			@Override public void focusGained(java.awt.event.FocusEvent event) {
+				if (!pending || event.isTemporary()) return;
+				detach();
+				if (trigger.isShowing() && trigger.isEnabled() && trigger.isFocusOwner()
+						&& !trigger.getVisibleRect().isEmpty()
+						&& javax.swing.SwingUtilities.getWindowAncestor(trigger) == owner && manager.getFocusedWindow() == owner
+						&& !popup.isShowing() && javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0)
+					open.run();
+			}
+			@Override public void hierarchyChanged(java.awt.event.HierarchyEvent event) {
+				if (!trigger.isShowing() || javax.swing.SwingUtilities.getWindowAncestor(trigger) != owner) detach();
+			}
+			@Override public void eventDispatched(java.awt.AWTEvent event) {
+				if (event instanceof java.awt.event.MouseEvent mouse && mouse.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED
+						|| event instanceof java.awt.event.KeyEvent key && key.getID() == java.awt.event.KeyEvent.KEY_PRESSED
+						|| event instanceof java.awt.event.WindowEvent window && window.getWindow() == owner
+							&& window.getID() == java.awt.event.WindowEvent.WINDOW_LOST_FOCUS)
+					detach();
+			}
+		}
+		var pending = new PendingGroupOpen();
+		trigger.addFocusListener(pending);
+		trigger.addHierarchyListener(pending);
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(pending,
+			java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.KEY_EVENT_MASK | java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK);
+		if (!trigger.requestFocusInWindow()) {
+			pending.detach();
+			open.run();
+		}
 	}
 
 	/**
