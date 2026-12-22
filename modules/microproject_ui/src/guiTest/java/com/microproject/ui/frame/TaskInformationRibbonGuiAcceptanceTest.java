@@ -854,10 +854,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> { });
 		var previousWorkspace = WorkspaceTransferStore.restore();
 		var other = new java.util.concurrent.atomic.AtomicReference<DocumentFrame>();
+		var bReference = new com.microproject.ui.export.GanttPreviewGuiEvidence.PreviewReference(second);
 		try {
 			SwingUtilities.invokeAndWait(() -> {
 				WorkspaceTransferStore.capture(new GraphicManager.Workspace());
-				other.set(new DocumentFrame(manager, second, "b-report-restore-before-first-gantt"));
+				other.set(new DocumentFrame(manager, second, "b-report-restore-before-first-gantt") {
+					@Override public com.microproject.ui.view.model.cache.ReferenceNodeModelCache getReferenceCache(boolean task) {
+						return task ? bReference : super.getReferenceCache(false);
+					}
+				});
 				other.get().activateView(MenuActionConstants.ACTION_REPORT);
 			});
 			SwingUtilities.invokeAndWait(() -> { }); // let deferred initial-view selection finish
@@ -939,7 +944,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			try {
 				assertNull(other.get().getGanttViewIfInitialized());
 				assertTrue(other.get().getActiveTopView() instanceof ReportView);
-				var output = com.microproject.ui.export.GanttPreviewGuiEvidence.saveOnce(robot, bPreview.get().getPrintPreviewFrame(), folder.resolve("b.pdf"));
+				var output = com.microproject.ui.export.GanttPreviewGuiEvidence.saveThenCloseBeforeWriting(
+					robot, bPreview.get(), bReference, folder.resolve("b.pdf"));
 				assertTrue(output.contains("B-complete"), "B inherited A's incomplete-only filter");
 				assertTrue(output.contains("B-foreign"));
 				assertFalse(output.contains("A-first"));
@@ -956,6 +962,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		} finally {
 			SwingUtilities.invokeAndWait(preview.get()::dispose);
 			SwingUtilities.invokeAndWait(other.get()::cleanUp);
+			SwingUtilities.invokeAndWait(bReference::close);
 		}
 		GuiAcceptanceSupport.await(() -> !java.util.Arrays.asList(aCache.get().getNodeModelListeners()).contains(aCache.get()),
 			"disposed initialized-Gantt preview is still registered");

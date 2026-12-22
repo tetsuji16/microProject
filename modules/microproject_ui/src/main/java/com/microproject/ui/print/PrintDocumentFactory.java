@@ -83,13 +83,19 @@ public class PrintDocumentFactory {
 			renderer.prepareWrappedGeometry();
 			return new GraphPageable(renderer, printOnly, pdfAsDefault, services, defaultService) {
 				@Override protected void releaseResources() {
-					try { super.releaseResources(); } finally { cache.close(); }
+					try { super.releaseResources(); } finally { releasePreviewCache(cache); }
 				}
 			};
 		} catch (RuntimeException | Error failure) {
-			cache.close();
+			releasePreviewCache(cache);
 			throw failure;
 		}
+	}
+
+	private static void releasePreviewCache(NodeModelCache cache) {
+		// The projection is private, but its document reference's view/listener lists belong to the EDT.
+		if (javax.swing.SwingUtilities.isEventDispatchThread()) cache.close();
+		else javax.swing.SwingUtilities.invokeLater(cache::close);
 	}
 
 	private static void copyProjection(NodeModelCache source, NodeModelCache target) {

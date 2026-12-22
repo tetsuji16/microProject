@@ -235,8 +235,8 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 			synchronized (this) {
 				if (!completed.compareAndSet(false, true)) return;
 				outputJobs--;
-				cleanUp();
 			}
+			cleanUp();
 		};
 		try {
 			// Distinct user-approved files/printouts must not coalesce by a shared UI label.
@@ -250,14 +250,17 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 		}
 	}
 
-	synchronized void previewClosed() {
-		previewOpen = false;
+	void previewClosed() {
+		synchronized (this) { previewOpen = false; }
 		cleanUp();
 	}
 
-	public synchronized void cleanUp() {
-		if (previewOpen || outputJobs != 0 || resourcesReleased) return;
-		resourcesReleased = true;
+	public void cleanUp() {
+		synchronized (this) {
+			if (previewOpen || outputJobs != 0 || resourcesReleased) return;
+			resourcesReleased = true;
+		}
+		// Resource cleanup may dispatch to the UI; never hold this lock across that call.
 		releaseResources();
 	}
 

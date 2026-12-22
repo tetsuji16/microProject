@@ -80,6 +80,7 @@ class GanttPreviewWithoutViewTest {
                 assertTrue(new PdfTextExtractor(reader).getTextFromPage(1).contains("Still bound while writing"));
             }
             document.cleanUp();
+            javax.swing.SwingUtilities.invokeAndWait(() -> { }); // wait for the worker's EDT release
             assertFalse(java.util.Arrays.asList(cache.getNodeModelListeners()).contains(cache), "last job did not detach the cache");
         } finally {
             queue.cancel();
@@ -111,8 +112,10 @@ class GanttPreviewWithoutViewTest {
                 } finally { document.cleanUp(); }
             }
         } finally {
-            first.reference.close();
-            second.reference.close();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                first.reference.close();
+                second.reference.close();
+            });
         }
     }
 }

@@ -66,7 +66,82 @@ public final class GanttPreviewGuiEvidence {
         }
     }
 
+    /** Observe the real unregistration, not merely the thread from which close was requested. */
+    public static final class PreviewReference extends com.microproject.ui.view.model.cache.ReferenceNodeModelCache {
+        private volatile com.microproject.ui.view.model.cache.VisibleNodes watched;
+        private final java.util.concurrent.atomic.AtomicInteger releases = new java.util.concurrent.atomic.AtomicInteger();
+        private volatile boolean releasedOnEventThread;
+        public PreviewReference(com.microproject.model.task.Project project) {
+            super(project.getTaskModel(), project, com.microproject.ui.view.model.cache.NodeModelCache.TASK_TYPE
+                | com.microproject.ui.view.model.cache.NodeModelCache.ASSIGNMENT_TYPE);
+        }
+        @Override public void unbindView(com.microproject.ui.view.model.cache.VisibleNodes nodes,
+                com.microproject.ui.view.model.cache.VisibleDependencies dependencies) {
+            if (nodes == watched) {
+                releases.incrementAndGet();
+                releasedOnEventThread = SwingUtilities.isEventDispatchThread();
+            }
+            super.unbindView(nodes, dependencies);
+        }
+    }
+
+    /** Delay the actual job admitted by the physical Save until after its preview window has closed. */
+    public static String saveThenCloseBeforeWriting(Robot robot, com.microproject.ui.print.GraphPageable page,
+            PreviewReference ref, Path target) throws Exception {
+        var preview = page.getPrintPreviewFrame();
+        ref.watched = page.getRenderer().getParams().getCache().getVisibleNodes();
+        var admitted = new AtomicReference<com.microproject.job.Job>();
+        var terminal = new java.util.concurrent.CountDownLatch(1);
+        var terminalOnEdt = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var factory = com.microproject.session.SessionFactory.getInstance();
+        var previousQueue = factory.getJobQueue();
+        var queue = new com.microproject.job.JobQueue("delayed PDF", false) {
+            @Override public boolean trySchedule(com.microproject.job.Job job) {
+                if (!"Image Export".equals(job.getName())) return previousQueue.trySchedule(job);
+                return admitted.compareAndSet(null, job);
+            }
+        };
+        String key = "flatlaf.useSystemFileChooser";
+        String previous = System.getProperty(key);
+        System.setProperty(key, "false");
+        try {
+            factory.setJobQueue(queue);
+            String[] pages = choose(robot, preview, target, false, () -> {
+                GuiAcceptanceSupport.await(() -> admitted.get() != null, "real PDF job was not admitted");
+                SwingUtilities.invokeAndWait(preview::dispose);
+                SwingUtilities.invokeAndWait(() -> { });
+                assertFalse(preview.isDisplayable());
+                assertEquals(0, ref.releases.get(), "closing the preview disposed a still-owned cache");
+                assertFalse(Files.exists(target), "PDF was written before its admitted job ran");
+                admitted.get().addCompletionRunnable(() -> {
+                    terminalOnEdt.set(SwingUtilities.isEventDispatchThread());
+                    terminal.countDown();
+                });
+                Thread.ofPlatform().daemon(true).name("delayed-gantt-pdf").start(admitted.get()::execute);
+            });
+            assertTrue(terminal.await(15, java.util.concurrent.TimeUnit.SECONDS), "PDF job never completed");
+            assertFalse(terminalOnEdt.get(), "fixture must exercise background terminal callback");
+            SwingUtilities.invokeAndWait(preview::dispose);
+            page.cleanUp();
+            SwingUtilities.invokeAndWait(() -> { }); // drain any deferred release
+            assertEquals(1, ref.releases.get(), "repeated close must detach exactly once");
+            assertTrue(ref.releasedOnEventThread, "off-EDT terminal modified the shared document cache");
+            return String.join("\n", pages);
+        } finally {
+            factory.setJobQueue(previousQueue);
+            queue.cancel();
+            if (previous == null) System.clearProperty(key); else System.setProperty(key, previous);
+        }
+    }
+
+    @FunctionalInterface private interface AfterApproval { void run() throws Exception; }
+
     private static String[] choose(Robot robot, PrintPreviewFrame preview, Path target, boolean cancel) throws Exception {
+        return choose(robot, preview, target, cancel, () -> { });
+    }
+
+    private static String[] choose(Robot robot, PrintPreviewFrame preview, Path target, boolean cancel,
+            AfterApproval afterApproval) throws Exception {
         assertFalse(Files.exists(target));
         var opener = new AtomicReference<AbstractButton>();
         SwingUtilities.invokeAndWait(() -> opener.set(UiComponentWalker.flatten(preview).stream()
@@ -97,6 +172,7 @@ public final class GanttPreviewGuiEvidence {
             assertTrue(preview.isShowing(), "Cancel dismissed the preview itself");
             return new String[0];
         } else {
+            afterApproval.run();
             long deadline = System.nanoTime() + Duration.ofSeconds(35).toNanos();
             String[] pages = null;
             while (System.nanoTime() < deadline) {
