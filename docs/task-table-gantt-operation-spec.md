@@ -27,13 +27,13 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 | Ctrl+上 / Ctrl+下 | [KB] 最初の行 / 最後の行 | 本 PR で対応。同じ項目のまま移動 | `SpreadSheetKeyboardNavigationTest` | 一致 (#2692) |
 | Tab / Shift+Tab、Enter / Shift+Enter | [KB] 選択範囲内で右・左・下・上へ | 範囲内を巡回。範囲の基点は変えない | `SpreadSheetKeyboardNavigationTest` | 一致 |
 | Shift+Backspace | [KB] 選択を 1 項目に縮める | 同じ。編集は開始しない | `SpreadSheetKeyboardNavigationTest` | 一致 |
-| Shift+Space / Ctrl+Space | [KB] 行を選択 / 列を選択 | 同じキーを割り当て | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 |
-| Ctrl+Shift+Space | [KB] すべての行と列を選択 | 割り当てあり | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 |
+| Shift+Space / Ctrl+Space | [KB] 行を選択 / 列を選択 | 同じキーを割り当て | `TaskTableMicrosoftKeysGuiAcceptanceTest.shiftSpaceCtrlSpaceAndCtrlShiftSpaceSelectRowColumnAndEverything` (Robot。物理キー。行・列の選択を表の選択状態で確認) | 一致 |
+| Ctrl+Shift+Space | [KB] すべての行と列を選択 | すべてのタスク行と全列を選択 (空の入力行は含めない) | `TaskTableMicrosoftKeysGuiAcceptanceTest.shiftSpaceCtrlSpaceAndCtrlShiftSpaceSelectRowColumnAndEverything` (同上) | 一致 |
 | F8 による範囲拡張 | 文書に記述なし (Excel 由来の操作) | F8 で拡張、Esc で終了 | `SpreadSheetKeyboardNavigationTest` | 独自 |
-| Ctrl+マイナス (テンキー) | [KB] 選択項目のある行を削除 | 同じ。上段のマイナスも別名で受ける | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 (別名は独自) |
-| Ctrl+D | [KB] 下方向へ埋める | `ACTION_FILL_DOWN` | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 |
+| Ctrl+マイナス (テンキー) | [KB] 選択項目のある行を削除 | 同じ。上段のマイナスも別名で受ける。表 (ETable) が Ctrl+マイナスを列幅の調整として先に受けて選択を消していたため、`SpreadSheet.processKeyBinding` で文書ルートの削除行が有効なときは譲る (#2692) | `TaskTableMicrosoftKeysGuiAcceptanceTest.ctrlMinusOnTheNumpadAndTheTopRowDeleteTheSelectedRowAndUndoRestoresIt` (Robot。テンキーと上段の両方、Undo で戻る) | 一致 (別名は独自) |
+| Ctrl+D | [KB] 下方向へ埋める | `ACTION_FILL_DOWN` | `TaskTableMicrosoftKeysGuiAcceptanceTest.ctrlDFillsTheFirstSelectedCellDownTheSelection` (Robot。Shift+下で 3 行を選び、先頭の値が全行に入る) | 一致 |
 | Esc | [KB] 入力を取り消す | 編集中はセル編集を取り消す。ガントの分割モードも Esc で解除 | `CommonTableEscapeKeyTest`、`GanttSplitModeExitTest` | 一致 |
-| F5 / Shift+F5 / Ctrl+F | [KB] 移動 (Go To) / 検索 | F5 = Go To、Shift+F5 と Ctrl+F = 検索 | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 |
+| F5 / Shift+F5 / Ctrl+F | [KB] 移動 (Go To) / 検索 | F5 = Go To (検索項目は ID)、Shift+F5 と Ctrl+F = 検索 (検索項目は現在の列) | `TaskTableMicrosoftKeysGuiAcceptanceTest.f5OpensGoToAndShiftF5AndCtrlFOpenFind` (Robot。物理キーでダイアログが開く) | 一致 |
 | Alt+Home / Alt+End / Alt+左 / Alt+右 | [KB] タイムスケールを先頭・末尾・左・右へ | `GanttTimescaleKeys` | `GanttTimescaleKeysTest` | 一致 |
 | Ctrl+Delete | [KB] 選択項目を消去またはリセット | 割り当てなし (Delete のみ) | なし | 差あり (#2866) |
 | Shift+Home / Shift+End、Ctrl+Shift+Home / End / 上 / 下、Shift+PageUp / PageDown | [KB] 選択を行の最初・最後の項目、最初の行の最初の項目・最後の行の最後の項目、最初・最後の行、1 ページ分だけ拡張 | 基点から移動側の端までの範囲に拡張し、移動側の端をアクティブなセルにする。末尾は空入力行を除く | `SpreadSheetKeyboardNavigationTest` | 一致 (#2867) |
@@ -42,11 +42,11 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 | 編集中: Ctrl+Shift+左 / Ctrl+Shift+右 | 文書なし (OfficeArt テキストの Ctrl+左/右 は別機能) | エディタ内で 1 語ずつ選択を広げる・縮める (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
 | 編集中: Ctrl+Shift+Home / End | 文書なし (入力バーの節には Shift+Home / End だけ) | 1 行の入力では先頭・末尾まで選択。複数行のエディタでは全文の先頭・末尾まで (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
 | 編集中: Ctrl+Home / Ctrl+End | 文書なし (入力バーの節には記述がない) | エディタ内でカーソルを入力の先頭・末尾へ動かす (標準のテキスト編集)。表の選択、アクティブなセル、編集は変えない | 同上 | 文書なし (#2884) |
-| Ctrl+F2 / Ctrl+Shift+F2 (リンク / 解除) | [KB] 割り当て | リボンと同じ経路。個別の試験は本表の範囲外 | 既存のリボン試験 | 未確認 |
+| Ctrl+F2 / Ctrl+Shift+F2 (リンク / 解除) | [KB] 割り当て | リボンと同じ経路。選択した順にリンクし、解除で外れる | `TaskTableMicrosoftKeysGuiAcceptanceTest.ctrlF2LinksTheSelectedTasksAndCtrlShiftF2UnlinksThem` (Robot。物理キー) | 一致 |
 | FS リンク A→B (遅延 0) で A の期間を 1 日から 2 日にする | [LT] 「Dependencies drive the project schedule - once you link the tasks, every change you make to the predecessor affects the successor」。[HS] 自動スケジュールの FS は「successor ... is scheduled to begin as soon as the predecessor ... is scheduled to finish」。新しいタスクは「scheduled to start on the project's start date」でリンクのないタスクは動かない | B の開始が 6/4 08:00 から 6/5 08:00 に移り、C (関係なし) は 6/3 08:00 のまま。表、ガント、Undo/Redo、別名保存、再読込で同じ | `TaskTableGanttScenarioGuiAcceptanceTest.robotChangesPredecessorDurationAndTableGanttUndoRedoSaveAsAndReloadAgree` (2030-06-03 月曜、平日 08-12/13-17、例外なし。Asia/Tokyo と GMT で実行) | 一致 |
-| 階層の開閉 (要約タスク左のボタン) | [SB] 「select the expand or collapse button to the left of the summary task name to show them or hide them」 | 要約タスクの左のアイコンで開閉。リボンの展開・折りたたみと同じ `CommandId.EXPAND` / `COLLAPSE` | `MicrosoftShortcutsRootPaneTest.expandAndCollapseShortcutVariantsShareOneCommandAction` (ショートカットの経路。アイコンの物理クリックの試験は未整備) | 一致 (物理クリックの試験なし) |
+| 階層の開閉 (要約タスク左のボタン) | [SB] 「select the expand or collapse button to the left of the summary task name to show them or hide them」 | 要約タスクの左のアイコンで開閉。リボンの展開・折りたたみと同じ `CommandId.EXPAND` / `COLLAPSE` | `MicrosoftShortcutsRootPaneTest.expandAndCollapseShortcutVariantsShareOneCommandAction` (ショートカットの経路)、`TaskTableMicrosoftKeysGuiAcceptanceTest.outlineIconClickCollapsesAndExpandsTheSummaryTask` (Robot。アイコンの物理クリックで子タスクの行が隠れ、再クリックで戻る) | 一致 |
 | タスク表の単クリック | 文書なし | 行を選び、名前などのセルにフォーカス | `TaskInformationRibbonGuiAcceptanceTest` ほか多数の Robot 試験 (クリックで選択) | 文書なし |
-| Shift+クリック / Ctrl+クリックでの複数選択 | 文書なし | Shift+クリックで範囲、Ctrl+クリックで追加 | `TaskInformationRibbonGuiAcceptanceTest.robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch` (Shift+クリック)。Ctrl+クリックの試験は未整備 | 文書なし |
+| Shift+クリック / Ctrl+クリックでの複数選択 | 文書なし | Shift+クリックで範囲、Ctrl+クリックで追加 | `TaskInformationRibbonGuiAcceptanceTest.robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch` (Shift+クリック)。Ctrl+クリックは `TaskTableMicrosoftKeysGuiAcceptanceTest.ctrlClickAddsAndRemovesSingleRowsFromTheSelection` (Robot。追加と、選択済みの行の除外) | 文書なし |
 | 右クリックのメニュー | 文書なし | 行ごとのメニュー。コマンドはリボンと同じ経路 | `TaskInformationRibbonGuiAcceptanceTest.robotRightClickTaskPopupDeleteUsesSharedRouteAndRoundTripsPersistence` ほか `robotRightClickTaskPopup*` | 文書なし |
 | ダブルクリック | 文書なし | 試験は依存線の編集 (`TaskInformationRibbonGuiAcceptanceTest` の `doubleClick`) | 同左 | 文書なし |
 | ガントのバー・空白・依存線のヒット、ドラッグ | 文書なし | バーのヒット位置は描画位置と一致 (`TaskTableGanttScenarioGuiAcceptanceTest` の `barExtent`)。ドラッグで日付変更 | `GanttBarDateDragGuiAcceptanceTest` | 文書なし |
@@ -59,4 +59,4 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 文書で差を確認したのは、タスクの挿入位置 (文書は選択行の上、従来は下) でした。共通の経路を直し、Robot の回帰試験を更新しました。
 Ctrl+Delete と範囲拡張キーの結果は #2866 に切り出しました。範囲拡張キーは #2867 で、編集中の選択キーは #2873、編集中の Ctrl+Home / End は #2884 で確認しました。
 2030-06-03 の FS 通し確認は `TaskTableGanttScenarioGuiAcceptanceTest` が担当します。
-物理クリックの試験が未整備の行 (階層の開閉アイコン、Ctrl+クリック、Insert 以外のキー割り当てだけを確認した行) は、証跡のない項目として残しています。
+階層の開閉アイコン、Ctrl+クリック、Shift/Ctrl+Space、Ctrl+Shift+Space、Ctrl+マイナス、Ctrl+D、F5 / Shift+F5 / Ctrl+F、Ctrl+F2 / Ctrl+Shift+F2 は `TaskTableMicrosoftKeysGuiAcceptanceTest` の物理入力試験で確認しました。Ctrl+マイナスは表が先に受けて削除されない差が見つかり、#2692 で直しました。
