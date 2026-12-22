@@ -43,6 +43,69 @@ class MspdiUnassignedWorkTest {
 	private static final String MSPDI = "http://schemas.microsoft.com/project";
 
 	@Test
+	void workFieldEditsRealManualZeroWorkWithoutMovingItsSchedule(
+			@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+		var source = java.nio.file.Path.of("testdata/mpxj/project2019/task-links-project2019-mpp14.mpp");
+		Project project = new MspImporter().importProject(source.toAbsolutePath().toString(), (v, label) -> {});
+		NormalTask task = (NormalTask) project.findByUniqueId(1);
+		NormalTask sibling = (NormalTask) project.findByUniqueId(2);
+		long start = task.getStart();
+		long finish = task.getEnd();
+		long siblingWork = sibling.getWork(null);
+		long siblingStart = sibling.getStart();
+		var assignment = (Assignment) task.getAssignments().getFirst();
+		assertTrue(task.isManuallyScheduled());
+		assertTrue(assignment.isDefault());
+		assertEquals(0L, task.getWork(null));
+		assertEquals(0D, assignment.getUnits());
+		assertEquals(8L * HOUR, task.getDurationMillis());
+
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.work");
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		var model = project.getTaskModel();
+		model.setFieldValue(field, model.search(task), this, "0h", context, com.microproject.node.model.NodeModel.NORMAL);
+		assertEquals(0L, task.getWork(null));
+		assertEquals(finish, assignment.getEnd(), "entering zero must not collapse the original work window");
+		model.setFieldValue(field, model.search(task), this, "16h", context, com.microproject.node.model.NodeModel.NORMAL);
+
+		assertEquals(16L * HOUR, task.getWork(null));
+		assertEquals(16L * HOUR, task.getRemainingWork());
+		assertEquals(16L * HOUR, assignment.getWork(null));
+		assertEquals(start, task.getStart());
+		assertEquals(finish, task.getEnd());
+		assertEquals(start, assignment.getStart());
+		assertEquals(finish, assignment.getEnd());
+		assertEquals(8L * HOUR, task.getDurationMillis());
+		assertEquals(siblingWork, sibling.getWork(null));
+		assertEquals(siblingStart, sibling.getStart());
+		assertFalse(task.hasRealAssignments());
+		project.getUndoController().undo();
+		assertEquals(0L, task.getWork(null));
+		assertEquals(finish, task.getEnd());
+		project.getUndoController().redo();
+		assertEquals(16L * HOUR, task.getWork(null));
+		assertEquals(finish, task.getEnd());
+
+		var nativeFile = temp.resolve("manual-work.mpo");
+		var writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(nativeFile.toString());
+		writer.exportFile();
+		var reader = new MpoFileImporter();
+		reader.setFileName(nativeFile.toString());
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		try (var input = java.nio.file.Files.newInputStream(nativeFile)) {
+			NormalTask reopened = (NormalTask) reader.loadProject(input).findByUniqueId(1);
+			assertTrue(reopened.isManuallyScheduled());
+			assertFalse(reopened.hasRealAssignments());
+			assertEquals(start, reopened.getStart());
+			assertEquals(finish, reopened.getEnd());
+			assertEquals(16L * HOUR, reopened.getWork(null));
+		}
+	}
+
+	@Test
 	void exportedUnassignedWorkSurvivesReloadAndFurtherDurationEdit() throws Exception {
 		Project original = project(false);
 		NormalTask before = task(original);
