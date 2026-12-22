@@ -921,6 +921,7 @@ try {
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.trackingLayoutReopensAndPaintsItsSavedProfile',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartNamedFilterDismissalAndClearOnlyAffectTheFocusedDocumentPane',
+      'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.ordinaryTaskFiltersAreOwnedByTheirDocumentAcrossWindowSwitches',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument',
       'com.microproject.ui.frame.RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp',
       'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensHelpAndAboutWithCurrentArtwork',
