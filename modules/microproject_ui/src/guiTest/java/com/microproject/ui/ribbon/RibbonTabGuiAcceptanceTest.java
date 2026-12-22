@@ -811,6 +811,47 @@ class RibbonTabGuiAcceptanceTest {
 		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, hiddenCommand);
 		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1 && !popup.isShowing(),
 			"collapsed Paste must dispatch exactly once and close the enclosing popup");
+		// Temporary CI diagnostic for #2897. Report outcomes without defining new gate criteria.
+		for (int trial = 1; trial <= 3; trial++) {
+			System.out.println("nested-escape trial=" + trial);
+			clickCommand(robot, overflow);
+			if (!onEdt(() -> popup.isShowing() && nestedArrow.isShowing())) {
+				System.out.println("nested-escape result=setup-group-not-showing");
+				pressEscape(robot);
+				continue;
+			}
+			clickCommand(robot, nestedArrow);
+			if (!onEdt(nested::isShowing)) {
+				System.out.println("nested-escape result=setup-child-not-showing");
+				pressEscape(robot);
+				continue;
+			}
+			System.out.println("nested-escape before: " + onEdt(() -> {
+				var managerFocus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				var focusedWindow = managerFocus.getFocusedWindow();
+				return "groupFocus=" + overflow.isFocusOwner() + " tabFocus=" + tabOverflow.isFocusOwner()
+					+ " childInvoker=" + nested.getInvoker().getName()
+					+ " focusedWindow=" + (focusedWindow == null ? "none" : focusedWindow.getClass().getSimpleName())
+					+ " sameWindow=" + (focusedWindow == frame)
+					+ " pathLength=" + MenuSelectionManager.defaultManager().getSelectedPath().length;
+			}));
+			pressEscape(robot);
+			System.out.println("nested-escape after: " + onEdt(() -> "outer=" + popup.isShowing()
+				+ " inner=" + nested.isShowing() + " groupFocus=" + overflow.isFocusOwner()
+				+ " tabFocus=" + tabOverflow.isFocusOwner()
+				+ " pathLength=" + MenuSelectionManager.defaultManager().getSelectedPath().length));
+			if (onEdt(() -> !popup.isShowing() && !nested.isShowing())) {
+				robot.keyPress(KeyEvent.VK_SPACE);
+				robot.keyRelease(KeyEvent.VK_SPACE);
+				robot.waitForIdle();
+				System.out.println("nested-escape Space: " + onEdt(() -> "group=" + popup.isShowing()
+					+ " tab=" + (tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+						instanceof JPopupMenu tabs && tabs.isShowing())));
+			}
+			System.out.println("nested-escape Paste count after keys=" + onEdt(() -> actions.count(actionId)));
+			pressEscape(robot);
+		}
+
 	}
 
 	@Test
