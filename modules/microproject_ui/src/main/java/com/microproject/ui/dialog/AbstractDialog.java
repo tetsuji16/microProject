@@ -108,6 +108,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 	protected JRootPane createRootPane() {
 		ActionListener escapeListener = new ActionListener() {
 			public void actionPerformed(ActionEvent actionEvent) {
+				if (PopupDialogSupport.dismissOwnedPopup(AbstractDialog.this)) return;
 				onCancel();
 
 			}

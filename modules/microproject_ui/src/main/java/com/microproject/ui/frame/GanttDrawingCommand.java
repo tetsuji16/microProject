@@ -8,6 +8,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.ProjectTaskKey;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
+import com.microproject.ui.util.ColorChoiceButton;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
@@ -106,8 +107,8 @@ final class GanttDrawingCommand {
 		var drawing = initial.drawing();
 		var line = new java.awt.Color[] { new java.awt.Color(drawing.lineColor(), false) };
 		var fill = new java.awt.Color[] { drawing.fillColor() == 0 ? null : new java.awt.Color(drawing.fillColor(), false) };
-		var lineButton = colorButton("ganttDrawingLineColor", menu.getString("RibbonDrawingProperties.lineColor"), line, manager);
-		var fillButton = colorButton("ganttDrawingFillColor", menu.getString("RibbonDrawingProperties.fillColor"), fill, manager);
+		var lineButton = colorButton("ganttDrawingLineColor", menu.getString("RibbonDrawingProperties.lineColor"), line);
+		var fillButton = colorButton("ganttDrawingFillColor", menu.getString("RibbonDrawingProperties.fillColor"), fill);
 		var noFill = new JCheckBox(menu.getString("RibbonDrawingProperties.noFill"), fill[0] == null);
 		noFill.setName("ganttDrawingNoFill");
 		boolean line2d = drawing.kind() == GanttDrawing.Kind.LINE;
@@ -131,26 +132,15 @@ final class GanttDrawingCommand {
 		}
 	}
 
-	private static JButton colorButton(String name, String caption, java.awt.Color[] holder, GraphicManager manager) {
-		var button = new JButton(caption);
-		button.setName(name);
-		button.setHorizontalAlignment(SwingConstants.LEFT);
-		java.util.function.Consumer<JButton> refresh = b -> b.setIcon(new Icon() {
-			@Override public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) {
-				g.setColor(holder[0] == null ? java.awt.Color.WHITE : holder[0]);
-				g.fillRect(x, y, 16, 16);
-				g.setColor(java.awt.Color.GRAY);
-				g.drawRect(x, y, 15, 15);
-			}
-			@Override public int getIconWidth() { return 16; }
-			@Override public int getIconHeight() { return 16; }
+	static JButton colorButton(String name, String caption, java.awt.Color[] holder) {
+		var button = new ColorChoiceButton[1];
+		button[0] = new ColorChoiceButton(name, caption, caption, null, false, chosen -> {
+			holder[0] = chosen;
+			button[0].showColor(chosen);
 		});
-		refresh.accept(button);
-		button.addActionListener(e -> {
-			var chosen = JColorChooser.showDialog(button, caption, holder[0] == null ? java.awt.Color.WHITE : holder[0]);
-			if (chosen != null) { holder[0] = chosen; button.repaint(); }
-		});
-		return button;
+		button[0].setHorizontalAlignment(SwingConstants.LEFT);
+		button[0].showColor(holder[0]);
+		return button[0];
 	}
 
 	static void show(GraphicManager manager) {

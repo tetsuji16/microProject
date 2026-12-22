@@ -18,7 +18,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JColorChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JRadioButton;
@@ -34,6 +33,7 @@ import javax.swing.SpinnerNumberModel;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.view.gantt.MilestoneShapeChoice;
 import com.microproject.ui.shell.AutoSaveControl;
+import com.microproject.ui.util.ColorChoiceButton;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.CalendarDisplayPreference;
 import com.microproject.ui.util.FlatUiSupport;
@@ -152,9 +152,9 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		JComboBox<MilestoneShapeChoice> milestoneShape = new JComboBox<>(MilestoneShapeChoice.values());
 		milestoneShape.setName("preferencesMilestoneShape");
 		milestoneShape.setSelectedItem(MilestoneShapeChoice.forName(preferences.getDefaultMilestoneShape()));
-		ColorChoice gridColor = new ColorChoice(this, UsabilityStrings.text("preferences.gridColor"),
+		ColorChoice gridColor = new ColorChoice("preferences.gridColor", this, UsabilityStrings.text("preferences.gridColor"),
 				UsabilityStrings.text("preferences.gridColorAutomatic"), preferences.getGridLineColor());
-		ColorChoice barColor = new ColorChoice(this, UsabilityStrings.text("preferences.ganttBarColor"),
+		ColorChoice barColor = new ColorChoice("preferences.ganttBarColor", this, UsabilityStrings.text("preferences.ganttBarColor"),
 				UsabilityStrings.text("preferences.ganttBarColorAutomatic"), preferences.getDefaultGanttBarColor());
 		JPanel general = newCategoryForm();
 		addRow(general, UsabilityStrings.text("preferences.userName"), userName);
@@ -377,22 +377,21 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 	}
 
 	/** A button showing the chosen colour (or an automatic label) together with a reset button. */
-	private static final class ColorChoice {
-		private final JButton choose;
+	static final class ColorChoice {
+		private final ColorChoiceButton choose;
 		private final JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
 		private final String automaticText;
 		private Color selected;
 
-		ColorChoice(java.awt.Component parent, String chooserTitle, String automaticText, Integer saved) {
+		ColorChoice(String name, java.awt.Component parent, String chooserTitle, String automaticText, Integer saved) {
 			this.automaticText = automaticText;
 			selected = saved == null ? null : new Color(saved.intValue());
-			choose = new JButton(automaticText);
+			choose = new ColorChoiceButton(name, automaticText, chooserTitle, parent, true, chosen -> {
+				selected = chosen;
+				refresh();
+			});
 			JButton reset = new JButton(UsabilityStrings.text("preferences.reset"));
 			refresh();
-			choose.addActionListener(event -> {
-				Color chosen = JColorChooser.showDialog(parent, chooserTitle, selected);
-				if (chosen != null) { selected = chosen; refresh(); }
-			});
 			reset.addActionListener(event -> { selected = null; refresh(); });
 			controls.add(choose);
 			controls.add(reset);
@@ -404,7 +403,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		Integer rgb() { return selected == null ? null : Integer.valueOf(selected.getRGB()); }
 
 		private void refresh() {
-			choose.setBackground(selected);
+			choose.showColor(selected);
 			choose.setText(selected == null ? automaticText : String.format("#%06X", selected.getRGB() & 0x00ffffff));
 		}
 	}
