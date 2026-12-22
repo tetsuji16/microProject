@@ -106,9 +106,9 @@ final class RibbonControlPopups {
 	/** Client property (an {@link Integer}) of a gallery's button naming the grid's column count. */
 	static final String GALLERY_COLUMNS_PROPERTY = "MicroProject.ribbon.galleryColumns";
 	/** Client property of a gallery popup holding the id of the selected item, or absent. */
-	static final String GALLERY_SELECTION_PROPERTY = "MicroProject.ribbon.gallerySelection";
+	static final String GALLERY_SELECTION_PROPERTY = com.microproject.ui.util.ColorPalette.SELECTION_PROPERTY;
 	/** Client property of a gallery popup holding its item grid. */
-	static final String GALLERY_GRID_PROPERTY = "MicroProject.ribbon.galleryGrid";
+	static final String GALLERY_GRID_PROPERTY = com.microproject.ui.util.ColorPalette.GRID_PROPERTY;
 	static final int DEFAULT_GALLERY_COLUMNS = 4;
 	static final String INPUT_NAME_PREFIX = "microproject.ribbon.input.";
 	static final String POPUP_NAME_PREFIX = "microproject.ribbon.controlMenu.";
