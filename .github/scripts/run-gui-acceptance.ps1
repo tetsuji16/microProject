@@ -909,6 +909,7 @@ try {
     $supplementalTests = @(
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissAndReopenWithMouseAndKeyboard',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.splitAndCommandDisclosuresDoNotDispatchOnDismissal',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.largeGanttCaptionSurvivesArrowRolloverAndOpenMenu',
@@ -923,6 +924,7 @@ try {
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.trackingLayoutReopensAndPaintsItsSavedProfile',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartNamedFilterDismissalAndClearOnlyAffectTheFocusedDocumentPane',
+      'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.ordinaryTaskFiltersAreOwnedByTheirDocumentAcrossWindowSwitches',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument',
       'com.microproject.ui.frame.RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp',
       'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensHelpAndAboutWithCurrentArtwork',

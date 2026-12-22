@@ -124,7 +124,7 @@ public final class CriticalChainGraphScene {
 		CriticalChainService.Buffer safeBuffer = buffer == null
 			? new CriticalChainService.Buffer(0L, 0L, 0L, 0D, CriticalChainService.BufferStatus.GREEN) : buffer;
 		return new Node(key, kind, title, MessageFormat.format(UsabilityStrings.text("ccpm.bufferDuration"),
-			UsabilityStrings.ccpmDuration(safeBuffer.plannedMillis()), safeBuffer.status()),
+			UsabilityStrings.ccpmDuration(safeBuffer.plannedMillis()), UsabilityStrings.ccpmBufferStatus(safeBuffer.status())),
 			new Bounds(x, y, NODE_WIDTH, NODE_HEIGHT), safeBuffer);
 	}
 

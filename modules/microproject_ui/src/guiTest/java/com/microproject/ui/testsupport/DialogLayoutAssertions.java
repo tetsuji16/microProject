@@ -338,12 +338,12 @@ public final class DialogLayoutAssertions {
 		Component surface = workSurface(content);
 		Rectangle surfaceBefore = boundsWithin(content, surface);
 		resizeWindow(window, packed[0].width + widthGrowth, packed[0].height + heightGrowth);
-		assertTextControlsAtPreferredHeight(content, context + " after growth");
+		assertResizedTextControls(window, content, context + " after growth");
 		assertNoDeadBand(content, context + " after growth");
 		Rectangle surfaceAfter = boundsWithin(content, surface);
 		assertWorkSurfaceAbsorbsGrowth(context, surface, surfaceBefore, surfaceAfter, widthGrowth, heightGrowth);
 		resizeWindow(window, packed[0].width, packed[0].height);
-		assertTextControlsAtPreferredHeight(content, context + " back at its packed minimum");
+		assertResizedTextControls(window, content, context + " back at its packed minimum");
 		assertNoDeadBand(content, context + " back at its packed minimum");
 		if (surface != null) {
 			Rectangle surfaceAtMinimum = boundsWithin(content, surface);
@@ -352,6 +352,24 @@ public final class DialogLayoutAssertions {
 					+ describeSurface(surface) + " bounds=" + surfaceAtMinimum + " content=" + content.getSize());
 		}
 		assertWithinUsableScreen(window, context);
+	}
+
+	/** Adds the window, viewport and view geometry to a clipped-text failure (#2920). */
+	private static void assertResizedTextControls(Window window, Container content, String context) throws Exception {
+		try {
+			assertTextControlsAtPreferredHeight(content, context);
+		} catch (AssertionError failure) {
+			String[] state = new String[1];
+			SwingUtilities.invokeAndWait(() -> state[0] = "window" + geometry(window) + "; " + layoutDiagnostic(window));
+			throw new AssertionError(failure.getMessage() + "; " + state[0], failure);
+		}
+	}
+
+	private static String geometry(Component component) {
+		Rectangle bounds = component.getBounds();
+		Dimension preferred = component.getPreferredSize();
+		return "[bounds=" + bounds.x + "," + bounds.y + " " + bounds.width + "x" + bounds.height
+			+ " preferred=" + preferred.width + "x" + preferred.height + "]";
 	}
 
 	/**
@@ -436,8 +454,8 @@ public final class DialogLayoutAssertions {
 			if (!child.isVisible()) continue;
 			if (child instanceof JViewport viewport) {
 				Component view = viewport.getView();
-				state.append("; viewport=").append(viewport.getSize()).append(" view=")
-					.append(view == null ? "null" : view.getClass().getSimpleName() + view.getSize());
+				state.append("; viewport=").append(geometry(viewport)).append(" view=")
+					.append(view == null ? "null" : view.getClass().getSimpleName() + geometry(view));
 			}
 			if (child instanceof Container nested) appendViewports(nested, state);
 		}
