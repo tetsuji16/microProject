@@ -831,6 +831,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			setTitle(false);
 			frame.refreshViewButtons(true);
+			frame.refreshSharedViewType();
 			updateRibbonContext(frame.getRibbonContextViewId());
 
 			if(!Environment.isPlugin()){

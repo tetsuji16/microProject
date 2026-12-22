@@ -127,7 +127,14 @@ public class MpxAssignmentConverter {
 			assignment.setActualFinish(toLong(mpxAssignment.getActualFinish()));
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
-		if (!restoreNativeStandardActualPrefix) {
+		// A complete custom timephased plan (all work actual) installs ActualWork
+		// itself after the source bounds are restored. Applying it here first
+		// completes the provisional flat assignment before its finish is widened
+		// to the source finish, and widening a complete assignment adds remaining
+		// work after the stop (a Project MPP9 split task at 100% doubled its work).
+		boolean completeCustomWorkPlan = customWorkContour && customWorkPlan != null
+			&& sourceRemainingWork == 0L && sourceActualWork > 0L;
+		if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan) {
 			assignment.setActualWork(sourceActualWork, null);
 			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		}

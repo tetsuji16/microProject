@@ -702,7 +702,7 @@ public class DocumentFrame extends NamedFrame implements
 	 * and empty selections are not pressed.
 	 */
 	void syncTaskStateToggles() {
-		if (menuManager == null)
+		if (menuManager == null || !ownsSharedViewControls())
 			return;
 		List<Task> selected = activeTopView == null ? List.of() : taskImpls(resolveTaskSelection(false, true).nodes());
 		boolean any = !selected.isEmpty();
@@ -1608,15 +1608,16 @@ public class DocumentFrame extends NamedFrame implements
 		}
 
 		toggleMinWidth();
-		menuManager.setActionSelected(viewName,true);
 		lastTopButton = viewName;
-		setComboBoxesViewName(view.getViewName());
-		getGraphicManager().setTaskInformation(view.showsTasks(),view.showsResources());
-		refreshUndoButtons();
-		getGraphicManager().setEnabledDocumentMenuActions(true);
 		resourceGraphFocus.reset();
 		timelineFocus.reset();
-		getGraphicManager().updateRibbonContext(getRibbonContextViewId());
+		refreshUndoButtons();
+		if (ownsSharedViewControls()) {
+			menuManager.setActionSelected(viewName, true);
+			refreshSharedViewType();
+			getGraphicManager().setEnabledDocumentMenuActions(true);
+			getGraphicManager().updateRibbonContext(getRibbonContextViewId());
+		}
 		showWaitCursor(false);
 //this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
 
@@ -1642,7 +1643,7 @@ public class DocumentFrame extends NamedFrame implements
 	void deactivateTopView() {
 		if (activeTopView == null)
 			return;
-		if (lastTopButton != null)
+		if (ownsSharedViewControls() && lastTopButton != null)
 			menuManager.setActionSelected(lastTopButton,false);
 		// deactivate current ss listener
 		CommonSpreadSheet ss = getTopSpreadSheet();
@@ -1654,9 +1655,23 @@ public class DocumentFrame extends NamedFrame implements
 		activeTopView.onActivate(false);
 		activeTopView = null;
 		toggleMinWidth();
-		getGraphicManager().setTaskInformation(false, false);
 		refreshUndoButtons();
-		getGraphicManager().setEnabledDocumentMenuActions(false);
+		if (ownsSharedViewControls()) {
+			refreshSharedViewType();
+			getGraphicManager().setEnabledDocumentMenuActions(false);
+		}
+	}
+
+	// Frame-local restoration may activate views in a document that does not own the shared ribbon.
+	private boolean ownsSharedViewControls() {
+		return graphicManager.getCurrentFrame() == this;
+	}
+
+	void refreshSharedViewType() {
+		BaseView top = activeTopView;
+		if (top != null)
+			setComboBoxesViewName(top.getViewName());
+		graphicManager.setTaskInformation(top != null && top.showsTasks(), top != null && top.showsResources());
 	}
 
 	public void activateResourceView() {
@@ -1705,7 +1720,8 @@ public class DocumentFrame extends NamedFrame implements
 				&& mainView.getBottomComponent() == view
 				&& viewName.equals(lastBottomButton);
 		if (sameView) {
-			setBottomActionSelected(viewName);
+			if (ownsSharedViewControls())
+				setBottomActionSelected(viewName);
 			return;
 		}
 
@@ -1721,7 +1737,8 @@ public class DocumentFrame extends NamedFrame implements
 		view.onActivate(true);
 		lastBottomButton = viewName;
 		lastBottomViewName = viewName;
-		setBottomActionSelected(viewName);
+		if (ownsSharedViewControls())
+			setBottomActionSelected(viewName);
 		toggleMinWidth();
 		refreshUndoButtons();
 		trackBottomPaneFocus(view instanceof ChartView);
@@ -1783,7 +1800,8 @@ public class DocumentFrame extends NamedFrame implements
 			mainView.removeBottom();
 		lastBottomButton = ACTION_NO_SUB_WINDOW;
 		activeBottomView = null;
-		setBottomActionSelected(ACTION_NO_SUB_WINDOW);
+		if (ownsSharedViewControls())
+			setBottomActionSelected(ACTION_NO_SUB_WINDOW);
 		toggleMinWidth();
 		refreshUndoButtons();
 		trackBottomPaneFocus(false);
@@ -1919,7 +1937,8 @@ public class DocumentFrame extends NamedFrame implements
 			refreshTaskFormSelection();
 		else if (bottom instanceof SelectionNodeListener)
 			((SelectionNodeListener) bottom).selectionChanged(e);
-		graphicManager.selectionChanged(e);
+		if (ownsSharedViewControls())
+			graphicManager.selectionChanged(e);
 		if (taskInspectorPanel != null && taskInspectorPanel.isVisible())
 			taskInspectorPanel.showTask(graphicManager.getTaskInspectorTarget(this));
 	}
@@ -2258,6 +2277,9 @@ public class DocumentFrame extends NamedFrame implements
 				undoController.getEditSupport().addEditListener(this);
 			currentUndoController=undoController;
 		}
+
+		if (!ownsSharedViewControls())
+			return;
 
 		boolean canUndo = false;
 		boolean canRedo = false;

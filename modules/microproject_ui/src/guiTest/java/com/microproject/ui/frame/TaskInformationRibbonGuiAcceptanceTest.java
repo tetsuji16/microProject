@@ -817,14 +817,35 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Project project = Project.createProject(ResourcePool.createRourcePool("gantt-output-acceptance", undo), undo);
 		project.initialize(false, false);
 		var task = project.createScriptedTask();
-		task.setName("Gantt output task");
+		task.setName("A-first");
+		project.setName("A-project");
+		project.setFileName("A-project.mpo");
+		for (int n = 1; n <= 90; n++) {
+			var row = project.createScriptedTask();
+			row.setName(n == 90 ? "A-last" : "Line " + n);
+			row.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		}
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		task.setPercentComplete(0.5);
 		var completed = project.createScriptedTask();
-		completed.setName("Completed hidden task");
+		completed.setName("A-hidden");
 		completed.setPercentComplete(1.0);
 		project.recalculate();
 		showProject(project);
 		var activeFrame = manager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> window.setAlwaysOnTop(false));
+		NormalTask foreign = createTask();
+		foreign.setName("B-foreign");
+		Project second = foreign.getOwningProject();
+		second.setName("B-project");
+		second.setFileName("B-project.mpo");
+		second.setUniqueId(project.getUniqueId() + 1);
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(second));
+		assertTrue(manager.getFrameManager().getAllFrames().size() >= 2, "both projects must be open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		activateWindow(robot, window);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() == activeFrame && activeFrame.isActive(),
+			"the first document did not regain ownership after opening the second");
 		var existingGantt = activeFrame.getGanttViewIfInitialized();
 		assertNotNull(existingGantt, "the opened Gantt must already exist");
 		var ganttFilter = ((com.microproject.ui.view.model.transform.NodeCacheTransformer)
@@ -835,7 +856,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var report = frame.getActiveTopView();
 		assertTrue(report instanceof ReportView);
 		var hostedGantt = frame.getGanttViewIfInitialized();
-		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		boolean wasDirty = project.isDirty();
+		SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
 		activateWindow(robot, window);
 		AbstractButton reportTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("ReportRibbonTask.title"));
@@ -857,10 +879,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			var document = (GraphPageable) documentField.get(preview.get());
 			var renderer = (com.microproject.ui.export.svg.GanttSVGRenderer) document.getRenderer();
 			org.junit.jupiter.api.Assertions.assertSame(project, renderer.getProject());
-			assertTrue(document.getNumberOfPages() >= 1);
+			assertTrue(document.getNumberOfPages() >= 2, "fixture must paginate rather than fitting on one page");
 			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
 			org.junit.jupiter.api.Assertions.assertSame(hostedGantt, frame.getGanttViewIfInitialized(), "preview must not initialize a Gantt view");
-			com.microproject.ui.export.GanttPreviewGuiEvidence.assertTaskInPdf(document, folder, "Gantt output task", "Completed hidden task");
+			com.microproject.ui.export.GanttPreviewGuiEvidence.cancelThenSave(robot, preview.get(), folder,
+				"A-first", "A-last", "A-hidden", "B-foreign");
+			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
+			org.junit.jupiter.api.Assertions.assertEquals(wasDirty, project.isDirty(), "output must not edit the document");
 			org.junit.jupiter.api.Assertions.assertEquals("Filter.IncompleteTasks", ganttFilter.getUserFilterId());
 
 		} finally {
@@ -6288,7 +6313,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	@GuiJourney(InputMechanism.CONTEXT_MENU)
-	void robotTaskPopupInsertAddsSelectedRowCountBelowSelectionAndOneUndoRevertsBatch() throws Exception {
+	void robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
@@ -6324,9 +6349,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Object root = project.getTaskModel().getRoot();
 		int beforeChildren = project.getTaskModel().getChildCount(root);
 		int beforeRows = sheet.getRowCount();
-		int secondIndex = project.getTaskModel().getIndexOfChild(root, secondNode);
-		int thirdRowBefore = rowForTask(sheet, third);
+		int firstIndex = project.getTaskModel().getIndexOfChild(root, project.getTaskModel().search(first));
+		int firstRowBefore = rowForTask(sheet, first);
 		int secondRowBefore = rowForTask(sheet, second);
+		int thirdRowBefore = rowForTask(sheet, third);
 		List<Object> beforeOrder = new ArrayList<>();
 		for (int index = 0; index < beforeChildren; index++) beforeOrder.add(project.getTaskModel().getChild(root, index));
 		project.getUndoController().clear();
@@ -6341,30 +6367,31 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"popup Insert did not add two contiguous model rows");
 		GuiAcceptanceSupport.await(() -> sheet.getRowCount() == beforeRows + 2,
 			"the task table did not render both inserted rows");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 3,
-			"the rendered blank rows are not located directly below the selected range");
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore + 2
+				&& rowForTask(sheet, second) == secondRowBefore + 2 && rowForTask(sheet, third) == thirdRowBefore + 2,
+			"the rendered blank rows are not located directly above the selected range");
 		assertEquals(1, thirdRowBefore - secondRowBefore,
 			"the fixture tasks must be adjacent before insertion");
 		List<Object> afterOrder = new ArrayList<>();
 		for (int index = 0; index < project.getTaskModel().getChildCount(root); index++) afterOrder.add(project.getTaskModel().getChild(root, index));
-		assertEquals(beforeOrder.subList(0, secondIndex + 1), afterOrder.subList(0, secondIndex + 1));
-		assertEquals(beforeOrder.subList(secondIndex + 1, beforeOrder.size()),
-			afterOrder.subList(secondIndex + 3, afterOrder.size()),
-			"popup Insert must place the complete batch directly below the selected range");
+		assertEquals(beforeOrder.subList(0, firstIndex), afterOrder.subList(0, firstIndex));
+		assertEquals(beforeOrder.subList(firstIndex, beforeOrder.size()),
+			afterOrder.subList(firstIndex + 2, afterOrder.size()),
+			"popup Insert must place the complete batch directly above the selected range");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> project.getTaskModel().getChildCount(root) == beforeChildren,
 			"one Ctrl+Z did not remove the complete two-row insertion");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 1,
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore && rowForTask(sheet, third) == thirdRowBefore,
 			"the task table did not restore its original row positions after Undo");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> project.getTaskModel().getChildCount(root) == beforeChildren + 2,
 			"one Ctrl+Y did not restore the complete two-row insertion");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 3,
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore + 2,
 			"the task table did not restore the inserted row positions after Redo");
-		Node insertedNode = (Node) project.getTaskModel().getChild(root, secondIndex + 1);
-		int insertedRow = rowForTask(sheet, second) + 1;
+		Node insertedNode = (Node) project.getTaskModel().getChild(root, firstIndex);
+		int insertedRow = rowForTask(sheet, first) - 2;
 		assertSame(insertedNode, sheet.getNodeAtRow(insertedRow),
-			"the visible row immediately after the selected range must be the inserted placeholder Node");
+			"the visible row immediately above the selected range must be the inserted placeholder Node");
 		assertTrue(insertedNode.getImpl() instanceof com.microproject.node.VoidNodeImpl,
 			"the first newly inserted task row must start blank");
 		click(robot, cellOnScreen(sheet, insertedRow, nameColumn(sheet)));
