@@ -384,17 +384,17 @@ class RibbonButtonBehaviorTest {
 			sheet.setRowSelectionInterval(0, 1);
 			assertEquals(2, sheet.getSelectedNodes().size(), "test rows should resolve to two task rows");
 			assertTrue(sheet.getSelectedNodes().stream().allMatch(node -> node.getImpl() instanceof Task));
-			int selectedLastIndex = beforeChildren.indexOf(sheet.getSelectedNodes().get(1));
-			assertTrue(selectedLastIndex >= 0);
+			int selectedFirstIndex = beforeChildren.indexOf(sheet.getSelectedNodes().get(0));
+			assertTrue(selectedFirstIndex >= 0);
 			var outcome = harness.frame.routeTaskCommand(CommandId.INSERT);
 			assertEquals(RibbonCommandResult.Status.CHANGED, outcome.status(), outcome.reason());
 			assertEquals(beforeNodes + 2, taskModel.getChildCount(root));
 			List<Object> afterChildren = new ArrayList<>();
 			for (int index = 0; index < taskModel.getChildCount(root); index++) afterChildren.add(taskModel.getChild(root, index));
-			assertEquals(beforeChildren.subList(0, selectedLastIndex + 1), afterChildren.subList(0, selectedLastIndex + 1));
-			assertEquals(beforeChildren.subList(selectedLastIndex + 1, beforeChildren.size()),
-				afterChildren.subList(selectedLastIndex + 3, afterChildren.size()),
-				"the batch must be inserted immediately below the last selected task");
+			assertEquals(beforeChildren.subList(0, selectedFirstIndex), afterChildren.subList(0, selectedFirstIndex));
+			assertEquals(beforeChildren.subList(selectedFirstIndex, beforeChildren.size()),
+				afterChildren.subList(selectedFirstIndex + 2, afterChildren.size()),
+				"the batch must be inserted immediately above the first selected task");
 			harness.undoController.undo();
 			assertEquals(beforeNodes, taskModel.getChildCount(root), "one undo must remove both inserted rows");
 			harness.undoController.redo();
