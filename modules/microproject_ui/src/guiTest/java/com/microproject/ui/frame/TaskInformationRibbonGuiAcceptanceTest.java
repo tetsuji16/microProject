@@ -826,11 +826,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			row.setDuration(CalendarOption.getInstance().getMillisPerDay());
 		}
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
-		task.setPercentComplete(0.5);
 		var completed = project.createScriptedTask();
 		completed.setName("A-hidden");
-		completed.setPercentComplete(1.0);
+		completed.setDuration(CalendarOption.getInstance().getMillisPerDay());
 		project.recalculate();
+		task.setPercentComplete(0.5);
+		completed.setPercentComplete(1.0);
+		assertEquals(0.5, task.getPercentComplete(), 0.0001, "Gantt must have a partially complete row");
+		assertEquals(1.0, completed.getPercentComplete(), 0.0001, "excluded row must genuinely be complete");
 		showProject(project);
 		var activeFrame = manager.getCurrentFrame();
 		SwingUtilities.invokeAndWait(() -> window.setAlwaysOnTop(false));
@@ -842,6 +845,20 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		second.setUniqueId(project.getUniqueId() + 1);
 		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(second));
 		assertTrue(manager.getFrameManager().getAllFrames().size() >= 2, "both projects must be open");
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(Window.getWindows())
+			.anyMatch(w -> w instanceof MainRibbonFrame && w != window && w.isShowing()),
+			"the foreign project window did not open");
+		// Keep the first ribbon physically exposed on 1024-wide CI displays.
+		SwingUtilities.invokeAndWait(() -> {
+			for (Window w : Window.getWindows()) {
+				if (w instanceof MainRibbonFrame && w != window && w.isShowing()) {
+					Rectangle screen = w.getGraphicsConfiguration().getBounds();
+					w.setLocation(screen.x + screen.width - 160, screen.y + 80);
+				}
+			}
+			window.setLocation(0, 0);
+			window.toFront();
+		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		activateWindow(robot, window);
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() == activeFrame && activeFrame.isActive(),
@@ -851,6 +868,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var ganttFilter = ((com.microproject.ui.view.model.transform.NodeCacheTransformer)
 			existingGantt.getCache().getVisibleNodes().getTransformer()).getTransformer();
 		SwingUtilities.invokeAndWait(() -> ganttFilter.setUserFilterId("Filter.IncompleteTasks"));
+		GuiAcceptanceSupport.await(() -> existingGantt.getCache().getVisibleNodes().getElements().stream()
+			.noneMatch(n -> n instanceof com.microproject.ui.view.model.cache.GraphicNode g
+				&& g.getNode().getImpl() == completed), "source Gantt must exclude the complete task before report output");
 		SwingUtilities.invokeAndWait(() -> manager.showReportView());
 		var frame = manager.getCurrentFrame();
 		var report = frame.getActiveTopView();
