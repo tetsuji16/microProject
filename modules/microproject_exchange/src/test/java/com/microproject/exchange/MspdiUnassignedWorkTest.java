@@ -68,6 +68,7 @@ class MspdiUnassignedWorkTest {
 		assertEquals(0L, task.getWork(null));
 		assertEquals(finish, assignment.getEnd(), "entering zero must not collapse the original work window");
 		model.setFieldValue(field, model.search(task), this, "16h", context, com.microproject.node.model.NodeModel.NORMAL);
+		assertEquals("16 hours", field.getText(task, new com.microproject.field.FieldContext()), "displayed Work after the edit");
 
 		assertEquals(16L * HOUR, task.getWork(null));
 		assertEquals(16L * HOUR, task.getRemainingWork());
