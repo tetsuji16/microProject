@@ -94,8 +94,6 @@ public final class LicenseDialog extends AbstractDialog {
 		}
 		pane.setEditable(false);
 		pane.setAutoscrolls(true);
-		// Swing loads HTML asynchronously. Let the loaded document determine the
-		// scroll extent and reflow it when the viewport changes width.
 		pane.addHyperlinkListener(new HyperlinkListener(){
 			public void hyperlinkUpdate(HyperlinkEvent e) {
 				if (e.getEventType()== HyperlinkEvent.EventType.ACTIVATED)
@@ -130,8 +128,12 @@ public final class LicenseDialog extends AbstractDialog {
 	 */
 
 	public JComponent createContentPanel() {
+		return createTabbedContent(license, thirdParty);
+	}
+
+	static JComponent createTabbedContent(JEditorPane license, JEditorPane thirdParty) {
 		FormLayout layout = new FormLayout("700px:grow", // cols //$NON-NLS-1$
-				"600px:grow"); // rows, the tabbed text view absorbs resize (#724) //$NON-NLS-1$
+				"fill:600px:grow"); // rows, the tabbed text view fills the row and absorbs resize (#724, #2920) //$NON-NLS-1$
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.
