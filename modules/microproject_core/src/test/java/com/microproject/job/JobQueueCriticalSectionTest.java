@@ -109,6 +109,45 @@ class JobQueueCriticalSectionTest {
 		queue.endCriticalSection(next);
 	}
 
+	@Test
+	void laterJobWaitsForActualOwnerRegardlessOfLegacyJobMethod() throws Exception {
+		JobQueue queue = new JobQueue("critical-section-ownership-test", false);
+		Job owner = new Job(queue, "owner", "Owner", false) {
+			// On old builds this overrode Job.isQueued() and allowed ownership to be stolen.
+			// It is deliberately a same-named method, not a reference to the removed API.
+			public boolean isQueued() {
+				return false;
+			}
+		};
+		Job notOwner = new Job(queue, "not-owner", "Not owner", false);
+		Job waiter = new Job(queue, "waiter", "Waiter", false);
+		AtomicBoolean acquired = new AtomicBoolean();
+		assertTrue(queue.tryBeginCriticalSection(owner));
+		Thread scheduler = new Thread(() -> {
+			if (queue.tryBeginCriticalSection(waiter)) {
+				acquired.set(true);
+				queue.endCriticalSection(waiter);
+			}
+		}, "non-preemptive-critical-section-waiter");
+		scheduler.setDaemon(true);
+		try {
+			scheduler.start();
+			awaitCriticalSectionWait(scheduler);
+			queue.endCriticalSection(notOwner);
+			synchronized (queue.criticalSectionMutex) {
+				assertTrue(queue.criticalSectionOwner == owner, "only the current owner can release the section");
+				assertFalse(acquired.get(), "a later job must not steal ownership");
+			}
+		} finally {
+			queue.endCriticalSection(owner);
+			scheduler.join(5_000L);
+			if (scheduler.isAlive())
+				scheduler.interrupt();
+		}
+		assertFalse(scheduler.isAlive());
+		assertTrue(acquired.get(), "the waiter must acquire once the real owner releases");
+	}
+
 	private static void awaitCriticalSectionWait(Thread thread) throws InterruptedException {
 		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 		while (thread.isAlive() && thread.getState() != Thread.State.TIMED_WAITING

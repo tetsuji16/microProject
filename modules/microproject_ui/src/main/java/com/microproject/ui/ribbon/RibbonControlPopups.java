@@ -190,7 +190,13 @@ final class RibbonControlPopups {
 			arrow.removeActionListener(listener);
 		}
 		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && arrow.isEnabled() && prepareForShow(popup)) {
+			if (!arrow.isShowing() || !arrow.isEnabled()) {
+				return;
+			}
+			if (popup.isVisible() && menu.getParent() instanceof JPopupMenu outerPopup) {
+				// Keep the responsive group open; only the nested arrow's menu closes.
+				selectionManager.setSelectedPath(new MenuElement[] { outerPopup });
+			} else if (prepareForShow(popup)) {
 				selectNestedPopupPath(menu, popup, selectionManager);
 			}
 		});

@@ -762,38 +762,55 @@ class RibbonTabGuiAcceptanceTest {
 		robot.delay(150);
 		GuiAcceptanceSupport.await(overflow::isFocusOwner, "collapsed group did not receive keyboard focus");
 		captureVisibleRibbon(robot, "ribbon-task-narrow-focused-proxy.png", 0);
-		robot.keyPress(KeyEvent.VK_SPACE);
-		robot.keyRelease(KeyEvent.VK_SPACE);
-		GuiAcceptanceSupport.await(popup::isVisible, "Space did not open the collapsed group menu");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the collapsed group menu");
-		SwingUtilities.invokeAndWait(() -> overflow.requestFocusInWindow());
-		GuiAcceptanceSupport.await(overflow::isFocusOwner, "collapsed group did not regain keyboard focus");
+		checkDisclosure(robot, overflow, overflow, popup);
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(popup::isVisible, "Enter did not open the collapsed group menu");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the group menu opened by Enter");
-		SwingUtilities.invokeAndWait(() -> overflow.requestFocusInWindow());
-		Point overflowScreen = overflow.getLocationOnScreen();
-		Rectangle frameBounds = frame.getBounds();
-		assertTrue(new Rectangle(frameBounds.x, frameBounds.y, frameBounds.width, frameBounds.height)
-				.contains(overflowScreen.x + overflow.getWidth() / 2, overflowScreen.y + overflow.getHeight() / 2),
-			"responsive overflow trigger must remain inside the host window");
+		GuiAcceptanceSupport.await(popup::isShowing, "Enter did not open the focused group menu");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing() && overflow.isFocusOwner(), "Escape lost group-popup focus after Enter");
+		AbstractButton tabOverflow = onEdt(() -> UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_PROPERTY)))
+			.filter(this::isInsideTestWindow).findFirst().orElse(null));
+		assertNotNull(tabOverflow, "narrow ribbon must expose a separate tab overflow opener");
 		clickCommand(robot, overflow);
-		GuiAcceptanceSupport.await(popup::isVisible, "overflow popup did not open by mouse click");
+		GuiAcceptanceSupport.await(popup::isShowing, "collapsed group did not reopen");
+		clickCommand(robot, tabOverflow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !popup.isShowing()
+			&& tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu tabs
+			&& tabs.isShowing() && tabs.getInvoker() == tabOverflow),
+			"one click on tab overflow must replace the open collapsed group");
+		pressEscape(robot);
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(popup::isShowing, "group did not reopen after closing the tab menu");
 		AbstractButton hiddenCommand = UiComponentWalker.flatten(popup).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> "RibbonPaste".equals(button.getActionCommand()))
 			.findFirst()
 			.orElseThrow(() -> new AssertionError("collapsed band popup did not retain RibbonPaste"));
+		AbstractButton nestedArrow = onEdt(() -> (AbstractButton) hiddenCommand
+			.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY));
+		assertNotNull(nestedArrow, "responsive Paste must retain its split arrow");
+		JPopupMenu nested = onEdt(() -> (JPopupMenu) hiddenCommand
+			.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
 		String actionId = manager.getToolBarFactory().getActionStringFromId(hiddenCommand.getActionCommand());
 		int before = actions.count(actionId);
-		clickCommand(robot, hiddenCommand);
-		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
-			"collapsed RibbonPaste did not dispatch");
+		clickCommand(robot, nestedArrow);
+		GuiAcceptanceSupport.await(nested::isShowing, "nested arrow must open its submenu");
+		clickCommand(robot, nestedArrow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> popup.isShowing() && !nested.isShowing()),
+			"second physical nested split arrow click must close only its submenu");
+		clickCommand(robot, nestedArrow);
+		GuiAcceptanceSupport.await(nested::isShowing, "third nested arrow click must reopen the submenu");
+		clickCommand(robot, nestedArrow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> popup.isShowing() && !nested.isShowing()));
+		assertEquals(before, onEdt(() -> actions.count(actionId)).intValue(), "nested arrow must not dispatch the split body");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, hiddenCommand);
+		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1 && !popup.isShowing(),
+			"collapsed Paste must dispatch exactly once and close the enclosing popup");
 	}
 
 	@Test

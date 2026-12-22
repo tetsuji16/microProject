@@ -726,8 +726,9 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
 	}
 
-	public List<Node> insertTaskRowsAfter(Node anchor, int count) {
-		return ((CommonSpreadSheetModel) getModel()).getCache().newNodesAfter(anchor, count);
+	/** Inserts {@code count} task rows directly above {@code anchor}, as one edit. */
+	public List<Node> insertTaskRowsBefore(Node anchor, int count) {
+		return ((CommonSpreadSheetModel) getModel()).getCache().newNodesBefore(anchor, count);
 	}
 
 	/** Inserts one task row directly above {@code anchor}; null when the anchor cannot take a new row. */

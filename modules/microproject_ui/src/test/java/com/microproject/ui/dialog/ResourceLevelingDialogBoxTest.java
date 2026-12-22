@@ -93,6 +93,9 @@ class ResourceLevelingDialogBoxTest {
 		var done = (NormalTask) project.createLocalTaskNode(null).getImpl();
 		project.createLocalTaskNode(null);
 		long finish = Instant.parse("2026-12-21T17:00:00Z").toEpochMilli();
+		// A new task starts at the current date; pin it so the fixed actual finish is never
+		// before the start (the setter would clamp it to the start, making the test date-dependent).
+		done.getCurrentSchedule().setStart(Instant.parse("2026-12-21T08:00:00Z").toEpochMilli());
 		done.setActualFinish(finish);
 		assertEquals(finish, done.getActualFinish());
 		var service = new CriticalChainService();

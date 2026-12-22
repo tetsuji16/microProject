@@ -372,6 +372,42 @@ class SpreadsheetGridBorderTest {
 		});
 	}
 
+	@Test
+	void opaqueCellPaintsColumnGridOnlyWhenVerticalLinesAreShown() throws Exception {
+		// #2805: with no intercell spacing, an opaque cell hides JTable's own column line too.
+		SwingUtilities.invokeAndWait(() -> {
+			PlainTable table = new PlainTable();
+			table.setModel(new DefaultTableModel(1, 1));
+			FlatUiSupport.applySpreadsheetTableStyle(table);
+			Color gridColor = new Color(0xCC, 0x22, 0x99);
+			table.setGridColor(gridColor);
+			assertTrue(table.getShowVerticalLines());
+			assertEquals(gridColor.getRGB(), paintedOpaqueCell(table).getRGB(39, 10),
+				"right column grid line must be painted on an opaque cell");
+
+			table.setShowVerticalLines(false);
+			BufferedImage rowsOnly = paintedOpaqueCell(table);
+			assertNotEquals(gridColor.getRGB(), rowsOnly.getRGB(39, 10), "hidden column lines must stay hidden");
+			assertEquals(gridColor.getRGB(), rowsOnly.getRGB(20, 19), "the row line is independent of column lines");
+		});
+	}
+
+	private static BufferedImage paintedOpaqueCell(PlainTable table) {
+		javax.swing.JPanel cell = new javax.swing.JPanel();
+		cell.setOpaque(true);
+		cell.setBackground(table.getBackground());
+		CellUtility.setBorderWithRowGrid(table, cell, CellUtility.resolveCellBorder(false, false, false));
+		cell.setSize(40, 20);
+		BufferedImage image = new BufferedImage(40, 20, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = image.createGraphics();
+		try {
+			cell.paint(graphics);
+		} finally {
+			graphics.dispose();
+		}
+		return image;
+	}
+
 	private static boolean hasBottomSeparator(Border border, Color expectedColor) {
 		if (border instanceof MatteBorder matteBorder) {
 			return matteBorder.getBorderInsets().bottom > 0 && expectedColor.equals(matteBorder.getMatteColor());
