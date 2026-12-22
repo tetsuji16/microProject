@@ -35,7 +35,7 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 | Esc | [KB] 入力を取り消す | 編集中はセル編集を取り消す。ガントの分割モードも Esc で解除 | `CommonTableEscapeKeyTest`、`GanttSplitModeExitTest` | 一致 |
 | F5 / Shift+F5 / Ctrl+F | [KB] 移動 (Go To) / 検索 | F5 = Go To (検索項目は ID)、Shift+F5 と Ctrl+F = 検索 (検索項目は現在の列) | `TaskTableMicrosoftKeysGuiAcceptanceTest.f5OpensGoToAndShiftF5AndCtrlFOpenFind` (Robot。物理キーでダイアログが開く) | 一致 |
 | Alt+Home / Alt+End / Alt+左 / Alt+右 | [KB] タイムスケールを先頭・末尾・左・右へ | `GanttTimescaleKeys` | `GanttTimescaleKeysTest` | 一致 |
-| Ctrl+Delete | [KB] 選択項目を消去またはリセット | 割り当てなし (Delete のみ) | なし | 差あり (#2866) |
+| Ctrl+Delete | [KB] 選択項目を消去またはリセット | 文書ルートの `ACTION_CLEAR_CONTENTS` に割り当て済み。行は削除せず、選択した項目だけを消す | `CanonicalProjectWindowGuiAcceptanceTest.robotCtrlDeleteClearsSelectedFieldWithoutDeletingItsTaskAndSupportsUndoRedo` (Robot。Undo/Redo つき) | 一致 (範囲選択の確認は #2866 に残る) |
 | Shift+Home / Shift+End、Ctrl+Shift+Home / End / 上 / 下、Shift+PageUp / PageDown | [KB] 選択を行の最初・最後の項目、最初の行の最初の項目・最後の行の最後の項目、最初・最後の行、1 ページ分だけ拡張 | 基点から移動側の端までの範囲に拡張し、移動側の端をアクティブなセルにする。末尾は空入力行を除く | `SpreadSheetKeyboardNavigationTest` | 一致 (#2867) |
 | 編集中: Shift+Home / Shift+End | [EB] 「選択範囲を文字列の先頭まで拡張します」「選択範囲を文字列の末尾まで拡張します」 | エディタ内でカーソル位置から入力の先頭・末尾まで選択。表の選択、アクティブなセル、編集は変えない | `SpreadSheetKeyboardNavigationTest`、`TaskCellEditSelectionKeysGuiAcceptanceTest` | 一致 (#2873) |
 | 編集中: Shift+左 / Shift+右 | 文書なし (入力バーの節に記述がない) | エディタ内で 1 文字ずつ選択を広げる・縮める (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
