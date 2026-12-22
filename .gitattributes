@@ -20,3 +20,6 @@ gradlew text eol=lf
 *.gz binary
 *.zip binary
 *.pdf binary
+
+# Pinned third-party fixture: preserve its original bytes and SHA-256 on all checkouts.
+modules/microproject_exchange/testdata/mpxj/mspdisplittask.xml -text

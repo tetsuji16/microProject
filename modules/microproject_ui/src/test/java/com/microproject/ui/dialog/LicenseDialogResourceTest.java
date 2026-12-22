@@ -28,13 +28,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
+import javax.swing.JComponent;
 import javax.swing.JEditorPane;
+import javax.swing.JViewport;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
@@ -56,6 +62,38 @@ class LicenseDialogResourceTest {
 
 		assertEquals(Boolean.TRUE, pane.getClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES));
 		assertEquals(UIManager.getFont("Label.font"), pane.getFont());
+	}
+
+	@Test
+	void licenseTextKeepsReadableViewportBeforeAndAfterThePageLoads() throws Exception {
+		String html = readResource("license/index.html");
+		SwingUtilities.invokeAndWait(() -> {
+			JEditorPane license = new JEditorPane();
+			license.setContentType("text/html");
+			JComponent content = LicenseDialog.createTabbedContent(license, new JEditorPane());
+			Dimension packed = content.getPreferredSize();
+			Dimension enlarged = new Dimension(packed.width + 200, packed.height + 140);
+
+			assertReadableViewport(content, license, packed, "packed, page not loaded");
+			assertReadableViewport(content, license, enlarged, "enlarged, page not loaded");
+			license.setText(html);
+			assertReadableViewport(content, license, enlarged, "enlarged, page loaded");
+			assertReadableViewport(content, license, packed, "packed, page loaded");
+		});
+	}
+
+	private static void assertReadableViewport(JComponent content, JEditorPane license, Dimension size, String state) {
+		content.setSize(size);
+		layoutTree(content);
+		JViewport viewport = (JViewport) license.getParent();
+		assertTrue(viewport.getHeight() >= size.height - 100,
+			state + ": viewport=" + viewport.getSize() + " content=" + size + " view=" + license.getSize());
+	}
+
+	private static void layoutTree(Container container) {
+		container.doLayout();
+		for (Component child : container.getComponents())
+			if (child instanceof Container nested) layoutTree(nested);
 	}
 
 	@Test
