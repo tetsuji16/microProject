@@ -5,17 +5,22 @@
  ******************************************************************************/
 package com.microproject.ui.testsupport;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -113,6 +118,103 @@ class GuiDesktopSessionCoordinatorTest {
 		assertTrue(diagnosticText.contains("monitorStarted="), diagnosticText);
 		assertTrue(diagnosticText.contains("monitorFirstTargetCheckExited="), diagnosticText);
 		assertTrue(diagnosticText.contains("monitorFirstOverlapProbeExited="), diagnosticText);
+	}
+
+	@Test
+	void startupTimeoutReleasesLogBeforeReturningFailure() {
+		var child = new DelayedExitProcess();
+		IOException failure = assertThrows(IOException.class, () -> start(child, Duration.ZERO));
+		assertTrue(failure.getMessage().contains("did not report ready"), failure.toString());
+		assertFalse(child.isAlive(), "the redirected log is still held by the child");
+		assertEquals("destroy;wait;force;wait;", child.calls.toString());
+	}
+
+	@Test
+	void interruptedStartupReapsChildAndRestoresCallerInterrupt() {
+		var child = new DelayedExitProcess();
+		try {
+			Thread.currentThread().interrupt();
+			assertThrows(InterruptedException.class, () -> start(child, Duration.ofSeconds(30)));
+			assertTrue(Thread.currentThread().isInterrupted(), "caller interrupt must survive cleanup");
+			assertFalse(child.isAlive(), "interrupted acquisition leaked its child");
+			assertEquals("destroy;wait;force;wait;", child.calls.toString());
+		} finally {
+			Thread.interrupted();
+		}
+	}
+
+	@Test
+	void startupFailureStaysPrimaryWhenTerminationFails() {
+		var child = new DelayedExitProcess();
+		child.stubborn = true;
+		IOException failure = assertThrows(IOException.class, () -> start(child, Duration.ZERO));
+		assertTrue(failure.getMessage().contains("did not report ready"));
+		assertTrue(Arrays.stream(failure.getSuppressed())
+			.anyMatch(problem -> problem.getMessage().contains("did not terminate")));
+		assertEquals("destroy;wait;force;wait;", child.calls.toString());
+	}
+
+	@Test
+	void interruptedTerminationWaitStillReapsChildAndPreservesStartupFailure() {
+		var child = new DelayedExitProcess();
+		child.interruptForceWait = true;
+		try {
+			IOException failure = assertThrows(IOException.class, () -> start(child, Duration.ZERO));
+			assertTrue(failure.getMessage().contains("did not report ready"));
+			assertTrue(Arrays.stream(failure.getSuppressed()).anyMatch(InterruptedException.class::isInstance));
+			assertTrue(Thread.currentThread().isInterrupted());
+			assertFalse(child.isAlive());
+			assertEquals("destroy;wait;force;wait;wait;", child.calls.toString());
+		} finally {
+			Thread.interrupted();
+		}
+	}
+
+	@Test
+	void readyMonitorTransfersOwnershipUntilCallerCloses() throws Exception {
+		var child = new DelayedExitProcess();
+		Files.writeString(temporaryDirectory.resolve("diagnostic.log"), "monitorStarted=now");
+		try (var monitor = start(child, Duration.ZERO)) {
+			assertTrue(monitor != null && child.isAlive());
+			assertEquals("", child.calls.toString());
+		}
+		assertFalse(child.isAlive());
+		assertEquals("destroy;wait;force;wait;", child.calls.toString());
+	}
+
+	private GuiDesktopSessionCoordinator.ForegroundMonitor start(DelayedExitProcess child, Duration timeout)
+			throws IOException, InterruptedException {
+		return GuiDesktopSessionCoordinator.awaitMonitorStartup(child, temporaryDirectory.resolve("events.log"),
+			temporaryDirectory.resolve("diagnostic.log"), temporaryDirectory.resolve("process.log"),
+			System.nanoTime(), timeout);
+	}
+
+	/** Sending a signal alone does not release the redirected file; only observed process exit does. */
+	private static final class DelayedExitProcess extends Process {
+		final StringBuilder calls = new StringBuilder();
+		boolean alive = true;
+		boolean forced;
+		boolean stubborn;
+		boolean interruptForceWait;
+		@Override public long pid() { return 42L; }
+		@Override public boolean isAlive() { return alive; }
+		@Override public void destroy() { calls.append("destroy;"); }
+		@Override public Process destroyForcibly() { calls.append("force;"); forced = true; return this; }
+		@Override public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+			if (timeout <= 0) throw new AssertionError("cleanup wait must be bounded and positive");
+			calls.append("wait;");
+			if (forced && interruptForceWait) {
+				interruptForceWait = false;
+				throw new InterruptedException("interrupted while waiting for force");
+			}
+			if (forced && !stubborn) alive = false;
+			return !alive;
+		}
+		@Override public int waitFor() { throw new AssertionError("unbounded cleanup wait"); }
+		@Override public int exitValue() { if (alive) throw new IllegalThreadStateException(); return 0; }
+		@Override public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
+		@Override public InputStream getInputStream() { return InputStream.nullInputStream(); }
+		@Override public InputStream getErrorStream() { return InputStream.nullInputStream(); }
 	}
 
 	private static String runProbe(Path lockFile, String waitMillis) throws Exception {
