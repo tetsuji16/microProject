@@ -7845,7 +7845,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		// Link orders its endpoints by visible row order, not by Ctrl-click order.
 		// Put C before A in the active projection so the physical ribbon command
 		// actually attempts C→A and exercises the cycle guard.
-		taskSortViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
 		SwingUtilities.invokeAndWait(() -> taskSortViewToRestore.getTransform().setTaskSortSpec(new TaskSortSpec(
 			List.of(new TaskSortSpec.Key("Sorter.Name", false)), false)));
@@ -8630,7 +8630,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		activateWindow(robot, window);
-		taskFilterViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskFilterViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskFilterId = taskFilterViewToRestore.getTransform().getUserFilterId();
 		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("ViewRibbonTask.title"));
@@ -8705,7 +8705,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
 		GanttView ganttView = manager.getCurrentFrame().getGanttView();
 		assertSame(sheet.getCache(), ganttView.getCache(), "task table and Gantt must share the live filter projection");
-		taskFilterViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskFilterViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskFilterId = taskFilterViewToRestore.getTransform().getUserFilterId();
 		boolean dirtyBeforeFilter = project.needsSaving();
 		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
@@ -8725,7 +8725,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertNotNull(chooser, "the generic task Filter chooser must remain open after selecting Incomplete Tasks");
 		click(robot, findShowingButtonByText(chooser, javax.swing.UIManager.getString("OptionPane.okButtonText")));
 		GuiAcceptanceSupport.await(() -> "Filter.IncompleteTasks".equals(
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserFilterId()),
+			manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserFilterId()),
 			"the physical View > Filter route did not retain Incomplete Tasks");
 		GuiAcceptanceSupport.await(() -> visibleTaskOrder(sheet).equals(List.of(alpha.getName(), zulu.getName())),
 			"the incomplete-task filter did not hide the completed task from the table: " + visibleTaskOrder(sheet));
@@ -8753,6 +8753,75 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(selectedRow, ganttRow, "the selected filtered table task must stay aligned with its Gantt row");
 		assertEquals(originalOutline, taskOrder(project), "physical selection after filtering must remain view-only");
 		assertEquals(dirtyBeforeFilter, project.needsSaving(), "filter selection must not dirty project data");
+	}
+
+	@Test
+	void taskSheetSortsTheVisibleGanttProjection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("task-sheet-sorting", undo), undo);
+		project.initialize(false, false);
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
+		NormalTask later = project.createScriptedTask();
+		later.setName("Later");
+		NormalTask earlier = project.createScriptedTask();
+		earlier.setName("Earlier");
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long start = project.getStart();
+		later.setStart(start + 2 * day);
+		earlier.setStart(start + day);
+		project.recalculate();
+		List<String> outline = List.of("Later", "Earlier");
+		List<String> byStart = List.of("Earlier", "Later");
+		assertEquals(outline, taskOrder(project));
+		assertTrue(earlier.getStart() < later.getStart());
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "project not ready");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
+		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "View tab not selected");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonTaskSheet"));
+		GuiAcceptanceSupport.await(() -> "TaskSheet".equals(manager.getTopViewId())
+			&& activeSheetShows(outline), "visible Task Sheet did not open in outline order");
+		boolean dirtyBefore = project.needsSaving();
+		chooseSortGalleryItem(robot, "RibbonSortStartDate");
+		GuiAcceptanceSupport.await(() -> activeSheetShows(byStart), "Start Date did not sort the visible Task Sheet");
+		chooseSortGalleryItem(robot, "RibbonSortId");
+		GuiAcceptanceSupport.await(() -> activeSheetShows(outline), "ID did not restore the visible Task Sheet order");
+		openSortBy(robot);
+		JComboBox<?> choice = findShowingTransformCombo("Sorter.StartDate");
+		int startIndex = -1;
+		for (int i = 0; i < choice.getItemCount(); i++) {
+			if (choice.getItemAt(i) instanceof CommonTransformFactory factory && "Sorter.StartDate".equals(factory.getId())) {
+				startIndex = i;
+				break;
+			}
+		}
+		assertTrue(startIndex >= 0, "Start Date must be offered in Sort By");
+		GuiAcceptanceSupport.selectComboBoxItem(robot, choice, startIndex);
+		Dialog dialog = (Dialog) java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+		click(robot, findShowingButtonByText(dialog, javax.swing.UIManager.getString("OptionPane.okButtonText")));
+		GuiAcceptanceSupport.await(() -> activeSheetShows(byStart), "Sort By did not reorder the visible Task Sheet");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonGantt"));
+		GuiAcceptanceSupport.await(() -> MenuActionConstants.ACTION_GANTT.equals(manager.getTopViewId())
+			&& activeSheetShows(byStart), "returning to Gantt lost the sorted rows");
+		assertEquals(outline, taskOrder(project), "sorting the view must not reorder the project");
+		assertEquals(dirtyBefore, project.needsSaving(), "sorting the view must not dirty the project");
+	}
+
+	private boolean activeSheetShows(List<String> expected) {
+		SpreadSheet active = manager.getCurrentFrame().getActiveSpreadSheet();
+		return active != null && active.isShowing() && expected.equals(visibleTaskOrder(active));
 	}
 
 	@Test
@@ -8808,7 +8877,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		activateWindow(robot, window);
 		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
 		GanttView ganttView = manager.getCurrentFrame().getGanttView();
-		taskSortViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
 		assertSame(ganttView.getSpreadSheet(), sheet);
 		assertSame(sheet.getCache(), ganttView.getCache(), "task table and Gantt must share the live projection");
@@ -8842,9 +8911,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			List.of("Date sort earlier", "Date sort tied earlier", "Date sort later", "Date sort empty")),
 			"the physical View > Sort route did not apply the Start Date ordering stably; rows="
 				+ visibleTaskOrder(sheet) + ", selectedSorter="
-				+ ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId());
+				+ manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserSorterId());
 		GuiAcceptanceSupport.await(() -> "Sorter.StartDate".equals(
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId()),
+			manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserSorterId()),
 			"the active task-view configuration did not retain Start Date as its selected sorter");
 		assertEquals(originalOutline, taskOrder(project), "date sorting must remain view-only");
 		assertArrayEquals(originalStarts, new long[] { later.getStart(), earlier.getStart(), tiedEarlier.getStart(), emptyDate.getStart() },
@@ -9098,7 +9167,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(earlier.getId() < later.getId() && later.getId() < tiedEarlier.getId() && tiedEarlier.getId() < emptyDate.getId(),
 			"permanent descending task sort must renumber IDs in outline order");
 		assertEquals(ViewTransformer.SORTER_NONE_ID,
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId(),
+			manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserSorterId(),
 			"permanent ordering must clear the view-only sorter after applying it to the model");
 		for (NormalTask task : List.of(earlier, tiedEarlier, later, emptyDate)) {
 			int sheetRow = rowForTask(sheet, task);
@@ -9991,10 +10060,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	/** Opens the View > Sort gallery and picks its Sort By item, which opens the generic Sort dialog. */
 	private void openSortBy(Robot robot) throws Exception {
+		chooseSortGalleryItem(robot, "RibbonSortBy");
+	}
+
+	private void chooseSortGalleryItem(Robot robot, String command) throws Exception {
 		click(robot, findShowingButtonByCommand("RibbonChooseSort"));
-		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow("RibbonSortBy") != null,
-			"the Sort gallery did not open its popup with the Sort By item");
-		click(robot, showingButtonInAnyWindow("RibbonSortBy"));
+		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow(command) != null,
+			"the Sort gallery did not expose " + command);
+		click(robot, showingButtonInAnyWindow(command));
 	}
 
 	private static AbstractButton showingButtonInAnyWindow(String command) {

@@ -61,6 +61,22 @@ public class TransformComboBox extends JComboBox {
 		}
 		setToolTipText(tip);
 	}
+	private boolean binding;
+
+	void bindDocumentView(ViewConfiguration view) {
+		binding = true;
+		try {
+			((TransformComboBoxModel)getModel()).setView(view, true);
+			setSelectedItem(getModel().getSelectedItem());
+		} finally {
+			binding = false;
+		}
+	}
+
+	@Override protected void fireActionEvent() {
+		if (!binding) super.fireActionEvent();
+	}
+
 	public void setView(ViewConfiguration view){
 		((TransformComboBoxModel)getModel()).setView(view);
 		Object selectedItem = getModel().getSelectedItem();
