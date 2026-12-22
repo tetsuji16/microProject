@@ -7,12 +7,8 @@ package com.microproject.ui.print;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
 import javax.print.PrintService;
-import javax.swing.JFrame;
-import javax.swing.WindowConstants;
 
-import com.microproject.ui.report.ReportPreview;
 import com.microproject.reports.render.ReportPrintable;
-import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 
 /** Standard printer-job bridge for a report's Pageable pages. */
@@ -33,19 +29,12 @@ public final class ReportPageable extends GraphPageable {
 		try {
 			PrinterJob job = PrinterJob.getPrinterJob();
 			javax.print.PrintService service = getPrintService();
-			if (service != null) job.setPrintService(service);
+			// The PDF pseudo service belongs to the export button; the system dialog picks a real printer.
+			if (service != null && !(service instanceof PDFPrintService)) job.setPrintService(service);
 			job.setPageable(this);
 			if (!job.printDialog()) return;
 			job.print();
 		} catch (PrinterException e) { Alert.error(e.getMessage()); }
-	}
-	@Override public void preview() {
-		JFrame frame = new JFrame(Messages.getString("PrintPreviewFrame.PrintPreview"));
-		frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-		frame.setContentPane(new ReportPreview(report));
-		frame.setSize(1000, 800);
-		frame.setLocationByPlatform(true);
-		frame.setVisible(true);
 	}
 	@Override public void printWithDefault(java.awt.Graphics graphics, int page) throws PrinterException {
 		report.print(graphics, report.getPageFormat(page), page);
