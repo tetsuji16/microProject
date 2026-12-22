@@ -8720,6 +8720,18 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("ViewRibbonTask.title"));
 		clickAndAwaitSelected(robot, viewTab, "Robot click did not select the View ribbon tab");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonTaskSheet"));
+		GuiAcceptanceSupport.await(() -> "TaskSheet".equals(manager.getTopViewId()), "Task Sheet did not open");
+		boolean dirtyBeforeQuickSort = project.needsSaving();
+		chooseSortGalleryItem(robot, "RibbonSortStartDate");
+		GuiAcceptanceSupport.await(() -> visibleTaskOrder(sheet).equals(
+			List.of("Date sort earlier", "Date sort tied earlier", "Date sort later", "Date sort empty")),
+			"Task Sheet Start Date quick-sort did not reorder the visible rows");
+		chooseSortGalleryItem(robot, "RibbonSortId");
+		GuiAcceptanceSupport.await(() -> originalOutline.equals(visibleTaskOrder(sheet)),
+			"Task Sheet ID quick-sort did not restore the visible outline order");
+		assertEquals(originalOutline, taskOrder(project));
+		assertEquals(dirtyBeforeQuickSort, project.needsSaving(), "view sorts must not dirty the project");
 		openSortBy(robot);
 		JComboBox<?> sorterChoice = findShowingTransformCombo("Sorter.StartDate");
 		int dateSorterIndex = -1;
@@ -8745,10 +8757,12 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			List.of("Date sort earlier", "Date sort tied earlier", "Date sort later", "Date sort empty")),
 			"the physical View > Sort route did not apply the Start Date ordering stably; rows="
 				+ visibleTaskOrder(sheet) + ", selectedSorter="
-				+ ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId());
-		GuiAcceptanceSupport.await(() -> "Sorter.StartDate".equals(
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId()),
-			"the active task-view configuration did not retain Start Date as its selected sorter");
+				+ taskSortViewToRestore.getTransform().getUserSorterId());
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonGantt"));
+		GuiAcceptanceSupport.await(() -> MenuActionConstants.ACTION_GANTT.equals(manager.getTopViewId()),
+			"standard Gantt did not reopen");
+		assertEquals(List.of("Date sort earlier", "Date sort tied earlier", "Date sort later", "Date sort empty"),
+			visibleTaskOrder(sheet), "returning to Gantt must preserve the shared sorted projection");
 		assertEquals(originalOutline, taskOrder(project), "date sorting must remain view-only");
 		assertArrayEquals(originalStarts, new long[] { later.getStart(), earlier.getStart(), tiedEarlier.getStart(), emptyDate.getStart() },
 			"date sorting must not change task schedules");
@@ -9894,10 +9908,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	/** Opens the View > Sort gallery and picks its Sort By item, which opens the generic Sort dialog. */
 	private void openSortBy(Robot robot) throws Exception {
+		chooseSortGalleryItem(robot, "RibbonSortBy");
+	}
+
+	private void chooseSortGalleryItem(Robot robot, String command) throws Exception {
 		click(robot, findShowingButtonByCommand("RibbonChooseSort"));
-		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow("RibbonSortBy") != null,
-			"the Sort gallery did not open its popup with the Sort By item");
-		click(robot, showingButtonInAnyWindow("RibbonSortBy"));
+		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow(command) != null,
+			"the Sort gallery did not expose " + command);
+		click(robot, showingButtonInAnyWindow(command));
 	}
 
 	private static AbstractButton showingButtonInAnyWindow(String command) {

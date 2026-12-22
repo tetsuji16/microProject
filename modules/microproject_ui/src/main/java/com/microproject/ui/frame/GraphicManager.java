@@ -4489,7 +4489,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return;
 			}
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				transformConfiguration(frame, TransformComboBoxModel.SORTER);
 			if (view == null || view.getTransform() == null) {
 				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-sortable-view"));
 				return;
@@ -5830,9 +5830,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (type == TransformComboBoxModel.FILTER && frame.getNamedFilterChart() != null)
 			return frame.getNamedFilterChart().getFilterConfiguration();
 		String viewId = frame.getTopViewId();
-		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
-		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
-				&& frame.getActiveTopView() instanceof GanttView gantt)
+		// Gantt, Tracking Gantt and Task Sheet are presentations of the same live row cache.
+		// Its sort owner is the name used to build the projection, not its ribbon presentation ID.
+		if (frame.getActiveTopView() instanceof GanttView gantt
+				&& (type == TransformComboBoxModel.SORTER
+					|| (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId))))
 			viewId = gantt.getViewName();
 		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
 	}
