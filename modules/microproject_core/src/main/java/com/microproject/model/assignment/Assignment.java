@@ -1540,6 +1540,13 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		return false;
 	}
 
+	/** Resizes the window of a zero-rate implicit assignment; its Work stays 0. */
+	public void setZeroWorkPlaceholderDuration(long duration) {
+		if (!hasFlatLaborScheduleShape() || getUnits() != 0D)
+			throw new IllegalStateException("Only a zero-work placeholder can be resized");
+		setDurationMillis(duration);
+	}
+
 	/**
 	 * Edits the Work of a flat, unstarted manual placeholder without moving its window.
 	 * The calendar evaluator can truncate a quotient's rounded product by one millisecond.
