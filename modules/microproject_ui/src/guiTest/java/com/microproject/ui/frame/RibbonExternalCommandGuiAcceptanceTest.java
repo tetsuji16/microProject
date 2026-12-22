@@ -1255,8 +1255,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findNamedOnEdt(owner, "officeBackstageNav-account") != null,
 			"File tab did not expose Account");
 		click(robot, findNamedOnEdt(owner, "officeBackstageNav-account"));
-		GuiAcceptanceSupport.await(() -> isShowingOnEdt(findNamedOnEdt(owner, "officeBackstageAccountAbout")),
-			"Account page did not expose About");
+		GuiAcceptanceSupport.await(() -> {
+			Component about = findNamedOnEdt(owner, "officeBackstageAccountAbout");
+			return about != null && isShowingOnEdt(about);
+		}, "Account page did not expose About");
 		click(robot, findNamedOnEdt(owner, "officeBackstageAccountAbout"));
 		verifyAndCloseDialog(robot, "File > Account > About", AboutDialog.class);
 	}
@@ -3163,11 +3165,23 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 	private static boolean visibleLicensePositionOnEdt(JEditorPane pane, boolean last) {
 		if (!pane.isFocusOwner()) return false;
-		int length = pane.getDocument().getLength();
-		int position = last ? length : 0;
-		if (pane.getCaretPosition() != position) return false;
 		try {
-			java.awt.geom.Rectangle2D line = pane.modelToView2D(position);
+			// HTMLDocument position zero may be the nonrendered HEAD/newline.
+			// Observe an actual glyph at each end of BODY, not a synthetic caret offset.
+			var doc = (javax.swing.text.html.HTMLDocument) pane.getDocument();
+			var iter = new javax.swing.text.ElementIterator(doc);
+			javax.swing.text.Element body = null;
+			for (var e = iter.first(); e != null; e = iter.next()) {
+				if ("body".equals(e.getName())) { body = e; break; }
+			}
+			if (body == null) return false;
+			int start = body.getStartOffset(), end = Math.min(body.getEndOffset(), doc.getLength());
+			String text = doc.getText(start, end - start);
+			int offset = last ? text.length() - 1 : 0;
+			while (offset >= 0 && offset < text.length() && Character.isWhitespace(text.charAt(offset)))
+				offset += last ? -1 : 1;
+			if (offset < 0 || offset >= text.length()) return false;
+			java.awt.geom.Rectangle2D line = pane.modelToView2D(start + offset);
 			return line != null && pane.getVisibleRect().contains(line.getX(), line.getCenterY());
 		} catch (javax.swing.text.BadLocationException invalid) {
 			throw new AssertionError(invalid);
