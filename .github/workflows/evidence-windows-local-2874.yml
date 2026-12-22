@@ -1,0 +1,33 @@
+name: Issue 2874 Windows local configuration (evidence only)
+on:
+  push:
+    branches: ['evidence/2874-windows-local-f20c7617']
+permissions:
+  contents: read
+jobs:
+  full-ui-local-config:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f20c7617336f78fd9618588f09db415dbbc551a9
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Run full UI unit suite through local Gradle configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne 'f20c7617336f78fd9618588f09db415dbbc551a9') { throw 'wrong source revision' }
+          Remove-Item Env:GITHUB_ACTIONS -ErrorAction SilentlyContinue
+          Remove-Item Env:RUNNER_OS -ErrorAction SilentlyContinue
+          if ($env:GITHUB_ACTIONS -or $env:RUNNER_OS) { throw 'still using CI branch' }
+          .\gradlew.bat :microproject_ui:test --console=plain 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/ui-full.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $log = Get-Content "$env:RUNNER_TEMP/ui-full.log" -Raw
+          if ($log -notmatch 'BUILD SUCCESSFUL' -or $log -notmatch 'local UI unit-test worker max heap: 768m' -or $log -match 'OutOfMemoryError|Java heap space') { throw 'completion/heap guard failed' }
+          python -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from verify_gradle_unit_test_reports import check_reports; sys.exit(check_reports(Path('modules/microproject_ui/build/test-results/test'), 'Windows local config full UI unit', 'unit-test'))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
