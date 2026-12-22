@@ -552,6 +552,25 @@ class AssignmentWorkPrecisionRoundTripTest {
 		assertEquals(14_400_000L, assignment.getRemainingWork());
 	}
 
+	@Test
+	void fractionalRemainingWorkPreservesActualsThroughNativeSave(@TempDir Path directory) throws Exception {
+		var remaining = Configuration.getFieldFromId("Field.remainingWork");
+		for (long actual : new long[] {0L, 12_000L}) {
+			Project p = project(60_000, actual);
+			Assignment a = assignment(p);
+			remaining.setText(a, "0.5m", null);
+			assertEquals(actual, a.getActualWork(null));
+			assertEquals(30_000L, a.getRemainingWork());
+			assertEquals(actual + 30_000L, a.getWork(null));
+			Path file = directory.resolve("remaining-" + actual + ".mpo");
+			saveMpo(p, file);
+			var reopened = assignment(openMpo(file));
+			assertEquals(actual, reopened.getActualWork(null));
+			assertEquals(30_000L, reopened.getRemainingWork());
+			assertEquals(actual + 30_000L, reopened.getWork(null));
+		}
+	}
+
 	@ParameterizedTest
 	@CsvSource({ "MINUTES,0.5,30000", "DAYS,0.00125,27000", "ELAPSED_DAYS,0.000625,54000" })
 	void typedMpxjWorkUsesSourceUnitDefaults(String unit, double amount, long expected) {

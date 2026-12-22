@@ -27,6 +27,7 @@ import java.text.MessageFormat;
 import java.time.Duration;
 import java.util.StringJoiner;
 
+import com.microproject.schedule.ccpm.CriticalChainService.BufferStatus;
 import com.microproject.ui.i18n.UsabilityText;
 
 /** Localized text shared by the modern usability dialogs. */
@@ -38,6 +39,14 @@ public final class UsabilityStrings {
 	/** The bundle text, or {@code fallback} when the key is missing. */
 	public static String text(String key, String fallback) {
 		return UsabilityText.text(key, fallback);
+	}
+
+	public static String ccpmBufferStatus(BufferStatus status) {
+		return text(switch (status) {
+			case GREEN -> "ccpm.bufferChartGreen";
+			case AMBER -> "ccpm.bufferChartAmber";
+			case RED -> "ccpm.bufferChartRed";
+		});
 	}
 
 	// A working day depends on the calendar. Show exact working time, including sub-minute buffers.
