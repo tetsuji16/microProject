@@ -15,6 +15,18 @@ import org.junit.jupiter.api.Test;
 
 class HeadlessLayoutAssertionsTest {
 	@Test
+	void acceptsScrollableTextButRejectsAnUnreachableClippedDocument() {
+		var editor = new javax.swing.JEditorPane();
+		editor.setText("line\n".repeat(150));
+		var scroll = new javax.swing.JScrollPane(editor);
+		scroll.setSize(240, 100);
+		assertDoesNotThrow(() -> HeadlessLayoutAssertions.assertTextControlsAtPreferredHeight(scroll, "scrolling license"));
+		scroll.setVerticalScrollBarPolicy(javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
+		assertThrows(AssertionError.class,
+			() -> HeadlessLayoutAssertions.assertTextControlsAtPreferredHeight(scroll, "unreachable license"));
+	}
+
+	@Test
 	void laysOutNestedTextControlsWithoutCreatingAWindow() {
 		JPanel root = new JPanel();
 		JPanel nested = new JPanel();

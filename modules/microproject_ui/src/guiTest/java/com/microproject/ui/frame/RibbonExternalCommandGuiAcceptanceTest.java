@@ -1245,10 +1245,22 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		createStartedWindow("microProject — Help and About acceptance");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
-		click(robot, findRibbonTab(window.getRibbonPanel(), "Help", "ヘルプ"));
-		robot.waitForIdle();
-		clickAndClose(robot, "RibbonMicroProjectDocumentation", HelpDialog.class);
-		clickAndClose(robot, "RibbonAboutMicroProject", AboutDialog.class);
+		activateWindowForRobot(robot);
+		robot.keyPress(java.awt.event.KeyEvent.VK_F1);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_F1);
+		verifyAndCloseDialog(robot, "F1", HelpDialog.class);
+
+		click(robot, findRibbonTab(window.getRibbonPanel(), "File", "ファイル"));
+		Window owner = SwingUtilities.getWindowAncestor(window.getRibbonPanel());
+		GuiAcceptanceSupport.await(() -> findNamedOnEdt(owner, "officeBackstageNav-account") != null,
+			"File tab did not expose Account");
+		click(robot, findNamedOnEdt(owner, "officeBackstageNav-account"));
+		GuiAcceptanceSupport.await(() -> {
+			Component about = findNamedOnEdt(owner, "officeBackstageAccountAbout");
+			return about != null && isShowingOnEdt(about);
+		}, "Account page did not expose About");
+		click(robot, findNamedOnEdt(owner, "officeBackstageAccountAbout"));
+		verifyAndCloseDialog(robot, "File > Account > About", AboutDialog.class);
 	}
 
 	@Test
@@ -3019,6 +3031,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertTrue(button.isShowing(), commandId + " is not physically visible");
 		assertTrue(button.isEnabled(), commandId + " is disabled in the real application state");
 		click(robot, button);
+		verifyAndCloseDialog(robot, commandId, dialogType);
+	}
+
+	private void verifyAndCloseDialog(Robot robot, String commandId, Class<? extends Window> dialogType) throws Exception {
 		GuiAcceptanceSupport.await(() -> visibleDialog(dialogType) != null,
 			commandId + " did not open " + dialogType.getSimpleName());
 		Window dialog = visibleDialog(dialogType);
@@ -3044,6 +3060,20 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			String title = ((java.awt.Dialog) dialog).getTitle();
 			assertTrue(title.contains(productName), commandId + " dialog title did not render " + productName);
 			assertFalse(title.contains("ProjectLibre"), commandId + " dialog title still renders the upstream product name");
+		}
+		if (dialog instanceof HelpDialog || dialog instanceof AboutDialog) {
+			var visibleLabels = flatten(dialog).stream()
+				.filter(javax.swing.JLabel.class::isInstance).map(javax.swing.JLabel.class::cast)
+				.filter(Component::isShowing).map(javax.swing.JLabel::getText).toList();
+			String version = com.microproject.util.VersionUtils.getVersion();
+			assertEquals(dialog instanceof AboutDialog,
+				visibleLabels.stream().anyMatch(text -> text != null
+					&& text.endsWith("Version " + (version == null ? "Unknown" : version))));
+			assertEquals(dialog instanceof AboutDialog,
+				visibleLabels.contains(Messages.getString("AboutDialog.copyright")));
+			if (dialog instanceof HelpDialog) {
+				assertTrue(findButton(dialog, Messages.getString("HelpDialog.GoToOnlineHelp")).isShowing());
+			}
 		}
 		assertDialogBodyIsRendered(dialog, commandId);
 		if (dialog instanceof HelpDialog)
@@ -3091,6 +3121,21 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			clickTab(robot, tabs, tabIndex);
 			GuiAcceptanceSupport.await(() -> tabs.getSelectedIndex() == tabIndex,
 				"Robot could not select license tab " + tabs.getTitleAt(tabIndex));
+			// A license may be longer than its viewport. Check the actual last and first
+			// lines, not merely a nonempty document or a scrollbar with a guessed height.
+			click(robot, scrollPane.getViewport());
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			robot.keyPress(java.awt.event.KeyEvent.VK_END);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_END);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			GuiAcceptanceSupport.await(() -> visibleLicensePosition(pane, true),
+				"Last license line not reachable on tab " + tabIndex);
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			robot.keyPress(java.awt.event.KeyEvent.VK_HOME);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_HOME);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			GuiAcceptanceSupport.await(() -> visibleLicensePosition(pane, false),
+				"First license line not reachable on tab " + tabIndex);
 		}
 		AbstractButton ok = findButton(license, Messages.getString("ButtonText.OK"),
 			"License dialog has no OK button");
@@ -3106,6 +3151,41 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		clickCancel(robot, reopenedLicense);
 		GuiAcceptanceSupport.await(() -> visibleDialog(LicenseDialog.class) == null,
 			"Escape did not close LicenseDialog");
+	}
+
+	private static boolean visibleLicensePosition(JEditorPane pane, boolean last) {
+		boolean[] visible = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> visible[0] = visibleLicensePositionOnEdt(pane, last));
+		} catch (Exception error) {
+			throw new AssertionError("Could not inspect visible license text on the EDT", error);
+		}
+		return visible[0];
+	}
+
+	private static boolean visibleLicensePositionOnEdt(JEditorPane pane, boolean last) {
+		if (!pane.isFocusOwner()) return false;
+		try {
+			// HTMLDocument position zero may be the nonrendered HEAD/newline.
+			// Observe an actual glyph at each end of BODY, not a synthetic caret offset.
+			var doc = (javax.swing.text.html.HTMLDocument) pane.getDocument();
+			var iter = new javax.swing.text.ElementIterator(doc);
+			javax.swing.text.Element body = null;
+			for (var e = iter.first(); e != null; e = iter.next()) {
+				if ("body".equals(e.getName())) { body = e; break; }
+			}
+			if (body == null) return false;
+			int start = body.getStartOffset(), end = Math.min(body.getEndOffset(), doc.getLength());
+			String text = doc.getText(start, end - start);
+			int offset = last ? text.length() - 1 : 0;
+			while (offset >= 0 && offset < text.length() && Character.isWhitespace(text.charAt(offset)))
+				offset += last ? -1 : 1;
+			if (offset < 0 || offset >= text.length()) return false;
+			java.awt.geom.Rectangle2D line = pane.modelToView2D(start + offset);
+			return line != null && pane.getVisibleRect().contains(line.getX(), line.getCenterY());
+		} catch (javax.swing.text.BadLocationException invalid) {
+			throw new AssertionError(invalid);
+		}
 	}
 
 	private static AbstractButton findButton(Component root, String text, String failureMessage) {
