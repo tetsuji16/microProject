@@ -159,8 +159,43 @@ class TimeSpreadSheetReadOnlyCellTest {
 			assertEquals(0, coord.getTimeScaleListeners().length);
 			next.zoomOut();
 			assertEquals(2, model.scaleChanges);
+			// A table model and a column model can be rebound through JTable independently.
+			columns.setCoord(coord);
+			sheet.setModel(new StubTimeModel(false));
+			assertEquals(0, next.getTimeScaleListeners().length, "removed model still receives zooms");
+			next.zoomOut();
+			assertEquals(2, model.scaleChanges);
+			sheet.setColumnModel(new TimeSpreadSheetColumnModel(sheet));
+			assertEquals(0, coord.getTimeScaleListeners().length, "removed columns still receive zooms");
+			sheet.setModel(model);
+			sheet.setColumnModel(columns);
+			// A → B → A: reinstalling a previously bound view must resume its own source.
+			assertEquals(1, next.getTimeScaleListeners().length);
+			assertEquals(1, coord.getTimeScaleListeners().length);
+			next.zoomOut();
+			assertEquals(3, model.scaleChanges);
+			sheet.setCoord(next);
+			columns.setCoord(coord);
+			assertEquals(1, next.getTimeScaleListeners().length);
+			assertEquals(1, coord.getTimeScaleListeners().length);
+			sheet.cleanUp();
 			sheet.cleanUp();
 			assertEquals(0, next.getTimeScaleListeners().length);
+			assertEquals(0, coord.getTimeScaleListeners().length);
+			assertEquals(next, model.getCoord(), "cleanup must not inject a null coordinate into a subclass");
+			next.zoomOut();
+			assertEquals(3, model.scaleChanges);
+
+			class ExternalColumns extends javax.swing.table.DefaultTableColumnModel
+					implements com.microproject.timescale.TimeScaleListener {
+				@Override public void timeScaleChanged(com.microproject.timescale.TimeScaleEvent event) {}
+			}
+			var external = new ExternalColumns();
+			next.addTimeScaleListener(external);
+			sheet.setColumnModel(external);
+			sheet.setColumnModel(new javax.swing.table.DefaultTableColumnModel());
+			assertEquals(0, next.getTimeScaleListeners().length,
+				"external columns registered on the data-model source must detach on replacement");
 		});
 	}
 
@@ -194,6 +229,11 @@ class TimeSpreadSheetReadOnlyCellTest {
 
 	private static final class StubTimeModel extends TimeSpreadSheetModel {
 		private static final long serialVersionUID = 1L;
+
+		@Override
+		public void setCoord(com.microproject.ui.view.timescale.CoordinatesConverter coord) {
+			super.setCoord(java.util.Objects.requireNonNull(coord, "extension expects a real coordinate"));
+		}
 
 		private int scaleChanges;
 		@Override

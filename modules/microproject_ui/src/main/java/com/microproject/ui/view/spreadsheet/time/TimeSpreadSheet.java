@@ -33,6 +33,8 @@ import java.util.ArrayList;
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumnModel;
+import javax.swing.table.TableModel;
 
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.event.CompositeCacheEvent;
@@ -141,6 +143,24 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 
 	
 	
+	@Override
+	public void setModel(TableModel model) {
+		TableModel previous = getModel();
+		super.setModel(model);
+		if (previous == model) return;
+		if (previous instanceof TimeSpreadSheetModel old) old.detachTimeScaleSubscription();
+		if (model instanceof TimeSpreadSheetModel added) added.resumeTimeScaleSubscription();
+	}
+
+	@Override
+	public void setColumnModel(TableColumnModel columns) {
+		TableColumnModel previous = getColumnModel();
+		super.setColumnModel(columns);
+		if (previous == columns) return;
+		detachColumnTimeScaleSubscription(previous);
+		if (columns instanceof TimeSpreadSheetColumnModel added) added.resumeTimeScaleSubscription();
+	}
+
 	public void setModel(CommonSpreadSheetModel spreadSheetModel,
 			DefaultTableColumnModel spreadSheetColumnModel) {
 		var oldModel = getModel();
@@ -167,15 +187,22 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	}
 	public void cleanUp() {
 		wrappedRowSource = null;
-		if (getModel() instanceof TimeSpreadSheetModel timeSpreadSheetModel && timeSpreadSheetModel.getCache() != null) {
-			timeSpreadSheetModel.getCache().removeNodeModelListener(this);
+		if (getModel() instanceof TimeSpreadSheetModel time) {
+			if (time.getCache() != null) time.getCache().removeNodeModelListener(this);
+			time.detachTimeScaleSubscription();
 		}
-		var coord = getCoord();
-		if (getModel() instanceof TimeSpreadSheetModel model) model.setCoord(null);
-		if (coord != null && getColumnModel() instanceof TimeScaleListener) {
-     		coord.removeTimeScaleListener((TimeScaleListener) getColumnModel());
-		}
+		detachColumnTimeScaleSubscription(getColumnModel());
 		super.cleanUp();
+	}
+
+	private void detachColumnTimeScaleSubscription(TableColumnModel model) {
+		if (model instanceof TimeSpreadSheetColumnModel columns) {
+			columns.detachTimeScaleSubscription();
+		} else if (model instanceof TimeScaleListener listener
+				&& getModel() instanceof TimeSpreadSheetModel time && time.getCoord() != null) {
+			// The sheet knows only its data-model converter for external columns.
+			time.getCoord().removeTimeScaleListener(listener);
+		}
 	}
 
 	protected void initRowHeader(CommonSpreadSheetModel spreadSheetModel){
