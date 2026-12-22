@@ -1206,8 +1206,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				if (duration > 0L) {
 					// Manual dates are authoritative. Work changes only the internal
 					// placeholder's rate, never its scheduled working window.
-					double rate = (double) remainingWork / duration;
-					if (rate != placeholder.getUnits()) placeholder.forceUnits(rate);
+					if (remainingWork != placeholder.getRemainingWork(null))
+						placeholder.forceUnits((double) remainingWork / duration);
 					importedUnassignedWork = null;
 					return;
 				}

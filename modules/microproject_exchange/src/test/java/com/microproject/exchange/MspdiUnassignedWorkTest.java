@@ -80,6 +80,14 @@ class MspdiUnassignedWorkTest {
 		assertEquals(siblingWork, sibling.getWork(null));
 		assertEquals(siblingStart, sibling.getStart());
 		assertFalse(task.hasRealAssignments());
+		// Work is measured in whole milliseconds. Re-entering the same scalar
+		// must not rewrite a rate that already produces that scalar.
+		double storedRate = Math.nextUp(assignment.getUnits());
+		assignment.forceUnits(storedRate);
+		assertEquals(16L * HOUR, assignment.getRemainingWork(null));
+		field.setText(task, "16h", context);
+		assertEquals(storedRate, assignment.getUnits());
+		assertEquals(finish, assignment.getEnd());
 		project.getUndoController().undo();
 		assertEquals(0L, task.getWork(null));
 		assertEquals(finish, task.getEnd());
