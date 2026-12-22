@@ -44,7 +44,7 @@ once at L3. Do not multiply the two.
 | `TASK_ROW_DRAG` | `TaskInformationRibbonGuiAcceptanceTest.physicalTaskRowHeaderDragReordersStableTasksAndSurvivesUndoAndReload` |
 | `GANTT_WHEEL` | `TaskTableGanttGridGuiAcceptanceTest.physicalGanttWheelModifiersHaveOneScrollOwnerAndOneStep` |
 | `TASK_ROW_CLICK` | `TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorFollowsSelectionAndNavigatesOnlyVisiblePredecessors` |
-| `CONTEXT_MENU` | `TaskInformationRibbonGuiAcceptanceTest.robotTaskPopupInsertAddsSelectedRowCountBelowSelectionAndOneUndoRevertsBatch` |
+| `CONTEXT_MENU` | `TaskInformationRibbonGuiAcceptanceTest.robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch` |
 | `HEADER_CLICK` | `ResourceHeaderSortingGuiAcceptanceTest.physicalHeaderClickSortsAndTogglesWithoutMutatingResources` |
 | `HEADER_DOUBLE_CLICK` | `TaskTableGanttGridGuiAcceptanceTest.doubleClickingTheNameColumnBoundaryFitsTheColumnToItsContent` |
 | `DIALOG` | `ChangeWorkingTimeDialogGuiAcceptanceTest.robotOpensWorkingTimeDialogAndCancelsWithoutCommit` |
