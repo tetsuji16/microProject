@@ -1291,6 +1291,73 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
+	void largeGanttCaptionSurvivesArrowRolloverAndOpenMenu() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical ribbon painting needs a desktop.");
+		RecordingActionMap actions = new RecordingActionMap();
+		MenuManager manager = MenuManager.getInstance(actions);
+		var factory = manager.getRibbonFactory();
+		var full = factory.createModel(MenuManager.STANDARD_RIBBON);
+		var tab = full.getTabs().stream().filter(t -> "ViewRibbonTask".equals(t.getId())).findFirst().orElseThrow();
+		var band = tab.getBands().stream().filter(b -> "ViewTaskRibbonBand".equals(b.getId())).findFirst().orElseThrow();
+		// Retain the production tab and band while allowing the large presentation to fit the desktop.
+		var fixture = new com.microproject.ribbon.SwingRibbonModel(full.getId(), java.util.List.of(
+			new com.microproject.ribbon.SwingRibbonModel.RibbonTab(tab.getId(), tab.getTitle(), java.util.List.of(band))), java.util.List.of());
+		JPanel host = factory.createPanel(fixture, null);
+		show(host, 1200, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(50);
+		clickRibbonTab(robot, host, "ViewRibbonTask");
+		AbstractButton body = findAttachedButtonByCommand(host, "RibbonGantt");
+		assertNotNull(body, "View must contain a direct Gantt button");
+		assertTrue(onEdt(() -> FlatUiSupport.isLargeRibbonButton(body)), "Gantt must use large split geometry");
+		AbstractButton arrow = onEdt(() -> (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY));
+		assertNotNull(arrow, "Gantt must provide a separate arrow target");
+		JPopupMenu popup = onEdt(() -> (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
+		Rectangle bodyBounds = safeScreenBounds(body);
+		Rectangle arrowBounds = safeScreenBounds(arrow);
+		assertTrue(bodyBounds.contains(arrowBounds), "arrow must remain inside its parent");
+		// Compare the physical text lane, away from the divider and the right-edge chevron.
+		Rectangle caption = new Rectangle(arrowBounds.x + 4, arrowBounds.y + 2,
+			arrowBounds.width - 24, arrowBounds.height - 4);
+		SwingUtilities.invokeAndWait(() -> body.setSelected(true));
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "Gantt must be selected before checking its caption");
+		robot.mouseMove(Math.max(0, bodyBounds.x - 2), bodyBounds.y + bodyBounds.height + 6);
+		robot.waitForIdle();
+		int initialInk = captionInk(robot, caption);
+		assertTrue(initialInk > 7, "the idle screenshot must contain the caption, not just the arrow");
+		robot.mouseMove(arrowBounds.x + arrowBounds.width / 3, arrowBounds.y + arrowBounds.height / 2);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> arrow.getModel().isRollover()), "pointer did not reach the arrow");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "arrow hover must preserve selection");
+		robot.waitForIdle();
+		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "arrow hover erased the large Gantt caption");
+		String action = manager.getToolBarFactory().getActionStringFromId("RibbonGantt");
+		int before = actions.count(action);
+		clickCommand(robot, arrow);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == body, "the arrow did not open its own menu");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "opening the menu must preserve selection");
+		robot.waitForIdle();
+		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "opening the arrow menu erased the caption");
+		assertEquals(before, actions.count(action), "arrow must not execute primary Gantt");
+		clickCommand(robot, arrow);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "repeat click must still dismiss the arrow menu");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, body);
+		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "primary area must still dispatch exactly once");
+	}
+
+	private static int captionInk(Robot robot, Rectangle caption) {
+		BufferedImage image = robot.createScreenCapture(caption);
+		int pixels = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				var rgb = new java.awt.Color(image.getRGB(x, y));
+				if (Math.max(rgb.getRed(), Math.max(rgb.getGreen(), rgb.getBlue())) < 135) pixels++;
+			}
+		}
+		return pixels;
+	}
+
+	@Test
 	void viewRibbonKeepsGanttReachableAndDispatchesItOnce() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		RecordingActionMap actions = new RecordingActionMap();

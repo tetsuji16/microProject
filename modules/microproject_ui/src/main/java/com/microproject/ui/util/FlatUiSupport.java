@@ -571,6 +571,9 @@ public final class FlatUiSupport {
 		if (fill != null) {
 			g2.setColor(fill);
 			g2.fillRect(area.x, area.y, area.width, area.height);
+			if (isLargeRibbonButton(button)) {
+				paintLargeSplitArrowLabel(g2, button, area);
+			}
 		}
 		g2.setColor(separatorColor());
 		int centerX;
@@ -585,6 +588,43 @@ public final class FlatUiSupport {
 		g2.setColor(button.isEnabled() ? labelForeground() : disabledForeground());
 		g2.drawLine(centerX - 3, centerY - 1, centerX, centerY + 2);
 		g2.drawLine(centerX, centerY + 2, centerX + 3, centerY - 1);
+	}
+
+	// The arrow child paints after Swing paints the parent. Its opaque state fill
+	// covers the parent label in the lower half; restore that label over the fill.
+	private static void paintLargeSplitArrowLabel(Graphics2D g2, AbstractButton button, java.awt.Rectangle area) {
+		String text = button.getText();
+		if (text == null || text.isEmpty())
+			return;
+		var insets = button.getInsets();
+		var view = new java.awt.Rectangle(insets.left, insets.top,
+			Math.max(0, button.getWidth() - insets.left - insets.right),
+			Math.max(0, button.getHeight() - insets.top - insets.bottom));
+		var icon = new java.awt.Rectangle();
+		var label = new java.awt.Rectangle();
+		g2.setFont(button.getFont());
+		var metrics = g2.getFontMetrics();
+		String visibleText = javax.swing.SwingUtilities.layoutCompoundLabel(button, metrics, text, button.getIcon(),
+			button.getVerticalAlignment(), button.getHorizontalAlignment(),
+			button.getVerticalTextPosition(), button.getHorizontalTextPosition(),
+			view, icon, label, button.getIconTextGap());
+		var modelArea = ribbonSplitArrowBounds(button);
+		if (button.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey) instanceof javax.swing.text.View html) {
+			var copy = (Graphics2D) g2.create();
+			try {
+				if (copy.getClip() == null)
+					copy.setClip(0, 0, area.width, area.height);
+				label.translate(area.x - modelArea.x, area.y - modelArea.y);
+				html.paint(copy, label);
+			} finally {
+				copy.dispose();
+			}
+			return;
+		}
+		g2.setColor(button.getForeground());
+		javax.swing.plaf.basic.BasicGraphicsUtils.drawStringUnderlineCharAt(button, g2, visibleText,
+			button.getDisplayedMnemonicIndex(), area.x + label.x - modelArea.x,
+			area.y + label.y - modelArea.y + metrics.getAscent());
 	}
 
 	/**
