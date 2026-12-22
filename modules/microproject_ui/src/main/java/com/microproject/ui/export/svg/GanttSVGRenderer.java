@@ -26,7 +26,9 @@ package com.microproject.ui.export.svg;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.Paint;
 import java.awt.Rectangle;
+import java.awt.geom.Rectangle2D;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -42,8 +44,13 @@ import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
+import com.microproject.view.configuration.BarFormat;
 import com.microproject.model.task.Project;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
+import com.microproject.schedule.Schedule;
+import com.microproject.ui.util.GanttColorPalette;
+import com.microproject.ui.util.MicrosoftProjectGanttTheme;
+import com.microproject.model.assignment.Assignment;
 
 /*
  *
@@ -100,11 +107,38 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		GanttSVGRenderer c=(GanttSVGRenderer)clone();
 		c.params=(SpreadSheetParamsImpl)c.params.createSafePrintCopy();
 		c.ganttRenderer=new GanttRenderer(c.params);
+		c.ganttRenderer.setPalette(new LightThemeGanttPalette());
 		c.params.setGridLineColor(c.ganttRenderer.getPalette().getGridLine());
 		c.spreadSheetRenderer=new SpreadSheetRenderer(c.params);
 		c.footerRenderer=new FooterRenderer(c.params);
 
 		return c;
+	}
+
+	/** Palette that always returns the light theme colors for print/PDF output. */
+	private static final class LightThemeGanttPalette implements GanttColorPalette {
+		@Override public String getName() { return "Microsoft Project (Light)"; }
+		@Override public Color getChartBackground() { return MicrosoftProjectGanttTheme.BACKGROUND; }
+		@Override public Color getGridLine() { return MicrosoftProjectGanttTheme.GRID_LINE; }
+		@Override public Color getTaskBar(Color statusColor) { return statusColor == null ? MicrosoftProjectGanttTheme.TASK : statusColor; }
+		@Override public Color getStatusColor(Schedule schedule, Object context) { return MicrosoftProjectGanttTheme.TASK; }
+		@Override public Color getAnnotationColor(BarFormat format) { return MicrosoftProjectGanttTheme.accentColor(format, MicrosoftProjectGanttTheme.TASK); }
+		@Override public Color getAccentColor(BarFormat format, Color statusColor, Object context) {
+			return context instanceof Assignment ? MicrosoftProjectGanttTheme.ASSIGNMENT
+				: MicrosoftProjectGanttTheme.accentColor(format, statusColor);
+		}
+		@Override public Color getTextColor(Color fillColor) { return MicrosoftProjectGanttTheme.textColorFor(fillColor); }
+		@Override public Paint createBarPaint(Color fillColor, Rectangle2D bounds, boolean backgroundLayer, boolean textured) { return fillColor; }
+		@Override public Color getProgressTrackColor(Color statusColor) { return MicrosoftProjectGanttTheme.TASK_TRACK; }
+		@Override public Color getProgressFillColor(Color statusColor) { return MicrosoftProjectGanttTheme.TASK_PROGRESS; }
+		@Override public Color getBaselineBarColor() { return MicrosoftProjectGanttTheme.BASELINE; }
+		@Override public Color getCriticalTaskColor() { return MicrosoftProjectGanttTheme.CRITICAL; }
+		@Override public Color getExternalLinkColor() { return MicrosoftProjectGanttTheme.DEPENDENCY; }
+		@Override public Color getDependencyLinkColor() { return MicrosoftProjectGanttTheme.DEPENDENCY; }
+		@Override public Color getProjectLineColor() { return MicrosoftProjectGanttTheme.PROJECT_LINE; }
+		@Override public Color getStatusDateLineColor() { return MicrosoftProjectGanttTheme.STATUS_DATE; }
+		@Override public Color getSummaryBackgroundColor(Color statusColor) { return MicrosoftProjectGanttTheme.SUMMARY_BACKGROUND; }
+		@Override public Color getSummaryProgressColor(Color statusColor) { return MicrosoftProjectGanttTheme.SUMMARY; }
 	}
 
 

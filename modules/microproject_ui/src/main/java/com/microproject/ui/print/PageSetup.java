@@ -456,6 +456,7 @@ public class PageSetup{
 			}
 		});
 		scaleToWidth.setEnabled(document.isScaleToSelected());
+		((JSpinner.DefaultEditor)scaleToWidth.getEditor()).getTextField().setColumns(6);
 		initFont(scaleToWidth);
 
 		scaleToHeightLabel=new JLabel(Messages.getString("PageSetupDialog.Scaling.ScaleToHeight"));
@@ -475,6 +476,7 @@ public class PageSetup{
 			}
 		});
 		scaleToHeight.setEnabled(document.isScaleToSelected()&&!document.getScaleToSettings().isConstrainProportions());
+		((JSpinner.DefaultEditor)scaleToHeight.getEditor()).getTextField().setColumns(6);
 		initFont(scaleToHeight);
 		constrainProportions=new JCheckBox("",document.getScaleToSettings().isConstrainProportions());
 		constrainProportions.addItemListener(new ItemListener(){
@@ -508,6 +510,7 @@ public class PageSetup{
 				refresh();
 			}
 		});
+		((JSpinner.DefaultEditor)fitToWidth.getEditor()).getTextField().setColumns(6);
 		initFont(fitToWidth);
 		fitToHeightLabel=new JLabel(Messages.getString("PageSetupDialog.Scaling.FitToHeight"));
 		fitToHeightLabel.setEnabled(!document.isScaleToSelected()&&!isFitHeightAutomatic());
@@ -523,6 +526,7 @@ public class PageSetup{
 				refresh();
 			}
 		});
+		((JSpinner.DefaultEditor)fitToHeight.getEditor()).getTextField().setColumns(6);
 		initFont(fitToHeight);
 		updateFitToHeightControl();
 
@@ -667,7 +671,7 @@ public class PageSetup{
 		fitToHeightLabel.setToolTipText(fitToHeight.getToolTipText());
 		JFormattedTextField textField=((JSpinner.DefaultEditor)fitToHeight.getEditor()).getTextField();
 		textField.setEditable(!automatic);
-		textField.setColumns(automatic?4:textField.getColumns());
+		textField.setColumns(automatic?4:6);
 	}
 	private void validatePageFormat(){
 		if (document.getPrintService() instanceof PDFPrintService) return;

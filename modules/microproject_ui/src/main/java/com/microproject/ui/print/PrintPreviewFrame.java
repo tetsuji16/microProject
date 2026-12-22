@@ -55,6 +55,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JToolBar;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.UIManager;
 import javax.swing.WindowConstants;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
@@ -496,6 +497,13 @@ public PagePanel getPagePanel() {
 			g2.setColor (Color.WHITE);
 
 			g2.fill (new Rectangle2D.Double(0.0,0.0,w,h));
+
+			// Draw 1px border around paper for preview visibility (not printed)
+			Color borderColor = UIManager.getColor("Component.borderColor");
+			if (borderColor != null) {
+				g2.setColor(borderColor);
+				g2.draw(new Rectangle2D.Double(0.0, 0.0, w, h));
+			}
 
 			g2.setColor(svgColor);
 
