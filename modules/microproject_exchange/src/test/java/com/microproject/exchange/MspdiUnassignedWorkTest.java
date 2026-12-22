@@ -131,8 +131,8 @@ class MspdiUnassignedWorkTest {
 			assertEquals(start, reopenedAssignment.getStart());
 			assertEquals(finish, reopenedAssignment.getEnd());
 		}
-		String[] edits = {"1.001h", "1.0001h", "0h"};
-		long[] amounts = {3_603_600L, 3_600_360L, 0L};
+		String[] edits = {"0.5m", "1m", "16", "1.001h", "1.0001h", "0h"};
+		long[] amounts = {30_000L, 60_000L, 16 * HOUR, 3_603_600L, 3_600_360L, 0L};
 		for (int i = 0; i < edits.length; i++) {
 			model.setFieldValue(field, model.search(task), this, edits[i], context, com.microproject.node.model.NodeModel.NORMAL);
 			assertEquals(amounts[i], task.getRemainingWork(), edits[i]);
