@@ -95,6 +95,21 @@ class MspdiUnassignedWorkTest {
 		assertEquals(16L * HOUR, task.getWork(null));
 		assertEquals(finish, task.getEnd());
 
+
+		long exact = 65L * 60_000L;
+		model.setFieldValue(field, model.search(task), this, "65m", context, com.microproject.node.model.NodeModel.NORMAL);
+		assertEquals(exact, task.getWork(null));
+		assertEquals(exact, task.getRemainingWork());
+		assertEquals(exact, assignment.getWork(null));
+		assertEquals(exact, assignment.getRemainingWork(null));
+		assertEquals(0L, task.getActualWork(null));
+		assertEquals(start, assignment.getStart());
+		assertEquals(finish, assignment.getEnd());
+		project.getUndoController().undo();
+		assertEquals(16L * HOUR, task.getWork(null));
+		project.getUndoController().redo();
+		assertEquals(exact, task.getWork(null));
+
 		var nativeFile = temp.resolve("manual-work.mpo");
 		var writer = new MpoFileImporter();
 		writer.setProject(project);
@@ -109,7 +124,56 @@ class MspdiUnassignedWorkTest {
 			assertFalse(reopened.hasRealAssignments());
 			assertEquals(start, reopened.getStart());
 			assertEquals(finish, reopened.getEnd());
-			assertEquals(16L * HOUR, reopened.getWork(null));
+			assertEquals(exact, reopened.getWork(null));
+			assertEquals(exact, reopened.getRemainingWork());
+			var reopenedAssignment = (Assignment) reopened.getAssignments().getFirst();
+			assertEquals(exact, reopenedAssignment.getRemainingWork(null));
+			assertEquals(start, reopenedAssignment.getStart());
+			assertEquals(finish, reopenedAssignment.getEnd());
+		}
+		String[] edits = {"1.001h", "1.0001h", "0h"};
+		long[] amounts = {3_603_600L, 3_600_360L, 0L};
+		for (int i = 0; i < edits.length; i++) {
+			model.setFieldValue(field, model.search(task), this, edits[i], context, com.microproject.node.model.NodeModel.NORMAL);
+			assertEquals(amounts[i], task.getRemainingWork(), edits[i]);
+			assertEquals(finish, assignment.getEnd(), edits[i]);
+			var snapshot = new ByteArrayOutputStream();
+			assertTrue(new MpoFileImporter().saveProject(project, snapshot), edits[i]);
+			NormalTask restored = (NormalTask) new MpoFileImporter()
+				.loadProject(new ByteArrayInputStream(snapshot.toByteArray())).findByUniqueId(1);
+			assertEquals(amounts[i], restored.getWork(null), edits[i]);
+			assertEquals(amounts[i], restored.getRemainingWork(), edits[i]);
+			assertEquals(amounts[i], ((Assignment) restored.getAssignments().getFirst()).getRemainingWork(null), edits[i]);
+			assertEquals(start, restored.getStart(), edits[i]);
+			assertEquals(finish, restored.getEnd(), edits[i]);
+		}
+	}
+
+	@Test
+	void awkwardWorkAndZeroPreserveAMultidayManualWindow() throws Exception {
+		Project project = project(false);
+		NormalTask task = task(project);
+		task.setManuallyScheduled(true);
+		var assignment = (Assignment) task.getAssignments().getFirst();
+		long start = task.getStart();
+		long finish = task.getEnd();
+		assertEquals(DURATION, assignment.getDurationMillis());
+		assertTrue(finish - start > 48L * HOUR, "fixture spans multiple working days");
+
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.work");
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		var model = project.getTaskModel();
+		for (int minutes : new int[] {13, 65, 0}) {
+			model.setFieldValue(field, model.search(task), this, minutes + "m", context, com.microproject.node.model.NodeModel.NORMAL);
+			assertEquals(minutes * 60_000L, task.getWork(null));
+			assertEquals(minutes * 60_000L, assignment.getRemainingWork(null));
+			assertEquals(start, task.getStart());
+			assertEquals(finish, task.getEnd());
+			assertEquals(start, assignment.getStart());
+			assertEquals(finish, assignment.getEnd());
+			assertEquals(DURATION, task.getDurationMillis());
+			assertFalse(task.hasRealAssignments());
 		}
 	}
 

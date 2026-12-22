@@ -1525,6 +1525,10 @@ public class MspImporter {
 		if (importMspdiUnassignedWork || mpxProjectFile == null || !state.isMspdi()) return;
 		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
 		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (state.getTask(source) instanceof NormalTask manual && manual.isManuallyScheduled()) {
+				restoreNativeManualFlatWork(source, manual, defaults);
+				continue;
+			}
 			if (!(state.getTask(source) instanceof NormalTask target) || !target.isNormal()
 					|| target.isWbsParent() || target.isSubproject() || target.isExternal()
 					|| target.isInactiveTask() || target.isManuallyScheduled()
@@ -1584,6 +1588,44 @@ public class MspImporter {
 				assignment.restoreMpoFlatImplicitActualPrefix(startMillis, finishMillis, stopMillis,
 					work, actual, units.doubleValue() / 100D);
 		}
+	}
+
+	/** The embedded assignment, not a task-only sidecar scalar, certifies this flat window. */
+	private void restoreNativeManualFlatWork(org.mpxj.Task source, NormalTask task,
+			org.mpxj.TimeUnitDefaultsContainer defaults) {
+		if (!state.isNativeMpoSnapshot() || source.getSummary() || !source.getChildTasks().isEmpty()
+				|| source.getResourceAssignments().size() != 1
+				|| source.getActualStart() != null || source.getActualFinish() != null)
+			return;
+		ResourceAssignment row = source.getResourceAssignments().getFirst();
+		var raw = state.getRawMspdiAssignmentWork(row.getUniqueID() == null ? null : row.getUniqueID().longValue());
+		if (raw == null || raw.actualWork() != null && raw.actualWork() != 0L || !raw.intervals().isEmpty()
+				|| raw.start() == null || raw.finish() == null || raw.finish() <= raw.start()
+				|| !Integer.valueOf(EnterpriseResource.UNASSIGNED_ID).equals(row.getResourceUniqueID())
+				|| row.getActualStart() != null || row.getActualFinish() != null
+				|| !org.mpxj.WorkContour.FLAT.equals(row.getCachedValue(AssignmentField.WORK_CONTOUR))
+				|| hasExplicitCurrentWorkRows(row) || !absentOrZeroWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))
+				|| !(row.getCachedValue(AssignmentField.ASSIGNMENT_UNITS) instanceof Number units)
+				|| !absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK)))
+			return;
+		long duration = task.getDurationMillis();
+		if (duration <= 0L || !Double.isFinite(units.doubleValue()) || units.doubleValue() < 0D) return;
+		Object declaredTaskWork = source.getCachedValue(TaskField.WORK);
+		long work = raw.work() == null ? 0L : raw.work();
+		if (work == 0L) {
+			// The snapshot omits zero Work/Remaining but writes the zero allocation explicitly.
+			if ((raw.remainingWork() != null && raw.remainingWork() != 0L)
+					|| Double.compare(units.doubleValue(), 0D) != 0 || !absentOrZeroWork(declaredTaskWork))
+				return;
+		} else {
+			// MSPDI writes allocation percentage to two decimal places. It corroborates,
+			// but never replaces, the assignment's exact scalar Work and Remaining Work.
+			if (work < 0L || raw.remainingWork() == null || raw.remainingWork() != work
+					|| explicitWorkMillis(declaredTaskWork, defaults) != work
+					|| Math.round(units.doubleValue() * 100D) != Math.round(10_000D * work / duration))
+				return;
+		}
+		task.restoreMpoManualAssignmentWork(work, raw.start(), raw.finish());
 	}
 
 	private static boolean hasExplicitCurrentWorkRows(ResourceAssignment row) {

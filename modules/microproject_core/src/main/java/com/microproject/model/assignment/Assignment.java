@@ -652,7 +652,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	/** A flat, ordinary implicit assignment can recover its nominal rate on explicit Work edits. */
 	public boolean hasFlatLaborScheduleShape() {
-		return isDefault() && isFlatOrdinaryReplacementSource();
+		return isDefault() && recordedTotals() == null && isFlatOrdinaryReplacementSource();
 	}
 
 	boolean isFlatOrdinaryReplacementSource() {
@@ -1538,6 +1538,51 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			return true;
 		detail = before;
 		return false;
+	}
+
+	/**
+	 * Edits the Work of a flat, unstarted manual placeholder without moving its window.
+	 * The calendar evaluator can truncate a quotient's rounded product by one millisecond.
+	 */
+	public void setExactFlatPlaceholderWork(long work) {
+		requireEditableSchedule();
+		if (!applyExactFlatPlaceholderWork(work, true))
+			throw new IllegalArgumentException("Work cannot be represented in the manual assignment window");
+	}
+
+	/** Restores a native scalar without marking the document or assignment dirty. */
+	public boolean restoreMpoFlatPlaceholderWork(long work) {
+		return applyExactFlatPlaceholderWork(work, false);
+	}
+
+	private boolean applyExactFlatPlaceholderWork(long work, boolean edit) {
+		long duration = getDurationMillis();
+		if (work < 0L || duration <= 0L || !hasFlatLaborScheduleShape() || getActualWork(null) != 0L)
+			return false;
+		if (getWork(null) == work && getRemainingWork(null) == work) return true;
+
+		AssignmentDetail before = detail;
+		double rate = (double) work / duration;
+		boolean exact = false;
+		try {
+			detail = cloneDetail();
+			// A flat contour uses one rate. Try adjacent floating point values
+			// against its real Work evaluator, without committing a trial edit.
+			for (int attempt = 0; attempt < 8; attempt++) {
+				detail.setUnits(rate);
+				long actual = getRemainingWork(null);
+				if (actual == work) {
+					exact = getWork(null) == work;
+					break;
+				}
+				rate = actual < work ? Math.nextUp(rate) : Math.nextDown(rate);
+				if (rate < 0D || !Double.isFinite(rate)) break;
+			}
+		} finally {
+			if (!exact || edit) detail = before;
+		}
+		if (exact && edit) forceUnits(rate);
+		return exact;
 	}
 
 	public void forceUnits(double units) {

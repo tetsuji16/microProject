@@ -560,7 +560,7 @@ public class MSPDISerializer {
 		writer.write(data, serialized);
 		byte[] xml = normalizeMspdiData(serialized.toByteArray(),
 			zeroUnassignedTaskWorkIds(standaloneMspdi), splitWork, standaloneMspdi ? null : data,
-			exactMarkedMilestoneWork(), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop());
+			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop());
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -601,7 +601,7 @@ public class MSPDISerializer {
 	}
 
 	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,
-		Set<ResourceAssignment> splitWork, ProjectFile nativeMpo, MarkedMilestoneWork exactMilestoneWork,
+		Set<ResourceAssignment> splitWork, ProjectFile nativeMpo, ExactWorkProjection exactWork,
 		Map<String, NativeStartedAssignment> nativeStartedAssignments) throws Exception {
 		Map<String, org.mpxj.Resource> materialResources = new HashMap<>();
 		if (nativeMpo != null) {
@@ -674,15 +674,15 @@ public class MSPDISerializer {
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
 				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()
 				&& materialAssignments.isEmpty() && materialResources.isEmpty()
-				&& exactMilestoneWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()) return xml;
+				&& exactWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		preserveNativeMaterialRates(document, namespace, materialResources);
 		org.w3c.dom.NodeList assignmentNodes = document.getElementsByTagNameNS(namespace, "Assignment");
 		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
-		preserveExactWork(taskNodes, exactMilestoneWork.tasks());
-		preserveExactWork(assignmentNodes, exactMilestoneWork.assignments());
+		preserveExactWork(taskNodes, exactWork.tasks());
+		preserveExactWork(assignmentNodes, exactWork.assignments());
 		preserveNativeStartedAssignments(assignmentNodes, nativeStartedAssignments);
 		java.util.Set<String> applied = new java.util.HashSet<>();
 		java.util.Set<String> appliedBaselineSlots = new java.util.HashSet<>();
@@ -911,18 +911,21 @@ public class MSPDISerializer {
 		boolean fractionalSeconds() { return work % 1_000L != 0L || actual % 1_000L != 0L || remaining % 1_000L != 0L; }
 	}
 	private record NativeStartedAssignment(long start, long finish, long stop) { }
-	private record MarkedMilestoneWork(Map<String, ExactCurrentWork> tasks, Map<String, ExactCurrentWork> assignments) { }
+	private record ExactWorkProjection(Map<String, ExactCurrentWork> tasks, Map<String, ExactCurrentWork> assignments) { }
 
 	/** The pinned writer rounds work onto whole seconds; the standard duration fields allow fractions. */
-	private MarkedMilestoneWork exactMarkedMilestoneWork() throws IOException {
+	private ExactWorkProjection exactCurrentWork(boolean nativeMpo) throws IOException {
 		Map<String, ExactCurrentWork> tasks = new HashMap<>();
 		Map<String, ExactCurrentWork> assignments = new HashMap<>();
 		for (var entry : exportedAssignments.entrySet()) {
 			Assignment row = entry.getValue();
-			if (!(row.getTask() instanceof NormalTask task) || !isMarkedUnassignedLeaf(task)
-					|| task.getAssignments().size() != 1 || !row.isDefault()
-					|| row.getWorkContourTypeKind() != com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT
-					|| row.hasImportedTimephasedWork() || !task.getTaskSplitIntervals().isEmpty()) continue;
+			if (!(row.getTask() instanceof NormalTask task)) continue;
+			boolean markedMilestone = isMarkedUnassignedLeaf(task) && task.getAssignments().size() == 1
+				&& row.isDefault() && row.getWorkContourTypeKind() == com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT
+				&& !row.hasImportedTimephasedWork() && task.getTaskSplitIntervals().isEmpty();
+			boolean manualNative = nativeMpo && task.hasNativeFlatManualWorkWindow(row)
+				&& task.getWork(null) == row.getWork(null) && task.getRemainingWork() == row.getRemainingWork(null);
+			if (!markedMilestone && !manualNative) continue;
 			var taskWork = new ExactCurrentWork(task.getWork(null), task.getActualWork(null), task.getRemainingWork());
 			var rowWork = new ExactCurrentWork(row.getWork(null), row.getActualWork(null), row.getRemainingWork());
 			if (!taskWork.fractionalSeconds() && !rowWork.fractionalSeconds()) continue;
@@ -930,9 +933,9 @@ public class MSPDISerializer {
 			Integer taskUid = entry.getKey().getTaskUniqueID();
 			if (taskUid == null || rowUid == null || tasks.put(taskUid.toString(), taskWork) != null
 					|| assignments.put(rowUid.toString(), rowWork) != null)
-				throw new IOException("MSPDI export did not identify exact marked milestone Work");
+				throw new IOException("MSPDI export did not identify exact Work");
 		}
-		return new MarkedMilestoneWork(tasks, assignments);
+		return new ExactWorkProjection(tasks, assignments);
 	}
 
 	/** Native fixed-work rows need an explicit Stop so shaped ActualWork remains a stable prefix on reload. */
@@ -977,12 +980,12 @@ public class MSPDISerializer {
 			String uid = childText(node, "UID");
 			ExactCurrentWork work = expected.get(uid);
 			if (work == null) continue;
-			if (!seen.add(uid)) throw new IOException("MSPDI output duplicated a marked milestone's Work identity");
+			if (!seen.add(uid)) throw new IOException("MSPDI output duplicated an exact Work identity");
 			setDurationField(node, "Work", work.work());
 			setDurationField(node, "ActualWork", work.actual());
 			setDurationField(node, "RemainingWork", work.remaining());
 		}
-		if (!seen.equals(expected.keySet())) throw new IOException("MSPDI output omitted a marked milestone's exact Work");
+		if (!seen.equals(expected.keySet())) throw new IOException("MSPDI output omitted exact Work");
 	}
 
 	private static void preserveNativeStartedAssignments(org.w3c.dom.NodeList rows,
