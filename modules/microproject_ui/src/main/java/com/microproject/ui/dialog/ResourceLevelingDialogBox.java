@@ -375,7 +375,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			analysis.criticalTaskIds().size(), UsabilityStrings.ccpmDuration(analysis.projectBufferMillis()))
 			+ " " + MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"),
 				UsabilityStrings.ccpmDuration(buffer.remainingMillis()), UsabilityStrings.ccpmDuration(buffer.plannedMillis()),
-				buffer.status());
+				UsabilityStrings.ccpmBufferStatus(buffer.status()));
 	}
 
 	/**
@@ -473,9 +473,15 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				rows = List.of();
 			} else {
 				java.util.ArrayList<Row> values = new java.util.ArrayList<>();
-				for (ResourceLevelingService.Change change : plan.changes())
+				java.util.Set<com.microproject.model.task.Task> splitTasks = plan.splits().stream()
+					.map(ResourceLevelingService.Split::task).collect(java.util.stream.Collectors.toSet());
+				for (ResourceLevelingService.Change change : plan.changes()) {
+					// The service lists a split-only task as a Change that moves nothing; its split row covers it.
+					if (change.addedDelayMillis() == 0L && change.oldStart() == change.projectedStart()
+							&& splitTasks.contains(change.task())) continue;
 					values.add(new Row(change.task().getName(), change.oldStart(), change.projectedStart(),
 						change.addedDelayMillis(), change.limitingResource()));
+				}
 				for (ResourceLevelingService.AssignmentChange change : plan.assignmentChanges()) {
 					long delay = com.microproject.datatype.Duration.millis(change.newDelay())
 						- com.microproject.datatype.Duration.millis(change.oldDelay());
@@ -491,6 +497,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 						split.assignment().getEffectiveWorkCalendar().compare(split.to(), split.from(), false));
 					values.add(new Row(split.assignment().getTask().getName(), start, start, gap,
 						split.limitingResource()));
+				}
+				for (ResourceLevelingService.Split split : plan.splits()) {
+					long start = split.task().getStart();
+					long gap = com.microproject.datatype.Duration.millis(
+						split.task().getEffectiveWorkCalendar().compare(split.to(), split.from(), false));
+					values.add(new Row(split.task().getName(), start, start, gap, split.limitingResource()));
 				}
 				rows = List.copyOf(values);
 			}
@@ -515,7 +527,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 				case 0 -> change.taskName();
 				case 1 -> startText(change.oldStart());
 				case 2 -> startText(change.projectedStart());
-				case 3 -> humanDuration(change.delay());
+				case 3 -> UsabilityStrings.ccpmDuration(change.delay());
 				case 4 -> change.resource();
 				default -> "";
 			};
@@ -523,11 +535,6 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 		static String startText(long start) {
 			return START_FORMAT.format(ScheduleDateDisplay.atProjectClock(start));
-		}
-
-		static String humanDuration(long milliseconds) {
-			long hours = milliseconds / (60L * 60L * 1000L);
-			return hours % 8L == 0L ? (hours / 8L) + "d" : hours + "h";
 		}
 	}
 }
