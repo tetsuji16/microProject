@@ -1051,6 +1051,65 @@ class MpxExportTrackingTest {
 		assertMpp9SplitManifest(roundTripMpo(imported), "MPO reload");
 	}
 
+	@Test
+	void recalculatingImportedSplitTasksKeepsActualBoundariesAndRemainingSegments() throws Exception {
+		Path sample = Path.of("testdata", "mpxj", "splits9a.mpp");
+		if (!Files.isRegularFile(sample)) sample = Path.of("modules", "microproject_exchange").resolve(sample);
+		for (boolean firstReopen : List.of(false, true)) {
+			Project original = importMppFixture(sample);
+			Project project = firstReopen ? roundTripMpo(original) : original;
+			var ids = List.of(2, 6, 10, 13);
+			var before = ids.stream().map(id -> splitState((NormalTask) project.findByUniqueId(id))).toList();
+			for (int i = 0; i < ids.size(); i++) {
+				int id = ids.get(i);
+				assertEquals(id <= 6 ? "20/01/2006 17:00" : "27/01/2006 17:00",
+					splitDate(before.get(i).finish()), "source finish UID " + id);
+				if (id == 6 || id == 13) assertEquals(before.get(i).finish(), before.get(i).actualFinish());
+				if (id == 10) assertEquals("16/01/2006 17:00", splitDate(before.get(i).stop()));
+			}
+			project.recalculate();
+			for (int i = 0; i < ids.size(); i++)
+				assertEquals(before.get(i), splitState((NormalTask) project.findByUniqueId(ids.get(i))),
+					"no-edit recalculate UID " + ids.get(i));
+
+			// An FS predecessor ending January 19 must still delay the seven
+			// remaining working days of UID 10, but cannot shift its actual prefix.
+			NormalTask predecessor = (NormalTask) project.findByUniqueId(1);
+			NormalTask partial = (NormalTask) project.findByUniqueId(10);
+			com.microproject.model.dependency.DependencyService.getInstance().newDependency(predecessor, partial,
+				com.microproject.model.dependency.DependencyType.FS, 0L, this);
+			project.recalculate();
+			assertEquals("01/02/2006 17:00", splitDate(partial.getEnd()), "FS delays remaining work only");
+			assertEquals(before.get(2).actualStart(), partial.getActualStart());
+			assertEquals(before.get(2).stop(), partial.getStop());
+			for (boolean reopen : List.of(false, true)) {
+				var instance = reopen ? roundTripMpo(project) : project;
+				var visible = (NormalTask) instance.findByUniqueId(10);
+				assertEquals(List.of("06/01/2006 08:00-09/01/2006 17:00", "16/01/2006 08:00-16/01/2006 17:00",
+					"20/01/2006 08:00-20/01/2006 17:00", "25/01/2006 08:00-01/02/2006 17:00"),
+					workRanges(visible), (instance == project ? "live" : "MPO reopen") + " dependency idle interval");
+				long[] hours = new long[2];
+				visible.consumeIntervals(span -> {
+					var cal = visible.getEffectiveWorkCalendar();
+					hours[0] += cal.compare(span.getEnd(), span.getStart(), false);
+					if (span.getEnd() > visible.getStop())
+						hours[1] += cal.compare(span.getEnd(), Math.max(span.getStart(), visible.getStop()), false);
+				});
+				assertEquals(80L * 3600000L, hours[0], "all visible work");
+				assertEquals(56L * 3600000L, hours[1], "remaining visible work");
+			}
+		}
+	}
+
+	private record SplitState(long start, long finish, long actualStart, long actualFinish, long stop,
+			long duration, double progress, List<String> segments, long work, long actualWork, long remainingWork) { }
+
+	private static SplitState splitState(NormalTask t) {
+		return new SplitState(t.getStart(), t.getEnd(), t.getActualStart(), t.getActualFinish(), t.getStop(),
+			t.getDurationMillis(), t.getPercentComplete(), workRanges(t),
+			t.getWork(null), t.getActualWork(null), t.getRemainingWork());
+	}
+
 	private void assertMpp9SplitManifest(Project project, String stage) {
 		String[] oneGap = {"06/01/2006 08:00-11/01/2006 17:00", "13/01/2006 08:00-20/01/2006 17:00"};
 		String[] twoGaps = {"06/01/2006 08:00-09/01/2006 17:00", "16/01/2006 08:00-20/01/2006 17:00",
