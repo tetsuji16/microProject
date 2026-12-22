@@ -2777,7 +2777,7 @@ class RibbonButtonBehaviorTest {
 		// Report/View galleries and menus (#1166 phase 1b) route through RibbonDropDownSource; asserted in recentReportsReopensTheLastReportOpenedInTheSession and teamPlannerRoutesToTheDelegationSurface.
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonReportDashboards", "RibbonReportResources", "RibbonReportInProgress", "RibbonReportCustom",
-			"RibbonReportRecent", "RibbonTeamPlanner", "RibbonTimescaleGallery", "RibbonSwitchWindows");
+			"RibbonReportRecent", "RibbonReportGanttOutput", "RibbonTeamPlanner", "RibbonTimescaleGallery", "RibbonSwitchWindows");
 		// Task-tab commands added for #769/#453; behavior is asserted in TaskTabRibbonCommandsTest.
 				add(map, Strategy.STRUCTURAL_ONLY,
 					"RibbonInsertMilestone", "RibbonInsertSummary", "RibbonClear", "RibbonSelectAll", "RibbonTaskDetails",

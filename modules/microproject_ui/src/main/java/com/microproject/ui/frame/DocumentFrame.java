@@ -1299,6 +1299,11 @@ public class DocumentFrame extends NamedFrame implements
 		if (ganttView != null) ganttView.refreshAnnotationFromProject();
 	}
 
+	/** Returns the hosted Gantt view without creating or initializing it. */
+	public GanttView getGanttViewIfInitialized() {
+		return ganttView;
+	}
+
 	public GanttView getGanttView() {
 		return viewHost.ganttView();
 	}

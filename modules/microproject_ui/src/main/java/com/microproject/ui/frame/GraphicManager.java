@@ -2084,6 +2084,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_PRINT, new PrintAction());
 		actionsMap.addHandler(ACTION_PRINT_PREVIEW, new PrintPreviewAction());
 		actionsMap.addHandler(ACTION_PDF, new PDFAction());
+		actionsMap.addHandler("RibbonReportGanttOutput", new ReportGanttOutputAction());
 		actionsMap.addHandler(ACTION_CLOSE_PROJECT, new CloseProjectAction());
 		actionsMap.addHandler(ACTION_UNDO, new UndoAction());
 		actionsMap.addHandler(ACTION_REDO, new RedoAction());
@@ -2887,6 +2888,44 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					c.setCursor(cur);
 				}
 			});
+		}
+	}
+	private record ReportGanttPrinters(javax.print.PrintService[] services, javax.print.PrintService defaultService) { }
+
+	public class ReportGanttOutputAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		private long request;
+		@Override public void actionPerformed(ActionEvent event) {
+			setMeAsLastGraphicManager();
+			DocumentFrame target = getCurrentFrame();
+			if (target == null || !target.isActive() || target.getProject() == null) return;
+			Project project = target.getProject();
+			var view = target.getActiveTopView();
+			long currentRequest = ++request;
+			new javax.swing.SwingWorker<ReportGanttPrinters, Void>() {
+				@Override protected ReportGanttPrinters doInBackground() {
+					return new ReportGanttPrinters(
+						com.microproject.ui.print.PrintDocument.lookupRealPrintServices(),
+						com.microproject.ui.print.PrintDocument.lookupDefaultRealPrintService());
+				}
+				@Override protected void done() {
+					if (request != currentRequest || GraphicManager.getInstance() != GraphicManager.this
+							|| getCurrentFrame() != target || !target.isActive() || target.getProject() != project
+							|| target.getActiveTopView() != view || !getContainer().isShowing()) return;
+					ReportGanttPrinters printers;
+					try {
+						printers = get();
+					} catch (InterruptedException interrupted) {
+						Thread.currentThread().interrupt();
+						return;
+					} catch (java.util.concurrent.ExecutionException failure) {
+						printers = new ReportGanttPrinters(new javax.print.PrintService[0], null);
+					}
+					GraphPageable document = PrintDocumentFactory.getInstance()
+						.createGanttPreview(target, printers.services(), printers.defaultService());
+					if (document != null) document.preview();
+				}
+			}.execute();
 		}
 	}
 	public class PDFAction extends MenuActionsMap.DocumentMenuAction {
