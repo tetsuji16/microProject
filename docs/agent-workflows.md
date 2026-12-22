@@ -103,6 +103,8 @@ For GUI stabilization work, follow the phase order in
 
 ## Packaging and release
 
+- Releases stay on the 0.1 series. The owner validates release candidates and
+  publishes them.
 - Run packaging only when the change affects distribution, runtime modules,
   dependencies, icons, licenses, file associations, or release behavior. Tasks:
   `stageAppDist`, `verifyPackagedFileImports`, `packageWindowsAppImage`,
