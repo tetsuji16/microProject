@@ -336,7 +336,8 @@ final class RibbonBandFactory {
 		}
 		trigger.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
 		trigger.putClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY, Boolean.TRUE);
-		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup));
+		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup,
+			new CollapsedGroupPopupOpen(trigger, popup)));
 		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		content.setOpaque(false);
 		content.add(trigger);

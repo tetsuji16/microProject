@@ -912,6 +912,7 @@ try {
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissAndReopenWithMouseAndKeyboard',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.splitAndCommandDisclosuresDoNotDispatchOnDismissal',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.largeGanttCaptionSurvivesArrowRolloverAndOpenMenu',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonExposesCollapsedCommandsThroughMousePopup',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs',
