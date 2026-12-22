@@ -65,6 +65,10 @@ jobs:
       - name: Build and test with Gradle
         run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}"
 
+      - name: Verify the Windows runtime module set with real Gantt labels and file imports
+        if: runner.os == 'Windows'
+        run: .\gradlew.bat verifyPackagedFileImports --console=plain
+
       - name: Require passing Gradle unit-test reports from every test module
         run: python scripts/verify_gradle_unit_test_reports.py
 
