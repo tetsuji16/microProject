@@ -24,15 +24,19 @@
 package com.microproject.ui.menu;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Point;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JEditorPane;
 import javax.swing.JToolTip;
 import javax.swing.LookAndFeel;
+import javax.swing.UIManager;
 import javax.swing.event.HyperlinkEvent;
 import javax.swing.event.HyperlinkListener;
 import javax.swing.plaf.ToolTipUI;
+import javax.swing.text.html.HTMLDocument;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.util.BrowserControl;
@@ -55,6 +59,8 @@ public class HyperLinkToolTip extends JToolTip {
 		theEditorPane = new JEditorPane();
 		theEditorPane.setContentType("text/html"); //$NON-NLS-1$
 		theEditorPane.setEditable(false);
+		theEditorPane.setFocusable(false); // no text caret in a tooltip; links still react to the mouse
+		applyToolTipLook();
 		theEditorPane.addHyperlinkListener(new HyperlinkListener() {
 			public void hyperlinkUpdate(HyperlinkEvent e) {
 				if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED) {
@@ -64,6 +70,23 @@ public class HyperLinkToolTip extends JToolTip {
 		add(theEditorPane);
 	}
  
+	/** Gives the editor the font, colors and text inset of an ordinary tooltip. */
+	private void applyToolTipLook() {
+		setOpaque(true); // the editor is transparent, so the tooltip paints the background
+		theEditorPane.setOpaque(false);
+		// the same 3 pixels the Swing tooltip UI leaves beside its text, inside ToolTip.border
+		theEditorPane.setBorder(BorderFactory.createEmptyBorder(0, 3, 0, 3));
+		theEditorPane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+		theEditorPane.setFont(UIManager.getFont("ToolTip.font")); //$NON-NLS-1$
+		theEditorPane.setForeground(UIManager.getColor("ToolTip.foreground")); //$NON-NLS-1$
+		// not a UIResource, which a read-only editor would swap for its inactive background
+		theEditorPane.setBackground(new Color(getBackground().getRGB()));
+		Color link = UIManager.getColor("Component.linkColor"); //$NON-NLS-1$
+		if (link != null)
+			((HTMLDocument) theEditorPane.getDocument()).getStyleSheet()
+					.addRule(String.format("a { color: #%06x; }", link.getRGB() & 0xffffff)); //$NON-NLS-1$
+	}
+
 	public void setTipText(String tipText) {
 		theEditorPane.setText(tipText);
 	}
@@ -88,23 +111,22 @@ public class HyperLinkToolTip extends JToolTip {
 		return tip;
 	}
 
-	private static final String htmlPrefix = "<html><font face=\"Dialog\" size=\"2\">";//$NON-NLS-1$
+	private static final String htmlPrefix = "<html><body>";//$NON-NLS-1$
 	
 	public static String helpTipText(String text,String helpLink, String demoLink, String docLink) {
 		StringBuilder result = new StringBuilder();
 		result.append(htmlPrefix); 
 		result.append(text);
 		if (docLink != null)
-			result.append("<br>").append(HelpUtil.helpTipImg);
-		result.append("</font></html>"); //$NON-NLS-1$
+			result.append("<br><a href=\"").append(HelpUtil.getHelpURL(docLink)).append("\">") //$NON-NLS-1$ //$NON-NLS-2$
+					.append(HelpUtil.helpTipLabel()).append("</a>"); //$NON-NLS-1$
+		result.append("</body></html>"); //$NON-NLS-1$
 		return result.toString();	
 		
 	}
 	
 	public static String extractTip(String htmlTip) {
-		if (!htmlTip.startsWith("<html>"))
-			return htmlTip;
-		if (htmlTip.length() < htmlPrefix.length()) // tooltip shorter than our prefix template: not ours, return as-is
+		if (!htmlTip.startsWith(htmlPrefix)) // not built by helpTipText: return as-is
 			return htmlTip;
 		String t = htmlTip.substring(htmlPrefix.length());
 		int tagStart = t.indexOf('<');
