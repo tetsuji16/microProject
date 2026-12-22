@@ -26,7 +26,7 @@ class UsabilityStringsTest {
 			Locale.setDefault(Locale.Category.FORMAT, Locale.JAPAN);
 			assertEquals("Preferences", UsabilityStrings.text("preferences.title"));
 			assertEquals("Search", UsabilityStrings.text("chrome.search"));
-			assertEquals("Yes (Y)", UsabilityText.text("dialog.yes", "missing"));
+			assertEquals("Yes", UsabilityText.text("dialog.yes", "missing"));
 
 			Locale.setDefault(Locale.JAPAN);
 			Messages.reset(); // The same cache reset used before rebuilding the desktop.
@@ -38,7 +38,7 @@ class UsabilityStringsTest {
 			Messages.reset();
 			assertEquals("Preferences", UsabilityStrings.text("preferences.title"));
 			assertEquals("Search", UsabilityStrings.text("chrome.search"));
-			assertEquals("Yes (Y)", UsabilityText.text("dialog.yes", "missing"));
+			assertEquals("Yes", UsabilityText.text("dialog.yes", "missing"));
 		} finally {
 			Locale.setDefault(original);
 			Locale.setDefault(Locale.Category.DISPLAY, display);
