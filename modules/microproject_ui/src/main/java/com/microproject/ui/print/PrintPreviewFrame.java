@@ -382,8 +382,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 			correctPageIndex();
 			PageFormat format=document.getPageFormat(pageIndex);
 			d.setSize(format.getWidth()*zoom, format.getHeight()*zoom);
-			pagePanel.setPreferredSize(d);
-			pagePanel.revalidate();
+			setPageSize(d);
 			return;
 		}
 		ExtendedPageFormat p=document.getPageFormat();
@@ -391,8 +390,41 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		if (p.getOrientation() == PageFormat.PORTRAIT){
 			d.setSize(Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
 		}else d.setSize(Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
-		pagePanel.setPreferredSize(d);
+		setPageSize(d);
+	}
+
+	private void setPageSize(Dimension page) {
+		page.setSize(page.width+2*PAPER_EDGE, page.height+2*PAPER_EDGE);
+		pagePanel.setPreferredSize(page);
 		pagePanel.revalidate();
+	}
+
+	private static final int PAPER_EDGE=1;
+
+	/**
+	 * Draws one previewed page: the paper, what print and PDF output put on it, and
+	 * a frame around the paper that exists on screen only.
+	 */
+	static void renderPage(Graphics2D g2, GraphPageable document, int pageIndex, AffineTransform paper,
+			double width, double height) {
+		AffineTransform screen=g2.getTransform();
+		Color color=g2.getColor();
+		g2.transform(paper);
+		// The page itself is intentionally white: this represents printable
+		// paper, not an application surface, and must remain theme-independent.
+		g2.setColor(Color.WHITE);
+		g2.fill(new Rectangle2D.Double(0.0,0.0,width,height));
+		g2.setColor(color);
+		try {
+			document.printWithDefault(g2, pageIndex);
+		} catch (PrinterException e) {
+			logger.log(Level.WARNING, "Failed to render print preview page", e);
+		}
+		g2.setTransform(screen);
+		Rectangle bounds=paper.createTransformedShape(new Rectangle2D.Double(0.0,0.0,width,height)).getBounds();
+		// Read at paint time so the frame follows a theme change.
+		g2.setColor(FlatUiSupport.color("Component.borderColor", Color.GRAY));
+		g2.drawRect(bounds.x-PAPER_EDGE, bounds.y-PAPER_EDGE, bounds.width+PAPER_EDGE, bounds.height+PAPER_EDGE);
 	}
 
 	protected void zoomIn() {
@@ -482,8 +514,9 @@ public PagePanel getPagePanel() {
 			h=pageFormat.getHeight();
 			double w_=w*zX;
 			double h_=h*zY;
-			double dw=pw>w_?(pw-w_)/2:0.0;
-			double dh=ph>h_?(ph-h_)/2:0.0;
+			// Never closer than the 1px paper edge to the panel's own edge.
+			double dw=Math.max(PAPER_EDGE,(pw-w_)/2);
+			double dh=Math.max(PAPER_EDGE,(ph-h_)/2);
 			transform=new AffineTransform(zX,0.0,0.0,zY,dw,dh);
 			return transform;
 		}
@@ -503,29 +536,12 @@ public PagePanel getPagePanel() {
 			BufferedImage doubleBuffer = new BufferedImage (size.width, size.height, BufferedImage.TYPE_INT_RGB);
 			Graphics2D g2 = (Graphics2D) doubleBuffer.getGraphics ();
 
-			AffineTransform svgTransform=g2.getTransform();
-			Color svgColor=g2.getColor();
-
 			g2.setColor(FlatUiSupport.panelBackground());
 			g2.fill(new Rectangle2D.Double(0.0,0.0, pw,ph));
 
-			g2.transform(updateTransform());
-			// The page itself is intentionally white: this represents printable
-			// paper, not an application surface, and must remain theme-independent.
-			g2.setColor (Color.WHITE);
+			updateTransform();
+			renderPage(g2, document, pageIndex, transform, w, h);
 
-			g2.fill (new Rectangle2D.Double(0.0,0.0,w,h));
-
-			g2.setColor(svgColor);
-
-			try {
-				 correctPageIndex();
-				document.printWithDefault( g2, pageIndex);
-			} catch (PrinterException e) {
-				logger.log(Level.WARNING, "Failed to render print preview page", e);
-			}
-
-			g2.setTransform(svgTransform);
 			if (doubleBuffer != null)
 				g.drawImage (doubleBuffer, 0, 0, this);
 		}

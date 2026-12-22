@@ -72,6 +72,8 @@ import javax.swing.plaf.UIResource;
 import javax.swing.text.JTextComponent;
 import javax.swing.plaf.FontUIResource;
 
+import com.microproject.ui.theme.MicroProjectTheme;
+
 /**
  * Small FlatLaf-friendly UI helpers for shared Swing styling.
  */
@@ -172,8 +174,13 @@ public final class FlatUiSupport {
 	}
 
 	public static Color color(String key, Color fallback) {
-		Color value = UIManager.getColor(key);
+		Color value = lookAndFeelColor(key);
 		return value != null ? value : fallback;
+	}
+
+	/** The screen theme's color, or none while drawing for paper so that the light fallback applies. */
+	private static Color lookAndFeelColor(String key) {
+		return MicroProjectTheme.isPaper() ? null : UIManager.getColor(key);
 	}
 
 	public static Color appBackground() {
@@ -205,9 +212,9 @@ public final class FlatUiSupport {
 	}
 
 	public static Color surfaceBackground() {
-		Color color = UIManager.getColor("Panel.background");
+		Color color = lookAndFeelColor("Panel.background");
 		if (color == null)
-			color = UIManager.getColor("Table.background");
+			color = lookAndFeelColor("Table.background");
 		if (color == null)
 			color = FlatUiTheme.appBackground();
 		return color;
@@ -266,9 +273,9 @@ public final class FlatUiSupport {
 	}
 
 	public static Color errorForeground() {
-		Color color = UIManager.getColor("Actions.Red");
+		Color color = lookAndFeelColor("Actions.Red");
 		if (color == null)
-			color = UIManager.getColor("Component.errorFocusColor");
+			color = lookAndFeelColor("Component.errorFocusColor");
 		if (color == null)
 			color = FlatUiTheme.error();
 		return color;
@@ -433,11 +440,11 @@ public final class FlatUiSupport {
 	}
 
 	public static Color accentColor() {
-		Color color = UIManager.getColor("Component.focusColor");
+		Color color = lookAndFeelColor("Component.focusColor");
 		if (color == null)
-			color = UIManager.getColor("ProgressBar.foreground");
+			color = lookAndFeelColor("ProgressBar.foreground");
 		if (color == null)
-			color = UIManager.getColor("Actions.Blue");
+			color = lookAndFeelColor("Actions.Blue");
 		if (color == null)
 			color = FlatUiTheme.accent();
 		return color;
@@ -1071,7 +1078,7 @@ public final class FlatUiSupport {
 	}
 
 	public static Color spreadsheetAlternateRowBackground(int row) {
-		Color alternate = UIManager.getColor("Table.alternateRowColor");
+		Color alternate = lookAndFeelColor("Table.alternateRowColor");
 		if (alternate != null)
 			return alternate;
 		return spreadsheetBodyBackground();
