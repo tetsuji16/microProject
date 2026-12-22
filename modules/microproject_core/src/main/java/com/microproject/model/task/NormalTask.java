@@ -1194,13 +1194,39 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setWork(long work) {
 		requireEditableSchedule();
-		importedUnassignedWork = null;
+		int inputUnit = Duration.getType(work);
 		work = Duration.millis(work);
-		if (hasLaborAssignment() && work < 60000) {
+		if (hasLaborAssignment() && work < 60000 && (inputUnit == TimeUnit.NONE || inputUnit == TimeUnit.NON_TEMPORAL)) {
 			work = (long) (work * Duration.timeUnitFactor(TimeUnit.HOURS));
 		}
 		long remainingWork = work - getActualWork(null);
+		if (isManuallyScheduled() && remainingWork >= 0L) {
+			Assignment placeholder = manualUnassignedWorkEditPlaceholder();
+			if (placeholder != null) {
+				long duration = Duration.millis(placeholder.getDuration());
+				if (duration > 0L) {
+					// Manual dates are authoritative. Work changes only the internal
+					// placeholder's rate, never its scheduled working window.
+					placeholder.setExactFlatPlaceholderWork(remainingWork);
+					importedUnassignedWork = null;
+					return;
+				}
+			}
+		}
+		importedUnassignedWork = null;
 		getSchedulingRule().adjustRemainingWork(this, remainingWork, true);
+	}
+
+	private Assignment manualUnassignedWorkEditPlaceholder() {
+		if (!isNormal() || isSubproject() || hasRealAssignments() || isInactiveTask()
+				|| isReverseScheduled() || getActualStart() != 0L || getPercentComplete() != 0D
+				|| Duration.isElapsed(getRawDuration())
+				|| !taskSplitIntervals.isEmpty() || getAssignments().size() != 1
+				|| getPercentWorkComplete() != 0D || getActualWork(null) != 0L
+				|| getSchedulingType() != SchedulingType.Kind.FIXED_UNITS.code())
+			return null;
+		Assignment assignment = (Assignment) getAssignments().getFirst();
+		return assignment.hasFlatLaborScheduleShape() ? assignment : null;
 	}
 
 	public long calcWork() {
@@ -2401,6 +2427,24 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (work < 0L || !isNormal() || hasRealAssignments())
 			throw new IllegalArgumentException("MPO unassigned work requires a nonnegative value on an unassigned normal leaf");
 		importedUnassignedWork = Long.valueOf(work);
+	}
+
+	/** A native save can preserve this manual work independently of the task-only scalar. */
+	public boolean hasNativeFlatManualWorkWindow(Assignment row) {
+		return row != null && isManuallyScheduled() && !isExternal() && getOwningProject() == getProject()
+			&& manualUnassignedWorkEditPlaceholder() == row
+			&& row.getStart() == getStart() && row.getEnd() == getEnd()
+			&& row.getDurationMillis() > 0L && row.getDurationMillis() == Duration.millis(getRawDuration());
+	}
+
+	/** Restore manual Work only when the native assignment independently declares the same quantity. */
+	public void restoreMpoManualAssignmentWork(long work, long start, long finish) {
+		if (importedUnassignedWork == null || importedUnassignedWork.longValue() != work
+				|| start != getStart() || finish != getEnd()) return;
+		Assignment placeholder = manualUnassignedWorkEditPlaceholder();
+		if (placeholder != null && hasNativeFlatManualWorkWindow(placeholder)
+				&& placeholder.restoreMpoFlatPlaceholderWork(work))
+			importedUnassignedWork = null;
 	}
 
 	/**
