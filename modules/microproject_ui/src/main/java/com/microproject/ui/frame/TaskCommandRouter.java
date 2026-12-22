@@ -181,7 +181,7 @@ final class TaskCommandRouter implements MenuActionConstants {
 			? "invalid-task-row-selection" : siblingTaskRowsRejection(selected, false);
 		if (siblingRejection != null)
 			return RibbonCommandResult.rejected(command.actionId(), siblingRejection);
-		List<Node> inserted = sheet.insertTaskRowsAfter(selected.get(selected.size() - 1), selected.size());
+		List<Node> inserted = sheet.insertTaskRowsBefore(selected.get(0), selected.size());
 		if (inserted.size() != selected.size())
 			return RibbonCommandResult.rejected(command.actionId(), "insertion-not-allowed");
 		sheet.restoreTaskRowSelection(inserted);
