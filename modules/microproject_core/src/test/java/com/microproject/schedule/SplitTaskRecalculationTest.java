@@ -116,6 +116,77 @@ class SplitTaskRecalculationTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(doubles = { 0.2D, 0.5D, 1.0D })
+	void recalculateKeepsAProgressedManualSplit(double percentComplete) {
+		for (String startDate : List.of(MONDAY, TUESDAY)) {
+			DataFactoryUndoController undoController = new DataFactoryUndoController();
+			Project project = newProject(undoController, startDate);
+			NormalTask task = splitTask(project, undoController);
+			task.setPercentComplete(percentComplete);
+			List<String> before = taskIntervals(task);
+			long finish = task.getEnd();
+
+			for (int pass = 0; pass < 3; pass++) {
+				project.recalculate();
+				assertEquals(finish, task.getEnd(), startDate + " pass " + pass);
+				assertEquals(before, taskIntervals(task), startDate + " pass " + pass);
+			}
+		}
+	}
+
+	/**
+	 * The fixture works on days 0, 2 and 4-7 and is 20% complete (1.2 days). The predecessor releases the
+	 * remaining 4.8 days inside the second work segment, inside the second gap, or after both gaps.
+	 */
+	@ParameterizedTest
+	@ValueSource(doubles = { 2.5D, 3.0D, 5.0D })
+	void dependencyMovesOnlyTheRemainingWorkOfAProgressedManualSplit(double predecessorDays) throws Exception {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		Project project = newProject(undoController, MONDAY);
+		NormalTask predecessor = autoTask(project, 1L);
+		predecessor.setDuration((long) (predecessorDays * DAY));
+		NormalTask task = splitTask(project, undoController);
+		task.setPercentComplete(0.2D);
+		project.recalculate();
+		List<String> original = taskIntervals(task);
+		long originalFinish = task.getEnd();
+		long start = task.getStart();
+
+		DependencyService dependencyService = DependencyService.getInstance();
+		Dependency dependency = dependencyService.newDependency(predecessor, task, DependencyType.FS, 0L, this);
+		project.recalculate();
+
+		WorkCalendar calendar = task.getEffectiveWorkCalendar();
+		List<long[]> expected = new ArrayList<>();
+		expected.add(span(calendar, start, 0D, 1D));
+		expected.add(span(calendar, start, 2D, 2.2D));
+		if (predecessorDays == 2.5D) {
+			expected.add(span(calendar, start, 2.5D, 3D));
+			expected.add(span(calendar, start, 4D, 8.3D));
+		} else if (predecessorDays == 3.0D) {
+			expected.add(span(calendar, start, 4D, 8.8D));
+		} else {
+			expected.add(span(calendar, start, 5D, 9.8D));
+		}
+		List<String> pushed = taskIntervals(task);
+		assertEquals(intervalTexts(expected), pushed);
+		assertEquals(expected.get(expected.size() - 1)[1], task.getEnd());
+		project.recalculate();
+		assertEquals(pushed, taskIntervals(task));
+
+		dependencyService.remove(dependency, this, false);
+		project.recalculate();
+		assertEquals(originalFinish, task.getEnd());
+		assertEquals(original, taskIntervals(task));
+	}
+
+	/** Positions are working days after the task start. A whole-day end is a gap start, stored as the next opening. */
+	private long[] span(WorkCalendar calendar, long start, double fromDays, double toDays) {
+		return new long[] { calendar.add(start, Math.round(fromDays * DAY), false),
+			calendar.add(start, Math.round(toDays * DAY), toDays != Math.rint(toDays)) };
+	}
+
+	@ParameterizedTest
 	@ValueSource(longs = { 1L, 2L })
 	void hourlyPushAndPullKeepsWorkAroundALunchBoundary(long hours) throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
