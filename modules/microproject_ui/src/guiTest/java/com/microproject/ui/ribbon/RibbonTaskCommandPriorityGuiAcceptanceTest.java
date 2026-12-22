@@ -122,7 +122,9 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 			// The ribbon commands are reached from the keyboard through the sheet's own Insert key,
 			// which runs the same canonical Insert action once.
 			int rowsBefore = rowCount(fixture);
-			fixture.clickRow(1);
+			// The Insert body above put a blank row above task 2, so task 2 is now row 2. A blank row
+			// would be filled in place rather than add a row.
+			fixture.clickRow(2);
 			fixture.pressKey(KeyEvent.VK_INSERT);
 			GuiAcceptanceSupport.await(() -> rowCount(fixture) == rowsBefore + 1, "the Insert key must insert one row");
 			fixture.robot.waitForIdle();

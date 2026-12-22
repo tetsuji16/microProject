@@ -6226,7 +6226,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	@GuiJourney(InputMechanism.CONTEXT_MENU)
-	void robotTaskPopupInsertAddsSelectedRowCountBelowSelectionAndOneUndoRevertsBatch() throws Exception {
+	void robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
@@ -6262,9 +6262,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Object root = project.getTaskModel().getRoot();
 		int beforeChildren = project.getTaskModel().getChildCount(root);
 		int beforeRows = sheet.getRowCount();
-		int secondIndex = project.getTaskModel().getIndexOfChild(root, secondNode);
-		int thirdRowBefore = rowForTask(sheet, third);
+		int firstIndex = project.getTaskModel().getIndexOfChild(root, project.getTaskModel().search(first));
+		int firstRowBefore = rowForTask(sheet, first);
 		int secondRowBefore = rowForTask(sheet, second);
+		int thirdRowBefore = rowForTask(sheet, third);
 		List<Object> beforeOrder = new ArrayList<>();
 		for (int index = 0; index < beforeChildren; index++) beforeOrder.add(project.getTaskModel().getChild(root, index));
 		project.getUndoController().clear();
@@ -6279,30 +6280,31 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"popup Insert did not add two contiguous model rows");
 		GuiAcceptanceSupport.await(() -> sheet.getRowCount() == beforeRows + 2,
 			"the task table did not render both inserted rows");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 3,
-			"the rendered blank rows are not located directly below the selected range");
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore + 2
+				&& rowForTask(sheet, second) == secondRowBefore + 2 && rowForTask(sheet, third) == thirdRowBefore + 2,
+			"the rendered blank rows are not located directly above the selected range");
 		assertEquals(1, thirdRowBefore - secondRowBefore,
 			"the fixture tasks must be adjacent before insertion");
 		List<Object> afterOrder = new ArrayList<>();
 		for (int index = 0; index < project.getTaskModel().getChildCount(root); index++) afterOrder.add(project.getTaskModel().getChild(root, index));
-		assertEquals(beforeOrder.subList(0, secondIndex + 1), afterOrder.subList(0, secondIndex + 1));
-		assertEquals(beforeOrder.subList(secondIndex + 1, beforeOrder.size()),
-			afterOrder.subList(secondIndex + 3, afterOrder.size()),
-			"popup Insert must place the complete batch directly below the selected range");
+		assertEquals(beforeOrder.subList(0, firstIndex), afterOrder.subList(0, firstIndex));
+		assertEquals(beforeOrder.subList(firstIndex, beforeOrder.size()),
+			afterOrder.subList(firstIndex + 2, afterOrder.size()),
+			"popup Insert must place the complete batch directly above the selected range");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> project.getTaskModel().getChildCount(root) == beforeChildren,
 			"one Ctrl+Z did not remove the complete two-row insertion");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 1,
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore && rowForTask(sheet, third) == thirdRowBefore,
 			"the task table did not restore its original row positions after Undo");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> project.getTaskModel().getChildCount(root) == beforeChildren + 2,
 			"one Ctrl+Y did not restore the complete two-row insertion");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 3,
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore + 2,
 			"the task table did not restore the inserted row positions after Redo");
-		Node insertedNode = (Node) project.getTaskModel().getChild(root, secondIndex + 1);
-		int insertedRow = rowForTask(sheet, second) + 1;
+		Node insertedNode = (Node) project.getTaskModel().getChild(root, firstIndex);
+		int insertedRow = rowForTask(sheet, first) - 2;
 		assertSame(insertedNode, sheet.getNodeAtRow(insertedRow),
-			"the visible row immediately after the selected range must be the inserted placeholder Node");
+			"the visible row immediately above the selected range must be the inserted placeholder Node");
 		assertTrue(insertedNode.getImpl() instanceof com.microproject.node.VoidNodeImpl,
 			"the first newly inserted task row must start blank");
 		click(robot, cellOnScreen(sheet, insertedRow, nameColumn(sheet)));

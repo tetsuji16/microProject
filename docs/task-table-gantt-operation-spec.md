@@ -6,15 +6,21 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 - [KB] <https://support.microsoft.com/en-us/accessibility/project/keyboard-shortcuts-for-project> 「Select and edit in a sheet view」
 - [EB] <https://support.microsoft.com/ja-jp/accessibility/project/keyboard-shortcuts-for-project> 「入力バー内の選択と編集」 (2026-12-21 に HTTP 200 を確認)
 - [AT] <https://support.microsoft.com/en-us/project/add-new-tasks> 「Insert a task between existing tasks」
+- [LT] <https://support.microsoft.com/en-us/project/link-tasks-in-a-project> 「Link tasks」 (2026-12-22 に HTTP 200 を確認)
+- [HS] <https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes> 「How do manual and automatic scheduling affect the schedule?」「Finish-to-start (FS)」 (2026-12-22 に HTTP 200 を確認)
+- [SB] <https://support.microsoft.com/en-us/project/create-and-work-with-subtasks-and-summary-tasks-in-project-desktop> 「Show or hide subtasks」 (2026-12-22 に HTTP 200 を確認)
 
-分類: **一致** = 文書どおり実装・検証済み。**差あり** = 文書にあるが未実装または異なる。**独自** = 文書が述べていない microProject の動作。
-マウス操作 (単クリック、Ctrl/Shift 選択、右クリック、ダブルクリック、ガントのバー・空白・依存線のヒット) と貼り付けの繰り返し・拒否条件は、
-Microsoft の公開文書に記述がないため、この表では判定しません。実機での測定が必要で、#410 (貼り付け) と #411 (ガントのヒット判定) が担当します。
+分類: **一致** = 文書どおり実装・検証済み。**差あり** = 文書にあるが未実装または異なる。**文書なし** = 文書が述べていない操作 (差があるとは判定しない)。
+**独自** = 文書が述べていない microProject 独自の動作。
+単クリック、Ctrl/Shift 選択、右クリック、ダブルクリック、ガントのバー・空白・依存線のヒットは、公開文書に記述がないため「文書なし」とし、
+差があるとは判定しません (下の表の末尾)。貼り付けの繰り返し・拒否条件も同じです。本 issue 本文が担当として挙げる #410 / #411 / #2667 は、
+2026-12-22 時点で内容が一致しません (#410 は rollback-capable model transactions、#411 は value-only task projections、#2667 は範囲選択で閉じ済み)。
+文書で差を確認した操作がないため、担当を付け替える対象はありません。
 
 | 動作 | Microsoft の文書 | microProject | 試験 | 分類 |
 |---|---|---|---|---|
-| 指定行の直前にタスクを挿入 | [AT] 挿入したい位置の「下」の行を選び タスク > タスク。ID は自動で振り直され、前後とは自動リンクされない | 選択行の直前に挿入。ID 振り直し。自動リンクなし | `PasteInsertReportsFailedRowsTest` ほか、タスク挿入の既存試験 | 一致 |
-| Insert キーでタスク追加 | [KB] Insert | `GraphicManager` が Insert を `ACTION_NEW` に割り当て | なし (コード上の割り当てだけ確認。キー経路の試験は未整備) | 一致 |
+| 指定行の直前にタスクを挿入 | [AT] 「Select the row below where you want a new task to appear. Select Task > Task」。新しいタスクは選択行の上に入る | 従来は選択範囲の直後 (下) に入っていた (差あり)。リボン・Insert キー・右クリックの「挿入」は同じ `InsertTaskAction` を通るため、`TaskCommandRouter.insertTaskRows` の 1 か所を直し、選択した行数ぶんを選択範囲の先頭行の直前に 1 回の Undo で挿入する。自動リンクなし | `TaskInformationRibbonGuiAcceptanceTest.robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch` (Robot。Shift+クリック、右クリック、Undo/Redo、MPO 再読込) | 一致 (差あり→修正 #2692) |
+| Insert キーでタスク追加 | [KB] Insert | `GraphicManager` が Insert を `ACTION_NEW` (= `ACTION_INSERT_TASK`) に割り当て。上と同じ経路 | `TaskInformationRibbonGuiAcceptanceTest` (行の選択なしで物理 Insert、同じテスト内) と `FreshProcessMpoRestartGuiAcceptanceTest.phaseOneOpensPodInTheUiAddsARowAndSavesAsMpo` (物理 Insert で 1 行増える) | 一致 |
 | Home / End | [KB] 行の最初 / 最後の項目 | 同じ | `SpreadSheetKeyboardNavigationTest` | 一致 |
 | Ctrl+Home / Ctrl+End | [KB] 最初の行の最初の項目 / 最後の行の最後の項目 | 同じ (末尾は空入力行を除く) | `SpreadSheetKeyboardNavigationTest` | 一致 |
 | Ctrl+左 / Ctrl+右 | [KB] 行の最初 / 最後の項目 | 本 PR で対応 (従来は Swing 既定で、選択を動かさずフォーカスだけが動いた) | `SpreadSheetKeyboardNavigationTest` | 一致 (#2692) |
@@ -37,9 +43,20 @@ Microsoft の公開文書に記述がないため、この表では判定しま�
 | 編集中: Ctrl+Shift+Home / End | 文書なし (入力バーの節には Shift+Home / End だけ) | 1 行の入力では先頭・末尾まで選択。複数行のエディタでは全文の先頭・末尾まで (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
 | 編集中: Ctrl+Home / Ctrl+End | 文書なし (入力バーの節には記述がない) | エディタ内でカーソルを入力の先頭・末尾へ動かす (標準のテキスト編集)。表の選択、アクティブなセル、編集は変えない | 同上 | 文書なし (#2884) |
 | Ctrl+F2 / Ctrl+Shift+F2 (リンク / 解除) | [KB] 割り当て | リボンと同じ経路。個別の試験は本表の範囲外 | 既存のリボン試験 | 未確認 |
+| FS リンク A→B (遅延 0) で A の期間を 1 日から 2 日にする | [LT] 「Dependencies drive the project schedule - once you link the tasks, every change you make to the predecessor affects the successor」。[HS] 自動スケジュールの FS は「successor ... is scheduled to begin as soon as the predecessor ... is scheduled to finish」。新しいタスクは「scheduled to start on the project's start date」でリンクのないタスクは動かない | B の開始が 6/4 08:00 から 6/5 08:00 に移り、C (関係なし) は 6/3 08:00 のまま。表、ガント、Undo/Redo、別名保存、再読込で同じ | `TaskTableGanttScenarioGuiAcceptanceTest.robotChangesPredecessorDurationAndTableGanttUndoRedoSaveAsAndReloadAgree` (2030-06-03 月曜、平日 08-12/13-17、例外なし。Asia/Tokyo と GMT で実行) | 一致 |
+| 階層の開閉 (要約タスク左のボタン) | [SB] 「select the expand or collapse button to the left of the summary task name to show them or hide them」 | 要約タスクの左のアイコンで開閉。リボンの展開・折りたたみと同じ `CommandId.EXPAND` / `COLLAPSE` | `MicrosoftShortcutsRootPaneTest.expandAndCollapseShortcutVariantsShareOneCommandAction` (ショートカットの経路。アイコンの物理クリックの試験は未整備) | 一致 (物理クリックの試験なし) |
+| タスク表の単クリック | 文書なし | 行を選び、名前などのセルにフォーカス | `TaskInformationRibbonGuiAcceptanceTest` ほか多数の Robot 試験 (クリックで選択) | 文書なし |
+| Shift+クリック / Ctrl+クリックでの複数選択 | 文書なし | Shift+クリックで範囲、Ctrl+クリックで追加 | `TaskInformationRibbonGuiAcceptanceTest.robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch` (Shift+クリック)。Ctrl+クリックの試験は未整備 | 文書なし |
+| 右クリックのメニュー | 文書なし | 行ごとのメニュー。コマンドはリボンと同じ経路 | `TaskInformationRibbonGuiAcceptanceTest.robotRightClickTaskPopupDeleteUsesSharedRouteAndRoundTripsPersistence` ほか `robotRightClickTaskPopup*` | 文書なし |
+| ダブルクリック | 文書なし | 試験は依存線の編集 (`TaskInformationRibbonGuiAcceptanceTest` の `doubleClick`) | 同左 | 文書なし |
+| ガントのバー・空白・依存線のヒット、ドラッグ | 文書なし | バーのヒット位置は描画位置と一致 (`TaskTableGanttScenarioGuiAcceptanceTest` の `barExtent`)。ドラッグで日付変更 | `GanttBarDateDragGuiAcceptanceTest` | 文書なし |
+| ガントの分割モードを Esc で解除 | 文書なし (分割タスクの文書は 2026-12-22 に見つからず) | Esc で解除 | `GanttSplitModeExitTest` | 独自 |
+| 表とガントそれぞれにフォーカスしたときのキー操作 | [KB] 「Select and edit in a sheet view」(表) と「Alt+方向キー」(ガント) | 表のキーは上の各行、ガントは `GanttTimescaleKeys` | `SpreadSheetKeyboardNavigationTest`、`GanttTimescaleKeysTest` | 一致 |
 
 ## 結論
 
-文書に書かれたセル移動 (Home / End、Ctrl+方向キー、Tab / Enter) は実装・検証済みです。Ctrl+方向キーは本 PR で追加しました。
-ファイル形式と日程の結果は変えていません。Ctrl+Delete と範囲拡張キーの結果は#2866 に切り出しました。範囲拡張キーは #2867 で確認しました。編集中の選択キーは #2873、編集中の Ctrl+Home / End は #2884 で確認しました。
-このコミットでは、Issue #2692 の「両製品の実機比較」のうちマウス操作・貼り付け・2030-06-03 の通し確認は未実施です。
+文書に書かれたセル移動 (Home / End、Ctrl+方向キー、Tab / Enter) は実装・検証済みです。Ctrl+方向キーは #2692 で追加しました。
+文書で差を確認したのは、タスクの挿入位置 (文書は選択行の上、従来は下) でした。共通の経路を直し、Robot の回帰試験を更新しました。
+Ctrl+Delete と範囲拡張キーの結果は #2866 に切り出しました。範囲拡張キーは #2867 で、編集中の選択キーは #2873、編集中の Ctrl+Home / End は #2884 で確認しました。
+2030-06-03 の FS 通し確認は `TaskTableGanttScenarioGuiAcceptanceTest` が担当します。
+物理クリックの試験が未整備の行 (階層の開閉アイコン、Ctrl+クリック、Insert 以外のキー割り当てだけを確認した行) は、証跡のない項目として残しています。
