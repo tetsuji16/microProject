@@ -100,6 +100,15 @@ final class RibbonButtonStyler {
 			button.putClientProperty(SIZE_PROPERTY, "small");
 			applyButtonSize(button, metrics);
 		}
+		// A dynamic menu is a disclosure, not a command button: keyboard users must
+		// be able to open it and resume navigation from its live opener after Escape.
+		if (button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY)
+				== com.microproject.ribbon.RibbonControlKind.MENU
+				&& button.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof javax.swing.JPopupMenu menu
+				&& menu.getClientProperty(RibbonControlPopups.ENTRIES_REFRESH_PROPERTY) instanceof Runnable) {
+			button.setFocusable(true);
+			button.setFocusPainted(true);
+		}
 		return button;
 	}
 

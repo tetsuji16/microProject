@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.Dimension;
 import java.awt.Dialog;
 import java.awt.Frame;
 import java.net.URL;
@@ -84,7 +83,7 @@ public final class LicenseDialog extends AbstractDialog {
 	}
 
 
-	private JEditorPane createEditorPane(URL url,final int fallbackHeight) {
+	private JEditorPane createEditorPane(URL url) {
 		JEditorPane pane = null;
 		try {
 			pane = new JEditorPane();
@@ -95,11 +94,6 @@ public final class LicenseDialog extends AbstractDialog {
 		}
 		pane.setEditable(false);
 		pane.setAutoscrolls(true);
-		pane.setSize(new Dimension(600, Short.MAX_VALUE));
-		Dimension preferredSize = pane.getPreferredSize();
-		int preferredHeight = preferredSize.height > 0 ? preferredSize.height : fallbackHeight;
-		pane.setPreferredSize(new Dimension(600, preferredHeight));
-		pane.setBounds(0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE);
 		pane.addHyperlinkListener(new HyperlinkListener(){
 			public void hyperlinkUpdate(HyperlinkEvent e) {
 				if (e.getEventType()== HyperlinkEvent.EventType.ACTIVATED)
@@ -116,8 +110,8 @@ public final class LicenseDialog extends AbstractDialog {
 		if (init)
 			return;
 		init = true;
-		license = createEditorPane(getClass().getClassLoader().getResource("license/index.html"),7500); //$NON-NLS-1$
-		thirdParty = createEditorPane(resolveThirdPartyLicenseUrl(),1200); //$NON-NLS-1$
+		license = createEditorPane(getClass().getClassLoader().getResource("license/index.html")); //$NON-NLS-1$
+		thirdParty = createEditorPane(resolveThirdPartyLicenseUrl()); //$NON-NLS-1$
 		
 		super.initComponents();
 	}
@@ -134,8 +128,12 @@ public final class LicenseDialog extends AbstractDialog {
 	 */
 
 	public JComponent createContentPanel() {
+		return createTabbedContent(license, thirdParty);
+	}
+
+	static JComponent createTabbedContent(JEditorPane license, JEditorPane thirdParty) {
 		FormLayout layout = new FormLayout("700px:grow", // cols //$NON-NLS-1$
-				"600px:grow"); // rows, the tabbed text view absorbs resize (#724) //$NON-NLS-1$
+				"fill:600px:grow"); // rows, the tabbed text view fills the row and absorbs resize (#724, #2920) //$NON-NLS-1$
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.
