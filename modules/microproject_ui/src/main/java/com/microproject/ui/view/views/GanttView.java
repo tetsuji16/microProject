@@ -59,7 +59,7 @@ import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.gantt.GanttBarColorScheme;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
-import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.node.transform.ViewConfiguration;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
@@ -158,9 +158,17 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		setNeedVoidBar(true);
 		//setScaled(true);
 	}
+	private ViewConfiguration viewConfiguration;
+
+	/** Workbook-local projection shared by this document's table and Gantt, not by every open window. */
+	public ViewConfiguration getViewConfiguration() {
+		return viewConfiguration;
+	}
+
 	public void init(ReferenceNodeModelCache cache, NodeModel model,CoordinatesConverter coord){
 		this.coord = coord;
-		this.cache = NodeModelCacheFactory.getInstance().createFilteredCache(cache, getViewName(), null);
+		viewConfiguration = ViewConfiguration.createLocalView(getViewName());
+		this.cache = new ViewNodeModelCache(cache, getViewName(), null, viewConfiguration);
 
 		fieldContext = new FieldContext();
 		fieldContext.setDurationDefaultsResolver(project::getDurationDefaults);

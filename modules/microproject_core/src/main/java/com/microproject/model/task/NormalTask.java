@@ -2117,7 +2117,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			if (!ahead)
 				d = -d;
 			long start = startDate;
-			// A progressed imported split has a fixed actual prefix and gaps relative to
+			// A progressed split has a fixed actual prefix and gaps relative to
 			// the actual start. Advancing the prefix on a continuous calendar skips its
 			// historical interruptions; anchoring gaps at the resume cursor applies the
 			// wrong interruptions to the remaining work.
@@ -2526,7 +2526,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	private boolean hasProgressedUnassignedSplit() {
 		return getActualStart() > 0L && !hasRealAssignments() && getPercentComplete() > 0D
-			&& importedTaskSplitIntervals != null && !importedTaskSplitIntervals.isEmpty()
+			&& !taskSplitIntervals.isEmpty()
 			&& !isManuallyScheduled() && !Duration.isElapsed(getRawDuration());
 	}
 
