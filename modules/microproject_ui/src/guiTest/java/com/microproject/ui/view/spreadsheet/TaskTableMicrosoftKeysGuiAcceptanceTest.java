@@ -134,6 +134,21 @@ class TaskTableMicrosoftKeysGuiAcceptanceTest {
 	}
 
 	@Test
+	void ctrlMinusWhileEditingACellKeepsTheRowAndTheEdit() throws Exception {
+		Fixture f = open(false);
+		int column = findColumn(f.sheet, "Field.name");
+		clickCell(f.robot, f, 1, column);
+		pressKey(f.robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(f.sheet::isEditing, "F2 must start editing");
+		settle();
+		chord(f.robot, KeyEvent.VK_SUBTRACT, KeyEvent.VK_CONTROL);
+		chord(f.robot, KeyEvent.VK_MINUS, KeyEvent.VK_CONTROL);
+		settle();
+		assertEquals(List.of("Alpha", "Bravo", "Charlie", "Delta"), names(f), "no row is deleted while a cell is edited");
+		assertTrue(onEdt(f.sheet::isEditing), "the edit continues");
+	}
+
+	@Test
 	void ctrlDFillsTheFirstSelectedCellDownTheSelection() throws Exception {
 		Fixture f = open(false);
 		int column = findColumn(f.sheet, "Field.name");

@@ -441,7 +441,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return pressed && (condition == JComponent.WHEN_FOCUSED
 				|| condition == JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT) && event != null
 				&& (event.getKeyCode() == KeyEvent.VK_SUBTRACT || event.getKeyCode() == KeyEvent.VK_MINUS)
-				&& event.isControlDown() && !event.isAltDown() && !event.isShiftDown()
+				&& !isEditing() && event.isControlDown() && !event.isAltDown() && !event.isShiftDown()
 				&& hasEnabledRootPaneBinding(keyStroke);
 	}
 
