@@ -2008,8 +2008,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	/** Adds work around the gaps projected onto this candidate schedule start. */
 	private long addWorkAroundSplits(long start, long duration, boolean useSooner) {
 		WorkCalendar calendar = getEffectiveWorkCalendar();
-		long position = start;
-		long remaining = duration;
 		List<TaskSplitInterval> gaps = taskSplitIntervals;
 		long currentStart = getStart();
 		if (currentStart != start && translatesUnassignedSplitGaps()) {
@@ -2017,9 +2015,16 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			gaps = origin == null ? translateSplitGaps(gaps, currentStart, start, calendar)
 				: translateSplitGaps(origin.origin().intervals(), origin.originStart(), start, calendar);
 		}
+		return addWorkAroundAnchoredGaps(start, start, duration, useSooner, gaps);
+	}
+
+	/** The working cursor can advance independently; gap offsets always belong to the task start. */
+	private long addWorkAroundAnchoredGaps(long anchor, long position, long remaining, boolean useSooner,
+			List<TaskSplitInterval> gaps) {
+		WorkCalendar calendar = getEffectiveWorkCalendar();
 		for (TaskSplitInterval split : gaps) {
-			long gapStart = start + split.startOffset();
-			long gapEnd = start + split.endOffset();
+			long gapStart = anchor + split.startOffset();
+			long gapEnd = anchor + split.endOffset();
 			if (gapStart <= position) {
 				position = Math.max(position, gapEnd);
 				continue;
@@ -2112,6 +2117,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			if (!ahead)
 				d = -d;
 			long start = startDate;
+			// A progressed imported split has a fixed actual prefix and gaps relative to
+			// the actual start. Advancing the prefix on a continuous calendar skips its
+			// historical interruptions; anchoring gaps at the resume cursor applies the
+			// wrong interruptions to the remaining work.
+			if (ahead && remainingOnly && startDate == getActualStart() && hasProgressedUnassignedSplit()) {
+				long actualEnd = addWorkAroundAnchoredGaps(startDate, startDate,
+					Duration.millis(getActualDuration()), true, taskSplitIntervals);
+				if (d == 0L) return actualEnd;
+				return addWorkAroundAnchoredGaps(startDate, Math.max(actualEnd, dependencyDate),
+					d, useSooner, taskSplitIntervals);
+			}
 			if (ahead && getPercentComplete() == 0.0d && dependencyDate > start)
 				start = dependencyDate;
 			if (getPercentComplete() > 0.0d)
@@ -2503,7 +2519,45 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			intervals.clear();
 			intervals.addAll(remaining);
 		}
+		if (getStart() == getActualStart() && hasProgressedUnassignedSplit()
+				&& emitDelayedSplitIntervals(intervals, consumer)) return;
 		intervals.forEach(consumer::consumeInterval);
+	}
+
+	private boolean hasProgressedUnassignedSplit() {
+		return getActualStart() > 0L && !hasRealAssignments() && getPercentComplete() > 0D
+			&& importedTaskSplitIntervals != null && !importedTaskSplitIntervals.isEmpty()
+			&& !isManuallyScheduled() && !Duration.isElapsed(getRawDuration());
+	}
+
+	/**
+	 * Actuals stay at the start; outstanding work is scheduled against the computed finish.
+	 * If a dependency defers the latter, the intervening idle time must not become work.
+	 * Use working time in the same anchored source gaps as calcOffsetFrom. Start, finish,
+	 * duration, progress and gaps are already persistent, unlike the CPM pass's resume hint.
+	 */
+	private boolean emitDelayedSplitIntervals(List<ScheduleInterval> spans, IntervalConsumer consumer) {
+		var cal = getEffectiveWorkCalendar();
+		long duration = getDurationMillis(), actual = Duration.millis(getActualDuration());
+		if (actual <= 0 || actual >= duration) return false;
+		long capacity = 0L;
+		for (var span : spans) capacity += cal.compare(span.getEnd(), span.getStart(), false);
+		if (capacity <= duration) return false;
+		long resume = actual + (capacity - duration), offset = 0;
+		for (var span : spans) {
+			long from = span.getStart(), to = span.getEnd();
+			long after = offset + cal.compare(to, from, false);
+			if (after > offset && offset < actual) {
+				long end = after <= actual ? to : cal.add(from, actual - offset, true);
+				consumer.consumeInterval(new ScheduleInterval(from, end));
+			}
+			if (after > offset && after > resume) {
+				long start = offset >= resume ? from : cal.add(from, resume - offset, false);
+				consumer.consumeInterval(new ScheduleInterval(start, to));
+			}
+			offset = after;
+		}
+		return true;
 	}
 
 

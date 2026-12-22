@@ -878,6 +878,99 @@ class RibbonTabGuiAcceptanceTest {
 		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, hiddenCommand);
 		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1 && !popup.isShowing(),
 			"collapsed Paste must dispatch exactly once and close the enclosing popup");
+
+		for (int attempt = 0; attempt < 4; attempt++) {
+			// Put focus on the competing opener through real input. A fast group
+			// click must not let the nested Escape restore that unrelated opener.
+			clickCommand(robot, tabOverflow);
+			GuiAcceptanceSupport.await(() -> tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+				instanceof JPopupMenu tabs && tabs.isShowing(), "tab overflow did not open in the nested Escape control");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(tabOverflow::isFocusOwner, "tab overflow did not own the preceding focus");
+			Point groupCenter = onEdt(overflow::getLocationOnScreen);
+			groupCenter.translate(overflow.getWidth() / 2, overflow.getHeight() / 2);
+			robot.mouseMove(groupCenter.x, groupCenter.y);
+			int delay = robot.getAutoDelay();
+			robot.setAutoDelay(0);
+			try {
+				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			} finally {
+				robot.setAutoDelay(delay);
+			}
+			GuiAcceptanceSupport.await(() -> popup.isShowing() && nestedArrow.isShowing(), "fast group click did not open");
+			clickCommand(robot, nestedArrow);
+			GuiAcceptanceSupport.await(nested::isShowing, "nested Paste menu did not open after fast group click");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !nested.isShowing() && !popup.isShowing() && overflow.isFocusOwner(),
+				"nested Escape did not restore the live group opener");
+			robot.keyPress(KeyEvent.VK_SPACE);
+			robot.keyRelease(KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> popup.isShowing()
+				&& tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+					instanceof JPopupMenu tabs && !tabs.isShowing(), "Space reopened the wrong ribbon menu");
+			assertEquals(before + 1, onEdt(() -> actions.count(actionId)).intValue(),
+				"nested menu opener or Escape/Space dispatched Paste");
+			pressEscape(robot);
+		}
+		for (boolean secondClick : new boolean[] {true, false}) {
+			// A busy UI may queue two real inputs before a native focus transfer is delivered.
+			clickCommand(robot, tabOverflow);
+			GuiAcceptanceSupport.await(() -> tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+				instanceof JPopupMenu tabs && tabs.isShowing(), "previous tab opener did not open");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(tabOverflow::isFocusOwner, "competing opener did not have focus");
+			Point center = onEdt(() -> {
+				Point p = overflow.getLocationOnScreen();
+				p.translate(overflow.getWidth() / 2, overflow.getHeight() / 2);
+				return p;
+			});
+			robot.mouseMove(center.x, center.y);
+			enqueueGroupGesture(robot, secondClick);
+			// A visible popup canceled by a mouse press may leave Swing focus on the root.
+			// Wait for the old tab to actually lose focus, not for a particular new owner.
+			GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing(),
+				secondClick ? "second click on a pending group opening must close it" : "Escape left a delayed group popup");
+			// A consumed release must not swallow a later separate click.
+			clickCommand(robot, overflow);
+			GuiAcceptanceSupport.await(popup::isShowing, "next distinct click did not reopen the group");
+			pressEscape(robot);
+			assertEquals(before + 1, onEdt(() -> actions.count(actionId)).intValue(), "disclosure dispatched Paste");
+		}
+	}
+
+	/** The Robot still sends native input. Only the EDT is held until both gestures have been sent. */
+	private static void enqueueGroupGesture(Robot robot, boolean secondClick) throws Exception {
+		var held = new java.util.concurrent.CountDownLatch(1);
+		var sent = new java.util.concurrent.CountDownLatch(1);
+		SwingUtilities.invokeLater(() -> {
+			held.countDown();
+			try {
+				if (!sent.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Robot did not send gestures");
+			} catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+		});
+		int delay = robot.getAutoDelay();
+		boolean autoWait = robot.isAutoWaitForIdle();
+		try {
+			assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS), "could not hold EDT for pending gesture");
+			robot.setAutoWaitForIdle(false);
+			robot.setAutoDelay(0);
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			if (secondClick) {
+				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			} else {
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+			}
+			java.awt.Toolkit.getDefaultToolkit().sync();
+		} finally {
+			sent.countDown();
+			robot.setAutoDelay(delay);
+			robot.setAutoWaitForIdle(autoWait);
+		}
+		robot.waitForIdle();
 	}
 
 	@Test
