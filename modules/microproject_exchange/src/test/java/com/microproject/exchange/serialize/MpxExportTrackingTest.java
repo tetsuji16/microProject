@@ -1152,6 +1152,8 @@ class MpxExportTrackingTest {
 			assertEquals(source.getName(), task.getName(), label + " name");
 			assertFalse(task.hasRealAssignments(), label + " has no resource");
 			assertEquals(0L, task.getWork(null), label + " work");
+			assertEquals(8L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(task.getDuration()),
+				label + " one-day duration");
 			assertEquals(splitDate(toModelTime(source.getStart())), splitDate(task.getStart()), label + " start");
 			assertEquals(splitDate(toModelTime(source.getFinish())), splitDate(task.getEnd()), label + " finish");
 		}
@@ -1161,6 +1163,8 @@ class MpxExportTrackingTest {
 		NormalTask task = taskNamed(project, "Task 1");
 		assertFalse(task.hasRealAssignments(), stage + " Task 1 has no resource");
 		assertEquals(0L, task.getWork(null), stage + " Task 1 work");
+		assertEquals(80L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(task.getDuration()),
+			stage + " Task 1 ten-day duration");
 		assertEquals("06/01/2006 08:00", splitDate(task.getStart()), stage + " Task 1 start");
 		assertEquals("19/01/2006 17:00", splitDate(task.getEnd()), stage + " Task 1 finish");
 		assertTrue(task.getTaskSplitIntervals().isEmpty(), stage + " Task 1 has no gap");
