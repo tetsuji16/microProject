@@ -2354,9 +2354,21 @@ public class DocumentFrame extends NamedFrame implements
 			topSpreadSheet.finishCurrentOperations();
 	}
 
+	/** Actual projection for this top pane. Task Sheet and Tracking share its Gantt model. */
+	com.microproject.node.transform.ViewConfiguration topTransformConfiguration() {
+		if (activeTopView instanceof GanttView gantt)
+			return gantt.getViewConfiguration();
+		return getTopViewId() == null ? null : com.microproject.node.transform.ViewConfiguration.getView(getTopViewId());
+	}
+
 	public void setComboBoxesViewName(String view) {
-		if (!Environment.isPlugin() && filterToolBarManager != null)
+		if (Environment.isPlugin() || filterToolBarManager == null) return;
+		if (activeTopView instanceof GanttView gantt && gantt.getViewConfiguration() != null
+				&& (gantt.getViewName().equals(view) || java.util.Objects.equals(view, getTopViewId()))) {
+			filterToolBarManager.bindDocumentView(gantt.getViewConfiguration());
+		} else {
 			filterToolBarManager.setComboBoxesViewName(view);
+		}
 	}
 
 	public void showWaitCursor(boolean show) {

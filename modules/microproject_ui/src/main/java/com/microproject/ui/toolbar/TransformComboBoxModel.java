@@ -76,13 +76,20 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 	}
 	
 	
+	private boolean documentOwned;
+
 	public void setView(ViewConfiguration view){
+		setView(view, false);
+	}
+
+	void setView(ViewConfiguration view, boolean documentOwned){
+		this.documentOwned = documentOwned;
 		if (view==null) return;
 		int max=getSize()-1;
 		if (max>=0) fireIntervalRemoved(this,0,max);
 		this.view=view;
 		factories=transformList.getFactories(view,stype);
-		selected=viewMap.get(view);
+		selected=documentOwned ? null : viewMap.get(view);
 		if (selected==null){
 			ViewTransformer transformer=view.getTransform();
 			switch (type) {
@@ -96,7 +103,7 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 				selected=transformList.getFactory(transformer.getUserFilterId());
 				break;
 			}
-			viewMap.put(view,selected);
+			if (!documentOwned) viewMap.put(view,selected);
 		}
 		int max2=getSize()-1;
 		if (max2>=0) fireIntervalAdded(this,0,max2);
@@ -139,7 +146,7 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 	public void setSelectedItem(Object obj) {
 		selected=(CommonTransformFactory)obj;
 		if (view != null && selected != null) {
-			viewMap.put(view,selected);
+			if (!documentOwned) viewMap.put(view,selected);
 		}
 	}
 
