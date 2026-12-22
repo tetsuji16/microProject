@@ -127,8 +127,14 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 	}
 
 	public void preview() {
-		getPrintPreviewFrame().pack();
-		getPrintPreviewFrame().setVisible(true);
+		synchronized (this) { previewOpen = true; }
+		try {
+			getPrintPreviewFrame().pack();
+			getPrintPreviewFrame().setVisible(true);
+		} catch (RuntimeException | Error failure) {
+			previewClosed();
+			throw failure;
+		}
 	}
 
 	public void print() {
@@ -174,13 +180,11 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 							Alert.error(e.getMessage());
 						}catch (Exception e) {
 							logger.log(Level.WARNING, "Graph print job failed", e);
-						} finally {
-							cleanUp();
 						}
 						return null;
 					}
 				});
-				jobQueue.schedule(j);
+				scheduleRetainedOutput(j, jobQueue);
 				jobScheduled = true;
 			}
 		} catch (PrinterException e) {
@@ -217,8 +221,50 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 		return renderer;
 	}
 
-	/** Releases resources retained by the renderer after this pageable is no longer used. */
+	private boolean previewOpen, resourcesReleased;
+	private int outputJobs;
+
+	/** The live preview and each queued output are independent owners of the projection. */
+	public void scheduleRetainedOutput(Job job, JobQueue queue) {
+		var completed = new java.util.concurrent.atomic.AtomicBoolean();
+		synchronized (this) {
+			if (resourcesReleased) throw new IllegalStateException("Pageable is closed");
+			outputJobs++;
+		}
+		Runnable finish = () -> {
+			synchronized (this) {
+				if (!completed.compareAndSet(false, true)) return;
+				outputJobs--;
+			}
+			cleanUp();
+		};
+		try {
+			// Distinct user-approved files/printouts must not coalesce by a shared UI label.
+			job.setQueueAdmissionKey("pageable-output-" + java.util.UUID.randomUUID());
+			job.addCompletionRunnable(finish);
+			if (!queue.trySchedule(job))
+				throw new IllegalStateException("Pageable output was not admitted");
+		} catch (RuntimeException | Error failure) {
+			finish.run();
+			throw failure;
+		}
+	}
+
+	void previewClosed() {
+		synchronized (this) { previewOpen = false; }
+		cleanUp();
+	}
+
 	public void cleanUp() {
+		synchronized (this) {
+			if (previewOpen || outputJobs != 0 || resourcesReleased) return;
+			resourcesReleased = true;
+		}
+		// Resource cleanup may dispatch to the UI; never hold this lock across that call.
+		releaseResources();
+	}
+
+	protected void releaseResources() {
 		if (renderer instanceof com.microproject.ui.export.svg.NetworkSVGRenderer networkRenderer)
 			networkRenderer.cleanUp();
 	}

@@ -115,6 +115,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 
 | ID | 操作ユースケース | 合格条件 |
 |---|---|---|
+| RibbonReportGanttOutput | レポートタブからガントチャート出力を選ぶ | 現在の文書のガントを印刷プレビューで表示し、レポートを維持する |
 | RibbonReportDashboards / RibbonReportResources / RibbonReportInProgress / RibbonReportCustom | レポートギャラリーから既存レポートを開く | 選んだレポートが表示される |
 | RibbonReportRecent | 今セッションで開いたレポートを再表示 | 直近のレポートが開く |
 | RibbonReport | レポート一覧を表示 | レポート画面が表示される |
