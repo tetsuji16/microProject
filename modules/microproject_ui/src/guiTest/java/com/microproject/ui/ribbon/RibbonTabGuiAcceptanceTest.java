@@ -134,7 +134,7 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
-	void directRecentReportsDismissesWithoutSelectingAReport() throws Exception {
+	void directRecentReportsDismissAndReopenWithMouseAndKeyboard() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
 			frame = fixture.window;
@@ -182,7 +182,74 @@ class RibbonTabGuiAcceptanceTest {
 			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT, onEdt(fixture.manager::getTopViewId),
 				"dismissal must not run a recent report or change the active view");
 			assertTrue(repeatClosed, "second click left a visible popup or reopened one");
+
+			// Selecting a real item must close the popup, change the document's view,
+			// and allow reopening without reusing a stale reference across ribbon layouts.
+			fixture.restoreGanttView();
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton mouseTrigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(mouseTrigger);
+			clickCommand(robot, mouseTrigger);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(mouseTrigger) != null),
+				"Recent Reports did not reopen from Gantt");
+			javax.swing.JMenuItem item = onEdt(() -> recentReportItem(showingRecentPopup(mouseTrigger)));
+			assertNotNull(item, "Recent Reports must offer the actual seeded report");
+			clickCommand(robot, item);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(mouseTrigger) == null
+				&& "Report".equals(fixture.manager.getTopViewId())), "mouse selection did not close Recent and activate Report");
+
+			fixture.restoreGanttView();
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton keyboardTrigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(keyboardTrigger);
+			assertTrue(onEdt(keyboardTrigger::isFocusable), "direct Recent Reports has no keyboard focus route");
+			for (int step = 0; step < 90 && !onEdt(keyboardTrigger::isFocusOwner); step++) tapRecentKey(robot, KeyEvent.VK_TAB);
+			assertTrue(onEdt(keyboardTrigger::isFocusOwner), "physical Tab could not reach Recent Reports");
+			tapRecentKey(robot, KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) != null),
+				"Space did not open Recent Reports");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) == null
+				&& keyboardTrigger.isFocusOwner() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape did not return focus to the same live Recent Reports opener");
+			assertEquals("Gantt", onEdt(fixture.manager::getTopViewId), "Escape must not activate a report");
+			tapRecentKey(robot, KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) != null),
+				"Space did not reopen after Escape");
+			tapRecentKey(robot, KeyEvent.VK_DOWN);
+			GuiAcceptanceSupport.await(() -> recentState(() -> java.util.Arrays.asList(MenuSelectionManager.defaultManager().getSelectedPath())
+				.contains(recentReportItem(showingRecentPopup(keyboardTrigger)))), "Down did not select the actual report item");
+			tapRecentKey(robot, KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) == null
+				&& "Report".equals(fixture.manager.getTopViewId())), "Enter did not close Recent and activate Report");
 		}
+	}
+
+	private static boolean recentState(java.util.concurrent.Callable<Boolean> read) {
+		try { return onEdt(read); } catch (Exception error) { throw new AssertionError(error); }
+	}
+
+	private static void tapRecentKey(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.waitForIdle();
+	}
+
+	private static JPopupMenu showingRecentPopup(AbstractButton trigger) {
+		if (trigger.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu popup && popup.isShowing())
+			return popup;
+		for (var selected : MenuSelectionManager.defaultManager().getSelectedPath())
+			if (selected instanceof JPopupMenu popup && popup.isShowing() && popup.getInvoker() == trigger)
+				return popup;
+		return null;
+	}
+
+	private static javax.swing.JMenuItem recentReportItem(JPopupMenu popup) {
+		if (popup == null) return null;
+		String text = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("RibbonReport.text");
+		for (var component : popup.getComponents())
+			if (component instanceof javax.swing.JMenuItem item && text.equals(item.getText())) return item;
+		return null;
 	}
 
 	/** Exercise the actual split body vs its arrow, then shrink the same ribbon to a command overflow. */
