@@ -8659,6 +8659,75 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void taskSheetSortsTheVisibleGanttProjection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousRibbonUi = Environment.isRibbonUI();
+		previousNewLook = Environment.isNewLook();
+		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("task-sheet-sorting", undo), undo);
+		project.initialize(false, false);
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
+		NormalTask later = project.createScriptedTask();
+		later.setName("Later");
+		NormalTask earlier = project.createScriptedTask();
+		earlier.setName("Earlier");
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long start = project.getStart();
+		later.setStart(start + 2 * day);
+		earlier.setStart(start + day);
+		project.recalculate();
+		List<String> outline = List.of("Later", "Earlier");
+		List<String> byStart = List.of("Earlier", "Later");
+		assertEquals(outline, taskOrder(project));
+		assertTrue(earlier.getStart() < later.getStart());
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "project not ready");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
+		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "View tab not selected");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonTaskSheet"));
+		GuiAcceptanceSupport.await(() -> "TaskSheet".equals(manager.getTopViewId())
+			&& activeSheetShows(outline), "visible Task Sheet did not open in outline order");
+		boolean dirtyBefore = project.needsSaving();
+		chooseSortGalleryItem(robot, "RibbonSortStartDate");
+		GuiAcceptanceSupport.await(() -> activeSheetShows(byStart), "Start Date did not sort the visible Task Sheet");
+		chooseSortGalleryItem(robot, "RibbonSortId");
+		GuiAcceptanceSupport.await(() -> activeSheetShows(outline), "ID did not restore the visible Task Sheet order");
+		openSortBy(robot);
+		JComboBox<?> choice = findShowingTransformCombo("Sorter.StartDate");
+		int startIndex = -1;
+		for (int i = 0; i < choice.getItemCount(); i++) {
+			if (choice.getItemAt(i) instanceof CommonTransformFactory factory && "Sorter.StartDate".equals(factory.getId())) {
+				startIndex = i;
+				break;
+			}
+		}
+		assertTrue(startIndex >= 0, "Start Date must be offered in Sort By");
+		GuiAcceptanceSupport.selectComboBoxItem(robot, choice, startIndex);
+		Dialog dialog = (Dialog) java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+		click(robot, findShowingButtonByText(dialog, javax.swing.UIManager.getString("OptionPane.okButtonText")));
+		GuiAcceptanceSupport.await(() -> activeSheetShows(byStart), "Sort By did not reorder the visible Task Sheet");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonGantt"));
+		GuiAcceptanceSupport.await(() -> MenuActionConstants.ACTION_GANTT.equals(manager.getTopViewId())
+			&& activeSheetShows(byStart), "returning to Gantt lost the sorted rows");
+		assertEquals(outline, taskOrder(project), "sorting the view must not reorder the project");
+		assertEquals(dirtyBefore, project.needsSaving(), "sorting the view must not dirty the project");
+	}
+
+	private boolean activeSheetShows(List<String> expected) {
+		SpreadSheet active = manager.getCurrentFrame().getActiveSpreadSheet();
+		return active != null && active.isShowing() && expected.equals(visibleTaskOrder(active));
+	}
+
+	@Test
 	void physicalTaskSortSupportsAscendingStartAndDescendingFinishForViewAndOutline() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousRibbonUi = Environment.isRibbonUI();
@@ -9894,10 +9963,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	/** Opens the View > Sort gallery and picks its Sort By item, which opens the generic Sort dialog. */
 	private void openSortBy(Robot robot) throws Exception {
+		chooseSortGalleryItem(robot, "RibbonSortBy");
+	}
+
+	private void chooseSortGalleryItem(Robot robot, String command) throws Exception {
 		click(robot, findShowingButtonByCommand("RibbonChooseSort"));
-		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow("RibbonSortBy") != null,
-			"the Sort gallery did not open its popup with the Sort By item");
-		click(robot, showingButtonInAnyWindow("RibbonSortBy"));
+		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow(command) != null,
+			"the Sort gallery did not expose " + command);
+		click(robot, showingButtonInAnyWindow(command));
 	}
 
 	private static AbstractButton showingButtonInAnyWindow(String command) {
