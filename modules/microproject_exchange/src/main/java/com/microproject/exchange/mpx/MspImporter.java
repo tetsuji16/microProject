@@ -603,14 +603,17 @@ public class MspImporter {
 					long start = parseMspdiWallTime(xmlChildText(row, "Start", namespace));
 					long finish = parseMspdiWallTime(xmlChildText(row, "Finish", namespace));
 					Long rowWork = parseMspdiDuration(xmlChildText(row, "Value", namespace));
-					if (finish <= start || rowWork == null || rowWork.longValue() < 0L)
+					boolean omitted = rowWork == null && !state.isNativeMpoSnapshot() && "-65535".equals(rawResourceUid)
+						&& java.util.Objects.equals(work, 0L) && java.util.Objects.equals(actual, 0L)
+						&& java.util.Objects.equals(remaining, 0L) && xmlDirectChildren(row, "Value", namespace).isEmpty();
+					if (finish <= start || rowWork == null && !omitted || rowWork != null && rowWork.longValue() < 0L)
 						throw new IllegalArgumentException("Custom MSPDI work row has invalid bounds or value");
 					intervals.add(new MpxImportState.RawMspdiWorkInterval(Integer.parseInt(rawType),
-						start, finish, rowWork.longValue()));
+						start, finish, omitted ? 0L : rowWork.longValue(), omitted));
 				}
 			}
 			if (result.put(Long.valueOf(uid), new MpxImportState.RawMspdiAssignmentWork(
-				assignmentStart, assignmentFinish, assignmentStop, work, actual, remaining, intervals)) != null)
+				assignmentStart, assignmentFinish, assignmentStop, work, actual, remaining, intervals, "-65535".equals(rawResourceUid))) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate assignment UIDs");
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
@@ -1192,6 +1195,46 @@ public class MspImporter {
 		return mpxTask.getBaselineDuration(snapshotId);
 	}
 	
+	/** Only a lone, unstarted, explicitly zero-effort placeholder can encode schedule instead of labor. */
+	private boolean scheduleOnlySplit(org.mpxj.Task source, ResourceAssignment row, NormalTask task) {
+		if (!state.isMspdi() || state.isNativeMpoSnapshot() || row.getUniqueID() == null
+				|| !isUnassignedAssignment(row)) return false;
+		var raw = state.getRawMspdiAssignmentWork(row.getUniqueID().longValue());
+		if (raw == null || !raw.explicitUnassignedResource() || !java.util.Objects.equals(raw.work(), 0L) || !java.util.Objects.equals(raw.actualWork(), 0L)
+				|| !java.util.Objects.equals(raw.remainingWork(), 0L) || raw.intervals().isEmpty()) return false;
+		boolean shape = source.getResourceAssignments().size() == 1 && !source.getSummary()
+			&& source.getStart() != null && source.getFinish() != null && !task.isManuallyScheduled()
+			&& row.getActualStart() == null && row.getActualFinish() == null
+			&& absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK))
+			&& absentOrZeroWork(source.getCachedValue(TaskField.REMAINING_WORK))
+			&& absentOrZeroWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))
+			&& !hasRows(row.getRawTimephasedActualOvertimeWork()) && !hasRows(row.getRawTimephasedRemainingOvertimeWork())
+			&& !source.getExternalTask() && source.getActualStart() == null && source.getActualFinish() == null
+			&& source.getPercentageComplete() != null && source.getPercentageComplete().doubleValue() == 0D
+			&& source.getCachedValue(TaskField.WORK) instanceof Duration declared && declared.getDuration() == 0D
+			&& !task.getImportedTaskSplitIntervals().isEmpty() && raw.start() != null && raw.finish() != null
+			&& raw.start().longValue() == MpxDates.toModelWallTime(source.getStart())
+			&& raw.finish().longValue() == MpxDates.toModelWallTime(source.getFinish());
+		long total = 0L, previous = raw.start() == null ? 0L : raw.start();
+		if (shape) {
+			var calendar = task.getEffectiveWorkCalendar();
+			for (var interval : raw.intervals()) {
+				long working = calendar.compare(interval.finish(), interval.start(), false);
+				if (interval.type() != 1 || interval.start() < previous || interval.finish() > raw.finish()
+						|| interval.omitted() && working != 0L || interval.work() > 0L && interval.work() != working) {
+					shape = false;
+					break;
+				}
+				total = Math.addExact(total, interval.work());
+				previous = interval.finish();
+			}
+			shape &= total > 0L && total == task.getDurationMillis();
+		}
+		if (!shape && raw.intervals().stream().anyMatch(MpxImportState.RawMspdiWorkInterval::omitted))
+			throw new IllegalArgumentException("Missing MSPDI work value outside a proven nonworking split bucket");
+		return shape;
+	}
+
 	protected void importAssignments(org.mpxj.Task mpxTask, Task task) {
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			boolean unassigned = isUnassignedAssignment(mpxAssignment);
@@ -1205,7 +1248,12 @@ public class MspImporter {
 				if (assignment == null)
 					throw new IllegalStateException("Task is missing its default assignment before source work import");
 				assignment.setWork(0L, null);
-				if (legacy == null) converter.from(mpxAssignment, assignment, state, task, 0);
+				if (legacy == null && scheduleOnlySplit(mpxTask, mpxAssignment, (NormalTask) task)) {
+					// Task gaps already came from MPXJ's working periods. The positive buckets describe
+					// elapsed schedule, not resource effort. Do retain ordinary assignment identity/details.
+					assignment.setNotes(mpxAssignment.getNotes());
+					assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
+				} else if (legacy == null) converter.from(mpxAssignment, assignment, state, task, 0);
 				else converter.fromLegacyAggregate(mpxAssignment, assignment, state, task);
 			} else {
 				assignment = Assignment.getInstance(task, ResourceImpl.getUnassignedInstance(), 0, 0);
@@ -1254,7 +1302,8 @@ public class MspImporter {
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			if (mpxAssignment.getUniqueID() != null && legacyRows.containsKey(mpxAssignment.getUniqueID().longValue())) return;
 			if (!isUnassignedAssignment(mpxAssignment)
-					|| com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+					|| (com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment)
+						&& !scheduleOnlySplit(mpxTask, mpxAssignment, normalTask)))
 				return; // imported source work already shapes the default assignment
 			if (markedMilestone && (com.microproject.exchange.mpxj.MpxjApi.workContourId(mpxAssignment) != 0
 					|| hasExplicitCurrentWorkRows(mpxAssignment)))
@@ -1274,8 +1323,12 @@ public class MspImporter {
 		// MPO's regular unassigned leaf Work is in the native task extension. Marked
 		// milestones use the same embedded Task/Work as standalone MSPDI so legacy
 		// readers do not encounter a sidecar value they would refuse to load.
+		// Microsoft Project keeps a placeholder assignment for a task without resources, and in
+		// MPP its Work is duration-based; the task's own Work (0 hours when no resource is
+		// assigned) is what Project shows. Read that instead of keeping the 1-day constructor work.
 		Duration sourceWork = sourceLeaf && state.isMspdi() && (importMspdiUnassignedWork || markedMilestone)
-			? declaredUnassignedWork(mpxTask) : null;
+			? declaredUnassignedWork(mpxTask)
+			: sourceLeaf && reader instanceof MPPReader ? declaredMppTaskWork(mpxTask) : null;
 		if (markedMilestone && sourceWork == null)
 			return; // retain the legacy fallback if neither row declared Work
 		long work = sourceWork != null
@@ -1290,7 +1343,7 @@ public class MspImporter {
 		// Keeping the total but discarding declared actual work would incorrectly turn it
 		// all into remaining work. Restore the flat assignment's completion prefix only
 		// when the explicitly stored totals and stop agree; leave contours and split tasks alone.
-		if (sourceWork != null && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty()) {
+		if (sourceWork != null && state.isMspdi() && mpxTask.getStart() != null && normalTask.getTaskSplitIntervals().isEmpty()) {
 			if (markedMilestone) restoreMarkedMilestoneStop(mpxTask, assignment, work);
 			else if (work > 0L) restoreUnassignedActualWork(mpxTask, assignment, work);
 		}
@@ -1521,6 +1574,7 @@ public class MspImporter {
 		if (importMspdiUnassignedWork || mpxProjectFile == null || !state.isMspdi()) return;
 		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
 		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (state.getTask(source) instanceof NormalTask split && restoreNativeZeroEffortSplit(source, split)) continue;
 			if (!(state.getTask(source) instanceof NormalTask target) || !target.isNormal()
 					|| target.isWbsParent() || target.isSubproject() || target.isExternal()
 					|| target.isInactiveTask() || target.isManuallyScheduled()
@@ -1582,6 +1636,26 @@ public class MspImporter {
 		}
 	}
 
+	// Native MPO's split sidecar owns the shape. The embedded flat placeholder's
+	// explicit zero Units must survive the initial one-day constructor fallback.
+	private boolean restoreNativeZeroEffortSplit(org.mpxj.Task source, NormalTask task) {
+		if (!state.isNativeMpoSnapshot() || !task.isNormal() || task.isWbsParent() || task.isSubproject()
+				|| task.isExternal() || task.hasRealAssignments() || task.getImportedTaskSplitIntervals().isEmpty()
+				|| task.getWork(null) != 0L || task.getActualStart() != 0L || task.getPercentComplete() != 0D
+				|| task.getAssignments().size() != 1 || source.getResourceAssignments().size() != 1) return false;
+		var row = source.getResourceAssignments().getFirst();
+		var raw = row.getUniqueID() == null ? null : state.getRawMspdiAssignmentWork(row.getUniqueID().longValue());
+		if (raw == null || !raw.explicitUnassignedResource() || !raw.intervals().isEmpty()
+				|| raw.work() != null && raw.work() != 0L || raw.actualWork() != null && raw.actualWork() != 0L
+				|| raw.remainingWork() != null && raw.remainingWork() != 0L
+				|| !(row.getCachedValue(AssignmentField.ASSIGNMENT_UNITS) instanceof Number units)
+				|| units.doubleValue() != 0D || !org.mpxj.WorkContour.FLAT.equals(row.getWorkContour())) return false;
+		Assignment assignment = task.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (assignment == null) return false;
+		assignment.forceUnits(0D);
+		return true;
+	}
+
 	private static boolean hasExplicitCurrentWorkRows(ResourceAssignment row) {
 		return hasRows(row.getRawTimephasedPlannedWork())
 			|| hasRows(row.getRawTimephasedActualRegularWork())
@@ -1601,6 +1675,12 @@ public class MspImporter {
 	private static long explicitWorkMillis(Object value, org.mpxj.TimeUnitDefaultsContainer defaults) {
 		return value instanceof Duration work && Double.isFinite(work.getDuration()) && work.getDuration() >= 0D
 			? com.microproject.datatype.Duration.millis(MpxUtils.toMillis(work, defaults)) : -1L;
+	}
+
+	/** The task Work stored in an MPP file; the placeholder assignment's Work is not used. */
+	private static Duration declaredMppTaskWork(org.mpxj.Task mpxTask) {
+		return mpxTask.getCachedValue(TaskField.WORK) instanceof Duration taskWork && taskWork.getDuration() >= 0D
+			? taskWork : null;
 	}
 
 	private static Duration declaredUnassignedWork(org.mpxj.Task mpxTask) {

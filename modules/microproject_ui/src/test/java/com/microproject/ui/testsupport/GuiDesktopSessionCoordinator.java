@@ -115,21 +115,42 @@ public final class GuiDesktopSessionCoordinator {
 			"-ExecutionPolicy", "Bypass", "-File", script.toString(), "-TargetPid", processId,
 			"-Watch", "-LogFile", eventLog.toString(), "-DiagnosticLogFile", diagnosticLog.toString()).redirectErrorStream(true)
 			.redirectOutput(processLog.toFile()).start();
+		return awaitMonitorStartup(monitor, eventLog, diagnosticLog, processLog, startupStarted, Duration.ofSeconds(30));
+	}
+
+	static ForegroundMonitor awaitMonitorStartup(Process monitor, Path eventLog, Path diagnosticLog, Path processLog,
+			long startupStarted, Duration startupTimeout) throws IOException, InterruptedException {
+		// Own the child from launch until a ready handle is returned, including failed/aborted startup.
+		var owner = new ForegroundMonitor(monitor, eventLog, processLog);
 		try {
-			TestAwait.awaitTrue(() -> !monitor.isAlive() || logContains(diagnosticLog, "monitorStarted="),
-				Duration.ofSeconds(30), "the desktop monitor to start");
-		} catch (AssertionError timedOut) {
-			// reported below with the process state
+			try {
+				TestAwait.awaitTrue(() -> !monitor.isAlive() || logContains(diagnosticLog, "monitorStarted="),
+					startupTimeout, "the desktop monitor to start");
+			} catch (AssertionError timedOut) {
+				// Recheck the marker and process together at the deadline.
+			}
+			if (monitor.isAlive() && logContains(diagnosticLog, "monitorStarted=")) return owner;
+			long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startupStarted);
+			String state = monitor.isAlive() ? "still running" : "exited with code " + monitor.exitValue();
+			throw new IOException("GUI environment monitor did not report ready within " + elapsedMillis
+				+ " ms (process " + state + "; log=" + processLog + ")");
+		} catch (IOException | InterruptedException | RuntimeException | Error startupFailure) {
+			try {
+				owner.close();
+			} catch (IOException | InterruptedException | RuntimeException cleanupFailure) {
+				startupFailure.addSuppressed(cleanupFailure);
+			}
+			if (startupFailure instanceof InterruptedException) Thread.currentThread().interrupt();
+			if (startupFailure instanceof IOException && Files.exists(processLog)) {
+				try {
+					String output = owner.processDiagnostics().strip();
+					if (!output.isEmpty()) startupFailure.addSuppressed(new IOException("Desktop monitor output: " + output));
+				} catch (IOException diagnosticFailure) {
+					startupFailure.addSuppressed(diagnosticFailure);
+				}
+			}
+			throw startupFailure;
 		}
-		if (monitor.isAlive() && logContains(diagnosticLog, "monitorStarted=")) {
-			return new ForegroundMonitor(monitor, eventLog, processLog);
-		}
-		long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startupStarted);
-		String processState = monitor.isAlive() ? "still running" : "exited with code " + monitor.exitValue();
-		monitor.destroyForcibly();
-		String failureOutput = Files.exists(processLog) ? Files.readString(processLog, StandardCharsets.UTF_8) : "no process output";
-		throw new IOException("GUI environment monitor did not report ready within " + elapsedMillis + " ms (process "
-			+ processState + "; log=" + processLog + "): " + failureOutput.trim());
 	}
 
 	static boolean logContains(Path log, String marker) {
@@ -273,12 +294,36 @@ public final class GuiDesktopSessionCoordinator {
 
 		@Override
 		public void close() throws IOException, InterruptedException {
+			if (!process.isAlive()) return;
+			InterruptedException interrupted = null;
 			process.destroy();
-			if (!process.waitFor(2, TimeUnit.SECONDS)) {
-				process.destroyForcibly();
-				if (!process.waitFor(2, TimeUnit.SECONDS)) {
-					throw new IOException("GUI environment monitor did not terminate: " + process.pid());
+			try {
+				if (process.waitFor(2, TimeUnit.SECONDS)) return;
+			} catch (InterruptedException waitInterrupted) {
+				interrupted = waitInterrupted;
+			}
+			// destroyForcibly() can return before the child releases its redirected log on Windows.
+			process.destroyForcibly();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+			while (process.isAlive()) {
+				long remaining = deadline - System.nanoTime();
+				if (remaining <= 0) break;
+				try {
+					process.waitFor(remaining, TimeUnit.NANOSECONDS);
+					break;
+				} catch (InterruptedException waitInterrupted) {
+					if (interrupted == null) interrupted = waitInterrupted;
+					else interrupted.addSuppressed(waitInterrupted);
 				}
+			}
+			if (process.isAlive()) {
+				IOException stillAlive = new IOException("GUI environment monitor did not terminate: " + process.pid());
+				if (interrupted == null) throw stillAlive;
+				interrupted.addSuppressed(stillAlive);
+			}
+			if (interrupted != null) {
+				Thread.currentThread().interrupt();
+				throw interrupted;
 			}
 		}
 	}
