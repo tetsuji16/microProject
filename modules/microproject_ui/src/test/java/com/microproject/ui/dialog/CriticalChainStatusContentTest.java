@@ -27,6 +27,10 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -92,7 +96,8 @@ class CriticalChainStatusContentTest {
 		String planned = "30" + UsabilityStrings.text("ccpm.summary.minute");
 		String remaining = MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25);
 		assertEquals(MessageFormat.format(UsabilityStrings.text("ccpm.status"), 2, recommendation) + " "
-			+ MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"), remaining, planned, BufferStatus.RED),
+			+ MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"), remaining, planned,
+				UsabilityStrings.text("ccpm.bufferChartRed")),
 			ResourceLevelingDialogBox.ccpmPreviewText(result));
 	}
 
@@ -108,10 +113,13 @@ class CriticalChainStatusContentTest {
 			var scene = CriticalChainGraphScene.from(null, result);
 			var graph = new CriticalChainGraphPanel(null);
 			graph.setAnalysis(result);
-			assertDetail(graph, scene.node("project-buffer"), "8" + UsabilityStrings.text("ccpm.summary.hour") + " GREEN");
-			assertDetail(graph, scene.node("feeding-buffer:1"), "30" + UsabilityStrings.text("ccpm.summary.minute") + " AMBER");
+			assertDetail(graph, scene.node("project-buffer"), "8" + UsabilityStrings.text("ccpm.summary.hour") + " "
+				+ UsabilityStrings.text("ccpm.bufferChartGreen"));
+			assertDetail(graph, scene.node("feeding-buffer:1"), "30" + UsabilityStrings.text("ccpm.summary.minute") + " "
+				+ UsabilityStrings.text("ccpm.bufferChartAmber"));
 			assertDetail(graph, scene.node("resource-buffer:2"),
-				MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25) + " RED");
+				MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25) + " "
+				+ UsabilityStrings.text("ccpm.bufferChartRed"));
 		});
 	}
 
@@ -120,6 +128,35 @@ class CriticalChainStatusContentTest {
 		var hover = new MouseEvent(graph, MouseEvent.MOUSE_MOVED, 0, 0,
 			node.bounds().x() + 5, node.bounds().y() + 5, 0, false);
 		assertEquals(node.title() + " (" + expected + ")", graph.getToolTipText(hover));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "en,Safe,Attention,Action required", "ja,安全,注意,対策が必要" })
+	@ResourceLock(Resources.LOCALE)
+	void previewAndNetworkShowTheBufferStatusInTheUiLanguage(String language, String green, String amber, String red)
+			throws Exception {
+		var previous = Locale.getDefault();
+		try {
+			Locale.setDefault(Locale.forLanguageTag(language));
+			SwingUtilities.invokeAndWait(() -> {
+				var words = Map.of(BufferStatus.GREEN, green, BufferStatus.AMBER, amber, BufferStatus.RED, red);
+				for (BufferStatus status : BufferStatus.values()) {
+					var result = analysis(new Buffer(60_000L, 30_000L, 30_000L, .5, status));
+					var graph = new CriticalChainGraphPanel(null);
+					graph.setAnalysis(result);
+					var node = CriticalChainGraphScene.from(null, result).node("project-buffer");
+					var hover = new MouseEvent(graph, MouseEvent.MOUSE_MOVED, 0, 0,
+						node.bounds().x() + 5, node.bounds().y() + 5, 0, false);
+					for (String shown : List.of(ResourceLevelingDialogBox.ccpmPreviewText(result), node.detail(),
+							graph.getToolTipText(hover))) {
+						assertTrue(shown.contains(words.get(status)), shown);
+						for (BufferStatus raw : BufferStatus.values()) assertFalse(shown.contains(raw.name()), shown);
+					}
+				}
+			});
+		} finally {
+			Locale.setDefault(previous);
+		}
 	}
 
 	@Test
