@@ -442,6 +442,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	private void applyDuration(long duration, boolean invalidateDependents) {
 		importedUnassignedWork = null;
+		boolean elapsed = Duration.isElapsed(duration);
 		rememberDurationDisplayUnit(duration);
 		estimated = Duration.isEstimated(duration);
 		duration = Duration.millis(duration);
@@ -455,11 +456,25 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (duration < actualDurationMillis) // if reducing duration to shorter than the current actual duration
 			setPercentComplete(1);
 		long remainingDuration = duration - actualDurationMillis;
+		Assignment zeroWorkPlaceholder = elapsed || duration <= 0L ? null : manualZeroWorkPlaceholder();
 		getSchedulingRule().adjustRemainingDuration(this, remainingDuration, true);
+		// A rate of 0 collapses the assignment above, but a manual placeholder still spans its task.
+		if (zeroWorkPlaceholder != null)
+			zeroWorkPlaceholder.setZeroWorkPlaceholderDuration(duration);
 		applyDurationToCurrentDates(duration);
 		if (isInitialized() && invalidateDependents)
 			markAllDependentTasksAsNeedingRecalculation(true);
 	}
+
+	/** Must be read after the raw duration is set: a task returning from 0 is a milestone until then. */
+	private Assignment manualZeroWorkPlaceholder() {
+		if (!isManuallyScheduled() || Environment.isImporting())
+			return null;
+		Assignment placeholder = manualUnassignedWorkEditPlaceholder();
+		return placeholder != null && placeholder.getUnits() == 0D && placeholder.getDelay() == 0L
+				? placeholder : null;
+	}
+
 	public void setDuration(long duration, FieldContext fieldContext) {
 		if (FieldContext.isTaskSheetUpdate(fieldContext)) {
 			TaskSheetScheduleWorkflow.applyDuration(this, duration);
