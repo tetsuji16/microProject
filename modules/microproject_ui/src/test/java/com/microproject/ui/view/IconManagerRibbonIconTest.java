@@ -779,6 +779,26 @@ class IconManagerRibbonIconTest {
 		return keys;
 	}
 
+	@Test
+	void helpAndAboutUseTheCurrentApplicationArtwork() {
+		var expected = IconManager.getIcon("application.icon");
+		assertNotNull(expected);
+		int width = expected.getIconWidth();
+		int height = expected.getIconHeight();
+		assertTrue(width > 0 && height > 0);
+		var app = paint(expected, width, height);
+		for (String key : java.util.List.of("logo.microProject", "logo.microProject.ribbon")) {
+			var logo = IconManager.getIcon(key);
+			assertNotNull(logo, key);
+			assertEquals(width, logo.getIconWidth(), key);
+			assertEquals(height, logo.getIconHeight(), key);
+			var actual = paint(logo, width, height);
+			org.junit.jupiter.api.Assertions.assertArrayEquals(
+				app.getRGB(0, 0, width, height, null, 0, width),
+				actual.getRGB(0, 0, width, height, null, 0, width), key);
+		}
+	}
+
 	static Stream<String> auxiliaryRibbonIconKeys() {
 		Set<String> standardKeys = standardRibbonKeys();
 		return Stream.of("ribbon.save", "ribbon.open", "ribbon.print", "ribbon.pdf", "ribbon.insertRecurring",
