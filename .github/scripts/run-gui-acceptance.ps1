@@ -909,6 +909,7 @@ try {
     $supplementalTests = @(
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissAndReopenWithMouseAndKeyboard',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.splitAndCommandDisclosuresDoNotDispatchOnDismissal',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.largeGanttCaptionSurvivesArrowRolloverAndOpenMenu',
