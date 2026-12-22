@@ -4489,7 +4489,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return;
 			}
 			com.microproject.node.transform.ViewConfiguration view =
-				transformConfiguration(frame, TransformComboBoxModel.SORTER);
+				frame.topTransformConfiguration();
 			if (view == null || view.getTransform() == null) {
 				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-sortable-view"));
 				return;
@@ -4598,7 +4598,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private void clearHighlight() {
 		DocumentFrame frame = getCurrentFrame();
 		com.microproject.node.transform.ViewConfiguration view = frame == null || frame.getTopViewId() == null
-			? null : com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+			? null : frame.topTransformConfiguration();
 		if (view == null || view.getTransform() == null)
 			return;
 		setMeAsLastGraphicManager();
@@ -4709,7 +4709,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			// First scope: the task table beside the Gantt chart and the Task Sheet.
 			com.microproject.node.transform.ViewConfiguration view = !ACTION_GANTT.equals(viewId)
 				&& !ACTION_TRACKING_GANTT.equals(viewId) && !ACTION_TASK_SHEET.equals(viewId)
-				? null : com.microproject.node.transform.ViewConfiguration.getView(viewId);
+				? null : frame.topTransformConfiguration();
 			com.microproject.node.transform.TransformList list = com.microproject.node.transform.TransformList.getInstance("user_filters");
 			if (view == null || view.getTransform() == null || list == null)
 				return List.of();
@@ -4722,7 +4722,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private com.microproject.node.transform.ViewTransformer highlightTransformer() {
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view = frame == null || frame.getTopViewId() == null
-				? null : com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				? null : frame.topTransformConfiguration();
 			return view == null ? null : view.getTransform();
 		}
 
@@ -5829,14 +5829,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame == null) return null;
 		if (type == TransformComboBoxModel.FILTER && frame.getNamedFilterChart() != null)
 			return frame.getNamedFilterChart().getFilterConfiguration();
-		String viewId = frame.getTopViewId();
-		// Gantt, Tracking Gantt and Task Sheet are presentations of the same live row cache.
-		// Its sort owner is the name used to build the projection, not its ribbon presentation ID.
-		if (frame.getActiveTopView() instanceof GanttView gantt
-				&& (type == TransformComboBoxModel.SORTER
-					|| (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId))))
-			viewId = gantt.getViewName();
-		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+		return frame.topTransformConfiguration();
 	}
 
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
