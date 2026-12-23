@@ -308,7 +308,7 @@ public class JobQueue extends ThreadGroup{
 	public JobQueueListener[] getListeners() {
 		return listeners.snapshotReverse().toArray(JobQueueListener[]::new);
 	}
-    public EventListener[] getListeners(Class listenerType) {
+    public EventListener[] getListeners(Class<? extends EventListener> listenerType) {
 		if (listenerType == null)
 			throw new NullPointerException("listenerType");
 		if (listenerType != JobQueueListener.class)

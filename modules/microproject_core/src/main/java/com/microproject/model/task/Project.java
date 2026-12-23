@@ -1278,7 +1278,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		Collections.reverse(listeners);
 		return listeners.toArray(ProjectListener[]::new);
 	}
-	public EventListener[] getProjectListeners(Class listenerType) {
+	public EventListener[] getProjectListeners(Class<? extends EventListener> listenerType) {
 		Objects.requireNonNull(listenerType, "listenerType");
 		if (listenerType == ProjectListener.class)
 			return getProjectListeners();

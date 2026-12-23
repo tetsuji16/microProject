@@ -227,7 +227,7 @@ public class FieldConverter  {
 		StringConverter(boolean compact) {
 			this.compact = compact;
 		}
-		public Object convert(Class clazz, Object value) {
+		public Object convert(Class<?> clazz, Object value) {
 			if (value instanceof Work work) {
 				if (compact) 
 					return ((DurationFormat)DurationFormat.getWorkInstance()).formatCompact(work);
