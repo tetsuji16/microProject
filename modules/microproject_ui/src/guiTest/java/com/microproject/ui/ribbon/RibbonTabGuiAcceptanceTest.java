@@ -978,7 +978,7 @@ class RibbonTabGuiAcceptanceTest {
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
-		show(host, 1200, true);
+		show(host, 1920, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -990,6 +990,7 @@ class RibbonTabGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasPhysicalButtonForCommand(host, "RibbonPaste"),
 			"Task commands did not replace the previous tab after physical selection");
 		AbstractButton widePaste = findAttachedButtonByCommand(host, "RibbonPaste");
+		int initialWindowWidth = frame.getWidth();
 		int initialRibbonWidth = ribbon.getWidth();
 		boolean initialPasteVisible = widePaste != null && widePaste.isShowing();
 		// Which groups fit depends on the label widths of the language. The Clipboard group gives way
@@ -1046,6 +1047,33 @@ class RibbonTabGuiAcceptanceTest {
 		clickCommand(robot, paste);
 		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
 			"Paste did not dispatch after resizing into the collapsed layout");
+		resizeWindow(initialWindowWidth);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> ribbon.getWidth() == initialRibbonWidth
+				&& visibleGroupProxyCount(host) == wideProxyCount
+				&& hasAttachedButtonByCommand(host, "RibbonPaste") == initialPasteVisible,
+			"restoring the original width must restore the Clipboard group and the original number of collapsed groups");
+		// A narrow physical monitor must not turn the wide assertion into a skip. Give the
+		// actual Task ribbon a deliberately oversized logical canvas; only its left edge
+		// (where Paste lives) needs to be on screen. This is not a desktop DPI threshold.
+		final int referenceWidth = 8192;
+		SwingUtilities.invokeAndWait(() -> {
+			frame.getContentPane().remove(host);
+			JPanel canvas = new JPanel(new BorderLayout());
+			canvas.setPreferredSize(new Dimension(referenceWidth, host.getHeight()));
+			canvas.add(host, BorderLayout.CENTER);
+			JScrollPane viewport = new JScrollPane(canvas);
+			frame.add(viewport, BorderLayout.CENTER);
+			frame.validate();
+		});
+		GuiAcceptanceSupport.await(() -> ribbon.getWidth() >= referenceWidth - 64
+				&& visibleGroupProxyCount(host) == 0 && hasAttachedButtonByCommand(host, "RibbonPaste"),
+			"spacious reference layout must expand every group and expose Paste directly");
+		AbstractButton directPaste = findAttachedButtonByCommand(host, "RibbonPaste");
+		int beforeDirect = actions.count(actionId);
+		clickCommand(robot, directPaste);
+		GuiAcceptanceSupport.await(() -> actions.count(actionId) == beforeDirect + 1,
+			"direct Paste in expanded Clipboard must dispatch once");
 	}
 
 	@Test
@@ -1544,9 +1572,21 @@ class RibbonTabGuiAcceptanceTest {
 				// The Task tab keeps its primary task commands direct and gives up the view group first (#2690).
 				assertNotNull(findAttachedButtonByCommand(frame, "RibbonInsert"),
 					"Task tab must preserve its primary Insert entry at " + width + "px");
-				assertTrue(findAttachedButtonByCommand(frame, "RibbonTaskViewGantt") != null
-						|| findCollapsedProxyForCommand(frame, "RibbonTaskViewGantt") != null,
-					"Task tab must keep the Gantt entry direct or in its group menu at " + width + "px");
+				// Select another view first; the final Gantt assertion must establish an actual switch.
+				for (String[] choice : List.of(views[2], views[3])) {
+					assertTrue(fixture.selectTab("TaskRibbonTask"));
+					AbstractButton gallery = fixture.command("RibbonTaskViewGantt");
+					assertNotNull(gallery);
+					JPopupMenu menu = onEdt(() -> (JPopupMenu) gallery.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
+					assertNotNull(menu);
+					clickCommand(robot, gallery);
+					GuiAcceptanceSupport.await(menu::isShowing, "Task tab's Gantt gallery did not open at " + width);
+					AbstractButton item = onEdt(() -> findPopupCommand(menu, choice[0]));
+					assertNotNull(item, "gallery lost " + choice[0]);
+					clickCommand(robot, item);
+					GuiAcceptanceSupport.await(() -> isActiveView(fixture, choice[1]),
+						"Task tab gallery did not activate " + choice[0] + " at " + width);
+				}
 				assertTrue(fixture.selectTab("ResourceRibbonTask"));
 				assertNotNull(findAttachedButtonByCommand(frame, "RibbonResourceViews"),
 					"Resource tab must preserve its primary view entry at " + width + "px");
