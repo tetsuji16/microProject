@@ -6,6 +6,7 @@
 package com.microproject.ui.view.views;
 
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.text.FieldPosition;
 import java.text.NumberFormat;
@@ -241,6 +242,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 		JTable table = new JTable(model);
 		table.setName(name);
 		table.setFillsViewportHeight(true);
+		table.setPreferredScrollableViewportSize(new Dimension(150, 4 * table.getRowHeight()));
 		return new JScrollPane(table);
 	}
 

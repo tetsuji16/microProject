@@ -227,6 +227,27 @@ class TaskDetailsFormTest {
 		});
 	}
 
+	@Test void theLowerPaneOpensTallEnoughForTheTables() throws Exception {
+		run(f -> {
+			var view = new MainView();
+			view.setSize(1160, 560);
+			view.setTop(new javax.swing.JPanel());
+			view.setBottom(f.form());
+			layOut(view);
+			for (String name : new String[] { "TaskForm.assignments", "TaskForm.dependencies", "TaskForm.successorDependencies" }) {
+				var table = dependencyTable(f.form(), name);
+				assertTrue(table.getParent().getHeight() >= 3 * table.getRowHeight(), name + " " + table.getParent().getHeight());
+			}
+			assertTrue(view.getTopComponent().getHeight() >= view.getHeight() / 2 - view.getDividerSize());
+		});
+	}
+
+	private static void layOut(java.awt.Container container) {
+		container.doLayout();
+		for (var child : container.getComponents())
+			if (child instanceof java.awt.Container nested) layOut(nested);
+	}
+
 	@Test void onlyTheDetailsFormHasASuccessorList() throws Exception {
 		run(f -> {
 			assertNotNull(dependencyTable(f.form(), "TaskForm.successorDependencies"));
