@@ -151,6 +151,8 @@ class SplitTaskRecalculationTest {
 
 		task.setPercentComplete(percentComplete);
 		assertEquals(expected, task.getStop());
+		// getCompletedThrough must match getStop for split tasks (issue #2972)
+		assertEquals(expected, task.getCompletedThrough(), "getCompletedThrough must skip gaps like getStop");
 		if (percentComplete == 1.0D) assertEquals(task.getEnd(), task.getStop());
 		assertTrue(task.getResume() >= task.getStop());
 		assertEquals(work * percentComplete, task.getActualWork(null), 1000D, "gaps must not become actual work");
@@ -158,6 +160,12 @@ class SplitTaskRecalculationTest {
 		task.setPercentComplete(0D);
 		task.setStop(expected);
 		assertEquals(expected, task.getStop(), "a stop date must read back unchanged");
+		assertEquals(percentComplete, task.getPercentComplete(), 1e-6D);
+
+		// setCompletedThrough round-trip for split tasks (issue #2972)
+		task.setPercentComplete(0D);
+		task.setCompletedThrough(expected);
+		assertEquals(expected, task.getCompletedThrough(), "setCompletedThrough must read back unchanged");
 		assertEquals(percentComplete, task.getPercentComplete(), 1e-6D);
 	}
 

@@ -1325,7 +1325,14 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (start == 0)
 			return 0;
 		long actualDuration = DateTime.closestDate(getDurationMillis() * getPercentComplete());
-		return getEffectiveWorkCalendar().add(start,actualDuration,true);
+		if (!taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
+				&& !Duration.isElapsed(getRawDuration()) && getPercentComplete() > 0.0D) {
+			// For split tasks, gaps are on the task; assignment contours are flat.
+			// Skip the gaps when converting percent complete to a date.
+			// Use useSooner=true to match getEarliestStop()/getStop() behavior.
+			return addWorkAroundAnchoredGaps(start, start, actualDuration, true, taskSplitIntervals);
+		}
+		return getEffectiveWorkCalendar().add(start, actualDuration, true);
 	}
 
 
@@ -2933,11 +2940,14 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setCompletedThrough(long completedThrough) {
 		completedThrough = DateTime.closestDate(completedThrough);
-		completedThrough = Math.min(completedThrough,getEnd());
+		completedThrough = Math.min(completedThrough, getEnd());
 		if (completedThrough == getCompletedThrough())
 			return;
 		long updatedThrough = completedThrough;
-		updateAssignmentCompletionBoundary(assignment -> assignment.setCompletedThrough(updatedThrough));
+		updateAssignmentCompletionBoundary(assignment -> {
+			long contourDate = contourDateWithoutSplits(assignment, updatedThrough);
+			assignment.setCompletedThrough(contourDate);
+		});
 	}
 
 	private void updateAssignmentCompletionBoundary(Consumer<Assignment> updateBoundary) {

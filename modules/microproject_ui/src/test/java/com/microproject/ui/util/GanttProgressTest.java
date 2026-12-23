@@ -195,6 +195,54 @@ class GanttProgressTest {
 			assertEquals(start + index * 86_400_000L, dates.get(index).longValue(), "GMT daily cadence must remain 24 hours");
 	}
 
+	@Test
+	void progressLineDateForSplitTaskSkipsGaps() {
+		// Split task: 6-day task with 2 one-day gaps (working days 0, 2, 4-7)
+		// 20% complete = 1.2 working days -> should land at 12/9 09:36 (after first gap)
+		// 50% complete = 3 working days -> should land at 12/11 17:00 (after second gap)
+		// 100% complete = 6 working days -> should land at 12/16 17:00 (task finish)
+		java.util.Calendar cal = DateTime.calendarInstance();
+		cal.clear();
+		cal.set(2026, java.util.Calendar.DECEMBER, 7); // Monday 12/7
+		long taskStart = cal.getTimeInMillis();
+		// Task end is 12/16 17:00 (6 working days with gaps on 12/8 and 12/10)
+		cal.set(2026, java.util.Calendar.DECEMBER, 16);
+		cal.set(java.util.Calendar.HOUR_OF_DAY, 17);
+		cal.set(java.util.Calendar.MINUTE, 0);
+		cal.set(java.util.Calendar.SECOND, 0);
+		cal.set(java.util.Calendar.MILLISECOND, 0);
+		long taskEnd = cal.getTimeInMillis();
+
+		// Expected completedThrough dates (from stopOfASplitTaskSkipsTheGaps test)
+		// 20% -> 12/9 09:36
+		cal.set(2026, java.util.Calendar.DECEMBER, 9);
+		cal.set(java.util.Calendar.HOUR_OF_DAY, 9);
+		cal.set(java.util.Calendar.MINUTE, 36);
+		cal.set(java.util.Calendar.SECOND, 0);
+		cal.set(java.util.Calendar.MILLISECOND, 0);
+		long expected20 = cal.getTimeInMillis();
+
+		// 50% -> 12/11 17:00
+		cal.set(2026, java.util.Calendar.DECEMBER, 11);
+		cal.set(java.util.Calendar.HOUR_OF_DAY, 17);
+		cal.set(java.util.Calendar.MINUTE, 0);
+		cal.set(java.util.Calendar.SECOND, 0);
+		cal.set(java.util.Calendar.MILLISECOND, 0);
+		long expected50 = cal.getTimeInMillis();
+
+		// 100% -> 12/16 17:00
+		long expected100 = taskEnd;
+
+		Schedule splitTask20 = taskSpecificSchedule(0.20d, 0.0d, false, expected20, taskStart, taskEnd);
+		Schedule splitTask50 = taskSpecificSchedule(0.50d, 0.0d, false, expected50, taskStart, taskEnd);
+		Schedule splitTask100 = taskSpecificSchedule(1.0d, 0.0d, false, expected100, taskStart, taskEnd);
+
+		long referenceDate = taskEnd; // status date at task end
+		assertEquals(expected20, GanttProgress.progressLineDate(splitTask20, referenceDate));
+		assertEquals(expected50, GanttProgress.progressLineDate(splitTask50, referenceDate));
+		assertEquals(expected100, GanttProgress.progressLineDate(splitTask100, referenceDate));
+	}
+
 	private static Schedule taskSpecificSchedule(final double percentComplete, final double percentWorkComplete, final boolean wbsParent) {
 		return taskSpecificSchedule(percentComplete, percentWorkComplete, wbsParent, 20L, 0L, 100L);
 	}
