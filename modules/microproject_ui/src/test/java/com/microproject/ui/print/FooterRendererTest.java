@@ -50,7 +50,16 @@ class FooterRendererTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "en, Page 1, Plan  -  Page 1", "ja, 1\u30da\u30fc\u30b8, Plan  -  1\u30da\u30fc\u30b8" })
+	@CsvSource({ "en, Page 1, Plan  -  Page 1",
+		"ja, 1\u30da\u30fc\u30b8, Plan  -  1\u30da\u30fc\u30b8",
+		"da, Side 1, Plan  -  Side 1",
+		"el, \u03C3\u03B5\u03BB\u03AF\u03B4\u03B1 1, Plan  -  \u03C3\u03B5\u03BB\u03AF\u03B4\u03B1 1",
+		"pt, P\u00E1gina 1, Plan  -  P\u00E1gina 1",
+		"th, \u0E2B\u0E19\u0E49\u0E32 1, Plan  -  \u0E2B\u0E19\u0E49\u0E32 1",
+		"tr, Sayfa 1, Plan  -  Sayfa 1",
+		"uk, \u0441\u0442\u043E\u0440. 1, Plan  -  \u0441\u0442\u043E\u0440. 1",
+		"vi, Trang 1, Plan  -  Trang 1",
+		"km, \u1791\u17C6\u1796\u17D0\u179A 1, Plan  -  \u1791\u17C6\u1796\u17D0\u179A 1" })
 	void textsHaveNoLeftoverSeparator(String language, String pageOnly, String pageWithName) {
 		ResourceBundle bundle = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.forLanguageTag(language),
 			ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT));
