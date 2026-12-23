@@ -1022,7 +1022,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 	private long calcTimeToStartFromNow() {
-		return getStart() - System.currentTimeMillis();
+		return getStart() - com.microproject.util.DateTime.localNow();
 
 	}
 	private static long millisInWeek = 1000L*60L*60L*24L*7L;
