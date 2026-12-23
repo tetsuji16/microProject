@@ -2079,8 +2079,11 @@ class RibbonTabGuiAcceptanceTest {
 			Point topLeft = button.getLocationOnScreen();
 			// Split/dropdown buttons reserve their right edge for the arrow; the
 			// left third is the command surface used by a normal mouse click.
+			// A large split button has its arrow on the lower half, so aim above it.
+			int commandHeight = button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof Component arrow
+				&& arrow.getY() > 0 ? arrow.getY() : button.getHeight();
 			location[0] = new Point(topLeft.x + Math.max(2, button.getWidth() / 3),
-				topLeft.y + button.getHeight() / 2);
+				topLeft.y + commandHeight / 2);
 		});
 		robot.mouseMove(location[0].x, location[0].y);
 		robot.waitForIdle();

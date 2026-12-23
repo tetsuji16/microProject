@@ -1211,7 +1211,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		try {
 			long pageLabels = UiComponentWalker.flatten(previewFrame[0]).stream()
 				.filter(JLabel.class::isInstance).map(JLabel.class::cast)
-				.filter(label -> label.getText() != null && label.getText().matches("Page \\d+"))
+				.filter(label -> java.util.stream.IntStream.rangeClosed(1, pageable.getNumberOfPages())
+					.anyMatch(page -> com.microproject.i18n.Messages.format("ReportPreview.Page", page).equals(label.getText())))
 				.count();
 			assertEquals(pageable.getNumberOfPages(), pageLabels,
 				"the visible report preview must include one labeled panel for every printable page");
