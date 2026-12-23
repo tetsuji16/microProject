@@ -62,7 +62,7 @@ public final class PopupDialogSupport {
 		opener.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(opener, menu, show));
 	}
 
-	private static boolean dismissOwnedPopup(JDialog dialog) {
+	public static boolean dismissOwnedPopup(JDialog dialog) {
 		javax.swing.MenuSelectionManager menus = javax.swing.MenuSelectionManager.defaultManager();
 		javax.swing.MenuElement[] path = menus.getSelectedPath();
 		for (int index = path.length - 1; index >= 0; index--) {
@@ -79,6 +79,7 @@ public final class PopupDialogSupport {
 
 	public static void bindEscapeToOptionPane(JDialog dialog, JOptionPane optionPane, int escapeResult) {
 		bindRootPaneAction(dialog.getRootPane(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ESCAPE_ACTION_KEY, event -> {
+			if (dismissOwnedPopup(dialog)) return;
 			optionPane.setValue(Integer.valueOf(escapeResult));
 			dialog.setVisible(false);
 			dialog.dispose();

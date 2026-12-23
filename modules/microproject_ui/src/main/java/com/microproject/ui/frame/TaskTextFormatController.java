@@ -161,7 +161,7 @@ final class TaskTextFormatController {
 		if (nodes.isEmpty())
 			return;
 		Integer current = nodes.getFirst().getFontColor();
-		java.awt.Color chosen = javax.swing.JColorChooser.showDialog(frame,
+		java.awt.Color chosen = com.microproject.ui.util.ColorPalette.chooseColor(frame,
 			Messages.getString("TaskInformationDialog.FontColor"), current == null ? java.awt.Color.BLACK : new java.awt.Color(current));
 		if (chosen != null) {
 			Integer rgb = chosen.getRGB() & 0xFFFFFF;
@@ -197,7 +197,7 @@ final class TaskTextFormatController {
 		if (nodes.isEmpty())
 			return;
 		Integer current = nodes.getFirst().getFontBackground();
-		java.awt.Color chosen = javax.swing.JColorChooser.showDialog(frame,
+		java.awt.Color chosen = com.microproject.ui.util.ColorPalette.chooseColor(frame,
 			Messages.getString("TaskFill.title"), current == null ? java.awt.Color.WHITE : new java.awt.Color(current));
 		if (chosen != null) {
 			Integer rgb = chosen.getRGB() & 0xFFFFFF;

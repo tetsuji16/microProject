@@ -99,15 +99,29 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 				"Format Bar dialog was not shown");
 			JDialog format = edt(() -> showingDialogWith(BarColorEditorPanel.class));
 			var middle = edt(() -> first(format, BarColorEditorPanel.class).getMiddle());
+			var palette = edt(() -> ((com.microproject.ui.util.ColorChoiceButton) middle.getSwatchButton()).getPalette());
+			Integer rgbBefore = edt(middle::getRgb);
 			WindowAcceptanceAssertions.clickComponent(robot, edt(middle::getSwatchButton));
+			GuiAcceptanceSupport.await(() -> edt(palette::isShowing), "the middle swatch did not open the palette");
+			robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> edt(() -> !palette.isShowing()), "Escape did not close the palette");
+			assertTrue(edt(format::isShowing), "Escape on the palette must not close the Format Bar dialog");
+			assertTrue(edt(() -> java.util.Objects.equals(rgbBefore, middle.getRgb())), "Escape must not change the color");
+			WindowAcceptanceAssertions.clickComponent(robot, edt(middle::getSwatchButton));
+			GuiAcceptanceSupport.await(() -> edt(palette::isShowing), "the palette did not reopen");
+			WindowAcceptanceAssertions.clickComponent(robot, edt(() -> (javax.swing.JComponent) java.util.Arrays
+				.stream(((javax.swing.JComponent) palette.getComponent(0)).getComponents())
+				.filter(child -> child.getName() != null && child.getName().endsWith(".more-colors"))
+				.findFirst().orElseThrow()));
 			GuiAcceptanceSupport.await(() -> edt(() -> showingDialogWith(JColorChooser.class) != null),
 				"the middle swatch did not open a real color chooser");
 			JDialog colorDialog = edt(() -> showingDialogWith(JColorChooser.class));
 			JColorChooser chooser = edt(() -> first(colorDialog, JColorChooser.class));
 			Component swatches = edt(() -> mainSwatches(chooser));
 			assertNotNull(swatches, "the stock chooser must expose its visible main swatches");
-			Rectangle palette = WindowAcceptanceAssertions.boundsOnScreen(swatches);
-			click(robot, new Point(palette.x + palette.width * 2 / 3, palette.y + palette.height / 3),
+			Rectangle mainPalette = WindowAcceptanceAssertions.boundsOnScreen(swatches);
+			click(robot, new Point(mainPalette.x + mainPalette.width * 2 / 3, mainPalette.y + mainPalette.height / 3),
 				InputEvent.BUTTON1_DOWN_MASK);
 			GuiAcceptanceSupport.await(() -> edt(() -> (chooser.getColor().getRGB() & 0xFFFFFF) != oldColor),
 				"the selected color must differ from the original bar color");
