@@ -497,6 +497,12 @@ public final class FlatUiSupport {
 		if (button == null) {
 			return;
 		}
+		// FlatLaf paints pressed and selected buttons in its own colors unless the button names others.
+		if (isRibbonCommandButton(button))
+			button.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE, String.format(
+				"selectedBackground: #%06x; pressedBackground: #%06x",
+				commandButtonSelectedBackground(button).getRGB() & 0xffffff,
+				commandButtonPressedBackground(button).getRGB() & 0xffffff));
 		Color fill = resolveCommandButtonBackground(button);
 		button.setBackground(fill == null ? ribbonSurfaceColor() : fill);
 		button.setContentAreaFilled(fill != null);
@@ -581,6 +587,7 @@ public final class FlatUiSupport {
 			if (isLargeRibbonButton(button)) {
 				paintLargeSplitArrowLabel(g2, button, area);
 			}
+			paintSplitArrowFrame(g2, button, area);
 		}
 		g2.setColor(separatorColor());
 		int centerX;
@@ -595,6 +602,22 @@ public final class FlatUiSupport {
 		g2.setColor(button.isEnabled() ? labelForeground() : disabledForeground());
 		g2.drawLine(centerX - 3, centerY - 1, centerX, centerY + 2);
 		g2.drawLine(centerX, centerY + 2, centerX + 3, centerY - 1);
+	}
+
+	// The same fill also covers the button's own frame on the arrow side; paint that part again,
+	// so that the frame of a selected or focused button stays closed.
+	private static void paintSplitArrowFrame(Graphics2D g2, AbstractButton button, java.awt.Rectangle area) {
+		if (button.getBorder() == null)
+			return;
+		var modelArea = ribbonSplitArrowBounds(button);
+		var copy = (Graphics2D) g2.create();
+		try {
+			copy.clipRect(area.x, area.y, area.width, area.height);
+			copy.translate(area.x - modelArea.x, area.y - modelArea.y);
+			button.getBorder().paintBorder(button, copy, 0, 0, button.getWidth(), button.getHeight());
+		} finally {
+			copy.dispose();
+		}
 	}
 
 	// The arrow child paints after Swing paints the parent. Its opaque state fill
@@ -636,18 +659,21 @@ public final class FlatUiSupport {
 
 	/**
 	 * The highlight of the arrow area for the state of {@code arrowModel}. The body and the
-	 * arrow light up separately: while the body is highlighted the arrow area is
-	 * painted back to the surface color.
+	 * arrow light up separately: while the body is hovered or pressed the arrow area is
+	 * painted back to the surface color. A selected button is selected as a whole.
 	 */
 	public static Color ribbonSplitArrowFill(AbstractButton button, ButtonModel arrowModel) {
 		if (!button.isEnabled())
 			return null;
 		if (arrowModel.isPressed() || arrowModel.isArmed())
 			return commandButtonPressedBackground(button);
+		boolean selected = supportsPersistentSelectedState(button) && button.isSelected();
 		if (isPopupOpen(button))
-			return commandButtonSelectedBackground(button);
+			return selected ? commandButtonPressedBackground(button) : commandButtonSelectedBackground(button);
 		if (arrowModel.isRollover())
 			return commandButtonHoverBackground(button);
+		if (selected)
+			return commandButtonSelectedBackground(button);
 		return button.isOpaque() && button.isContentAreaFilled() ? ribbonSurfaceColor() : null;
 	}
 
@@ -1219,6 +1245,8 @@ public final class FlatUiSupport {
 					component.setForeground(color);
 			}
 		}
+		if (root instanceof AbstractButton button && isRibbonCommandButton(button))
+			updateRibbonCommandStatePainting(button);
 		if (root instanceof JMenu menu)
 			refreshThemeColors(menu.getPopupMenu());
 		if (root instanceof Container container) {
