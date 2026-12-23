@@ -69,6 +69,7 @@ import javax.swing.ToolTipManager;
 import com.microproject.configuration.Configuration;
 import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
@@ -318,7 +319,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			this.settings = settings;
 			this.selectionListener = selectionListener;
 			setOpaque(true);
-		setBackground(FlatUiSupport.dataSurfaceBackground());
+		setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			setToolTipText("");
 			ToolTipManager.sharedInstance().registerComponent(this);
 			MouseAdapter mouse = new MouseAdapter() {
@@ -917,7 +918,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		TeamPlannerRowHeader(TeamPlannerCanvas canvas) {
 			this.canvas = canvas;
 			setOpaque(true);
-			setBackground(FlatUiSupport.panelBackground());
+			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 		}
 
 		@Override

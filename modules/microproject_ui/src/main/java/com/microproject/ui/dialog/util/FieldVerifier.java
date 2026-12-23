@@ -36,6 +36,7 @@ import javax.swing.InputVerifier;
 import javax.swing.JComponent;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.undo.EditSupport;
 
 import com.microproject.ui.dialog.FieldDialog;
@@ -128,8 +129,8 @@ public class FieldVerifier extends InputVerifier {
 		JComponent c = component;
 		component = valueHoldingComponent(component);
 		
-		component.setForeground(FlatUiSupport.infoForeground());
-		c.setForeground(FlatUiSupport.infoForeground());
+		component.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
+		c.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
 		
 		context = editContext();
 		Object newValue = ComponentFactory.getValueFromComponent(component, field);
@@ -156,8 +157,8 @@ public class FieldVerifier extends InputVerifier {
 					}
 				} catch (ParseException e1) {
 					exception = new FieldParseException(field.syntaxErrorForField());
-					component.setForeground(FlatUiSupport.errorForeground());
-					c.setForeground(FlatUiSupport.errorForeground());
+					component.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
+					c.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
 					if (parentFieldDialog != null)
 						parentFieldDialog.setDirtyComponent(c);
 
@@ -177,7 +178,7 @@ public class FieldVerifier extends InputVerifier {
 				if (resource.stageText(field,objectRef.getObject(),context,value,text)) { setValue(text); return true; }
 			} catch (FieldParseException invalid) {
 				exception=invalid;
-				component.setForeground(FlatUiSupport.errorForeground());
+				component.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
 				resource.setDirtyComponent(c); return false;
 			}
 		}
@@ -272,8 +273,8 @@ public class FieldVerifier extends InputVerifier {
 		} catch (FieldParseException e) {
 			rollback(priorStates, e);
 			exception = e;
-			component.setForeground(FlatUiSupport.errorForeground());
-			c.setForeground(FlatUiSupport.errorForeground());
+			component.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
+			c.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
 			if (parentFieldDialog != null)
 				parentFieldDialog.setDirtyComponent(c);
 			return false;
@@ -315,8 +316,8 @@ public class FieldVerifier extends InputVerifier {
 			return true;
 		} catch (ParseException | RuntimeException e) {
 			exception = new FieldParseException(field.syntaxErrorForField());
-			spinner.setForeground(FlatUiSupport.errorForeground());
-			c.setForeground(FlatUiSupport.errorForeground());
+			spinner.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
+			c.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
 			if (parentFieldDialog != null)
 				parentFieldDialog.setDirtyComponent(c);
 			return false;

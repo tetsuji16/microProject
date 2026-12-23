@@ -54,6 +54,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 
 import com.microproject.ui.frame.ViewPictureClipboard;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectHierarchyQueries;
@@ -359,7 +360,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 	private final class TimelineCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
-		TimelineCanvas() { setBackground(FlatUiSupport.dataSurfaceBackground()); setPreferredSize(new Dimension(900, 520)); }
+		TimelineCanvas() { setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground)); setPreferredSize(new Dimension(900, 520)); }
 		void refresh() { updatePreferredSize(); revalidate(); repaint(); }
 
 		private int contentWidth() { return Math.max(300, (int) Math.round(900 * zoomSlider.getValue() / 100D)); }

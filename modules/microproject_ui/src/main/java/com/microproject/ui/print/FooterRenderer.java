@@ -28,6 +28,7 @@ import java.awt.Rectangle;
 
 import javax.swing.JLabel;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.Renderer;
 import com.microproject.ui.view.graph.GraphParams;
@@ -53,7 +54,7 @@ public class FooterRenderer extends Renderer {
 		if (footerLabel == null) {
 			footerLabel = new JLabel();
 			// A new label takes the screen theme's text color; the footer is on paper.
-			footerLabel.setForeground(FlatUiSupport.labelForeground());
+			footerLabel.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 		}
 		if (lastPage != page || lastBounds != bounds) {
 			footerLabel.setText(footerText(name, page, pageCount));

@@ -44,6 +44,7 @@ import javax.swing.JTable;
 import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
@@ -80,7 +81,7 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 		else if (table==null){
 			setValue(null);
 			// Printing has no table to style the heading; a new label would keep the screen theme's text color.
-			setForeground(FlatUiSupport.headerForeground());
+			setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
 			component=this;
 		} else component =(JLabel)super.getTableCellRendererComponent(table,value,isSelected,hasFocus,row,column);
 

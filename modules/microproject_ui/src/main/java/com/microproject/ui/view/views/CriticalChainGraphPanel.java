@@ -30,6 +30,7 @@ import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.MicroProjectThemeTokens;
+import com.microproject.ui.theme.ThemeColor;
 
 /** Lightweight, read-only CCPM network view including resource constraints. */
 public final class CriticalChainGraphPanel extends JPanel {
@@ -40,7 +41,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 
 	public CriticalChainGraphPanel(Project project) {
 		this.project = project;
-		setBackground(backgroundColor());
+		setBackground(ThemeColor.of(CriticalChainGraphPanel::backgroundColor));
 		setPreferredSize(scene.preferredSize());
 		getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.graphAccessible"));
 		setToolTipText(UsabilityStrings.text("ccpm.graphTooltip"));
@@ -103,7 +104,6 @@ public final class CriticalChainGraphPanel extends JPanel {
 	}
 
 	@Override protected void paintComponent(Graphics graphics) {
-		setBackground(backgroundColor());
 		super.paintComponent(graphics);
 		if (scene.nodes().isEmpty()) return;
 		Graphics2D g = (Graphics2D) graphics.create();

@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
 
+import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -32,8 +33,11 @@ import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.event.MouseInputAdapter;
+import javax.swing.plaf.UIResource;
 import javax.swing.table.DefaultTableColumnModel;
+import javax.swing.table.TableColumnModel;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetPopupMenu;
 import com.microproject.ui.view.spreadsheet.command.TaskHierarchyEditIntent;
@@ -58,11 +62,11 @@ public class SpreadSheetRowHeader extends JTable {
 		super();
 		getAccessibleContext().setAccessibleName(Messages.getString("SpreadSheet.rowHeaderAccessibleName"));
 		getAccessibleContext().setAccessibleDescription(Messages.getString("SpreadSheet.rowHeaderAccessibleDescription"));
-		setGridColor(FlatUiSupport.tableGridColor());
+		setGridColor(ThemeColor.of(FlatUiSupport::tableGridColor));
 		this.table=table;
 		setFont(FlatUiSupport.headerFont());
-		setForeground(FlatUiSupport.headerForeground());
-		setBackground(FlatUiSupport.spreadsheetHeaderBackground());
+		setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
+		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetHeaderBackground));
 		setBorder(FlatUiSupport.tableHeaderBorder());
 		setShowHorizontalLines(true);
 		setShowVerticalLines(false);
@@ -247,14 +251,24 @@ public class SpreadSheetRowHeader extends JTable {
 	public CommonSpreadSheet getSpreadSheet(){
 		return table;
 	}
+	/** The spacing between columns belongs to the column model, so a new model must get it too. */
+	@Override
+	public void setColumnModel(TableColumnModel columnModel) {
+		super.setColumnModel(columnModel);
+		columnModel.setColumnMargin(0);
+	}
+
+	@Override
 	public void updateUI() {
+		boolean horizontal = getShowHorizontalLines(); // follows the gridlines setting of the sheet
+		Color grid = getGridColor();
 		super.updateUI();
 		setFont(FlatUiSupport.headerFont());
-		setForeground(FlatUiSupport.headerForeground());
-		setBackground(FlatUiSupport.spreadsheetHeaderBackground());
-		setGridColor(FlatUiSupport.tableGridColor());
+		setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
+		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetHeaderBackground));
+		setGridColor(grid == null || grid instanceof UIResource ? ThemeColor.of(FlatUiSupport::tableGridColor) : grid);
 		setBorder(FlatUiSupport.tableHeaderBorder());
-		setShowHorizontalLines(true);
+		setShowHorizontalLines(horizontal);
 		setShowVerticalLines(false);
 		setIntercellSpacing(new Dimension(0, 0));
 		setRowMargin(0);

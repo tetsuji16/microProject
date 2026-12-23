@@ -51,6 +51,7 @@ import com.github.lgooddatepicker.zinternaltools.CalendarSelectionEvent;
 import com.github.lgooddatepicker.zinternaltools.YearMonthChangeEvent;
 
 import com.microproject.options.EditOption;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.util.DateFieldSupport;
 
@@ -194,32 +195,28 @@ public class MicroProjectDateField extends JPanel {
 	 * foreground color on an unchanged light selection fill.
 	 */
 	private static void applyThemeColors(DatePickerSettings settings) {
-		Color background = UIManager.getColor("Panel.background");
-		Color foreground = UIManager.getColor("Label.foreground");
-		if (background != null) {
-			settings.setColor(DatePickerSettings.DateArea.BackgroundOverallCalendarPanel, background);
-			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates, background);
-			settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearMenuLabels, background);
-			settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearNavigationButtons, background);
-			settings.setColor(DatePickerSettings.DateArea.BackgroundTopLeftLabelAboveWeekNumbers, background);
-		}
-		if (foreground != null) {
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextNormalDates, foreground);
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekdays, foreground);
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers, foreground);
-			settings.setColor(DatePickerSettings.DateArea.TextMonthAndYearMenuLabels, foreground);
-		}
-		Color selectionBackground = UIManager.getColor("List.selectionBackground");
-		if (selectionBackground != null && background != null && isDark(background)) {
-			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate, selectionBackground);
-		}
-		if (background != null && isDark(background)) {
-			// The weekday and week-number headers are not part of DateArea: the
-			// library keeps its light blue fill for them, so the themed light text
-			// would otherwise sit unreadable on that fill (issue #2038).
-			settings.setColorBackgroundWeekdayLabels(background, true);
-			settings.setColorBackgroundWeekNumberLabels(background, true);
-		}
+		Color background = ThemeColor.of(() -> UIManager.getColor("Panel.background"));
+		Color foreground = ThemeColor.of(() -> UIManager.getColor("Label.foreground"));
+		settings.setColor(DatePickerSettings.DateArea.BackgroundOverallCalendarPanel, background);
+		settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates, background);
+		settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearMenuLabels, background);
+		settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearNavigationButtons, background);
+		settings.setColor(DatePickerSettings.DateArea.BackgroundTopLeftLabelAboveWeekNumbers, background);
+		settings.setColor(DatePickerSettings.DateArea.CalendarTextNormalDates, foreground);
+		settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekdays, foreground);
+		settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers, foreground);
+		settings.setColor(DatePickerSettings.DateArea.TextMonthAndYearMenuLabels, foreground);
+		// The light theme keeps the library's own fills.
+		Color lightSelection = settings.getColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate);
+		settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate,
+			ThemeColor.of(() -> isDark(background) ? UIManager.getColor("List.selectionBackground") : lightSelection));
+		// The weekday and week-number headers are not part of DateArea: the
+		// library keeps its light blue fill for them, so the themed light text
+		// would otherwise sit unreadable on that fill (issue #2038).
+		Color lightWeekdays = settings.getColorBackgroundWeekdayLabels();
+		settings.setColorBackgroundWeekdayLabels(ThemeColor.of(() -> isDark(background) ? background : lightWeekdays), true);
+		Color lightWeekNumbers = settings.getColorBackgroundWeekNumberLabels();
+		settings.setColorBackgroundWeekNumberLabels(ThemeColor.of(() -> isDark(background) ? background : lightWeekNumbers), true);
 	}
 
 	private static boolean isDark(Color color) {

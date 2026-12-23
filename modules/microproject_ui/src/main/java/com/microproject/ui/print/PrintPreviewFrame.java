@@ -59,6 +59,7 @@ import javax.swing.WindowConstants;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.ClassLoaderUtils;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
@@ -525,7 +526,7 @@ public PagePanel getPagePanel() {
 
 			super.paint (g);
 
-			setBackground(FlatUiSupport.panelBackground());
+			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 
 			Dimension size = getSize ();
 			double pw=size.getWidth();

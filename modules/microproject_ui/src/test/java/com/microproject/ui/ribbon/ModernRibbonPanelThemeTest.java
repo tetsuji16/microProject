@@ -169,8 +169,8 @@ class ModernRibbonPanelThemeTest {
 			MicroProjectTheme.installLight();
 			JMenuBar menuBar = new JMenuBar();
 			JToolBar toolBar = new JToolBar();
-			FlatUiSupport.followThemeBackground(menuBar, FlatUiSupport::ribbonChromeBackground);
-			FlatUiSupport.followThemeBackground(toolBar, FlatUiSupport::panelBackground);
+			menuBar.setBackground(com.microproject.ui.theme.ThemeColor.of(FlatUiSupport::ribbonChromeBackground));
+			toolBar.setBackground(com.microproject.ui.theme.ThemeColor.of(FlatUiSupport::panelBackground));
 			assertEquals(FlatUiSupport.ribbonChromeBackground(), menuBar.getBackground());
 
 			MicroProjectTheme.installDark();
