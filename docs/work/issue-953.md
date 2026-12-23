@@ -93,3 +93,6 @@ All 8 are in importers and format converters, which the scope excludes.
 - `MpoFileImporter`: `ccpmJson`
 - `MspImporter`: `getAssignmentBaselineStart`, `getAssignmentBaselineFinish`, `getAssignmentBaselineWork`
 - `MPXConverter`: `autoId`, `truncName`
+
+Two of them looked like missing import steps and are not: assignment baselines are imported by
+`MpxAssignmentConverter.importBaselines`, and the CCPM settings are written as XML by `MpoManifest`.
