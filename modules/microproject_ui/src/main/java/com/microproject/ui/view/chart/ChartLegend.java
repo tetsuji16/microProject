@@ -360,15 +360,15 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	         boolean iss,  // is selected
 	         boolean chf) { // cell has focus?
 	   		setText(value.toString());
-	   		setBackground(list.getBackground());
-	   		setForeground(FlatUiSupport.labelForeground());
-	   		Color color = chartInfo.isResourceGraph() ? chartInfo.getResourceGraphSettings().getDisplayColor(value)
-	   			: ChartHelper.getColorForField(value);
-	   		setIcon(new LegendSwatch(color, HasTimeDistributedData.AVAILABILITY.equals(value), iss));
-	   		setIconTextGap(6);
-	   		Border focus = chf ? UIManager.getBorder("List.focusCellHighlightBorder") : null; //$NON-NLS-1$
-	   		setBorder(focus != null ? focus : BorderFactory.createEmptyBorder(1, 4, 1, 4));
-	   		return this;
+			setBackground(list.getBackground());
+			setForeground(FlatUiSupport.labelForeground());
+			Color color = chartInfo.isResourceGraph() ? chartInfo.getResourceGraphSettings().getDisplayColor(value)
+				: ChartHelper.getColorForField(value);
+			setIcon(new LegendSwatch(color, HasTimeDistributedData.AVAILABILITY.equals(value), iss));
+			setIconTextGap(6);
+			Border focus = chf ? UIManager.getBorder("List.focusCellHighlightBorder") : null; //$NON-NLS-1$
+			setBorder(focus != null ? focus : BorderFactory.createEmptyBorder(1, 4, 1, 4));
+			return this;
 	   }
 	}
 
