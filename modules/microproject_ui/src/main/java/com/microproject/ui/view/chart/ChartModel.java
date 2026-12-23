@@ -35,7 +35,6 @@ import org.jfree.data.xy.XYSeriesCollection;
 
 import com.microproject.association.Association;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
-import com.microproject.ui.view.views.ChartView;
 import com.microproject.algorithm.TimeIteratorGenerator;
 import com.microproject.algorithm.buffer.CalculatedValues;
 import com.microproject.algorithm.buffer.GroupedCalculatedValues;
@@ -66,7 +65,6 @@ import java.util.logging.Logger;
 public class ChartModel implements TimeDistributedConstants, Serializable {
 	private static final long serialVersionUID = -1617376166476506096L;
 	private static final Logger logger = Logger.getLogger(ChartModel.class.getName());
-	private ChartView chartModel;
 	XYSeriesCollection seriesCollection;
 	XYSeriesCollection secondSeriesCollection = null;
 	private ResourceGraphData resourceGraph;
@@ -428,12 +426,6 @@ public class ChartModel implements TimeDistributedConstants, Serializable {
 	private XYSeries dummySeries(Object trace) {
 		return new XYSeries(trace.toString(),false,true); // dont bother sorting it already is
 		
-	}
-	private int findTrace(Object[] traces,Object trace) {
-		for (int i = 0; i < traces.length; i++)
-			if (traces[i] == trace)
-				return i;
-		return -1;
 	}
 	
 	public void dumpDataset(Object[] traces) {

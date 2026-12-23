@@ -50,7 +50,6 @@ import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.gantt.Gantt;
-import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
@@ -153,7 +152,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
 		GanttTimescaleKeys.install(this, this::cancelInitialProjectFit);
 		setNeedVoidBar(true);
-		//setScaled(true);
 	}
 	private ViewConfiguration viewConfiguration;
 
@@ -171,17 +169,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		fieldContext.setDurationDefaultsResolver(project::getDurationDefaults);
 		fieldContext.setLeftAssociation(true);
 		fieldContext.setTaskSheetUpdate(true);
-		/*cellStyle=new CellStyle(){
-			CellFormat cellProperties=new CellFormat();
-			public CellFormat getCellProperties(GraphicNode node){
-				cellProperties.setBold(node.isSummary());
-				cellProperties.setItalic(node.isAssignment());
-				//cellProperties.setBackground((node.isAssignment())?"NORMAL_LIGHT_YELLOW":"NORMAL_YELLOW");
-				cellProperties.setCompositeIcon(node.isComposite());
-				return cellProperties;
-			}
-
-		};*/
 		super.init();
 		setSpreadsheetGridVisible(spreadsheetGridVisible);
 		var savedSummary = ProjectSummaryVisibility.snapshot(project);
@@ -199,7 +186,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		requestResponsiveDividerLayout();
 
 		//Call this last to be sure everything is initialized
-		//gantt.insertCacheData(); //useless?
 
 	}
 	/**

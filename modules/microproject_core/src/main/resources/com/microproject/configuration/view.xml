@@ -898,7 +898,6 @@
 						if (node.getLevel()==1) format.background="TAN";
 						else format.background="LINEN";
 					}
-					//if (node.server) format.foreground="BLUE";
 				]]>
 			</formulaText>
 		</style-->
@@ -915,7 +914,6 @@
 						else format.background="LINEN";
 					}
 					else format.background="NORMAL_YELLOW";
-					//if (node.server) format.foreground="BLUE";
 				]]>
 			</formulaText>
 		</style-->

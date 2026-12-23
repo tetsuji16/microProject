@@ -37,7 +37,6 @@ import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.List;
-import java.util.logging.Logger;
 
 
 
@@ -108,7 +107,6 @@ import com.microproject.util.UiDispatch;
  * @stereotype thing
  */
 public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependencies, Schedule, ScheduleWindow,  Snapshottable, HasTimeDistributedData, HasPriority, CustomFields, BelongsToDocument, BelongsToHierarchy, DataObject, CanBeLeveled,UpdatesFromTimesheet,HasExpenseType,TaskLinkReference {
-	private static final Logger logger = Logger.getLogger(Task.class.getName());
 	static final long serialVersionUID = 786665335611L;
 	protected static final double COMPLETE_THRESHOLD = 0.9999D;
     /**

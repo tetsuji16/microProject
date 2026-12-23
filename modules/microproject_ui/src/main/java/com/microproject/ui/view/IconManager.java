@@ -89,13 +89,6 @@ public class IconManager {
 			"com/microproject/ui/view/images/"
 			,"com/microproject/ui/view/images/big/"
 			,"com/microproject/ui/view/images/ribbon/"
-			,"toolbarButtonGraphics/general/"
-			,"toolbarButtonGraphics/text/"			
-			,"toolbarButtonGraphics/table/"
-			,"toolbarButtonGraphics/navigation/"				
-			,"toolbarButtonGraphics/development/"
-			,"toolbarButtonGraphics/media/"	
-			
 	};
 	
 	private static URL getIconResource(String iconName) {

@@ -50,7 +50,6 @@ import javax.swing.KeyStroke;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuManager;
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -285,7 +284,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 					// before the ribbon menu bundles are initialized.
 					helpText = Messages.getString("ButtonText.Help");
 				}
-				help= new JButton(helpText);//,IconManager.getIcon("menu24.help"));
+				help= new JButton(helpText);
 				FlatUiSupport.styleDialogButton((JButton) help, false);
 
 				help.addMouseListener(new MouseAdapter() {

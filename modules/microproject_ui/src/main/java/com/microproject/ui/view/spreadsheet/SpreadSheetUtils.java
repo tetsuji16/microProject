@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
-import java.awt.Dimension;
 import java.util.Collection;
 import java.util.List;
 import java.util.ListIterator;
@@ -175,7 +174,6 @@ public class SpreadSheetUtils {
 		// the Resource Information "Tasks" pane has task-assignment columns while
 		// resolving assignments from a resource, and vice versa for Task Information.
 		ss.setSpreadSheetCategory(spreadSheetCategory);
-		//cache.getModel().getHierarchy().setNbEndVoidNodes(nbVoidNodes);
 		setFieldsAndContext(ss,cache,spreadSheetCategory,spreadSheetId,leftAssociation);
 		ss.setActions(actionList);
 		return ss;
@@ -202,18 +200,8 @@ public class SpreadSheetUtils {
 		final JScrollPane spreadSheetScrollPane=new JScrollPane(spreadSheet);
 		//a fix to resize column header when viewport size changes
 		spreadSheetScrollPane.getViewport().addChangeListener(new ChangeListener(){
-			private Dimension olddmain=null;
 			public void stateChanged(ChangeEvent e){
-//				Dimension dmain=spreadSheetScrollPane.getViewport().getViewSize();
-//				if (dmain.equals(olddmain)) return;
-//				olddmain=dmain;
-//				spreadSheetScrollPane.getColumnHeader().setPreferredSize(new Dimension(dmain.width,spreadSheetScrollPane.getColumnHeader().getPreferredSize().height));
-//				spreadSheetScrollPane.getColumnHeader().revalidate();
-//
 
-//				Dimension d=spreadSheetScrollPane.getColumnHeader().getPreferredSize();
-//				d.setSize(dmain.getWidth(),d.getHeight());
-//				spreadSheetScrollPane.getColumnHeader().revalidate();
 			}
 		});
 		return spreadSheetScrollPane;

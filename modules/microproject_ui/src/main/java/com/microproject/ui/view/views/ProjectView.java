@@ -95,7 +95,7 @@ public class ProjectView extends JScrollPane implements BaseView, ObjectEvent.Li
 
 	public void objectChanged(ObjectEvent objectEvent) {
 		if (objectEvent.getObject() instanceof Project) {
-			if (objectEvent.isCreate() /*|| objectEvent.isDelete()*/) {
+			if (objectEvent.isCreate()) {
 				if (model == null) {
 					return; // in the process of being cleaned up
 				} else {

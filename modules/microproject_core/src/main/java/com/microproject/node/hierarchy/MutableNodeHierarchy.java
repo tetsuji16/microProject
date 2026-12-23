@@ -575,7 +575,7 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 		if (getUpdateLevel()==0){
 	    	try {
 				node.removeFromParent();
-	    		/*if (singleRemoval)*/ beginUpdate();
+			beginUpdate();
 				Node current;
 				int badCount = 0;
 				LinkedList<Node> enumeratedNodes=new LinkedList<>();
@@ -591,7 +591,7 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 				}
 				node.removeFromParent();
 			} finally{
-				/*if (singleRemoval)*/ endUpdate();
+				endUpdate();
 			}
 		}
    }
@@ -920,19 +920,6 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
         		buildList(child,list);
         	}
     	}
-    }
-
-    private Node searchPrevious(Node node){
-        if (node==null||node==root) return null;
-        Node previous=getParent(node);
-    	List<Node> children=getChildren(previous);
-    	if (children == null)
-    		return null;
-        for (Node currentNode : children) {
-        	if (currentNode.equals(node)) return previous;
-        	previous=currentNode;
-        }
-        return null;
     }
 
     private Node searchLast(Node node){

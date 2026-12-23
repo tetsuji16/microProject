@@ -1383,10 +1383,6 @@ public final class ResourceLevelingService {
 		return calendar.getTimeInMillis();
 	}
 
-	private static boolean overlaps(long firstStart, long firstEnd, long secondStart, long secondEnd) {
-		return firstStart < secondEnd && secondStart < firstEnd;
-	}
-
 	private static List<Conflict> deduplicate(List<Conflict> values) {
 		Map<String, Conflict> unique = LinkedHashMap.newLinkedHashMap(values.size());
 		for (Conflict value : values) {

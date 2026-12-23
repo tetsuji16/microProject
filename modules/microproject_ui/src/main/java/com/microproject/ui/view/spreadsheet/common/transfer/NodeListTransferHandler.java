@@ -270,7 +270,6 @@ public class NodeListTransferHandler extends TransferHandler {
 									NormalTask task=new NormalTask();
 									Task source=((Task)parent.getImpl());
 									source.cloneTo(task);
-									//task.setDuration(source.getActualDuration());
 									parent.setImpl(task);
 									return true;
 								}	 
@@ -284,13 +283,6 @@ public class NodeListTransferHandler extends TransferHandler {
 					return spreadSheet.pasteNodesFromClipboard(nodes, pasteInsert);
 	        		}else if (data instanceof String){
 					if (!spreadSheet.prepareCellPaste()) return false;
-//	        			ArrayList fields =spreadSheet.getSelectedFields();
-//	        			if (fields==null){
-//	        				fields=spreadSheet.getSelectableFields(); //The whole line is selected
-//		        			nodes=NodeListTransferable.stringToNodeList((String)data,spreadSheet,fields,model.getDataFactory());
-//	        			}else{
-//	        				NodeListTransferable.pasteString((String)data,spreadSheet);
-//	        			}
 	        			int[] rows = spreadSheet.getSelectedRows();
 	        			int[] cols = spreadSheet.getSelectedColumns();
 	        			int result = NodeListTransferable.pasteStringIntoSelection((String)data, spreadSheet, rows, cols);
@@ -347,8 +339,6 @@ public class NodeListTransferHandler extends TransferHandler {
 	    }
 
 	    protected DataFlavor getFlavor(DataFlavor[] flavors) {
-//    		for (int i=0;i<flavors.length;i++){
-//    		}
 			for (int i=0;i<flavors.length;i++){
 				if (NodeListTransferable.isNodeListFlavor(flavors[i])
 						|| DataFlavor.stringFlavor.equals(flavors[i])

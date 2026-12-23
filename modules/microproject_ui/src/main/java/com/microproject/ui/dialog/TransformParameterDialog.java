@@ -35,7 +35,6 @@ import javax.swing.JOptionPane;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
-import com.microproject.ui.dialog.util.ComponentFactory;
 import com.microproject.ui.dialog.util.ExtDateField;
 import com.microproject.node.transform.CommonTransform;
 import com.microproject.node.transform.TransformParameter;
@@ -69,8 +68,8 @@ public final class TransformParameterDialog extends AbstractDialog implements Co
 	    setTitle(transform instanceof com.microproject.node.transform.CommonTransformFactory factory
 			? Messages.getString(factory.getId()) : Messages.getContextString("Text.ApplicationTitle"));
 	    for (TransformParameter param : parameters()){
-	        labels.add(/*new JLabel(*/Messages.getString(param.getId())/*)*/);
-	        ExtDateField dateChooser= new ExtDateField(); //ComponentFactory.createDateField(); 
+	        labels.add(Messages.getString(param.getId()));
+	        ExtDateField dateChooser= new ExtDateField();
 	        
 	        Date date = param.getValue() == null ? new Date(DateTime.midnightToday()) : new Date((Long)param.getValue());
 	        dateChooser.setValue(date);

@@ -183,7 +183,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	void incrementColumnCount(){columnCount++;}
 	void decrementColumnCount(){columnCount--;}
 	public int getColumnCount() {
-		return columnCount;//((coord==null)?0:coord.countProjectIntervals())+1;
+		return columnCount;
 	}
 
 	@Override

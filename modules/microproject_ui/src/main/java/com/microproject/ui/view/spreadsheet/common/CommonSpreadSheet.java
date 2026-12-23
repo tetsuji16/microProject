@@ -1549,7 +1549,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			CellEditor editor=getCellEditor();
 			if (editor!=null){
 				rows=getSelectedRows();
-				editor.stopCellEditing();//editor.cancelCellEditing();
+				editor.stopCellEditing();
 
 			}
 		}

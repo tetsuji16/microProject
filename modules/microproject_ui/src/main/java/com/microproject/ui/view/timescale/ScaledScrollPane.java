@@ -359,13 +359,6 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 			FlatUiSupport.applyViewportSurface(header);
 			setRowHeader(header);
 			
-			/*emptyCorner=new JPanel();
-			emptyRowHeader.setBackground(getColumnHeader().getView().getBackground());
-			emptyCorner.setPreferredSize(new Dimension(width,(int)getColumnHeader().getViewSize().getHeight()));
-			//JViewport corner=new JViewport();
-			//corner.setView(emptyCorner);
-			//corner.setPreferredSize(emptyCorner.getPreferredSize());
-			setCorner(JScrollPane.UPPER_LEFT_CORNER,emptyCorner);*/
 		}
 	}
 	public void deactivateEmptyRowHeader(){
@@ -374,9 +367,6 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	        remove(getRowHeader());
 	        emptyRowHeader=null;
 	        
-	        /*remove(emptyCorner);
-	        emptyCorner=null;*/
-
 		}
 
 	}

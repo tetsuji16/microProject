@@ -435,7 +435,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public String toString() {
-		return getTask() + "/" + getResource(); //super.toString();
+		return getTask() + "/" + getResource();
 	}
 
 	/**
@@ -764,7 +764,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * @return instance of generator
 	 */
 	public ContourBucketIntervalGenerator contourGeneratorInstance(Object type, long start)   {
-		return ContourBucketIntervalGenerator.getInstance(this,type);//getEffectiveWorkCalendar(), detail.getContour(type), detail.getDurationMillis(), getStart());
+		return ContourBucketIntervalGenerator.getInstance(this,type);
 	}
 
 	/**

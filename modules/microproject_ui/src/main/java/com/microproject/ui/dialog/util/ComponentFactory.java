@@ -390,7 +390,7 @@ public class ComponentFactory {
 
 	public static void updateValueOfComponent(JComponent component, Field field, ObjectRef objectRef) {
 		Object value;
-		boolean readOnly = component instanceof JLabel /*|| field.isObjectReadOnly(objectRef.getObject())*/ || field.isReadOnly(objectRef,context);
+		boolean readOnly = component instanceof JLabel || field.isReadOnly(objectRef,context);
 		// This is ugly
 		if (component instanceof LinkLabel) {
 			value = field.getValue(objectRef,context);

@@ -249,9 +249,6 @@ public final class TaskSchedule implements Cloneable {
 		
 	}
 		
-	private final boolean isLate() {
-		return type == Kind.LATE;
-	}
 	public final long getDependencyDate() {
 		return dependencyDate;
 	}

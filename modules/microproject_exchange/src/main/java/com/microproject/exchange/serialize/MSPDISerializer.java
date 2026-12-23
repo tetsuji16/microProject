@@ -117,7 +117,6 @@ public class MSPDISerializer {
     		Project project=(Project)parent;
     		ProjectFile projectFile=(ProjectFile)transformedParent;
     		ResourceImpl resource=(ResourceImpl)child;
-//    		resource.setId(count++); // enumerate them
     		org.mpxj.Resource resourceData=projectFile.addResource();
 			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] ? projectFile : null);
     		            
@@ -224,7 +223,6 @@ public class MSPDISerializer {
 			}
 		}
     	resourceLinker.addOutline(null);
-//    	resourceLinker.getTransformationMap().put(new Long(ResourceImpl.getUnassignedInstance().getUniqueId()),ResourceImpl.getUnassignedInstance());
         return (Map<ResourceImpl, org.mpxj.Resource>) resourceLinker.getTransformationMap();
     }
 
@@ -281,7 +279,6 @@ public class MSPDISerializer {
 				continue;
 			if (task.isInSubproject() && !savingOpenedSubproject)
 				continue;
-//	            task.setUniqueId(task.getId()); // set unique id and id to the same thing on export. Ensures unique id is unique
 	            org.mpxj.Task taskData=(org.mpxj.Task)taskLinker.getTransformationMap().get(task);
 		        
 	            for (Association predecessorAssociation : task.getPredecessorList()) {
@@ -352,7 +349,6 @@ public class MSPDISerializer {
         MPXConverter.beginExport(project);
         try {
 	        ProjectFile projectFile = new ProjectFile();
-	//this doesn't appear in 2007 version of mpxj        projectData.setMicrosoftProjectCompatibleOutput(true);
 	        projectFile.getProjectConfig().setAutoTaskUniqueID(true);
 	        projectFile.getProjectConfig().setAutoResourceUniqueID(true);
 	        //project
@@ -363,12 +359,6 @@ public class MSPDISerializer {
 			MPXConverter.toMPXProject(project, projectHeader, nativeMpoSnapshot);
 	        if (job!=null) job.setProgress(0.2f);
 	        
-	        //calendars
-	//        WorkCalendar calendar=project.getWorkCalendar();
-	//        if (calendar!=null){
-	//            ProjectCalendar calendarData=projectData.addDefaultBaseCalendar();
-	//            calendarData.setName(calendar.getName());
-	//        }
 			projectFile.getProjectConfig().setAutoCalendarUniqueID(true);
 			ImportedCalendarService.cleanUp();
 			LinkedHashSet<WorkingCalendar> calendars = collectProjectCalendars(project);

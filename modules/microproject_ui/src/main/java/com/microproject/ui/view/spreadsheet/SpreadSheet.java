@@ -71,7 +71,6 @@ import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
-import javax.swing.table.TableModel;
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
@@ -1902,20 +1901,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				addColumn(newColumn);
 			}
 			
-//		TableModel m = getModel();
-//		if (m != null) {
-//			// Remove any current columns
-//			TableColumnModel cm = getColumnModel();
-//			while (cm.getColumnCount() > 0) {
-//				cm.removeColumn(cm.getColumn(0));
-//			}
-//
-//			// Create new columns from the data model info
-//			for (int i = 0; i < m.getColumnCount(); i++) {
-//				TableColumn newColumn = new TableColumn(i);
-//				addColumn(newColumn);
-//			}
-//		}
 	}
 
 	private void makeCustomTableHeader(TableColumnModel columnModel) {
@@ -2285,7 +2270,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				return;
 			var field = model.getFieldInViewColumn(col);
 			if (field != null && field.isNameField()) {
-				// if (col == columnModel.getNameIndex()) {
 				var node = model.getNode(row);
 				if (node != null && isOnIcon(e)) {
 					if (model.getCellProperties(node).isCompositeIcon()) {
@@ -2302,12 +2286,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 						}
 						e.consume(); // prevent dbl click treatment below
 
-						// because editor may have already been
-						// installed we
-						// have to update its collapsed state
-						// updateNameCellEditor(node);
-
-						// editCellAt(row,model.findGraphicNodeRow(node));
 					}
 				}
 			} else if (field != null && field.isHyperlink()) {
@@ -2735,10 +2713,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		getSelection().setActiveCell(row, col);
 	}
 
-//    public void columnSelectionChanged(ListSelectionEvent e) {
-//    	super.columnSelectionChanged(e);
-//    }
-    
 
 	public void doDoubleClick(int row, int col) {
 		GraphicManager manager = GraphicManager.getInstance(this);
@@ -2785,10 +2759,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public void doClick(int row, int col) {
 		// override to treat cell clicks
 	}
-	/*
-	 * public SpreadSheetPopupMenu getPopup() { return popup; } public void
-	 * setPopup(SpreadSheetPopupMenu popup) { this.popup = popup; }
-	 */
 
 	public boolean isOnIcon(MouseEvent e) {
 		var p = e.getPoint();
@@ -2813,13 +2783,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	public void updateNameCellEditor(GraphicNode node) {
-		// if (isEditing() && getEditingColumn() == columnModel.getNameIndex()
-		// && editorComp != null) {
 
 		if (isEditing() && editorComp != null && ((SpreadSheetModel) getModel()).getFieldInViewColumn(getEditingColumn()).isNameField()) {
 			var nameCellComponent = (NameCellComponent) editorComp;
 			var model = (SpreadSheetModel) getModel();
-			// GraphicNode node = model.getNode(row);
 			if (model.getCellProperties(node).isCompositeIcon())
 				nameCellComponent.setCollapsed(node.isCollapsed());
 		}
@@ -3221,25 +3188,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 
-//	private static final int[] DEFAULT_POPUP_OPTIONS = new int[] {INDENT,OUTDENT,NEW,DELETE,CUT,COPY,PASTE};
-//	private int[] popupActions = DEFAULT_POPUP_OPTIONS;
-//	public final void setPopupActions(int[] popupActions) {
-//		this.popupActions = popupActions;
-//	}
-	
 
-//	public boolean supportsAction(int option) {
-//		if (popupActions == null)
-//			return false;
-//		for (int i = 0; i<popupActions.length; i++) {
-//			if (popupActions[i] == option)
-//				return true;
-//		}
-//		return false;
-//	}
-//	public boolean hasRowPopup() {
-//		return popupActions != null && popupActions.length > 0;
-//	}
 	public boolean hasRowPopup() {
 		return !actions().isEmpty();
 	}
