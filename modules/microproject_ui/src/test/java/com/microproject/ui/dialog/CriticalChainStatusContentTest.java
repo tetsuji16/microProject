@@ -47,6 +47,38 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainStatusContentTest {
 	@Test
+	void exportFreezesTheDisplayedBufferBeforeChoosingAFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		var file = dir.resolve("report.html");
+		var future = new java.util.concurrent.FutureTask<Void>(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("export", undo), undo);
+			project.initialize(false, false);
+			var pane = new CriticalChainStatusContent();
+			var result = analysis(new Buffer(60_000L, 0L, 60_000L, 0D, BufferStatus.GREEN));
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
+			CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> {
+				pane.begin(true); // refresh while the chooser is open
+				return file.toString();
+			});
+			var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+			assertEquals(UsabilityStrings.text("ccpm.reportLanguage"), doc.getDocumentElement().getAttribute("lang"));
+			assertEquals(UsabilityStrings.text("ccpm.reportHistoryHeading"), doc.getElementsByTagName("h2").item(1).getTextContent());
+			assertEquals(UsabilityStrings.text("ccpm.reportBufferKindProject"), doc.getElementsByTagName("td").item(0).getTextContent());
+			assertEquals(UsabilityStrings.ccpmDuration(60_000L), doc.getElementsByTagName("td").item(1).getTextContent());
+			CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> {
+				pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
+				return file.toString();
+			});
+			var loading = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+			assertEquals(0, loading.getElementsByTagName("td").getLength());
+			assertEquals(UsabilityStrings.text("ccpm.reportNoAnalysis"), loading.getElementsByTagName("p").item(0).getTextContent());
+			return null;
+		});
+		SwingUtilities.invokeAndWait(future);
+		future.get();
+	}
+
+	@Test
 	void impactReportsMeasuredDelaysNotPercentageSharesAndHandlesMissingRows() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var undo = new DataFactoryUndoController();
@@ -172,11 +204,14 @@ class CriticalChainStatusContentTest {
 			pane.display(current, Surface.NETWORK, result, view);
 			pane.message(old, "ccpm.analysisFailed");
 			pane.display(old, Surface.BUFFER_STATUS, result, new JPanel());
+			assertSame(result, pane.displayedAnalysis());
 			assertSame(view, part(pane, BorderLayout.CENTER));
 			for (String key : List.of("ccpm.analysisStale", "ccpm.analysisFailed", "ccpm.duplicateTaskId")) {
 				long next = pane.begin(true);
 				assertNull(part(pane, BorderLayout.NORTH));
+				assertNull(pane.displayedAnalysis());
 				pane.message(next, key);
+				assertNull(pane.displayedAnalysis());
 				assertEquals(1, pane.getComponentCount());
 				assertEquals(UsabilityStrings.text(key), line(pane, 0));
 			}
@@ -185,6 +220,7 @@ class CriticalChainStatusContentTest {
 			pane.display(last, Surface.NETWORK, result, view);
 			assertNull(part(pane, BorderLayout.NORTH));
 			pane.begin(false);
+			assertNull(pane.displayedAnalysis());
 			pane.message(last, "ccpm.analysisFailed");
 			assertEquals(UsabilityStrings.text("ccpm.noAppliedPlan"), line(pane, 0));
 		});
@@ -213,7 +249,8 @@ class CriticalChainStatusContentTest {
 				assertEquals(help, heading.getAccessibleContext().getAccessibleDescription());
 				assertEquals(help, ((JLabel)heading.getComponent(2)).getToolTipText());
 				assertTrue(heading.getMinimumSize().width <= 40, "labels must not force a wide dock");
-				assertSame(view, part(pane, BorderLayout.CENTER));
+				assertSame(result, pane.displayedAnalysis());
+			assertSame(view, part(pane, BorderLayout.CENTER));
 			}
 		});
 	}
