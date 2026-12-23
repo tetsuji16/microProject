@@ -35,10 +35,8 @@ import java.util.logging.Logger;
 import javax.swing.AbstractButton;
 import javax.swing.Action;
 import javax.swing.JComponent;
-import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
 import javax.swing.JToolBar;
 import javax.swing.InputMap;
 
@@ -47,7 +45,6 @@ import com.microproject.ribbon.CustomRibbonBandGenerator;
 import com.microproject.ribbon.SwingRibbonModel;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.util.ClassLoaderUtils;
-import com.microproject.ui.util.FlatUiSupport;
 
 /**
  *
@@ -84,17 +81,6 @@ public class MenuManager {
 	public void setDocumentShortcuts(InputMap inputMap) {
 		menuFactory.setDocumentShortcuts(inputMap);
 		ribbonCommandSource.setDocumentShortcuts(inputMap);
-	}
-
-	public JMenuBar getMenu(String name) {
-		JMenuBar menuBar = menuFactory.createJMenuBar(name);
-		menuBar.setOpaque(true);
-		FlatUiSupport.followThemeBackground(menuBar, FlatUiSupport::ribbonChromeBackground);
-		return menuBar;
-	}
-
-	public JPopupMenu getPopupMenu(String name) {
-		return menuFactory.createJPopupMenuBar(name);
 	}
 
 	public static String getMenuString(String key) {

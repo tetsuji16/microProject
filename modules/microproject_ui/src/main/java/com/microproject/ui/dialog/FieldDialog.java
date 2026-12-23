@@ -68,7 +68,6 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	private static final Logger logger = Logger.getLogger(FieldDialog.class.getName());
 	private boolean multipleObjects;
 	private Class<?> objectClass;
-	private EditSupport undoableEditSupport;
 	private UndoController.Session editSession;
 	private UndoController sessionController;
 	private boolean accepting;

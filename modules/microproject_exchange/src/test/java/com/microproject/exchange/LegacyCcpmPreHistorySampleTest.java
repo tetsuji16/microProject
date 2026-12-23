@@ -93,10 +93,11 @@ class LegacyCcpmPreHistorySampleTest {
 
 	@ParameterizedTest
 	@CsvSource({
+		"one-observation-path-en, path-comparison-en, 11",
 		"one-observation-path-ja, path-comparison-ja, 11",
 		"one-observation-standard-ja, standard-20-ja, 20"
 	})
-	void exactJapaneseObservationEditionKeepsItsHistoryDuringCalendarRepair(String historical,
+	void exactObservationEditionKeepsItsHistoryDuringCalendarRepair(String historical,
 			String approvedWithoutHistory, int taskCount) throws Exception {
 		byte[] raw = fixture(historical);
 		var recorded = entries(raw);
@@ -152,6 +153,15 @@ class LegacyCcpmPreHistorySampleTest {
 		assertArrayEquals(entries(fixture("pre-history-path-en")).get("content.xml"), old.get("content.xml"));
 		assertTrue(old.get(HISTORY).length > 0);
 		Path selected = Files.write(directory.resolve("CCPM path comparison English.mpo"), historical);
+		// This edition has its own correction (#2168), which keeps the recorded observation.
+		try (var fixed = LegacyCcpmSampleCatalog.detect(selected).orElseThrow().openCorrected()) {
+			assertArrayEquals(old.get(HISTORY), entries(fixed.readAllBytes()).get(HISTORY));
+		}
+	}
+
+	/** Their calendar was shifted twice and their task times unevenly, so no rule can correct them. */
+	@Test void unevenlyShiftedCcpmSampleEditionIsNotOffered() throws Exception {
+		Path selected = Files.write(directory.resolve("CCPM sample English.mpo"), fixture("sample-en"));
 		assertTrue(LegacyCcpmSampleCatalog.detect(selected).isEmpty());
 	}
 

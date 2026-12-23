@@ -755,7 +755,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		requireEditableSchedule();
 		importedUnassignedWork = null;
 		boolean recalculateDuration = !assignment.isDefault()
-				&& assignment.isInitialized(); // && assignment.isLabor();
+				&& assignment.isInitialized();
 		// Get details of current assignments before change
 
 		double assignedRate = getRemainingUnits();
@@ -1446,20 +1446,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 
 
-
-	private void setStopNoExtend(long stop) {
-			long start = getStart();
-		if (stop < start) {// don't allow completion before start
-			setActualDuration(0);
-			stop = start;
-		} else {
-			long duration = getEffectiveWorkCalendar().compare(stop,
-					start, false);
-			duration = Math.min(duration, getDurationMillis()); // don't ever
-																// change finish
-			setActualDuration(duration);
-		}
-	}
 
 	/***************************************************************************
 	 * TimeDistributedData T********
@@ -3024,7 +3010,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 	public Object backupDetail(Object snapshotId) {
 		TaskSnapshot snapshot=(TaskSnapshot)((snapshotId==null)?getCurrentSnapshot():getSnapshot(snapshotId));
-		TaskSnapshotBackup snapshotBackup=TaskSnapshotBackup.backup(snapshot,/*snapshotId!=null*/true);
+		TaskSnapshotBackup snapshotBackup=TaskSnapshotBackup.backup(snapshot,true);
 		TaskBackup backup=new TaskBackup();
 		backup.snapshot=snapshotBackup;
 		backup.estimated = estimated;

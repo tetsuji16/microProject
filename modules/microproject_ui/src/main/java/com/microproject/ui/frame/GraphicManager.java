@@ -240,7 +240,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return projects;
 	}
 
-	private NamedFrame viewBarFrame;
 	private FrameManager frameManager;
 
 	private MenuManager menuManager;
@@ -2466,10 +2465,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			List<AbstractButton> buttons = getMenuManager().getToolBarFactory().getButtonsFromId("TeamFilter"); //$NON-NLS-1$
 			if (buttons!=null){
 				for (AbstractButton button : buttons) {
-					if (Environment.isNewLook())
-						button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
-					else
-						button.setIcon(IconManager.getIcon(teamOnly?"menu.showTeamResourcesSmall":"menu.showAllResourcesSmall")); //$NON-NLS-1$ //$NON-NLS-2$
+					button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
 				}
 			}
 			menuManager.setActionSelected(ACTION_TEAM_FILTER,teamOnly);
@@ -4567,7 +4563,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	        if (spreadSheet!=null){
 	            if (spreadSheet.isEditing())
-	            	spreadSheet.getCellEditor().stopCellEditing();//.cancelCellEditing();
+		spreadSheet.getCellEditor().stopCellEditing();
 	            if (type != TransformComboBoxModel.SORTER) spreadSheet.clearSelection();
 	        }
 	        if (e.getSource() instanceof TransformComboBox combo) {
@@ -5225,11 +5221,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (frame != null && frame.getProject() == project)
 				project.setFieldArray(getCurrentFieldArray());
 		};
-	}
-
-	private Consumer<Object> getLoadClosure() {
-		return null;
-
 	}
 
 	protected void closeProject(Project project){
@@ -6068,13 +6059,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		JComboBox<String> combo = new JComboBox<>(new String[] { "standard", "Tracking" });
 		combo.setSelectedItem(view.getCurrentBarStyleName());
 		return combo;
-	}
-
-	private void toggleGridlines() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
-		ganttView.setSpreadsheetGridVisible(!ganttView.isSpreadsheetGridVisible());
 	}
 
 	private record GanttAnnotationChoice(String fieldId, String label) {

@@ -201,10 +201,6 @@ public class TransformList implements NamedItem {
 	
 	
 	
-	/*public static NodeFilter getNotAssignmentFilter(){
-	    return (NodeFilter)getInstance("hidden_filters").getTransform("Filter.NotAssignment");
-	}*/
-	
 	public static NodeFilter getNotVoidFilter(){
 	    return NotVoidFilter.getInstance();
 	}

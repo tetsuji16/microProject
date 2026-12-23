@@ -182,7 +182,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		tree.addTreeSelectionListener(new TreeSelectionListener() {
 			public void valueChanged(TreeSelectionEvent evt) {
 				if (!selecting) {
-					TreePath[] paths = ((JTree)evt.getSource()).getSelectionPaths(); //evt.getPaths();
+					TreePath[] paths = ((JTree)evt.getSource()).getSelectionPaths();
 					chartInfo.updateChart(selectedObjects,pathsToList(paths));
 				}
 				chartInfo.fireResourceSelectionChanged();

@@ -159,7 +159,7 @@ public class GraphicNode implements HierarchicObject<GraphicNode>{
 	}
 
 	public boolean isVoid(){
-	    return voidNode;//getNode().isVoid();
+	    return voidNode;
 	}
 	public void setVoid(boolean voidNode) {
 		this.voidNode=voidNode;

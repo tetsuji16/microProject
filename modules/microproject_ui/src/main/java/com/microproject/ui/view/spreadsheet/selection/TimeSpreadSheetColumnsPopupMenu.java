@@ -65,7 +65,6 @@ public class TimeSpreadSheetColumnsPopupMenu extends JPopupMenu {
         this.spreadSheet=spreadSheet;
         
 		Object columnDefinitions[] = Dictionary.getAll(type);
-		//if (columnDefinitions==null||columnDefinitions.length==0) return;
 		ArrayList<?> fieldArray =(ArrayList<?>) columnDefinitions[0];
 		for (Object definition : fieldArray) {
 			Field field=(Field)definition;

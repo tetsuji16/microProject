@@ -50,7 +50,7 @@ import com.microproject.util.Environment;
 /**
  *
  */
-public class GraphModel implements Serializable, /*ScheduleEventListener,*/ CacheListener  /*ObjectEvent.Listener*/{
+public class GraphModel implements Serializable, CacheListener {
 	private static final long serialVersionUID = -6589463266745797527L;
 	protected NodeModelCache cache;
     protected BarStyles barStyles;
@@ -146,7 +146,6 @@ public class GraphModel implements Serializable, /*ScheduleEventListener,*/ Cach
         
 	    if (compositeEvent.getInsertedNodes()!=null) insert(compositeEvent.getInsertedNodes(),false);
         
-//	    updateAll(false);
 	    update(compositeEvent.getUpdatedNodes(),false);
  
 	    if (compositeEvent.getRemovedEdges()!=null) removeEdges(compositeEvent.getRemovedEdges(),false);

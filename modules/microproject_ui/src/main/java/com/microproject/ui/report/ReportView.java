@@ -81,7 +81,6 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	private ReportPrintable printable;
 	private ReportModel reportModel;
 	private DocumentFrame documentFrame;
-	private boolean xmlFile = true;
 	private ReportDefinition reportDefinition = null;
 	JLabel reportLabel;
 	JComboBox<Object> reportChoice;

@@ -89,7 +89,7 @@ public class CommonDataObject implements DataObject{
     }
 
     public void renumber(LongUnaryOperator idGenerator){
-	/*if (getUniqueId()>0)*/ setUniqueId(idGenerator.applyAsLong(getUniqueId()));
+	setUniqueId(idGenerator.applyAsLong(getUniqueId()));
     }
 
 }

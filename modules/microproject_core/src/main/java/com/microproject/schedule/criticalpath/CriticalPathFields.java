@@ -91,42 +91,6 @@ public class CriticalPathFields extends AlgorithmFieldUpdater {
 		addInputField("Field.work");	
 		addInputField("Field.assignmentEntryRate");
 		addInputField("Field.resourceNames");
-		//Field.overtimeRate
-/**		
-		addOutputField("Field.end");
-		addOutputField("Field.start");
-		addOutputField("Field.duration");
-		addOutputField("Field.actualFinish");
-		addOutputField("Field.actualStart");
-		addOutputField("Field.actualDuration");
-		addOutputField("Field.remainingDuration");
-
-		addOutputField("Field.cost");
-		addOutputField("Field.actualCost");		
-		addOutputField("Field.bcws");
-		addOutputField("Field.cumulativeCost");
-		addOutputField("Field.eac");
-		addOutputField("Field.remainingCost");
-		addOutputField("Field.remainingOvertimeCost");
-		addOutputField("Field.earlyFinish");
-		addOutputField("Field.earlyStart");
-		addOutputField("Field.lateFinish");
-		addOutputField("Field.lateStart");
-		addOutputField("Field.finishSlack");
-		addOutputField("Field.freeSlack");
-		addOutputField("Field.negativeSlack");
-		addOutputField("Field.startSlack");
-		addOutputField("Field.totalSlack");
-		addOutputField("Field.critical");
-		addOutputField("Field.overallocated");
-		addOutputField("Field.predecessors");		
-		addOutputField("Field.successors");		
-		addOutputField("Field.uniqueIdSuccessors");		
-		addOutputField("Field.uniqueIdPredecessors");
-		addOutputField("Field.wbsSuccessors");		
-		addOutputField("Field.wbsPredecessors");	
-		
-*/		
 	}
 	
 	

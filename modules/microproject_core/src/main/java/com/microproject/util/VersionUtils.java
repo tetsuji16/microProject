@@ -50,7 +50,7 @@ public class VersionUtils {
 		}
 		if (version!=null)
 			return version; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
-		else return null;//return Messages.getString("Release.version"); 
+		else return null;
 
 	}
 	/**

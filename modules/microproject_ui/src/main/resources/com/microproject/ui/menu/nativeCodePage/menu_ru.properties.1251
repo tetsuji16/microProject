@@ -387,12 +387,6 @@ LevelResources.mnemonic    = L
 LevelResources.action      = LevelResourcesAction
 
 #Tracking submenu ################
-SFTracking = UpdateTasks UpdateProject - SaveBaseline ClearBaseline
-SFTracking.type = MENU
-SFTracking.text         = <html><b>�������� </b>&#8711;</html>
-SFTracking.Mnemonic = K
-#SFTracking.help=http://www.projectlibre.com/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%204.htm#baselineproject
-SFTracking.tooltip=Update Progress, Manage Baselines
 
 Tracking = UpdateTasks UpdateProject - SaveBaseline ClearBaseline
 Tracking.type = MENU

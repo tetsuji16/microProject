@@ -69,12 +69,6 @@ public class FontManager {
 			component.setFont(f);
 		}
 		
-//		if (props.isBold()){
-//			component.setFont(component.getFont().deriveFont(Font.BOLD));
-//		}
-//		if (props.isItalic()){
-//			component.setFont(component.getFont().deriveFont(Font.ITALIC));
-//		}
 	}
 	
 	//UIManager.put("Label.font",DEFAULT_FONT) can impact other parts

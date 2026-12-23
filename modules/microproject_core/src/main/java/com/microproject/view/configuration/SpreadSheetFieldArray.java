@@ -51,7 +51,7 @@ public class SpreadSheetFieldArray extends ArrayList<Field> implements NamedItem
 	private static final long serialVersionUID = 6310711336308730391L;
 	transient Map<String, String> map = new LinkedHashMap<>();
 	transient boolean userCreated = false;
-	ArrayList<Integer> widths = null;//new ArrayList<Integer>();
+	ArrayList<Integer> widths = null;
 	ArrayList<Boolean> manualWidths = null;
 	/**
 	 * Per-column header wrapping (Microsoft Project "Header Wrapping"); null or a missing

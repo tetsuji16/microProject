@@ -591,7 +591,7 @@ public class TaskSnapshot implements DataSnapshot, HasAssignments, Cloneable {
 	    TaskSchedule schedule=TaskSchedule.deserialize(s);
 	    schedule.setTask(hasAssignments);
 	    t.setCurrentSchedule(schedule);
-	    t.hasAssignments=new HasAssignmentsImpl();//(HasAssignments)s.readObject();
+	    t.hasAssignments=new HasAssignmentsImpl();
 	    
 	    t.setFixedCost(s.readDouble());
 	    t.setFixedCostAccrual(s.readInt());

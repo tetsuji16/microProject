@@ -29,7 +29,6 @@ import java.util.LinkedList;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 
@@ -145,7 +144,6 @@ public class ResourceInformationDialog extends InformationDialog {
 	}
 	private JTabbedPane resourceTabbedPane;
 	private int notesTabIndex;
-	private JLabel availabilityLabel;
 	private JButton changeWorkingTimeButton;
 
 	public JComponent createContentPanel() {	

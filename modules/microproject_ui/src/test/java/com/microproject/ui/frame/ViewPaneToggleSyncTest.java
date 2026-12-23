@@ -12,6 +12,7 @@ import javax.swing.Action;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.theme.ThemeManager;
 
 /** The Timeline and Details check boxes follow the visibility of their panes. */
 class ViewPaneToggleSyncTest {
@@ -43,6 +44,29 @@ class ViewPaneToggleSyncTest {
 			assertEquals(MenuActionConstants.ACTION_GANTT, fx.frame.getTopViewId());
 			assertEquals(false, fx.frame.isTimelineVisible());
 			assertSame(originalTop, fx.frame.getActiveTopView());
+		}
+	}
+
+	@Test
+	void timelineShownAgainAfterAThemeSwitchHasTheNewTheme() throws Exception {
+		boolean originalDark = ThemeManager.isDark();
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			ThemeManager.applyTheme(true);
+			var tree = new javax.swing.JTree[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				tree[0] = new javax.swing.JTree();
+				fx.frame.timelineView = new com.microproject.ui.view.views.DockableProjectToolView(fx.project,
+					MenuActionConstants.ACTION_TIMELINE, tree[0]);
+				fx.frame.toggleTimelineView();
+				fx.frame.toggleTimelineView();
+			});
+			ThemeManager.applyTheme(false);
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.frame.toggleTimelineView();
+				assertEquals(new javax.swing.JTree().getBackground(), tree[0].getBackground());
+			});
+		} finally {
+			ThemeManager.applyTheme(originalDark);
 		}
 	}
 

@@ -67,6 +67,8 @@ public final class ThemeManager {
 	private static final Logger logger = Logger.getLogger(ThemeManager.class.getName());
 	private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 	private static int themeRevision;
+	/** Whether the dark theme was the last one applied to a view that can be shown again later. */
+	private static final String APPLIED_DARK_PROPERTY = "MicroProject.appliedDarkTheme";
 	private static Map<Integer, Color> detachedRemap = Collections.emptyMap();
 
 	private ThemeManager() {
@@ -85,15 +87,22 @@ public final class ThemeManager {
 	/**
 	 * Runs {@code listener} on theme switches only while {@code component} is
 	 * displayable; it is unregistered again when the component is removed, so
-	 * no leak is possible.
+	 * no leak is possible. A component that returns after a switch is told then.
 	 */
-	public static void bindToComponent(JComponent component, Runnable listener) {
+	public static void bindToComponent(JComponent component, Runnable themeChange) {
+		boolean[] appliedDark = { isDark() };
+		Runnable listener = () -> {
+			appliedDark[0] = isDark();
+			themeChange.run();
+		};
 		component.addHierarchyListener(event -> {
 			if ((event.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) == 0)
 				return;
 			if (component.isDisplayable()) {
 				if (!listeners.contains(listener))
 					listeners.add(listener);
+				if (appliedDark[0] != isDark())
+					listener.run(); // the theme changed while the component was removed
 			} else {
 				listeners.remove(listener);
 			}
@@ -132,6 +141,18 @@ public final class ThemeManager {
 		component.repaint();
 	}
 
+	/**
+	 * Call before a view that is kept while it is not shown is added to its window again.
+	 * No window traversal reaches it in between, so it may still have the other theme.
+	 */
+	public static void refreshReattachedView(Component view) {
+		if (!(view instanceof JComponent component))
+			return;
+		Object appliedDark = component.getClientProperty(APPLIED_DARK_PROPERTY);
+		if (appliedDark != null && !appliedDark.equals(isDark()))
+			refreshComponentOutsideWindowTree(component);
+		component.putClientProperty(APPLIED_DARK_PROPERTY, isDark());
+	}
 
 	/** Applies the theme to the whole application. Safe to call from any thread. */
 	public static void applyTheme(boolean dark) {
@@ -222,6 +243,8 @@ public final class ThemeManager {
 				component.setForeground(mapped);
 		}
 		if (component instanceof JComponent jc) {
+			if (jc.getClientProperty(APPLIED_DARK_PROPERTY) != null)
+				jc.putClientProperty(APPLIED_DARK_PROPERTY, isDark());
 			Border border = jc.getBorder();
 			Border mapped = remapBorder(border, remap);
 			if (mapped != border)

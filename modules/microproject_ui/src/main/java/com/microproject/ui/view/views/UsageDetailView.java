@@ -107,7 +107,6 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		this.documentFrame = documentFrame;
 		this.project = documentFrame.getProject();
 		setNeedVoidBar(true);
-		// setScaled(true);
 
 		setDeltaDivider(GraphicConfiguration.getInstance().getRowHeaderWidth());
 	}
@@ -128,7 +127,6 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		super.init();
 		if (ownsProjectSummaryFlag()) setProjectSummaryTaskVisible(
 			ProjectSummaryVisibility.snapshot(project).getOrDefault(ProjectSummaryVisibility.View.TASK_USAGE, false));
-		// cache.update(); //this is not required by certain views
 	}
 	public static String getUsageAssignmentSpreadsheetId(boolean taskUsage) {
 		return taskUsage ? "Spreadsheet.Assignment.taskUsage" : "Spreadsheet.Assignment.resourceUsage";
@@ -244,8 +242,6 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		columnHeaderHeightBinding = timeScrollPane.followColumnHeaderHeight(spreadSheet);
 		timeSpreadSheet.createDefaultColumnsFromModel();
 		forceUpdateOfTimeSpreadSheet();
-//		timeSpreadSheet.revalidate();
-//		timeSpreadSheet.repaint();
 		if (project.isReadOnly())
 			timeSpreadSheet.setEnabled(false);
 		return timeScrollPane;
@@ -419,7 +415,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		int height = timeSpreadSheet.hasMeasuredRowHeights() ? spreadSheet.getPreferredSize().height
 				: spreadSheet.getRowCount() * ((TimeSpreadSheetModel)timeSpreadSheet.getModel()).getRowMultiple()
 						* GraphicConfiguration.getInstance().getRowHeight();
-		timeSpreadSheet.setPreferredSize(new Dimension((int)coord.toW(coord.getEnd() - coord.getOrigin()), height/*spreadSheet.getPreferredSize().height*/));
+		timeSpreadSheet.setPreferredSize(new Dimension((int)coord.toW(coord.getEnd() - coord.getOrigin()), height));
 		timeSpreadSheet.setSize(timeSpreadSheet.getPreferredSize());
 		timeSpreadSheet.revalidate();
 	}

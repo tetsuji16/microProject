@@ -45,8 +45,8 @@ import com.microproject.schedule.ccpm.CriticalChainService;
 
 /**
  * Applies CCPM to existing MPO files, saves a new copy, and checks that every CCPM value
- * survives the reload. Only the pre-history sample needs the legacy calendar repair; the
- * one-observation sample is opened as it is, because its recorded history rules the repair out.
+ * survives the reload. The pre-history and one-observation samples take the legacy calendar
+ * repair; the latter has its own correction, which keeps the recorded observation (#2168).
  */
 class CcpmExistingFileRoundTripTest {
 
@@ -57,7 +57,7 @@ class CcpmExistingFileRoundTripTest {
 	@CsvSource({
 		"/CCPM path comparison English.mpo, false, 0",
 		"/old-ccpm-samples/pre-history-path-ja.mpo, true, 0",
-		"/old-ccpm-samples/one-observation-path-en.mpo, false, 1"
+		"/old-ccpm-samples/one-observation-path-en.mpo, true, 1"
 	})
 	void appliedCcpmValuesSurviveSavingAndReopening(String resource, boolean repaired, int openObservations)
 			throws Exception {

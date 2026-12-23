@@ -244,7 +244,7 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 		return ((Task)getSuccessor()).getProjectId() != ((Task)getPredecessor()).getProjectId();
 	}
 	public boolean isCrossProject() {
-		return isExternal(); // || ((Task)predecessor).isExternal() || ((Task)successor).isExternal();
+		return isExternal();
 	}
 	public String toString() {
 		return "[predecessor]" + predecessor + " [successor]" + successor;

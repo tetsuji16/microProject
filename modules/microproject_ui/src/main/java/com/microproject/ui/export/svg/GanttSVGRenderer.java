@@ -176,7 +176,7 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 			int footerY=params.getPrintBounds().height-footerH;
 			int nbCols=params.getPrintCols();
 			if (drawSpreadsheet&&!drawGantt){
-				g.drawRect(0, 0, spreadsheetPrintBounds.width, /*spreadsheetPrintBounds.height+rowH*/printBounds.height);
+				g.drawRect(0, 0, spreadsheetPrintBounds.width, printBounds.height);
 				g.drawLine(0, rowH, spreadsheetPrintBounds.width, rowH);
 				g.drawLine(0, spreadsheetPrintBounds.height+rowH, spreadsheetPrintBounds.width, spreadsheetPrintBounds.height+rowH);
 				g.drawLine(0, footerY, spreadsheetPrintBounds.width, footerY);

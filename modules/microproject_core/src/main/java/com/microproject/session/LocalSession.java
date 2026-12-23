@@ -603,7 +603,7 @@ public class LocalSession extends AbstractSession{
 				opt.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
 			}
 			else{
-				opt.setFileName(fileName/*+((fileName.endsWith(".xml"))?"":".xml")*/);
+				opt.setFileName(fileName);
 				opt.setImporter(LocalSession.MICROSOFT_PROJECT_IMPORTER);
 
 			}

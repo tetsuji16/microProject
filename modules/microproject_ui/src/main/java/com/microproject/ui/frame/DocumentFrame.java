@@ -29,7 +29,6 @@ import java.awt.Frame;
 import java.awt.Window;
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
-import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.Collections;
@@ -69,6 +68,7 @@ import com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogBox;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.frame.workspace.NamedFrame;
@@ -350,9 +350,6 @@ public class DocumentFrame extends NamedFrame implements
 		add(statusBar, BorderLayout.SOUTH);
 		updateStatusBarZoom();
 
-//		toolBarListener = new ToolBarListener();
-//		registerToolBarActions();
-
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
 			SwingUtilities.invokeLater(() -> {
@@ -454,8 +451,6 @@ public class DocumentFrame extends NamedFrame implements
 			? "SaveSnapshot: Project " + project.getName() + "(" + project.getUniqueId() + ")"
 			: "ClearSnapshot";
 		SwingUndoAdapter.post(project.getUndoController().getEditSupport(), change, presentationName);
-//		getProject().fireBaselineChanged(baselineDialog, null, baselineNumber,
-//				save);
 		return true;
 	}
 
@@ -594,6 +589,7 @@ public class DocumentFrame extends NamedFrame implements
 			view.getGantt().getInteractor().cancelSplitMode();
 		if (show) {
 			remove(taskInspectorSplit);
+			ThemeManager.refreshReattachedView(getTimelineView());
 			timelineSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, getTimelineView(), taskInspectorSplit);
 			timelineSplit.setBorder(null);
 			timelineSplit.setDividerLocation(Math.min(200, Math.max(50, getHeight() / 3)));
@@ -1237,13 +1233,9 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void doCut() {
 		EditCommandPipeline.execute(this, MenuActionConstants.ACTION_CUT);
-			//NodeListTransferHandler.getCutAction(ss).actionPerformed(new ActionEvent(this,0,null));
-			//ss.executeAction(SpreadSheet.CUT);
 	}
 	public void doCopy() {
 		EditCommandPipeline.execute(this, MenuActionConstants.ACTION_COPY);
-			//NodeListTransferHandler.getCopyAction(ss).actionPerformed(new ActionEvent(this,0,null));
-			//ss.executeAction(SpreadSheet.COPY);
 	}
 	public void doPaste() {
 		SpreadSheet spreadSheet = getActiveSpreadSheet();
@@ -1261,8 +1253,6 @@ public class DocumentFrame extends NamedFrame implements
 		lastTaskCommandResult = outcome != null ? outcome : changed
 			? RibbonCommandResult.changed(CommandId.PASTE.actionId())
 			: RibbonCommandResult.rejected(CommandId.PASTE.actionId(), "paste-not-applied");
-			//NodeListTransferHandler.getPasteAction(ss).actionPerformed(new ActionEvent(this,0,null));
-			//ss.executeAction(SpreadSheet.PASTE);
 	}
 	public void doPasteInsert() {
 		SpreadSheet spreadSheet = getActiveSpreadSheet();
@@ -1998,14 +1988,10 @@ public class DocumentFrame extends NamedFrame implements
 
 		boolean canUndo = false;
 		boolean canRedo = false;
-//		String undoText = "";
-//		String redoText = "";
 
 		if (undoController != null){
 			canUndo = undoController.canUndo();
 			canRedo = undoController.canRedo();
-//			undoText = undoController.getUndoManager().getUndoPresentationName();
-//			redoText = undoController.getUndoManager().getRedoPresentationName();
 		}
 		menuManager.setActionEnabled(ACTION_UNDO,canUndo);
 		menuManager.setActionEnabled(ACTION_REDO,canRedo);
@@ -2110,15 +2096,9 @@ public class DocumentFrame extends NamedFrame implements
 			if (objectEvent.getField() == Configuration.getFieldFromId("Field.name")) {
 				getGraphicManager().setTabNameAndTitle(this,project);
 			}
-//			else if (objectEvent.getField() == Configuration.getFieldFromId("Field.showProjectResourcesOnly")) {
-//				for (ResourceInTeamFilter filter : resourcesInTeamFilters) {
-//					filter.setFilterTeam(project.isShowProjectResourcesOnly());
-//				}
-//			}
 
 		}
 		else if (objectEvent.getObject() instanceof GlobalPreferences && objectEvent.isUpdate()) {
-			//if (objectEvent.getField() == Configuration.getFieldFromId("Field.showProjectResourcesOnly")) {
 				for (ResourceInTeamFilter filter : resourcesInTeamFilters) {
 					filter.setFilterTeam(getGraphicManager().getPreferences().isShowProjectResourcesOnly());
 				}
@@ -2130,7 +2110,6 @@ public class DocumentFrame extends NamedFrame implements
 				// Row lines are only the initial state of a sheet; an open view keeps the state the user chose.
 				if (ganttView != null)
 					ganttView.getGantt().setDefaultMilestoneShape(getGraphicManager().getPreferences().getDefaultMilestoneShape());
-			//}
 
 		}
 
@@ -2176,8 +2155,6 @@ public class DocumentFrame extends NamedFrame implements
    		getGraphicManager().setTitle(false);
 		setTabTitle(project.getName());
 		setShowTitleBar(show);
-//		if (parentFrame.getCurrentFrame() == this)
-//			parentFrame.setTitle(Messages.getString("Text.ApplicationTitle") + " - " + project.getName());
     }
     String getTopViewId() {
     	if (lastTopButton == null)

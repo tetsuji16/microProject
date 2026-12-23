@@ -50,13 +50,6 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 		this.spreadSheet=spreadSheet;
 	}
 	
-	/*public void addColumn(TableColumn tc){
-		super.addColumn(tc);
-	}
-	public void removeColumn(TableColumn tc){
-		super.removeColumn(tc);
-	}*/
-	
 	
 	
 	public void updateColumns(){

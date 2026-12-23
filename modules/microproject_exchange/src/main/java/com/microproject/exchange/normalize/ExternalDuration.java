@@ -295,8 +295,9 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 
 	/**
 	 * Decodes the old MicroProjectXlsxWriter lag: a core duration long (millis in the low bits, unit
-	 * flags in bits 57+). As before #2602, the quantity of a time span is its minute count, labelled
-	 * with the encoded unit.
+	 * flags in bits 57+). The quantity of a time span is expressed in the encoded unit: working units
+	 * use the product defaults, elapsed units their wall-clock length. A value without a time unit
+	 * is read as minutes.
 	 */
 	public static org.mpxj.Duration xlsxEncodedLag(long encoded) {
 		int type = com.microproject.datatype.Duration.getType(encoded);
@@ -309,8 +310,10 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 					org.mpxj.TimeUnit.ELAPSED_PERCENT);
 		}
 		org.mpxj.TimeUnit unit = xlsxUnit(xlsxSuffix(type), com.microproject.datatype.Duration.isElapsed(encoded));
-		return org.mpxj.Duration.getInstance(
-				com.microproject.datatype.Duration.millis(encoded) / (double) MILLIS_PER_MINUTE, unit);
+		double amount = type == TimeUnit.NONE || type == TimeUnit.NON_TEMPORAL
+				? com.microproject.datatype.Duration.millis(encoded) / (double) MILLIS_PER_MINUTE
+				: com.microproject.datatype.Duration.getValue(encoded, DurationDefaults.PRODUCT_DEFAULTS);
+		return org.mpxj.Duration.getInstance(amount, unit);
 	}
 
 	private static String xlsxSuffix(int type) {
