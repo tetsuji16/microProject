@@ -43,7 +43,10 @@ public final class LegacyCcpmSampleCatalog {
 		new Correction(4635, "48179b852221618e302cc808f36cf4fa2018ab98ffed57261d5bfa868bd85815",
 			"one-observation-path-ja", 4655, "628436606edc02597f9231c9ce7b8007e1d98648fdf80311eef465c1d4c4d794"),
 		new Correction(5174, "43b4369cc8a706834fa53780e262fc297f6f460b841c0b22617a5402829b220a",
-			"one-observation-standard-ja", 5152, "004a15e0959245622f36fd7d2ccb969227b537270fceb5548b0039cd809a7be0"));
+			"one-observation-standard-ja", 5152, "004a15e0959245622f36fd7d2ccb969227b537270fceb5548b0039cd809a7be0"),
+		// The f349ebd99 English edition also carries one observation.
+		new Correction(4492, "3a0455683b5f4e5dff4af46c97216ba3d0b45cef31b7ef655f24624cab86c019",
+			"one-observation-path-en", 4463, "d43e90b3503abf303b020d2d162dbe3c5f72c7a018af5f4013d0ecbfdd1d93f0"));
 
 	private LegacyCcpmSampleCatalog() { }
 
