@@ -199,7 +199,11 @@ jobs:
       - name: Run seeded random GUI operations
         shell: pwsh
         timeout-minutes: 100
-        run: .\gradlew.bat :microproject_ui:guiMonkey -PguiMonkeySeeds=10 --console=plain
+        run: |
+          . ./.github/scripts/hosted-runner-console.ps1
+          Minimize-HostedRunnerConsole
+          .\gradlew.bat :microproject_ui:guiMonkey -PguiMonkeySeeds=10 --console=plain
+          exit $LASTEXITCODE
 
       - name: Upload GUI monkey evidence
         if: always()
