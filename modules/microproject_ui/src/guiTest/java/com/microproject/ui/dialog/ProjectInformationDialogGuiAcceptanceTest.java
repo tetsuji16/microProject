@@ -399,7 +399,7 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		DialogLayoutAssertions.assertWindowSizeContract(dialog, dialog.getContentPane(), "Project Information (#2593)");
 		DialogScreenshotArtifacts.capture(dialog, "issue-460-project-information");
 		assertTrue(findButton(dialog, "OK") != null
-				&& (findButton(dialog, "Cancel") != null || findButton(dialog, "取り消し") != null),
+				&& (findButton(dialog, "Cancel") != null || findButton(dialog, "キャンセル") != null),
 			"Project information must expose visible OK and Cancel buttons");
 		// #1841: the "New tasks created" option is a physical checkbox that sets the project's mode.
 		AbstractButton newTasksManual = findButton(dialog, "New tasks are manually scheduled");

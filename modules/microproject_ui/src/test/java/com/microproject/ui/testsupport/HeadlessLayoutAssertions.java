@@ -44,8 +44,8 @@ public final class HeadlessLayoutAssertions {
 			if (!child.isVisible() || !hasVisibleText(child))
 				continue;
 			Rectangle bounds = child.getBounds();
-			if (bounds.width <= 0 || bounds.height <= 0 || bounds.x < 0 || bounds.y < 0
-					|| bounds.x + bounds.width > root.getWidth() || bounds.y + bounds.height > root.getHeight())
+			if (!isReachableEditor(root, child, bounds) && (bounds.width <= 0 || bounds.height <= 0 || bounds.x < 0 || bounds.y < 0
+					|| bounds.x + bounds.width > root.getWidth() || bounds.y + bounds.height > root.getHeight()))
 				return child.getClass().getName() + " escapes parent bounds=" + bounds + " parent=" + root.getSize();
 			if (child.getHeight() < child.getPreferredSize().height)
 				return child.getClass().getName() + " bounds=" + bounds + " preferred=" + child.getPreferredSize();
@@ -66,6 +66,25 @@ public final class HeadlessLayoutAssertions {
 			}
 		}
 		return null;
+	}
+
+	// A directly hosted document can extend outside its viewport only on an
+	// axis on which the user can actually scroll the entire document.
+	private static boolean reachableAxis(int offset, int size, int extent, javax.swing.JScrollBar bar) {
+		if (extent <= 0 || size <= 0) return false;
+		if (offset >= 0 && (long)offset + size <= extent) return true;
+		return bar != null && bar.isVisible() && bar.isEnabled()
+			&& bar.getMinimum() == 0 && bar.getMaximum() >= size
+			&& bar.getVisibleAmount() > 0 && bar.getVisibleAmount() <= extent;
+	}
+
+	private static boolean isReachableEditor(Container root, Component child, Rectangle bounds) {
+		if (!(root instanceof javax.swing.JViewport viewport)
+				|| !(root.getParent() instanceof javax.swing.JScrollPane scroll)
+				|| scroll.getViewport() != viewport || viewport.getView() != child
+				|| !(child instanceof javax.swing.JEditorPane)) return false;
+		return reachableAxis(bounds.x, bounds.width, root.getWidth(), scroll.getHorizontalScrollBar())
+			&& reachableAxis(bounds.y, bounds.height, root.getHeight(), scroll.getVerticalScrollBar());
 	}
 
 	private static boolean hasVisibleText(Component component) {

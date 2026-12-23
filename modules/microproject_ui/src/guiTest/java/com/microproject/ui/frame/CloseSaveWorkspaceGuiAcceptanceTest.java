@@ -457,7 +457,7 @@ class CloseSaveWorkspaceGuiAcceptanceTest {
 		click(app.robot(), screenBounds(close));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> optionDialog() != null), "Close did not prompt to save");
 		AbstractButton yes = GuiAcceptanceSupport.findShowingButtonByText(onEdt(CloseSaveWorkspaceGuiAcceptanceTest::optionDialog),
-			UsabilityStrings.text("dialog.yes", "Yes (Y)"));
+			UsabilityStrings.text("dialog.yes", "Yes"));
 		click(app.robot(), screenBounds(yes));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> saveChooser() != null), "Close did not open the Save As chooser");
 		AbstractButton save = onEdt(() -> {

@@ -26,7 +26,6 @@ final class PageableExportJob {
 				return null;
 			}
 		});
-		job.addCompletionRunnable(pageable::cleanUp);
-		jobQueue.schedule(job);
+		pageable.scheduleRetainedOutput(job, jobQueue);
 	}
 }

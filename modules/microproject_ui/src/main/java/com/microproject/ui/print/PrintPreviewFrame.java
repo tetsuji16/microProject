@@ -101,6 +101,11 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
     	return zoom;
     }
 
+	/** Report pages have no renderer: their size and content come from the report itself. */
+	private boolean isReport() {
+		return document.getReportPrintable() != null;
+	}
+
 	public void correctPageIndex() {
 		int pageCount=document.getNumberOfPages();
 		if (pageIndex==0) return;
@@ -118,7 +123,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 				if (pageSetup!=null) pageSetup.saveDialogSettings();
 			}
 			@Override public void windowClosed(WindowEvent e) {
-				document.cleanUp();
+				document.previewClosed();
 			}
 		});
 
@@ -174,7 +179,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		private static final long serialVersionUID = 7518192435006597180L;
 
 		public void actionPerformed(ActionEvent arg0) {
-			if (document.getPrintService() instanceof PDFPrintService){
+			if (!isReport() && document.getPrintService() instanceof PDFPrintService){
 				Alert.error(Messages.getString("PageSetupDialog.NotValidPrinter"),PrintPreviewFrame.this);
 				return;
 			}
@@ -199,6 +204,10 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		public void actionPerformed(ActionEvent arg0) {
 			toggleFormatPanel();
 		}
+		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
+		protected boolean allowed(boolean enable){
+			return !isReport();
+		}
 	}
 
 	protected PageSetup pageSetup;
@@ -209,7 +218,8 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		pageSetupComponent.setVisible(visible);
 	}
 	public void addFormatPanel(){
-		if (pageSetup==null){
+		// Report pages are laid out by the report: paper, orientation, margins and scaling would have no effect.
+		if (pageSetup==null && !isReport()){
 			pageSetup=PageSetup.getInstance(document);
 			pageSetupComponent=new JScrollPane(pageSetup.createContentPanel(true));
 			FlatUiSupport.styleDialogComponents(pageSetupComponent);
@@ -289,7 +299,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		}
 		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
 		protected boolean allowed(boolean enable){
-			if (!(document instanceof GraphPageable)) return false;
+			if (isReport()) return false;
 			GraphPageable gp=document;
 			return gp.getRenderer().getParams().isSupportLeftAndRightParts();
 		}
@@ -302,7 +312,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		}
 		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
 		protected boolean allowed(boolean enable){
-			if (!(document instanceof GraphPageable)) return false;
+			if (isReport()) return false;
 			GraphPageable gp=document;
 			return gp.getRenderer().getParams().isSupportLeftAndRightParts();
 		}
@@ -367,8 +377,16 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		pagePanel.repaint();
 	}
 	protected void updateSize () {
-		ExtendedPageFormat p=document.getPageFormat();
 		Dimension d=new Dimension();
+		if (isReport()) {
+			correctPageIndex();
+			PageFormat format=document.getPageFormat(pageIndex);
+			d.setSize(format.getWidth()*zoom, format.getHeight()*zoom);
+			pagePanel.setPreferredSize(d);
+			pagePanel.revalidate();
+			return;
+		}
+		ExtendedPageFormat p=document.getPageFormat();
 		PageSize size=p.getSize();
 		if (p.getOrientation() == PageFormat.PORTRAIT){
 			d.setSize(Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
@@ -391,7 +409,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 
 	protected void toggleLeftView(){
-		if (document instanceof GraphPageable gp){
+		if (!isReport() && document instanceof GraphPageable gp){
 			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
 			gp.getRenderer().getParams().setLeftPartVisible(!visible);
 			if (visible) gp.getRenderer().getParams().setRightPartVisible(true);
@@ -401,7 +419,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		}
 	}
 	protected void toggleRightView(){
-		if (document instanceof GraphPageable gp){
+		if (!isReport() && document instanceof GraphPageable gp){
 			boolean visible=gp.getRenderer().getParams().isRightPartVisible();
 			gp.getRenderer().getParams().setRightPartVisible(!visible);
 			if (visible) gp.getRenderer().getParams().setLeftPartVisible(true);
@@ -412,7 +430,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 
 	protected void updateButtons(){
-		if (document instanceof GraphPageable gp){
+		if (!isReport() && document instanceof GraphPageable gp){
 
 			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
 			List<?> buttons = menuManager.getToolBarFactory().getButtonsFromId("PrintPreviewLeftView");
@@ -458,7 +476,8 @@ public PagePanel getPagePanel() {
 			double ph=size.getHeight();
 			double zX=getZoomX();
 			double zY=getZoomY();
-			ExtendedPageFormat pageFormat=document.getPageFormat();
+			correctPageIndex();
+			PageFormat pageFormat=isReport()?document.getPageFormat(pageIndex):document.getPageFormat();
 			w=pageFormat.getWidth();
 			h=pageFormat.getHeight();
 			double w_=w*zX;
