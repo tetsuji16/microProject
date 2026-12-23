@@ -69,7 +69,6 @@ public class Messages {
 	static volatile LinkedList<ResourceBundle> bundles = null;
 	static Lock lock=new ReentrantLock();
 
-	private static ResourceBundle[] bundleArray = null;
 	private static String getStringFromBundles(String key) {
 		if (key==null)
 			return null;

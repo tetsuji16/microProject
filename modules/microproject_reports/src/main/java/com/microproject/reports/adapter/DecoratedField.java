@@ -50,12 +50,6 @@ public class DecoratedField {
 		return subField;
 	}
 	/**
-	 * @param subField The subField to set.
-	 */
-	private void setSubField(boolean subField) {
-		this.subField = subField;
-	}
-	/**
 	 * @return Returns the textField.
 	 */
 	public boolean isTextField() {
@@ -133,12 +127,6 @@ public class DecoratedField {
 	 */
 	public Class<?> getClazz() {
 		return clazz;
-	}
-	/**
-	 * @param clazz The clazz to set.
-	 */
-	private void setClazz(Class<?> clazz) {
-		this.clazz = clazz;
 	}
 	
 	public DecoratedField(String name) {

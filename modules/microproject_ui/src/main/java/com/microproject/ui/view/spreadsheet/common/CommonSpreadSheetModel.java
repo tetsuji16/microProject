@@ -365,9 +365,6 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
  * Finds the node for this object
  * @param object
  * @return Node found, null if not found
- */	private Node objectToNode(Object object) {
- 		return getCache().getWalkersModel().search(object);
-	}
  
 
 	/**

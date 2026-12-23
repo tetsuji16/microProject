@@ -52,7 +52,6 @@ import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.gantt.Gantt;
-import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;

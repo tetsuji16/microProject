@@ -50,7 +50,6 @@ import javax.swing.KeyStroke;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuManager;
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.model.cache.NodeModelCache;

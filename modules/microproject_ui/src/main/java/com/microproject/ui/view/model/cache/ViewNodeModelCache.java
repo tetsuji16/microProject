@@ -499,15 +499,6 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		if (validNodes.size()>0) getModel().indent(validNodes,-1,NodeModel.NORMAL);
 	}
 
-	private int getLastNormalRow(){
-        for (int i=visibleNodes.getSize()-1;i>=0;i--){
-        	GraphicNode current=visibleNodes.getElementAt(i);
-	        if (!current.isVoid())
-	            return i;
-	    }
-        return -1;
-	}
-
 	public int getLevel(GraphicNode node){
 		NodeCacheTransformer transformer=(NodeCacheTransformer)visibleNodes.getTransformer();
 		return transformer.getDisplayLevel(node);

@@ -530,12 +530,6 @@ public final class AutoRecoveryStore {
 		}
 	}
 
-	/** True for a lease whose snapshot belongs to {@code projectId}. */
-	private static boolean belongsToLease(long projectId, String name) {
-		return name.endsWith(LEASE_SUFFIX)
-			&& validSnapshotName(projectId, nameWithoutLease(name));
-	}
-
 	private static String nameWithoutLease(String name) {
 		return name.substring(0, name.length() - LEASE_SUFFIX.length());
 	}

@@ -26,8 +26,6 @@ package com.microproject.ui.view.timescale;
 import java.io.Serializable;
 import java.util.Calendar;
 import java.util.EventListener;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import javax.swing.event.EventListenerList;
 
@@ -52,7 +50,6 @@ import com.microproject.workspace.WorkspaceSetting;
  */
 public class CoordinatesConverter implements ScheduleEventListener, Serializable, SavableToWorkspace {
 	private static final long serialVersionUID = 3657308109433257760L;
-	private static final Logger logger = Logger.getLogger(CoordinatesConverter.class.getName());
 	protected TimeScaleManager timescaleManager;
 	protected long origin;
 	protected long end;

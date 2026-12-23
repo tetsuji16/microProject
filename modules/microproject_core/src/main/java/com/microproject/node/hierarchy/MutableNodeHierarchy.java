@@ -922,19 +922,6 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
     	}
     }
 
-    private Node searchPrevious(Node node){
-        if (node==null||node==root) return null;
-        Node previous=getParent(node);
-    	List<Node> children=getChildren(previous);
-    	if (children == null)
-    		return null;
-        for (Node currentNode : children) {
-        	if (currentNode.equals(node)) return previous;
-        	previous=currentNode;
-        }
-        return null;
-    }
-
     private Node searchLast(Node node){
         Node current=(node==null)?root:node;
         while (!isLeaf(current)){

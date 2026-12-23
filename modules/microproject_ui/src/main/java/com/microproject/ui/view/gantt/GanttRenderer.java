@@ -408,10 +408,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return GanttProgress.ratioForObject(impl);
 	}
 
-	private static Schedule getScheduleForObject(Object impl) {
-		return impl instanceof Schedule ? (Schedule)impl : null;
-	}
-
 	private ScheduleInterval plannedIntervalFor(GraphicNode node, BarFormat format) {
 		if (node == null || format == null || format.getFromField() == null || format.getToField() == null || graphInfo == null || graphInfo.getCache() == null)
 			return null;
@@ -835,7 +831,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 
 
-		private double[] extraPoints=new double[3];
 		public void accept(Object arg0) {
 			format = (BarFormat)arg0;
 

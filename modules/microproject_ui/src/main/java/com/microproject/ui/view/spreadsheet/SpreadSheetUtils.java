@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
-import java.awt.Dimension;
 import java.util.Collection;
 import java.util.List;
 import java.util.ListIterator;
@@ -201,7 +200,6 @@ public class SpreadSheetUtils {
 		final JScrollPane spreadSheetScrollPane=new JScrollPane(spreadSheet);
 		//a fix to resize column header when viewport size changes
 		spreadSheetScrollPane.getViewport().addChangeListener(new ChangeListener(){
-			private Dimension olddmain=null;
 			public void stateChanged(ChangeEvent e){
 
 			}

@@ -240,7 +240,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return projects;
 	}
 
-	private NamedFrame viewBarFrame;
 	private FrameManager frameManager;
 
 	private MenuManager menuManager;
@@ -5224,11 +5223,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		};
 	}
 
-	private Consumer<Object> getLoadClosure() {
-		return null;
-
-	}
-
 	protected void closeProject(Project project){
 		projectFactory.removeProject(project, true, true, true, closeView);
 	}
@@ -6065,13 +6059,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		JComboBox<String> combo = new JComboBox<>(new String[] { "standard", "Tracking" });
 		combo.setSelectedItem(view.getCurrentBarStyleName());
 		return combo;
-	}
-
-	private void toggleGridlines() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
-		ganttView.setSpreadsheetGridVisible(!ganttView.isSpreadsheetGridVisible());
 	}
 
 	private record GanttAnnotationChoice(String fieldId, String label) {

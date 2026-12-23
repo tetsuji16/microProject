@@ -1447,20 +1447,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 
 
-	private void setStopNoExtend(long stop) {
-			long start = getStart();
-		if (stop < start) {// don't allow completion before start
-			setActualDuration(0);
-			stop = start;
-		} else {
-			long duration = getEffectiveWorkCalendar().compare(stop,
-					start, false);
-			duration = Math.min(duration, getDurationMillis()); // don't ever
-																// change finish
-			setActualDuration(duration);
-		}
-	}
-
 	/***************************************************************************
 	 * TimeDistributedData T********
 	 **************************************************************************/

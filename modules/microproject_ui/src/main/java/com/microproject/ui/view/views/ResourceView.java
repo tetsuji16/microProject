@@ -134,14 +134,6 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public void createSpreadsheet(){
         spreadSheet = new SpreadSheet() {
 
-    		private Object getEntryInRow(int row) {
-    			Node node = ((SpreadSheetModel)getModel()).getNode(row).getNode();
-    			if (node != null && !node.isVirtual()) 
-    				return node.getImpl();
-    			else
-    				return null;
-    		}
-
         
     		public Component prepareRenderer(TableCellRenderer renderer, int row,
     				int column) {

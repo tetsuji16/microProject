@@ -115,7 +115,6 @@ public class ButtonFactory extends ResourceManager {
 	// Constants
 	//
 	private final static String ICON_SUFFIX = ".icon";
-	private final static String TITLE_SUFFIX = ".title";
 
 	private final static String TEXT_SUFFIX = ".text";
 

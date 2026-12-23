@@ -33,12 +33,8 @@ import javax.swing.ToolTipManager;
 import com.microproject.ui.view.graph.event.GraphEvent;
 import com.microproject.ui.view.graph.event.GraphListener;
 import com.microproject.ui.view.model.cache.NodeModelCache;
-import com.microproject.field.Field;
-import com.microproject.field.FieldConverter;
 import com.microproject.view.configuration.BarStyles;
 import com.microproject.view.configuration.GraphicConfiguration;
-import com.microproject.node.Node;
-import com.microproject.node.model.WalkersNodeModel;
 import com.microproject.model.task.Project;
 import com.microproject.ui.util.FlatUiSupport;
 
@@ -133,12 +129,6 @@ public abstract class Graph extends JComponent implements GraphListener, GraphPa
 	
 	
 
-	private String getStringValue(Field field,Node node){
-	    WalkersNodeModel wmodel=model.getCache().getWalkersModel();
-		Object value=field.getValue(node,wmodel,null);
-		return FieldConverter.toString(value,value.getClass(),null);
-	}
-	
 
 		
     public void updateGraph(GraphEvent e){

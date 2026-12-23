@@ -37,8 +37,6 @@ public class NodeGrouper extends CommonTransformFactory{
 	protected String type = null; 
 	protected List<NodeGroup> groups = new ArrayList<>();
 	
-	private static int count=0;
-	
 	
 	
 	public CommonTransform getTransform() throws InvalidFormulaException{
