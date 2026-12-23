@@ -754,7 +754,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	private void selectColorTasks(Robot robot, SpreadSheet sheet, NormalTask first, NormalTask second) throws Exception {
-		clickUntilSelected(robot, window, sheet, rowForTask(sheet, first), nameColumn(sheet));
+		// Both rows may still be selected. Shift-click extends from the last plain click, so always make it.
+		click(robot, cellOnScreen(sheet, rowForTask(sheet, first), nameColumn(sheet)));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).equals(List.of(first)),
+			"physical click did not select only the first color-format task");
 		robot.keyPress(KeyEvent.VK_SHIFT);
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, second), nameColumn(sheet)));
 		robot.keyRelease(KeyEvent.VK_SHIFT);
