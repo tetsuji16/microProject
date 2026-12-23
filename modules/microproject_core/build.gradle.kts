@@ -44,9 +44,11 @@ tasks.test {
 }
 
 tasks.processResources {
-    inputs.property("releaseVersion", rootProject.version.toString())
-    inputs.property("developmentBuild", developmentBuild)
+    // Copy the values into locals: the configuration cache cannot store a reference to the script or project.
+    val versionProperties = mapOf("version" to rootProject.version.toString(), "developmentBuild" to developmentBuild)
+    inputs.property("releaseVersion", versionProperties.getValue("version"))
+    inputs.property("developmentBuild", versionProperties.getValue("developmentBuild"))
     filesMatching("com/microproject/version/version.properties") {
-        expand("version" to rootProject.version.toString(), "developmentBuild" to developmentBuild)
+        expand(versionProperties)
     }
 }
