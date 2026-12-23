@@ -40,6 +40,7 @@ import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.PhysicalButtonRoute;
 import com.microproject.util.UiServices;
+import java.util.Locale;
 
 /** Read-only CCPM result surface used by the Report and View ribbon commands. */
 public final class CriticalChainStatusDialogBox extends FlatLafDialog {
@@ -489,17 +490,47 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 
 	private void exportReport(Project project, boolean html) {
 		String extension = html ? "html" : "csv";
+		String title = html ? UsabilityStrings.text("ccpm.reportTitle", "CCPM Report")
+			: UsabilityStrings.text("ccpm.reportTitle", "CCPM Report");
 		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
-			new UiServices.FileChooserOptions(true, "ccpm-report." + extension, "Export CCPM report",
+			new UiServices.FileChooserOptions(true, "ccpm-report." + extension, title,
 				html ? "HTML (*.html)" : "CSV (*.csv)", extension), embeddedNetwork ? getOwner() : this);
 		if (selectedFile == null) return;
 		try {
 			CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+			CriticalChainService service = new CriticalChainService();
+			CriticalChainService.Analysis analysis = service.analysis(project);
 			CriticalChainReportService reports = new CriticalChainReportService();
-			if (html) reports.writeHtml(java.nio.file.Path.of(selectedFile), project.getName(), history);
-			else reports.writeCsv(java.nio.file.Path.of(selectedFile), history);
+			if (html) {
+				Locale locale = Locale.getDefault();
+				CriticalChainReportService.ReportText text = new CriticalChainReportService.ReportText(
+					locale.getLanguage(),
+					UsabilityStrings.text("ccpm.reportTitle", "CCPM Report"),
+					UsabilityStrings.text("ccpm.reportHistoryObserved", "Observed"),
+					UsabilityStrings.text("ccpm.reportHistoryActor", "Actor"),
+					UsabilityStrings.text("ccpm.reportHistoryProgressPercent", "Progress %"),
+					UsabilityStrings.text("ccpm.reportHistoryConsumptionPercent", "Buffer %"),
+					UsabilityStrings.text("ccpm.reportHistoryZone", "Zone"),
+					UsabilityStrings.text("ccpm.reportCurrentBufferKind", "Current Buffer"),
+					UsabilityStrings.text("ccpm.reportCurrentBufferPlanned", "Planned"),
+					UsabilityStrings.text("ccpm.reportCurrentBufferConsumed", "Consumed"),
+					UsabilityStrings.text("ccpm.reportCurrentBufferRemaining", "Remaining"),
+					UsabilityStrings.text("ccpm.reportCurrentBufferStatus", "Status"),
+					UsabilityStrings.text("ccpm.reportNoAnalysis", "No current analysis available."),
+					UsabilityStrings.text("ccpm.reportBufferKindProject", "Project buffer"),
+					UsabilityStrings.text("ccpm.reportBufferKindFeeding", "Feeding buffer"),
+					UsabilityStrings.text("ccpm.reportBufferKindResource", "Resource buffer"),
+					UsabilityStrings.text("ccpm.reportBufferStatusGreen", "Safe"),
+					UsabilityStrings.text("ccpm.reportBufferStatusAmber", "Attention"),
+					UsabilityStrings.text("ccpm.reportBufferStatusRed", "Action required")
+				);
+				reports.writeHtml(java.nio.file.Path.of(selectedFile), project.getName(), history, analysis, text);
+			} else {
+				reports.writeCsv(java.nio.file.Path.of(selectedFile), history);
+			}
 		} catch (java.io.IOException exception) {
-			javax.swing.JOptionPane.showMessageDialog(embeddedNetwork ? owner : this, exception.getMessage(), "CCPM report", javax.swing.JOptionPane.ERROR_MESSAGE);
+			javax.swing.JOptionPane.showMessageDialog(embeddedNetwork ? owner : this, exception.getMessage(),
+				UsabilityStrings.text("ccpm.reportTitle", "CCPM report"), javax.swing.JOptionPane.ERROR_MESSAGE);
 		}
 	}
 }
