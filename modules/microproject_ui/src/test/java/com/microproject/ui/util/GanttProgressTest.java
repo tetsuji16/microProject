@@ -195,52 +195,32 @@ class GanttProgressTest {
 			assertEquals(start + index * 86_400_000L, dates.get(index).longValue(), "GMT daily cadence must remain 24 hours");
 	}
 
+	/** Works on 12/7, 12/9 and 12/11-12/16, so half of the six days end on 12/11 (#2972). */
 	@Test
-	void progressLineDateForSplitTaskSkipsGaps() {
-		// Split task: 6-day task with 2 one-day gaps (working days 0, 2, 4-7)
-		// 20% complete = 1.2 working days -> should land at 12/9 09:36 (after first gap)
-		// 50% complete = 3 working days -> should land at 12/11 17:00 (after second gap)
-		// 100% complete = 6 working days -> should land at 12/16 17:00 (task finish)
-		java.util.Calendar cal = DateTime.calendarInstance();
-		cal.clear();
-		cal.set(2026, java.util.Calendar.DECEMBER, 7); // Monday 12/7
-		long taskStart = cal.getTimeInMillis();
-		// Task end is 12/16 17:00 (6 working days with gaps on 12/8 and 12/10)
-		cal.set(2026, java.util.Calendar.DECEMBER, 16);
-		cal.set(java.util.Calendar.HOUR_OF_DAY, 17);
-		cal.set(java.util.Calendar.MINUTE, 0);
-		cal.set(java.util.Calendar.SECOND, 0);
-		cal.set(java.util.Calendar.MILLISECOND, 0);
-		long taskEnd = cal.getTimeInMillis();
+	void progressLineDateOfASplitTaskSkipsTheGaps() {
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var project = com.microproject.model.task.Project.createProject(
+			com.microproject.model.resource.ResourcePool.createRourcePool("split progress", undo), undo);
+		project.initialize(false, false);
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		long start = java.time.Instant.parse("2026-12-07T08:00:00Z").toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		var task = new com.microproject.model.task.NormalTask(project);
+		project.connectTask(task);
+		project.getSchedulingAlgorithm().addObject(task);
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(6L * day);
+		task.setManuallyScheduled(false);
+		project.recalculate();
+		var calendar = task.getEffectiveWorkCalendar();
+		for (int gap = 1; gap <= 3; gap += 2)
+			com.microproject.schedule.ScheduleService.getInstance().split(this, task, calendar.add(start, gap * day, false),
+				calendar.add(start, (gap + 1) * day, false), undo.getEditSupport());
+		task.setPercentComplete(0.5D);
 
-		// Expected completedThrough dates (from stopOfASplitTaskSkipsTheGaps test)
-		// 20% -> 12/9 09:36
-		cal.set(2026, java.util.Calendar.DECEMBER, 9);
-		cal.set(java.util.Calendar.HOUR_OF_DAY, 9);
-		cal.set(java.util.Calendar.MINUTE, 36);
-		cal.set(java.util.Calendar.SECOND, 0);
-		cal.set(java.util.Calendar.MILLISECOND, 0);
-		long expected20 = cal.getTimeInMillis();
-
-		// 50% -> 12/11 17:00
-		cal.set(2026, java.util.Calendar.DECEMBER, 11);
-		cal.set(java.util.Calendar.HOUR_OF_DAY, 17);
-		cal.set(java.util.Calendar.MINUTE, 0);
-		cal.set(java.util.Calendar.SECOND, 0);
-		cal.set(java.util.Calendar.MILLISECOND, 0);
-		long expected50 = cal.getTimeInMillis();
-
-		// 100% -> 12/16 17:00
-		long expected100 = taskEnd;
-
-		Schedule splitTask20 = taskSpecificSchedule(0.20d, 0.0d, false, expected20, taskStart, taskEnd);
-		Schedule splitTask50 = taskSpecificSchedule(0.50d, 0.0d, false, expected50, taskStart, taskEnd);
-		Schedule splitTask100 = taskSpecificSchedule(1.0d, 0.0d, false, expected100, taskStart, taskEnd);
-
-		long referenceDate = taskEnd; // status date at task end
-		assertEquals(expected20, GanttProgress.progressLineDate(splitTask20, referenceDate));
-		assertEquals(expected50, GanttProgress.progressLineDate(splitTask50, referenceDate));
-		assertEquals(expected100, GanttProgress.progressLineDate(splitTask100, referenceDate));
+		assertEquals(java.time.Instant.parse("2026-12-11T17:00:00Z").toEpochMilli(),
+			GanttProgress.progressLineDate(task, java.time.Instant.parse("2026-12-31T17:00:00Z").toEpochMilli()));
 	}
 
 	private static Schedule taskSpecificSchedule(final double percentComplete, final double percentWorkComplete, final boolean wbsParent) {

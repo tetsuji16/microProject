@@ -1325,13 +1325,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (start == 0)
 			return 0;
 		long actualDuration = DateTime.closestDate(getDurationMillis() * getPercentComplete());
-		if (!taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
-				&& !Duration.isElapsed(getRawDuration()) && getPercentComplete() > 0.0D) {
-			// For split tasks, gaps are on the task; assignment contours are flat.
-			// Skip the gaps when converting percent complete to a date.
-			// Use useSooner=true to match getEarliestStop()/getStop() behavior.
+		// The same distinction as getStop(): a contour that already contains the gaps must not get them twice.
+		if (actualDuration > 0L && hasOnlyFlatContoursInsideSplit())
 			return addWorkAroundAnchoredGaps(start, start, actualDuration, true, taskSplitIntervals);
-		}
 		return getEffectiveWorkCalendar().add(start, actualDuration, true);
 	}
 
@@ -1399,6 +1395,12 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return !taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
 			&& !Duration.isElapsed(getRawDuration())
 			&& !assignment.getWorkContour().isPersonal() && !assignment.hasImportedTimephasedWork();
+	}
+
+	private boolean hasOnlyFlatContoursInsideSplit() {
+		for (Association association : getAssignments())
+			if (!isFlatInsideSplit((Assignment) association)) return false;
+		return !getAssignments().isEmpty();
 	}
 
 	private long progressDateAroundSplits(Assignment assignment, boolean useSooner) {
@@ -2944,10 +2946,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (completedThrough == getCompletedThrough())
 			return;
 		long updatedThrough = completedThrough;
-		updateAssignmentCompletionBoundary(assignment -> {
-			long contourDate = contourDateWithoutSplits(assignment, updatedThrough);
-			assignment.setCompletedThrough(contourDate);
-		});
+		updateAssignmentCompletionBoundary(
+			assignment -> assignment.setCompletedThrough(contourDateWithoutSplits(assignment, updatedThrough)));
 	}
 
 	private void updateAssignmentCompletionBoundary(Consumer<Assignment> updateBoundary) {
