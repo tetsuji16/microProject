@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.license_audit import old_candidates, strip_header
+from scripts.license_audit import keep_reviewed_rows, old_candidates, path_differences, strip_header
 from scripts.audit.openproj_java25_inventory import current_path
 
 
@@ -10,6 +10,26 @@ class LicenseAuditMappingTest(unittest.TestCase):
 			"modules/microproject_core/src/main/java/com/microproject/model/task/Task.java"
 		)
 		self.assertIn("openproj_core/src/com/projity/pm/task/Task.java", candidates)
+
+	@staticmethod
+	def _row(path, **values):
+		row = {"current_path": path, "module": "m", "kind": "other", "current_ref": "HEAD", "current_sha256": "new",
+			"first_commit": "REVIEW_REQUIRED", "introduced_by": "REVIEW_REQUIRED", "license": "REVIEW_REQUIRED", "reviewer": ""}
+		return {**row, **values}
+
+	def test_regenerating_keeps_what_a_person_recorded(self):
+		recorded = [self._row("modules/a", current_sha256="old", introduced_by="upstream", license="LGPL-2.1"),
+			self._row("modules/b", current_sha256="old", license="CPAL-1.0")]
+		kept, generated = keep_reviewed_rows([self._row("modules/a"), self._row("modules/b")], recorded)
+		self.assertEqual(("upstream", "LGPL-2.1", "new"),
+			(kept["introduced_by"], kept["license"], kept["current_sha256"]))
+		self.assertEqual("REVIEW_REQUIRED", generated["license"])
+
+	def test_check_reports_missing_and_stale_paths(self):
+		recorded = [self._row("modules/kept"), self._row("modules/gone")]
+		self.assertEqual(["not listed: modules/new", "no longer tracked: modules/gone"],
+			path_differences({"modules/kept", "modules/new"}, recorded))
+		self.assertEqual([], path_differences({"modules/kept", "modules/gone"}, recorded))
 
 	def test_microproject_package_normalization_matches_legacy_package(self):
 		self.assertEqual(
