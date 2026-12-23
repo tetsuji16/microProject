@@ -79,7 +79,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 		Component bottom = getBottomComponent();
 		if (bottom != null) {
 			setDividerSize(defaultDividerSize);
-			setDividerLocation(defaultDividerLocation);
+			placeDivider(bottom);
 		}
 		if (top instanceof SplittedView splitView)
 			splitView.setParentView(this);
@@ -101,7 +101,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 		Component top = getTopComponent();
 		if (top != null) {
 			setDividerSize(defaultDividerSize);
-			setDividerLocation(defaultDividerLocation);
+			placeDivider(bottom);
 		}
 		if (bottom instanceof SplittedView splitView)
 			splitView.setParentView(this);
@@ -118,6 +118,16 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     }
     
     
+
+	/** A task form opens tall enough for its tables, but never takes more than half of the height. */
+	private void placeDivider(Component bottom) {
+		setDividerLocation(defaultDividerLocation);
+		int available = getHeight() - getDividerSize();
+		if (bottom instanceof TaskFormView && available > 0) {
+			int formTop = available - bottom.getPreferredSize().height;
+			setDividerLocation(Math.max(available / 2, Math.min(getDividerLocation(), formTop)));
+		}
+	}
 
     public void removeTop() {
     	removeScaledComponentsSynchro();
