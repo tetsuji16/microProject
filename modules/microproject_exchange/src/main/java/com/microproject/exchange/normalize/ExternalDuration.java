@@ -290,7 +290,38 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 	}
 
 	public static org.mpxj.Duration xlsxPlainMillis(long value) {
-		return org.mpxj.Duration.getInstance(value / 60000.0, org.mpxj.TimeUnit.MINUTES);
+		return org.mpxj.Duration.getInstance(value / (double) MILLIS_PER_MINUTE, org.mpxj.TimeUnit.MINUTES);
+	}
+
+	/**
+	 * Decodes the old MicroProjectXlsxWriter lag: a core duration long (millis in the low bits, unit
+	 * flags in bits 57+). As before #2602, the quantity of a time span is its minute count, labelled
+	 * with the encoded unit.
+	 */
+	public static org.mpxj.Duration xlsxEncodedLag(long encoded) {
+		int type = com.microproject.datatype.Duration.getType(encoded);
+		if (type == com.microproject.datatype.TimeUnit.PERCENT) {
+			return org.mpxj.Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0,
+					org.mpxj.TimeUnit.PERCENT);
+		}
+		if (type == com.microproject.datatype.TimeUnit.ELAPSED_PERCENT) {
+			return org.mpxj.Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0,
+					org.mpxj.TimeUnit.ELAPSED_PERCENT);
+		}
+		org.mpxj.TimeUnit unit = xlsxUnit(xlsxSuffix(type), com.microproject.datatype.Duration.isElapsed(encoded));
+		return org.mpxj.Duration.getInstance(
+				com.microproject.datatype.Duration.millis(encoded) / (double) MILLIS_PER_MINUTE, unit);
+	}
+
+	private static String xlsxSuffix(int type) {
+		return switch (type) {
+			case TimeUnit.HOURS, TimeUnit.ELAPSED_HOURS -> "h";
+			case TimeUnit.DAYS, TimeUnit.ELAPSED_DAYS -> "d";
+			case TimeUnit.WEEKS, TimeUnit.ELAPSED_WEEKS -> "w";
+			case TimeUnit.MONTHS, TimeUnit.ELAPSED_MONTHS -> "mo";
+			case TimeUnit.YEARS, TimeUnit.ELAPSED_YEARS -> "y";
+			default -> "m";
+		};
 	}
 
 	/**
