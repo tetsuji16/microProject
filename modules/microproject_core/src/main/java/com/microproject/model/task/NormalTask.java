@@ -1325,7 +1325,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		if (start == 0)
 			return 0;
 		long actualDuration = DateTime.closestDate(getDurationMillis() * getPercentComplete());
-		return getEffectiveWorkCalendar().add(start,actualDuration,true);
+		// The same distinction as getStop(): a contour that already contains the gaps must not get them twice.
+		if (actualDuration > 0L && hasOnlyFlatContoursInsideSplit())
+			return addWorkAroundAnchoredGaps(start, start, actualDuration, true, taskSplitIntervals);
+		return getEffectiveWorkCalendar().add(start, actualDuration, true);
 	}
 
 
@@ -1392,6 +1395,12 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return !taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
 			&& !Duration.isElapsed(getRawDuration())
 			&& !assignment.getWorkContour().isPersonal() && !assignment.hasImportedTimephasedWork();
+	}
+
+	private boolean hasOnlyFlatContoursInsideSplit() {
+		for (Association association : getAssignments())
+			if (!isFlatInsideSplit((Assignment) association)) return false;
+		return !getAssignments().isEmpty();
 	}
 
 	private long progressDateAroundSplits(Assignment assignment, boolean useSooner) {
@@ -2933,11 +2942,12 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setCompletedThrough(long completedThrough) {
 		completedThrough = DateTime.closestDate(completedThrough);
-		completedThrough = Math.min(completedThrough,getEnd());
+		completedThrough = Math.min(completedThrough, getEnd());
 		if (completedThrough == getCompletedThrough())
 			return;
 		long updatedThrough = completedThrough;
-		updateAssignmentCompletionBoundary(assignment -> assignment.setCompletedThrough(updatedThrough));
+		updateAssignmentCompletionBoundary(
+			assignment -> assignment.setCompletedThrough(contourDateWithoutSplits(assignment, updatedThrough)));
 	}
 
 	private void updateAssignmentCompletionBoundary(Consumer<Assignment> updateBoundary) {

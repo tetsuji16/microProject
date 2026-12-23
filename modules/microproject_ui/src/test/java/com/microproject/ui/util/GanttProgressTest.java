@@ -195,6 +195,34 @@ class GanttProgressTest {
 			assertEquals(start + index * 86_400_000L, dates.get(index).longValue(), "GMT daily cadence must remain 24 hours");
 	}
 
+	/** Works on 12/7, 12/9 and 12/11-12/16, so half of the six days end on 12/11 (#2972). */
+	@Test
+	void progressLineDateOfASplitTaskSkipsTheGaps() {
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var project = com.microproject.model.task.Project.createProject(
+			com.microproject.model.resource.ResourcePool.createRourcePool("split progress", undo), undo);
+		project.initialize(false, false);
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		long start = java.time.Instant.parse("2026-12-07T08:00:00Z").toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		var task = new com.microproject.model.task.NormalTask(project);
+		project.connectTask(task);
+		project.getSchedulingAlgorithm().addObject(task);
+		task.getCurrentSchedule().setStart(start);
+		task.setDuration(6L * day);
+		task.setManuallyScheduled(false);
+		project.recalculate();
+		var calendar = task.getEffectiveWorkCalendar();
+		for (int gap = 1; gap <= 3; gap += 2)
+			com.microproject.schedule.ScheduleService.getInstance().split(this, task, calendar.add(start, gap * day, false),
+				calendar.add(start, (gap + 1) * day, false), undo.getEditSupport());
+		task.setPercentComplete(0.5D);
+
+		assertEquals(java.time.Instant.parse("2026-12-11T17:00:00Z").toEpochMilli(),
+			GanttProgress.progressLineDate(task, java.time.Instant.parse("2026-12-31T17:00:00Z").toEpochMilli()));
+	}
+
 	private static Schedule taskSpecificSchedule(final double percentComplete, final double percentWorkComplete, final boolean wbsParent) {
 		return taskSpecificSchedule(percentComplete, percentWorkComplete, wbsParent, 20L, 0L, 100L);
 	}
