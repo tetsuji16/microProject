@@ -1124,27 +1124,41 @@ public class PageSetup{
 		panel.setBorder(new TitledBorder(Messages.getString("PageSetupDialog.Scaling")));
 		return panel;
 	}
+	private JComponent createProportionsPanel(){
+		FormLayout layout = new FormLayout("p, 1dlu, p","p, p");
+		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
+		CellConstraints cc = new CellConstraints();
+		builder.add(constrainProportions,cc.xy(1,1));
+		builder.add(scaleToProportions,cc.xy(3,1));
+		builder.add(scaleToProportions2,cc.xy(3,2));
+		return builder.getPanel();
+	}
+
 	private JComponent createFlowScalingPanel(){
+		// Same two columns as the margin fields, so numbers and their names line up with them.
 		FormLayout layout = new FormLayout(
-				"1dlu, 5dlu, p, p, 3dlu, p, 1dlu",
-				"p, 3dlu,p,3dlu,p,3dlu,p,p,10dlu,p,3dlu,p,3dlu,p,3dlu");
+				"1dlu, p, 3dlu, p, 1dlu",
+				"p, 3dlu,p,3dlu,p,3dlu,p,10dlu,p,3dlu,p,3dlu,p,3dlu");
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		CellConstraints cc = new CellConstraints();
-		builder.add(scaleTo,cc.xyw(2,1,5));
-		builder.add(scaleToWidth,cc.xyw(3, 3,2));
-		builder.add(scaleToWidthLabel,cc.xy(6, 3));
-		builder.add(scaleToHeight,cc.xyw(3, 5,2));
-		builder.add(scaleToHeightLabel,cc.xy(6, 5));
-		builder.add(constrainProportions,cc.xy(3,7));
-		builder.add(scaleToProportions,cc.xyw(4,7,3));
-		builder.add(scaleToProportions2,cc.xyw(4,8,4));
+		int numberWidth=0;
+		for (JComponent margin : new JComponent[]{marginLeftLabel,marginLeft,marginTopLabel,marginTop})
+			numberWidth=Math.max(numberWidth,margin.getPreferredSize().width);
+		for (JSpinner spinner : new JSpinner[]{scaleToWidth,scaleToHeight,fitToWidth,fitToHeight})
+			spinner.setPreferredSize(new Dimension(numberWidth,spinner.getPreferredSize().height));
+		builder.add(scaleTo,cc.xyw(2,1,3));
+		builder.add(scaleToWidth,cc.xy(2, 3));
+		builder.add(scaleToWidthLabel,cc.xy(4, 3));
+		builder.add(scaleToHeight,cc.xy(2, 5));
+		builder.add(scaleToHeightLabel,cc.xy(4, 5));
+		builder.add(createProportionsPanel(),cc.xyw(2,7,3));
 
-		builder.add(fitTo,cc.xyw(2,10,5));
-		builder.add(fitToWidth,cc.xyw(3, 12,2));
-		builder.add(fitToWidthLabel,cc.xy(6, 12));
-		builder.add(fitToHeight,cc.xyw(3, 14,2));
-		builder.add(fitToHeightLabel,cc.xy(6, 14));
+		builder.add(fitTo,cc.xyw(2,9,3));
+		builder.add(fitToWidth,cc.xy(2, 11));
+		builder.add(fitToWidthLabel,cc.xy(4, 11));
+		builder.add(fitToHeight,cc.xy(2, 13));
+		builder.add(fitToHeightLabel,cc.xy(4, 13));
 		JPanel panel=builder.getPanel();
 		panel.setBorder(new TitledBorder(Messages.getString("PageSetupDialog.Scaling")));
 		return panel;
