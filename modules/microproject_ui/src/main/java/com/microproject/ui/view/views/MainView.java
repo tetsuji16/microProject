@@ -37,6 +37,7 @@ import javax.swing.JViewport;
 import javax.swing.plaf.basic.BasicSplitPaneDivider;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
 
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.view.timescale.ScaledComponent;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
@@ -83,6 +84,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 		}
 		if (top instanceof SplittedView splitView)
 			splitView.setParentView(this);
+		ThemeManager.refreshReattachedView(top);
 		setTopComponent(top);
 		revalidate();
 		repaint();
@@ -105,6 +107,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 		}
 		if (bottom instanceof SplittedView splitView)
 			splitView.setParentView(this);
+		ThemeManager.refreshReattachedView(bottom);
 		setBottomComponent(bottom);
 		revalidate();
 		repaint();

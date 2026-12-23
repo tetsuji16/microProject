@@ -194,6 +194,7 @@ import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatLafSupport;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
 import com.microproject.util.UiServices;
@@ -3263,6 +3264,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		TimeChartPanel switchedReopenedChart = UiComponentWalker.flatten(manager.getCurrentFrame().getHistogramView()).stream()
 			.filter(TimeChartPanel.class::isInstance).map(TimeChartPanel.class::cast).findFirst().orElseThrow();
 		assertResourceGraphTheme(switchedReopenedChart);
+		awaitResourceGraphPixels(robot, switchedReopenedChart, FlatUiSupport.dataSurfaceBackground());
+		Rectangle reopenedWindow = SwingUtilities.getWindowAncestor(switchedReopenedChart).getBounds();
+		Path reopenedEvidence = Path.of("build", "issue-2990-evidence", "bottom-pane-light-reopened.png");
+		Files.createDirectories(reopenedEvidence.getParent());
+		ImageIO.write(robot.createScreenCapture(reopenedWindow), "png", reopenedEvidence.toFile());
+		for (Component part : UiComponentWalker.flatten(manager.getCurrentFrame().getHistogramView()))
+			if (part instanceof javax.swing.JTree || part instanceof javax.swing.JPanel && part.getBackground() instanceof javax.swing.plaf.UIResource)
+				assertFalse(ColorLuminance.isDark(part.getBackground()),
+					"the reopened pane kept the dark theme: " + part.getClass().getName() + " " + part.getBackground());
 		awaitResourceGraphPixels(robot, switchedReopenedChart, FlatUiSupport.dataSurfaceBackground());
 		assertEquals(selectedAfterSameThemeReopen, isResourceSelected(manager.getCurrentFrame().getHistogramView(), resource),
 			"switching themes while the chart was closed changed resource selection across reopen");

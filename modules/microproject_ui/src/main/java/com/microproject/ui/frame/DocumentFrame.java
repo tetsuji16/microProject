@@ -69,6 +69,7 @@ import com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogBox;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.frame.workspace.NamedFrame;
@@ -594,6 +595,7 @@ public class DocumentFrame extends NamedFrame implements
 			view.getGantt().getInteractor().cancelSplitMode();
 		if (show) {
 			remove(taskInspectorSplit);
+			ThemeManager.refreshReattachedView(getTimelineView());
 			timelineSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, getTimelineView(), taskInspectorSplit);
 			timelineSplit.setBorder(null);
 			timelineSplit.setDividerLocation(Math.min(200, Math.max(50, getHeight() / 3)));
