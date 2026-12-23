@@ -54,6 +54,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	protected ArrayList<Field> selectedFieldArray;
 	//timescale
 	protected CoordinatesConverter coord;
+	private transient UsageTimeScaleSubscription timeScaleSubscription;
 	protected ArrayList<HasStartAndEnd> timeIntervals; // cache: data filled by 
 	//TimeSpreadSheetModel with coord.getProjectTimeIterator()
 	ArrayList<Field> fieldArray;
@@ -210,11 +211,22 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
     public CoordinatesConverter getCoord() {
         return coord;
     }
-    public void setCoord(CoordinatesConverter coord) {
-        if (this.coord!=null) this.coord.removeTimeScaleListener(this);
-        this.coord = coord;
-		coord.addTimeScaleListener(this);
-    }
+	public void setCoord(CoordinatesConverter coord) {
+		this.coord = coord;
+		// The built-in data model has no work on zoom; preserve notifications for subclasses.
+		if (coord != null && timeScaleSubscription == null && getClass() != TimeSpreadSheetModel.class) {
+			timeScaleSubscription = new UsageTimeScaleSubscription();
+		}
+		resumeTimeScaleSubscription();
+	}
+
+	final void resumeTimeScaleSubscription() {
+		if (timeScaleSubscription != null) timeScaleSubscription.bind(coord, this);
+	}
+
+	final void detachTimeScaleSubscription() {
+		if (timeScaleSubscription != null) timeScaleSubscription.bind(null, this);
+	}
 	public void timeScaleChanged(TimeScaleEvent e) {
 	}
 
