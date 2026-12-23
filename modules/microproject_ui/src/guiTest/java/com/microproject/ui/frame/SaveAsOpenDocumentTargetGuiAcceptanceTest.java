@@ -522,7 +522,9 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 	/**
 	 * Returns the handle of the chooser's overwrite prompt when the snapshot shows it as the foreground dialog, or null.
 	 * The prompt is a visible, enabled #32770 dialog of this process that is the foreground window (or owns it), while
-	 * its exact Save As owner is disabled and it contains active Win32 Yes and No buttons.
+	 * its exact Save As owner is disabled and it shows its answer controls: either Win32 Yes (6) and No (7) buttons, or,
+	 * for the task dialog that Windows 10 and later use for "Confirm Save As", a visible DirectUIHWND content pane, whose
+	 * buttons are not separate windows (CI run 51359275176 showed the real prompt with only that pane).
 	 */
 	static String foregroundNativeOverwritePrompt(String snapshot, long targetPid, String chooserHandle) {
 		String pid = Long.toString(targetPid);
@@ -553,13 +555,22 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		List<String> prompts = dialogs.stream().filter(dialog -> Boolean.parseBoolean(dialog.get("enabled")))
 			.filter(dialog -> chooserHandle.equalsIgnoreCase(dialog.get("owner")))
 			.map(dialog -> dialog.get("hwnd"))
-			.filter(handle -> handle != null && List.of("6", "7").stream().allMatch(id -> children.stream().anyMatch(child ->
-				handle.equalsIgnoreCase(child.get("dialog")) && "Button".equalsIgnoreCase(child.get("class"))
-					&& id.equals(child.get("controlId")))))
+			.filter(handle -> handle != null && (hasWin32YesNoButtons(handle, children) || hasTaskDialogContent(handle, children)))
 			.filter(handle -> handle != null && (handle.equalsIgnoreCase(foreground) || children.stream().anyMatch(child ->
 				handle.equalsIgnoreCase(child.get("dialog")) && foreground.equalsIgnoreCase(child.get("hwnd")))))
 			.toList();
 		return prompts.size() == 1 ? prompts.get(0) : null;
+	}
+
+	private static boolean hasWin32YesNoButtons(String dialog, List<Map<String, String>> children) {
+		return List.of("6", "7").stream().allMatch(id -> children.stream().anyMatch(child ->
+			dialog.equalsIgnoreCase(child.get("dialog")) && "Button".equalsIgnoreCase(child.get("class"))
+				&& id.equals(child.get("controlId"))));
+	}
+
+	private static boolean hasTaskDialogContent(String dialog, List<Map<String, String>> children) {
+		return children.stream().anyMatch(child ->
+			dialog.equalsIgnoreCase(child.get("dialog")) && "DirectUIHWND".equals(child.get("class")));
 	}
 
 	private static void clickNamed(GuiProjectWindow app, String name) throws Exception {

@@ -124,4 +124,21 @@ class NativeChooserSnapshotParserTest {
 			assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(snapshot, TARGET_PID, "0x100"));
 		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(OVERWRITE_PROMPT, TARGET_PID, "0x999"));
 	}
+
+	@Test
+	void acceptsTheTaskDialogFormOfTheRealConfirmSaveAsPrompt() {
+		// Shape of the real prompt in CI run 51359275176: the buttons live inside one DirectUIHWND pane.
+		String taskDialog = """
+			foreground pid=6616 hwnd=0x300 class=#32770 title=Confirm Save As bounds=321,259,366,140
+			ownedDialog pid=6616 hwnd=0x300 owner=0x100 ownerPid=6616 class=#32770 visible=True enabled=True bounds=321,259,366,140
+			ownedDialog pid=6616 hwnd=0x100 owner=0x80 ownerPid=6616 class=#32770 visible=True enabled=False bounds=8,21,625,480
+			nativeChild pid=6616 hwnd=0x301 dialog=0x300 controlId=0 class=DirectUIHWND visible=True enabled=True bounds=329,290,350,101
+			nativeChild pid=6616 hwnd=0x302 dialog=0x300 controlId=0 class=CtrlNotifySink visible=False enabled=True bounds=329,290,0,0
+			nativeChooserReady=False
+			""";
+		assertEquals("0x300", SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(taskDialog, TARGET_PID, "0x100"));
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(
+			taskDialog.replace("class=DirectUIHWND visible=True", "class=DirectUIHWND visible=False"), TARGET_PID, "0x100"));
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(taskDialog, TARGET_PID, "0x999"));
+	}
 }
