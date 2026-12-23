@@ -34,6 +34,9 @@ import javax.swing.JTabbedPane;
 import javax.swing.UIManager;
 import javax.swing.event.HyperlinkEvent;
 import javax.swing.event.HyperlinkListener;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.Document;
+import javax.swing.text.html.HTMLEditorKit;
 
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
@@ -83,11 +86,12 @@ public final class LicenseDialog extends AbstractDialog {
 	}
 
 
-	private JEditorPane createEditorPane(URL url) {
+	static JEditorPane createEditorPane(URL url) {
 		JEditorPane pane = null;
 		try {
 			pane = new JEditorPane();
 			configureReadableHtml(pane);
+			loadBeforeDisplay(pane);
 			pane.setPage(url);
 		} catch (Exception e) {
 			Alert.error(Messages.getString("LicenseDialog.CouldNotLoadLater")); //$NON-NLS-1$
@@ -100,6 +104,25 @@ public final class LicenseDialog extends AbstractDialog {
 					BrowserControl.displayURL(e.getURL().toExternalForm());
 			}});
 		return pane;
+	}
+
+	/**
+	 * Makes setPage finish loading before the pane shows the page. By default an HTML page is
+	 * shown empty and filled from a background thread. The views can miss that text and then
+	 * stay blank, although the document is complete (#2961). The license pages are small and bundled.
+	 */
+	private static void loadBeforeDisplay(JEditorPane pane) {
+		pane.setEditorKitForContentType("text/html", new HTMLEditorKit() { //$NON-NLS-1$
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public Document createDefaultDocument() {
+				Document document = super.createDefaultDocument();
+				if (document instanceof AbstractDocument loaded)
+					loaded.setAsynchronousLoadPriority(-1);
+				return document;
+			}
+		});
 	}
 
 	static void configureReadableHtml(JEditorPane pane) {
