@@ -2466,10 +2466,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			List<AbstractButton> buttons = getMenuManager().getToolBarFactory().getButtonsFromId("TeamFilter"); //$NON-NLS-1$
 			if (buttons!=null){
 				for (AbstractButton button : buttons) {
-					if (Environment.isNewLook())
-						button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
-					else
-						button.setIcon(IconManager.getIcon(teamOnly?"menu.showTeamResourcesSmall":"menu.showAllResourcesSmall")); //$NON-NLS-1$ //$NON-NLS-2$
+					button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
 				}
 			}
 			menuManager.setActionSelected(ACTION_TEAM_FILTER,teamOnly);
