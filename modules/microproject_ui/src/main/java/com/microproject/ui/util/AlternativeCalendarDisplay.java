@@ -33,7 +33,7 @@ public final class AlternativeCalendarDisplay {
 	}
 
 	public static String monthLabel(YearMonth month, Locale locale) {
-		String isoLabel = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale));
+		String isoLabel = month.format(DateTimeFormatter.ofLocalizedPattern("yMMMM").withLocale(locale));
 		String alternateLabel = companionMonth(month, locale);
 		return alternateLabel.isEmpty() ? isoLabel : isoLabel + " (" + alternateLabel + ")";
 	}

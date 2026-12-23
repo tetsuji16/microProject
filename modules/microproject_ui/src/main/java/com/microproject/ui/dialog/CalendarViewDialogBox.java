@@ -132,6 +132,11 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		return manual ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor();
 	}
 
+	/** Tells how many tasks of the day did not fit. */
+	static String moreLabel(int hidden) {
+		return java.text.MessageFormat.format(UsabilityStrings.text("calendar.more"), hidden);
+	}
+
 	/** Creates the same calendar UI for embedding in a document view. */
 	public static javax.swing.JPanel createEmbeddedPanel(java.awt.Frame owner, Project project) {
 		CalendarViewDialogBox dialog = new CalendarViewDialogBox(owner, project);
@@ -441,7 +446,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 						new Rectangle(bounds.x + bounds.width - 22, bounds.y, 22, bounds.height)));
 				}
 			}
-			if (onDay.size() > visible) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString("+" + (onDay.size() - visible) + " more", x + 7, y + cellHeight - 9); }
+			if (onDay.size() > visible) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString(moreLabel(onDay.size() - visible), x + 7, y + cellHeight - 9); }
 		}
 
 		private List<Task> tasksOn(LocalDate day) {
