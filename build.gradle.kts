@@ -345,6 +345,9 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         enabled = false
+        // Some tests read repository files that are not declared as inputs, so a cached
+        // result could report a pass for a run that never happened.
+        outputs.cacheIf("test results always come from a real run") { false }
     }
 
     // Unit tests assert English display text; pin the JVM locale so a Japanese
@@ -1456,4 +1459,15 @@ tasks.register("publishReleaseToDocs") {
     group = "distribution"
     description = "Builds the Windows self-contained EXE and publishes split download parts into docs/downloads."
     dependsOn("publishSplitExeToDocs")
+}
+
+// These tasks read the project model or script functions while they run. An invocation that includes
+// one of them is configured afresh; compile and unit-test invocations use the configuration cache.
+listOf(
+    "writeSerialPinClasspath", "verifyArchitectureBoundaries", "verifyDependencyAllowlist",
+    "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled",
+    "prepareWindowsReleaseInput", "packageWindowsAppImage", "packageWindowsMsi", "packageWindowsExe",
+    "packageWindowsZip", "verifyPackagedFileImports", "publishWindowsMsiToDocs", "publishSplitExeToDocs"
+).forEach { name ->
+    tasks.named(name) { notCompatibleWithConfigurationCache("reads the project model at execution time") }
 }
