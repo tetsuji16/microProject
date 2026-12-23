@@ -992,15 +992,17 @@ class RibbonTabGuiAcceptanceTest {
 		AbstractButton widePaste = findAttachedButtonByCommand(host, "RibbonPaste");
 		int initialRibbonWidth = ribbon.getWidth();
 		boolean initialPasteVisible = widePaste != null && widePaste.isShowing();
-		if (frame.getWidth() >= 1200) {
-			assertTrue(initialPasteVisible,
-				"Paste should be directly visible when the fixture has at least 1200 pixels: frame=" + frame.getWidth()
-					+ " ribbon=" + initialRibbonWidth);
-		} else {
-			assertTrue(initialPasteVisible || findCollapsedProxyForCommand(host, "RibbonPaste") != null,
-				"Paste must remain directly visible or reachable through a collapsed group at initial ribbon width "
-					+ initialRibbonWidth);
-		}
+		// Which groups fit depends on the label widths of the language. The Clipboard group gives way
+		// before the groups with the primary task commands (#2690), so it may be direct only while they are.
+		assertTrue(initialPasteVisible || findCollapsedProxyForCommand(host, "RibbonPaste") != null,
+			"Paste must remain directly visible or reachable through a collapsed group at initial ribbon width "
+				+ initialRibbonWidth);
+		for (String primary : List.of("RibbonInsert", "RibbonLink", "RibbonTaskInformation"))
+			assertTrue(!initialPasteVisible || hasAttachedButtonByCommand(host, primary),
+				primary + " left the ribbon before Paste: ribbon=" + initialRibbonWidth);
+		if (frame.getWidth() >= 1200)
+			assertTrue(hasAttachedButtonByCommand(host, "RibbonInsert"),
+				"Insert should be directly visible when the fixture has at least 1200 pixels: ribbon=" + initialRibbonWidth);
 		int wideProxyCount = visibleGroupProxyCount(host);
 		captureVisibleRibbon(robot, "ribbon-task-wide-1200.png", 0);
 
@@ -1539,8 +1541,12 @@ class RibbonTabGuiAcceptanceTest {
 					"the application window did not return to reference width " + width);
 				fixture.activateWindow();
 				assertTrue(fixture.selectTab("TaskRibbonTask"));
-				assertNotNull(findAttachedButtonByCommand(frame, "RibbonTaskViewGantt"),
-					"Task tab must preserve its primary Gantt entry at " + width + "px");
+				// The Task tab keeps its primary task commands direct and gives up the view group first (#2690).
+				assertNotNull(findAttachedButtonByCommand(frame, "RibbonInsert"),
+					"Task tab must preserve its primary Insert entry at " + width + "px");
+				assertTrue(findAttachedButtonByCommand(frame, "RibbonTaskViewGantt") != null
+						|| findCollapsedProxyForCommand(frame, "RibbonTaskViewGantt") != null,
+					"Task tab must keep the Gantt entry direct or in its group menu at " + width + "px");
 				assertTrue(fixture.selectTab("ResourceRibbonTask"));
 				assertNotNull(findAttachedButtonByCommand(frame, "RibbonResourceViews"),
 					"Resource tab must preserve its primary view entry at " + width + "px");

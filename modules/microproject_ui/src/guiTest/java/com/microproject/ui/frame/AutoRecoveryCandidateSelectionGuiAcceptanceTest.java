@@ -106,6 +106,12 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 					escape.run();
 				}
 			});
+			// Windows does not give the focus to a window of a background process while another
+			// application is in front (#2950). Click the title bar, as a user would.
+			java.awt.Point origin = dialog.getLocationOnScreen();
+			robot.mouseMove(origin.x + dialog.getWidth() / 2, origin.y + 12);
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		}
 	}
 
