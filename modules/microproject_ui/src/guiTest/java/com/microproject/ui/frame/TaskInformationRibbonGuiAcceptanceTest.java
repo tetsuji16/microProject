@@ -745,8 +745,19 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			commandId + " outer popup dismissal must restore the menu item's original Escape binding");
 	}
 
+	private boolean showingRibbonCommand(String commandId) throws Exception {
+		boolean[] showing = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> showing[0] = UiComponentWalker.flatten(window).stream()
+			.anyMatch(component -> component instanceof AbstractButton button && button.isShowing()
+				&& commandId.equals(RibbonGuiSupport.buttonId(button))));
+		return showing[0];
+	}
+
 	private void selectColorTasks(Robot robot, SpreadSheet sheet, NormalTask first, NormalTask second) throws Exception {
-		clickUntilSelected(robot, window, sheet, rowForTask(sheet, first), nameColumn(sheet));
+		// Both rows may still be selected. Shift-click extends from the last plain click, so always make it.
+		click(robot, cellOnScreen(sheet, rowForTask(sheet, first), nameColumn(sheet)));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).equals(List.of(first)),
+			"physical click did not select only the first color-format task");
 		robot.keyPress(KeyEvent.VK_SHIFT);
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, second), nameColumn(sheet)));
 		robot.keyRelease(KeyEvent.VK_SHIFT);
@@ -1200,7 +1211,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		try {
 			long pageLabels = UiComponentWalker.flatten(previewFrame[0]).stream()
 				.filter(JLabel.class::isInstance).map(JLabel.class::cast)
-				.filter(label -> label.getText() != null && label.getText().matches("Page \\d+"))
+				.filter(label -> java.util.stream.IntStream.rangeClosed(1, pageable.getNumberOfPages())
+					.anyMatch(page -> com.microproject.i18n.Messages.format("ReportPreview.Page", page).equals(label.getText())))
 				.count();
 			assertEquals(pageable.getNumberOfPages(), pageLabels,
 				"the visible report preview must include one labeled panel for every printable page");
@@ -7309,6 +7321,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickAndAwaitSelected(robot, taskTab, "Robot click did not select the Task ribbon tab");
 		assertFalse(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTaskInformation").isEnabled(),
 			"Task Information must not stay enabled for a multi-task selection");
+		// The width at which the group of Link collapses depends on the label widths of the language (#2950).
+		for (int width = 900; width > 500 && showingRibbonCommand("RibbonLink"); width -= 50) {
+			int narrower = width - 50;
+			SwingUtilities.invokeAndWait(() -> window.setSize(narrower, 700));
+			GuiAcceptanceSupport.await(() -> window.getWidth() == narrower, "the window did not narrow to " + narrower);
+			robot.waitForIdle();
+		}
 		AbstractButton link = findVisibleOrOverflowButton(robot, "RibbonLink");
 		GuiAcceptanceSupport.await(link::isEnabled, "Link remained disabled for two selected tasks");
 		JPopupMenu[] linkOverflow = new JPopupMenu[1];
