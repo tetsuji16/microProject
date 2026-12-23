@@ -54,6 +54,8 @@ class LegacyCcpmShiftedEditionSampleTest {
 	@CsvSource({
 		"path-en-ef4cde38e, 11",
 		"path-ja-ef4cde38e, 11",
+		"path-en-77835ec9b, 11",
+		"path-ja-77835ec9b, 11",
 		"standard-ja-838763ca1, 20",
 		"standard-ja-d0f17a65b, 20"
 	})
@@ -92,11 +94,15 @@ class LegacyCcpmShiftedEditionSampleTest {
 
 		assertEquals(shifted.getName(), fixed.getName());
 		assertEquals(taskCount, tasks(fixed).size());
-		assertEquals(tasks(shifted), tasks(fixed), "names, IDs, outline, durations and progress");
+		var expectedTasks = tasks(shifted);
+		var expectedAssignments = assignments(shifted);
+		if (edition.endsWith("77835ec9b"))
+			acceptStoredDurationOfTaskEight(before, after, shifted, fixed, expectedTasks, expectedAssignments);
+		assertEquals(expectedTasks, tasks(fixed), "names, IDs, outline, durations and progress");
 		assertEquals(links(shifted), links(fixed));
 		assertFalse(links(fixed).isEmpty());
 		assertEquals(resources(shifted), resources(fixed));
-		assertEquals(assignments(shifted), assignments(fixed));
+		assertEquals(expectedAssignments, assignments(fixed));
 		assertEquals(observations(shifted), observations(fixed));
 
 		Path copy = directory.resolve("copy.mpo");
@@ -111,6 +117,39 @@ class LegacyCcpmShiftedEditionSampleTest {
 
 		assertArrayEquals(raw, Files.readAllBytes(original));
 		assertEquals(modified, Files.getLastModifiedTime(original));
+	}
+
+	/**
+	 * The one known difference of the 77835ec9b editions. Both files store PT8H for task 8, but the
+	 * original's shifted calendar loads it as zero duration and work. Checks exactly that, then
+	 * replaces the two expected rows so that every other value is still compared with the original.
+	 */
+	private static void acceptStoredDurationOfTaskEight(Map<String, byte[]> before, Map<String, byte[]> after,
+			Project shifted, Project fixed, Map<Long, TaskState> expectedTasks,
+			List<String> expectedAssignments) throws Exception {
+		for (var archive : List.of(before, after))
+			assertEquals("PT8H0M0S", storedDuration(xml(archive.get("content.xml")), "8"));
+		long eightHours = 8 * 3_600_000L;
+		var old = tasks(shifted).get(8L);
+		var now = tasks(fixed).get(8L);
+		assertEquals(0, com.microproject.datatype.Duration.millis(old.duration()));
+		assertEquals(eightHours, com.microproject.datatype.Duration.millis(now.duration()));
+		expectedTasks.put(8L, new TaskState(old.id(), old.outlineLevel(), old.name(), now.duration(), old.progress()));
+		var rows = expectedAssignments.stream().filter(row -> row.startsWith("8:")).toList();
+		assertEquals(1, rows.size());
+		String row = rows.getFirst();
+		assertTrue(row.endsWith(":0"), row);
+		expectedAssignments.set(expectedAssignments.indexOf(row), row.substring(0, row.length() - 1) + eightHours);
+	}
+
+	private static String storedDuration(Element project, String uid) {
+		var tasks = project.getElementsByTagName("Task");
+		for (int i = 0; i < tasks.getLength(); i++) {
+			var task = (Element) tasks.item(i);
+			if (uid.equals(task.getElementsByTagName("UID").item(0).getTextContent()))
+				return task.getElementsByTagName("Duration").item(0).getTextContent();
+		}
+		return null;
 	}
 
 	/** An identical content.xml is not authorization: every other entry must be the published one too. */
