@@ -48,28 +48,33 @@ public class FooterRenderer extends Renderer {
 	protected JLabel footerLabel;
 	protected int lastPage=-1;
 	protected Rectangle lastBounds;
-	public void paint(Graphics g,int page,Rectangle bounds,String name) {
-		int pageCount=graphInfo.getPrintCols()*graphInfo.getPrintRows();
-			if (footerLabel==null){
-				footerLabel=new JLabel();
-				// A new label takes the screen theme's text color; the footer is on paper.
-				footerLabel.setForeground(FlatUiSupport.labelForeground());
+	public void paint(Graphics g, int page, Rectangle bounds, String name) {
+		int pageCount = graphInfo.getPrintCols() * graphInfo.getPrintRows();
+		if (footerLabel == null) {
+			footerLabel = new JLabel();
+			// A new label takes the screen theme's text color; the footer is on paper.
+			footerLabel.setForeground(FlatUiSupport.labelForeground());
+		}
+		if (lastPage != page || lastBounds != bounds) {
+			String pageLabel;
+			if (pageCount > 1) {
+				boolean nameIsEmpty = name == null || name.trim().isEmpty();
+				String pageKey = nameIsEmpty ? "FooterRenderer.pageOnly" : "FooterRenderer.pageWithName";
+				pageLabel = Messages.format(pageKey, name, page + 1);
+			} else {
+				pageLabel = "";
 			}
-			if (lastPage!=page||lastBounds!=bounds){
-				String pageLabel = pageCount > 1
-						? Messages.format("Format.join", Messages.getString("FooterRenderer.page"), page + 1)
-						: "";
-				footerLabel.setText(Messages.format("Format.join", name, pageLabel)); //$NON-NLS-1$
-				footerLabel.setHorizontalTextPosition(JLabel.CENTER);
-				footerLabel.setHorizontalAlignment(JLabel.CENTER);
-				footerLabel.setDoubleBuffered(false);
-				footerLabel.setOpaque(false);
-				footerLabel.setSize(bounds.width, bounds.height);
-			}
-	    	g.translate(bounds.x,bounds.y);
-	    	footerLabel.doLayout();
-	    	footerLabel.print(g);
-	    	g.translate(-bounds.x,-bounds.y);
+			footerLabel.setText(pageLabel);
+			footerLabel.setHorizontalTextPosition(JLabel.CENTER);
+			footerLabel.setHorizontalAlignment(JLabel.CENTER);
+			footerLabel.setDoubleBuffered(false);
+			footerLabel.setOpaque(false);
+			footerLabel.setSize(bounds.width, bounds.height);
+		}
+		g.translate(bounds.x, bounds.y);
+		footerLabel.doLayout();
+		footerLabel.print(g);
+		g.translate(-bounds.x, -bounds.y);
 	}
 
 }
