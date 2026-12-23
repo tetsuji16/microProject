@@ -325,7 +325,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	}
 
 	private Color resolveAccentColor(GraphicNode node, BarFormat format, Color statusColor) {
-		return palette.getAccentColor(format, statusColor, getNodeImpl(node));
+		// A bar the user coloured keeps the red outline, the only sign left that its task is critical.
+		boolean userColouredCritical = format != null && "Bar.critical".equals(format.getId())
+				&& getIndividualBarFormat(node, format).getMiddleRgb() != null;
+		return palette.getAccentColor(format, userColouredCritical ? null : statusColor, getNodeImpl(node));
 	}
 
 	private Color resolveAccentColor(GraphicNode node, BarFormat format) {
