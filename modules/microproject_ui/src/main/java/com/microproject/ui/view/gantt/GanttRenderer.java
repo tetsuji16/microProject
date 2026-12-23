@@ -38,6 +38,7 @@ import java.awt.geom.GeneralPath;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.io.Serializable;
+import java.util.SortedSet;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.Calendar;
@@ -64,6 +65,7 @@ import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
+import com.microproject.ui.view.views.GanttRowHeight;
 import com.microproject.ui.view.views.RowHeights;
 import com.microproject.field.Field;
 import com.microproject.configuration.Configuration;
@@ -291,7 +293,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	/** False for formats the view switched off (the baseline bars of Baseline). */
 	private boolean isFormatDisplayed(BarFormat format) {
-		return !(graphInfo instanceof Gantt gantt) || gantt.isBaselineVisible() || !GanttBarSupport.isBaselineBarFormat(format);
+		return !(graphInfo instanceof GanttParams params) || params.isBaselineVisible() || !GanttBarSupport.isBaselineBarFormat(format);
 	}
 
 	private boolean isCriticalTask(Object impl) {
@@ -442,6 +444,33 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 
 
+	/** Saved baseline numbers, collected at most once per paint. */
+	private transient SortedSet<Integer> savedBaselines;
+
+	/** Row number 2 holds baseline 0; baseline bars are packed, other lower bars keep their row. */
+	private int barSlot(BarFormat format) {
+		int slot = format.getRow() - 2;
+		if (!GanttBarSupport.isBaselineBarFormat(format)) return slot;
+		if (savedBaselines == null) {
+			Project project = ((GanttParams) graphInfo).getBaselineProject();
+			if (project == null) return slot;
+			savedBaselines = GanttRowHeight.savedBaselines(project);
+		}
+		return GanttRowHeight.slotOf(savedBaselines, slot);
+	}
+
+	private double barHeightFor(BarFormat format) {
+		return format.getRow() == 1 ? config.getGanttBarHeight() : config.getBaselineHeight();
+	}
+
+	/** Offset of a bar's top edge from the top of its row. */
+	private double barTopFor(BarFormat format) {
+		double top = config.getGanttBarYOffset();
+		if (format.getRow() != 1)
+			top += config.getGanttBarHeight() + config.getBaselineHeight() * barSlot(format);
+		return top;
+	}
+
 	/** Height and offset of one main bar, in this view's local geometry. */
 	public record BarShape(double offset, double height, boolean rendered) {}
 
@@ -586,8 +615,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (gaps.isEmpty())
 				return;
 			CoordinatesConverter coord = ((GanttParams)graphInfo).getCoord();
-			double height = format.getRow() == 1 ? config.getGanttBarHeight() : config.getBaselineHeight();
-			double y = yrow + config.getGanttBarYOffset() + height / 2.0d;
+			double y = yrow + barTopFor(format) + barHeightFor(format) / 2.0d;
 			Color oldColor = g2.getColor();
 			Stroke oldStroke = g2.getStroke();
 			try {
@@ -614,17 +642,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			}
 			double x=coord.toX(interval.getStart());
 			double width=CoordinatesConverter.adaptSmallBarEndX(x,coord.toX(interval.getEnd()),node,config)-x;
-			double height;
-			double y=yrow+config.getGanttBarYOffset();
-			int row=format.getRow();
-		    if (row==1){
-		    	height=config.getGanttBarHeight();
-		    }
-		    else{
-		    	height=config.getBaselineHeight();
-			    y+=config.getGanttBarHeight()+config.getBaselineHeight()*(row-2);
-		    }
-	    	y+=height/2;
+			double height=barHeightFor(format);
+			double y=yrow+barTopFor(format)+height/2;
 
 			double dw=height;
 
@@ -991,6 +1010,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	}
 
 	public void paintNode(Graphics2D g2,GraphicNode node, boolean background){
+		savedBaselines = null;
 		paintNode(g2, node, background, currentProjection());
 	}
 
@@ -1541,6 +1561,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
     }
     public void paint(Graphics g,Rectangle visibleBounds) {
 		Graphics2D g2=(Graphics2D)g;
+		savedBaselines = null;
 
 		Rectangle clipBounds = g2.getClipBounds();
 		Rectangle svgClip=clipBounds;

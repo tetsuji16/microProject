@@ -670,6 +670,12 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	@Override
+	public Project getBaselineProject() {
+		return getProject();
+	}
+
+	@Override
 	public boolean isBaselineVisible() {
 		return baselineVisible;
 	}

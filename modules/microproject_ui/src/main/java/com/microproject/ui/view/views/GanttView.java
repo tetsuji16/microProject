@@ -34,8 +34,6 @@ import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.SortedSet;
-import java.util.TreeSet;
 
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
@@ -99,7 +97,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private String currentBarStyleName = DEFAULT_GANTT_BAR_STYLE;
 	protected SpreadSheet spreadSheet;
 	protected Gantt gantt;
-    protected SortedSet<Integer> baseLines = new TreeSet<>();
 
     protected ScaledScrollPane ganttScrollPane;
 	protected NodeModel model;
@@ -244,7 +241,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		super.cleanUp();
 		spreadSheet=null;
 		gantt=null;
-	    baseLines=null;
 	    ganttScrollPane=null;
 		model=null;
 		cache=null;
@@ -471,39 +467,11 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 
 
-	public void updateHeight(Integer snapshotId, boolean add){
-		if (snapshotId == null || baseLines == null) {
-			return;
-		}
-		if (add) {
-			baseLines.add(snapshotId);
-		} else {
-			baseLines.remove(snapshotId);
-		}
-		applyRowHeight(TaskGanttSyncSupport.calculateRowHeight(baseLines,
-				GraphicConfiguration.getInstance().getRowHeight(),
-				GraphicConfiguration.getInstance().getBaselineHeight()));
-	}
-
 	public void updateHeight(Project project){
-		if (project == null || baseLines == null) {
+		if (project == null) {
 			return;
 		}
-	    baseLines.clear();
-	    int rowHeight = GanttRowHeight.calculate(project, baseLines);
-//        for (Iterator i=project.getTaskOutlineIterator();i.hasNext();){
-//            Task task=(Task)i.next();
-//            int current=Snapshottable.CURRENT.intValue();
-//            for (int s=0;s<Settings.numGanttBaselines();s++){
-//                if (s==current) continue;
-//                TaskSnapshot snapshot=(TaskSnapshot)task.getSnapshot(new Integer(s));
-//                if (snapshot!=null) baseLines.add(new Integer(s));
-//            }
-//        }
-//		int num=(baseLines.size()==0)?0:(((Integer)baseLines.last()).intValue()+1);
-//		int rowHeight=GraphicConfiguration.getInstance().getRowHeight()
-//				+num*GraphicConfiguration.getInstance().getBaselineHeight();
-		applyRowHeight(rowHeight);
+		applyRowHeight(GanttRowHeight.calculate(project, isBaselineVisible()));
 	}
 
 	public void scheduleChanged(ScheduleEvent evt) {
@@ -521,7 +489,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			return;
 		}
 		if (eventType == ScheduleEvent.BASELINE) {
-			updateHeight(evt.getSnapshot(), evt.isSaveSnapshot());
+			updateHeight(project);
 			//Warning: listeners order is important.
 			//This one must be before GanttModel one which calls updateAll after the height is setted
 		}
@@ -586,8 +554,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		return gantt == null || gantt.isBaselineVisible();
 	}
 	public void setBaselineVisible(boolean visible) {
-		if (gantt != null)
+		if (gantt != null) {
 			gantt.setBaselineVisible(visible);
+			updateHeight(project);
+		}
 	}
 	public boolean isSlippageVisible() {
 		return gantt != null && gantt.isSlippageVisible();
@@ -859,6 +829,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			? documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText() : ws.annotationFieldId;
 		updateAnnotationFieldId(annotationFieldId(project.getGanttAnnotationState().current(), workspaceAnnotation));
 		applyBarFormat(gantt, ws);
+		updateHeight(project);
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
 		// Workspace values are the local session fallback; an explicitly saved document flag wins.
@@ -1111,17 +1082,15 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		}
 	}
 
+	/** Changes only the default height, so per-row and wrapped heights stay as they are. */
 	private void applyRowHeight(int rowHeight) {
-		applyRowHeight(new RowHeights(rowHeight));
-	}
-
-	private void applyRowHeight(RowHeights rowHeights) {
 		if (synchronizingRowGeometry) {
 			return;
 		}
 		synchronizingRowGeometry = true;
 		try {
-			TaskGanttSyncSupport.applyRowHeight(spreadSheet, gantt, rowHeights);
+			if (spreadSheet != null) spreadSheet.setRowHeight(rowHeight);
+			if (gantt != null) gantt.setRowHeight(rowHeight);
 			if (leftScrollPane != null) {
 				synchronizeGanttHeightWithSpreadsheet(leftScrollPane.getViewport().getViewSize());
 			}

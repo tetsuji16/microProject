@@ -25,6 +25,7 @@ package com.microproject.ui.view.views;
 
 import java.util.Iterator;
 import java.util.SortedSet;
+import java.util.TreeSet;
 
 import com.microproject.configuration.Settings;
 import com.microproject.view.configuration.GraphicConfiguration;
@@ -33,12 +34,17 @@ import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 
-/** Gantt row sizing derived from the active project and view configuration. */
+/**
+ * Gantt row sizing shared by the screen, print and SVG output. Only shown baselines take space, and
+ * they are packed in baseline-number order; the first one fits below the task bar (#2984).
+ */
 public final class GanttRowHeight {
 	private GanttRowHeight() {
 	}
 
-	public static int calculate(Project project, SortedSet<Integer> baselines) {
+	/** Distinct numbers of the baselines saved by any task of the project. */
+	public static SortedSet<Integer> savedBaselines(Project project) {
+		SortedSet<Integer> baselines = new TreeSet<>();
 		for (Iterator<Task> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			Task task = tasks.next();
 			int current = Snapshottable.CURRENT.intValue();
@@ -52,8 +58,21 @@ public final class GanttRowHeight {
 				}
 			}
 		}
-		int baselineCount = baselines.isEmpty() ? 0 : baselines.last() + 1;
+		return baselines;
+	}
+
+	/** Position of a baseline bar, counted from the top, among the saved baselines. */
+	public static int slotOf(SortedSet<Integer> savedBaselines, int baselineNumber) {
+		return savedBaselines.headSet(Integer.valueOf(baselineNumber)).size();
+	}
+
+	public static int calculate(Project project, boolean baselinesShown) {
 		GraphicConfiguration configuration = GraphicConfiguration.getInstance();
-		return configuration.getRowHeight() + baselineCount * configuration.getBaselineHeight();
+		return heightFor(baselinesShown ? savedBaselines(project).size() : 0, configuration.getRowHeight(),
+				configuration.getGanttBarYOffset(), configuration.getGanttBarHeight(), configuration.getBaselineHeight());
+	}
+
+	static int heightFor(int shownBaselines, int rowHeight, int barYOffset, int barHeight, int baselineHeight) {
+		return rowHeight + Math.max(0, barYOffset + barHeight + shownBaselines * baselineHeight - rowHeight);
 	}
 }
