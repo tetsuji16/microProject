@@ -20,7 +20,9 @@ import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -56,6 +58,8 @@ import com.microproject.util.UiServices;
 
 /** Save As onto the file of another open document stops before any write, in the real application. */
 class SaveAsOpenDocumentTargetGuiAcceptanceTest {
+	private static final Duration NATIVE_OVERWRITE_PROMPT_BUDGET = Duration.ofSeconds(30);
+
 	@Test
 	void saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork(@TempDir Path folder) throws Exception {
 		var factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
@@ -450,14 +454,9 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 				robot.keyPress(KeyEvent.VK_ENTER);
 				robot.keyRelease(KeyEvent.VK_ENTER);
 				robot.waitForIdle();
-				// The chooser asks whether to replace the existing b.mpo: answer Yes, as a user would.
-				try {
-					TestAwait.awaitTrue(chooserReturned::get, Duration.ofSeconds(3), "the chooser to return");
-				} catch (AssertionError replacePrompt) {
-					robot.keyPress(KeyEvent.VK_Y);
-					robot.keyRelease(KeyEvent.VK_Y);
-					robot.waitForIdle();
-				}
+				// The chooser asks whether to replace the existing b.mpo: answer Yes, as a user would,
+				// but only once that prompt is the foreground native dialog (#2974).
+				answerNativeOverwritePromptYes(robot, chooserReturned);
 				GuiAcceptanceSupport.await(chooserReturned::get, "the native Save As chooser did not return");
 
 				String expected = Messages.format("Message.saveTargetOpenInAnotherWindow", "b.mpo");
@@ -487,6 +486,72 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 			Environment.setClientSide(wasClientSide);
 			factoryField.set(null, previousFactory);
 		}
+	}
+
+	/**
+	 * Sends Y to the native chooser's overwrite prompt only after a desktop snapshot shows that prompt as the
+	 * foreground dialog. A Y sent earlier lands in the chooser and leaves the prompt unanswered (#2974).
+	 * Returns without a key when the chooser returns on its own, because then no prompt was shown.
+	 */
+	private static void answerNativeOverwritePromptYes(Robot robot, AtomicBoolean chooserReturned) throws Exception {
+		long targetPid = ProcessHandle.current().pid();
+		long deadline = System.nanoTime() + NATIVE_OVERWRITE_PROMPT_BUDGET.toNanos();
+		String snapshot = "(no snapshot)";
+		int snapshots = 0;
+		while (!chooserReturned.get() && System.nanoTime() < deadline) {
+			snapshot = RibbonExternalCommandGuiAcceptanceTest.captureNativeWindowState("save-as-open-document-overwrite-prompt");
+			snapshots++;
+			if (chooserReturned.get()) return;
+			String prompt = foregroundNativeOverwritePrompt(snapshot, targetPid);
+			if (prompt != null) {
+				System.err.println("Native overwrite prompt " + prompt + " is the foreground dialog after " + snapshots
+					+ " snapshot(s); sending Y");
+				robot.keyPress(KeyEvent.VK_Y);
+				robot.keyRelease(KeyEvent.VK_Y);
+				robot.waitForIdle();
+				return;
+			}
+			Thread.sleep(250);
+		}
+		if (!chooserReturned.get())
+			throw new AssertionError("the native overwrite prompt did not become the foreground dialog within "
+				+ NATIVE_OVERWRITE_PROMPT_BUDGET.toSeconds() + " s (" + snapshots + " snapshots); last snapshot=" + snapshot);
+	}
+
+	/**
+	 * Returns the handle of the chooser's overwrite prompt when the snapshot shows it as the foreground dialog, or null.
+	 * The prompt is a visible, enabled #32770 dialog of this process that is the foreground window (or owns it), while
+	 * another visible #32770 dialog of this process, the chooser it blocks, is disabled.
+	 */
+	static String foregroundNativeOverwritePrompt(String snapshot, long targetPid) {
+		String pid = Long.toString(targetPid);
+		String foregroundHandle = null;
+		String foregroundPid = null;
+		List<Map<String, String>> dialogs = new ArrayList<>();
+		List<Map<String, String>> children = new ArrayList<>();
+		for (String line : snapshot.split("\\R")) {
+			if (line.startsWith("foreground ")) {
+				Map<String, String> foreground = RibbonExternalCommandGuiAcceptanceTest.parseFields(line);
+				foregroundHandle = foreground.get("hwnd");
+				foregroundPid = foreground.get("pid");
+			} else if (line.startsWith("ownedDialog ")) {
+				Map<String, String> dialog = RibbonExternalCommandGuiAcceptanceTest.parseFields(line);
+				if (pid.equals(dialog.get("pid")) && pid.equals(dialog.get("ownerPid")) && "#32770".equals(dialog.get("class"))
+						&& Boolean.parseBoolean(dialog.get("visible"))) dialogs.add(dialog);
+			} else if (line.startsWith("nativeChild ")) {
+				children.add(RibbonExternalCommandGuiAcceptanceTest.parseFields(line));
+			}
+		}
+		if (foregroundHandle == null || !pid.equals(foregroundPid)) return null;
+		boolean blockedChooser = dialogs.stream().anyMatch(dialog -> !Boolean.parseBoolean(dialog.get("enabled")));
+		if (!blockedChooser) return null;
+		String foreground = foregroundHandle;
+		List<String> prompts = dialogs.stream().filter(dialog -> Boolean.parseBoolean(dialog.get("enabled")))
+			.map(dialog -> dialog.get("hwnd"))
+			.filter(handle -> handle != null && (handle.equalsIgnoreCase(foreground) || children.stream().anyMatch(child ->
+				handle.equalsIgnoreCase(child.get("dialog")) && foreground.equalsIgnoreCase(child.get("hwnd")))))
+			.toList();
+		return prompts.size() == 1 ? prompts.get(0) : null;
 	}
 
 	private static void clickNamed(GuiProjectWindow app, String name) throws Exception {

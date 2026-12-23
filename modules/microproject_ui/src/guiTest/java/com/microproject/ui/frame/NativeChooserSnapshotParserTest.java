@@ -6,6 +6,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -67,5 +68,45 @@ class NativeChooserSnapshotParserTest {
 		String invalidControl = BASE.replace("controlId=2 class=Button", "controlId=1 class=Button");
 		assertThrows(AssertionError.class,
 			() -> RibbonExternalCommandGuiAcceptanceTest.parseNativeCancelControl(invalidControl, "invalid", TARGET_PID));
+	}
+
+	private static final String CHOOSER_ONLY = """
+		foreground pid=6616 hwnd=0x100 class=#32770 title=SaveAs bounds=10,10,900,600
+		ownedDialog pid=6616 hwnd=0x100 owner=0x80 ownerPid=6616 class=#32770 visible=true enabled=true bounds=10,10,900,600
+		nativeChooserReady=True
+		""";
+	private static final String OVERWRITE_PROMPT = """
+		foreground pid=6616 hwnd=0x300 class=#32770 title=Confirm bounds=200,200,400,180
+		ownedDialog pid=6616 hwnd=0x100 owner=0x80 ownerPid=6616 class=#32770 visible=true enabled=false bounds=10,10,900,600
+		ownedDialog pid=6616 hwnd=0x300 owner=0x100 ownerPid=6616 class=#32770 visible=true enabled=true bounds=200,200,400,180
+		nativeChooserReady=True
+		""";
+
+	@Test
+	void findsTheOverwritePromptOnlyWhenItIsTheForegroundDialogOverTheBlockedChooser() {
+		assertEquals("0x300", SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(OVERWRITE_PROMPT, TARGET_PID));
+		String foregroundChild = OVERWRITE_PROMPT.replace("foreground pid=6616 hwnd=0x300 class=#32770", "foreground pid=6616 hwnd=0x301 class=DirectUIHWND")
+			+ "nativeChild pid=6616 hwnd=0x301 dialog=0x300 controlId=0 class=DirectUIHWND visible=true enabled=true bounds=200,200,400,180\n";
+		assertEquals("0x300", SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(foregroundChild, TARGET_PID));
+	}
+
+	@Test
+	void sendsNothingWhileTheChooserItselfIsStillTheForegroundDialog() {
+		// The case of #2974: before the prompt opens, a Y would land in the chooser.
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(CHOOSER_ONLY, TARGET_PID));
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(BASE, TARGET_PID));
+	}
+
+	@Test
+	void sendsNothingWhenThePromptIsNotTheForegroundWindowOrBelongsToAnotherProcess() {
+		String behind = OVERWRITE_PROMPT.replace("foreground pid=6616 hwnd=0x300", "foreground pid=6616 hwnd=0x80");
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(behind, TARGET_PID));
+		String otherProcess = OVERWRITE_PROMPT.replace("foreground pid=6616 hwnd=0x300", "foreground pid=7000 hwnd=0x300");
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(otherProcess, TARGET_PID));
+		String chooserNotBlocked = OVERWRITE_PROMPT.replace("visible=true enabled=false", "visible=true enabled=true");
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(chooserNotBlocked, TARGET_PID));
+		String hiddenPrompt = OVERWRITE_PROMPT.replace("hwnd=0x300 owner=0x100 ownerPid=6616 class=#32770 visible=true",
+			"hwnd=0x300 owner=0x100 ownerPid=6616 class=#32770 visible=false");
+		assertNull(SaveAsOpenDocumentTargetGuiAcceptanceTest.foregroundNativeOverwritePrompt(hiddenPrompt, TARGET_PID));
 	}
 }
