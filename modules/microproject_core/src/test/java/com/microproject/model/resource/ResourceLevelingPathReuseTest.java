@@ -84,22 +84,25 @@ class ResourceLevelingPathReuseTest {
 		assertTrue(reused.hasChanges());
 	}
 
+	/** Counts the work instead of timing it, so that a busy machine cannot change the result (#3026). */
 	@Test
-	void equalTasksOnOneResourceLevelInTimeProportionalToTheirCount() {
-		Fixture small = equalTasks(1000);
-		Fixture large = equalTasks(2000);
-		ResourceLevelingService.Options options = ResourceLevelingService.Options.defaults();
-		for (int warmup = 0; warmup < 2; warmup++) {
-			new ResourceLevelingService().preview(small.project(), small.resources(), options);
-		}
-		long smallTime = fastestOf(3, () -> new ResourceLevelingService().preview(small.project(), small.resources(), options));
-		long largeTime = fastestOf(3, () -> new ResourceLevelingService().preview(large.project(), large.resources(), options));
-		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(large.project(), large.resources(), options);
-		assertEquals(1999, plan.changes().size(), "every task after the first must wait for the one before it");
-		// Twice the tasks used to take about four times as long (2.5 s and 9 s). The extra 0.1 s
-		// absorbs timer and collector noise on shared runners, where both now take well under that.
-		assertTrue(largeTime < smallTime * 5L / 2L + 100_000_000L,
-			"2000 equal tasks took " + largeTime / 1_000_000 + " ms, 1000 took " + smallTime / 1_000_000 + " ms");
+	void equalTasksOnOneResourceLevelInStepsProportionalToTheirCount() {
+		int small = examinedPeriods(500, true);
+		int large = examinedPeriods(1000, true);
+		assertTrue(large <= small * 5L / 2L, "1000 equal tasks took " + large + " steps, 500 took " + small);
+		int smallWithout = examinedPeriods(500, false);
+		int largeWithout = examinedPeriods(1000, false);
+		assertTrue(largeWithout > smallWithout * 5L / 2L, "searching from the start must fail the same comparison: "
+			+ largeWithout + " steps for 1000, " + smallWithout + " for 500");
+	}
+
+	private int examinedPeriods(int count, boolean reuse) {
+		Fixture fixture = equalTasks(count);
+		ResourceLevelingService service = new ResourceLevelingService(reuse);
+		ResourceLevelingService.Plan plan = service.preview(fixture.project(), fixture.resources(),
+			ResourceLevelingService.Options.defaults());
+		assertEquals(count - 1, plan.changes().size(), "every task after the first must wait for the one before it");
+		return service.examinedPeriods();
 	}
 
 	@Test
@@ -109,18 +112,9 @@ class ResourceLevelingPathReuseTest {
 		CriticalChainService.Analysis analysis = new CriticalChainService().preview(fixture.project(), fixture.resources());
 		long elapsed = System.nanoTime() - started;
 		assertEquals(2000, analysis.criticalTaskIds().size());
-		// Before #2542 this took about ten seconds on a four-core machine.
+		// Before #2542 this took about ten seconds on a four-core machine; it now takes under one. The step
+		// count above guards the growth, so this only has to catch a return of the old search.
 		assertTrue(elapsed < 5_000_000_000L, "critical chain preview took " + elapsed / 1_000_000 + " ms");
-	}
-
-	private static long fastestOf(int runs, Runnable work) {
-		long best = Long.MAX_VALUE;
-		for (int run = 0; run < runs; run++) {
-			long started = System.nanoTime();
-			work.run();
-			best = Math.min(best, System.nanoTime() - started);
-		}
-		return best;
 	}
 
 	private Fixture equalTasks(int count) {

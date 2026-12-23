@@ -69,6 +69,7 @@ import static com.microproject.util.IdentityCollections.addIdentity;
 public final class ResourceLevelingService {
 	private static final int MAX_PREVIEW_PERIODS = 100_000;
 	private final boolean reuseRejectedPeriods;
+	private int examinedPeriods;
 
 	public ResourceLevelingService() {
 		this(true);
@@ -77,6 +78,11 @@ public final class ResourceLevelingService {
 	/** Tests compare both settings to show that reusing rejected periods never changes a plan. */
 	ResourceLevelingService(boolean reuseRejectedPeriods) {
 		this.reuseRejectedPeriods = reuseRejectedPeriods;
+	}
+
+	/** Start positions this instance has tried for an assignment; tests compare them instead of elapsed time. */
+	int examinedPeriods() {
+		return examinedPeriods;
 	}
 
 	public enum Order {
@@ -1059,6 +1065,7 @@ public final class ResourceLevelingService {
 			}
 			boolean fits = false;
 			while (true) {
+				examinedPeriods++;
 				OverallocatedBucket overallocated = firstOverallocatedBucket(start, end, assignment, resource,
 					options.sensitivity(), scratch);
 				if (overallocated == null) {
