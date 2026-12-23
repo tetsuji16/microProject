@@ -123,13 +123,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	boolean selectAdjacentResource(int delta) {
 		if (tree == null)
 			return false;
-		int rows = tree.getRowCount();
-		if (rows == 0)
-			return false;
-		int[] selected = tree.getSelectionRows();
-		int current = selected == null || selected.length == 0 ? (delta > 0 ? -1 : rows) : selected[0];
-		int target = current + delta;
-		if (target < 0 || target >= rows)
+		int target = adjacentResourceRow(delta);
+		if (target < 0)
 			return false;
 		tree.setSelectionRow(target);
 		tree.scrollRowToVisible(target);
@@ -138,13 +133,22 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 
 	/** Whether {@link #selectAdjacentResource} would move in that direction. */
 	boolean hasAdjacentResource(int delta) {
-		if (tree == null)
-			return false;
+		return tree != null && adjacentResourceRow(delta) >= 0;
+	}
+
+	/** The next row in that direction that is not blank, or -1 at the end of the list. */
+	private int adjacentResourceRow(int delta) {
 		int rows = tree.getRowCount();
 		int[] selected = tree.getSelectionRows();
-		int current = selected == null || selected.length == 0 ? (delta > 0 ? -1 : rows) : selected[0];
-		int target = current + delta;
-		return target >= 0 && target < rows;
+		int target = (selected == null || selected.length == 0 ? (delta > 0 ? -1 : rows) : selected[0]) + delta;
+		while (target >= 0 && target < rows && isBlankRow(target))
+			target += delta;
+		return target >= 0 && target < rows ? target : -1;
+	}
+
+	private boolean isBlankRow(int row) {
+		return tree.getPathForRow(row).getLastPathComponent() instanceof GraphicNode graphicNode
+				&& graphicNode.getNode().isVoid();
 	}
 
 	void rebuildTree() {
@@ -378,11 +382,14 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	}
 
 	
+	/** The resources of the selected rows; the list also shows blank rows, which stand for no resource. */
 	private List<Resource> pathsToList(TreePath[] paths) {
 		List<Resource> list = new ArrayList<>(paths == null ? 0 : paths.length);
 		if (paths != null) {
 			for (int i=0; i < paths.length; i++) {
-				list.add((Resource) ((GraphicNode)paths[i].getLastPathComponent()).getNode().getImpl());
+				if (paths[i].getLastPathComponent() instanceof GraphicNode graphicNode
+						&& graphicNode.getNode().getImpl() instanceof Resource resource)
+					list.add(resource);
 			}
 		}
 		return list;
