@@ -291,6 +291,9 @@ public class IconManager {
 			icon = createScalableIcon(url, logicalSize.width, logicalSize.height);
 			if (icon instanceof FlatSVGIcon svgIcon && isTreeExpanderKey(key))
 				svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(IconManager::treeExpanderInk));
+			// Toolbars and popup menus borrow ribbon glyphs, so they follow the same dark-theme ink.
+			if (icon != null && url.getPath().contains("/images/ribbon/"))
+				icon = applyRibbonInk(icon, url);
 			if (icon == null)
 				icon = createImageIcon(url);
 			if (icon == null || icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {

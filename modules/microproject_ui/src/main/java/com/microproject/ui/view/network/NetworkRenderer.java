@@ -46,6 +46,7 @@ import com.microproject.ui.view.graph.GraphRenderer;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.model.cache.GraphicDependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.link_routing.NetworkLinkRouting;
 import com.microproject.ui.view.network.rendering.NetworkCellEditor;
 import com.microproject.ui.view.network.rendering.NetworkCellRenderer;
@@ -375,14 +376,14 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			Object impl=node.getNode().getImpl();
 			String id=impl instanceof com.microproject.model.task.Task task?Long.toString(task.getId()):"";
 			Color oldColor=g.getColor();
-			g.setColor(javax.swing.UIManager.getColor("Table.background")==null?Color.WHITE:javax.swing.UIManager.getColor("Table.background"));
+			g.setColor(FlatUiSupport.color("Table.background", FlatUiSupport.spreadsheetBodyBackground()));
 			NetworkDisplayOptions.BoxStyle style=((NetworkParams)graphInfo).getDisplayOptions().getStyle(NetworkDisplayOptions.boxType(impl));
 			java.awt.Shape outline=NetworkDisplayOptions.outline(style.shape(),new java.awt.geom.Rectangle2D.Double(bounds.x,bounds.y,bounds.width-1,bounds.height-1));
 			g.fill(outline);
-			Color border=style.color()!=null?style.color():javax.swing.UIManager.getColor("Table.foreground")==null?Color.DARK_GRAY:javax.swing.UIManager.getColor("Table.foreground");
+			Color border=style.color()!=null?style.color():FlatUiSupport.tableForeground();
 			g.setColor(border);
 			g.draw(outline);
-			g.setColor(javax.swing.UIManager.getColor("Table.foreground")==null?Color.DARK_GRAY:javax.swing.UIManager.getColor("Table.foreground"));
+			g.setColor(FlatUiSupport.tableForeground());
 			java.awt.FontMetrics metrics=g.getFontMetrics();
 			g.drawString(id,bounds.x+(bounds.width-metrics.stringWidth(id))/2,bounds.y+(bounds.height+metrics.getAscent()-metrics.getDescent())/2);
 			g.setColor(oldColor);
@@ -397,7 +398,7 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			if (options.isProgressMarks()&&impl instanceof com.microproject.model.task.Task task){
 				NetworkDisplayOptions.ProgressMark mark=NetworkDisplayOptions.progressMark(task.getPercentComplete());
 				if (mark!=NetworkDisplayOptions.ProgressMark.NONE){
-					g.setColor(javax.swing.UIManager.getColor("Table.foreground")==null?Color.DARK_GRAY:javax.swing.UIManager.getColor("Table.foreground"));
+					g.setColor(FlatUiSupport.tableForeground());
 					g.setStroke(new java.awt.BasicStroke(1.5f));
 					g.drawLine(bounds.x,bounds.y+bounds.height,bounds.x+bounds.width,bounds.y);
 					if (mark==NetworkDisplayOptions.ProgressMark.CROSS)
