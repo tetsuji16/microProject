@@ -39,6 +39,7 @@ import java.awt.event.MouseEvent;
 import javax.swing.UIManager;
 import javax.accessibility.AccessibleContext;
 
+import com.microproject.util.DateTime;
 import com.microproject.contrib.calendar.JXXMonthView;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
@@ -58,7 +59,7 @@ public class CalendarView extends JXXMonthView {
 	 *
 	 */
 	public CalendarView() {
-		this(System.currentTimeMillis());
+		this(DateTime.midnightToday());
 	}
 
 	@Override

@@ -45,6 +45,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.TableColumnModelEvent;
 import javax.swing.event.TableColumnModelListener;
 
+import com.microproject.util.DateTime;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
@@ -971,7 +972,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public boolean scrollToToday() {
 		if (!canScrollChart()) return false;
 		cancelInitialProjectFit();
-		return gantt != null && gantt.scrollToDate(System.currentTimeMillis());
+		return gantt != null && gantt.scrollToDate(DateTime.localNow());
 	}
 
 	/** Task Sheet reuses this view but hides the chart and its time axis. */

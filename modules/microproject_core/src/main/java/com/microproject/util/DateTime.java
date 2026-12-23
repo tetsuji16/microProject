@@ -116,6 +116,17 @@ public class DateTime {
 	public static long midnightToday(Clock clock) {
 		return LocalDate.now(clock).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
 	}
+	/**
+	 * The current date and time on the user's clock, as a GMT-read schedule value. Compare this with
+	 * schedule dates instead of {@link System#currentTimeMillis()}, which is still on the day before
+	 * every morning in zones ahead of UTC (#3029).
+	 */
+	public static long localNow() {
+		return localNow(Clock.systemDefaultZone());
+	}
+	public static long localNow(Clock clock) {
+		return java.time.LocalDateTime.now(clock).toInstant(ZoneOffset.UTC).toEpochMilli();
+	}
 	public static long midnightTomorrow() {
 		return midnightTomorrow(Clock.systemDefaultZone());
 	}

@@ -68,6 +68,7 @@ import org.jfree.data.category.DefaultCategoryDataset;
 import org.jfree.data.gantt.TaskSeries;
 import org.jfree.data.gantt.TaskSeriesCollection;
 
+import com.microproject.util.DateTime;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.Dictionary;
 import com.microproject.i18n.Messages;
@@ -455,7 +456,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		return result;
 	}
 
-	private long effectiveStatusDate() { long status = project.getStatusDate(); return status > 0L ? status : System.currentTimeMillis(); }
+	private long effectiveStatusDate() { long status = project.getStatusDate(); return status > 0L ? status : DateTime.localNow(); }
 	private static String groupValue(Group grouping, Task task) {
 		return switch (grouping) {
 		case NONE -> null;

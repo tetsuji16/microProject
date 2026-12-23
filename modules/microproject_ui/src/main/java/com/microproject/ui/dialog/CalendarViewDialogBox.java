@@ -36,6 +36,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -81,10 +82,18 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 	private final javax.swing.JList<String> taskList = new javax.swing.JList<>(taskListModel);
 	private final JScrollPane taskListScroll = new JScrollPane(taskList);
 	private final ZoneId scheduleZone = DateTime.calendarInstance().getTimeZone().toZoneId();
-	private YearMonth month = YearMonth.now(scheduleZone);
+	/** Tells the user's own date; only task dates are read in the schedule zone. */
+	private final Clock clock;
+	private YearMonth month;
 
 	public CalendarViewDialogBox(java.awt.Frame owner, Project project) {
+		this(owner, project, Clock.systemDefaultZone());
+	}
+
+	CalendarViewDialogBox(java.awt.Frame owner, Project project, Clock clock) {
 		super(owner, UsabilityStrings.text("calendar.title"), false);
+		this.clock = clock;
+		month = YearMonth.now(clock);
 		HelpUtil.addDocHelp(getRootPane(), "Calendar_View");
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("calendar.hint"));
 		PopupDialogSupport.bindEscapeToDispose(this);
@@ -97,7 +106,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		JButton today = new JButton(UsabilityStrings.text("common.today"));
 		JButton next = new JButton(UsabilityStrings.text("common.next"));
 		previous.addActionListener(event -> setMonth(month.minusMonths(1)));
-		today.addActionListener(event -> setMonth(YearMonth.now(scheduleZone)));
+		today.addActionListener(event -> setMonth(YearMonth.now(clock)));
 		next.addActionListener(event -> setMonth(month.plusMonths(1)));
 		monthLabel.setFont(monthLabel.getFont().deriveFont(Font.BOLD, 16F));
 		navigation.add(previous); navigation.add(today); navigation.add(next); navigation.add(monthLabel);
@@ -378,7 +387,13 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			boolean currentMonth = YearMonth.from(day).equals(month);
 			g.setColor(currentMonth ? FlatUiSupport.dataSurfaceBackground() : FlatUiSupport.panelBackground()); g.fillRect(x, y, width, cellHeight);
 			if (settings.isGridlinesVisible()) { g.setColor(FlatUiSupport.borderColor()); g.drawRect(x, y, width, cellHeight); }
-			if (day.equals(LocalDate.now(zone))) { g.setColor(FlatUiSupport.errorForeground()); g.setStroke(new BasicStroke(2F)); g.drawRect(x + 1, y + 1, width - 2, cellHeight - 2); }
+			if (day.equals(LocalDate.now(clock))) {
+				java.awt.Stroke gridStroke = g.getStroke();
+				g.setColor(FlatUiSupport.errorForeground());
+				g.setStroke(new BasicStroke(2F));
+				g.drawRect(x + 1, y + 1, width - 2, cellHeight - 2);
+				g.setStroke(gridStroke); // the days after today keep the thin grid lines
+			}
 			g.setColor(currentMonth ? FlatUiSupport.tableForeground() : FlatUiSupport.disabledForeground());
 			Font dayFont = g.getFont();
 			g.setFont(styled(dayFont, CalendarViewSettings.TextItem.DAY_NUMBERS));
