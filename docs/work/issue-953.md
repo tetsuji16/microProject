@@ -39,7 +39,7 @@ for f in files:
                 print('LINE ',f,line,'T' if pre.strip() else 'F','|',c[:90])
 ```
 
-3. Unused private members (name occurs once in its file, comments removed): 45 candidates, listed below.
+3. Unused private members (name occurs once in its file, comments removed): 45 before, 8 after. The removal also orphaned `CriticalPath.updating`, which was removed too.
 
 ```python
 import subprocess,re
@@ -85,52 +85,11 @@ for f in files:
 | `CalendarCatalog`, `TaskFinder`, `NumericMinimum`, `GanttOption`, `PdfExportUtil`, `ClassicMSProjectPalette` | No product use found; decide whether to delete with the tests. |
 | `MenuActionMapSupport`, `QuitCompletionAwaiter` | Support code used by tests; decide whether to move it to the test sources. |
 
-### Unused private members (not yet handled)
+### Unused private members
 
-These were detected but not removed in this change. Serializable classes and importers among them need a check of each.
+All 8 are in importers and format converters, which the scope excludes.
 
-- `AutoRecoveryStore.java`: `belongsToLease`
-- `Init.java`: `logger`
-- `Field.java`: `EMPTY_STRING`
-- `Field.java`: `NON_IMPLEMENTED`
-- `Messages.java`: `bundleArray`
-- `AssignmentEntry.java`: `addAssignment`
-- `ResourceLevelingService.java`: `overlaps`
-- `NormalTask.java`: `setStopNoExtend`
-- `Task.java`: `logger`
-- `MutableNodeHierarchy.java`: `searchPrevious`
-- `NodeGrouper.java`: `count`
-- `CriticalPath.java`: `getOrClearUpdater`
-- `TaskSchedule.java`: `isLate`
-- `MicrosoftImporter.java`: `importProjectFields`
-- `MicrosoftImporter.java`: `importTasks`
-- `MpoFileImporter.java`: `ccpmJson`
-- `MspImporter.java`: `getAssignmentBaselineStart`
-- `MspImporter.java`: `getAssignmentBaselineFinish`
-- `MspImporter.java`: `getAssignmentBaselineWork`
-- `MPXConverter.java`: `autoId`
-- `MPXConverter.java`: `truncName`
-- `DecoratedField.java`: `setSubField`
-- `DecoratedField.java`: `setClazz`
-- `FieldDialog.java`: `undoableEditSupport`
-- `ResourceInformationDialog.java`: `availabilityLabel`
-- `GraphicManager.java`: `viewBarFrame`
-- `GraphicManager.java`: `getLoadClosure`
-- `GraphicManager.java`: `toggleGridlines`
-- `ButtonFactory.java`: `TITLE_SUFFIX`
-- `ReportView.java`: `xmlFile`
-- `ChartModel.java`: `chartModel`
-- `ChartModel.java`: `findTrace`
-- `GanttRenderer.java`: `getScheduleForObject`
-- `GanttRenderer.java`: `extraPoints`
-- `Graph.java`: `getStringValue`
-- `ViewNodeModelCache.java`: `getLastNormalRow`
-- `SpreadSheetUtils.java`: `olddmain`
-- `CommonSpreadSheetModel.java`: `objectToNode`
-- `NodeListTransferable.java`: `NODE_LIST`
-- `NodeListTransferable.java`: `STRING`
-- `NodeListTransferable.java`: `PLAIN_TEXT`
-- `SpreadSheetCellEditorAdapter.java`: `NAME_UNDO_ACTION`
-- `SpreadSheetCellEditorAdapter.java`: `NAME_REDO_ACTION`
-- `CoordinatesConverter.java`: `logger`
-- `ResourceView.java`: `getEntryInRow`
+- `MicrosoftImporter`: `importProjectFields`, `importTasks`
+- `MpoFileImporter`: `ccpmJson`
+- `MspImporter`: `getAssignmentBaselineStart`, `getAssignmentBaselineFinish`, `getAssignmentBaselineWork`
+- `MPXConverter`: `autoId`, `truncName`
