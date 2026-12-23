@@ -80,7 +80,9 @@ This writes `gradle/verification-metadata.dryrun.xml`. Copy the new `.jar`
 components into `gradle/verification-metadata.xml`, remove versions no longer
 used, keep `<verify-metadata>false</verify-metadata>`, and compare each new
 hash with the value the upstream repository publishes. A new dependency must
-also pass `verifyDependencyAllowlist`.
+also pass `verifyDependencyAllowlist`. After any added, removed or updated library,
+update `packaging/licenses/third-party/index.html`; `verifyThirdPartyNotices` fails
+when its modules or versions differ from what ships.
 
 ## Running the desktop app
 

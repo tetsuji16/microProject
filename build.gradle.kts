@@ -703,6 +703,26 @@ tasks.register("verifyDependencyAllowlist") {
     }
 }
 
+tasks.register("verifyThirdPartyNotices") {
+    group = "verification"
+    description = "Checks that the third-party notices list exactly the modules and versions that ship."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
+    doLast {
+        val shipped = subprojects.flatMap { runtimeClasspathOf(it) }.filter { (id, _) -> id.isNotEmpty() }
+            .map { (id, file) ->
+                val name = id.substringAfter(':')
+                "$name ${File(file).name.removeSuffix(".jar").removePrefix("$name-")}"
+            }.toSortedSet()
+        val notices = file("packaging/licenses/third-party/index.html").readText()
+        val listed = Regex("<td class=\"modules\">(.*?)</td>").findAll(notices)
+            .flatMap { it.groupValues[1].split("<br>") }.toSortedSet()
+        require(shipped == listed) {
+            "packaging/licenses/third-party/index.html does not match the runtime classpath. " +
+                "Missing: ${shipped - listed}. Not shipped: ${listed - shipped}"
+        }
+    }
+}
+
 tasks.register("verifyArchitectureBoundaryFixtures") {
     group = "verification"
     description = "Self-tests the source-level architecture boundary detector with violating fixtures."
@@ -1138,7 +1158,7 @@ tasks.register("verifyTestTasksEnabled") {
 }
 
 tasks.named("check") {
-    dependsOn("verifyArchitectureBoundaries", "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled")
+    dependsOn("verifyArchitectureBoundaries", "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled", "verifyThirdPartyNotices")
 }
 
 tasks.register<Delete>("cleanLegacyPackagingArtifacts") {
@@ -1509,7 +1529,7 @@ tasks.register("publishReleaseToDocs") {
 // These tasks read the project model or script functions while they run. An invocation that includes
 // one of them is configured afresh; compile and unit-test invocations use the configuration cache.
 listOf(
-    "writeSerialPinClasspath", "verifyArchitectureBoundaries", "verifyDependencyAllowlist",
+    "writeSerialPinClasspath", "verifyArchitectureBoundaries", "verifyDependencyAllowlist", "verifyThirdPartyNotices",
     "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled",
     "prepareWindowsReleaseInput", "packageWindowsAppImage", "packageWindowsMsi", "packageWindowsExe",
     "packageWindowsZip", "publishWindowsMsiToDocs", "publishSplitExeToDocs"
