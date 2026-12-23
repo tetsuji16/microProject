@@ -604,6 +604,23 @@ tasks.register("verifyArchitectureBoundaries") {
     }
 }
 
+// CI runs this first so that a temporary repository failure is retried on its own (#3004). It only downloads:
+// resolving the external modules of each classpath compiles nothing.
+allprojects {
+    tasks.register("resolveDependencies") {
+        group = "build setup"
+        description = "Downloads the external dependencies of every classpath without building anything."
+        notCompatibleWithConfigurationCache("Resolves the project's configurations while the task runs.")
+        doLast {
+            configurations.filter { it.isCanBeResolved }.forEach { configuration ->
+                configuration.incoming.artifactView {
+                    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.files
+            }
+        }
+    }
+}
+
 tasks.register("verifyDependencyAllowlist") {
     group = "verification"
     description = "Checks the approved external dependency and single logging-backend policy."
