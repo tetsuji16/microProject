@@ -83,20 +83,42 @@ class ExternalDurationXlsxTest {
 	}
 
 	@Test
-	void decodesTheOldEncodedLagWithItsUnit() {
-		int[] types = { com.microproject.datatype.TimeUnit.MINUTES, com.microproject.datatype.TimeUnit.HOURS,
-				com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.TimeUnit.ELAPSED_WEEKS };
-		TimeUnit[] units = { TimeUnit.MINUTES, TimeUnit.HOURS, TimeUnit.DAYS, TimeUnit.ELAPSED_WEEKS };
-		for (int i = 0; i < types.length; i++) {
-			long encoded = Duration.getInstance(2, types[i], com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS);
-			org.mpxj.Duration lag = ExternalDuration.xlsxEncodedLag(encoded);
-			assertEquals(units[i], lag.getUnits());
-			assertEquals(Duration.millis(encoded) / 60000.0, lag.getDuration(), 1e-9);
+	void decodesTheOldEncodedLagAsAQuantityOfItsUnit() {
+		Object[][] units = {
+				{ com.microproject.datatype.TimeUnit.MINUTES, TimeUnit.MINUTES },
+				{ com.microproject.datatype.TimeUnit.HOURS, TimeUnit.HOURS },
+				{ com.microproject.datatype.TimeUnit.DAYS, TimeUnit.DAYS },
+				{ com.microproject.datatype.TimeUnit.WEEKS, TimeUnit.WEEKS },
+				{ com.microproject.datatype.TimeUnit.MONTHS, TimeUnit.MONTHS },
+				{ com.microproject.datatype.TimeUnit.YEARS, TimeUnit.YEARS },
+				{ com.microproject.datatype.TimeUnit.ELAPSED_MINUTES, TimeUnit.ELAPSED_MINUTES },
+				{ com.microproject.datatype.TimeUnit.ELAPSED_HOURS, TimeUnit.ELAPSED_HOURS },
+				{ com.microproject.datatype.TimeUnit.ELAPSED_DAYS, TimeUnit.ELAPSED_DAYS },
+				{ com.microproject.datatype.TimeUnit.ELAPSED_WEEKS, TimeUnit.ELAPSED_WEEKS },
+				{ com.microproject.datatype.TimeUnit.ELAPSED_MONTHS, TimeUnit.ELAPSED_MONTHS },
+				{ com.microproject.datatype.TimeUnit.ELAPSED_YEARS, TimeUnit.ELAPSED_YEARS } };
+		for (Object[] unit : units) {
+			for (double amount : new double[] { 2, -2, 1.5 }) {
+				long encoded = Duration.getInstance(amount, (Integer) unit[0],
+						com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS);
+				org.mpxj.Duration lag = ExternalDuration.xlsxEncodedLag(encoded);
+				assertEquals(unit[1], lag.getUnits(), unit[1] + " " + amount);
+				assertEquals(amount, lag.getDuration(), 1e-9, unit[1] + " " + amount);
+			}
 		}
-		org.mpxj.Duration percent = ExternalDuration
-				.xlsxEncodedLag(Duration.getInstance(0.5, com.microproject.datatype.TimeUnit.PERCENT));
-		assertEquals(TimeUnit.PERCENT, percent.getUnits());
-		assertEquals(50, percent.getDuration(), 1e-9);
+	}
+
+	@Test
+	void decodesTheOldEncodedPercentLag() {
+		int[] types = { com.microproject.datatype.TimeUnit.PERCENT, com.microproject.datatype.TimeUnit.ELAPSED_PERCENT };
+		TimeUnit[] units = { TimeUnit.PERCENT, TimeUnit.ELAPSED_PERCENT };
+		for (int i = 0; i < types.length; i++) {
+			for (double fraction : new double[] { 0.5, -0.25 }) {
+				org.mpxj.Duration lag = ExternalDuration.xlsxEncodedLag(Duration.getInstance(fraction, types[i]));
+				assertEquals(units[i], lag.getUnits());
+				assertEquals(fraction * 100, lag.getDuration(), 1e-9);
+			}
+		}
 	}
 
 	@Test
