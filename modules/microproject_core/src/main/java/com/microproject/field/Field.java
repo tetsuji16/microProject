@@ -2361,19 +2361,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		int summary = getGroupSummary();
 		if (summary == SummaryNames.NONE)
 			summary = getSummary();
-		switch (summary) {
-		case SummaryNames.SUM:
-			return "sum";
-		case SummaryNames.COUNT_ALL:
-		case SummaryNames.COUNT_FIRST_SUBLEVEL:
-		case SummaryNames.COUNT_NONSUMMARIES:
-			return "count";
-		case SummaryNames.AVERAGE:
-		case SummaryNames.AVERAGE_FIRST_SUBLEVEL:
-			return "average";
-
-		}
-		return null;
+		return switch (summary) {
+			case SummaryNames.SUM -> "sum";
+			case SummaryNames.COUNT_ALL, SummaryNames.COUNT_FIRST_SUBLEVEL, SummaryNames.COUNT_NONSUMMARIES -> "count";
+			case SummaryNames.AVERAGE, SummaryNames.AVERAGE_FIRST_SUBLEVEL -> "average";
+			default -> null;
+		};
 	}
 
 

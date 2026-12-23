@@ -167,13 +167,12 @@ public class FileHelper {
     }
 
     public static String getFileExtension(int fileType){
-    	switch (fileType) {
-		case FileHelper.POD_FILE_TYPE: return POD_FILE_EXTENSION;
-		case FileHelper.MPO_FILE_TYPE: return MPO_FILE_EXTENSION;
-		case FileHelper.MSP_FILE_TYPE: return "xml";
-		default:
-			return DEFAULT_FILE_EXTENSION;
-		}
+		return switch (fileType) {
+			case FileHelper.POD_FILE_TYPE -> POD_FILE_EXTENSION;
+			case FileHelper.MPO_FILE_TYPE -> MPO_FILE_EXTENSION;
+			case FileHelper.MSP_FILE_TYPE -> "xml";
+			default -> DEFAULT_FILE_EXTENSION;
+		};
     }
 
     public static int getFileType(String fileName){

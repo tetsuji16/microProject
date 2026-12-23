@@ -204,14 +204,11 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 		double top=printableArea.getY(MediaSize.MM);
 		double bottom=size.getY(MediaSize.MM)-printableArea.getHeight(MediaSize.MM)-printableArea.getY(MediaSize.MM);
 		if (!rotation) return new double[]{left,right,top,bottom};
-		switch (ori){
-			case PageFormat.LANDSCAPE:
-				return new double[]{bottom,top,left,right};
-			case PageFormat.REVERSE_LANDSCAPE:
-				return new double[]{top,bottom,right,left};
-			default:
-				return new double[]{left,right,top,bottom};
-		}
+		return switch (ori) {
+			case PageFormat.LANDSCAPE -> new double[]{bottom,top,left,right};
+			case PageFormat.REVERSE_LANDSCAPE -> new double[]{top,bottom,right,left};
+			default -> new double[]{left,right,top,bottom};
+		};
 	}
 
 	public Object clone() {
@@ -232,17 +229,11 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 	public void addAttributes(AttributeSet attr){
 		attr.add(sizeName);
 		attr.add(printableArea);
-		OrientationRequested orientation;
-		switch (getOrientation()) {
-		case PageFormat.PORTRAIT: orientation=OrientationRequested.PORTRAIT;
-			break;
-		case PageFormat.LANDSCAPE: orientation=OrientationRequested.LANDSCAPE;
-			break;
-		case PageFormat.REVERSE_LANDSCAPE: orientation=OrientationRequested.REVERSE_LANDSCAPE;
-			break;
-		default: orientation=OrientationRequested.PORTRAIT;
-			break;
-		}
+		OrientationRequested orientation = switch (getOrientation()) {
+			case PageFormat.LANDSCAPE -> OrientationRequested.LANDSCAPE;
+			case PageFormat.REVERSE_LANDSCAPE -> OrientationRequested.REVERSE_LANDSCAPE;
+			default -> OrientationRequested.PORTRAIT;
+		};
 		attr.add(orientation);
 	}
 

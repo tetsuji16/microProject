@@ -120,16 +120,12 @@ public final class RecurringTaskGenerator {
 		long normalizedStart,
 		int targetDayOfMonth,
 		long endBoundary) {
-		switch (spec.getPatternType()) {
-		case DAILY:
-			return nextDailyCandidate(cursor, spec.getInterval());
-		case WEEKLY:
-			return nextWeeklyCandidate(spec, cursor, normalizedStart, endBoundary);
-		case MONTHLY:
-			return nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth, spec.getInterval());
-		default:
-			throw new IllegalArgumentException("Unsupported pattern type " + spec.getPatternType());
-		}
+		return switch (spec.getPatternType()) {
+			case DAILY -> nextDailyCandidate(cursor, spec.getInterval());
+			case WEEKLY -> nextWeeklyCandidate(spec, cursor, normalizedStart, endBoundary);
+			case MONTHLY -> nextMonthlyCandidate(cursor, normalizedStart, targetDayOfMonth, spec.getInterval());
+			default -> throw new IllegalArgumentException("Unsupported pattern type " + spec.getPatternType());
+		};
 	}
 
 	private static Long nextDailyCandidate(GregorianCalendar cursor, int interval) {
