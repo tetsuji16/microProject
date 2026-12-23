@@ -3217,17 +3217,17 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int selectedResourceRow = resourceRow;
 		SwingUtilities.invokeAndWait(() -> resourceTree.setSelectionRow(selectedResourceRow));
 		assertTrue(resourceTree.isRowSelected(resourceRow), "assigned resource could not be selected in the legend");
-		java.awt.Paint seriesPaint = chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0);
+		java.awt.Paint darkSeriesPaint = chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0);
 		assertResourceGraphTheme(chart);
 		ThemeManager.applyTheme(false);
 		assertResourceGraphTheme(chart);
 		assertTrue(resourceTree.isRowSelected(resourceRow), "theme switch changed resource selection");
-		assertEquals(seriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
-			"theme switch changed the selected resource's series styling");
+		assertNotEquals(darkSeriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
+			"the default series color must follow the theme (#2987)");
 		ThemeManager.applyTheme(true);
 		assertResourceGraphTheme(chart);
 		assertTrue(resourceTree.isRowSelected(resourceRow), "returning to dark theme changed resource selection");
-		assertEquals(seriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
+		assertEquals(darkSeriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
 			"returning to dark theme changed the selected resource's series styling");
 		awaitResourceGraphPixels(robot, chart, FlatUiSupport.dataSurfaceBackground());
 		captureResourceGraph(robot, chart, "issue-1777-resource-graph-dark-open.png");
@@ -3317,10 +3317,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	private static void captureResourceGraph(Robot robot, TimeChartPanel chart, String name) throws Exception {
-		Rectangle visible = chart.getVisibleRect();
-		Point location = chart.getLocationOnScreen();
-		Rectangle screenBounds = new Rectangle(location.x + visible.x, location.y + visible.y,
-			visible.width, visible.height);
+		// The legend beside the graph uses the same colors, so take the whole application window.
+		Rectangle screenBounds = SwingUtilities.getWindowAncestor(chart).getBounds();
 		BufferedImage image = robot.createScreenCapture(screenBounds);
 		Path output = Path.of("build", "issue-1777-evidence", name);
 		Files.createDirectories(output.getParent());

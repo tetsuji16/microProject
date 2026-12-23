@@ -45,6 +45,10 @@ public final class ResourceGraphChart {
 	private static final int MAX_LABELS = 400;
 	/** Width given to the final interval when no earlier interval tells it (one day, in milliseconds). */
 	private static final double DEFAULT_INTERVAL = 86_400_000D;
+	private static final String AVAILABILITY_KEY = "availability";
+	/** Dashed, so that overallocation can be told from the availability line without its color. */
+	static final java.awt.BasicStroke OVERALLOCATED_STROKE = new java.awt.BasicStroke(3f, java.awt.BasicStroke.CAP_BUTT,
+		java.awt.BasicStroke.JOIN_ROUND, 1f, new float[] { 8f, 4f }, 0f);
 
 	private ResourceGraphChart() {
 	}
@@ -93,23 +97,22 @@ public final class ResourceGraphChart {
 				plot.setDataset(index, new XYSeriesCollection(values));
 				renderer = renderer(style.showAs());
 			}
-			renderer.setSeriesPaint(0, style.pattern().paint(new Color(style.rgb())));
 			if (style.showAs() == ShowAs.STEP_LINE || style.showAs() == ShowAs.LINE)
-				renderer.setSeriesStroke(0, PredefinedStroke.LARGE_FRAMED);
+				renderer.setSeriesStroke(0, series.item().isOverallocated() ? OVERALLOCATED_STROKE : PredefinedStroke.LARGE_FRAMED);
 			plot.setRenderer(index, renderer);
 			index++;
 		}
 		double[] lineX = data.getAvailabilityX();
 		if (settings.isShowAvailabilityLine() && lineX.length > 0) {
-			XYSeries line = new XYSeries("availability", false, true);
+			XYSeries line = new XYSeries(AVAILABILITY_KEY, false, true);
 			for (int i = 0; i < lineX.length; i++)
 				line.add(lineX[i], data.getAvailabilityY()[i]);
 			plot.setDataset(index, new XYSeriesCollection(line));
 			StandardXYItemRenderer renderer = new StandardXYItemRenderer(StandardXYItemRenderer.LINES);
-			renderer.setSeriesPaint(0, ChartHelper.getColorForField(TimeDistributedConstants.AVAILABILITY));
 			renderer.setSeriesStroke(0, PredefinedStroke.LARGE_FRAMED);
 			plot.setRenderer(index, renderer);
 		}
+		applySeriesColors(plot, settings);
 		ChartHelper.removeAxisAndInsets(plot);
 		plot.setRangeGridlinesVisible(settings.isHorizontalGridlines());
 		plot.setDomainGridlinesVisible(settings.isVerticalGridlines());
@@ -120,6 +123,21 @@ public final class ResourceGraphChart {
 		chart.setAntiAlias(false);
 		chart.setBorderVisible(false);
 		return chart;
+	}
+
+	/** Gives every series its color on the current theme; also used when the theme changes under an open graph. */
+	static void applySeriesColors(XYPlot plot, ResourceGraphSettings settings) {
+		for (int index = 0; index < plot.getDatasetCount(); index++) {
+			if (plot.getDataset(index) == null || plot.getDataset(index).getSeriesCount() == 0)
+				continue;
+			String key = plot.getDataset(index).getSeriesKey(0).toString();
+			if (AVAILABILITY_KEY.equals(key)) {
+				plot.getRenderer(index).setSeriesPaint(0, ChartHelper.getColorForField(TimeDistributedConstants.AVAILABILITY));
+			} else {
+				ResourceGraphSettings.Item item = ResourceGraphSettings.Item.valueOf(key);
+				plot.getRenderer(index).setSeriesPaint(0, settings.getStyle(item).pattern().paint(settings.getDisplayColor(item)));
+			}
+		}
 	}
 
 	/** End of interval {@code i}: the start of the next one, or one more interval width after the last start. */

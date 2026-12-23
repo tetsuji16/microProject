@@ -151,8 +151,9 @@ public class ChartHelper implements TimeDistributedConstants {
 					Map<Object, Color> m = new HashMap<>();
 					m.put(PERCENT_ALLOC, OFFICE_BLUE);
 					m.put(OVERALLOCATED, OFFICE_RED);
-					m.put(SELECTED, OFFICE_LIGHT_BLUE);
-					m.put(THIS_PROJECT, OFFICE_GREEN);
+					m.put(SELECTED, new Color(0x128178)); // the theme shows selection in teal
+					m.put(THIS_PROJECT, new Color(0x6F8FC7));
+					m.put(AVAILABILITY, new Color(0x404040));
 					m.put(WORK, OFFICE_BLUE);
 					m.put(ACTUAL_WORK, OFFICE_ORANGE);
 					m.put(REMAINING_WORK, OFFICE_GREEN);
@@ -194,15 +195,23 @@ public class ChartHelper implements TimeDistributedConstants {
 		return result;
 	}
 
-	/** The availability line sits on the chart surface, so it needs a light value on the dark theme. */
-	private static Color getAvailabilityColor() {
-		return FlatUiSupport.isDarkTheme() ? new Color(0xC8C8C8) : new Color(0x404040);
-	}
+	/** Series whose light color would sink into the dark chart surface. */
+	private static final Map<Object, Color> DARK_COLORS = Map.of(
+		SELECTED, new Color(0x3DB5A7),
+		THIS_PROJECT, new Color(0x5B7FC0),
+		AVAILABILITY, new Color(0xF0F0F0),
+		OVERALLOCATED, new Color(0xFF7777),
+		ACWP, new Color(0xFF7777));
+	private static final Map<Color, Color> DARK_SERIES = Map.of(
+		OFFICE_SERIES[6], new Color(0x8FAADC),
+		OFFICE_SERIES[7], new Color(0xF4B183),
+		OFFICE_SERIES[8], new Color(0xC9C9C9));
 
+	/** Color of a series on the chart surface of the current theme. */
 	public static Color getColorForField(Object field) {
-		if (AVAILABILITY.equals(field))
-			return getAvailabilityColor();
 		Color result = getMap().get(field);
+		if (result != null && FlatUiSupport.isDarkTheme())
+			result = DARK_COLORS.getOrDefault(field, DARK_SERIES.getOrDefault(result, result));
 		if (result == null)
 			result = FlatUiSupport.labelForeground();
 		return result;

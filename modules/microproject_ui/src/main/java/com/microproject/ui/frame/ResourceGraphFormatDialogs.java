@@ -51,7 +51,7 @@ final class ResourceGraphFormatDialogs {
 				}
 			});
 			shape.getAccessibleContext().setAccessibleName(name + " " + text.apply("ResourceGraph.dialog.showAs"));
-			JComboBox<Integer> color = NetworkCalendarFormatDialogs.colorCombo(style.rgb(),
+			JComboBox<Integer> color = NetworkCalendarFormatDialogs.colorCombo(settings.isDefaultColor(item) ? null : style.rgb(),
 				name + " " + text.apply("ResourceGraph.dialog.color"), text.apply("ResourceGraph.dialog.defaultColor"));
 			JComboBox<Pattern> pattern = new JComboBox<>(Pattern.values());
 			pattern.setSelectedItem(style.pattern());
