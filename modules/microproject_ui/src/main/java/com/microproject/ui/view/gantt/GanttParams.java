@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
+import com.microproject.model.task.Project;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Rectangle;
@@ -44,6 +45,10 @@ public interface GanttParams extends GraphParams{
 	public void setGridLinesVisible(boolean visible);
 	public Color getGridLineColor();
 	public void setGridLineColor(Color color);
+	/** False when the view hides the baseline bars. */
+	default boolean isBaselineVisible() { return true; }
+	/** The project whose saved baselines decide where baseline bars are stacked; may be null. */
+	default Project getBaselineProject() { return null; }
 	default boolean isProjectStartLineVisible() { return true; }
 	default void setProjectStartLineVisible(boolean visible) { }
 	default boolean isStatusDateLineVisible() { return true; }

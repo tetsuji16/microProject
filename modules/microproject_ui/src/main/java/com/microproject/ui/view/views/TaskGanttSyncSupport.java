@@ -25,7 +25,6 @@ package com.microproject.ui.view.views;
 
 import java.awt.Color;
 import java.awt.Dimension;
-import java.util.SortedSet;
 
 import javax.swing.JScrollPane;
 import javax.swing.JViewport;
@@ -42,11 +41,6 @@ import com.microproject.ui.view.views.RowHeights;
  */
 final class TaskGanttSyncSupport {
 	private TaskGanttSyncSupport() {
-	}
-
-	static int calculateRowHeight(SortedSet<Integer> baseLines, int defaultRowHeight, int baselineHeight) {
-		int baselineCount = (baseLines == null || baseLines.isEmpty()) ? 0 : baseLines.last().intValue() + 1;
-		return defaultRowHeight + baselineCount * baselineHeight;
 	}
 
 	static void applyRowHeight(SpreadSheet spreadSheet, Gantt gantt, int rowHeight) {

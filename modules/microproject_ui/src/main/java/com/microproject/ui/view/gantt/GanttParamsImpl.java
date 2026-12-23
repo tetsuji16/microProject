@@ -35,6 +35,7 @@ import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.configuration.Dictionary;
+import com.microproject.model.task.Project;
 import com.microproject.view.configuration.BarStyles;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.ui.util.FlatUiSupport;
@@ -53,6 +54,8 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 	protected Rectangle printBounds;
 	protected boolean rightPartVisible=true,leftPartVisible=true;
 	protected int rowHeight;
+	private boolean baselineVisible = true;
+	private transient Project baselineProject;
 	protected boolean gridLinesVisible = Gantt.DEFAULT_GRID_LINES_VISIBLE;
 	protected Color gridLineColor; // null = follow the current theme
 	protected boolean timescaleMajorLineVisible;
@@ -224,6 +227,13 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 	public void setTimescaleMinorLineColor(Color color) { timescaleMinorLineColor = color; }
 	public Color getNonWorkingBoundaryColor() { return nonWorkingBoundaryColor; }
 	public void setNonWorkingBoundaryColor(Color color) { nonWorkingBoundaryColor = color; }
+
+	@Override
+	public boolean isBaselineVisible() { return baselineVisible; }
+	public void setBaselineVisible(boolean visible) { baselineVisible = visible; }
+	@Override
+	public Project getBaselineProject() { return baselineProject; }
+	public void setBaselineProject(Project project) { baselineProject = project; }
 
 	public Object clone(){
 		try {

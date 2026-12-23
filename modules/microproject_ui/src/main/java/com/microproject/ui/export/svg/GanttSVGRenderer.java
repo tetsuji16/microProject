@@ -28,7 +28,6 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.util.List;
-import java.util.TreeSet;
 
 import com.microproject.ui.view.gantt.GanttRenderer;
 import com.microproject.ui.view.graph.GraphParams;
@@ -64,8 +63,8 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		coord = new CoordinatesConverter(project);
 		if (scale!=-1) coord.getTimescaleManager().setCurrentScaleIndex(scale);
 		params=new SpreadSheetParamsImpl(fieldArray,colWidth,printGantt);
-		int rowHeight=GanttRowHeight.calculate(project, new TreeSet<>());
-		params.setRowHeight(rowHeight);
+		params.setBaselineProject(project);
+		params.setRowHeight(GanttRowHeight.calculate(project, true));
 
 		params.setCache(cache);
 		params.setCoord(coord);
@@ -74,6 +73,12 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		spreadSheetRenderer=new SpreadSheetRenderer(params);
 		footerRenderer=new FooterRenderer(params);
 		cache.update();
+	}
+
+	/** Follows the live Gantt's baseline switch, which also decides the row height. */
+	public void setBaselineVisible(boolean visible) {
+		params.setBaselineVisible(visible);
+		params.setRowHeight(GanttRowHeight.calculate(project, visible));
 	}
 
 	/** Uses a snapshot of the live Gantt row heights for print and SVG output. */
