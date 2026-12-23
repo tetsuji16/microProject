@@ -136,6 +136,17 @@ public final class MicroProjectTheme {
 		UIManager.put("Table.selectionForeground", tokens.tableSelectionForeground());
 		UIManager.put("Table.alternateRowColor", tokens.spreadsheetBodyBackground());
 		UIManager.put("Table.gridColor", tokens.spreadsheetGridColor());
+		// Lists and trees sit beside tables in the same panes, so they share their colors.
+		for (String component : new String[] { "List", "Tree" }) {
+			UIManager.put(component + ".background", tokens.spreadsheetBodyBackground());
+			UIManager.put(component + ".foreground", tokens.tableForeground());
+			UIManager.put(component + ".selectionBackground", tokens.tableSelectionBackground());
+			UIManager.put(component + ".selectionForeground", tokens.tableSelectionForeground());
+			UIManager.put(component + ".selectionInactiveBackground", tokens.tableSelectionBackground());
+			UIManager.put(component + ".selectionInactiveForeground", tokens.tableSelectionForeground());
+		}
+		UIManager.put("Tree.textBackground", tokens.spreadsheetBodyBackground());
+		UIManager.put("Tree.textForeground", tokens.tableForeground());
 		UIManager.put("TableHeader.background", tokens.headerBackground());
 		UIManager.put("TableHeader.foreground", tokens.headerForeground());
 		UIManager.put("Component.borderColor", tokens.borderColor());
