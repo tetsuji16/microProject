@@ -1,6 +1,6 @@
 # microProject agent guide
 
-microProject is a Java 25 / Swing desktop project manager forked from ProjectLibre. The goal is parity with the standalone Microsoft Project desktop application without breaking existing project files, scheduling results, or packaging. Windows is the reference platform; Linux x64 and macOS Apple Silicon packages also ship.
+microProject is an independent Java 25 / Swing desktop project manager. The goal is parity with the standalone Microsoft Project desktop application without breaking existing project files, scheduling results, or packaging. Windows is the reference platform; Linux x64 and macOS Apple Silicon packages also ship.
 
 This file holds the rules that apply to every task. Open the others when the task calls for them:
 
@@ -30,7 +30,7 @@ Modules live in `modules/microproject_*`: `core` (scheduling, model), `applicati
 - New code uses `com.microproject`. Old `projectlibre` names remain only where persisted files need them, listed in `docs/architecture/legacy-name-allowlist.tsv`; do not widen that list. `verifyNamingConventions` and `verifyArchitectureBoundaries` enforce this.
 - Stored schedule values are GMT-read milliseconds. New boundary code uses `java.time`; convert existing call sites test-first ([ADR-0003](docs/architecture/ADR-0003-date-time-api.md)).
 - Swing: respect the EDT, convert between view and model indexes, and keep the selection across focus changes and repaints.
-- This is a large legacy fork, so the same job is often done in several places. Fix the shared cause: find the sibling routes (menu, ribbon, popup, shortcut, importer), send them through one implementation, and delete the duplicate. Some look-alikes are intentional (different file formats, legacy readers); check the callers before merging them.
+- This is a large codebase with a long history, so the same job is often done in several places. Fix the shared cause: find the sibling routes (menu, ribbon, popup, shortcut, importer), send them through one implementation, and delete the duplicate. Some look-alikes are intentional (different file formats, legacy readers); check the callers before merging them.
 - Keep unrelated formatting, renames, and cleanup out of the change.
 - Running the app can rewrite files in `samples/`. Do not commit those rewrites or generated output (`**/build/`, `docs/downloads/`).
 
