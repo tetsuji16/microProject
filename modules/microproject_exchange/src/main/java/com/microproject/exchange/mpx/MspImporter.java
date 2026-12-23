@@ -339,6 +339,7 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselines(Map.of());
 		state.setRawMspdiTaskBaselines(Map.of());
 		state.setRawMspdiResourceRates(Map.of());
+		state.setRawMspdiRateRows(Map.of());
 		state.setRawMpoMaterialRates(Map.of());
 		state.setRawMpoMaterialAssignments(Map.of());
 	}
@@ -356,6 +357,7 @@ public class MspImporter {
 		state.setRawMspdiAssignmentBaselines(rawData.assignmentBaselines());
 		state.setRawMspdiTaskBaselines(rawData.taskBaselines());
 		state.setRawMspdiResourceRates(rawData.resourceRates());
+		state.setRawMspdiRateRows(rawData.rateRows());
 		state.setRawMpoMaterialRates(rawData.materialRates());
 		state.setRawMpoMaterialAssignments(rawData.materialAssignments());
 		if (!rawData.droppedAssignmentFieldIds().isEmpty()) {
@@ -413,6 +415,7 @@ public class MspImporter {
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines,
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines,
 		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates,
+		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows,
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates,
 		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments,
 		List<String> droppedAssignmentFieldIds) { }
@@ -426,7 +429,6 @@ public class MspImporter {
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		List<String> droppedAssignmentFieldIds = com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
 			.validateMspdiValues(document, namespace);
-		DurationDefaults durationDefaults = rawDurationDefaults(document.getDocumentElement(), namespace);
 		org.w3c.dom.NodeList assignments = document.getElementsByTagNameNS(namespace, "Assignment");
 		Map<Long, MpxImportState.RawMspdiAssignmentWork> result = new HashMap<>();
 		Map<Long, Map<Integer, List<MpxImportState.RawMspdiWorkInterval>>> assignmentBaselineWork = new HashMap<>();
@@ -434,6 +436,7 @@ public class MspImporter {
 		Map<Long, Map<Integer, MpxImportState.RawMspdiAssignmentBaseline>> assignmentBaselines = new HashMap<>();
 		Map<Long, Map<Integer, MpxImportState.RawMspdiTaskBaseline>> taskBaselines = new HashMap<>();
 		Map<Long, MpxImportState.RawMspdiResourceRates> resourceRates = new HashMap<>();
+		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows = new HashMap<>();
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates = new HashMap<>();
 		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments = new HashMap<>();
 		org.w3c.dom.NodeList resources = document.getElementsByTagNameNS(namespace, "Resource");
@@ -445,11 +448,12 @@ public class MspImporter {
 			boolean material = state.isNativeMpoSnapshot() && type != null && "0".equals(type.trim());
 			if (material && materialRates.put(Long.valueOf(rawUid.trim()), readMpoMaterialRates(resource, namespace)) != null)
 				throw new IllegalArgumentException("MPO contains duplicate material resource UIDs");
+			if (!material) rateRows.put(Long.valueOf(rawUid.trim()), readMspdiRateRows(resource, namespace));
 			MpxImportState.RawMspdiResourceRates rates = new MpxImportState.RawMspdiResourceRates(
 				parseMspdiResourceRate(xmlChildText(resource, "StandardRate", namespace),
-					xmlChildText(resource, "StandardRateFormat", namespace), durationDefaults),
+					xmlChildText(resource, "StandardRateFormat", namespace)),
 				parseMspdiResourceRate(xmlChildText(resource, "OvertimeRate", namespace),
-					xmlChildText(resource, "OvertimeRateFormat", namespace), durationDefaults),
+					xmlChildText(resource, "OvertimeRateFormat", namespace)),
 				material ? readMpoMaterialCostPerUse(resource, namespace)
 					: parseMspdiResourceCost(xmlChildText(resource, "CostPerUse", namespace)));
 			if ((rates.standardRate() != null || rates.overtimeRate() != null || rates.costPerUse() != null)
@@ -618,30 +622,40 @@ public class MspImporter {
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
-			Map.copyOf(resourceRates), Map.copyOf(materialRates), Map.copyOf(materialAssignments), droppedAssignmentFieldIds);
+			Map.copyOf(resourceRates), Map.copyOf(rateRows), Map.copyOf(materialRates), Map.copyOf(materialAssignments), droppedAssignmentFieldIds);
 	}
 
-	private static DurationDefaults rawDurationDefaults(org.w3c.dom.Element project, String namespace) {
-		DurationDefaults product = DurationDefaults.PRODUCT_DEFAULTS;
-		return new DurationDefaults(rawProjectNumber(project, "MinutesPerDay", namespace, product.minutesPerDay()),
-			rawProjectNumber(project, "MinutesPerWeek", namespace, product.minutesPerWeek()),
-			rawProjectNumber(project, "DaysPerMonth", namespace, product.daysPerMonth()),
-			product.durationEnteredIn(), product.workUnit());
+	private static Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow> readMspdiRateRows(
+			org.w3c.dom.Element resource, String namespace) {
+		Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow> result = new HashMap<>();
+		for (org.w3c.dom.Element rates : xmlDirectChildren(resource, "Rates", namespace)) {
+			for (org.w3c.dom.Element row : xmlDirectChildren(rates, "Rate", namespace)) {
+				String table = xmlChildText(row, "RateTable", namespace);
+				if (table == null) continue;
+				Long start;
+				try {
+					start = parseMpoRateDate(xmlChildText(row, "RatesFrom", namespace),
+						org.mpxj.common.LocalDateTimeHelper.START_DATE_NA);
+				} catch (java.time.format.DateTimeParseException unusual) {
+					continue; // keep what the library reads
+				}
+				result.put(new MpxImportState.RateRowKey(Integer.parseInt(table.trim()), start),
+					new MpxImportState.RawMspdiRateRow(
+						parseMspdiResourceRate(xmlChildText(row, "StandardRate", namespace),
+							xmlChildText(row, "StandardRateFormat", namespace)),
+						parseMspdiResourceRate(xmlChildText(row, "OvertimeRate", namespace),
+							xmlChildText(row, "OvertimeRateFormat", namespace))));
+			}
+		}
+		return result;
 	}
 
-	private static double rawProjectNumber(org.w3c.dom.Element project, String field, String namespace,
-			double defaultValue) {
-		String value = xmlChildText(project, field, namespace);
-		return value == null ? defaultValue : Double.parseDouble(value.trim());
-	}
-
-	private record MaterialRateKey(int table, Long start) { }
 
 	/** MPXJ rounds material rates on read; retain precise rows keyed by table and date in each resource. */
 	private static List<MpxImportState.RawMpoMaterialRate> readMpoMaterialRates(
 			org.w3c.dom.Element resource, String namespace) {
 		readMpoMaterialRate(resource, namespace);
-		Map<MaterialRateKey, MpxImportState.RawMpoMaterialRate> result = new HashMap<>();
+		Map<MpxImportState.RateRowKey, MpxImportState.RawMpoMaterialRate> result = new HashMap<>();
 		for (org.w3c.dom.Element rates : xmlDirectChildren(resource, "Rates", namespace)) {
 			for (org.w3c.dom.Element row : xmlDirectChildren(rates, "Rate", namespace)) {
 				String rawTable = xmlChildText(row, "RateTable", namespace);
@@ -659,7 +673,7 @@ public class MspImporter {
 				Double costPerUse = readMpoMaterialCostPerUse(row, namespace);
 				var rate = new MpxImportState.RawMpoMaterialRate(table, start, finish, amount,
 					costPerUse == null ? 0D : costPerUse.doubleValue());
-				if (result.put(new MaterialRateKey(table, start), rate) != null)
+				if (result.put(new MpxImportState.RateRowKey(table, start), rate) != null)
 					throw new IllegalArgumentException("MPO has duplicate material rate table and effective date");
 			}
 		}
@@ -701,8 +715,12 @@ public class MspImporter {
 		return standard;
 	}
 
-	private static com.microproject.datatype.Rate parseMspdiResourceRate(String rawValue, String rawFormat,
-			DurationDefaults defaults) {
+	/**
+	 * The stored amount is always per hour, except for a material's amount per unit; the format only
+	 * names the unit the rate is displayed in
+	 * (https://learn.microsoft.com/en-us/office-project/xml-data-interchange/standardrateformat-element).
+	 */
+	private static com.microproject.datatype.Rate parseMspdiResourceRate(String rawValue, String rawFormat) {
 		if (rawValue == null) return null;
 		double amount = new java.math.BigDecimal(rawValue.trim()).doubleValue();
 		int format = rawFormat == null ? 2 : Integer.parseInt(rawFormat.trim());
@@ -718,7 +736,7 @@ public class MspImporter {
 		};
 		if (unit == com.microproject.datatype.TimeUnit.NONE) return null;
 		double factor = unit == com.microproject.datatype.TimeUnit.NON_TEMPORAL ? 1.0D
-			: com.microproject.datatype.Duration.timeUnitFactor(unit, defaults);
+			: 60D * 60D * 1000D;
 		return new com.microproject.datatype.Rate(amount / factor, unit);
 	}
 

@@ -68,6 +68,7 @@ public class MpxImportState {
 	private Map<Long, Map<Integer, RawMspdiAssignmentBaseline>> rawMspdiAssignmentBaselines = Map.of();
 	private Map<Long, Map<Integer, RawMspdiTaskBaseline>> rawMspdiTaskBaselines = Map.of();
 	private Map<Long, RawMspdiResourceRates> rawMspdiResourceRates = Map.of();
+	private Map<Long, Map<RateRowKey, RawMspdiRateRow>> rawMspdiRateRows = Map.of();
 	private Map<Long, List<RawMpoMaterialRate>> rawMpoMaterialRates = Map.of();
 	private Map<Long, RawMpoMaterialAssignment> rawMpoMaterialAssignments = Map.of();
 
@@ -83,6 +84,12 @@ public class MpxImportState {
 
 	public record RawMspdiResourceRates(com.microproject.datatype.Rate standardRate,
 		com.microproject.datatype.Rate overtimeRate, Double costPerUse) { }
+
+	/** A resource's dated rate row: the table (A-E as 0-4) and the start, null before any date. */
+	public record RateRowKey(int table, Long effectiveStart) { }
+
+	public record RawMspdiRateRow(com.microproject.datatype.Rate standardRate,
+		com.microproject.datatype.Rate overtimeRate) { }
 
 	/** MSPDI assignment baseline work Type values: 4, then 16 + 6 per slot. */
 	public static int assignmentBaselineWorkType(int slot) {
@@ -164,6 +171,14 @@ public class MpxImportState {
 		Map<Integer, RawMspdiTaskBaseline> baselines = uid == null ? null : rawMspdiTaskBaselines.get(uid);
 		return baselines == null ? null : baselines.get(Integer.valueOf(slot));
 	}
+	public void setRawMspdiRateRows(Map<Long, Map<RateRowKey, RawMspdiRateRow>> values) {
+		rawMspdiRateRows = Map.copyOf(values);
+	}
+	public RawMspdiRateRow getRawMspdiRateRow(Long uid, int table, Long effectiveStart) {
+		Map<RateRowKey, RawMspdiRateRow> rows = uid == null ? null : rawMspdiRateRows.get(uid);
+		return rows == null ? null : rows.get(new RateRowKey(table, effectiveStart));
+	}
+
 	public void setRawMspdiResourceRates(Map<Long, RawMspdiResourceRates> values) {
 		rawMspdiResourceRates = Map.copyOf(values);
 	}

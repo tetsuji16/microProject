@@ -857,7 +857,7 @@ private static int autoId = 0;
 	}
 
 	public static org.mpxj.Rate toMPXRate(Rate rate, DurationDefaults defaults) {
-		double value = rate.getValue() * Duration.timeUnitFactor(rate.getTimeUnit(), defaults);
+		double value = rate.getValue() * Rate.costUnitFactor(rate.getTimeUnit(), defaults);
 		return new org.mpxj.Rate(value, MpxUtils.toMpxTimeUnit(rate.getTimeUnit()));
 	}
 
