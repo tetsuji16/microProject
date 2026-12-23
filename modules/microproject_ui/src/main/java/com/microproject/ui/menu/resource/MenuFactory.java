@@ -74,9 +74,7 @@
 package com.microproject.ui.menu.resource;
 
 import java.awt.Event;
-import java.awt.Point;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseEvent;
 import java.net.URL;
 import java.util.List;
 import java.util.MissingResourceException;
@@ -95,11 +93,9 @@ import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JSeparator;
-import javax.swing.JToolTip;
 import javax.swing.KeyStroke;
 
 import com.microproject.ui.menu.ExtButtonFactory;
-import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.diagnostics.UiButtonDiagnostics;
 import com.microproject.util.ClassLoaderUtils;
 
@@ -278,15 +274,7 @@ public class MenuFactory extends ResourceManager {
 	throws MissingResourceException,
 	       ResourceFormatException,
 	       MissingListenerException {
-        JMenu result = new JMenu(getString(name+TEXT_SUFFIX)){
-			public Point getToolTipLocation(MouseEvent event) {
-				return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.touchingLocation(this) : super.getToolTipLocation(event);
-			}
-
-			public JToolTip createToolTip() {
-				return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.createFor(this) : super.createToolTip();
-			}
-		};
+        JMenu result = new JMenu(getString(name+TEXT_SUFFIX));
         initializeJMenuItem(result, name);
 
         List<String> items = getStringList(name);

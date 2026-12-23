@@ -25,14 +25,10 @@ package com.microproject.ui.toolbar;
 
 import java.awt.Dimension;
 import java.awt.Graphics;
-import java.awt.Point;
-import java.awt.event.MouseEvent;
 
 import javax.swing.JComboBox;
-import javax.swing.JToolTip;
 import javax.swing.UIManager;
 
-import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuTextKeys;
 import com.microproject.node.transform.CommonTransformFactory;
@@ -51,11 +47,7 @@ public class TransformComboBox extends JComboBox {
 		setMaximumSize(new Dimension(150,Integer.MAX_VALUE));
 		String tip;
 		if (menuManager != null) { // for the combox on top of the screen, use the properties file
-			String text = menuManager.getString(command + MenuTextKeys.TOOLTIP_SUFFIX);
-			String help = menuManager.getStringOrNull(command + MenuTextKeys.HELP_SUFFIX);
-			String demo = menuManager.getStringOrNull(command + MenuTextKeys.DEMO_SUFFIX);
-			String doc = menuManager.getStringOrNull(command + MenuTextKeys.DOC_SUFFIX);
-			tip = HyperLinkToolTip.helpTipText(text, help, demo, doc);
+			tip = menuManager.getString(command + MenuTextKeys.TOOLTIP_SUFFIX);
 		} else { // for the one in the histogram, just show filter text
 			tip =((TransformComboBoxModel)getModel()).getTipText();
 		}
@@ -84,14 +76,7 @@ public class TransformComboBox extends JComboBox {
 			setSelectedItem(selectedItem);//JComboBox local state update
 		}
 	}
-	public Point getToolTipLocation(MouseEvent event) {
-		return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.touchingLocation(this) : super.getToolTipLocation(event);
-	}
 
-	public JToolTip createToolTip() {
-		return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.createFor(this) : super.createToolTip();
-	}
-	
 	public void paintComponent(Graphics graphics) {
 		boolean none =  (getSelectedIndex() <= 0);
 		setForeground(none ? UIManager.getColor("ComboBox.foreground") : FlatUiSupport.accentColor()); //$NON-NLS-1$

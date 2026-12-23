@@ -301,16 +301,7 @@ public class MenuManager {
     	return menuFactory.getTextForId(id);
     }
     public String getFullTipText(String name) {
-		String s = getStringOrNull(name + MenuTextKeys.TOOLTIP_SUFFIX);
-		if (s != null) {
-			String help = getStringOrNull(name+MenuTextKeys.HELP_SUFFIX);
-			String demo = getStringOrNull(name+MenuTextKeys.DEMO_SUFFIX);
-			String doc = getStringOrNull(name+MenuTextKeys.DOC_SUFFIX);
-
-			if (doc != null)
-				s = HyperLinkToolTip.helpTipText(s,help,demo, doc);
-		}
-		return s;
+		return getStringOrNull(name + MenuTextKeys.TOOLTIP_SUFFIX);
     }
 
 }
