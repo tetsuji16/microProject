@@ -277,16 +277,16 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 			java.util.regex.Pattern.compile("^(-)?(\\d+(?:\\.\\d+)?)(e)?([mhdw]|mo|y|%)$");
 
 	public static org.mpxj.TimeUnit xlsxUnit(String unit, boolean elapsed) {
-		switch (unit) {
-		case "m": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
-		case "h": return elapsed ? org.mpxj.TimeUnit.ELAPSED_HOURS : org.mpxj.TimeUnit.HOURS;
-		case "d": return elapsed ? org.mpxj.TimeUnit.ELAPSED_DAYS : org.mpxj.TimeUnit.DAYS;
-		case "w": return elapsed ? org.mpxj.TimeUnit.ELAPSED_WEEKS : org.mpxj.TimeUnit.WEEKS;
-		case "mo": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MONTHS : org.mpxj.TimeUnit.MONTHS;
-		case "y": return elapsed ? org.mpxj.TimeUnit.ELAPSED_YEARS : org.mpxj.TimeUnit.YEARS;
-		case "%": return elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT;
-		default: return org.mpxj.TimeUnit.MINUTES;
-		}
+		return switch (unit) {
+			case "m" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
+			case "h" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_HOURS : org.mpxj.TimeUnit.HOURS;
+			case "d" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_DAYS : org.mpxj.TimeUnit.DAYS;
+			case "w" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_WEEKS : org.mpxj.TimeUnit.WEEKS;
+			case "mo" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_MONTHS : org.mpxj.TimeUnit.MONTHS;
+			case "y" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_YEARS : org.mpxj.TimeUnit.YEARS;
+			case "%" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT;
+			default -> org.mpxj.TimeUnit.MINUTES;
+		};
 	}
 
 	public static org.mpxj.Duration xlsxPlainMillis(long value) {

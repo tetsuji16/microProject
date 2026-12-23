@@ -82,11 +82,11 @@ public abstract class CommonTransform {
 	public void setPreserveHierarchy(boolean preserveHierarchy) {
 		this.preserveHierarchy = preserveHierarchy;
 	}
-    protected Transformer composition=null;
-    public Transformer getComposition() {
+    protected Transformer<Object, Object> composition=null;
+    public Transformer<Object, Object> getComposition() {
         return composition;
     }
-    public void setComposition(Transformer composition) {
+    public void setComposition(Transformer<Object, Object> composition) {
         this.composition = composition;
     }
 

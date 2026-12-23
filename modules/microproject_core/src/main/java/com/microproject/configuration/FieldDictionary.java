@@ -52,7 +52,7 @@ import java.util.logging.Level;
  */
 public class FieldDictionary {
 	private static final Logger logger = Logger.getLogger(FieldDictionary.class.getName());
-	private HashedMap map = new HashedMap();
+	private HashedMap<String, Field> map = new HashedMap<>();
 	private HashMap<String, Field> actionsMap = new HashMap<>();
 	public void addField(Field field) {
 		field.setClass(clazz);
@@ -85,7 +85,7 @@ public class FieldDictionary {
 	}
 	
 	public Field getFieldFromId(String id) {
-		return (Field) map.get(id);
+		return map.get(id);
 	}
 	
 	private Class<?> clazz;
@@ -108,10 +108,10 @@ public class FieldDictionary {
 	 * @param clazz - array of class types
 	 */
 	public void populateListWithFieldsOfType(List<Field> list, Class<?>[] clazz) {
-		MapIterator i = map.mapIterator();
+		MapIterator<String, Field> i = map.mapIterator();
 		while (i.hasNext()) {
-			Object key = i.next();
-			Field field = (Field) i.getValue();
+			i.next();
+			Field field = i.getValue();
 			if (field.isApplicable(clazz))
 				list.add(field);
 		 }
@@ -296,10 +296,10 @@ public class FieldDictionary {
 	public static HashMap<String, String> getAliasMap() {
 		FieldDictionary dictionary = getInstance();
 		HashMap<String, String> aliasMap = HashMap.newHashMap(dictionary.map.size());
-		MapIterator i = dictionary.map.mapIterator();
+		MapIterator<String, Field> i = dictionary.map.mapIterator();
 		while (i.hasNext()) {
-			Object key = i.next();
-			Field field = (Field) i.getValue();
+			i.next();
+			Field field = i.getValue();
 			if (field.getAlias() != null)
 				aliasMap.put(field.getId(), field.getAlias());
 		}

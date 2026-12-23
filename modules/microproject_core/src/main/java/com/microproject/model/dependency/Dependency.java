@@ -439,22 +439,14 @@ public class Dependency implements Association, BelongsToDocument, DataObject {
 	public long calcReverseDependencyDate(long begin, long end , boolean hasDuration) {
 		if (disabled)
 			return lateDate;
-		long t = 0;
 		boolean cannotFinishAtDayStart = !hasDuration; // to handle the milestone case
-		switch (getDependencyKind()) {
-			case FS:
-				t = end;
-				break;
-			case SS:
-				t = ((ScheduleWindow)getPredecessor()).calcOffsetFrom(end,end,false,false, cannotFinishAtDayStart);
-				break;
-			case FF:
-				t = begin;
-				break;
-			case SF:
-				t = ((ScheduleWindow)getPredecessor()).calcOffsetFrom(begin,begin,false,false, cannotFinishAtDayStart);
-			break;
-		}
+		long t = switch (getDependencyKind()) {
+			case FS -> end;
+			case SS -> ((ScheduleWindow)getPredecessor()).calcOffsetFrom(end,end,false,false, cannotFinishAtDayStart);
+			case FF -> begin;
+			case SF -> ((ScheduleWindow)getPredecessor()).calcOffsetFrom(begin,begin,false,false, cannotFinishAtDayStart);
+			default -> 0;
+		};
 		lateDate = getEffectiveWorkCalendar().add(t, getLeadValue(), cannotFinishAtDayStart);
 		return lateDate;
 	}

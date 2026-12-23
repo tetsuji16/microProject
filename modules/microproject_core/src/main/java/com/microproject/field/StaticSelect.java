@@ -71,7 +71,7 @@ public class StaticSelect extends Select {
 	}
 	
 	public String toString() {
-		MapIterator i = stringMap.mapIterator();
+		MapIterator<Object, Object> i = stringMap.mapIterator();
 		StringBuilder result = new StringBuilder();
 		while (i.hasNext()) {
 			i.next();

@@ -82,13 +82,13 @@ public class NodeModelFactory {
 	 * @param transformer
 	 * @return
 	 */
-	public NodeModel replicate(NodeModel source, Transformer transformer) {
+	public NodeModel replicate(NodeModel source, Transformer<Object, ?> transformer) {
 		NodeModel newModel = getInstance().createNodeModel();
 		replicate(source,null,null,newModel,transformer);
 		return newModel;
 	}
 	
-    private void replicate(NodeModel source, Node sourceParentNode, Node newParentNode, NodeModel newModel, Transformer transformer) {
+    private void replicate(NodeModel source, Node sourceParentNode, Node newParentNode, NodeModel newModel, Transformer<Object, ?> transformer) {
 		List<Node> children = source.getHierarchy().getChildren(sourceParentNode);
 		if (children != null) {
 			for (Node sourceNode : children) {

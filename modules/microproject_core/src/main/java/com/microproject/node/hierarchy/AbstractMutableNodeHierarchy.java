@@ -331,7 +331,7 @@ public abstract class AbstractMutableNodeHierarchy implements NodeHierarchy{
 	public HierarchyListener[] getHierarchyListeners() {
 		return hierarchyListeners.snapshot().toArray(HierarchyListener[]::new);
 	}
-    public EventListener[] getHierarchyListeners(Class listenerType) { 
+	public EventListener[] getHierarchyListeners(Class<? extends EventListener> listenerType) {
 		if (listenerType == null)
 			throw new NullPointerException("listenerType");
 		if (listenerType != HierarchyListener.class)

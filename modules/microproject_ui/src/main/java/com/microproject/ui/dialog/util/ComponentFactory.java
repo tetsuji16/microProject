@@ -266,9 +266,9 @@ public class ComponentFactory {
 		} else if (field.getLookupTypes() != null) {
 			component = new LookupField(null);
 		} else if (field.hasOptions()) {
-			final JComboBox combo = "Field.taskCalendar".equals(field.getId())
+			final JComboBox<Object> combo = "Field.taskCalendar".equals(field.getId())
 				? new TaskCalendarCombo(field)
-				: new JComboBox(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
+				: new JComboBox<>(field.getOptions(object) == null ? new Object[0] : field.getOptions(object));
 			
 			combo.addActionListener(new FieldVerifier.VerifierListener());
 			component = combo;
@@ -288,7 +288,7 @@ public class ComponentFactory {
 					public void mousePressed(MouseEvent arg0) {
 						if (combo instanceof TaskCalendarCombo calendars)
 							calendars.refresh(calendars.getSelectedItem());
-						else combo.setModel(new DefaultComboBoxModel(field.getOptions(null)));
+						else combo.setModel(new DefaultComboBoxModel<>(field.getOptions(null)));
 						combo.showPopup();
 					}
 
@@ -491,7 +491,7 @@ public class ComponentFactory {
 				if (isAccessControlPolicyField(field)){
 					component.setInputVerifier(new FieldVerifier(field,objectRef, getValueFromComponent(component, field)){
 						public boolean verify(JComponent component) {
-							final JComboBox c=(JComboBox)component;
+							final JComboBox<?> c=(JComboBox<?>)component;
 							Object  newValue = ComponentFactory.getValueFromComponent(component, field);
 							Object publicValue=c.getItemAt(AccessControlPolicy.Kind.PUBLIC.code());
 							if (newValue != value){

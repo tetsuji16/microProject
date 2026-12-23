@@ -51,7 +51,7 @@ import com.microproject.transaction.ProjectMutationState;
 /**
  * Calendar functions
  */
-public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable {
+public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<Object> {
 	static final long serialVersionUID = 27738049223431L;
 	private static final Logger logger = Logger.getLogger(WorkingCalendar.class.getName());
 	private int fixedId = 0;

@@ -40,7 +40,7 @@ public abstract class CommonTransformFactory extends CommonTransform{
 	protected String formulaText = null;
 	protected String definition=null;
 	protected String arguments=null;
-	protected Transformer composition=null;
+	protected Transformer<Object, Object> composition=null;
 	
 	public abstract CommonTransform getTransform() throws InvalidFormulaException;
 	
@@ -106,10 +106,10 @@ public abstract class CommonTransformFactory extends CommonTransform{
 
     
 
-	public Transformer getComposition() {
+	public Transformer<Object, Object> getComposition() {
         return composition;
     }
-    public void setComposition(Transformer composition) {
+    public void setComposition(Transformer<Object, Object> composition) {
         this.composition = composition;
     }
     

@@ -236,11 +236,11 @@ public class CommonTable extends Outline {
 		
 		editorsRegistered=true;
 	}
-	protected void setAdaptedRenderer(Class columnClass,TableCellRenderer renderer) {
+	protected void setAdaptedRenderer(Class<?> columnClass,TableCellRenderer renderer) {
 		setDefaultRenderer(columnClass,new SpreadSheetCellRendererAdapter(
 				(renderer==null)?getDefaultRenderer(columnClass):renderer));
 	}
-	protected void setAdaptedEditor(Class columnClass,TableCellEditor editor) {
+	protected void setAdaptedEditor(Class<?> columnClass,TableCellEditor editor) {
 		setDefaultEditor(columnClass, new SpreadSheetCellEditorAdapter(
 				(editor==null)?getDefaultEditor(columnClass):editor));
 	}

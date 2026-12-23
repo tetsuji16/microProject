@@ -339,7 +339,7 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 			}
 		}
 	}
-    public EventListener[] getListeners(Class listenerType) { 
+	public EventListener[] getListeners(Class<? extends EventListener> listenerType) {
     	return listenerList.getListeners(listenerType); 
        }
 	public void restoreWorkspace(WorkspaceSetting w, int context) {

@@ -83,9 +83,9 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	private DocumentFrame documentFrame;
 	private ReportDefinition reportDefinition = null;
 	JLabel reportLabel;
-	JComboBox reportChoice;
+	JComboBox<Object> reportChoice;
 	JLabel columnsLabel;
-	JComboBox columnsChoice;
+	JComboBox<Object> columnsChoice;
 	CoordinatesConverter coord;
 	SpreadSheetFieldArray fieldArray = null;
 	BorderLayout layout = new java.awt.BorderLayout();
@@ -279,7 +279,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		}
 		columnsChoice.setVisible(true);
 		columnsLabel.setVisible(true);
-		DefaultComboBoxModel model = new DefaultComboBoxModel(Dictionary.getAll(ssFields));
+		DefaultComboBoxModel<Object> model = new DefaultComboBoxModel<>(Dictionary.getAll(ssFields));
 		columnsChoice.setModel(model);
 		columnsChoice.setSelectedItem(fieldArray);
 	}
@@ -288,7 +288,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		this.coord = coord;
 		setLayout(layout);
 		reportLabel = new JLabel(Messages.getString("ReportView.Report")); //$NON-NLS-1$
-		reportChoice = new JComboBox(DataSourceProvider.getReportDefinitions());
+		reportChoice = new JComboBox<>(DataSourceProvider.getReportDefinitions());
 		reportChoice.setSelectedIndex(0);
 		reportDefinition = (ReportDefinition) reportChoice.getSelectedItem();
 		fieldArray = reportDefinition.getMainFieldArray();
@@ -303,7 +303,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 			}});
 		
 		columnsLabel= new JLabel(Messages.getString("ReportView.Columns")); //$NON-NLS-1$
-		columnsChoice = new JComboBox();
+		columnsChoice = new JComboBox<>();
 		initColumns();
 		columnsChoice.addActionListener(new ActionListener() {
 

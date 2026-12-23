@@ -117,7 +117,7 @@ public class VisibleNodes extends VisibleElements<GraphicNode> {
 
 
 
-    public EventListener[] getListeners(Class listenerType) { 
+	public EventListener[] getListeners(Class<? extends EventListener> listenerType) {
     	return listenerList.getListeners(listenerType); 
        }
 

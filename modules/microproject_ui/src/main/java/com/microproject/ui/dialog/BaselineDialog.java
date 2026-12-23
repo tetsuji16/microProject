@@ -85,7 +85,7 @@ public final class BaselineDialog extends AbstractDialog {
 	
 	// use property utils to copy to project like struts
 
-	JComboBox baseline;
+	JComboBox<String> baseline;
 	JRadioButton entireProject;
 	JRadioButton selectedTasks;
 	JCheckBox rollupToSummaryTasks;
@@ -144,7 +144,7 @@ public final class BaselineDialog extends AbstractDialog {
 	 * may further bind the components to underlying models.
 	 */
 	protected void initControls() {
-		baseline = new JComboBox(SnapshottableImpl.getSnapshotNames());
+		baseline = new JComboBox<>(SnapshottableImpl.getSnapshotNames());
 
 		entireProject = new JRadioButton(Messages.getString("Text.EntireProject")); //$NON-NLS-1$
 		selectedTasks = new JRadioButton(Messages.getString("Text.SelectedTasks")); //$NON-NLS-1$

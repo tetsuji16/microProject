@@ -60,7 +60,7 @@ public final class ResourceMappingDialog extends AbstractDialog {
 	private ResourceMappingForm form;
 
 	protected AssociationTable associationTable;
-	protected JComboBox field1,editorCombo;
+	protected JComboBox<Object> field1,editorCombo;
 	protected JLabel field1Label;
 	protected JCheckBox localProject;
 	protected JCheckBox masterProject=null;
@@ -88,10 +88,10 @@ public final class ResourceMappingDialog extends AbstractDialog {
 	 * may further bind the components to underlying models.
 	 */
 	protected void initControls() {
-		editorCombo=new JComboBox();
+		editorCombo=new JComboBox<>();
 		associationTable=new AssociationTable();
 
-		field1=new JComboBox();
+		field1=new JComboBox<>();
 
 		field1.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
@@ -126,9 +126,9 @@ public final class ResourceMappingDialog extends AbstractDialog {
 		if (form == null)
 			return false;
 		if (get) {
-			field1.setModel(new DefaultComboBoxModel(mergeFields().toArray()));
+			field1.setModel(new DefaultComboBoxModel<>(mergeFields().toArray()));
 			field1.setSelectedItem(form.getMergeField());
-			editorCombo.setModel(new DefaultComboBoxModel(resources().toArray()));
+			editorCombo.setModel(new DefaultComboBoxModel<>(resources().toArray()));
 			editorCombo.setSelectedIndex(0);
 
 			localProject.setSelected(form.isLocal());

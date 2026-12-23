@@ -37,7 +37,7 @@ import com.microproject.i18n.Messages;
  * renderers in the UI module consume the resulting {@link BarStyles}. The element and
  * property names, and therefore the saved bar style IDs, must not change.
  */
-public class BarStylesFactory extends AbstractObjectCreationFactory  {
+public class BarStylesFactory extends AbstractObjectCreationFactory<Object>  {
 	public Object createObject(Attributes att) { //claur
 		String id = att.getValue("id");
 		String name = Messages.getString(id);

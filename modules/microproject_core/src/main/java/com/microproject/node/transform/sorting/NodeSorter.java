@@ -40,7 +40,7 @@ import com.microproject.node.transform.HierarchicObject;
  *
  */
 public class NodeSorter extends CommonTransform implements Comparator<Object>{
-	protected List fields = null;
+	protected List<?> fields = null;
 
 	protected NodeModel model;
 	public NodeModel getModel() {

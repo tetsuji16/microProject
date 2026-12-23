@@ -89,7 +89,7 @@ public interface NodeHierarchy extends com.microproject.node.OutlineModel.Hierar
 	public void addHierarchyListener(HierarchyListener l);
 	public void removeHierarchyListener(HierarchyListener l);
 	public HierarchyListener[] getHierarchyListeners();
-    public EventListener[] getHierarchyListeners(Class listenerType);
+    public EventListener[] getHierarchyListeners(Class<? extends EventListener> listenerType);
    
     public void fireUpdate();
     public void fireUpdate(Node[] nodes);

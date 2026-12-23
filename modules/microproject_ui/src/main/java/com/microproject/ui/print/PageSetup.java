@@ -115,15 +115,15 @@ public class PageSetup{
 
 	protected JTabbedPane tabbedPane;
 
-	protected JComboBox paperSize;
-	protected JComboBox printers;
+	protected JComboBox<Object> paperSize;
+	protected JComboBox<PrintServiceOption> printers;
 	protected JFormattedTextField paperWidth,paperHeight;
 	protected JLabel paperWidthLabel,paperHeightLabel;
 
 	protected JLabel marginLeftLabel,marginRightLabel,marginTopLabel,marginBottomLabel;
 	protected JFormattedTextField marginLeft,marginRight,marginTop,marginBottom;
 
-	protected JComboBox orientation;
+	protected JComboBox<Object> orientation;
 	protected String portrait,landscape,reverseLandscape;
 
 	protected JCheckBox printSpreadSheet,printGantt;
@@ -202,7 +202,7 @@ public class PageSetup{
 			if (pss[i].equals(ps)) selectedOption=printerList[i];
 			if (pss[i].equals(pdfPrintService)) pdfPrintServiceOption=printerList[i];
 		}
-		printers=new JComboBox(printerList);
+		printers=new JComboBox<>(printerList);
 		printers.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
 				if (isUpdaping()) return;
@@ -230,7 +230,7 @@ public class PageSetup{
 		initFont(printers);
 
 		sizesModel=PageSizes.getInstance().createComboBoxModel(document.getPrintService());
-		paperSize=new JComboBox(sizesModel);
+		paperSize=new JComboBox<>(sizesModel);
 		paperSize.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
 				if (isUpdaping()) return;
@@ -367,7 +367,7 @@ public class PageSetup{
 		portrait=Messages.getString("PageSetupDialog.Orientation.Portrait");
 		landscape=Messages.getString("PageSetupDialog.Orientation.Landscape");
 		reverseLandscape=Messages.getString("PageSetupDialog.Orientation.ReverseLandscape");
-		orientation=new JComboBox(new Object[]{portrait,landscape/*,reverseLandscape*/});
+		orientation=new JComboBox<>(new Object[]{portrait,landscape/*,reverseLandscape*/});
 		orientation.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
 				if (isUpdaping()) return;

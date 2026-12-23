@@ -92,18 +92,13 @@ public class DependencyType {
 	}
 
 	public static String toLongString(Kind type){
-	    switch (type) {
-        case FF:
-            return Messages.getString("DependencyType.longFF");
-        case SF:
-            return Messages.getString("DependencyType.longSF");
-        case FS:
-            return Messages.getString("DependencyType.longFS");
-        case SS:
-            return Messages.getString("DependencyType.longSS");
-        default:
-	            throw new IllegalArgumentException("Unknown dependency type: " + type);
-        }
+		return switch (type) {
+			case FF -> Messages.getString("DependencyType.longFF");
+			case SF -> Messages.getString("DependencyType.longSF");
+			case FS -> Messages.getString("DependencyType.longFS");
+			case SS -> Messages.getString("DependencyType.longSS");
+			default -> throw new IllegalArgumentException("Unknown dependency type: " + type);
+		};
 	}
 	
 	/**

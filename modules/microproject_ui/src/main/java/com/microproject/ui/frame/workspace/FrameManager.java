@@ -58,10 +58,10 @@ public interface FrameManager extends Serializable, SavableToWorkspace {
 		Component selected = getSelectedFrame();
 		return selected instanceof NamedFrame frame ? frame : null;
 	}
-	AbstractList getAllFrames();
+	AbstractList<NamedFrame> getAllFrames();
 	/** Returns a stable snapshot of the document frames owned by this manager. */
 	default List<DocumentFrame> getDocumentFrames() {
-		AbstractList frames = getAllFrames();
+		AbstractList<NamedFrame> frames = getAllFrames();
 		List<DocumentFrame> documents = new ArrayList<>(frames.size());
 		for (Object value : frames) {
 			if (value instanceof DocumentFrame frame)

@@ -60,7 +60,7 @@ import com.microproject.util.Alert;
 public class DependencyDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1L;
 	protected JLabel preLabel, sucLabel;
-	protected JComboBox typeCombo;
+	protected JComboBox<Object> typeCombo;
 	protected JTextField lagTextField;
 	protected JButton removeButton = new JButton();
 
@@ -140,7 +140,7 @@ public class DependencyDialog extends AbstractDialog {
 		preLabel = new JLabel();
 		sucLabel = new JLabel();
 		Object[] options = dependencyTypeField.getOptions(null);
-		typeCombo = new JComboBox(options);
+		typeCombo = new JComboBox<>(options);
 		lagTextField = new JTextField();
 		bind(true);
 	}

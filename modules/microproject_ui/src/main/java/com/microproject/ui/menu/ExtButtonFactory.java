@@ -88,7 +88,7 @@ public class ExtButtonFactory extends ButtonFactory {
 	public JComponent createJComboBox(String name)
 			throws MissingResourceException, ResourceFormatException,
 			MissingListenerException {
-		JComboBox result = new JComboBox();
+		JComboBox<Object> result = new JComboBox<>();
 		return result;
 	}
 

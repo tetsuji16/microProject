@@ -1588,7 +1588,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 
-    public EventListener[] getSelectionNodeListeners(Class listenerType) {
+    public EventListener[] getSelectionNodeListeners(Class<? extends EventListener> listenerType) {
     	return selectionNodeListenerList.getListeners(listenerType);
     }
 
@@ -2218,7 +2218,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	@SuppressWarnings("unchecked")
 	public List<Field> getAvailableFields() {
-		return (List<Field>) SpreadSheetUtils.getFieldsForCategory(getSpreadSheetCategory());
+		return SpreadSheetUtils.getFieldsForCategory(getSpreadSheetCategory());
 	}
 
 	protected void configureScrollPaneHeaders(JScrollPane scrollPane){
@@ -2411,7 +2411,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (row >= currentCache.getSize())
 			row = currentCache.getSize() -1;
 
-		ListIterator i = currentCache.getIterator(row);
+		ListIterator<?> i = currentCache.getIterator(row);
 		if (ctx.getRow() != -1) { // after the first search, need to move ahead or back
 			if (ctx.isForward())
 				if (i.hasNext())
