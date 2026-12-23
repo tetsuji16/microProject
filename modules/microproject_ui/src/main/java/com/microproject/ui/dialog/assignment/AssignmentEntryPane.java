@@ -211,7 +211,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
                     replaceAssignmentDialog.onOk();
         }
 }
-	public class NodeFactoryTransformer implements Transformer{
+	public class NodeFactoryTransformer implements Transformer<Object, Object>{
 		public Object transform(Object impl) {
 		    if (impl instanceof HasAssignments hasAssignments){
 		        return new AssignmentEntry(hasAssignments, null,project);

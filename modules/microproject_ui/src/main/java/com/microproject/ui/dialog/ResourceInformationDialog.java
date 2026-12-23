@@ -331,7 +331,7 @@ public class ResourceInformationDialog extends InformationDialog {
 
     	ResourceImpl resourceImpl=(ResourceImpl)object;
     	SpreadSheetUtils.createCollectionSpreadSheet(availabilitySpreadsheet
-				,(object==null)?new LinkedList():resourceImpl.getAvailabilityTable().getList()
+				,(object==null)?new LinkedList<>():resourceImpl.getAvailabilityTable().getList()
 				//,(object==null)?null:((Resource)object).getDocument()
 				,"View.ResourceInformation.Availability" //$NON-NLS-1$
 				,"availabilitySpreadsheet" //$NON-NLS-1$
@@ -353,7 +353,7 @@ public class ResourceInformationDialog extends InformationDialog {
 		if (availabilitySpreadsheet == null)
 			return;
     	SpreadSheetUtils.updateCollectionSpreadSheet(availabilitySpreadsheet
-				,(object==null)?new LinkedList():((ResourceImpl)object).getAvailabilityTable().getList()
+				,(object==null)?new LinkedList<>():((ResourceImpl)object).getAvailabilityTable().getList()
 				,(object==null)?null:((ResourceImpl)object).getAvailabilityTable(),
 				1);
     	if (object!=null){
@@ -391,7 +391,7 @@ public class ResourceInformationDialog extends InformationDialog {
     	ResourceImpl resourceImpl=(ResourceImpl)object;
     	for (int i = 0; i < Settings.NUM_COST_RATES; i++) {
         	SpreadSheetUtils.createCollectionSpreadSheet(costTableSpreadsheets[i]
-					,(object==null)?new LinkedList():resourceImpl.getCostRateTable(i).getList()
+					,(object==null)?new LinkedList<>():resourceImpl.getCostRateTable(i).getList()
 					//,(object==null)?null:((Resource)object).getDocument()
 					,"View.ResourceInformation.CostRate" //$NON-NLS-1$
 					,"costRates" //$NON-NLS-1$
@@ -411,7 +411,7 @@ public class ResourceInformationDialog extends InformationDialog {
 			if (costTableSpreadsheets[i] == null)
 				continue;
         	SpreadSheetUtils.updateCollectionSpreadSheet(costTableSpreadsheets[i]
-					,(object==null)?new LinkedList():((Resource)object).getCostRateTable(i).getList()
+					,(object==null)?new LinkedList<>():((Resource)object).getCostRateTable(i).getList()
 					,(object==null)?null:((Resource)object).getCostRateTable(i)
 					, 1);
         	if (object!=null){

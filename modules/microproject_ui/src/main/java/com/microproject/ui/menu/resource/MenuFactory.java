@@ -247,14 +247,13 @@ public class MenuFactory extends ResourceManager {
             switch (state) {
             case 0 :
                 code = curr;
-                switch (curr) {
-                case 'C': state = 1; break;
-                case 'A': state = 5; break;
-                case 'M': state = 8; break;
-                case 'S': state = 12; break;
-                default:
-                    state = 100;
-                }
+                state = switch (curr) {
+					case 'C' -> 1;
+					case 'A' -> 5;
+					case 'M' -> 8;
+					case 'S' -> 12;
+					default -> 100;
+                };
                 break;
 
             case 1 : state = (curr == 'T') ? 2 : 100; break;

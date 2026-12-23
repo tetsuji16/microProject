@@ -116,7 +116,7 @@ public class NodeListTransferHandler extends TransferHandler {
 				if (!p.test(parent)) return false;
 				
 			}
-			for (Enumeration e=parent.children();e.hasMoreElements();){
+			for (Enumeration<?> e=parent.children();e.hasMoreElements();){
 					Node node=(Node)e.nextElement();
 					if (!transformSubprojectBranches(node,dataFactory,p)) return false;
 

@@ -265,7 +265,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
         }
     }
      
-     public Class getRowClass(int row) {
+     public Class<?> getRowClass(int row) {
         return ((TimeSpreadSheetModel)getModel()).getRowClass(row);
      }
      

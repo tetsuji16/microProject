@@ -1410,7 +1410,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		var field = model.getFieldInViewColumn(column);
 		var node = model.getNode(row);
 		if (field != null && node != null && node.getNode() != null && (field.isDynamicOptions() || field.hasFilter())) {
-			return new SimpleComboBoxEditor(new DefaultComboBoxModel(field.getOptions(node.getNode().getImpl())));
+			return new SimpleComboBoxEditor(new DefaultComboBoxModel<>(field.getOptions(node.getNode().getImpl())));
 		} else {
 			return super.getCellEditor(row, column);
 		}

@@ -281,16 +281,12 @@ final class FormSpec {
 
 	private static Size atomic(String token, boolean horizontal) {
 		String trimmed = token.trim();
-		switch (trimmed) {
-			case "m", "min":
-				return ComponentSize.MINIMUM;
-			case "p", "pref":
-				return ComponentSize.PREFERRED;
-			case "d", "default":
-				return ComponentSize.DEFAULT;
-			default:
-				return constant(trimmed, horizontal);
-		}
+		return switch (trimmed) {
+			case "m", "min" -> ComponentSize.MINIMUM;
+			case "p", "pref" -> ComponentSize.PREFERRED;
+			case "d", "default" -> ComponentSize.DEFAULT;
+			default -> constant(trimmed, horizontal);
+		};
 	}
 
 	static ConstantSize constant(String token, boolean horizontal) {

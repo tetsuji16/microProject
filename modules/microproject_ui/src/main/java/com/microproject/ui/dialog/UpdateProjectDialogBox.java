@@ -32,6 +32,7 @@ import javax.swing.ButtonGroup;
 import javax.swing.JComponent;
 import javax.swing.JRadioButton;
 
+import com.microproject.util.DateTime;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
@@ -49,8 +50,8 @@ public class UpdateProjectDialogBox extends AbstractDialog {
 		Boolean update = Boolean.TRUE;
 		Boolean progress = Boolean.TRUE;
 		Boolean entireProject = Boolean.TRUE;
-		Date updateDate = new Date(CalendarOption.getInstance().makeValidStart(System.currentTimeMillis(), true));		
-		Date rescheduleDate = new Date(CalendarOption.getInstance().makeValidStart(System.currentTimeMillis(), true));
+		Date updateDate = new Date(CalendarOption.getInstance().makeValidStart(DateTime.localNow(), true));
+		Date rescheduleDate = new Date(CalendarOption.getInstance().makeValidStart(DateTime.localNow(), true));
 	
 		public Date getActiveDate() {
 			return update.booleanValue() ? updateDate : rescheduleDate;

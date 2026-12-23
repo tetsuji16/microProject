@@ -550,7 +550,7 @@ public class MSPDISerializer {
 		writer.write(data, serialized);
 		byte[] xml = normalizeMspdiData(serialized.toByteArray(),
 			zeroUnassignedTaskWorkIds(standaloneMspdi), splitWork, standaloneMspdi ? null : data,
-			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop());
+			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop(), data);
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
 	}
@@ -592,7 +592,7 @@ public class MSPDISerializer {
 
 	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,
 		Set<ResourceAssignment> splitWork, ProjectFile nativeMpo, ExactWorkProjection exactWork,
-		Map<String, NativeStartedAssignment> nativeStartedAssignments) throws Exception {
+		Map<String, NativeStartedAssignment> nativeStartedAssignments, ProjectFile data) throws Exception {
 		Map<String, org.mpxj.Resource> materialResources = new HashMap<>();
 		if (nativeMpo != null) {
 			for (org.mpxj.Resource resource : nativeMpo.getResources()) {
@@ -664,11 +664,13 @@ public class MSPDISerializer {
 				&& baselineCostRows.isEmpty() && taskBaselineFixedCosts.isEmpty()
 				&& taskBaselineTotalCosts.isEmpty() && zeroUnassignedTaskWork.isEmpty()
 				&& materialAssignments.isEmpty() && materialResources.isEmpty()
-				&& exactWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()) return xml;
+				&& exactWork.tasks().isEmpty() && nativeStartedAssignments.isEmpty()
+				&& !hasWorkRates(data)) return xml;
 		javax.xml.parsers.DocumentBuilderFactory factory = MspdiProjectBoundary.secureDocumentBuilderFactory(true);
 		org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		preserveNativeMaterialRates(document, namespace, materialResources);
+		preserveWorkRates(document, namespace, data);
 		org.w3c.dom.NodeList assignmentNodes = document.getElementsByTagNameNS(namespace, "Assignment");
 		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
 		if (nativeMpo == null)
@@ -857,6 +859,66 @@ public class MSPDISerializer {
 				throw new IOException("MSPDI output omitted a material cost-rate row");
 		}
 		if (!seen.equals(resources.keySet())) throw new IOException("MSPDI output omitted a material resource");
+	}
+
+	/**
+	 * The external writer stores a rate per hour with four decimals, which visibly changes a monthly or
+	 * yearly amount. Write the hourly amount in full where those decimals lost something (#3027).
+	 */
+	private static void preserveWorkRates(org.w3c.dom.Document document, String namespace, ProjectFile data) {
+		Map<String, org.mpxj.Resource> resources = new HashMap<>();
+		for (org.mpxj.Resource resource : data.getResources())
+			if (resource.getUniqueID() != null && resource.getType() != org.mpxj.ResourceType.MATERIAL)
+				resources.put(resource.getUniqueID().toString(), resource);
+		var units = data.getProjectProperties();
+		org.w3c.dom.NodeList nodes = document.getElementsByTagNameNS(namespace, "Resource");
+		for (int index = 0; index < nodes.getLength(); index++) {
+			org.w3c.dom.Element node = (org.w3c.dom.Element) nodes.item(index);
+			org.mpxj.Resource resource = resources.get(childText(node, "UID"));
+			if (resource == null) continue;
+			preserveHourlyAmount(node, "StandardRate", resource.getStandardRate(), units);
+			preserveHourlyAmount(node, "OvertimeRate", resource.getOvertimeRate(), units);
+			for (org.w3c.dom.Element group : directChildren(node, "Rates")) {
+				for (org.w3c.dom.Element row : directChildren(group, "Rate")) {
+					LocalDateTime start = LocalDateTime.parse(childText(row, "RatesFrom"));
+					CostRateTable table = resource.getCostRateTable(Integer.parseInt(childText(row, "RateTable")));
+					if (table == null) continue;
+					for (CostRateTableEntry entry : table) {
+						if (!start.equals(entry.getStartDate())) continue;
+						preserveHourlyAmount(row, "StandardRate", entry.getStandardRate(), units);
+						preserveHourlyAmount(row, "OvertimeRate", entry.getOvertimeRate(), units);
+					}
+				}
+			}
+		}
+	}
+
+	private static boolean hasWorkRates(ProjectFile data) {
+		for (org.mpxj.Resource resource : data.getResources()) {
+			if (resource.getType() == org.mpxj.ResourceType.MATERIAL) continue;
+			for (int index = 0; index < CostRateTable.MAX_TABLES; index++) {
+				CostRateTable table = resource.getCostRateTable(index);
+				if (table == null) continue;
+				for (CostRateTableEntry entry : table)
+					if (isCharged(entry.getStandardRate()) || isCharged(entry.getOvertimeRate())) return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isCharged(org.mpxj.Rate rate) {
+		return rate != null && rate.getAmount() != 0D;
+	}
+
+	private static void preserveHourlyAmount(org.w3c.dom.Element parent, String field, org.mpxj.Rate rate,
+			org.mpxj.TimeUnitDefaultsContainer units) {
+		org.w3c.dom.Element element = childElement(parent, field);
+		if (element == null || rate == null) return;
+		double hourly = org.mpxj.common.RateHelper.convertToHours(units, rate);
+		double written = Double.parseDouble(element.getTextContent().trim());
+		// Differences of a few units in the last place come from the unit conversion, not from rounding.
+		if (Double.isFinite(hourly) && Math.abs(written - hourly) > Math.abs(hourly) * 1e-12)
+			element.setTextContent(BigDecimal.valueOf(hourly).toPlainString());
 	}
 
 	private static double perUse(Number cost) {

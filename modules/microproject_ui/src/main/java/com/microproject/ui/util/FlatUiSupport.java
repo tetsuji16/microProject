@@ -1375,7 +1375,7 @@ public final class FlatUiSupport {
 		button.setMargin(new Insets(4, 12, 4, 12));
 		if (primary) {
 			button.setOpaque(true);
-			button.setForeground(ThemeColor.of(() -> ColorLuminance.isDark(accentColor()) ? Color.WHITE : Color.BLACK));
+			button.setForeground(ThemeColor.of(() -> ColorLuminance.textOn(accentColor())));
 			button.setBackground(ThemeColor.of(FlatUiSupport::accentColor));
 			button.setBorder(BorderFactory.createCompoundBorder(
 				BorderFactory.createLineBorder(ThemeColor.of(() -> accentColor().darker())),

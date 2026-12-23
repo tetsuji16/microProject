@@ -29,7 +29,7 @@ import java.util.Comparator;
 /**
  *
  */
-public abstract class Interval implements HasStartAndEnd, Comparable, Comparator, Serializable {
+public abstract class Interval implements HasStartAndEnd, Comparable<Object>, Comparator<Object>, Serializable {
 	static final long serialVersionUID = 26373991911119L;
 	protected long start;
 	protected long end;

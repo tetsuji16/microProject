@@ -51,7 +51,7 @@ public final class NewBaseCalendarDialog extends AbstractDialog {
 	JTextField name;
 	JRadioButton createNewBase;
 	JRadioButton makeACopy;
-	JComboBox calendarToCopy;
+	JComboBox<Object> calendarToCopy;
 	ButtonGroup options;
 	Document document;
 	WorkingCalendar newCalendar = null;
@@ -71,7 +71,7 @@ public final class NewBaseCalendarDialog extends AbstractDialog {
 		name = new JTextField(); 
 		createNewBase = new JRadioButton(Messages.getString("NewBaseCalendarDialog.CreateANewBaseCalendar")); //$NON-NLS-1$
 		makeACopy = new JRadioButton(Messages.getString("NewBaseCalendarDialog.CreateACopyOfCalendar")); //$NON-NLS-1$
-		calendarToCopy = new JComboBox();
+		calendarToCopy = new JComboBox<>();
 		calendarToCopy.setEnabled(false);
 		options = new ButtonGroup();
 		options.add(createNewBase);
@@ -91,7 +91,7 @@ public final class NewBaseCalendarDialog extends AbstractDialog {
 	protected boolean bind(boolean get) {
 		CalendarService service = CalendarService.getInstance();
 		if (get) {
-			ComboBoxModel calModel = new DefaultComboBoxModel(service.getBaseCalendars().toArray());
+			ComboBoxModel<Object> calModel = new DefaultComboBoxModel<>(service.getBaseCalendars().toArray());
 			calendarToCopy.setModel(calModel);
 		} else {
 			WorkingCalendar toCopy;

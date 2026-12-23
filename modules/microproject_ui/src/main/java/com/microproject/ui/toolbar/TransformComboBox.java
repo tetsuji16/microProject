@@ -39,7 +39,7 @@ import com.microproject.ui.util.FlatUiSupport;
 /**
  * 
  */
-public class TransformComboBox extends JComboBox {
+public class TransformComboBox extends JComboBox<Object> {
 	protected int type;
 	public TransformComboBox(MenuManager menuManager, String command,int type) {
 		super(new TransformComboBoxModel(type));

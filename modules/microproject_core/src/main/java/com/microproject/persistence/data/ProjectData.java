@@ -40,7 +40,7 @@ import com.microproject.model.key.HasName;
 /**
  *
  */
-public class ProjectData extends DocumentData implements HasName,DelegatesFields,EarnedValueIndicatorFields,Comparable {
+public class ProjectData extends DocumentData implements HasName,DelegatesFields,EarnedValueIndicatorFields,Comparable<Object> {
 	static final long serialVersionUID = 722537477839L;
 	//web
 	public static final long GANTT=1L;

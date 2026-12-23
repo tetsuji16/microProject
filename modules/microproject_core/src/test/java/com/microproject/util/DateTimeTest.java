@@ -58,6 +58,14 @@ class DateTimeTest {
 	}
 
 	@Test
+	void localNowIsTheWallClockReadAsGmt() {
+		assertEquals(Instant.parse("2026-12-24T05:30:00Z").toEpochMilli(),
+				DateTime.localNow(clock("Asia/Tokyo", "2026-12-24T05:30:00+09:00")));
+		assertEquals(Instant.parse("2026-12-23T20:00:00Z").toEpochMilli(),
+				DateTime.localNow(clock("America/New_York", "2026-12-23T20:00:00-05:00")));
+	}
+
+	@Test
 	void midnightTomorrowUsesLocalDate() {
 		assertEquals(utcMidnight("2026-03-11T00:00:00Z"),
 				DateTime.midnightTomorrow(clock("Asia/Tokyo", "2026-03-10T08:00:00+09:00")));

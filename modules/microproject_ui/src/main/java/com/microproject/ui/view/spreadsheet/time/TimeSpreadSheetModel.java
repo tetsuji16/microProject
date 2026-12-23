@@ -168,11 +168,11 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	}
 	
 	
-	public Class getColumnClass(int col) { //for header only
+	public Class<?> getColumnClass(int col) { //for header only
 		if (col==0) return String.class;
 		return null;
 	}
-	public Class getRowClass(int row) {
+	public Class<?> getRowClass(int row) {
 		Field field=getFieldInRow(row);
 		if (field==null) return String.class;
 		else return field.getDisplayType(); 
@@ -259,7 +259,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
  			}
  		}
  	}
-     public EventListener[] getFieldArrayListeners(Class listenerType) { 
+	 public EventListener[] getFieldArrayListeners(Class<? extends EventListener> listenerType) {
      	return listenerList.getListeners(listenerType); 
       }
 

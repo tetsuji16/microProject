@@ -80,6 +80,7 @@ import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.TaskMoveService;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.MarkupEscape;
@@ -731,7 +732,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					g2.setStroke(new BasicStroke(3F));
 					g2.drawRoundRect(x - 2, y - 2, width + 4, barHeight() + 4, 10, 10);
 				}
-				g2.setColor(FlatUiSupport.tableSelectionForeground());
+				g2.setColor(ColorLuminance.textOn(fillOf(slot.task())));
 				FontMetrics metrics = g2.getFontMetrics();
 				List<String> lines = TimelineDialogBox.wrap(slot.task().getName(), metrics, width - 10, settings.getTextLines());
 				int lineY = y + metrics.getAscent() + 4;

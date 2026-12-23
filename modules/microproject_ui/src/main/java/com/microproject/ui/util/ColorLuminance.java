@@ -25,6 +25,11 @@ public final class ColorLuminance {
 		return color != null && relativeLuminance(color) <= DARK_LUMINANCE_THRESHOLD;
 	}
 
+	/** Black or white, whichever reads better on the fill; the contrast is always at least 4.5:1. */
+	public static Color textOn(Color fill) {
+		return isDark(fill) ? Color.WHITE : Color.BLACK;
+	}
+
 	/**
 	 * Returns {@code base * (1 - targetWeight) + target * targetWeight} per
 	 * channel (opaque result, weight clamped to 0..1, float arithmetic).

@@ -117,7 +117,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     private UndoController undoController;
     private Form form;
     WorkingHours defaultWorkingHours = WorkingHours.getDefault();
-    JComboBox calendarType;
+    JComboBox<Object> calendarType;
     CalendarView sdCalendar;
     JRadioButton unknownWorkingTime;
     JRadioButton defaultWorkingTime;
@@ -220,7 +220,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		private Icon resourceIcon = IconManager.getIcon("man");	 //$NON-NLS-1$
 		private Icon greenCircle = IconManager.getIcon("greenCircle");	 //$NON-NLS-1$
 
-		public Component getListCellRendererComponent(JList arg0, Object arg1,
+		public Component getListCellRendererComponent(JList<?> arg0, Object arg1,
 				int arg2, boolean arg3, boolean arg4) {
 			Component c = super.getListCellRendererComponent(arg0, arg1, arg2, arg3,
 					arg4);
@@ -235,7 +235,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		if (taskCopy != null) {
 			// Edit only the selected private assignment. No global bases or resource
 			// calendars can be staged in this transaction.
-			calendarType.setModel(new DefaultComboBoxModel(new Object[] { taskCopy }));
+			calendarType.setModel(new DefaultComboBoxModel<>(new Object[] { taskCopy }));
 			return;
 		}
 		CalendarService service = CalendarService.getInstance();
@@ -248,7 +248,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 
 		if (documentCalendars != null)
 			all.addAll(documentCalendars);
-		ComboBoxModel calModel = new DefaultComboBoxModel(all.toArray());
+		ComboBoxModel<Object> calModel = new DefaultComboBoxModel<>(all.toArray());
 		calendarType.setModel(calModel);
 	}
 
@@ -258,7 +258,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 			lastWeekSelection[i] = false;
 	}
 	protected void initControls() {
-	    calendarType = new JComboBox() ;
+	    calendarType = new JComboBox<>() ;
 	    calendarType.setRenderer( new ListRenderer());
 	    fillInCalendarNames();
 	    basedOnText =  new JLabel();
@@ -826,7 +826,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		todayButton.addActionListener(new ActionListener(){
 	        public void actionPerformed(ActionEvent e) {
 	            Calendar calendar=DateTime.calendarInstance();
-	    	    calendar.setTimeInMillis(System.currentTimeMillis());
+				calendar.setTimeInMillis(DateTime.midnightToday());
 	    	    calendar.set(Calendar.DATE,1);
 	    	    sdCalendar.setFirstDisplayedDate(calendar.getTimeInMillis());
 	        }

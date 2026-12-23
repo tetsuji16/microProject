@@ -67,7 +67,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 
 	private static final Logger logger = Logger.getLogger(FieldDialog.class.getName());
 	private boolean multipleObjects;
-	private Class objectClass;
+	private Class<?> objectClass;
 	private UndoController.Session editSession;
 	private UndoController sessionController;
 	private boolean accepting;
@@ -180,11 +180,11 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 		setTitle((task)?Messages.getString("FieldDialog.TaskInformation"):Messages.getString("FieldDialog.ResourceInformation")); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 	
-	public void setObjectClass(Class objectClass) {
+	public void setObjectClass(Class<?> objectClass) {
 		this.objectClass = objectClass;
 	}
 	
-	public Class getObjectClass() {
+	public Class<?> getObjectClass() {
 		return objectClass;
 	}
 	public void objectChanged(ObjectEvent objectEvent) {

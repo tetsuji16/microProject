@@ -115,7 +115,7 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 	
 	private long getProjectStart(){
 		long start=project.getEarliestStartingTaskOrStart();
-		return (start==0)?System.currentTimeMillis():start;
+		return (start==0)?DateTime.localNow():start;
 	}
 	private long getProjectEnd(){
 		return project.getLatestFinishingTask();
@@ -339,7 +339,7 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 			}
 		}
 	}
-    public EventListener[] getListeners(Class listenerType) { 
+	public EventListener[] getListeners(Class<? extends EventListener> listenerType) {
     	return listenerList.getListeners(listenerType); 
        }
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
