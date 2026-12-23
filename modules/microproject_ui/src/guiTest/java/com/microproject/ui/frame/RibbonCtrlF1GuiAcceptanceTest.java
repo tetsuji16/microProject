@@ -27,7 +27,6 @@ import com.microproject.util.Environment;
 class RibbonCtrlF1GuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -41,7 +40,6 @@ class RibbonCtrlF1GuiAcceptanceTest {
 	void closeWindow() throws Exception {
 		if (manager != null) SwingUtilities.invokeAndWait(() -> manager.cleanUp());
 		if (window != null) SwingUtilities.invokeAndWait(() -> window.dispose());
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
@@ -145,9 +143,7 @@ class RibbonCtrlF1GuiAcceptanceTest {
 
 	private void startWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("Ctrl+F1 ribbon acceptance", null);

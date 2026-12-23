@@ -84,14 +84,12 @@ import com.microproject.ui.util.FlatUiSupport;
 /** Non-headless coverage for a real mouse click on a responsive ribbon tab. */
 class RibbonTabGuiAcceptanceTest {
 	private JFrame frame;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousShellDisplayMode;
 	private Path recentProjectFixture;
 
 	@BeforeEach
 	void configureRibbonEnvironment() {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		RibbonGuiEnvironment.initialize();
 	}
@@ -126,7 +124,6 @@ class RibbonTabGuiAcceptanceTest {
 						previousShellDisplayMode = null;
 					}
 				} finally {
-					Environment.setRibbonUI(previousRibbonUi);
 					Environment.setNewLook(previousNewLook);
 				}
 			}

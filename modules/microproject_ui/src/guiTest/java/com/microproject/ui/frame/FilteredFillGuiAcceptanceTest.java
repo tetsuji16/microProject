@@ -45,7 +45,6 @@ class FilteredFillGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
 	private Runnable restoreFilter;
-	private final boolean ribbonUi = Environment.isRibbonUI();
 	private final boolean newLook = Environment.isNewLook();
 
 	@AfterEach
@@ -54,7 +53,6 @@ class FilteredFillGuiAcceptanceTest {
 			if (restoreFilter != null) restoreFilter.run();
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
-			Environment.setRibbonUI(ribbonUi);
 			Environment.setNewLook(newLook);
 		});
 	}
@@ -74,7 +72,6 @@ class FilteredFillGuiAcceptanceTest {
 		SpreadSheet[] sheets = new SpreadSheet[1];
 		Runnable[] applyFilter = new Runnable[1];
 		SwingUtilities.invokeAndWait(() -> {
-			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			window = new MainRibbonFrame("microProject — Filtered Fill", null);
 			manager = new GraphicManager(window);

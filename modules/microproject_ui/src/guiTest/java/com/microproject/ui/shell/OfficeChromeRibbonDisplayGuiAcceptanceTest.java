@@ -55,12 +55,10 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 	private boolean originalQuickAccessVisible;
 	private String originalQuickAccessCommandsSetting;
 	private RibbonDisplayMode originalRibbonDisplayMode;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 
 	@org.junit.jupiter.api.BeforeEach
 	void configureRibbonEnvironment() {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		originalRibbonDisplayMode = RibbonDisplayPreferences.load();
 		originalQuickAccessVisible = RibbonDisplayPreferences.loadQuickAccessVisible();
@@ -79,7 +77,6 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		if (originalQuickAccessCommandsSetting == null) quickAccessPreferences.remove("ribbonQuickAccessCommands");
 		else quickAccessPreferences.put("ribbonQuickAccessCommands", originalQuickAccessCommandsSetting);
 		if (originalRibbonDisplayMode != null) RibbonDisplayPreferences.save(originalRibbonDisplayMode);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 	}
 
@@ -349,7 +346,6 @@ class OfficeChromeRibbonDisplayGuiAcceptanceTest {
 		RibbonDisplayPreferences.saveRibbonCustomization(com.microproject.ui.ribbon.RibbonCustomization.none());
 		RibbonDisplayPreferences.resetQuickAccessCommands();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		try {
 			com.microproject.undo.DataFactoryUndoController undo = new com.microproject.undo.DataFactoryUndoController();

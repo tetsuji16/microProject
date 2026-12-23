@@ -45,7 +45,6 @@ class GanttInitialFitGuiTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
 	private GraphicManager previousGraphicManager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 
 	@AfterEach
@@ -55,16 +54,13 @@ class GanttInitialFitGuiTest {
 			if (window != null) window.dispose();
 		});
 		assertSame(previousGraphicManager, GraphicManager.getInstance(), "cleanup restores the previous process-wide graphic manager");
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 	}
 
 	@Test
 	void projectStartIsVisibleAfterResponsiveLayoutAtAbout1010Pixels() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		Project project = project();

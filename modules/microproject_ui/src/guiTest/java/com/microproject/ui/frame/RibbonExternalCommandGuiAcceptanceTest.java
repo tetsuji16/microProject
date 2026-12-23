@@ -124,7 +124,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private static final Duration NATIVE_CHOOSER_READINESS_BUDGET = Duration.ofSeconds(30);
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private UiServices.FileChooserProvider previousChooser;
@@ -171,7 +170,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			if (fixtureSwingDispatcherInstalled) UiDispatch.setDispatcher(null);
 		}
 		Alert.setPresenter(null);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		UiServices.setFileChooserProvider(previousChooser);
@@ -221,12 +219,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "June_1_sample.pod");
 		byte[] sampleBytes = Files.readAllBytes(sample);
@@ -379,13 +375,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void robotCloseSaveDeclinesXlsxThenSavesNewAndImportedProjectsAsMpo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		mppSaveDirectory = Files.createTempDirectory("close-save-mpo-");
 		Path mpp = mppSaveDirectory.resolve("import.mpp");
@@ -486,13 +480,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotSavesImportedMppAsMpoAndCancellationOrOverwriteRefusalKeepsSource() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -1019,13 +1011,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 	private Robot openLegacySampleTestWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
 		createWindow("microProject — historical CCPM sample repair");
@@ -1109,12 +1099,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void physicalCcpmSettingsPreviewAndCancelPreserveOpenedHistory(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "CCPM 標準システム導入 20タスク（履歴付き）.mpo");
 		Path openedPath = directory.resolve("ccpm-history.mpo");
@@ -1203,12 +1191,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotOpensCcpmHistorySampleFromTheFileRibbon() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Path historySample = Path.of(System.getProperty("microproject.project.dir"), "samples",
 			"CCPM 標準システム導入 20タスク（履歴付き）.mpo");
@@ -1236,11 +1222,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void robotOpensHelpAndAboutWithCurrentArtwork() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Help and About acceptance");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1267,11 +1251,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		SwingUtilities.invokeAndWait(() -> {
@@ -1320,11 +1302,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotOpensBackstageInfoForAnActiveProject() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Backstage Info acceptance");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1352,11 +1332,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void backstageBlocksDocumentShortcutsButKeepsFileWideOnes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Backstage shortcuts acceptance");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1487,11 +1465,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotPrintPreviewKeepsBackstagePrintPageOpenAndItsSettings() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Backstage Print Preview acceptance");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1561,13 +1537,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotEscapeAndCancelCloseTheFileOpenChooserWithoutOpeningAProject() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
 		createWindow("microProject — File/Open cancellation acceptance (#398)");
@@ -1631,14 +1605,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"A desktop session is required for native chooser acceptance coverage.");
 		assertTrue(FlatNativeWindowsLibrary.isLoaded(),
 			"The Windows native chooser acceptance route requires FlatLaf's loaded Windows native library.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		System.clearProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createWindow("microProject — native File/Open Escape acceptance (#398)");
@@ -1752,11 +1724,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
 		localePreferences.put("locale", "default");
 		localePreferences.flush();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createWindow("microProject — locale preference acceptance");
@@ -1806,9 +1776,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotReturnsFromReportToGanttThroughTheDocumentedViewRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createWindow("microProject — Report to Gantt navigation acceptance");
@@ -1879,11 +1847,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotCreatesNewLocalProjectFromTheFileRibbon() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createStartedWindow("microProject — New project creation acceptance");
@@ -1961,11 +1927,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void localeChangeRestartsThroughStartupFactoryAndKeepsWindowUsable() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		previousDefaultLocale = Locale.getDefault();
 		previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
@@ -2048,11 +2012,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void startupFactoryRestartRestoresBothOpenMpoDocuments() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		restartFirstProject = Files.createTempFile("restart-workspace-alpha-", ".mpo");
@@ -2862,11 +2824,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void robotRejectsCyclicTaskTablePasteAndUndoesValidReversal() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject - dependency paste acceptance");
 		SwingUtilities.invokeAndWait(() -> Alert.setPresenter(new SwingAlertPresenter()));

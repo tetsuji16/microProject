@@ -24,7 +24,6 @@ public final class RibbonGuiEnvironment {
 		if (!FlatLafSupport.isFlatLafLookAndFeel()) {
 			throw new IllegalStateException("Ribbon GUI acceptance tests must run with the production FlatLaf theme.");
 		}
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 	}
 

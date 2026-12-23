@@ -43,7 +43,6 @@ public final class GuiProjectWindow implements AutoCloseable {
 	private final GraphicManager manager;
 	private final Project project;
 	private final Robot robot;
-	private final boolean previousRibbonUi;
 	private final boolean previousNewLook;
 	private final RibbonDisplayMode previousDisplayMode;
 	private final UiServices.FileChooserProvider previousFileChooser;
@@ -53,14 +52,13 @@ public final class GuiProjectWindow implements AutoCloseable {
 	private final JobQueue previousSessionJobQueue;
 
 	private GuiProjectWindow(MainRibbonFrame window, GraphicManager manager, Project project, Robot robot,
-		boolean ribbonUi, boolean newLook, RibbonDisplayMode displayMode,
+		boolean newLook, RibbonDisplayMode displayMode,
 		UiServices.FileChooserProvider previousFileChooser, String previousSystemChooserProperty,
 		AtomicInteger chooserFileNameCalls, AtomicInteger chooserFileNamesCalls, JobQueue previousSessionJobQueue) {
 		this.window = window;
 		this.manager = manager;
 		this.project = project;
 		this.robot = robot;
-		this.previousRibbonUi = ribbonUi;
 		this.previousNewLook = newLook;
 		this.previousDisplayMode = displayMode;
 		this.previousFileChooser = previousFileChooser;
@@ -85,7 +83,6 @@ public final class GuiProjectWindow implements AutoCloseable {
 	}
 
 	private static GuiProjectWindow openWindow(Project project) throws Exception {
-		boolean ribbonUi = Environment.isRibbonUI();
 		boolean newLook = Environment.isNewLook();
 		RibbonDisplayMode displayMode = RibbonDisplayPreferences.load();
 		UiServices.FileChooserProvider previousFileChooser = UiServices.getFileChooserProvider();
@@ -106,7 +103,6 @@ public final class GuiProjectWindow implements AutoCloseable {
 				return swingChooser.chooseFileNames(save, selectedFileName, parent);
 			}
 		});
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		MainRibbonFrame[] frame = new MainRibbonFrame[1];
@@ -132,7 +128,7 @@ public final class GuiProjectWindow implements AutoCloseable {
 		});
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(45);
-		GuiProjectWindow opened = new GuiProjectWindow(frame[0], manager[0], project, robot, ribbonUi, newLook,
+		GuiProjectWindow opened = new GuiProjectWindow(frame[0], manager[0], project, robot, newLook,
 			displayMode, previousFileChooser, previousSystemChooserProperty, chooserFileNameCalls,
 			chooserFileNamesCalls, previousSessionJobQueue);
 		GuiAcceptanceSupport.await(() -> frame[0].isShowing() && manager[0].getCurrentFrame() != null
@@ -236,7 +232,6 @@ public final class GuiProjectWindow implements AutoCloseable {
 			});
 			SessionFactory.getInstance().setJobQueue(previousSessionJobQueue);
 			RibbonDisplayPreferences.save(previousDisplayMode);
-			Environment.setRibbonUI(previousRibbonUi);
 			Environment.setNewLook(previousNewLook);
 			UiServices.setFileChooserProvider(previousFileChooser);
 			if (previousSystemChooserProperty == null) System.clearProperty("flatlaf.useSystemFileChooser");

@@ -35,7 +35,6 @@ import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
 import java.util.logging.Logger;
 
 import javax.swing.ComboBoxModel;
@@ -44,7 +43,6 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
-import javax.swing.JRadioButton;
 import javax.swing.JRootPane;
 import javax.swing.JScrollPane;
 import javax.swing.KeyStroke;
@@ -401,34 +399,6 @@ public abstract class AbstractDialog extends FlatLafDialog {
 			c = c.getParent();
 		}
 		return null;
-	}
-
-	public class DoubleClickRadio extends JRadioButton implements MouseListener {
-		private static final long serialVersionUID = 1L;
-		public DoubleClickRadio(String label, String tooltip) {
-			super(label);
-			this.setToolTipText(tooltip);
-			addMouseListener(this);
-		}
-		public void mouseClicked(MouseEvent e) {
-			if (e.getClickCount() == 2) {
-				bind(false);
-				((JRadioButton) e.getSource()).setSelected(true);
-				AbstractDialog.this.onOk();
-			}
-		}
-
-		public void mousePressed(MouseEvent e) {
-		}
-
-		public void mouseReleased(MouseEvent e) {
-		}
-
-		public void mouseEntered(MouseEvent e) {
-		}
-
-		public void mouseExited(MouseEvent e) {
-		}
 	}
 
 	public int getDialogResult() {

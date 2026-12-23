@@ -25,7 +25,6 @@ package com.microproject.ui.menu;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedList;
 import java.util.Locale;
 import java.util.MissingResourceException;
 import java.util.List;
@@ -46,10 +45,8 @@ import javax.swing.InputMap;
 import com.microproject.ui.ribbon.SwingRibbonFactory;
 import com.microproject.ribbon.CustomRibbonBandGenerator;
 import com.microproject.ribbon.SwingRibbonModel;
-import com.microproject.ui.view.TabbedNavigation;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.util.ClassLoaderUtils;
-import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;
 
 /**
@@ -60,16 +57,6 @@ public class MenuManager {
 	private static final String MENU_BUNDLE = "com.microproject.ui.menu.menu";
 	private static final String MENU_INTERNAL_BUNDLE = "com.microproject.ui.menu.menuInternal";
 	private static final String MENU_BUNDLE_CONF_DIR = "menu";
-	public static final String STANDARD_MENU ="StandardMenuBar";
-	public static final String MAC_STANDARD_MENU ="MacStandardMenuBar";
-	public static final String SERVER_STANDARD_MENU ="ServerStandardMenuBar";
-	public static final String SF_MENU ="SFMenuBar";
-	public static final String STANDARD_TOOL_BAR ="StandardToolBar";
-	public static final String MAC_STANDARD_TOOL_BAR ="MacStandardToolBar";
-	public static final String FILE_TOOL_BAR ="FileToolBar";
-	public static final String BIG_TOOL_BAR ="BigToolBar";
-	public static final String VIEW_TOOL_BAR ="ViewToolBar";
-	public static final String VIEW_TOOL_BAR_WITH_NO_SUB_VIEW_OPTION ="ViewToolBarNoSubView";
 	public static final String RIBBON_VIEW_BAR ="RibbonViewToolBar";
 	public static final String PRINT_PREVIEW_TOOL_BAR ="PrintPreviewToolBar";
 
@@ -82,19 +69,12 @@ public class MenuManager {
 	SwingRibbonFactory ribbonFactory;
 	private MenuRibbonCommandSource ribbonCommandSource;
 
-	private final Collection<TabbedNavigation> tabbedNavigations = new LinkedList<>();
-
-	public void add(TabbedNavigation t) {
-		tabbedNavigations.add(t);
-	}
 	private MenuManager(ProjectMenuActionMap rootActionMap) {
 		ensureBundles();
 	menuFactory = new ExtMenuFactory(rootActionMap,bundles);
 	toolBarFactory = new ExtToolBarFactory(rootActionMap,bundles);
-	if (Environment.isRibbonUI()) {
-		ribbonCommandSource = new MenuRibbonCommandSource(toolBarFactory);
-		ribbonFactory = new SwingRibbonFactory(ribbonCommandSource, bundles);
-	}
+	ribbonCommandSource = new MenuRibbonCommandSource(toolBarFactory);
+	ribbonFactory = new SwingRibbonFactory(ribbonCommandSource, bundles);
 	}
 
 	public static MenuManager getInstance(ProjectMenuActionMap rootActionMap) {
@@ -103,8 +83,7 @@ public class MenuManager {
 
 	public void setDocumentShortcuts(InputMap inputMap) {
 		menuFactory.setDocumentShortcuts(inputMap);
-		if (ribbonCommandSource != null)
-			ribbonCommandSource.setDocumentShortcuts(inputMap);
+		ribbonCommandSource.setDocumentShortcuts(inputMap);
 	}
 
 	public JMenuBar getMenu(String name) {
@@ -186,14 +165,12 @@ public class MenuManager {
 	}
 	/** Sets where ribbon drop-downs (filter, group) read their value and choices. */
 	public void setRibbonDropDownSource(com.microproject.ui.ribbon.RibbonDropDownSource source) {
-		if (ribbonFactory != null)
-			ribbonFactory.setDropDownSource(source);
+		ribbonFactory.setDropDownSource(source);
 	}
 
 	/** Re-reads the label of the ribbon drop-downs bound to {@code id}. */
 	public void refreshRibbonDropDown(String id) {
-		if (ribbonFactory != null)
-			ribbonFactory.refreshDropDowns(id);
+		ribbonFactory.refreshDropDowns(id);
 	}
 
 	public List<?> getToolButtonsFromId(String id) {
@@ -201,14 +178,12 @@ public class MenuManager {
 		ArrayList<Object> result = new ArrayList<>(toolbarButtons == null ? 0 : toolbarButtons.size());
 		if (toolbarButtons != null)
 			result.addAll(toolbarButtons);
-		if (ribbonFactory != null) {
-			List<?> ribbonButtons = ribbonFactory.getButtonsFromId(id);
-			if (ribbonButtons != null) {
-				result.ensureCapacity(result.size() + ribbonButtons.size());
-				result.addAll(ribbonButtons);
-			}
-			result.addAll(ribbonFactory.getRibbonControlsFromId(id));
+		List<?> ribbonButtons = ribbonFactory.getButtonsFromId(id);
+		if (ribbonButtons != null) {
+			result.ensureCapacity(result.size() + ribbonButtons.size());
+			result.addAll(ribbonButtons);
 		}
+		result.addAll(ribbonFactory.getRibbonControlsFromId(id));
 		return result.isEmpty() ? null : result;
 	}
 
@@ -226,7 +201,7 @@ public class MenuManager {
 		toolBarFactory.initJComponent(name,component);
 	}
 	public SwingRibbonModel getRibbon(String name, CustomRibbonBandGenerator customBandsGenerator) {
-		return ribbonFactory == null ? null : ribbonFactory.createModel(name, customBandsGenerator);
+		return ribbonFactory.createModel(name, customBandsGenerator);
 	}
 
 	public JPanel createRibbonPanel(String name, Runnable helpAction) {
@@ -234,7 +209,7 @@ public class MenuManager {
 	}
 
 	public JPanel createRibbonPanel(String name, CustomRibbonBandGenerator customBandsGenerator, Runnable helpAction) {
-		return ribbonFactory == null ? null : ribbonFactory.createPanel(name, customBandsGenerator, helpAction);
+		return ribbonFactory.createPanel(name, customBandsGenerator, helpAction);
 	}
 
 	public void setActionEnabled(String id, boolean enable) {
@@ -279,10 +254,6 @@ public class MenuManager {
 		JMenuItem menuItem = menuFactory.getMenuItemFromId(id);
 		if (menuItem != null)
 			menuItem.setSelected(enable);
-		for (TabbedNavigation tabbedNavigation : tabbedNavigations) {
-			tabbedNavigation.setActivatedView(id, enable);
-		}
-
 	}
 	public void setText(String id, String text) {
 		Collection<?> buttons = getToolButtonsFromId(id);

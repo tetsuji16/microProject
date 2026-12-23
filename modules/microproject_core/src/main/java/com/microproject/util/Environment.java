@@ -48,7 +48,6 @@ public class Environment {
 	 * as a value instead belongs to #1876.
 	 */
 	private static final ThreadLocal<Boolean> importing = new ThreadLocal<>();
-	private static boolean ribbonUI = true;
 	private static boolean newLook = false;
 	private static boolean newLaf = false;
 	private static boolean scripting = false;
@@ -208,11 +207,4 @@ public class Environment {
 	public static void setPlugin(boolean plugin) {
 		Environment.plugin = plugin;
 	}
-	public static boolean isRibbonUI() {
-		return ribbonUI;
-	}
-	public static void setRibbonUI(boolean ribbonUI) {
-		Environment.ribbonUI = ribbonUI;
-	}
-
 }
