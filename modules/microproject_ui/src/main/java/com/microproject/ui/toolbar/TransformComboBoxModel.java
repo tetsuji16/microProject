@@ -39,7 +39,7 @@ import com.microproject.i18n.Messages;
 /**
  * 
  */
-public class TransformComboBoxModel extends AbstractListModel implements ComboBoxModel {
+public class TransformComboBoxModel extends AbstractListModel<Object> implements ComboBoxModel<Object> {
 	private static final long serialVersionUID = 489786249390749321L;
 
 	public static final int FILTER=1;
@@ -92,17 +92,11 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 		selected=documentOwned ? null : viewMap.get(view);
 		if (selected==null){
 			ViewTransformer transformer=view.getTransform();
-			switch (type) {
-			case SORTER:
-				selected=transformList.getFactory(transformer.getUserSorterId());
-				break;
-			case GROUPER:
-				selected=transformList.getFactory(transformer.getUserGrouperId());
-				break;
-			default:
-				selected=transformList.getFactory(transformer.getUserFilterId());
-				break;
-			}
+			selected = switch (type) {
+				case SORTER -> transformList.getFactory(transformer.getUserSorterId());
+				case GROUPER -> transformList.getFactory(transformer.getUserGrouperId());
+				default -> transformList.getFactory(transformer.getUserFilterId());
+			};
 			if (!documentOwned) viewMap.put(view,selected);
 		}
 		int max2=getSize()-1;
