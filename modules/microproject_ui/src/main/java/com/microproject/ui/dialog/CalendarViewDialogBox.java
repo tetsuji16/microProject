@@ -64,6 +64,7 @@ import com.microproject.model.dependency.HasDependencies;
 import com.microproject.util.Alert;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.DateTime;
@@ -113,6 +114,13 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		DialogSizing.applyInitialSize(this, new Dimension(900, 600), new Dimension(1100, 760), owner);
 		FlatUiSupport.styleDialogRoot(getRootPane());
 		FlatUiSupport.styleDialogComponents(getContentPane());
+	}
+
+	/** The colour chosen in Bar Styles, or the theme colour for the task's state. */
+	static Color cardFill(Integer chosenRgb, boolean inactive, boolean manual) {
+		if (chosenRgb != null) return new Color(chosenRgb);
+		if (inactive) return FlatUiSupport.disabledForeground();
+		return manual ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor();
 	}
 
 	/** Creates the same calendar UI for embedding in a document view. */
@@ -232,6 +240,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 
 	private final class CalendarCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
+		private static final int DRAG_ALPHA = 160;
 		private static final int HEADER = 34;
 		private final java.util.Map<Task, Integer> frozenOrder = new java.util.HashMap<>();
 		private static final int DAYS_IN_GRID = 42;
@@ -343,11 +352,6 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			return base.deriveFont(style.bold() ? Font.BOLD : Font.PLAIN, style.size() > 0 ? (float) style.size() : base.getSize2D());
 		}
 
-		private boolean isLight(int rgb) {
-			Color color = new Color(rgb);
-			return color.getRed() * 0.299 + color.getGreen() * 0.587 + color.getBlue() * 0.114 > 160;
-		}
-
 		@Override protected void paintComponent(Graphics graphics) {
 			super.paintComponent(graphics);
 			Graphics2D g = (Graphics2D) graphics.create();
@@ -365,9 +369,11 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 				for (int index = 0; index < DAYS_IN_GRID; index++) paintDay(g, gridStart.plusDays(index), index, width);
 				if (draggedTask != null && dragPoint != null) {
 					Color accent = FlatUiSupport.accentColor();
-					g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 160));
+					g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), DRAG_ALPHA));
 					g.fillRoundRect(dragPoint.x - 55, dragPoint.y - 10, 110, 20, 8, 8);
-					g.setColor(FlatUiSupport.tableSelectionForeground()); g.drawString(PrivacyDisplayMode.taskName(draggedTask), dragPoint.x - 50, dragPoint.y + 5);
+					// The dragged card is translucent, so judge the colour that results on the surface.
+					g.setColor(ColorLuminance.textOn(ColorLuminance.mix(FlatUiSupport.dataSurfaceBackground(), accent, DRAG_ALPHA / 255F)));
+					g.drawString(PrivacyDisplayMode.taskName(draggedTask), dragPoint.x - 50, dragPoint.y + 5);
 				}
 			} finally { g.dispose(); }
 		}
@@ -404,16 +410,17 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			int visible = Math.min(maxVisibleTasks, onDay.size());
 			for (int i = 0; i < visible; i++) {
 				Task task = onDay.get(i); Rectangle bounds = new Rectangle(x + 5, y + taskCardTop + i * pitch, Math.max(20, width - 10), barHeight);
-				Integer barRgb = settings.getBarColor(CalendarViewSettings.barType(task));
-				g.setColor(barRgb != null ? new Color(barRgb) : task.isInactiveTask() ? FlatUiSupport.disabledForeground() : task.isManuallyScheduled() ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor());
+				Color fill = cardFill(settings.getBarColor(CalendarViewSettings.barType(task)), task.isInactiveTask(), task.isManuallyScheduled());
+				Color text = ColorLuminance.textOn(fill);
+				g.setColor(fill);
 				g.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 7, 7);
-				g.setColor(barRgb != null && isLight(barRgb) ? Color.BLACK : FlatUiSupport.tableSelectionForeground()); String name = PrivacyDisplayMode.taskName(task);
+				g.setColor(text); String name = PrivacyDisplayMode.taskName(task);
 				Font previousFont = g.getFont(); g.setFont(barFont);
 				while (name.length() > 2 && g.getFontMetrics().stringWidth(name) > bounds.width - 8) name = name.substring(0, name.length() - 2) + "…";
 				g.drawString(name, bounds.x + 4, bounds.y + (bounds.height + barMetrics.getAscent() - barMetrics.getDescent()) / 2); cards.add(new Card(task, bounds));
 				g.setFont(previousFont);
 				if (hasDependencies(task)) {
-					g.setColor(FlatUiSupport.ribbonTabHoverColor());
+					g.setColor(text);
 					g.drawString("↗", bounds.x + bounds.width - 15, bounds.y + (bounds.height + barMetrics.getAscent() - barMetrics.getDescent()) / 2);
 					cards.set(cards.size() - 1, new Card(task, bounds,
 						new Rectangle(bounds.x + bounds.width - 22, bounds.y, 22, bounds.height)));
