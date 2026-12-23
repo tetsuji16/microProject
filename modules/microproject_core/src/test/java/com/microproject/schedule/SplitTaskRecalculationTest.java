@@ -134,6 +134,33 @@ class SplitTaskRecalculationTest {
 		}
 	}
 
+	/** The fixture works on 12/7, 12/9 and 12/11-12/16, so progress must skip the gaps on 12/8 and 12/10 (#2933). */
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({
+		"0.2, 2026-12-09T09:36, false", "0.5, 2026-12-11T17:00, false", "1.0, 2026-12-16T17:00, false",
+		"0.2, 2026-12-09T09:36, true", "0.5, 2026-12-11T17:00, true", "1.0, 2026-12-16T17:00, true" })
+	void stopOfASplitTaskSkipsTheGaps(double percentComplete, String expectedStop, boolean withResource) {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		Project project = newProject(undoController, MONDAY);
+		NormalTask task = autoTask(project, 6L);
+		if (withResource) com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(task,
+			project.getResourcePool().newResourceInstance(), 1.0D, 0L, this);
+		splitTask(task, undoController);
+		long work = task.getWork(null);
+		long expected = java.time.LocalDateTime.parse(expectedStop).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+
+		task.setPercentComplete(percentComplete);
+		assertEquals(expected, task.getStop());
+		if (percentComplete == 1.0D) assertEquals(task.getEnd(), task.getStop());
+		assertTrue(task.getResume() >= task.getStop());
+		assertEquals(work * percentComplete, task.getActualWork(null), 1000D, "gaps must not become actual work");
+
+		task.setPercentComplete(0D);
+		task.setStop(expected);
+		assertEquals(expected, task.getStop(), "a stop date must read back unchanged");
+		assertEquals(percentComplete, task.getPercentComplete(), 1e-6D);
+	}
+
 	/**
 	 * The fixture works on days 0, 2 and 4-7 and is 20% complete (1.2 days). The predecessor releases the
 	 * remaining 4.8 days inside the second work segment, inside the second gap, or after both gaps.
@@ -283,7 +310,10 @@ class SplitTaskRecalculationTest {
 	}
 
 	private NormalTask splitTask(Project project, DataFactoryUndoController undoController) {
-		NormalTask task = autoTask(project, 6L);
+		return splitTask(autoTask(project, 6L), undoController);
+	}
+
+	private NormalTask splitTask(NormalTask task, DataFactoryUndoController undoController) {
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
 		long start = task.getStart();
 		long gap1From = calendar.add(start, DAY, false);
