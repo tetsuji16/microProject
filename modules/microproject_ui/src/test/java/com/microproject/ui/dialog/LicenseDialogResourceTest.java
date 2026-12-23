@@ -161,4 +161,37 @@ class LicenseDialogResourceTest {
 		assertNotNull(resource, resourceName + " must be packaged with microproject_ui.jar");
 		assertNotNull(new JEditorPane(resource).getDocument());
 	}
+
+	@Test
+	void licensePagesAreCompleteWhenTheyAreFirstShown() throws Exception {
+		for (URL page : new URL[] {
+				LicenseDialog.class.getClassLoader().getResource("license/index.html"),
+				LicenseDialog.resolveThirdPartyLicenseUrl()}) {
+			SwingUtilities.invokeAndWait(() -> {
+				JEditorPane pane = LicenseDialog.createEditorPane(page);
+				String expected = readBody(page);
+				String shown = documentText(pane);
+				assertEquals(expected.substring(expected.length() - 40), shown.substring(Math.max(0, shown.length() - 40)),
+					"the page must be loaded to its last line before the pane is used: " + page);
+			});
+		}
+	}
+
+	private static String documentText(JEditorPane pane) {
+		try {
+			return pane.getDocument().getText(0, pane.getDocument().getLength()).replaceAll("\\s+", "");
+		} catch (javax.swing.text.BadLocationException invalid) {
+			throw new AssertionError(invalid);
+		}
+	}
+
+	private static String readBody(URL page) {
+		try (var in = page.openStream()) {
+			String html = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+			return html.substring(html.toLowerCase(java.util.Locale.ROOT).indexOf("<body")).replaceAll("<[^>]*>", "")
+				.replace("&copy;", "©").replace("&amp;", "&").replace("&nbsp;", " ").replaceAll("\\s+", "");
+		} catch (java.io.IOException unreadable) {
+			throw new java.io.UncheckedIOException(unreadable);
+		}
+	}
 }
