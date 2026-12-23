@@ -28,13 +28,16 @@ package com.microproject.ui.view.chart;
  */
 
 import java.awt.Color;
+import java.awt.Font;
 import java.util.HashMap;
 import java.util.Map;
 
 import org.jfree.chart.JFreeChart;
+import org.jfree.chart.axis.Axis;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.ValueAxis;
 import org.jfree.chart.labels.StandardXYToolTipGenerator;
+import org.jfree.chart.plot.CategoryPlot;
 import org.jfree.chart.plot.DatasetRenderingOrder;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.SeriesRenderingOrder;
@@ -99,7 +102,7 @@ public class ChartHelper implements TimeDistributedConstants {
 
 		XYPlot plot = new XYPlot(dataset, domainAxis, valueAxis, barRenderer);
 		plot.setOrientation(PlotOrientation.VERTICAL);
-		JFreeChart chart = new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false);
+		JFreeChart chart = useUiFont(new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false));
 		removeAxisAndInsets(chart);
 		return chart;
 	}
@@ -123,9 +126,35 @@ public class ChartHelper implements TimeDistributedConstants {
 		XYPlot plot = new XYPlot(dataset, xAxis, yAxis, renderer);
 		plot.setOrientation(PlotOrientation.VERTICAL);
 		renderer.setDefaultToolTipGenerator(new StandardXYToolTipGenerator());
-		JFreeChart chart = new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false);
+		JFreeChart chart = useUiFont(new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false));
 		removeAxisAndInsets(chart);
 		return chart;
+	}
+
+	/** Shows the chart's title, axes and legend in the typeface of the rest of the window; sizes and styles stay. */
+	public static JFreeChart useUiFont(JFreeChart chart) {
+		if (chart.getTitle() != null)
+			chart.getTitle().setFont(uiFont(chart.getTitle().getFont()));
+		if (chart.getLegend() != null)
+			chart.getLegend().setItemFont(uiFont(chart.getLegend().getItemFont()));
+		if (chart.getPlot() instanceof XYPlot plot) {
+			useUiFont(plot.getDomainAxis());
+			useUiFont(plot.getRangeAxis());
+		} else if (chart.getPlot() instanceof CategoryPlot plot) {
+			useUiFont(plot.getDomainAxis());
+			useUiFont(plot.getRangeAxis());
+		}
+		return chart;
+	}
+
+	private static void useUiFont(Axis axis) {
+		axis.setLabelFont(uiFont(axis.getLabelFont()));
+		axis.setTickLabelFont(uiFont(axis.getTickLabelFont()));
+	}
+
+	/** The window's typeface in the style and size of the given font. */
+	static Font uiFont(Font font) {
+		return FlatUiSupport.uiFont().deriveFont(font.getStyle(), font.getSize2D());
 	}
 
 	public static void removeAxisAndInsets(JFreeChart chart) {

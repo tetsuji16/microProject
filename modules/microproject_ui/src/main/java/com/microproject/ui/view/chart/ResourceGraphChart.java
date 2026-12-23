@@ -174,7 +174,7 @@ public final class ResourceGraphChart {
 	}
 
 	private static void applyTextStyle(XYPlot plot, NumberAxis range, ResourceGraphSettings settings) {
-		Font base = range.getTickLabelFont();
+		Font base = ChartHelper.uiFont(range.getTickLabelFont());
 		int size = settings.getTextStyle().size() > 0 ? settings.getTextStyle().size() : base.getSize();
 		range.setTickLabelFont(base.deriveFont(settings.getTextStyle().bold() ? Font.BOLD : Font.PLAIN, (float) size));
 		range.setTickLabelPaint(FlatUiSupport.labelForeground());
@@ -184,7 +184,7 @@ public final class ResourceGraphChart {
 	private static void addValueLabels(XYPlot plot, ResourceGraphData data, ResourceGraphSettings settings) {
 		NumberFormat format = labelFormat(data.getKind());
 		int size = settings.getTextStyle().size() > 0 ? settings.getTextStyle().size() : 9;
-		Font font = new Font(Font.SANS_SERIF, settings.getTextStyle().bold() ? Font.BOLD : Font.PLAIN, size);
+		Font font = FlatUiSupport.uiFont().deriveFont(settings.getTextStyle().bold() ? Font.BOLD : Font.PLAIN, (float) size);
 		int count = 0;
 		// filled shapes first, then line-only shapes, so a fill cannot paint over a line drawn before it
 		java.util.List<ResourceGraphData.Series> ordered = new java.util.ArrayList<>(data.getSeries());
