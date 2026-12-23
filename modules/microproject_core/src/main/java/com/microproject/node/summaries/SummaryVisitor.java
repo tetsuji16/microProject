@@ -40,9 +40,6 @@ public abstract class SummaryVisitor implements NodeVisitor {
 	private boolean unknownAggregate;
 	public SummaryVisitor() {
 	}
-	/*public SummaryVisitor(NodeField field) {
-		this.field=field;
-	}*/
 	
 	/**
 	 * @param field The field to set.

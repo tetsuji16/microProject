@@ -113,17 +113,6 @@ public class ResourceView extends JScrollPane implements BaseView {
 		this.cache=NodeModelCacheFactory.getInstance().createFilteredCache(cache,getViewName(),null);
 		fieldContext = new FieldContext();
 		fieldContext.setLeftAssociation(false);
-		/*cellStyle=new CellStyle(){
-			CellFormat cellProperties=new CellFormat();
-			public CellFormat getCellProperties(GraphicNode node){
-				cellProperties.setBold(node.isSummary());
-				cellProperties.setItalic(node.isAssignment());
-				//cellProperties.setBackground((node.isAssignment())?"NORMAL_LIGHT_YELLOW":"NORMAL_YELLOW");
-				cellProperties.setCompositeIcon(node.isComposite());
-				return cellProperties;
-			}
-			
-		};*/
 		createSpreadsheet();
 		JViewport viewport = createViewport();
 		viewport.setView(spreadSheet);

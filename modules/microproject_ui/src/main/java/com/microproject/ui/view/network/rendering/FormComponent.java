@@ -399,8 +399,6 @@ public class FormComponent extends JPanel{
 	
 	
 	public void paint(Graphics g) {
-		/*CommonGraphCell cell=(CommonGraphCell)view.getCell();
-		if (cell.getNode().isVoid()) return;*/
 		
 		Graphics2D g2=(Graphics2D)g;
 		Color textForeground = editor ? FlatUiSupport.tableForeground() : barTextForeground(selectedFormats);
@@ -432,19 +430,6 @@ public class FormComponent extends JPanel{
 	/**
 	 * Provided for subclassers to paint a selection border.
 	 */
-	/*protected void paintSelectionBorder(Graphics g) {
-		((Graphics2D) g).setStroke(GraphConstants.SELECTION_STROKE);
-		if (childrenSelected)
-			g.setColor(graph.getGridColor());
-		else if (hasFocus && selected)
-			g.setColor(graph.getLockedHandleColor());
-		else if (selected)
-			g.setColor(graph.getHighlightColor());
-		if (childrenSelected || selected) {
-			Dimension d = getSize();
-			g.drawRect(0, 0, d.width - 1, d.height - 1);
-		}
-	}*/
 	/**
 	 * Overridden for performance reasons.
 	 * See the <a href="#override">Implementation Note</a>

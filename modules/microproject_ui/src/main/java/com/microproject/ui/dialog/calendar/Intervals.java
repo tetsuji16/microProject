@@ -121,44 +121,4 @@ public class Intervals extends TreeSet<HasStartAndEnd> implements HasStartAndEnd
 		}
 	}
 
-	/*public void xorAdd(HasStartAndEnd o,Consumer<Object> removeFunctor,Consumer<Object> addFunctor){
-		HasStartAndEnd toAdd=o;
-		SortedSet set=headSet(o);
-		if (set.size()>0){
-			HasStartAndEnd previous=(HasStartAndEnd)set.last();
-			if (previous.getEnd()>=toAdd.getStart()){
-				remove(previous);
-				if (previous.getEnd()==toAdd.getStart()){
-					toAdd=createInterval(previous.getStart(),toAdd.getEnd());
-				}else{
-					if (previous.getStart()<toAdd.getStart())
-						super.add(createInterval(previous.getStart(),toAdd.getStart()));
-					removeFunctor.execute(createInterval(toAdd.getStart(),previous.getEnd()));
-					toAdd=createInterval(previous.getEnd(),toAdd.getEnd());
-				}
-			}
-		}
-
-		set=tailSet(o);
-		if (set.size()>0){
-			HasStartAndEnd next=(HasStartAndEnd)set.first();
-			if (next.getStart()<=toAdd.getEnd()){
-				remove(next);
-				if (next.getStart()==toAdd.getEnd()){
-					createInterval(toAdd.getStart(),next.getEnd());
-				}else{
-					if (next.getEnd()>toAdd.getEnd())
-						super.add(createInterval(toAdd.getEnd(),next.getEnd()));
-					removeFunctor.execute(createInterval(next.getStart(),toAdd.getEnd()));
-					toAdd=createInterval(toAdd.getStart(),next.getStart());
-				}
-			}
-		}
-
-		if (toAdd.getStart()<=toAdd.getEnd()){
-			super.add(toAdd);
-			addFunctor.execute(toAdd);
-		}
-
-	}*/
 }

@@ -87,7 +87,6 @@ public class SerializeUtil {
         bout.close();
 
         r.setSerialized(bout.toByteArray());
-        //System.out.println(data+" size="+r.getSerialized().length);
         return r;
     }
 

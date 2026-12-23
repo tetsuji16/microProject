@@ -4564,7 +4564,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	        if (spreadSheet!=null){
 	            if (spreadSheet.isEditing())
-	            	spreadSheet.getCellEditor().stopCellEditing();//.cancelCellEditing();
+		spreadSheet.getCellEditor().stopCellEditing();
 	            if (type != TransformComboBoxModel.SORTER) spreadSheet.clearSelection();
 	        }
 	        if (e.getSource() instanceof TransformComboBox combo) {

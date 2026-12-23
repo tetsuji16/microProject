@@ -282,7 +282,6 @@ public class MPXConverter {
 					exception.setName(workDays[i].getDescription());
 				
 				toMpxExceptionDay(workDays[i],exception);
-				//exception.setWorking(workDays[i].isWorking()); //claur exception is working once it has at least one range
 			}
 		// Write effective working time into each calendar instead of creating
 		// MPXJ parent links. This preserves calendar behavior and prevents a
@@ -762,8 +761,6 @@ private static int autoId = 0;
 			mpxTask.setSubprojectTaskID(Integer.valueOf((int) sourceTask.getId()));
 			mpxTask.setSubprojectReadOnly(sourceTask.isSubprojectReadOnly());
 		}
-
-//	Not needed - it will be set when hierarchy is done		mpxTask.setOutlineLevel(new Integer(sourceTask.getOutlineLevel()));
 
 		toMpxCustomFields(sourceTask.getCustomFields(),mpxTask, CustomFieldsMapper.getInstance().taskMaps, defaults);
 	}

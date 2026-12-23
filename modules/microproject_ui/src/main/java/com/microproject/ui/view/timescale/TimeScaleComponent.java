@@ -102,7 +102,7 @@ public class TimeScaleComponent extends JPanel {
 		double x0,w;
 		if (clipping){
 			x0=clipBounds.getX();
-			w=clipBounds.getWidth();//getWidth();
+			w=clipBounds.getWidth();
 			GraphicManager manager = GraphicManager.getInstance();
 			if (manager != null) {
 				manager.getLafManager().paintTimeScale(g2, clipBounds.x, 0,clipBounds.width,d.height, new Shape[]{
@@ -123,7 +123,7 @@ public class TimeScaleComponent extends JPanel {
 
 
 		TimeIterator i=coord.getTimeIterator(x0,x0+w);
-		g2.setFont(/*UIManager.getFont("TableHeader.cellFont")*/font);
+		g2.setFont(font);
 		FontRenderContext context = g2.getFontRenderContext();
 
 		long start=-1;
@@ -153,7 +153,7 @@ public class TimeScaleComponent extends JPanel {
 			}
 
 			if (interval.getText2()!=null){
-				double X1=/*Math.round(*/coord.toX(interval.getStart2())/*)*/; //round for TimeSpreadSheet
+				double X1=coord.toX(interval.getStart2()); //round for TimeSpreadSheet
 				double X2=coord.toX(interval.getEnd2());
 
 				g2.setColor(lineColor);

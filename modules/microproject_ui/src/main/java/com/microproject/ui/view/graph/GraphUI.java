@@ -56,7 +56,6 @@ public class GraphUI extends ComponentUI implements Serializable {
 		this.graph=graph;
 		this.graphRenderer=graphRenderer;
 		config=GraphicConfiguration.getInstance();
-		//graphRenderer.setGraphInfo(graph);
 
 	}
 

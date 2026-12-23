@@ -575,7 +575,7 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 		if (getUpdateLevel()==0){
 	    	try {
 				node.removeFromParent();
-	    		/*if (singleRemoval)*/ beginUpdate();
+			beginUpdate();
 				Node current;
 				int badCount = 0;
 				LinkedList<Node> enumeratedNodes=new LinkedList<>();
@@ -591,7 +591,7 @@ public class MutableNodeHierarchy extends AbstractMutableNodeHierarchy{
 				}
 				node.removeFromParent();
 			} finally{
-				/*if (singleRemoval)*/ endUpdate();
+				endUpdate();
 			}
 		}
    }

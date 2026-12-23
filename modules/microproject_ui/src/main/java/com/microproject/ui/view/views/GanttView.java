@@ -156,7 +156,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
 		GanttTimescaleKeys.install(this, this::cancelInitialProjectFit);
 		setNeedVoidBar(true);
-		//setScaled(true);
 	}
 	private ViewConfiguration viewConfiguration;
 
@@ -174,17 +173,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		fieldContext.setDurationDefaultsResolver(project::getDurationDefaults);
 		fieldContext.setLeftAssociation(true);
 		fieldContext.setTaskSheetUpdate(true);
-		/*cellStyle=new CellStyle(){
-			CellFormat cellProperties=new CellFormat();
-			public CellFormat getCellProperties(GraphicNode node){
-				cellProperties.setBold(node.isSummary());
-				cellProperties.setItalic(node.isAssignment());
-				//cellProperties.setBackground((node.isAssignment())?"NORMAL_LIGHT_YELLOW":"NORMAL_YELLOW");
-				cellProperties.setCompositeIcon(node.isComposite());
-				return cellProperties;
-			}
-
-		};*/
 		super.init();
 		setSpreadsheetGridVisible(spreadsheetGridVisible);
 		var savedSummary = ProjectSummaryVisibility.snapshot(project);
@@ -202,7 +190,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		requestResponsiveDividerLayout();
 
 		//Call this last to be sure everything is initialized
-		//gantt.insertCacheData(); //useless?
 
 	}
 	/**
@@ -491,18 +478,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		}
 	    baseLines.clear();
 	    int rowHeight = GanttRowHeight.calculate(project, baseLines);
-//        for (Iterator i=project.getTaskOutlineIterator();i.hasNext();){
-//            Task task=(Task)i.next();
-//            int current=Snapshottable.CURRENT.intValue();
-//            for (int s=0;s<Settings.numGanttBaselines();s++){
-//                if (s==current) continue;
-//                TaskSnapshot snapshot=(TaskSnapshot)task.getSnapshot(new Integer(s));
-//                if (snapshot!=null) baseLines.add(new Integer(s));
-//            }
-//        }
-//		int num=(baseLines.size()==0)?0:(((Integer)baseLines.last()).intValue()+1);
-//		int rowHeight=GraphicConfiguration.getInstance().getRowHeight()
-//				+num*GraphicConfiguration.getInstance().getBaselineHeight();
 		applyRowHeight(rowHeight);
 	}
 

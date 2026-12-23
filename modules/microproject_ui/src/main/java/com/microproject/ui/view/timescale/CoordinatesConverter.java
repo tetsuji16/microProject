@@ -83,16 +83,6 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
     public long getEnd() {
         return end;
     }
-	/*public long getFloorOrigin() {
-		long t=getTimescaleManager().getScale().floor1(origin);
-		logger.log(Level.FINE, "Origin: {0}/{1}", new Object[] { CalendarUtil.toString(t), CalendarUtil.toString(origin) });
-		return t;
-	}
-    public long getCeilEnd() {
-		long t=getTimescaleManager().getScale().ceil1(end);
-		logger.log(Level.FINE, "End: {0}/{1}", new Object[] { CalendarUtil.toString(end), CalendarUtil.toString(t) });
-		return t;
-    }*/
     
 	protected void adaptOrigin(Calendar calendar,boolean event){
 		long tmp = getTimescaleManager().getScale().floor1(calendar.getTimeInMillis());

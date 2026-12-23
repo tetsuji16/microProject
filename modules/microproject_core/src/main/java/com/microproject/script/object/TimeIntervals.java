@@ -41,7 +41,7 @@ public class TimeIntervals implements Serializable,Cloneable{
 	public static final int ETERNITY=1000000;
 
 	public static final int MIN_SCALE=1;
-	public static final int MAX_SCALE=2;//3;
+	public static final int MAX_SCALE=2;
 
 	protected static final int DEFAULT_WINDOW_COUNT=3;
 	protected static final int WINDOW_INTERVALS=50;
@@ -232,7 +232,7 @@ public class TimeIntervals implements Serializable,Cloneable{
 			return null;
 		}
 
-		Calendar c=Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT"), Locale.US);//DateTime.calendarInstance();
+		Calendar c=Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT"), Locale.US);
 		c.setTimeInMillis(start);
 
 		//adapt start

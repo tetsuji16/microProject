@@ -46,7 +46,7 @@ public class Messages {
 	private static volatile ResourceBundle metaBundle = null;
 
 	public static void setMetaBundle(String bundleName) {
-		metaBundle = ResourceBundle.getBundle(bundleName,Locale.getDefault(),ClassLoaderUtils.getLocalClassLoader()/*Messages.class.getClassLoader()*/);
+		metaBundle = ResourceBundle.getBundle(bundleName,Locale.getDefault(),ClassLoaderUtils.getLocalClassLoader());
 	}
 
 	public static String getMetaString(String key) {
@@ -56,7 +56,7 @@ public class Messages {
 			try{
 				meta = metaBundle;
 				if (meta==null){ //if it hasn't been initialized by an other thread
-					meta=ResourceBundle.getBundle(META_BUNDLE_NAME,Locale.getDefault(),ClassLoaderUtils.getLocalClassLoader()/*Messages.class.getClassLoader()*/);
+					meta=ResourceBundle.getBundle(META_BUNDLE_NAME,Locale.getDefault(),ClassLoaderUtils.getLocalClassLoader());
 					metaBundle=meta;
 				}
 			}finally{
@@ -111,7 +111,7 @@ public class Messages {
 							pos++;
 						}
 						if (!found) { 
-							buns.add(pos,ResourceBundle.getBundle(bname,Locale.getDefault(),ClassLoaderUtils.getLocalClassLoader()/*Messages.class.getClassLoader()*/));
+							buns.add(pos,ResourceBundle.getBundle(bname,Locale.getDefault(),ClassLoaderUtils.getLocalClassLoader()));
 							foundBundles.add(pos,bname);
 						}
 					}

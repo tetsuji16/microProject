@@ -69,8 +69,8 @@ public final class TransformParameterDialog extends AbstractDialog implements Co
 	    setTitle(transform instanceof com.microproject.node.transform.CommonTransformFactory factory
 			? Messages.getString(factory.getId()) : Messages.getContextString("Text.ApplicationTitle"));
 	    for (TransformParameter param : parameters()){
-	        labels.add(/*new JLabel(*/Messages.getString(param.getId())/*)*/);
-	        ExtDateField dateChooser= new ExtDateField(); //ComponentFactory.createDateField(); 
+	        labels.add(Messages.getString(param.getId()));
+	        ExtDateField dateChooser= new ExtDateField();
 	        
 	        Date date = param.getValue() == null ? new Date(DateTime.midnightToday()) : new Date((Long)param.getValue());
 	        dateChooser.setValue(date);

@@ -162,13 +162,6 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 		return cache;
 	}
 
-	/*public CellStyle getCellStyle() {
-		return cellStyle;
-	}
-	public void setCellStyle(CellStyle cellStyle) {
-		this.cellStyle = cellStyle;
-	}*/
-	
 	public abstract Field getFieldInColumn(int col);
 	public abstract boolean isCellEditable(int row, int col);
 

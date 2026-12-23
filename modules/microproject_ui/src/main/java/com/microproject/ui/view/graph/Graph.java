@@ -62,7 +62,6 @@ public abstract class Graph extends JComponent implements GraphListener, GraphPa
 		this.project = project;
 		setModel(model);
 		ToolTipManager.sharedInstance().registerComponent(this);
-		//renderer=new GanttTaskRenderer();
 		updateUI();
 		
 		

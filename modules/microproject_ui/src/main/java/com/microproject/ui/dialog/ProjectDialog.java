@@ -249,7 +249,7 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 	// use property utils to copy to project like struts
 
 	JTextPane notes;
-	ExtDateField startDateChooser;// = ComponentFactory.createDateField();
+	ExtDateField startDateChooser;
 	JTextField manager;
 	JTextField name;
 	JComboBox resourcePool;
@@ -344,7 +344,7 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 			}
 			form.setName(name.getText());
 			// make valid start
-			long d = DateTime.gmt((Date) startDateChooser.getValue()); // + startDateChooser.getDate().getTimezoneOffset() * 60000;
+			long d = DateTime.gmt((Date) startDateChooser.getValue());
 			d = form.getCalendarDefaults().applyClock(d, forward.isSelected());
 			form.setStartDate(d);
 			form.setResourcePool(selectedResourcePool(resourcePool.getSelectedItem()));

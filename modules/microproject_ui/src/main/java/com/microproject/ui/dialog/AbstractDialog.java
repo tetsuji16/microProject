@@ -285,7 +285,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 					// before the ribbon menu bundles are initialized.
 					helpText = Messages.getString("ButtonText.Help");
 				}
-				help= new JButton(helpText);//,IconManager.getIcon("menu24.help"));
+				help= new JButton(helpText);
 				FlatUiSupport.styleDialogButton((JButton) help, false);
 
 				help.addMouseListener(new MouseAdapter() {

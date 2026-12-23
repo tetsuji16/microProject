@@ -249,13 +249,6 @@ public class EnterpriseResource implements Resource {
 	public void addAssignment(Assignment assignment) {
 		hasAssignments.addAssignment(assignment);
 	}
-	/*public void addDefaultAssignment() {
-		hasAssignments.addAssignment(newDefaultAssignment());
-	}
-	private Assignment newDefaultAssignment() {
-		return Assignment.getInstance(NormalTask
-				.getUnassignedInstance(),this, 1.0, 0);
-	}*/
 
 	/**
 	 * @param reverseQuery

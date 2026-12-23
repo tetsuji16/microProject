@@ -746,7 +746,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (getNodeImpl(node) instanceof Task task)
 				s = PrivacyDisplayMode.annotationText(task, field.getId(), s);
 			if (s==null||s.trim().length()==0) return;
-			int y=yrow+config.getGanttBarYOffset();//+config.getGanttBarAnnotationYOffset();
+			int y=yrow+config.getGanttBarYOffset();
 			double x0=coord.toX(node.getStart());
 			double x1=coord.toX(node.getEnd());
 			x1=CoordinatesConverter.adaptSmallBarEndX(x0,x1,node,config);
@@ -1434,7 +1434,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				long startNonworking=-1L,endNonWorking=-1L;
 				Calendar cal=DateTime.calendarInstance();
 
-				PredefinedPaint paint=(PredefinedPaint)calFormat.getMiddle().getPaint();//new PredefinedPaint(PredefinedPaint.DOT_LINE,Colors.VERY_LIGHT_GRAY,Color.WHITE);
+				PredefinedPaint paint=(PredefinedPaint)calFormat.getMiddle().getPaint();
 				TexturedShapeRenderer.applyPaint(g2, paint, useTextures());
 				// The stored non-working paint is a light pattern; on a dark chart it
 				// glares, so draw a subtle lifted surface tint instead (issue #798).

@@ -264,8 +264,6 @@ public class NameCellComponent extends JPanel {
 			boolean isSelected, boolean hasFocus, int row, int column) {
 		NameCellComponent component = getUninitializedComponent(false);
 
-//		CellUtility.setAppearance(table, value, isSelected, hasFocus, row,
-//				column, textComponent);
 		component.setOffline(false);
 		CellUtility.setRendererAppearance(table, isSelected, hasFocus, row, column, component);
 		// row-grid overlay is applied centrally in CellUtility.setAppearance (issue #349)
@@ -359,12 +357,6 @@ public class NameCellComponent extends JPanel {
 		}
 		return false;
 	}
-	/*public boolean requestFocus(boolean temporary) {
-		return textComponent.requestFocus(temporary);
-	}
-	public boolean requestFocusInWindow() {
-		return textComponent.requestFocusInWindow();
-	}*/
 	public final boolean isLazy() {
 		return lazy;
 	}

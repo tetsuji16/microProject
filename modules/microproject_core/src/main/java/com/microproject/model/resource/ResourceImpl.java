@@ -196,9 +196,6 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource 
 		globalResource.addAssignment(assignment);
 		addInTeam();
 	}
-	/*public void addDefaultAssignment() {
-		globalResource.addDefaultAssignment();
-	}*/
 	public double bac(long start, long end) {
 		return globalResource.bac(start, end);
 	}
