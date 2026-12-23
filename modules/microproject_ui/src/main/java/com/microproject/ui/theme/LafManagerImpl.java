@@ -79,7 +79,7 @@ public class LafManagerImpl implements LafManager {
 	    	JPanel target = new JPanel();
 	    	ClassLoader uiClassLoader =
 	    		(cl != null) ? (ClassLoader)cl : target.getClass().getClassLoader();
-	    	Class uiClass = d.getUIClass(target.getUIClassID(), uiClassLoader);
+			Class<?> uiClass = d.getUIClass(target.getUIClassID(), uiClassLoader);
 	    	lafOK = (uiClass != null);
     	}
     	return lafOK;
@@ -261,7 +261,7 @@ public class LafManagerImpl implements LafManager {
 	public static void outputSwingDefs() {
 		String lineSep = System.getProperty("line.separator");
 		javax.swing.UIDefaults uid = javax.swing.UIManager.getDefaults();
-		java.util.Enumeration uidKeys = uid.keys();
+		java.util.Enumeration<?> uidKeys = uid.keys();
 
 		while (uidKeys.hasMoreElements()) {
 			Object aKey = uidKeys.nextElement();

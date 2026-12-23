@@ -463,7 +463,7 @@ public class DocumentFrame extends NamedFrame implements
 		finishAnyOperations();
 		Object rowObject = getSelectedImpl();
 		WorkingCalendar wc = null;
-		List documentCalendars = null;
+		List<WorkingCalendar> documentCalendars = null;
 		if (rowObject instanceof HasCalendar hasCalendar) {
 			wc = (WorkingCalendar) hasCalendar.getWorkCalendar();
 			if (rowObject instanceof ResourceImpl resource) {
@@ -2360,7 +2360,7 @@ public class DocumentFrame extends NamedFrame implements
 	private WorkspaceSetting getWorkspaceFor(BaseView view) {
 		if (workspace == null || workspace.views == null)
 			return null;
-		return (WorkspaceSetting) workspace.views.get(view.getViewName());
+		return workspace.views.get(view.getViewName());
 	}
 
 	private void saveViewWorkspace(Workspace ws, String name, BaseView view) {
@@ -2415,10 +2415,10 @@ public class DocumentFrame extends NamedFrame implements
 		public void setTimelineVisible(boolean value) { timelineVisible = value; }
 		WorkspaceSetting coord;
 		WorkspaceSetting mainView;
-		HashMap views = new HashMap(20);
+		HashMap<String, WorkspaceSetting> views = new HashMap<>(20);
 		public void saveViewWorkspace(String name, BaseView view) {
 			if (views  == null)
-				views = new HashMap(20);
+				views = new HashMap<>(20);
 			if (view != null)
 				views.put(name, view.createWorkspace(SavableToWorkspace.VIEW));
 		}
@@ -2446,10 +2446,10 @@ public class DocumentFrame extends NamedFrame implements
 		public void setCoord(WorkspaceSetting coord) {
 			this.coord = coord;
 		}
-		public HashMap getViews() {
+		public HashMap<String, WorkspaceSetting> getViews() {
 			return views;
 		}
-		public void setViews(HashMap views) {
+		public void setViews(HashMap<String, WorkspaceSetting> views) {
 			this.views = views;
 		}
 		public WorkspaceSetting getMainView() {

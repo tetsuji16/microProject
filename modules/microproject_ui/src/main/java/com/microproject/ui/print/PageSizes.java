@@ -158,7 +158,7 @@ public class PageSizes extends MediaSizeName{
 		return new MediaSizeNameModel(sizes,sizesSystemNames,printService);
 	}
 
-	public static class MediaSizeNameModel extends AbstractListModel implements ComboBoxModel{
+	public static class MediaSizeNameModel extends AbstractListModel<Object> implements ComboBoxModel<Object>{
 		private static final long serialVersionUID = -6605782057379294347L;
 
 		protected Format[] sizes,sizesSystemNames;

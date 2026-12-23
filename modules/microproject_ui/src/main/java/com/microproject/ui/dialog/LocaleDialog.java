@@ -407,8 +407,8 @@ public final class LocaleDialog extends AbstractDialog {
 
 	private LocaleDialog(Frame owner) {
 		super(owner, "", true);
-		languageCombo=new JComboBox();
-		countryCombo=new JComboBox();
+		languageCombo=new JComboBox<>();
+		countryCombo=new JComboBox<>();
 		
 		messageArea=new JTextPane();
 		messageArea.setBackground(null);
@@ -571,7 +571,7 @@ public final class LocaleDialog extends AbstractDialog {
 	}
 
 	/** @return true when the resource was written; failures are logged and shown in the dialog. */
-	public boolean exportResourceFile(Class sibling, String file) {
+	public boolean exportResourceFile(Class<?> sibling, String file) {
 		File generatedDir=ConfigurationFile.getGeneratedDirectory(directoryField.getText());
 		if (generatedDir==null)
 			return false;
@@ -585,7 +585,7 @@ public final class LocaleDialog extends AbstractDialog {
 		}
 	}
 	/** @return true when the resource was written; failures are logged and shown in the dialog. */
-	public boolean exportResourceFileUTF8(Class sibling, String file) {
+	public boolean exportResourceFileUTF8(Class<?> sibling, String file) {
 		File generatedDir=ConfigurationFile.getExportDirectory(directoryField.getText());
 		if (generatedDir==null)
 			return false;

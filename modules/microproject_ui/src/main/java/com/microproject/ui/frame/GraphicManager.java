@@ -1314,7 +1314,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	static void configureMasterProjectForm(ProjectDialog.Form form) {
 		if (form != null) form.setLocal(true);
 	}
-	public boolean doNewProjectNoDialog(HashMap opts) {
+	public boolean doNewProjectNoDialog(HashMap<String, Object> opts) {
 		ProjectDialog.Form form=doNewProjectNoDialog1();
 		if (form==null) return false;
 		if (opts!=null){
@@ -6459,12 +6459,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	}
 
-	Set getActionSet(){
-		Set actions=null;
+	Set<String> getActionSet(){
+		Set<String> actions=null;
 		DocumentFrame df=getCurrentFrame();
 		if (df!=null){
 			SpreadSheet sp=df.getActiveSpreadSheet();
-			actions=new HashSet();
+			actions=new HashSet<>();
 			if (sp!=null){
 				String[] a=sp.getActionList();
 				if (a!=null){
@@ -6476,7 +6476,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	void setButtonState(Object currentImpl, Project project) {
-		Set actions=getActionSet();
+		Set<String> actions=getActionSet();
 		InformationSelection informationSelection = informationSelectionSnapshot();
 		boolean infoEnabled = informationSelection.targetFor(true, true, true, taskType, resourceType) != null;
 		boolean taskInfoEnabled = resolveTaskInspectorTarget(informationSelection, taskType) != null;
@@ -7434,10 +7434,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
     }
 
 
-	private HashMap colorThemes = null;
-	public HashMap getColorThemes() {
+	private HashMap<String, String> colorThemes = null;
+	public HashMap<String, String> getColorThemes() {
 		if (colorThemes == null) {
-			colorThemes = new HashMap();
+			colorThemes = new HashMap<>();
 			colorThemes.put(ACTION_GANTT,"Bloody Moon"); //$NON-NLS-1$
 			colorThemes.put(ACTION_TRACKING_GANTT,"Mahogany"); //$NON-NLS-1$
 			colorThemes.put(ACTION_TASK_SHEET,"Bloody Moon"); //$NON-NLS-1$
@@ -7526,12 +7526,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public static class Workspace implements WorkspaceSetting   {
 		private static final long serialVersionUID = -6606344141026658401L;
-		private HashMap colorThemes;
+		private HashMap<String, String> colorThemes;
 		WorkspaceSetting frames;
-		public HashMap getColorThemes() {
+		public HashMap<String, String> getColorThemes() {
 			return colorThemes;
 		}
-		public void setColorThemes(HashMap colorThemes) {
+		public void setColorThemes(HashMap<String, String> colorThemes) {
 			this.colorThemes = colorThemes;
 		}
 		public WorkspaceSetting getFrames() {
