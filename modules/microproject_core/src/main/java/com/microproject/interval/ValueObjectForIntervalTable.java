@@ -159,8 +159,12 @@ public abstract class ValueObjectForIntervalTable implements NodeModelDataFactor
 		return valueObjects.get(index);
 	}
 	
+	/** The row in effect on the user's own date and time; the rows start at GMT-read dates (#3034). */
 	public ValueObjectForInterval findCurrent() {
-		return findActive(System.currentTimeMillis());
+		return findCurrent(java.time.Clock.systemDefaultZone());
+	}
+	ValueObjectForInterval findCurrent(java.time.Clock clock) {
+		return findActive(DateTime.localNow(clock));
 	}
 	public String getName() {
 		return name;
