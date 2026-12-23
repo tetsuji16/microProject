@@ -478,7 +478,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		activateWindowForRobot(robot);
 		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
 		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "File > Close did not prompt to save");
-		click(robot, findButton(visibleOptionDialog(), UsabilityStrings.text("dialog.yes", "Yes (Y)")));
+		click(robot, findButton(visibleOptionDialog(), UsabilityStrings.text("dialog.yes", "Yes")));
 	}
 
 	/** GUI-MPO-SAVE-01: ordinary Save of imported MPP and POD sources asks for MPO and preserves each source. */
