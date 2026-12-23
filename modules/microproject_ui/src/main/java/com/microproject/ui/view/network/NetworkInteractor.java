@@ -61,6 +61,7 @@ public class NetworkInteractor extends GraphInteractor{
 	*/
 	public NetworkInteractor(GraphUI ui) {
 		super(ui);
+		if (((Network) ui.getGraph()).supportsBoxSelection()) popup = new NetworkPopupMenu(this);
 	}
 
 

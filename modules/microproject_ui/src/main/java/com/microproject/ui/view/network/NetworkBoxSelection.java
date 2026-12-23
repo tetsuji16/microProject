@@ -14,12 +14,20 @@ import java.util.Set;
 /** Session-only selection; a layout/cache rebuild may replace every GraphicNode. */
 final class NetworkBoxSelection {
 	enum Direction { LEFT, RIGHT, UP, DOWN }
+	enum Edge { TOP, BOTTOM, LEFT, RIGHT }
 	private final LinkedHashSet<Long> selected = new LinkedHashSet<>();
 	private Long focused;
 
 	Set<Long> ids() { return Set.copyOf(selected); }
 	boolean contains(long id) { return selected.contains(id); }
 	Long focus() { return focused; }
+
+	/** Moves the focus to an already selected box. */
+	boolean focus(Long id) {
+		if (!selected.contains(id) || id.equals(focused)) return false;
+		focused = id;
+		return true;
+	}
 
 	boolean select(Long id) {
 		if (id == null ? selected.isEmpty() : selected.size() == 1 && selected.contains(id)) return false;
@@ -48,12 +56,30 @@ final class NetworkBoxSelection {
 
 	boolean move(Map<Long, Rectangle2D> visible, Direction direction, boolean extend) {
 		boolean changed = retain(visible.keySet());
-		Long next = destination(visible, direction);
-		if (next == null) return changed;
-		if (!extend) return select(next) || changed;
+		return goTo(destination(visible, direction), extend) || changed;
+	}
+
+	boolean jump(Map<Long, Rectangle2D> visible, Edge edge, boolean extend) {
+		boolean changed = retain(visible.keySet());
+		return goTo(edgeBox(visible, edge), extend) || changed;
+	}
+
+	private boolean goTo(Long next, boolean extend) {
+		if (next == null) return false;
+		if (!extend) return select(next);
 		boolean needsPaint = selected.add(next) || !next.equals(focused);
 		focused = next;
-		return changed || needsPaint;
+		return needsPaint;
+	}
+
+	/** Ties: Top takes the leftmost box, Bottom the rightmost, Left the top one, Right the bottom one; then the lowest (highest) ID. */
+	private static Long edgeBox(Map<Long, Rectangle2D> visible, Edge edge) {
+		Comparator<Map.Entry<Long, Rectangle2D>> vertical = Comparator.comparingDouble(entry -> entry.getValue().getCenterY());
+		Comparator<Map.Entry<Long, Rectangle2D>> horizontal = Comparator.comparingDouble(entry -> entry.getValue().getCenterX());
+		Comparator<Map.Entry<Long, Rectangle2D>> order = (edge == Edge.TOP || edge == Edge.BOTTOM
+			? vertical.thenComparing(horizontal) : horizontal.thenComparing(vertical)).thenComparing(Map.Entry::getKey);
+		var boxes = visible.entrySet().stream();
+		return (edge == Edge.TOP || edge == Edge.LEFT ? boxes.min(order) : boxes.max(order)).map(Map.Entry::getKey).orElse(null);
 	}
 
 	private Long destination(Map<Long, Rectangle2D> visible, Direction direction) {
