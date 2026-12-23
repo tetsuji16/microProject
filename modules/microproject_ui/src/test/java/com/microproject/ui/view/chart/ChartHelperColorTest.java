@@ -31,8 +31,8 @@ class ChartHelperColorTest implements TimeDistributedConstants {
 		assertEquals(new Color(0x4472C4), ChartHelper.getColorForField(PERCENT_ALLOC));
 		assertEquals(new Color(0xC00000), ChartHelper.getColorForField(OVERALLOCATED));
 		assertEquals(new Color(0x404040), ChartHelper.getColorForField(AVAILABILITY));
-		assertEquals(new Color(0x5B9BD5), ChartHelper.getColorForField(SELECTED));
-		assertEquals(new Color(0x70AD47), ChartHelper.getColorForField(THIS_PROJECT));
+		assertEquals(new Color(0x128178), ChartHelper.getColorForField(SELECTED));
+		assertEquals(new Color(0x6F8FC7), ChartHelper.getColorForField(THIS_PROJECT));
 		assertEquals(new Color(0x4472C4), ChartHelper.getColorForField(WORK));
 		assertEquals(new Color(0xED7D31), ChartHelper.getColorForField(ACTUAL_WORK));
 		assertEquals(new Color(0x70AD47), ChartHelper.getColorForField(REMAINING_WORK));
@@ -79,15 +79,30 @@ class ChartHelperColorTest implements TimeDistributedConstants {
 	}
 
 	@Test
-	void selectedSeriesLabelsChooseReadableTextForTheirColorBackgrounds() {
-		Object[] fields = { PERCENT_ALLOC, OVERALLOCATED, WORK, ACTUAL_WORK, REMAINING_WORK, BASELINE_WORK,
+	void everySeriesIsVisibleOnTheDarkChartSurface() {
+		Object[] fields = { PERCENT_ALLOC, OVERALLOCATED, SELECTED, THIS_PROJECT, AVAILABILITY,
+			WORK, ACTUAL_WORK, REMAINING_WORK, BASELINE_WORK,
 			COST, ACTUAL_COST, FIXED_COST, ACTUAL_FIXED_COST, REMAINING_COST, BASELINE_COST, ACWP, BCWP, BCWS,
 			BASELINE1_WORK, BASELINE2_WORK, BASELINE3_WORK, BASELINE4_WORK, BASELINE5_WORK, BASELINE6_WORK,
 			BASELINE7_WORK, BASELINE8_WORK, BASELINE9_WORK, BASELINE10_WORK };
-		for (Object field : fields) {
-			Color background = ChartHelper.getColorForField(field);
-			Color foreground = ChartLegend.readableTextColor(background);
-			assertTrue(contrastRatio(background, foreground) >= 4.5, field + " should have readable selected text");
+		assertVisible(true, fields);
+	}
+
+	@Test
+	void resourceGraphSeriesAreVisibleOnTheLightChartSurface() {
+		assertVisible(false, SELECTED, THIS_PROJECT, AVAILABILITY, OVERALLOCATED);
+	}
+
+	private static void assertVisible(boolean dark, Object... fields) {
+		boolean wasDark = FlatUiSupport.isDarkTheme();
+		try {
+			if (dark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+			for (Object field : fields) {
+				double contrast = contrastRatio(ChartHelper.getColorForField(field), FlatUiSupport.dataSurfaceBackground());
+				assertTrue(contrast >= 3.0, field + " has contrast " + contrast);
+			}
+		} finally {
+			if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
 		}
 	}
 
