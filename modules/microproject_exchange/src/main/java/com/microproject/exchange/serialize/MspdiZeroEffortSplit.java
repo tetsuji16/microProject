@@ -36,7 +36,7 @@ final class MspdiZeroEffortSplit {
 					|| task.getAssignments().size() != 1 || task.getImportedTaskSplitIntervals().isEmpty()
 					|| task.getWork(null) != 0 || task.getActualWork(null) != 0 || task.getRemainingWork() != 0
 					|| row.getWork(null) != 0 || row.getActualWork(null) != 0 || row.getRemainingWork() != 0
-					|| task.getActualStart() != 0 || task.getPercentComplete() != 0) continue;
+					|| row.getWorkContour().isPersonal() || row.hasImportedTimephasedWork()) continue;
 			if (entry.getKey().getUniqueID() == null || pending.put(entry.getKey().getUniqueID().toString(), task) != null)
 				throw new IOException("Missing or duplicate zero-effort split identity");
 		}
@@ -78,25 +78,53 @@ final class MspdiZeroEffortSplit {
 			}
 			required(node, "Start").setTextContent(formatMspdiWallTime(task.getStart()));
 			required(node, "Finish").setTextContent(formatMspdiWallTime(task.getEnd()));
+			// The flat placeholder ends before the task does, because it does not contain the gaps.
+			replaceIfPresent(node, "ActualFinish", task.getActualFinish());
+			replaceIfPresent(node, "Stop", task.getStop());
+			replaceIfPresent(node, "Resume", task.getResume());
 			Element contour = required(node, "WorkContour");
 			contour.setTextContent("8");
 			// Keep schema order even if the upstream writer elided the zero scalars.
 			zeroBefore(node, "ActualWork", "ACWP", "Confirmed", "Cost", "CostRateTable", "CostVariance", "CV", "Delay", "Finish");
 			zeroBefore(node, "RemainingWork", "ResponsePending", "Start");
 			zeroBefore(node, "Work", "WorkContour");
-			for (var span : periods) {
+			long stop = task.getStop();
+			for (var span : splitAt(periods, stop)) {
+				long spanStart = MpxDates.toModelWallTime(span.getStart());
+				long spanFinish = MpxDates.toModelWallTime(span.getFinish());
 				var r = document.createElementNS(node.getNamespaceURI(), "TimephasedData");
 				node.appendChild(r);
-				appendTextElement(document, r, "Type", "1");
+				// The completed prefix is the actual shape; everything after the stop is still planned.
+				appendTextElement(document, r, "Type", spanFinish <= stop ? "2" : "1");
 				appendTextElement(document, r, "UID",childText(node, "UID"));
-				appendTextElement(document, r, "Start",formatMspdiWallTime(MpxDates.toModelWallTime(span.getStart())));
-				appendTextElement(document, r, "Finish",formatMspdiWallTime(MpxDates.toModelWallTime(span.getFinish())));
+				appendTextElement(document, r, "Start",formatMspdiWallTime(spanStart));
+				appendTextElement(document, r, "Finish",formatMspdiWallTime(spanFinish));
 				appendTextElement(document, r, "Unit", "2");
-				appendTextElement(document, r, "Value",ExternalDuration.formatMspdiMillis(cal.compare(
-					MpxDates.toModelWallTime(span.getFinish()), MpxDates.toModelWallTime(span.getStart()), false)));
+				appendTextElement(document, r, "Value",ExternalDuration.formatMspdiMillis(cal.compare(spanFinish, spanStart, false)));
 			}
 		}
 		if (!pending.isEmpty()) throw new IOException("Missing zero-effort split assignment");
+	}
+
+	/** Divides the period that contains the stop, so each written row is wholly actual or wholly planned. */
+	private static List<TimephasedWork> splitAt(List<TimephasedWork> periods, long stop) {
+		List<TimephasedWork> rows = new ArrayList<>(periods.size() + 1);
+		for (var period : periods) {
+			if (MpxDates.toModelWallTime(period.getStart()) < stop && stop < MpxDates.toModelWallTime(period.getFinish())) {
+				var done = new TimephasedWork();
+				done.setStart(period.getStart());
+				done.setFinish(MpxDates.fromModelWallTime(stop));
+				rows.add(done);
+				period.setStart(MpxDates.fromModelWallTime(stop));
+			}
+			rows.add(period);
+		}
+		return rows;
+	}
+
+	private static void replaceIfPresent(Element parent, String name, long date) {
+		Element value = childElement(parent, name);
+		if (value != null && date > 0L) value.setTextContent(formatMspdiWallTime(date));
 	}
 
 	private static Element required(Element parent, String name) throws IOException {
