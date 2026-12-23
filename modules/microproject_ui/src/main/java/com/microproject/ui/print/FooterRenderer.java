@@ -56,15 +56,7 @@ public class FooterRenderer extends Renderer {
 			footerLabel.setForeground(FlatUiSupport.labelForeground());
 		}
 		if (lastPage != page || lastBounds != bounds) {
-			String pageLabel;
-			if (pageCount > 1) {
-				boolean nameIsEmpty = name == null || name.trim().isEmpty();
-				String pageKey = nameIsEmpty ? "FooterRenderer.pageOnly" : "FooterRenderer.pageWithName";
-				pageLabel = Messages.format(pageKey, name, page + 1);
-			} else {
-				pageLabel = "";
-			}
-			footerLabel.setText(pageLabel);
+			footerLabel.setText(footerText(name, page, pageCount));
 			footerLabel.setHorizontalTextPosition(JLabel.CENTER);
 			footerLabel.setHorizontalAlignment(JLabel.CENTER);
 			footerLabel.setDoubleBuffered(false);
@@ -75,6 +67,15 @@ public class FooterRenderer extends Renderer {
 		footerLabel.doLayout();
 		footerLabel.print(g);
 		g.translate(-bounds.x, -bounds.y);
+	}
+
+	/** The document name, then the page number when there is more than one page. */
+	private static String footerText(String name, int page, int pageCount) {
+		boolean named = name != null && !name.isBlank();
+		if (pageCount <= 1) return named ? name : "";
+		String number = Integer.toString(page + 1);
+		return named ? Messages.format("FooterRenderer.pageWithName", name, number)
+			: Messages.format("FooterRenderer.pageOnly", "", number);
 	}
 
 }
