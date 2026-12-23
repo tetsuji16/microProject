@@ -95,10 +95,9 @@ tasks.test {
     // Keep application, daemon and GUI workers unchanged.
     maxHeapSize = "768m"
     val ciRunnerOs = providers.environmentVariable("RUNNER_OS").orNull
-    doFirst {
-        val env = if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" && ciRunnerOs != null) "$ciRunnerOs CI" else "local"
-        logger.lifecycle("$env UI unit-test worker max heap: $maxHeapSize")
-    }
+    val runEnvironment = if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" && ciRunnerOs != null) "$ciRunnerOs CI" else "local"
+    val heapMessage = "$runEnvironment UI unit-test worker max heap: $maxHeapSize"
+    doFirst { logger.lifecycle(heapMessage) }
     systemProperty("java.awt.headless", "true")
     systemProperty("java.util.prefs.PreferencesFactory", "com.microproject.ui.testsupport.InMemoryPreferencesFactory")
     // UiInputArchitectureTest reads the input-route inventory, so an edit to the
@@ -327,7 +326,10 @@ fun Test.configureGuiRun(onlyClass: String?) {
     inputs.property("guiScenarioDir", guiScenarioDir ?: "default")
     if (guiScenarioDir != null)
         systemProperty("microproject.gui.scenarioDir", rootProject.file(guiScenarioDir).absolutePath)
-    mustRunAfter(tasks.test)
+    // GUI tests need the desktop and its timing to themselves, so no module's unit tests may overlap them.
+    mustRunAfter(rootProject.subprojects.map { "${it.path}:test" })
+    // The invocation id and contention marker above must be new for every run.
+    notCompatibleWithConfigurationCache("computes a per-invocation id while it is configured")
 }
 
 tasks.register<Test>("guiTest") {
@@ -338,6 +340,7 @@ tasks.register<Test>("guiTest") {
 
 tasks.register("guiTestShardPlan") {
 	group = "verification"
+	notCompatibleWithConfigurationCache("calls script functions at execution time")
 	description = "Prints how -PguiTestShard=k/N splits the full GUI suite (-PguiTestShardCount=N, default 4)."
 	val shardCount = providers.gradleProperty("guiTestShardCount").orElse("4").get().toInt()
 	val excludeSoak = providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false").get().toBooleanStrict()
@@ -386,4 +389,5 @@ tasks.register<JavaExec>("guiRunReport") {
     mainClass.set("com.microproject.ui.testsupport.GuiRunReport")
     argumentProviders.add(CommandLineArgumentProvider { listOf(guiTestArtifactsDirectory.get()) })
     dependsOn(guiTestSourceSet.classesTaskName)
+    notCompatibleWithConfigurationCache("reads script properties at execution time")
 }

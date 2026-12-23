@@ -118,6 +118,15 @@ class FieldTextParserTest {
 	}
 
 	@Test
+	void amountTextParsesWithTheMoneyFormatAndRejectsBlankOrInvalidText() throws Exception {
+		assertEquals(1234.5, ((Number) FieldTextParser.parseText("1,234.50", money(), null, Double.class, null)).doubleValue());
+		assertThrows(FieldParseException.class,
+			() -> FieldTextParser.parseText("  ", money(), null, Double.class, null));
+		assertThrows(FieldParseException.class,
+			() -> FieldTextParser.parseText("twelve", money(), null, Double.class, null));
+	}
+
+	@Test
 	void durationTextParsesWithTheDurationFormat() throws Exception {
 		Object parsed = FieldTextParser.parseText("3d", DurationFormat.getInstance(), null, Duration.class, null);
 
