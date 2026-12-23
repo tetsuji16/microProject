@@ -53,6 +53,7 @@ import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 
+import com.microproject.util.DateTime;
 import com.microproject.ui.frame.ViewPictureClipboard;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.task.Project;
@@ -464,7 +465,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 						for (Task task : lane) paintTask(g, task, y, min, max, right, selected.contains(task), labelFont, dateFont);
 					}
 					if (settings.isShowToday()) {
-						long now = System.currentTimeMillis();
+						long now = DateTime.localNow();
 						if (now >= min && now <= max) {
 							int today = position(now, min, max, right);
 							g.setFont(dateFont);

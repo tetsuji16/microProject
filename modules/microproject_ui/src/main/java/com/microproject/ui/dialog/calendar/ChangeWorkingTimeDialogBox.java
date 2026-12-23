@@ -826,7 +826,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		todayButton.addActionListener(new ActionListener(){
 	        public void actionPerformed(ActionEvent e) {
 	            Calendar calendar=DateTime.calendarInstance();
-	    	    calendar.setTimeInMillis(System.currentTimeMillis());
+				calendar.setTimeInMillis(DateTime.midnightToday());
 	    	    calendar.set(Calendar.DATE,1);
 	    	    sdCalendar.setFirstDisplayedDate(calendar.getTimeInMillis());
 	        }

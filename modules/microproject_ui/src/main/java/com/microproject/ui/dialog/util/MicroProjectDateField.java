@@ -50,6 +50,7 @@ import com.github.lgooddatepicker.optionalusertools.CalendarListener;
 import com.github.lgooddatepicker.zinternaltools.CalendarSelectionEvent;
 import com.github.lgooddatepicker.zinternaltools.YearMonthChangeEvent;
 
+import com.microproject.util.DateTime;
 import com.microproject.options.EditOption;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.util.DateFieldSupport;
@@ -243,7 +244,7 @@ public class MicroProjectDateField extends JPanel {
 				// Fall through to "today".
 			}
 		}
-		return new Date();
+		return new Date(DateTime.midnightToday());
 	}
 
 	public JFormattedTextField getFormattedTextField() {
