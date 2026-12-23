@@ -33,6 +33,7 @@ import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuTextKeys;
 import com.microproject.node.transform.CommonTransformFactory;
 import com.microproject.node.transform.ViewConfiguration;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.util.FlatUiSupport;
 
 /**
@@ -79,7 +80,7 @@ public class TransformComboBox extends JComboBox<Object> {
 
 	public void paintComponent(Graphics graphics) {
 		boolean none =  (getSelectedIndex() <= 0);
-		setForeground(none ? UIManager.getColor("ComboBox.foreground") : FlatUiSupport.accentColor()); //$NON-NLS-1$
+		setForeground(none ? ThemeColor.of(() -> UIManager.getColor("ComboBox.foreground")) : ThemeColor.of(FlatUiSupport::accentColor)); //$NON-NLS-1$
 		super.paintComponent(graphics);
 	}
 	public void transformBasedOnValue() {

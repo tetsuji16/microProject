@@ -50,6 +50,7 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.persistence.ResourceMappingForm;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.ClassUtils;
 import com.microproject.ui.util.FlatUiSupport;
 
@@ -247,8 +248,8 @@ public final class ResourceMappingDialog extends AbstractDialog {
 	    	if (table != null) {
 	            JTableHeader header = table.getTableHeader();
 	            if (header != null) {
-	                setForeground(FlatUiSupport.headerForeground());
-	                setBackground(FlatUiSupport.headerBackground());
+	                setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
+	                setBackground(ThemeColor.of(FlatUiSupport::headerBackground));
 	                setFont(FlatUiSupport.headerFont());
 	            }
                 }

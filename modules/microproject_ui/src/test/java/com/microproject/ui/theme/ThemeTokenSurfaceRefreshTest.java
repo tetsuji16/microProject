@@ -7,8 +7,6 @@ package com.microproject.ui.theme;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.awt.Color;
 
@@ -24,8 +22,8 @@ import com.microproject.ui.util.FlatUiSupport;
 
 /**
  * Runtime theme switching (issue #483): several theme tokens are white in the
- * light theme, so the old-to-new colour remap cannot tell a viewport from a
- * dialog surface. Components painted from a token must be re-resolved from that
+ * light theme, so a mapping from old to new colours could not tell a viewport from a
+ * dialog surface. Components painted from a token must take their colour from that
  * token, otherwise a white surface keeps another token's dark value.
  */
 class ThemeTokenSurfaceRefreshTest {
@@ -58,7 +56,6 @@ class ThemeTokenSurfaceRefreshTest {
 
 		Color lightViewport = FlatUiSupport.viewportBackground();
 		ThemeManager.applyTheme(true);
-		FlatUiSupport.refreshThemeColors(root);
 
 		Color darkViewport = FlatUiSupport.viewportBackground();
 		assertNotEquals(lightViewport, darkViewport, "the dark theme must change the viewport token");
@@ -76,18 +73,8 @@ class ThemeTokenSurfaceRefreshTest {
 			"two different surface tokens must not collapse onto one dark colour");
 
 		ThemeManager.applyTheme(false);
-		FlatUiSupport.refreshThemeColors(root);
 		assertEquals(FlatUiSupport.viewportBackground(), viewport.getBackground(),
 			"the viewport must return to its light token");
 		assertEquals(lightViewport, viewport.getBackground(), "the light viewport token must be restored");
-	}
-
-	@Test
-	void tokenColoursAreResolvableByName() {
-		assertNotNull(FlatUiSupport.themeTokenColor("viewport"));
-		assertEquals(FlatUiSupport.viewportBackground(), FlatUiSupport.themeTokenColor("viewport"));
-		assertEquals(FlatUiSupport.panelBackground(), FlatUiSupport.themeTokenColor("panel"));
-		assertEquals(FlatUiSupport.spreadsheetHeaderBackground(), FlatUiSupport.themeTokenColor("spreadsheetHeader"));
-		assertNull(FlatUiSupport.themeTokenColor("not-a-token"));
 	}
 }

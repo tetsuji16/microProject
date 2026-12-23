@@ -130,7 +130,6 @@ class RibbonSplitButtonSelectedPaintTest {
 			FlatDarkLaf.setup();
 			MicroProjectTheme.installDark();
 			SwingUtilities.updateComponentTreeUI(button);
-			FlatUiSupport.refreshThemeColors(button);
 			Color dark = FlatUiSupport.commandButtonSelectedBackground(button);
 			assertNotEquals(light, dark);
 			BufferedImage image = paint(button, null);

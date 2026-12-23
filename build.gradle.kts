@@ -181,6 +181,43 @@ fun javaCodeOnly(text: String): String {
     return out.toString()
 }
 
+private val colorKeeper = Regex("""\b(?:set(?:Background|Foreground|GridColor|SelectionBackground|SelectionForeground|SelectedTextColor|SelectionColor)|createLineBorder|createMatteBorder|LineBorder|MatteBorder|FlatLineBorder)\s*\(""")
+private val roleColor = Regex("""\bThemeColor\s*\.\s*of\s*\(""")
+
+fun closingParenthesis(code: String, start: Int): Int {
+    var depth = 1
+    for (index in start until code.length) {
+        if (code[index] == '(') depth++
+        if (code[index] == ')' && --depth == 0) return index
+    }
+    return code.length
+}
+
+/** Theme colors handed by value to something that keeps them; `ThemeColor.of` keeps the role instead. */
+fun keptThemeColorViolations(sourceFile: File, colorGetters: Set<String>): List<String> {
+    val code = javaCodeOnly(sourceFile.readText())
+    val getters = colorGetters.joinToString("|")
+    val owner = if (sourceFile.name == "FlatUiSupport.java") """(?<![\w.])""" else """\bFlatUiSupport\s*\.\s*"""
+    val themeRead = Regex("""\bUIManager\s*\.\s*getColor\b|\btokens\s*(?:\(\s*\)|\.\s*\w+\s*\()|$owner(?:$getters)\s*\(""")
+    fun withoutRoles(expression: String): String {
+        val role = roleColor.find(expression) ?: return expression
+        return withoutRoles(expression.removeRange(role.range.first, minOf(closingParenthesis(expression, role.range.last + 1) + 1, expression.length)))
+    }
+    val copies = Regex("""\bColor\s+(\w+)\s*=\s*([^;]*);""").findAll(code)
+        .filter { themeRead.containsMatchIn(withoutRoles(it.groupValues[2])) }
+        .map { it.groupValues[1] }.toSet()
+    return colorKeeper.findAll(code).filter { call ->
+        val kept = withoutRoles(code.substring(call.range.last + 1, closingParenthesis(code, call.range.last + 1)))
+        themeRead.containsMatchIn(kept) || copies.any { Regex("\\b$it\\b").containsMatchIn(kept) }
+    }.map { call ->
+        val line = code.substring(0, call.range.first).count { it == '\n' } + 1
+        "${sourceFile.path.replace('\\', '/')}:$line: ${call.value.trim()}...) keeps a theme color by value; use ThemeColor.of"
+    }.toList()
+}
+
+fun themeColorGetters(flatUiSupport: String): Set<String> =
+    Regex("""\bstatic\s+Color\s+(\w+)\s*\(""").findAll(flatUiSupport).map { it.groupValues[1] }.toSet() - setOf("blend", "color")
+
 // Leaf packages must not refer to higher-level packages in code (imports or
 // fully qualified names). Literals are ignored: resource bundle base names
 // such as "com.microproject.configuration.meta" are data, not type references.
@@ -485,6 +522,12 @@ tasks.register("verifyArchitectureBoundaries") {
             }
         }
 
+        val uiSources = layout.projectDirectory.dir("modules/microproject_ui/src/main/java").asFile
+        val themeGetters = themeColorGetters(uiSources.resolve("com/microproject/ui/util/FlatUiSupport.java").readText())
+        val keptColors = uiSources.walkTopDown().filter { it.isFile && it.extension == "java" }
+            .flatMap { keptThemeColorViolations(it, themeGetters) }.toList()
+        require(keptColors.isEmpty()) { "Components must not keep theme colors by value:\n" + keptColors.joinToString("\n") }
+
         val moduleDocDrift = moduleDocumentationDrift(
             configuredModules,
             layout.projectDirectory.file("README.md").asFile.readText(),
@@ -741,6 +784,30 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             val detected = architectureSourceBoundaryViolations(fixture, listOf("com.microproject.exchange"))
             require(detected.size == 2) {
                 "Architecture boundary fixture must reject both direct and reflective FQNs; detected=$detected"
+            }
+
+            val colorFixture = fixtureRoot.resolve("KeptThemeColor.java")
+            colorFixture.writeText(
+                "class KeptThemeColor {\n" +
+                    "  void style(JComponent c) {\n" +
+                    "    c.setBackground(FlatUiSupport.panelBackground());\n" +
+                    "    c.setBorder(BorderFactory.createLineBorder(\n      MicroProjectTheme.tokens().borderColor()));\n" +
+                    "    Color copy = UIManager.getColor(\"Label.foreground\");\n" +
+                    "    c.setForeground(copy);\n" +
+                    "    c.setBackground(ThemeColor.of(FlatUiSupport::panelBackground));\n" +
+                    "    c.setForeground(ThemeColor.of(() -> mix(FlatUiSupport.panelBackground(), Color.RED)));\n" +
+                    "    // c.setBackground(FlatUiSupport.panelBackground());\n" +
+                    "    g.setColor(FlatUiSupport.panelBackground());\n" +
+                    "    c.setBackground(Color.RED);\n" +
+                    "    c.setBackground(tokens.appBackground());\n" +
+                    "  }\n" +
+                    "}\n"
+            )
+            val keptDetected = keptThemeColorViolations(colorFixture, setOf("panelBackground"))
+            require(keptDetected.size == 4 && listOf(3, 4, 7, 13).withIndex().all { (index, line) ->
+                keptDetected[index].contains("KeptThemeColor.java:$line:") }) {
+                "Kept theme color fixture must reject a direct copy, a border, a copied variable and a token, " +
+                    "and accept roles, comments, painting and fixed colors; detected=$keptDetected"
             }
 
             val leafFixture = fixtureRoot.resolve("LeafReachesUp.java")

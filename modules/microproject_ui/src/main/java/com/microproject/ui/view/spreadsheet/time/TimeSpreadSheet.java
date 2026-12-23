@@ -37,6 +37,7 @@ import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableModel;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.event.CompositeCacheEvent;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -306,7 +307,7 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	 */
 	static void applyReadOnlyBackground(Component component, boolean editable, boolean selected) {
 		if (!editable && !selected)
-			component.setBackground(FlatUiSupport.spreadsheetReadOnlyBackground());
+			component.setBackground(ThemeColor.of(FlatUiSupport::spreadsheetReadOnlyBackground));
 	}
 	          
      

@@ -40,7 +40,6 @@ import java.time.ZoneOffset;
 import java.util.Locale;
 
 import javax.swing.JPanel;
-import javax.swing.UIManager;
 
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.gantt.GanttParams;
@@ -75,7 +74,6 @@ public class TimeScaleComponent extends JPanel {
 
 		setPreferredSize(new Dimension(0,h));
 		FlatUiSupport.applyTableHeaderStyle(this);
-		setBorder(UIManager.getBorder ("TableHeader.cellBorder"));
 	}
 
 

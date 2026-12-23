@@ -53,6 +53,7 @@ import javax.swing.text.AbstractDocument;
 import javax.swing.text.JTextComponent;
 
 import com.microproject.ui.dialog.FieldDialog;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.spreadsheet.editor.SpinEditor;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.datatype.Hyperlink;
@@ -123,8 +124,8 @@ public class ComponentFactory {
 		component.putClientProperty(DIRTY_GENERATION_PROPERTY, Integer.valueOf(dirtyGeneration(component) + 1));
 		if (verified != component)
 			verified.putClientProperty(DIRTY_GENERATION_PROPERTY, Integer.valueOf(dirtyGeneration(verified) + 1));
-		component.setForeground(FlatUiSupport.infoForeground());
-		verified.setForeground(FlatUiSupport.infoForeground());
+		component.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
+		verified.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
 	}
 
 	private static int dirtyGeneration(JComponent component) {
@@ -317,7 +318,7 @@ public class ComponentFactory {
 						else 
 							same = spin == ((Number)v.getValue()).doubleValue();
 					}
-					t.setForeground(same ? FlatUiSupport.infoForeground() : FlatUiSupport.accentColor());
+					t.setForeground(same ? ThemeColor.of(FlatUiSupport::infoForeground) : ThemeColor.of(FlatUiSupport::accentColor));
 				}});
 		} else {
 			if (field.isMemo()) {
@@ -345,7 +346,7 @@ public class ComponentFactory {
 			void markDirtyIfCommitted(int expectedGeneration) {
 				if (dirtyGeneration(trackedText) != expectedGeneration) return;
 				if (ImeTextInputSupport.isCompositionActive(trackedText)) return;
-				trackedText.setForeground(FlatUiSupport.accentColor());
+				trackedText.setForeground(ThemeColor.of(FlatUiSupport::accentColor));
 				FieldDialog parentFieldDialog = getParentFieldDialog(trackedText);
 				if (parentFieldDialog != null) parentFieldDialog.setDirtyComponent(trackedText);
 			}

@@ -60,7 +60,7 @@ class OfficeChromePanelThemeTest {
 		SwingUtilities.invokeAndWait(() -> {
 			MicroProjectTheme.installLight();
 			OfficeChromePanel panel = createPanel();
-			Color lightBackground = panel.getBackground();
+			Color lightBackground = new Color(panel.getBackground().getRGB(), true); // the value, not the role
 			assertEquals(FlatUiSupport.officeTitleBarBackground(), lightBackground);
 
 			MicroProjectTheme.installDark();

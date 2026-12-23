@@ -103,6 +103,7 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.dialog.PageSetupDialog;
 import com.microproject.ui.dialog.UpdateChecker;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.Alert;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PDFPrintService;
@@ -240,10 +241,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		this.dropDownSource = Objects.requireNonNull(source);
 	}
 
-	/**
-	 * Re-reads the theme colours when the look and feel changes.  The colours set at
-	 * build time are plain values, so nothing else would replace them.
-	 */
+	/** Rebuilds the parts that hold icons and styles of the earlier theme when the look and feel changes. */
 	@Override
 	public void updateUI() {
 		super.updateUI();
@@ -252,11 +250,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	private void applyThemeColors() {
-		setBackground(theme.chromeBackground());
-		cards.setBackground(theme.chromeBackground());
-		setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, theme.topLineColor()));
 		if (tabRow == null) return;
-		tabRow.setBackground(theme.chromeBackground());
 		for (JToggleButton button : tabButtons.values()) {
 			updateTabButtonAppearance(button, button.isSelected());
 		}
@@ -601,16 +595,16 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		backstageView.setName("officeBackstageView");
 		backstageView.setOpaque(true);
 		backstageView.setBackground(theme.surfaceColor());
-		MicroProjectThemeTokens tokens = MicroProjectTheme.tokens();
-		Color navigationBackground = tokens.backstageNavigationBackground();
-		Color navigationForeground = tokens.backstageNavigationForeground();
+		Color navigationBackground = ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationBackground());
+		Color navigationForeground = ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationForeground());
 		JPanel navigation = new JPanel(new BorderLayout());
 		navigation.setName("officeBackstageNavigation");
 		navigation.setOpaque(true);
 		navigation.setBackground(navigationBackground);
 		navigation.setPreferredSize(new Dimension(220, 0));
 		String backLabel = localized("FileBackstage.back");
-		JButton back = new JButton(new BackstageBackIcon(navigationForeground, tokens.backstageNavigationHoverBackground()));
+		JButton back = new JButton(new BackstageBackIcon(navigationForeground,
+			ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationHoverBackground())));
 		back.setName("officeBackstageBack");
 		back.getAccessibleContext().setAccessibleName(backLabel);
 		back.setToolTipText(backLabel);
@@ -661,7 +655,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			ColorLuminance.mix(navigationForeground, navigationBackground, 0.45f).getRGB() & 0xFFFFFF);
 		for (BackstagePage page : pages) {
 			boolean pinnedPage = page.id().equals(layout.pinnedPage());
-			BackstageNavigationButton nav = new BackstageNavigationButton(localized(page.labelKey()), tokens);
+			BackstageNavigationButton nav = new BackstageNavigationButton(localized(page.labelKey()));
 			nav.setName("officeBackstageNav-" + page.id());
 			nav.putClientProperty(FlatClientProperties.STYLE, "disabledText: " + disabledText);
 			if (page.immediateCommand() != null) {
@@ -697,7 +691,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private static JComponent backstageNavigationSeparator(Color foreground) {
 		JPanel line = new JPanel();
 		line.setOpaque(true);
-		line.setBackground(ColorLuminance.mix(foreground, MicroProjectTheme.tokens().backstageNavigationBackground(), 0.65f));
+		line.setBackground(ThemeColor.of(() -> ColorLuminance.mix(foreground,
+			MicroProjectTheme.tokens().backstageNavigationBackground(), 0.65f)));
 		JPanel holder = new JPanel(new BorderLayout());
 		holder.setOpaque(false);
 		holder.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 16));
@@ -748,11 +743,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	/** A Backstage destination: accent-coloured, lighter under the pointer, marked when selected. */
 	private static final class BackstageNavigationButton extends JToggleButton {
-		private final MicroProjectThemeTokens tokens;
-
-		BackstageNavigationButton(String text, MicroProjectThemeTokens tokens) {
+		BackstageNavigationButton(String text) {
 			super(text);
-			this.tokens = tokens;
 			setHorizontalAlignment(SwingConstants.LEFT);
 			setAlignmentX(Component.LEFT_ALIGNMENT);
 			setFocusable(true);
@@ -760,15 +752,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			setContentAreaFilled(false);
 			setOpaque(false);
 			setBorder(BorderFactory.createEmptyBorder(9, 20, 9, 12));
-			setForeground(tokens.backstageNavigationForeground());
-			setBackground(tokens.backstageNavigationBackground());
-			getModel().addChangeListener(event -> {
-				setBackground(stateBackground());
-				repaint();
-			});
+			setForeground(ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationForeground()));
+			setBackground(ThemeColor.of(this::stateBackground));
+			getModel().addChangeListener(event -> repaint());
 		}
 
 		private Color stateBackground() {
+			MicroProjectThemeTokens tokens = MicroProjectTheme.tokens();
 			if (isSelected()) return tokens.backstageNavigationSelectedBackground();
 			if (isEnabled() && (getModel().isRollover() || getModel().isArmed()))
 				return tokens.backstageNavigationHoverBackground();
@@ -784,7 +774,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		protected void paintComponent(Graphics graphics) {
 			graphics.setColor(getBackground());
 			graphics.fillRect(0, 0, getWidth(), getHeight());
-			graphics.setColor(tokens.backstageNavigationForeground());
+			graphics.setColor(getForeground());
 			if (isSelected()) graphics.fillRect(0, 4, 4, Math.max(0, getHeight() - 8));
 			if (isFocusOwner()) graphics.drawRect(6, 2, getWidth() - 10, getHeight() - 5);
 			super.paintComponent(graphics);

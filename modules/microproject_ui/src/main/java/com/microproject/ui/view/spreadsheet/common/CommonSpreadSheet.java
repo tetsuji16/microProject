@@ -75,6 +75,7 @@ import javax.swing.text.Utilities;
 
 
 import com.microproject.configuration.SpreadsheetCategoryIds;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -152,7 +153,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super();
 		getAccessibleContext().setAccessibleName(Messages.getString("SpreadSheet.accessibleName"));
 		getAccessibleContext().setAccessibleDescription(Messages.getString("SpreadSheet.accessibleDescription"));
-		setGridColor(FlatUiSupport.tableGridColor());
+		setGridColor(ThemeColor.of(FlatUiSupport::tableGridColor));
 		FlatUiSupport.applyDataSurface(this);
 		putClientProperty("JTable.autoStartsEdit", Boolean.FALSE);
 		putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
