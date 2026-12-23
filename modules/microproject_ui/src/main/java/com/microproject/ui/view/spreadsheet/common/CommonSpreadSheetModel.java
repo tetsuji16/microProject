@@ -359,7 +359,7 @@ public abstract class CommonSpreadSheetModel extends AbstractTableModel implemen
 	/**
 	 * @see javax.swing.table.TableModel#getColumnClass(int)
 	 */
-	public Class getColumnClass(int col) {
+	public Class<?> getColumnClass(int col) {
 		return getFieldInColumn(col).getDisplayType(); 
 	}
 	

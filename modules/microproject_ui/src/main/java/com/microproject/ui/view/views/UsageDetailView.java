@@ -547,7 +547,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			timeSpreadSheet.restoreWorkspace(ws.timeSpreadSheet, context);
 		}
 		if (timeSpreadSheet != null && ws.selectedFieldArray != null) {
-			timeSpreadSheet.setSelectedFieldArray((ArrayList) SpreadSheetFieldArray.fromIdArray(ws.selectedFieldArray));
+			timeSpreadSheet.setSelectedFieldArray((ArrayList<Field>) SpreadSheetFieldArray.fromIdArray(ws.selectedFieldArray));
 		}
 		if (timeScrollPane != null && ws.scrollPane != null) {
 			timeScrollPane.restoreWorkspace(ws.scrollPane, context);

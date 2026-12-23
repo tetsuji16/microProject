@@ -131,7 +131,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 	}
 
 	@Override
-	public Class getColumnClass(int col) {
+	public Class<?> getColumnClass(int col) {
 		return getFieldInColumn(col).getDisplayType();
 	}
 

@@ -101,8 +101,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	JScrollPane treeScrollPane = null;
 	JScrollPane tracesScrollPane = null;
 	boolean selecting = false;
-	JList workTraces;
-	JList costTraces;
+	JList<Object> workTraces;
+	JList<Object> costTraces;
 	
 	boolean simple;
 	ChartInfo chartInfo;
@@ -110,7 +110,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	List<Resource> selectedResourcesFromTasks = new ArrayList<>();
 	List<Resource> selectedResourcesOnTree = new ArrayList<>();
 	TransformComboBox filterComboBox = null;
-	JList tracesList;
+	JList<Object> tracesList;
 
 	public ChartLegend(ChartInfo chartInfo) {
 		super();
@@ -196,8 +196,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 			treeScrollPane.getViewport().add(tree);
 	}
 	
-	JList getListInstance(boolean cost) {
-		final JList list = new JList() { // do not want to update the UI. see below also
+	JList<Object> getListInstance(boolean cost) {
+		final JList<Object> list = new JList<>() { // do not want to update the UI. see below also
 			private static final long serialVersionUID = 1L;
 		};
 		list.setSelectionMode(DefaultListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
@@ -351,14 +351,14 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		}
 	} 	
 	
-	class ListRenderer extends JLabel implements ListCellRenderer {
+	class ListRenderer extends JLabel implements ListCellRenderer<Object> {
 		private static final long serialVersionUID = 1L;
 	   public ListRenderer () {
 	       // Don't paint behind the component
 	       setOpaque(true);
 	   }
 
-	   public Component getListCellRendererComponent(JList list,
+	   public Component getListCellRendererComponent(JList<?> list,
 	         Object value, // value to display
 	         int index,    // cell index
 	         boolean iss,  // is selected
@@ -458,7 +458,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
  		return cost ? HasTimeDistributedData.costTypes : HasTimeDistributedData.workTypes;
  	}
 	
-	private void setListFields(JList list, boolean cost) {
+	private void setListFields(JList<Object> list, boolean cost) {
 		Object[] items = getFields(cost);
 		list.setListData(items);
 		list.setVisibleRowCount(items.length);

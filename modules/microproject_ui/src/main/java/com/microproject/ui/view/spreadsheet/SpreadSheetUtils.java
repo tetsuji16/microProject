@@ -70,9 +70,9 @@ public class SpreadSheetUtils {
 		SpreadSheetFieldArray fields = (SpreadSheetFieldArray) Dictionary.get(spreadSheetCategory, Messages.getString(spreadSheetId));
 		if (fields == null) {
 			fields = new SpreadSheetFieldArray();
-			List<?> fallback = getFieldsForCategory(spreadSheetCategory);
+			List<Field> fallback = getFieldsForCategory(spreadSheetCategory);
 			if (fallback != null)
-				fields.addAll((Collection) fallback);
+				fields.addAll(fallback);
 		}
 		setFieldsAndContext(ss, cache, fields, leftAssociation);
 	}
@@ -97,7 +97,7 @@ public class SpreadSheetUtils {
 	 * @param nbVoidNodes number of trailing void rows to reserve
 	 */
 	public static void createCollectionSpreadSheet(	SpreadSheet ss
-													,Collection collection
+													,Collection<?> collection
 													//,Document document
 													,String viewId
 													,String spreadSheetCategory
@@ -114,7 +114,7 @@ public class SpreadSheetUtils {
 	}
 
 	public static void createCollectionSpreadSheet(SpreadSheet ss
-													,Collection collection
+													,Collection<?> collection
 													,String viewId
 													,SpreadSheetFieldArray fields
 													,boolean leftAssociation
@@ -133,7 +133,7 @@ public class SpreadSheetUtils {
 				Messages.getString(viewId), null);
 	}
 	public static void updateCollectionSpreadSheet(	SpreadSheet ss
-			,Collection collection
+			,Collection<?> collection
 			,NodeModelDataFactory dataFactory
 			,int nbVoidNodes) {
 
@@ -219,7 +219,7 @@ public class SpreadSheetUtils {
 		return spreadSheetScrollPane;
 	}
 
-	public static List getFieldsForCategory(String category) {
+	public static List<Field> getFieldsForCategory(String category) {
 		if (category == null)
 			return null;
 		if (category.equals(SpreadSheetCategories.projectSpreadsheetCategory)) {
