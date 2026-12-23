@@ -40,6 +40,11 @@ import com.microproject.ui.util.GanttProgress;
  * Shared pure helpers for GanttRenderer decisions and annotation layout.
  */
 final class GanttRendererSupport {
+	/** The colour that stands out on the chart being drawn: light on the dark screen, unchanged on the light one and on paper. */
+	static Color forChart(Color light, Color dark) {
+		return FlatUiSupport.isDarkTheme() ? dark : light;
+	}
+
 	static final class AnnotationLayout {
 		final int x;
 		final int availableWidth;

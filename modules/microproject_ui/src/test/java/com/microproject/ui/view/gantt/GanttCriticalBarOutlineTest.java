@@ -66,7 +66,7 @@ class GanttCriticalBarOutlineTest {
 			first(gantt).setDuration(CalendarOption.getInstance().getMillisPerDay() * 4);
 			project.recalculate();
 			gantt.setLateTasksVisible(true);
-		}, (image, gantt) -> assertOutline(image, GanttRenderer.LATE_TASK_COLOR));
+		}, (image, gantt) -> assertOutline(image, GanttRenderer.lateTaskColor()));
 	}
 
 	@Test

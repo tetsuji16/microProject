@@ -262,11 +262,13 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			case PREDECESSORS -> new Color(0xF2A33A);
 			case DRIVING_PREDECESSORS -> new Color(0xC2410C);
 			case SUCCESSORS -> new Color(0x3DB5C9);
-			case DRIVEN_SUCCESSORS -> new Color(0x7C3AED);
+			case DRIVEN_SUCCESSORS -> GanttRendererSupport.forChart(new Color(0x7C3AED), new Color(0xA78BFA));
 		};
 	}
 
-	static final Color LATE_TASK_COLOR = new Color(0xB4237A);
+	static Color lateTaskColor() {
+		return GanttRendererSupport.forChart(new Color(0xB4237A), new Color(0xE0559F));
+	}
 
 	/** A task is late when it now finishes after its baseline finish. */
 	static boolean isLate(Object impl) {
@@ -283,7 +285,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		if (gantt.getTaskPathKind() != null && gantt.getTaskPathTasks().contains(task))
 			return taskPathColor(gantt.getTaskPathKind());
 		if (gantt.isLateTasksVisible() && isLate(impl))
-			return LATE_TASK_COLOR;
+			return lateTaskColor();
 		return null;
 	}
 
