@@ -1365,15 +1365,54 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		stop = DateTime.closestDate(stop);
 		stop = Math.min(stop,getEnd());
 		long updatedStop = stop;
-		updateAssignmentCompletionBoundary(assignment -> assignment.setStop(updatedStop));
+		updateAssignmentCompletionBoundary(
+			assignment -> assignment.setStop(contourDateWithoutSplits(assignment, updatedStop)));
 
 	}
 	/**
 	 * @return
 	 */
 	public long getResume() {
-		return TaskAssignmentRollup.earliestResume(getAssignments());
+		long earliest = Long.MAX_VALUE;
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			long resume = !isFlatInsideSplit(assignment) || assignment.getPercentComplete() == 0.0D ? assignment.getResume()
+				: Math.max(progressDateAroundSplits(assignment, false), assignment.getDependencyStart());
+			earliest = Math.min(earliest, resume);
+		}
+		return earliest;
 	}
+
+	/**
+	 * A split made on the task keeps its gaps on the task, and the contour of each assignment stays flat and
+	 * holds only working time. The task's gaps must then be added to turn assignment progress into a date.
+	 * A contour that was shaped by an import or by an assignment split already contains the gaps.
+	 */
+	private boolean isFlatInsideSplit(Assignment assignment) {
+		return !taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
+			&& !Duration.isElapsed(getRawDuration())
+			&& !assignment.getWorkContour().isPersonal() && !assignment.hasImportedTimephasedWork();
+	}
+
+	private long progressDateAroundSplits(Assignment assignment, boolean useSooner) {
+		return addWorkAroundAnchoredGaps(assignment.getEffectiveWorkCalendar(), getStart(), assignment.getStart(),
+			assignment.getActualDuration(), useSooner, taskSplitIntervals);
+	}
+
+	/** The date on the flat contour that has the same working time before it as a date on the split task. */
+	private long contourDateWithoutSplits(Assignment assignment, long date) {
+		long start = assignment.getStart();
+		if (date <= start || !isFlatInsideSplit(assignment)) return date;
+		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
+		long working = calendar.compare(date, start, false);
+		for (TaskSplitInterval gap : taskSplitIntervals) {
+			long gapStart = Math.max(start, getStart() + gap.startOffset());
+			long gapEnd = Math.min(date, getStart() + gap.endOffset());
+			if (gapEnd > gapStart) working -= calendar.compare(gapEnd, gapStart, false);
+		}
+		return calendar.add(start, Math.max(0L, working), true);
+	}
+
 	/**
 	 * @param resume
 	 */
@@ -2021,7 +2060,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	/** The working cursor can advance independently; gap offsets always belong to the task start. */
 	private long addWorkAroundAnchoredGaps(long anchor, long position, long remaining, boolean useSooner,
 			List<TaskSplitInterval> gaps) {
-		WorkCalendar calendar = getEffectiveWorkCalendar();
+		return addWorkAroundAnchoredGaps(getEffectiveWorkCalendar(), anchor, position, remaining, useSooner, gaps);
+	}
+
+	private static long addWorkAroundAnchoredGaps(WorkCalendar calendar, long anchor, long position, long remaining,
+			boolean useSooner, List<TaskSplitInterval> gaps) {
 		for (TaskSplitInterval split : gaps) {
 			long gapStart = anchor + split.startOffset();
 			long gapEnd = anchor + split.endOffset();
@@ -2877,7 +2920,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				stop = Math.min(stop, schedule.getEarliestStop());
 			}
 		} else {
-			stop = TaskAssignmentRollup.earliestStop(getAssignments());
+			for (Association association : getAssignments()) {
+				Assignment assignment = (Assignment) association;
+				long assignmentStop = assignment.getEarliestStop();
+				if (assignmentStop != 0L && isFlatInsideSplit(assignment))
+					assignmentStop = progressDateAroundSplits(assignment, true);
+				stop = Math.min(stop, assignmentStop);
+			}
 		}
 		return stop;
 	}
