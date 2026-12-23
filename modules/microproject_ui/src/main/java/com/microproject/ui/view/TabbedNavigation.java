@@ -25,10 +25,8 @@ package com.microproject.ui.view;
 
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.MouseEvent;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +43,6 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JTabbedPane;
 import javax.swing.JToolBar;
-import javax.swing.JToolTip;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 
@@ -55,7 +52,6 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.help.HelpUtil;
-import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuTextKeys;
@@ -148,11 +144,11 @@ public class TabbedNavigation implements MenuActionConstants, Serializable {
 				component = dummy();
 			component.setBorder(BorderFactory.createEmptyBorder());
 			if (!(Environment.isNewLaf() || FlatLafSupport.isFlatLafLookAndFeel())) component.setOpaque(false);
-			String text = HyperLinkToolTip.extractTip(b.getToolTipText());
+			String text = b.getToolTipText();
 			tabbedPane.addTab(text,component);
 			if (action == menuManager.getActionFromId(ACTION_RESOURCES))
 				this.resourceTabCount = tabCount;
-			tabbedPane.setToolTipTextAt(tabCount, text); // don't use version with F1
+			tabbedPane.setToolTipTextAt(tabCount, text);
 			actions.add(action);
 			tabCount++;
 		}
@@ -221,27 +217,13 @@ public class TabbedNavigation implements MenuActionConstants, Serializable {
 	}
 
 	private JComponent tracking() {
-		final JButton p = new JButton(Messages.getString("Spreadsheet.Task.tracking"), IconManager.getIcon("print.down")) {
-			public Point getToolTipLocation(MouseEvent event) {
-				return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.touchingLocation(this) : super.getToolTipLocation(event);
-			}
-
-			public JToolTip createToolTip() {
-				return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.createFor(this) : super.createToolTip();
-			}
-
-		};
+		final JButton p = new JButton(Messages.getString("Spreadsheet.Task.tracking"), IconManager.getIcon("print.down"));
 
 
 		p.setHorizontalTextPosition(AbstractButton.LEADING);
 		String name = "SFTracking";
 		String s = menuManager.getString(name + MenuTextKeys.TOOLTIP_SUFFIX);
 		if (s != null) {
-			String help = menuManager.getStringOrNull(name+MenuTextKeys.HELP_SUFFIX);
-			String demo = menuManager.getStringOrNull(name+MenuTextKeys.DEMO_SUFFIX);
-			String doc = menuManager.getStringOrNull(name+MenuTextKeys.DOC_SUFFIX);
-			if (doc != null)
-				s = HyperLinkToolTip.helpTipText(s,help,demo, doc);
 			p.setToolTipText(s);
 		}
 		p.addActionListener(new ActionListener() {

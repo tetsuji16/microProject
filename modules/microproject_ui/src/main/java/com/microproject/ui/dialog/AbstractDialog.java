@@ -30,7 +30,6 @@ import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Frame;
-import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
@@ -48,12 +47,10 @@ import javax.swing.JOptionPane;
 import javax.swing.JRadioButton;
 import javax.swing.JRootPane;
 import javax.swing.JScrollPane;
-import javax.swing.JToolTip;
 import javax.swing.KeyStroke;
 
 
 import com.microproject.ui.help.HelpUtil;
-import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
@@ -413,14 +410,6 @@ public abstract class AbstractDialog extends FlatLafDialog {
 			this.setToolTipText(tooltip);
 			addMouseListener(this);
 		}
-		public Point getToolTipLocation(MouseEvent event) { // the tip MUST be touching the button if html because you can click on links
-			return new Point(getWidth()-2, -20);
-		}
-
-		public JToolTip createToolTip() {
-				return HyperLinkToolTip.createFor(this);
-		}
-
 		public void mouseClicked(MouseEvent e) {
 			if (e.getClickCount() == 2) {
 				bind(false);
