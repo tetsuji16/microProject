@@ -90,7 +90,7 @@ public final class MicrosoftProjectGanttTheme {
 		if ("Bar.baseline".equals(id) || id.startsWith("Bar.baseline"))
 			return baseline();
 		if ("Bar.critical".equals(id))
-			return CRITICAL;
+			return statusColor == null ? CRITICAL : statusColor;
 		if ("Link.link1".equals(id))
 			return dependency();
 		return statusColor == null ? TASK : statusColor;

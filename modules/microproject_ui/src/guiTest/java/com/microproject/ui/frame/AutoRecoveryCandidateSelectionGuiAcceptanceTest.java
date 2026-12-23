@@ -31,8 +31,6 @@ import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.awt.Robot;
 import java.awt.event.KeyEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -91,22 +89,23 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 		return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
 	}
 
-	/** WINDOW_OPENED can precede focus; do not send real input to some other window. */
-	private static void escapeWhenFocused(JDialog dialog, Robot robot) {
-		Runnable escape = () -> {
+	/**
+	 * Java can report the dialog as focused while Windows still has another application in the foreground
+	 * (#2950), and Escape then never reaches the dialog. Click its title bar first, as a user would.
+	 */
+	private static void escapeAfterClick(JDialog dialog, Robot robot) {
+		java.awt.Point origin = dialog.getLocationOnScreen();
+		robot.mouseMove(origin.x + dialog.getWidth() / 2, origin.y + 12);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		// Let the event thread run so that Windows can activate the dialog before the key.
+		javax.swing.Timer escape = new javax.swing.Timer(300, event -> {
+			if (!dialog.isShowing()) return;
 			robot.keyPress(KeyEvent.VK_ESCAPE);
 			robot.keyRelease(KeyEvent.VK_ESCAPE);
-		};
-		if (dialog.isFocused()) {
-			escape.run();
-		} else {
-			dialog.addWindowFocusListener(new WindowAdapter() {
-				@Override public void windowGainedFocus(WindowEvent event) {
-					dialog.removeWindowFocusListener(this);
-					escape.run();
-				}
-			});
-		}
+		});
+		escape.setRepeats(false);
+		escape.start();
 	}
 
 	/** Runs one startup offer; the script sees each dialog and answers it on the EDT. */
@@ -168,7 +167,7 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 				assertTrue(shown.contains("Plan.mpo"), shown);
 				assertEquals(UsabilityStrings.text("recovery.discard.cancel"), dialog.getRootPane().getDefaultButton().getText());
 				if (step[0] == 1) button(dialog, UsabilityStrings.text("recovery.discard.cancel")).doClick();
-				else if (step[0] == 2) escapeWhenFocused(dialog, robot);
+				else if (step[0] == 2) escapeAfterClick(dialog, robot);
 				else dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
 			}
 		});
