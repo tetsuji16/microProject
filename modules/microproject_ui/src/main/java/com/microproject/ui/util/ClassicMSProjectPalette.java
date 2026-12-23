@@ -128,7 +128,7 @@ public class ClassicMSProjectPalette implements GanttColorPalette {
 
     @Override
     public Color getCriticalTaskColor() {
-        return MicrosoftProjectGanttTheme.CRITICAL;
+        return MicrosoftProjectGanttTheme.critical();
     }
 
     @Override

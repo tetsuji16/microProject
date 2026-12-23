@@ -18,6 +18,8 @@ public final class MicrosoftProjectGanttTheme {
 	public static final Color SUMMARY = new Color(0x404040);
 	public static final Color BASELINE = new Color(0x7F7F7F);
 	public static final Color CRITICAL = new Color(0xC00000);
+	/** {@link #CRITICAL} is too dark to stand out on the dark chart. */
+	private static final Color DARK_RED = new Color(0xE5484D);
 	public static final Color ASSIGNMENT = new Color(0x70AD47);
 	public static final Color DEPENDENCY = new Color(0x404040);
 	public static final Color PROJECT_LINE = new Color(0xC00000);
@@ -58,6 +60,15 @@ public final class MicrosoftProjectGanttTheme {
 		return dark() ? new Color(0x4A4E55) : SUMMARY_BACKGROUND;
 	}
 
+	/** The default colour of critical tasks. */
+	public static Color critical() {
+		return dark() ? DARK_RED : CRITICAL;
+	}
+
+	public static Color projectLine() {
+		return dark() ? DARK_RED : PROJECT_LINE;
+	}
+
 	public static Color dependency() {
 		return dark() ? new Color(0xB4B9C0) : DEPENDENCY;
 	}
@@ -90,7 +101,7 @@ public final class MicrosoftProjectGanttTheme {
 		if ("Bar.baseline".equals(id) || id.startsWith("Bar.baseline"))
 			return baseline();
 		if ("Bar.critical".equals(id))
-			return statusColor == null ? CRITICAL : statusColor;
+			return statusColor == null ? critical() : statusColor;
 		if ("Link.link1".equals(id))
 			return dependency();
 		return statusColor == null ? TASK : statusColor;
