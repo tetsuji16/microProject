@@ -76,23 +76,13 @@ package com.microproject.ui.menu.resource;
 import java.awt.Event;
 import java.awt.event.KeyEvent;
 import java.net.URL;
-import java.util.List;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 
-import javax.swing.AbstractButton;
 import javax.swing.Action;
-import javax.swing.Box;
-import javax.swing.ButtonGroup;
 import javax.swing.ImageIcon;
-import javax.swing.JCheckBoxMenuItem;
-import javax.swing.JComponent;
 import javax.swing.JMenu;
-import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
-import javax.swing.JPopupMenu;
-import javax.swing.JRadioButtonMenuItem;
-import javax.swing.JSeparator;
 import javax.swing.KeyStroke;
 
 import com.microproject.ui.menu.ExtButtonFactory;
@@ -100,30 +90,21 @@ import com.microproject.ui.diagnostics.UiButtonDiagnostics;
 import com.microproject.util.ClassLoaderUtils;
 
 /**
- * This class represents a menu factory which builds
- * menubars and menus from the content of a resource file.<br>
+ * This class builds menu items from the content of a resource file.<br>
  *
- * The resource entries format is (for a menubar named 'MenuBar'):<br>
+ * The resource entries format is (for an item named 'Item1'):<br>
  * <pre>
- *   MenuBar           = Menu1 Menu2 ...
- *
- *   Menu1.type        = RADIO | CHECK | MENU | ITEM
- *   Menu1             = Item1 Item2 - Item3 ...
- *   Menu1.text        = text 
- *   Menu1.icon        = icon_name 
- *   Menu1.mnemonic    = mnemonic 
- *   Menu1.accelerator = accelerator
- *   Menu1.action      = action_name
- *   Menu1.selected    = true | false
- *   Menu1.enabled     = true | false
- *   ...
+ *   Item1.text        = text
+ *   Item1.icon        = icon_name
+ *   Item1.mnemonic    = mnemonic
+ *   Item1.accelerator = accelerator
+ *   Item1.action      = action_name
+ *   Item1.enabled     = true | false
  * mnemonic is a single character
  * accelerator is of the form: mod+mod+...+X
  *   where mod is Shift, Meta, Alt or Ctrl
- * '-' represents a separator
  * </pre>
- * All entries are optional except the '.type' entry
- * Consecutive RADIO items are put in a ButtonGroup
+ * All entries are optional except the '.text' entry
  *
  * @author <a href="mailto:stephane@hillion.org">Stephane Hillion</a>
  * @version $Id: MenuFactory.java,v 1.1 2007/08/15 23:28:28 suricate Exp $
@@ -131,19 +112,10 @@ import com.microproject.util.ClassLoaderUtils;
 public class MenuFactory extends ResourceManager {
     // Constants
     //
-    private final static String TYPE_MENU          = "MENU";
-    private final static String TYPE_ITEM          = "ITEM";
-    private final static String TYPE_RADIO         = "RADIO";
-    private final static String TYPE_CHECK         = "CHECK";
-    private final static String SEPARATOR          = "-";
-    private final static String GLUE          = ">";
-
-    private final static String TYPE_SUFFIX        = ".type";
     protected final static String TEXT_SUFFIX        = ".text";
     private final static String MNEMONIC_SUFFIX    = ".mnemonic";
     private final static String ACCELERATOR_SUFFIX = ".accelerator";
     private final static String ACTION_SUFFIX      = ".action";
-    private final static String SELECTED_SUFFIX    = ".selected";
     private final static String ENABLED_SUFFIX     = ".enabled";
     private final static String ICON_SUFFIX        = ".icon";
 
@@ -152,12 +124,6 @@ public class MenuFactory extends ResourceManager {
      */
     private ActionMap actions;
 	protected ClassLoader classLoader;  //LC MODIF
-
-    /**
-     * The current radio group
-     */
-    private ButtonGroup buttonGroup;
-
     /**
      * Creates a new menu factory
      * @param rb the resource bundle that contains the menu bar
@@ -167,132 +133,7 @@ public class MenuFactory extends ResourceManager {
     public MenuFactory(ActionMap am, ResourceBundle...rb) {
         super(rb);
         actions = am;
-	buttonGroup = null;
 	classLoader=ClassLoaderUtils.getLocalClassLoader(); //LC MODIF
-    }
-
-    /**
-     * Creates and returns a swing menu bar
-     * @param name the name of the menu bar in the resource bundle
-     * @throws MissingResourceException if one of the keys that compose the
-     *         menu is missing.
-     *         It is not thrown if the mnemonic, the accelerator and the
-     *         action keys are missing
-     * @throws ResourceFormatException if the mnemonic is not a single
-     *         character and if the accelerator is malformed
-     * @throws MissingListenerException if an item action is not found in the
-     *         action map
-     */
-    public JMenuBar createJMenuBar(String name)
-	throws MissingResourceException,
-               ResourceFormatException,
-	       MissingListenerException {
-        JMenuBar result = new JMenuBar();
-        List<String> menus  = getStringList(name);
-        for (String x : menus) {
-            result.add(createJMenuComponent(x));
-        }
-        return result;
-    }
-
-    public JPopupMenu createJPopupMenuBar(String name)
-	throws MissingResourceException,
-               ResourceFormatException,
-	       MissingListenerException {
-        JPopupMenu result = new JPopupMenu();
-        List<String> menus  = getStringList(name);
-        for (String x : menus) {
-            result.add(createJMenuComponent(x));
-        }
-        return result;
-    }
-
-    /**
-     * Creates and returns a menu item or a separator
-     * @param name the name of the menu item or "-" to create a separator
-     * @throws MissingResourceException if key is not the name of a menu item.
-     *         It is not thrown if the mnemonic, the accelerator and the
-     *         action keys are missing
-     * @throws ResourceFormatException in case of malformed entry
-     * @throws MissingListenerException if an item action is not found in the
-     *         action map
-     */
-    protected JComponent createJMenuComponent(String name)
-	throws MissingResourceException,
-	       ResourceFormatException,
-	       MissingListenerException {
-    	if (name.equals(GLUE)) {
-    	    buttonGroup = null;
-    	    return (JComponent) Box.createHorizontalGlue();
-    	}
-	if (name.equals(SEPARATOR)) {
-	    buttonGroup = null;
-	    return new JSeparator();
-	}
-        String     type = getString(name+TYPE_SUFFIX);
-        JComponent item = null;
-
-	if (type.equals(TYPE_RADIO)) {
-	    if (buttonGroup == null) {
-		buttonGroup = new ButtonGroup();
-	    }
-	} else {
-	    buttonGroup = null;
-	}
-
-        if (type.equals(TYPE_MENU)) {
-            item = createJMenu(name);
-        } else if (type.equals(TYPE_ITEM)) {
-            item = createJMenuItem(name);
-        } else if (type.equals(TYPE_RADIO)) {
-            item = createJRadioButtonMenuItem(name);
-	    buttonGroup.add((AbstractButton)item);
-        } else if (type.equals(TYPE_CHECK)) {
-            item = createJCheckBoxMenuItem(name);
-        } else {
-	    throw new ResourceFormatException("Malformed resource",
-					      bundleNames,
-					      name+TYPE_SUFFIX);
-	}
-	
-        return item;
-    }
-
-    /**
-     * Creates and returns a new swing menu
-     * @param name the name of the menu bar in the resource bundle
-     * @throws MissingResourceException if one of the keys that compose the
-     *         menu is missing.
-     *         It is not thrown if the mnemonic, the accelerator and the
-     *         action keys are missing
-     * @throws ResourceFormatException if the mnemonic is not a single
-     *         character.
-     * @throws MissingListenerException if a item action is not found in the
-     *         action map.
-     */
-    public JMenu createJMenu(String name)
-	throws MissingResourceException,
-	       ResourceFormatException,
-	       MissingListenerException {
-        JMenu result = new JMenu(getString(name+TEXT_SUFFIX));
-        initializeJMenuItem(result, name);
-
-        List<String> items = getStringList(name);
-        for (String itemName : items) {
-        	
-        	JComponent item= createJMenuComponent(itemName);
-        	// I added the possibility of having an invisible menu item. This is needed to handle radio button groups that have a "none" option.  Aside from
-        	// its initial state, a button group must always have a selected item.  By creating an invisible item, I can essentially select "none" by selecting
-        	// the invisible one
-			boolean visible = true;
-			try {
-				visible = getBoolean(itemName + ExtButtonFactory.VISIBLE_SUFFIX);
-			} catch (MissingResourceException e) {
-			}
-			if (visible)
-				result.add(item);
-        }
-        return result;
     }
 
     /**
@@ -313,64 +154,6 @@ public class MenuFactory extends ResourceManager {
 	       MissingListenerException {
         JMenuItem result = new JMenuItem(getString(name+TEXT_SUFFIX));
         initializeJMenuItem(result, name);
-        return result;
-    }
-
-    /**
-     * Creates and returns a new swing radio button menu item
-     * @param name the name of the menu item
-     * @throws MissingResourceException if one of the keys that compose the
-     *         menu item is missing.
-     *         It is not thrown if the mnemonic, the accelerator and the
-     *         action keys are missing
-     * @throws ResourceFormatException if the mnemonic is not a single
-     *         character.
-     * @throws MissingListenerException if then item action is not found in
-     *         the action map.
-     */
-    public JRadioButtonMenuItem createJRadioButtonMenuItem(String name)
-	throws MissingResourceException,
-	       ResourceFormatException,
-	       MissingListenerException {
-        JRadioButtonMenuItem result;
-	result = new JRadioButtonMenuItem(getString(name+TEXT_SUFFIX));
-        initializeJMenuItem(result, name);
-
-        // is the item selected?
-	try {
-	    result.setSelected(getBoolean(name+SELECTED_SUFFIX));
-	} catch (MissingResourceException e) {
-	}
-	
-        return result;
-    }
-
-    /**
-     * Creates and returns a new swing check box menu item
-     * @param name the name of the menu item
-     * @throws MissingResourceException if one of the keys that compose the
-     *         menu item is missing.
-     *         It is not thrown if the mnemonic, the accelerator and the
-     *         action keys are missing
-     * @throws ResourceFormatException if the mnemonic is not a single
-     *         character.
-     * @throws MissingListenerException if then item action is not found in
-     *         the action map.
-     */
-    public JCheckBoxMenuItem createJCheckBoxMenuItem(String name)
-	throws MissingResourceException,
-	       ResourceFormatException,
-	       MissingListenerException {
-        JCheckBoxMenuItem result;
-        result = new JCheckBoxMenuItem(getString(name+TEXT_SUFFIX));
-        initializeJMenuItem(result, name);
-
-        // is the item selected?
-	try {
-	    result.setSelected(getBoolean(name+SELECTED_SUFFIX));
-	} catch (MissingResourceException e) {
-	}
-	
         return result;
     }
 
