@@ -295,7 +295,7 @@ subprojects {
 		// recurses via StackWalker on modern JDKs (StackOverflowError in
 		// Configuration.getInstance / Digester config parse), which breaks .pod loading.
 		// log4j-api is kept (POI needs it); jcl-over-slf4j replaces commons-logging and
-		// routes to slf4j-simple (issue #154).
+		// routes to slf4j-jdk14 (issue #154).
 		exclude(group = "org.apache.logging.log4j", module = "log4j-core")
 		exclude(group = "ch.qos.logback", module = "logback-classic")
 		exclude(group = "commons-logging", module = "commons-logging")
@@ -681,7 +681,10 @@ tasks.register("verifyDependencyAllowlist") {
             }
         }
 
-        val forbiddenBackends = setOf("ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core")
+        // slf4j-jdk14 is the only SLF4J backend; a second one would split the log (#1970).
+        val forbiddenBackends = setOf(
+            "ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core", "org.slf4j:slf4j-simple"
+        )
         subprojects.forEach { module ->
             val resolved = runtimeClasspathOf(module).map { (id, _) -> id }.filter { it.isNotEmpty() }.toSet()
             require(resolved.intersect(forbiddenBackends).isEmpty()) {
@@ -694,8 +697,8 @@ tasks.register("verifyDependencyAllowlist") {
             require(forbiddenReportEngines.isEmpty()) {
                 "Removed Jasper report engine resolved for ${module.name}: $forbiddenReportEngines"
             }
-            val simpleBackends = resolved.filter { it == "org.slf4j:slf4j-simple" }
-            require(simpleBackends.size <= 1) { "Duplicate slf4j-simple backend in ${module.name}" }
+            val jdkBackends = resolved.filter { it == "org.slf4j:slf4j-jdk14" }
+            require(jdkBackends.size <= 1) { "Duplicate slf4j-jdk14 backend in ${module.name}" }
         }
     }
 }
