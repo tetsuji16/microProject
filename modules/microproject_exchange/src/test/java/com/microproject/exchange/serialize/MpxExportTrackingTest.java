@@ -1114,8 +1114,8 @@ class MpxExportTrackingTest {
 		String[] oneGap = {"06/01/2006 08:00-11/01/2006 17:00", "13/01/2006 08:00-20/01/2006 17:00"};
 		String[] twoGaps = {"06/01/2006 08:00-09/01/2006 17:00", "16/01/2006 08:00-20/01/2006 17:00",
 			"25/01/2006 08:00-27/01/2006 17:00"};
-		// Placeholder assignment Work and ActualWork in hours as stored in the MPP (80 hours per task).
-		// These tasks have no resource, so Project itself shows Task Work 0; #2901 tracks that difference.
+		// The MPP stores 80 hours on a placeholder assignment, but these tasks have no resource, so
+		// Project shows Task Work 0 (#2901). The placeholder hours are the completed duration.
 		long[] actualHours = {0, 8, 32, 40, 80, 0, 8, 16, 24, 56, 64, 80};
 		long hour = 60L * 60L * 1000L;
 		NormalTask unsplit = taskNamed(project, "Task 1");
@@ -1128,8 +1128,19 @@ class MpxExportTrackingTest {
 			assertEquals(List.of(expected), workRanges(task), label + " work ranges");
 			assertEquals(expected.length - 1, task.getImportedTaskSplitIntervals().size(), label + " imported gaps");
 			assertTrue(task.getManualTaskSplitIntervals().isEmpty(), label + " gaps keep import provenance");
-			assertEquals(80L * hour, task.getWork(null), label + " work");
-			assertEquals(actualHours[uid - 2] * hour, task.getActualWork(null), label + " actual work");
+			assertEquals(0L, task.getWork(null), label + " work");
+			assertEquals(0L, task.getActualWork(null), label + " actual work");
+			assertEquals(0L, task.getRemainingWork(), label + " remaining work");
+			assertEquals(80L * hour, task.getDurationMillis(), label + " duration");
+			assertEquals(actualHours[uid - 2] / 80D, task.getPercentComplete(), 0.005D, label + " progress");
+			long[] completed = new long[1];
+			long stop = task.getStop();
+			task.consumeIntervals(span -> {
+				if (span.getStart() < stop) completed[0] += task.getEffectiveWorkCalendar()
+					.compare(Math.min(span.getEnd(), stop), span.getStart(), false);
+			});
+			assertEquals(actualHours[uid - 2] * hour, completed[0], label + " working time before the stop");
+			if (actualHours[uid - 2] == 80) assertEquals(task.getEnd(), stop, label + " completed stop");
 			assertEquals(uid <= 6 ? "20/01/2006 17:00" : "27/01/2006 17:00", splitDate(task.getEnd()), label + " finish");
 		}
 	}

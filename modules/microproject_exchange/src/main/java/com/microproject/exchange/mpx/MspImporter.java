@@ -1195,7 +1195,37 @@ public class MspImporter {
 		return mpxTask.getBaselineDuration(snapshotId);
 	}
 	
-	/** Only a lone, unstarted, explicitly zero-effort placeholder can encode schedule instead of labor. */
+	/**
+	 * MPP stores the shape of a split task without resources as duration-based work on a placeholder
+	 * assignment, while the task's own Work is an explicit zero (#2901). The gaps are already on the task.
+	 */
+	private boolean scheduleOnlyMppSplit(org.mpxj.Task source, ResourceAssignment row, NormalTask task) {
+		return reader instanceof MPPReader && isUnassignedAssignment(row) && source.getResourceAssignments().size() == 1
+			&& !source.getSummary() && source.getChildTasks().isEmpty() && !source.getExternalTask()
+			&& !task.isSubproject() && !task.getImportedTaskSplitIntervals().isEmpty() && task.getDurationMillis() > 0L
+			&& declaredMppTaskWork(source) instanceof Duration work && work.getDuration() == 0D
+			&& absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK))
+			&& absentOrZeroWork(source.getCachedValue(TaskField.REMAINING_WORK));
+	}
+
+	/**
+	 * Gives the flat zero-effort placeholder of a split task the progress of the task itself. The stored
+	 * actual duration is exact; the percentage is rounded, so it is only the fallback.
+	 */
+	private void restoreZeroEffortSplitProgress(org.mpxj.Task source, NormalTask task, Assignment placeholder) {
+		long duration = placeholder.getDurationMillis();
+		double fraction = source.getPercentageComplete() == null ? 0D : source.getPercentageComplete().doubleValue() / 100D;
+		if (fraction <= 0D || duration <= 0L) return;
+		if (fraction < 1D && source.getCachedValue(TaskField.ACTUAL_DURATION) instanceof Duration actual
+				&& actual.getDuration() > 0D) {
+			long completed = com.microproject.datatype.Duration.millis(
+				MpxUtils.toMillis(actual, MpxUtils.timeUnitDefaults(mpxProjectFile)));
+			if (Math.abs((double) completed / duration - fraction) <= 0.01D) fraction = (double) completed / duration;
+		}
+		placeholder.setPercentComplete(fraction);
+	}
+
+	/** Only a lone, explicitly zero-effort placeholder can encode schedule instead of labor. */
 	private boolean scheduleOnlySplit(org.mpxj.Task source, ResourceAssignment row, NormalTask task) {
 		if (!state.isMspdi() || state.isNativeMpoSnapshot() || row.getUniqueID() == null
 				|| !isUnassignedAssignment(row)) return false;
@@ -1204,31 +1234,36 @@ public class MspImporter {
 				|| !java.util.Objects.equals(raw.remainingWork(), 0L) || raw.intervals().isEmpty()) return false;
 		boolean shape = source.getResourceAssignments().size() == 1 && !source.getSummary()
 			&& source.getStart() != null && source.getFinish() != null && !task.isManuallyScheduled()
-			&& row.getActualStart() == null && row.getActualFinish() == null
+			&& (row.getActualStart() == null || row.getActualStart().equals(source.getStart()))
+			&& (row.getActualFinish() == null || row.getActualFinish().equals(source.getFinish()))
 			&& absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK))
 			&& absentOrZeroWork(source.getCachedValue(TaskField.REMAINING_WORK))
 			&& absentOrZeroWork(row.getCachedValue(AssignmentField.OVERTIME_WORK))
 			&& !hasRows(row.getRawTimephasedActualOvertimeWork()) && !hasRows(row.getRawTimephasedRemainingOvertimeWork())
-			&& !source.getExternalTask() && source.getActualStart() == null && source.getActualFinish() == null
-			&& source.getPercentageComplete() != null && source.getPercentageComplete().doubleValue() == 0D
+			&& !source.getExternalTask() && source.getPercentageComplete() != null
+			&& (source.getActualStart() == null || source.getActualStart().equals(source.getStart()))
+			&& (source.getActualFinish() == null || source.getActualFinish().equals(source.getFinish()))
 			&& source.getCachedValue(TaskField.WORK) instanceof Duration declared && declared.getDuration() == 0D
 			&& !task.getImportedTaskSplitIntervals().isEmpty() && raw.start() != null && raw.finish() != null
 			&& raw.start().longValue() == MpxDates.toModelWallTime(source.getStart())
 			&& raw.finish().longValue() == MpxDates.toModelWallTime(source.getFinish());
-		long total = 0L, previous = raw.start() == null ? 0L : raw.start();
+		long total = 0L, completed = 0L, previous = raw.start() == null ? 0L : raw.start();
 		if (shape) {
 			var calendar = task.getEffectiveWorkCalendar();
 			for (var interval : raw.intervals()) {
 				long working = calendar.compare(interval.finish(), interval.start(), false);
-				if (interval.type() != 1 || interval.start() < previous || interval.finish() > raw.finish()
+				// Completed rows (type 2) form a prefix; planned rows (type 1) follow them.
+				if (interval.type() == 2 && completed != total || interval.start() < previous || interval.finish() > raw.finish()
 						|| interval.omitted() && working != 0L || interval.work() > 0L && interval.work() != working) {
 					shape = false;
 					break;
 				}
 				total = Math.addExact(total, interval.work());
+				if (interval.type() == 2) completed = total;
 				previous = interval.finish();
 			}
-			shape &= total > 0L && total == task.getDurationMillis();
+			shape &= total > 0L && total == task.getDurationMillis()
+				&& Math.abs(100D * completed / total - source.getPercentageComplete().doubleValue()) <= 1D;
 		}
 		if (!shape && raw.intervals().stream().anyMatch(MpxImportState.RawMspdiWorkInterval::omitted))
 			throw new IllegalArgumentException("Missing MSPDI work value outside a proven nonworking split bucket");
@@ -1248,7 +1283,8 @@ public class MspImporter {
 				if (assignment == null)
 					throw new IllegalStateException("Task is missing its default assignment before source work import");
 				assignment.setWork(0L, null);
-				if (legacy == null && scheduleOnlySplit(mpxTask, mpxAssignment, (NormalTask) task)) {
+				if (legacy == null && (scheduleOnlySplit(mpxTask, mpxAssignment, (NormalTask) task)
+						|| scheduleOnlyMppSplit(mpxTask, mpxAssignment, (NormalTask) task))) {
 					// Task gaps already came from MPXJ's working periods. The positive buckets describe
 					// elapsed schedule, not resource effort. Do retain ordinary assignment identity/details.
 					assignment.setNotes(mpxAssignment.getNotes());
@@ -1299,11 +1335,14 @@ public class MspImporter {
 			&& sourceDuration.getDuration() > 0D;
 		if (!normalTask.isNormal() && !zeroDurationMilestone && !markedMilestone)
 			return;
+		boolean scheduleOnly = false;
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			if (mpxAssignment.getUniqueID() != null && legacyRows.containsKey(mpxAssignment.getUniqueID().longValue())) return;
-			if (!isUnassignedAssignment(mpxAssignment)
-					|| (com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment)
-						&& !scheduleOnlySplit(mpxTask, mpxAssignment, normalTask)))
+			boolean unassigned = isUnassignedAssignment(mpxAssignment);
+			boolean custom = com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment);
+			scheduleOnly = unassigned && custom && (scheduleOnlySplit(mpxTask, mpxAssignment, normalTask)
+				|| scheduleOnlyMppSplit(mpxTask, mpxAssignment, normalTask));
+			if (!unassigned || custom && !scheduleOnly)
 				return; // imported source work already shapes the default assignment
 			if (markedMilestone && (com.microproject.exchange.mpxj.MpxjApi.workContourId(mpxAssignment) != 0
 					|| hasExplicitCurrentWorkRows(mpxAssignment)))
@@ -1340,6 +1379,7 @@ public class MspImporter {
 		// preserve the old constructor-work fallback; an explicit zero sets the rate to zero.
 		if (work >= 0L && (sourceWork != null || work > 0L) && stretchedWork > 0L && stretchedWork != work)
 			assignment.forceUnits(assignment.getUnits() * work / stretchedWork);
+		if (scheduleOnly) restoreZeroEffortSplitProgress(mpxTask, normalTask, assignment);
 		// Keeping the total but discarding declared actual work would incorrectly turn it
 		// all into remaining work. Restore the flat assignment's completion prefix only
 		// when the explicitly stored totals and stop agree; leave contours and split tasks alone.
@@ -1683,7 +1723,7 @@ public class MspImporter {
 	private boolean restoreNativeZeroEffortSplit(org.mpxj.Task source, NormalTask task) {
 		if (!state.isNativeMpoSnapshot() || !task.isNormal() || task.isWbsParent() || task.isSubproject()
 				|| task.isExternal() || task.hasRealAssignments() || task.getImportedTaskSplitIntervals().isEmpty()
-				|| task.getWork(null) != 0L || task.getActualStart() != 0L || task.getPercentComplete() != 0D
+				|| task.getWork(null) != 0L
 				|| task.getAssignments().size() != 1 || source.getResourceAssignments().size() != 1) return false;
 		var row = source.getResourceAssignments().getFirst();
 		var raw = row.getUniqueID() == null ? null : state.getRawMspdiAssignmentWork(row.getUniqueID().longValue());
@@ -1695,6 +1735,12 @@ public class MspImporter {
 		Assignment assignment = task.findAssignment(ResourceImpl.getUnassignedInstance());
 		if (assignment == null) return false;
 		assignment.forceUnits(0D);
+		// Assignment progress resets the task percentages, which the native snapshot has already restored.
+		Double percentComplete = task.getImportedPercentCompleteOverride();
+		double percentWorkComplete = task.getPercentWorkComplete();
+		restoreZeroEffortSplitProgress(source, task, assignment);
+		task.restoreImportedPercentCompleteOverride(percentComplete);
+		task.setImportedPercentWorkComplete(percentWorkComplete);
 		return true;
 	}
 
