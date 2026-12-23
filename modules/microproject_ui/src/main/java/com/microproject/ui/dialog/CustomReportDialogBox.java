@@ -71,6 +71,7 @@ import org.jfree.data.gantt.TaskSeriesCollection;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.Dictionary;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.view.chart.ChartHelper;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
@@ -366,8 +367,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		dataset.addValue(work, "Work", "Project");
 		dataset.addValue(actualWork, "Actual Work", "Project");
 		dataset.addValue(remainingWork, "Remaining Work", "Project");
-		return ChartFactory.createBarChart("Work", "", "Hours", dataset,
-			PlotOrientation.VERTICAL, true, true, false);
+		return ChartHelper.useUiFont(ChartFactory.createBarChart("Work", "", "Hours", dataset,
+			PlotOrientation.VERTICAL, true, true, false));
 	}
 
 	static TaskAggregation aggregateTasks(List<? extends Task> visibleTasks) {
@@ -413,8 +414,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		TaskSeriesCollection dataset = new TaskSeriesCollection();
 		dataset.add(current);
 		dataset.add(baseline);
-		return ChartFactory.createGanttChart(t("report.comparisonTimeline"), t("Field.name"), "",
-			dataset, true, true, false);
+		return ChartHelper.useUiFont(ChartFactory.createGanttChart(t("report.comparisonTimeline"), t("Field.name"), "",
+			dataset, true, true, false));
 	}
 
 	private static void addScheduleTask(TaskSeries series, String taskName, long start, long finish) {

@@ -27,14 +27,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
@@ -56,11 +59,11 @@ class SplitTaskRecalculationTest {
 	private static final String DST_WEEKEND = "2026-03-06";
 
 	@ParameterizedTest
-	@ValueSource(strings = { MONDAY, TUESDAY })
-	void recalculateKeepsEverySegmentOfAnUnassignedThreeSegmentTask(String startDate) {
+	@CsvSource({ MONDAY + ", false", TUESDAY + ", false", MONDAY + ", true", TUESDAY + ", true" })
+	void recalculateKeepsEverySegmentOfAThreeSegmentTask(String startDate, boolean withResource) {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = newProject(undoController, startDate);
-		NormalTask task = splitTask(project, undoController);
+		NormalTask task = splitTask(project, undoController, withResource);
 		List<String> before = taskIntervals(task);
 		long finish = task.getEnd();
 		assertEquals(3, before.size());
@@ -72,12 +75,13 @@ class SplitTaskRecalculationTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { MONDAY, TUESDAY, DST_WEEKEND })
-	void predecessorPushMovesSegmentsTogetherAndKeepsGaps(String startDate) throws Exception {
+	@CsvSource({ MONDAY + ", false", TUESDAY + ", false", DST_WEEKEND + ", false",
+		MONDAY + ", true", TUESDAY + ", true", DST_WEEKEND + ", true" })
+	void predecessorPushMovesSegmentsTogetherAndKeepsGaps(String startDate, boolean withResource) throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = newProject(undoController, startDate);
 		NormalTask predecessor = autoTask(project, 2L);
-		NormalTask task = splitTask(project, undoController);
+		NormalTask task = splitTask(project, undoController, withResource);
 		List<long[]> before = intervals(task);
 		long finish = task.getEnd();
 		assertEquals(3, before.size());
@@ -116,12 +120,12 @@ class SplitTaskRecalculationTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(doubles = { 0.2D, 0.5D, 1.0D })
-	void recalculateKeepsAProgressedManualSplit(double percentComplete) {
+	@CsvSource({ "0.2, false", "0.5, false", "1.0, false", "0.2, true", "0.5, true", "1.0, true" })
+	void recalculateKeepsAProgressedManualSplit(double percentComplete, boolean withResource) {
 		for (String startDate : List.of(MONDAY, TUESDAY)) {
 			DataFactoryUndoController undoController = new DataFactoryUndoController();
 			Project project = newProject(undoController, startDate);
-			NormalTask task = splitTask(project, undoController);
+			NormalTask task = splitTask(project, undoController, withResource);
 			task.setPercentComplete(percentComplete);
 			List<String> before = taskIntervals(task);
 			long finish = task.getEnd();
@@ -130,27 +134,53 @@ class SplitTaskRecalculationTest {
 				project.recalculate();
 				assertEquals(finish, task.getEnd(), startDate + " pass " + pass);
 				assertEquals(before, taskIntervals(task), startDate + " pass " + pass);
+				if (percentComplete == 1.0D) assertEquals(task.getEnd(), task.getStop(), startDate + " pass " + pass);
 			}
+		}
+	}
+
+	/** Every assignment works around the same gaps; the latest one decides the finish (#2971). */
+	@ParameterizedTest
+	@CsvSource({ "0, 0, 0.0, 2026-12-16T17:00", "0, 1, 0.0, 2026-12-17T17:00", "1, 1, 0.0, 2026-12-17T17:00",
+		"0, 0, 0.5, 2026-12-16T17:00", "0, 1, 0.5, 2026-12-17T17:00", "1, 1, 0.5, 2026-12-17T17:00" })
+	void recalculateKeepsTheGapsForSeveralAndDelayedAssignments(long firstDelay, long secondDelay,
+			double percentComplete, String expectedFinish) {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		Project project = newProject(undoController, MONDAY);
+		NormalTask task = autoTask(project, 6L);
+		task.setEffortDriven(false);
+		assign(project, task, firstDelay * DAY);
+		assign(project, task, secondDelay * DAY);
+		splitTask(task, undoController);
+		project.recalculate();
+		if (percentComplete > 0D) task.setPercentComplete(percentComplete);
+		List<String> before = taskIntervals(task);
+		long expected = LocalDateTime.parse(expectedFinish).toInstant(ZoneOffset.UTC).toEpochMilli();
+		assertEquals(3, before.size());
+
+		for (int pass = 0; pass < 3; pass++) {
+			project.recalculate();
+			assertEquals(expected, task.getEnd(), "pass " + pass);
+			assertEquals(before, taskIntervals(task), "pass " + pass);
 		}
 	}
 
 	/** The fixture works on 12/7, 12/9 and 12/11-12/16, so progress must skip the gaps on 12/8 and 12/10 (#2933). */
 	@ParameterizedTest
-	@org.junit.jupiter.params.provider.CsvSource({
+	@CsvSource({
 		"0.2, 2026-12-09T09:36, false", "0.5, 2026-12-11T17:00, false", "1.0, 2026-12-16T17:00, false",
 		"0.2, 2026-12-09T09:36, true", "0.5, 2026-12-11T17:00, true", "1.0, 2026-12-16T17:00, true" })
 	void stopOfASplitTaskSkipsTheGaps(double percentComplete, String expectedStop, boolean withResource) {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = newProject(undoController, MONDAY);
-		NormalTask task = autoTask(project, 6L);
-		if (withResource) com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(task,
-			project.getResourcePool().newResourceInstance(), 1.0D, 0L, this);
-		splitTask(task, undoController);
+		NormalTask task = splitTask(project, undoController, withResource);
 		long work = task.getWork(null);
-		long expected = java.time.LocalDateTime.parse(expectedStop).toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+		long expected = LocalDateTime.parse(expectedStop).toInstant(ZoneOffset.UTC).toEpochMilli();
 
 		task.setPercentComplete(percentComplete);
 		assertEquals(expected, task.getStop());
+		// getCompletedThrough must match getStop for split tasks (issue #2972)
+		assertEquals(expected, task.getCompletedThrough(), "getCompletedThrough must skip gaps like getStop");
 		if (percentComplete == 1.0D) assertEquals(task.getEnd(), task.getStop());
 		assertTrue(task.getResume() >= task.getStop());
 		assertEquals(work * percentComplete, task.getActualWork(null), 1000D, "gaps must not become actual work");
@@ -159,6 +189,12 @@ class SplitTaskRecalculationTest {
 		task.setStop(expected);
 		assertEquals(expected, task.getStop(), "a stop date must read back unchanged");
 		assertEquals(percentComplete, task.getPercentComplete(), 1e-6D);
+
+		// setCompletedThrough round-trip for split tasks (issue #2972)
+		task.setPercentComplete(0D);
+		task.setCompletedThrough(expected);
+		assertEquals(expected, task.getCompletedThrough(), "setCompletedThrough must read back unchanged");
+		assertEquals(percentComplete, task.getPercentComplete(), 1e-6D);
 	}
 
 	/**
@@ -166,13 +202,13 @@ class SplitTaskRecalculationTest {
 	 * remaining 4.8 days inside the second work segment, inside the second gap, or after both gaps.
 	 */
 	@ParameterizedTest
-	@ValueSource(doubles = { 2.5D, 3.0D, 5.0D })
-	void dependencyMovesOnlyTheRemainingWorkOfAProgressedManualSplit(double predecessorDays) throws Exception {
+	@CsvSource({ "2.5, false", "3.0, false", "5.0, false", "2.5, true", "3.0, true", "5.0, true" })
+	void dependencyMovesOnlyTheRemainingWorkOfAProgressedManualSplit(double predecessorDays, boolean withResource) throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = newProject(undoController, MONDAY);
 		NormalTask predecessor = autoTask(project, 1L);
 		predecessor.setDuration((long) (predecessorDays * DAY));
-		NormalTask task = splitTask(project, undoController);
+		NormalTask task = splitTask(project, undoController, withResource);
 		task.setPercentComplete(0.2D);
 		project.recalculate();
 		List<String> original = taskIntervals(task);
@@ -268,7 +304,7 @@ class SplitTaskRecalculationTest {
 		// Invoke the same candidate/commit operations as forward calculation, without
 		// relying on the dependencies of the copied task in this model-level check.
 		long finish = target.calcOffsetFrom(dayStart, dayStart, true, true, true);
-		target.relocateUnassignedSplitGaps(dayStart);
+		target.relocateSplitGaps(dayStart);
 		target.getCurrentSchedule().setStart(dayStart);
 		target.getCurrentSchedule().setFinish(finish);
 		assertEquals(sourceWork, segmentAndGapWork(target),
@@ -309,8 +345,14 @@ class SplitTaskRecalculationTest {
 		return project;
 	}
 
-	private NormalTask splitTask(Project project, DataFactoryUndoController undoController) {
-		return splitTask(autoTask(project, 6L), undoController);
+	private NormalTask splitTask(Project project, DataFactoryUndoController undoController, boolean withResource) {
+		NormalTask task = autoTask(project, 6L);
+		if (withResource) assign(project, task, 0L);
+		return splitTask(task, undoController);
+	}
+
+	private void assign(Project project, NormalTask task, long delay) {
+		AssignmentService.getInstance().newAssignment(task, project.getResourcePool().newResourceInstance(), 1.0D, delay, this);
 	}
 
 	private NormalTask splitTask(NormalTask task, DataFactoryUndoController undoController) {

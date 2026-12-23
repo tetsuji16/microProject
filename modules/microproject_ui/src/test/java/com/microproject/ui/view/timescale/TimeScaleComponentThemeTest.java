@@ -67,9 +67,9 @@ class TimeScaleComponentThemeTest {
 		// Simulates three month labels at a dense zoom level. The middle label
 		// would overlap "Aug" and is omitted; "Oct" remains visible once its
 		// start clears the previous label's right edge plus the visual gap.
-		assertTrue(TimeScaleComponent.canPaintLabel(2.0d, 24.0d, Double.NEGATIVE_INFINITY));
-		assertFalse(TimeScaleComponent.canPaintLabel(14.0d, 24.0d, 26.0d));
-		assertTrue(TimeScaleComponent.canPaintLabel(31.0d, 24.0d, 26.0d));
+		assertTrue(TimeScaleComponent.canPaintLabel(2.0d, 24.0d, 20.0d, Double.NEGATIVE_INFINITY));
+		assertFalse(TimeScaleComponent.canPaintLabel(14.0d, 24.0d, 32.0d, 26.0d));
+		assertTrue(TimeScaleComponent.canPaintLabel(31.0d, 24.0d, 49.0d, 26.0d));
 	}
 
 	@Test
@@ -101,5 +101,18 @@ class TimeScaleComponentThemeTest {
 		assertEquals("12 (" + alternateDay + ")",
 			TimeScaleComponent.alternateDayLabel("12", start, end, hijrah));
 		assertEquals("12", TimeScaleComponent.alternateDayLabel("12", start, start + 12L * 60 * 60 * 1000, hijrah));
+	}
+
+	@Test
+	void everyWeekdayIsLabelledWhenItFitsItsCell() {
+		// One day is 15 pixels wide at "week > day" and a Japanese weekday takes 12 of them.
+		double previousEnd = Double.NEGATIVE_INFINITY;
+		for (int day = 0; day < 7; day++) {
+			double x = day * 15.0d + 2.0d;
+			assertTrue(TimeScaleComponent.canPaintLabel(x, 12.0d, (day + 1) * 15.0d, previousEnd), "day " + day);
+			previousEnd = x + 12.0d;
+		}
+		// A label reaching over its cell still keeps its distance.
+		assertFalse(TimeScaleComponent.canPaintLabel(17.0d, 14.0d, 30.0d, 14.0d));
 	}
 }
