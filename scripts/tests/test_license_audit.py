@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+from scripts.license_audit import tree_hashes
 
 from scripts.license_audit import keep_reviewed_rows, old_candidates, path_differences, strip_header
 from scripts.audit.openproj_java25_inventory import current_path
@@ -10,6 +12,12 @@ class LicenseAuditMappingTest(unittest.TestCase):
 			"modules/microproject_core/src/main/java/com/microproject/model/task/Task.java"
 		)
 		self.assertIn("openproj_core/src/com/projity/pm/task/Task.java", candidates)
+
+	def test_tree_paths_are_not_git_quoted_or_split_on_tabs(self):
+		name = "modules/日本語\tfixture.txt"
+		with patch("scripts.license_audit.git_bytes", return_value=b"100644 blob abcd\t" + name.encode() + b"\0") as git:
+			self.assertEqual({name: "abcd"}, tree_hashes("HEAD"))
+		git.assert_called_once_with("ls-tree", "-r", "-z", "HEAD")
 
 	@staticmethod
 	def _row(path, **values):

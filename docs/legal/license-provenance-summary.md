@@ -15,7 +15,7 @@
 | microproject_application | 21 | 0 | 0 | 0 | 0 | 0 | 21 |
 | microproject_contrib | 9 | 1 | 1 | 0 | 0 | 0 | 7 |
 | microproject_core | 1097 | 5 | 0 | 0 | 0 | 0 | 1092 |
-| microproject_exchange | 300 | 2 | 7 | 0 | 0 | 0 | 291 |
+| microproject_exchange | 301 | 2 | 7 | 0 | 0 | 0 | 292 |
 | microproject_reports | 26 | 0 | 0 | 0 | 0 | 0 | 26 |
 | microproject_ribbon | 15 | 0 | 0 | 0 | 0 | 0 | 15 |
 | microproject_ui | 1966 | 0 | 37 | 0 | 0 | 0 | 1929 |

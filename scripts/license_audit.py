@@ -134,10 +134,13 @@ def old_candidates(current: str) -> list[str]:
 
 def tree_hashes(ref: str) -> dict[str, str]:
     result: dict[str, str] = {}
-    for line in git("ls-tree", "-r", ref).splitlines():
-        match = re.match(r"\d+ blob ([0-9a-f]+)\t(.+)$", line)
-        if match:
-            result[match.group(2)] = match.group(1)
+    for entry in git_bytes("ls-tree", "-r", "-z", ref).split(b"\0"):
+        if not entry:
+            continue
+        metadata, path = entry.split(b"\t", 1)
+        _, kind, oid = metadata.split()
+        if kind == b"blob":
+            result[path.decode("utf-8")] = oid.decode("ascii")
     return result
 
 
