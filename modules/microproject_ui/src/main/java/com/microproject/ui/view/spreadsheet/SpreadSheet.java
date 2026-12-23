@@ -656,9 +656,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return;
 		clearSelection();
 		setRowHeaderSelectionActive(true);
-		getSelectionModel().setSelectionInterval(rows.getFirst(), rows.getFirst());
-		for (int i = 1; i < rows.size(); i++)
-			getSelectionModel().addSelectionInterval(rows.get(i), rows.get(i));
+		restoreSelectedRows(rows.stream().mapToInt(Integer::intValue).toArray());
 		if (getColumnCount() > 0)
 			getColumnModel().getSelectionModel().setSelectionInterval(0, getColumnCount() - 1);
 		scrollRectToVisible(getCellRect(rows.getFirst(), 0, true));
@@ -708,24 +706,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return;
 		clearSelection();
 		setRowHeaderSelectionActive(true);
-		boolean first = true;
-		int firstRow = -1;
-		for (Node node : nodes) {
-			int row = taskNodeToViewRow(node);
-			if (row < 0)
-				continue;
-			if (first) {
-				getSelectionModel().setSelectionInterval(row, row);
-				firstRow = row;
-				first = false;
-			} else {
-				getSelectionModel().addSelectionInterval(row, row);
-			}
-		}
-		if (!first && getColumnCount() > 0)
+		int[] rows = nodes.stream().mapToInt(this::taskNodeToViewRow).filter(row -> row >= 0).toArray();
+		if (rows.length == 0)
+			return;
+		restoreSelectedRows(rows);
+		if (getColumnCount() > 0)
 			getColumnModel().getSelectionModel().setSelectionInterval(0, getColumnCount() - 1);
-		if (firstRow >= 0)
-			scrollRectToVisible(getCellRect(firstRow, 0, true));
+		scrollRectToVisible(getCellRect(rows[0], 0, true));
 	}
 
 	/** Resolves a task's stable node identity through cache/model coordinates into the visible JTable row. */
@@ -1068,12 +1055,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			restoreSelectionByProjectionRowKeys(selectedRowKeys);
 		} else if (previousRows.length > 0) {
 			clearSelection();
-			for (int index = 0; index < previousRows.length; index++) {
-				if (index == 0)
-					getSelectionModel().setSelectionInterval(previousRows[index], previousRows[index]);
-				else
-					getSelectionModel().addSelectionInterval(previousRows[index], previousRows[index]);
-			}
+			restoreSelectedRows(previousRows);
 		}
 		return pasted;
 	}
@@ -1106,12 +1088,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 		}
 		clearSelection();
-		for (int i = 0; i < viewRows.size(); i++) {
-			if (i == 0)
-				getSelectionModel().setSelectionInterval(viewRows.getFirst(), viewRows.getFirst());
-			else
-				getSelectionModel().addSelectionInterval(viewRows.get(i), viewRows.get(i));
-		}
+		restoreSelectedRows(viewRows.stream().mapToInt(Integer::intValue).toArray());
 	}
 
 	private boolean isCompatibleResourcePasteBatch(List<Node> pastedNodes) {
@@ -2661,11 +2638,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	private void restoreTaskRowSelection(int[] selectedRows, int activeRow, int activeColumn) {
 		if (selectedRows == null || getSelection() == null)
 			return;
-		getSelectionModel().clearSelection();
-		for (int row : selectedRows) {
-			if (row >= 0 && row < getRowCount())
-				getSelectionModel().addSelectionInterval(row, row);
-		}
+		selectRowsFromAnchor(selectedRows, getSelectionModel().getAnchorSelectionIndex());
 		if (getSelectedRowCount() == 0) {
 			clearSelection();
 			return;
@@ -2683,11 +2656,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			int activeRow, int activeColumn) {
 		if (selectedRows == null || selectedColumns == null || getSelection() == null)
 			return;
-		getSelectionModel().clearSelection();
-		for (int row : selectedRows) {
-			if (row >= 0 && row < getRowCount())
-				getSelectionModel().addSelectionInterval(row, row);
-		}
+		selectRowsFromAnchor(selectedRows, getSelectionModel().getAnchorSelectionIndex());
 		getColumnModel().getSelectionModel().clearSelection();
 		for (int column : selectedColumns) {
 			if (column >= 0 && column < getColumnCount())
