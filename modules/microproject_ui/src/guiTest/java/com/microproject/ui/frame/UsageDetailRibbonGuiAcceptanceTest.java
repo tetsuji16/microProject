@@ -63,7 +63,6 @@ import com.microproject.util.UiServices;
 class UsageDetailRibbonGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -75,19 +74,16 @@ class UsageDetailRibbonGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
 
 	@Test
 	void costToggleLastRowGuardAndAddDetailsDialogWorkOnTaskUsage() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for usage ribbon coverage.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(project());
 		Robot robot = new GuiRobot();
@@ -143,12 +139,10 @@ class UsageDetailRibbonGuiAcceptanceTest {
 
 	@Test
 	void robotTogglesUsageGridlinesOnTopAndSplitWithoutChangingTheOtherPane() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for usage gridlines.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project();
 		var resource = project.getResourcePool().createScriptedResource();
@@ -172,7 +166,6 @@ class UsageDetailRibbonGuiAcceptanceTest {
 	@Test
 	void firstNativeSaveAsPersistsUsageGridlinesForNewAndImportedDocuments(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Save As.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		for (boolean imported : new boolean[] { false, true }) {
 			Project project = imported ? importedUsageProject(temp) : project();

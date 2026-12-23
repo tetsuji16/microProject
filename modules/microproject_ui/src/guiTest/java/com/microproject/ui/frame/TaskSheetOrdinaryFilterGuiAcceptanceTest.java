@@ -39,7 +39,6 @@ class TaskSheetOrdinaryFilterGuiAcceptanceTest {
     private MainRibbonFrame window;
     private GraphicManager manager;
     private Runnable restore;
-    private final boolean ribbonUi = Environment.isRibbonUI();
     private final boolean newLook = Environment.isNewLook();
 
     @AfterEach
@@ -48,7 +47,6 @@ class TaskSheetOrdinaryFilterGuiAcceptanceTest {
             if (restore != null) restore.run();
             if (manager != null) manager.cleanUp();
             if (window != null) window.dispose();
-            Environment.setRibbonUI(ribbonUi);
             Environment.setNewLook(newLook);
         });
     }
@@ -63,7 +61,6 @@ class TaskSheetOrdinaryFilterGuiAcceptanceTest {
         var b = task(project, "Alpha", 0);
         var c = task(project, "Middle", 1);
         SwingUtilities.invokeAndWait(() -> {
-            Environment.setRibbonUI(true);
             Environment.setNewLook(true);
             window = new MainRibbonFrame("Task filters", null);
             manager = new GraphicManager(window);

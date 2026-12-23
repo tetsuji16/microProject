@@ -42,7 +42,6 @@ class ProjectInformationDialogGuiAcceptanceTest {
 	private ProjectInformationDialog dialog;
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private RibbonDisplayMode previousRibbonDisplayMode;
@@ -53,7 +52,6 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		if (dialog != null) SwingUtilities.invokeAndWait(dialog::dispose);
 		if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
 		if (window != null) SwingUtilities.invokeAndWait(window::dispose);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
@@ -65,14 +63,12 @@ class ProjectInformationDialogGuiAcceptanceTest {
 	@ValueSource(strings = {"standard", "short", "explicit", "continuous", "explicit-midnight", "evening", "explicit-evening"})
 	void backwardFinishPhysicalEditAndAcceptKeepsSelectedWorkingDayAndSingleUndo(String mode) throws Exception {
 		boolean showTime = mode.startsWith("explicit");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop required");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		manager = StandaloneDesktopTestSupport.start(
 			() -> window = new MainRibbonFrame("microProject — Backward Finish Acceptance", null));
@@ -335,7 +331,6 @@ class ProjectInformationDialogGuiAcceptanceTest {
 
 	@Test
 	void projectInformationShowsAllTabsAndButtonsAfterResize() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
@@ -343,7 +338,6 @@ class ProjectInformationDialogGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for layout acceptance coverage.");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		manager = StandaloneDesktopTestSupport.start(
 			() -> window = new MainRibbonFrame("microProject — Project Information layout acceptance", null));

@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.model.task;
 
-import java.util.function.ToLongFunction;
 
 import com.microproject.association.Association;
 import com.microproject.model.assignment.Assignment;
@@ -37,20 +36,5 @@ final class TaskAssignmentRollup {
 		for (Association association : assignments)
 			result = Math.max(result, ((Assignment) association).getLaborUnits());
 		return result;
-	}
-
-	static long earliestResume(Iterable<Association> assignments) {
-		return earliestDate(assignments, Assignment::getResume);
-	}
-
-	static long earliestStop(Iterable<Association> assignments) {
-		return earliestDate(assignments, Assignment::getEarliestStop);
-	}
-
-	private static long earliestDate(Iterable<Association> assignments, ToLongFunction<Assignment> dateValue) {
-		long earliest = Long.MAX_VALUE;
-		for (Association association : assignments)
-			earliest = Math.min(earliest, dateValue.applyAsLong((Assignment) association));
-		return earliest;
 	}
 }

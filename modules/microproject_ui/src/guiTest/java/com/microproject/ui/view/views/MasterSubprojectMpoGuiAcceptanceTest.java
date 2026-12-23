@@ -90,7 +90,6 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 	private Gantt gantt;
 	private SpreadSheet sheet;
 	private boolean previousClientSide;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private UiServices.FileChooserProvider previousChooser;
 	private JobQueue previousJobQueue;
@@ -108,7 +107,6 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 			gantt.cleanUp();
 		SessionFactory.getInstance().setJobQueue(previousJobQueue);
 		Environment.setClientSide(previousClientSide);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		UiServices.setFileChooserProvider(previousChooser);
 	}
@@ -119,10 +117,8 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project child = newProject("Explicit MPO save child");
 		Task childTask = (Task) child.createLocalTaskNode(null).getImpl();
@@ -178,10 +174,8 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 	void realMpoChildIsVisibleInPersistedReadOnlyMasterGantt() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project child = newProject("Read-only MPO child");
 		Task crossProjectPredecessor = (Task) child.createLocalTaskNode(null).getImpl();
@@ -350,10 +344,8 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 	void masterTwoIndependentProjectsAndOpenedChildProduceFourDocumentWindows() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project child = newProject("Window navigation child");
 		((Task) child.createLocalTaskNode(null).getImpl()).setName("Child task");
@@ -438,10 +430,8 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 	void saveActionPersistsDirtyLinkedChildWhenMasterIsClean() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project child = newProject("Dirty child save source");
 		Task childTask = (Task) child.createLocalTaskNode(null).getImpl();

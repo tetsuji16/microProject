@@ -46,7 +46,6 @@ import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.JSplitPane;
 
-import javax.swing.JRadioButtonMenuItem;
 import javax.swing.SwingUtilities;
 import javax.swing.undo.UndoableEdit;
 
@@ -251,7 +250,6 @@ public class DocumentFrame extends NamedFrame implements
 	Workspace workspace;
 	FilterToolBarManager filterToolBarManager = null;
 	JobQueue jobQueue = null;
-	private JRadioButtonMenuItem menuItem = null;
 	public GraphicManager getGraphicManager() {
 		return graphicManager;
 	}
@@ -298,7 +296,7 @@ public class DocumentFrame extends NamedFrame implements
 
 		this.graphicManager = parentFrame;
 		this.menuManager = graphicManager.getMenuManager();
-		filterToolBarManager = Environment.isNewLook() ? FilterToolBarManager.create(menuManager) : graphicManager.getFilterToolBarManager();
+		filterToolBarManager = Environment.isNewLook() ? FilterToolBarManager.create(menuManager) : null;
 
 		this.project = project;
 		coord = new CoordinatesConverter(project);
@@ -361,11 +359,8 @@ public class DocumentFrame extends NamedFrame implements
 				if (GraphicManager.getLastWorkspace() == null) {
 					if (isEditingResourcePool()) {
 						activateResourceView();
-						getGraphicManager().setAllButResourceDisabled(true);
-
 					} else {
 						activateGanttView();
-						getGraphicManager().setAllButResourceDisabled(false);
 					}
 				}
 				getGraphicManager().setButtonState(null,project); // disable buttons at first
@@ -2761,24 +2756,9 @@ public class DocumentFrame extends NamedFrame implements
 		return activeTopView;
 	}
 
-	public void setMenuItem(JRadioButtonMenuItem mi) {
-		this.menuItem = mi;
-
-	}
-
-	public JRadioButtonMenuItem getMenuItem() {
-		return menuItem;
-	}
 	public void setActive(boolean active) {
 		super.setActive(active);
 		if (active) refreshTaskGuide();
-		if (isEditingResourcePool()) {
-			getGraphicManager().setAllButResourceDisabled(true);
-
-		} else {
-			getGraphicManager().setAllButResourceDisabled(false);
-		}
-
 	}
 
 	boolean isEditingResourcePool() {

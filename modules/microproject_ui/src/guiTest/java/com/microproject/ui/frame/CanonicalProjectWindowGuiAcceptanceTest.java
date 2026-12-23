@@ -60,7 +60,6 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	private FrameManager frameManager;
 	private GraphicManager graphicManager;
 	private Path file;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private Runnable restoreHiddenFilter;
 
@@ -70,16 +69,13 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		if (graphicManager != null) SwingUtilities.invokeAndWait(() -> graphicManager.cleanUp());
 		if (window != null) SwingUtilities.invokeAndWait(() -> window.dispose());
 		if (file != null) Files.deleteIfExists(file);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 	}
 
 	@Test
 	void robotFocusesTheExistingFrameForAnEquivalentCanonicalPath() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		file = Files.createTempFile("canonical-window-", ".mpo");
 		Project first = project("Canonical project", file.toRealPath().toString());
@@ -118,9 +114,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	@Test
 	void fullRibbonWindowShowsAnEmptyTaskBetweenTwoTasks() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		file = Files.createTempFile("empty-middle-task-", ".mpo");
 		Project project = project("Empty middle task", file.toRealPath().toString());
@@ -201,9 +195,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	@Test
 	void robotCtrlDeleteClearsSelectedFieldWithoutDeletingItsTaskAndSupportsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project("Ctrl Delete", null);
 		NormalTask task = project.createScriptedTask();
@@ -333,9 +325,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		// Other platforms use the JDK input context and need their own oracle.
 		Assumptions.assumeTrue(System.getProperty("os.name", "").startsWith("Windows"),
 			"These oracles apply to the Windows IMM32 reconversion route.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project("IME reconversion", null);
 		NormalTask task = project.createScriptedTask();
@@ -439,9 +429,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Assumptions.assumeTrue(System.getProperty("os.name", "").startsWith("Windows"),
 			"This journey drives the Windows Japanese IME.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		file = Files.createTempFile("ime-new-input-", ".mpo");
 		Project project = project("IME new input", file.toRealPath().toString());

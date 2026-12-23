@@ -65,7 +65,6 @@ class PreferencesCustomizeGuiAcceptanceTest {
 
 	private String originalCustomization;
 	private String originalQuickAccess;
-	private boolean originalRibbonUi;
 	private boolean originalNewLook;
 	private MainRibbonFrame ribbonFrame;
 	private GlobalPreferences preferences;
@@ -77,7 +76,6 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		java.util.prefs.Preferences node = node();
 		originalCustomization = node.get(CUSTOMIZATION_KEY, null);
 		originalQuickAccess = node.get(QUICK_ACCESS_KEY, null);
-		originalRibbonUi = Environment.isRibbonUI();
 		originalNewLook = Environment.isNewLook();
 		RibbonGuiEnvironment.initialize();
 		RibbonDisplayPreferences.saveRibbonCustomization(RibbonCustomization.none());
@@ -107,7 +105,6 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		else node.put(CUSTOMIZATION_KEY, originalCustomization);
 		if (originalQuickAccess == null) node.remove(QUICK_ACCESS_KEY);
 		else node.put(QUICK_ACCESS_KEY, originalQuickAccess);
-		Environment.setRibbonUI(originalRibbonUi);
 		Environment.setNewLook(originalNewLook);
 	}
 

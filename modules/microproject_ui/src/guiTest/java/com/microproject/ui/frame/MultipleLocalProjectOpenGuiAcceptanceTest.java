@@ -64,7 +64,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 	private Path fixtureDirectory;
 	private UiServices.FileChooserProvider previousChooser;
 	private boolean previousClientSide;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private String previousSystemChooserProperty;
 	private Robot nativeChooserRobot;
@@ -123,7 +122,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		if (previousJobQueueCaptured) SessionFactory.getInstance().setJobQueue(previousJobQueue);
 		if (isolatedPortfolioField != null) isolatedPortfolioField.set(null, previousProjectFactory);
 		Environment.setClientSide(previousClientSide);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 	}
 
@@ -135,11 +133,9 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		System.clearProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		previousJobQueue = SessionFactory.getInstance().getJobQueue();
@@ -355,10 +351,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		firstFile = Files.createTempFile("msp-open-alpha-", ".mpo");
@@ -526,10 +520,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		firstFile = Files.createTempFile("msp-command-line-alpha-", ".mpo");
 		secondFile = Files.createTempFile("msp-command-line-beta-", ".mpo");
@@ -567,10 +559,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		fixtureDirectory = Files.createTempDirectory("msp-startup-desktop-open-");
 		firstFile = fixtureDirectory.resolve("early-a.mpo");
@@ -619,11 +609,9 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		boolean previousBatchMode = Environment.isBatchMode();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setBatchMode(false);
 		fixtureDirectory = Files.createTempDirectory("msp-multiple-open-errors-");
@@ -695,10 +683,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		new ApplicationStartupFactory(new String[0]); // install production Swing dispatch and chooser services
 		// A disposed window does not itself remove projects from the process portfolio.
@@ -866,10 +852,8 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousClientSide = Environment.isClientSide();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		firstFile = Files.createTempFile("msp-recent-existing-", ".mpo");
 		secondFile = Files.createTempFile("msp-recent-selected-", ".mpo");
@@ -1035,9 +1019,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 	void fileDropCreatesTwoIndependentMpoDocuments() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		firstFile = Files.createTempFile("msp-file-drop-alpha-", ".mpo");
 		secondFile = Files.createTempFile("msp-file-drop-beta-", ".mpo");

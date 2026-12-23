@@ -60,12 +60,10 @@ class NetworkAlignGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.NETWORK_BOX_MULTI_ALIGN)
 	void robotControlClickHighlightsBothBoxesThenRibbonAlignsLeft() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required for Network Align");
-		boolean previousRibbon = Environment.isRibbonUI();
 		boolean previousLook = Environment.isNewLook();
 		MainRibbonFrame[] frameHolder = new MainRibbonFrame[1];
 		GraphicManager[] managerHolder = new GraphicManager[1];
 		try {
-			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			var undo = new DataFactoryUndoController();
 			Project project = Project.createProject(ResourcePool.createRourcePool("network-align-robot", undo), undo);
@@ -186,7 +184,6 @@ class NetworkAlignGuiAcceptanceTest {
 				if (managerHolder[0] != null) managerHolder[0].cleanUp();
 				if (frameHolder[0] != null) frameHolder[0].dispose();
 			});
-			Environment.setRibbonUI(previousRibbon);
 			Environment.setNewLook(previousLook);
 		}
 	}

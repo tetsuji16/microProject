@@ -54,7 +54,6 @@ import com.microproject.util.Environment;
 class GanttBarTooltipGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean environmentCaptured;
 	private boolean tooltipCaptured;
@@ -68,7 +67,6 @@ class GanttBarTooltipGuiAcceptanceTest {
 			if (window != null) window.dispose();
 		});
 		if (environmentCaptured) {
-			Environment.setRibbonUI(previousRibbonUi);
 			Environment.setNewLook(previousNewLook);
 		}
 	}
@@ -161,10 +159,8 @@ class GanttBarTooltipGuiAcceptanceTest {
 		originalTooltip = preferences.isShowTaskBarTooltip();
 		tooltipCaptured = true;
 		preferences.setShowTaskBarTooltip(true);
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		environmentCaptured = true;
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 	}
 
