@@ -34,6 +34,7 @@ import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.datatype.Duration;
+import com.microproject.datatype.DurationFormat;
 import com.microproject.datatype.TimeUnit;
 
 class FieldTextFormatTest {
@@ -60,6 +61,14 @@ class FieldTextFormatTest {
 	void amountsUseTheFieldFormat() {
 		assertEquals("1,234.50", FieldTextFormat.toText(Double.valueOf(1234.5), money(), null, false, false,
 			"Field.test", Double.class, null, null));
+	}
+
+	@Test
+	void durationsUseTheDurationFormat() {
+		Duration duration = new Duration(Duration.getInstance(3.0D, TimeUnit.DAYS));
+
+		assertEquals(DurationFormat.getInstance().format(duration), FieldTextFormat.toText(duration,
+			DurationFormat.getInstance(), null, false, false, "Field.test", Duration.class, null, null));
 	}
 
 	@Test
