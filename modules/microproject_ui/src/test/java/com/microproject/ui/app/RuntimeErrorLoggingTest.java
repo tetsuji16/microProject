@@ -13,6 +13,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class RuntimeErrorLoggingTest {
 	@Test
@@ -187,6 +188,35 @@ class RuntimeErrorLoggingTest {
 			for (Path rotation : rotations) assertTrue(Files.size(rotation) <= 12_000);
 		}
 		assertFalse(Files.exists(directory.resolve("second")));
+	}
+
+	/** Issue #1970: library logs share the application's error log and its redaction. */
+	@Test
+	void libraryLogsReachTheSameFileWithoutTheirMessages() throws Exception {
+		RuntimeErrorLogging.close();
+		Path directory = Files.createTempDirectory("microproject-library-errors-");
+		assertTrue(RuntimeErrorLogging.configure(directory, 8_192, 2));
+		try {
+			Logger.getLogger("com.microproject.sample").warning("app-secret");
+			LoggerFactory.getLogger("org.library.Direct").warn("slf4j-secret", new IllegalStateException("slf4j-cause"));
+			var commons = Class.forName("org.apache.commons.logging.LogFactory");
+			Object commonsLog = commons.getMethod("getLog", String.class).invoke(null, "org.library.Commons");
+			Class.forName("org.apache.commons.logging.Log").getMethod("warn", Object.class, Throwable.class)
+				.invoke(commonsLog, "commons-secret", new UnsupportedOperationException("commons-cause"));
+			LoggerFactory.getLogger("org.library.Quiet").info("info-secret", new ArithmeticException("info-cause"));
+			for (var handler : Logger.getLogger("").getHandlers()) handler.flush();
+		} finally {
+			RuntimeErrorLogging.close();
+		}
+		String contents = readLogs(directory);
+		assertTrue(contents.contains("com.microproject.sample - serious runtime failure"), contents);
+		assertTrue(contents.contains("external - serious runtime failure"), contents);
+		assertTrue(contents.contains("thrown [java.lang.IllegalStateException]"), contents);
+		assertTrue(contents.contains("thrown [java.lang.UnsupportedOperationException]"), contents);
+		assertFalse(contents.contains("java.lang.ArithmeticException"), "only warnings and errors are kept");
+		assertFalse(contents.contains("secret"), contents);
+		assertFalse(contents.contains("-cause"), contents);
+		assertFalse(contents.contains("org.library"), contents);
 	}
 
 	private static void flushLogs() {

@@ -31,7 +31,7 @@ dependencies {
 	implementation(libs.poi)
 	implementation(libs.poi.ooxml)
 	implementation(libs.slf4j.api)
-	implementation(libs.slf4j.simple)
+	implementation(libs.slf4j.jdk14)
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation(project(mapOf("path" to ":microproject_core", "configuration" to "testSupportElements")))

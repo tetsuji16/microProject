@@ -9,10 +9,11 @@ dependencies {
         implementation(libs.bundles.jackson3)
         implementation(libs.bundles.jaxb)
         implementation(libs.groovy)
-    // slf4j-simple is the logging backend. commons-logging 1.3.x routes through slf4j;
+    // slf4j-jdk14 sends library logs to java.util.logging, the application's own logging system,
+    // so both reach the same redacted error log. commons-logging 1.3.x routes through slf4j;
     // log4j2/logback are excluded project-wide (see root build.gradle.kts) because they
     // recurse via StackWalker on modern JDKs and break Configuration.getInstance()/.pod load.
-    implementation(libs.slf4j.simple)
+    implementation(libs.slf4j.jdk14)
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
