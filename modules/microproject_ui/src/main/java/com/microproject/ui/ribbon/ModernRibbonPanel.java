@@ -1350,14 +1350,12 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setFont(theme.buttonFont().deriveFont(14f));
 		button.setOpaque(true);
 		button.setContentAreaFilled(true);
-		button.setBackground(theme.chromeBackground());
+		// The page's own color: the shared ribbon state painting leaves the button unfilled after a hover.
+		button.setBackground(theme.surfaceColor());
 		button.setBorder(new com.formdev.flatlaf.ui.FlatLineBorder(
 			new Insets(12, 12, 12, 12), theme.surfaceBorderColor(), 1f, 8));
 		button.setPreferredSize(new Dimension(220, 132));
 		button.setMinimumSize(new Dimension(220, 132));
-		button.putClientProperty(FlatClientProperties.STYLE,
-			"arc: 8; borderWidth: 1; borderColor: " + colorHex(theme.surfaceBorderColor())
-				+ "; background: " + colorHex(theme.surfaceColor()) + "; hoverBackground: " + colorHex(theme.chromeBackground()));
 		closeBackstageBeforeCommand(button);
 		return button;
 	}
@@ -1474,10 +1472,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			catch (MissingResourceException ignored) { }
 		}
 		return key;
-	}
-
-	private static String colorHex(java.awt.Color color) {
-		return String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
 	}
 
 	private List<String> resolveList(String key) {

@@ -10,10 +10,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
@@ -26,8 +32,9 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import com.formdev.flatlaf.FlatClientProperties;
 import com.microproject.ui.menu.ExtToolBarFactory;
 import com.microproject.ui.menu.MenuActionMapSupport;
 import com.microproject.ui.menu.MenuManager;
@@ -154,13 +161,61 @@ class ModernRibbonPanelThemeTest {
 				assertEquals(List.of(navigation), registry.getRibbonControlsFromId(navigation.getActionCommand()),
 					"the discarded Backstage must not stay registered: " + navigation.getName());
 			}
-			String surface = String.format("#%06x", FlatUiSupport.ribbonSurfaceColor().getRGB() & 0xFFFFFF);
-			for (AbstractButton command : commands) {
-				String style = String.valueOf(command.getClientProperty(FlatClientProperties.STYLE));
-				assertFalse(style.contains("#ffffff"), "no fixed white background: " + command.getName());
-				assertTrue(style.contains("background: " + surface), command.getName() + " style=" + style);
-			}
+			for (AbstractButton command : commands)
+				assertEquals(FlatUiSupport.ribbonSurfaceColor(), command.getBackground(), command.getName());
 		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void largeBackstageButtonsLookTheSameBeforeAndAfterAHover(boolean dark) throws Exception {
+		List<LogRecord> records = new ArrayList<>();
+		Handler handler = new Handler() {
+			@Override public void publish(LogRecord record) { records.add(record); }
+			@Override public void flush() { }
+			@Override public void close() { }
+		};
+		Logger flatLaf = Logger.getLogger(com.formdev.flatlaf.FlatLaf.class.getName());
+		flatLaf.addHandler(handler);
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				if (dark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+				JPanel host = createRibbonHost(new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(),
+					MenuDefinitionSupport.ribbonBundles(Locale.ROOT)));
+				List<JComponent> shown = new ArrayList<>();
+				ribbon(host).setBackstageHost(new RibbonBackstageHost() {
+					@Override public void show(JComponent backstageView, Runnable dismiss) { shown.add(backstageView); }
+					@Override public void hide() { }
+				});
+				tab(host, "File").doClick();
+				AbstractButton button = UiComponentWalker.flatten(shown.getLast()).stream()
+					.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+					.filter(candidate -> candidate.getName() != null && candidate.getName().startsWith("officeBackstageCommand-")
+						&& candidate.getPreferredSize().height == 132)
+					.findFirst().orElseThrow();
+				Color page = shown.getLast().getBackground();
+				assertEquals(page, fill(button, page), "at rest");
+				button.getModel().setRollover(true);
+				assertEquals(FlatUiSupport.commandButtonHoverBackground(button), fill(button, page), "hovered");
+				button.getModel().setRollover(false);
+				assertEquals(page, fill(button, page), "after the hover");
+			});
+		} finally {
+			flatLaf.removeHandler(handler);
+		}
+		assertEquals(List.of(), records.stream().map(record -> String.valueOf(record.getThrown())).toList());
+	}
+
+	/** The color inside the button's upper left edge, painted over the page. */
+	private static Color fill(AbstractButton button, Color page) {
+		button.setSize(button.getPreferredSize());
+		BufferedImage image = new BufferedImage(button.getWidth(), button.getHeight(), BufferedImage.TYPE_INT_RGB);
+		Graphics2D graphics = image.createGraphics();
+		graphics.setColor(page);
+		graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+		button.paint(graphics);
+		graphics.dispose();
+		return new Color(image.getRGB(12, 8));
 	}
 
 	@Test
