@@ -77,6 +77,7 @@ RibbonNextOverallocation,OverallocationGoTo,BUTTON,COMMAND,DOCUMENTED,ResourceRi
 RibbonUseResourcePool,ResourcesShare,BUTTON,DIALOG,DOCUMENTED,ResourceRibbonTask/ResourceAssignmentsRibbonBand,,,
 RibbonCreateResourcePool,,BUTTON,COMMAND,BASELINE,ResourceRibbonTask/ResourceAssignmentsRibbonBand,product-only,,
 RibbonRefreshResourcePool,ResourcePoolRefresh,BUTTON,COMMAND,DOCUMENTED,ResourceRibbonTask/ResourceAssignmentsRibbonBand,,,
+RibbonReportGanttOutput,,BUTTON,DIALOG,BASELINE,ReportRibbonTask/ReportOutputRibbonBand,product-only,,
 RibbonReportDashboards,ReportDashboardGallery,GALLERY,POPUP,DOCUMENTED,ReportRibbonTask/ReportViewsRibbonBand,Project overview / Charts,,
 RibbonReportResources,ReportResourceGallery,GALLERY,POPUP,DOCUMENTED,ReportRibbonTask/ReportViewsRibbonBand,Resource Usage / Resource Histogram,,
 RibbonReportInProgress,ReportInProgressGallery,GALLERY,POPUP,DOCUMENTED,ReportRibbonTask/ReportViewsRibbonBand,Task Usage / CCPM Buffer Status,,

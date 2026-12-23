@@ -93,6 +93,7 @@ Resource,Level,Next Overallocation,RibbonNextOverallocation,REQUIRED,S4
 Resource,Pool,Share Resources / Use Resource Pool,RibbonUseResourcePool,REQUIRED,S18
 Resource,Pool,Create Resource Pool,RibbonCreateResourcePool,REQUIRED,S18
 Resource,Pool,Refresh Resource Pool,RibbonRefreshResourcePool,REQUIRED,S18
+Report,Output,Gantt Chart Output,RibbonReportGanttOutput,EXTENSION,product-only Gantt print preview
 Report,Reports,Dashboards,RibbonReportDashboards,REQUIRED,S25
 Report,Reports,Resources,RibbonReportResources,REQUIRED,S25
 Report,Reports,In Progress,RibbonReportInProgress,REQUIRED,S25
