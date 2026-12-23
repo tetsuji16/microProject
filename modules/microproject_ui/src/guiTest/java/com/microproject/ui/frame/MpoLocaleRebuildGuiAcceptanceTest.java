@@ -81,7 +81,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private final Locale previousDefault = Locale.getDefault();
 	private final Locale previousFormat = Locale.getDefault(Locale.Category.FORMAT);
 	private final Locale previousDisplay = Locale.getDefault(Locale.Category.DISPLAY);
-	private final boolean previousRibbon = Environment.isRibbonUI();
 	private final boolean previousNewLook = Environment.isNewLook();
 	private final boolean previousClient = Environment.isClientSide();
 	private final RibbonDisplayMode previousMode = RibbonDisplayPreferences.load();
@@ -126,7 +125,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		formats.setDateTimePattern(previousDateTimePattern);
 		formats.setCurrencyCode(previousCurrencyCode);
 		formats.applyFormatPreferences();
-		Environment.setRibbonUI(previousRibbon);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClient);
 		RibbonDisplayPreferences.save(previousMode);
@@ -352,7 +350,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		formats.applyLocalePreferences();
 		desktopStartLocale = Locale.getDefault();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		StandaloneDesktopTestSupport.start(

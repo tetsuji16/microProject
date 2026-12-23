@@ -30,7 +30,6 @@ import java.awt.Graphics2D;
 import java.awt.Shape;
 
 import javax.swing.JComponent;
-import javax.swing.JTabbedPane;
 import javax.swing.LookAndFeel;
 
 public interface LafManager {
@@ -50,8 +49,6 @@ public interface LafManager {
 	public abstract void paintComponent(Graphics g, Component component,
 			boolean selected);
 
-	public abstract void setUI(JTabbedPane component);
-
 	public abstract void setColorScheme(JComponent component);
 
 	public abstract void paintTimeScale(Graphics2D g2, int x, int y, int w,
@@ -62,6 +59,5 @@ public interface LafManager {
 	public abstract Color getUnselectedBackgroundColor();
 
 	public abstract void dumpUIValues();
-	public boolean isToolbarOpaque();
 }
 

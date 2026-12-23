@@ -65,13 +65,16 @@ class CriticalChainReportServiceTest {
 
 		CriticalChainService.Analysis analysis = createMinimalAnalysis();
 		CriticalChainReportService.ReportText jaText = new CriticalChainReportService.ReportText(
-			"ja", "CCPM レポート", "観測日時", "担当者", "進捗率 %", "消費率 %", "ゾーン",
+			"ja", "CCPM レポート", "観測履歴", "観測日時", "担当者", "進捗率 %", "消費率 %", "ゾーン",
 			"現在のバッファ", "計画", "消費", "残り", "状態", "現在の分析はありません。",
 			"プロジェクトバッファ", "フィーディングバッファ", "リソースバッファ",
-			"安全", "注意", "対策が必要");
+			"安全", "注意", "対策が必要", ms -> ms + "ミリ秒");
 
 		String html = new CriticalChainReportService().toHtml("テストプロジェクト", history, analysis, jaText);
 
+		assertTrue(html.contains("<h2>観測履歴</h2>"));
+		assertTrue(html.contains("<td>プロジェクトバッファ</td>"));
+		assertTrue(!html.contains("<td>GREEN</td>"));
 		assertTrue(html.contains("lang=\"ja\""), "HTML should have lang=ja: " + html);
 		assertTrue(html.contains("CCPM レポート"), "HTML should contain Japanese title: " + html);
 		assertTrue(html.contains("観測日時"), "HTML should contain Japanese history heading: " + html);
@@ -94,6 +97,7 @@ class CriticalChainReportServiceTest {
 
 		String html = new CriticalChainReportService().toHtml("Test Project", history, analysis, enText);
 
+		assertTrue(html.contains("<td>1000 ms</td><td>300 ms</td><td>700 ms</td>"));
 		assertTrue(html.contains("Current Buffer"), "HTML should contain current buffer section: " + html);
 		assertTrue(html.contains("Project buffer"), "HTML should contain project buffer row: " + html);
 		assertTrue(html.contains("Planned"), "HTML should contain planned column: " + html);
@@ -172,9 +176,9 @@ class CriticalChainReportServiceTest {
 
 	private static CriticalChainReportService.ReportText createEnglishReportText() {
 		return new CriticalChainReportService.ReportText(
-			"en", "CCPM Report", "Observed", "Actor", "Progress %", "Buffer %", "Zone",
+			"en", "CCPM Report", "History", "Observed", "Actor", "Progress %", "Buffer %", "Zone",
 			"Current Buffer", "Planned", "Consumed", "Remaining", "Status", "No current analysis available.",
 			"Project buffer", "Feeding buffer", "Resource buffer",
-			"Safe", "Attention", "Action required");
+			"Safe", "Attention", "Action required", ms -> ms + " ms");
 	}
 }

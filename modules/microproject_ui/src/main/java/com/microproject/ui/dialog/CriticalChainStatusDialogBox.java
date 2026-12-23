@@ -490,47 +490,54 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 
 	private void exportReport(Project project, boolean html) {
 		String extension = html ? "html" : "csv";
-		String title = html ? UsabilityStrings.text("ccpm.reportTitle", "CCPM Report")
-			: UsabilityStrings.text("ccpm.reportTitle", "CCPM Report");
-		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
-			new UiServices.FileChooserOptions(true, "ccpm-report." + extension, title,
-				html ? "HTML (*.html)" : "CSV (*.csv)", extension), embeddedNetwork ? getOwner() : this);
-		if (selectedFile == null) return;
+		String title = UsabilityStrings.text("ccpm.reportTitle", "CCPM Report");
 		try {
-			CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
-			CriticalChainService service = new CriticalChainService();
-			CriticalChainService.Analysis analysis = service.analysis(project);
-			CriticalChainReportService reports = new CriticalChainReportService();
-			if (html) {
-				Locale locale = Locale.getDefault();
-				CriticalChainReportService.ReportText text = new CriticalChainReportService.ReportText(
-					locale.getLanguage(),
-					UsabilityStrings.text("ccpm.reportTitle", "CCPM Report"),
-					UsabilityStrings.text("ccpm.reportHistoryObserved", "Observed"),
-					UsabilityStrings.text("ccpm.reportHistoryActor", "Actor"),
-					UsabilityStrings.text("ccpm.reportHistoryProgressPercent", "Progress %"),
-					UsabilityStrings.text("ccpm.reportHistoryConsumptionPercent", "Buffer %"),
-					UsabilityStrings.text("ccpm.reportHistoryZone", "Zone"),
-					UsabilityStrings.text("ccpm.reportCurrentBufferKind", "Current Buffer"),
-					UsabilityStrings.text("ccpm.reportCurrentBufferPlanned", "Planned"),
-					UsabilityStrings.text("ccpm.reportCurrentBufferConsumed", "Consumed"),
-					UsabilityStrings.text("ccpm.reportCurrentBufferRemaining", "Remaining"),
-					UsabilityStrings.text("ccpm.reportCurrentBufferStatus", "Status"),
-					UsabilityStrings.text("ccpm.reportNoAnalysis", "No current analysis available."),
-					UsabilityStrings.text("ccpm.reportBufferKindProject", "Project buffer"),
-					UsabilityStrings.text("ccpm.reportBufferKindFeeding", "Feeding buffer"),
-					UsabilityStrings.text("ccpm.reportBufferKindResource", "Resource buffer"),
-					UsabilityStrings.text("ccpm.reportBufferStatusGreen", "Safe"),
-					UsabilityStrings.text("ccpm.reportBufferStatusAmber", "Attention"),
-					UsabilityStrings.text("ccpm.reportBufferStatusRed", "Action required")
-				);
-				reports.writeHtml(java.nio.file.Path.of(selectedFile), project.getName(), history, analysis, text);
-			} else {
-				reports.writeCsv(java.nio.file.Path.of(selectedFile), history);
-			}
+			exportDisplayedReport(project, analysisContent, html, () -> UiServices.getFileChooserProvider().chooseFileName(
+			new UiServices.FileChooserOptions(true, "ccpm-report." + extension, title,
+				html ? "HTML (*.html)" : "CSV (*.csv)", extension), embeddedNetwork ? getOwner() : this));
 		} catch (java.io.IOException exception) {
 			javax.swing.JOptionPane.showMessageDialog(embeddedNetwork ? owner : this, exception.getMessage(),
 				UsabilityStrings.text("ccpm.reportTitle", "CCPM report"), javax.swing.JOptionPane.ERROR_MESSAGE);
+		}
+	}
+	static void exportDisplayedReport(Project project, CriticalChainStatusContent content, boolean html,
+			java.util.function.Supplier<String> chooseTarget) throws java.io.IOException {
+		// A native or Swing file chooser can dispatch a pending refresh before returning.
+		String snapshot = renderReport(project, content, html);
+		String file = chooseTarget.get();
+		if (file != null) java.nio.file.Files.writeString(java.nio.file.Path.of(file), snapshot);
+	}
+
+	private static String renderReport(Project project, CriticalChainStatusContent content, boolean html) {
+		CriticalChainBufferHistory history = project.findTransientDocumentState(CriticalChainBufferHistory.class);
+		CriticalChainService.Analysis analysis = content.displayedAnalysis();
+		CriticalChainReportService reports = new CriticalChainReportService();
+		if (html) {
+			CriticalChainReportService.ReportText text = new CriticalChainReportService.ReportText(
+				UsabilityStrings.text("ccpm.reportLanguage", "en"),
+				UsabilityStrings.text("ccpm.reportTitle", "CCPM Report"),
+				UsabilityStrings.text("ccpm.reportHistoryHeading"),
+				UsabilityStrings.text("ccpm.reportHistoryObserved", "Observed"),
+				UsabilityStrings.text("ccpm.reportHistoryActor", "Actor"),
+				UsabilityStrings.text("ccpm.reportHistoryProgressPercent", "Progress %"),
+				UsabilityStrings.text("ccpm.reportHistoryConsumptionPercent", "Buffer %"),
+				UsabilityStrings.text("ccpm.reportHistoryZone", "Zone"),
+				UsabilityStrings.text("ccpm.reportCurrentBufferKind", "Current Buffer"),
+				UsabilityStrings.text("ccpm.reportCurrentBufferPlanned", "Planned"),
+				UsabilityStrings.text("ccpm.reportCurrentBufferConsumed", "Consumed"),
+				UsabilityStrings.text("ccpm.reportCurrentBufferRemaining", "Remaining"),
+				UsabilityStrings.text("ccpm.reportCurrentBufferStatus", "Status"),
+				UsabilityStrings.text("ccpm.reportNoAnalysis", "No current analysis available."),
+				UsabilityStrings.text("ccpm.reportBufferKindProject", "Project buffer"),
+				UsabilityStrings.text("ccpm.reportBufferKindFeeding", "Feeding buffer"),
+				UsabilityStrings.text("ccpm.reportBufferKindResource", "Resource buffer"),
+				UsabilityStrings.ccpmBufferStatus(CriticalChainService.BufferStatus.GREEN),
+				UsabilityStrings.ccpmBufferStatus(CriticalChainService.BufferStatus.AMBER),
+				UsabilityStrings.ccpmBufferStatus(CriticalChainService.BufferStatus.RED), UsabilityStrings::ccpmDuration
+			);
+			return reports.toHtml(project.getName(), history, analysis, text);
+		} else {
+			return reports.toCsv(history);
 		}
 	}
 }

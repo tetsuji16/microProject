@@ -31,7 +31,6 @@ class StartupThreadingGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
 	private ApplicationUser previousUser;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 
@@ -39,7 +38,6 @@ class StartupThreadingGuiAcceptanceTest {
 	void closeWindow() throws Exception {
 		if (manager != null) SwingUtilities.invokeAndWait(manager::cleanUp);
 		if (window != null) SwingUtilities.invokeAndWait(window::dispose);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		Environment.setUser(previousUser);
@@ -47,13 +45,11 @@ class StartupThreadingGuiAcceptanceTest {
 
 	@Test
 	void sessionStartedFromTheLauncherThreadBuildsItsWindowOnTheEventDispatchThread() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousUser = Environment.getUser();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		assertFalse(SwingUtilities.isEventDispatchThread());
 		SwingUtilities.invokeAndWait(() -> window = new MainRibbonFrame("microProject — startup threading", null));

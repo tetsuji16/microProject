@@ -58,7 +58,6 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBou
 class WbsInteractionGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -68,7 +67,6 @@ class WbsInteractionGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
@@ -76,11 +74,9 @@ class WbsInteractionGuiAcceptanceTest {
 	@Test
 	void robotSelectsZoomsScrollsAndResizesWbsView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for WBS Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = hierarchyProject();
 		showProject(project);
@@ -146,11 +142,9 @@ class WbsInteractionGuiAcceptanceTest {
 	@Test
 	void robotLinkClickOpensTheFixedSizeXbsDependencyDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for WBS Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(hierarchyProject());
 		Robot robot = new GuiRobot();

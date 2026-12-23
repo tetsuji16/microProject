@@ -63,7 +63,6 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBou
 class PertInteractionGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -71,11 +70,9 @@ class PertInteractionGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.PERT_DRAG)
 	void robotMovesPertBoxUndoRedoAndCreatesLinkFromBoxEdge() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for PERT drag acceptance.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = dependencyProject();
 		showProject(project);
@@ -204,7 +201,6 @@ class PertInteractionGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
@@ -212,11 +208,9 @@ class PertInteractionGuiAcceptanceTest {
 	@Test
 	void robotSelectsZoomsScrollsAndResizesPertView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for PERT Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = dependencyProject();
 		showProject(project);

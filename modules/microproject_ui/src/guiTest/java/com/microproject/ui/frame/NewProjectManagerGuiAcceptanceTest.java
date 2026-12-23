@@ -52,7 +52,6 @@ class NewProjectManagerGuiAcceptanceTest {
 		String previousName = store.get("userName", null);
 		var previousUser = Environment.getUser();
 		var previousQueue = SessionFactory.getInstance().getJobQueue();
-		boolean previousRibbon = Environment.isRibbonUI();
 		boolean previousAppearance = Environment.isNewLook();
 		boolean previousClient = Environment.isClientSide();
 		boolean previousPlugin = Environment.isPlugin();
@@ -63,7 +62,6 @@ class NewProjectManagerGuiAcceptanceTest {
 			String savedName = "Saved project manager";
 			new GlobalPreferences().setUserName(savedName);
 			store.flush();
-			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			Environment.setClientSide(true);
 			Environment.setPlugin(false);
@@ -124,7 +122,6 @@ class NewProjectManagerGuiAcceptanceTest {
 				if (windows[0] != null) windows[0].dispose();
 			});
 			SessionFactory.getInstance().setJobQueue(previousQueue);
-			Environment.setRibbonUI(previousRibbon);
 			Environment.setNewLook(previousAppearance);
 			Environment.setClientSide(previousClient);
 			RibbonDisplayPreferences.save(previousDisplay);

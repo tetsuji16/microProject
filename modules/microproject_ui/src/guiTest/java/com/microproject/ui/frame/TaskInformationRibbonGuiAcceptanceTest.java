@@ -211,7 +211,6 @@ import com.microproject.ui.util.SwingAlertPresenter;
 class TaskInformationRibbonGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private boolean previousBatchMode;
@@ -328,7 +327,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			timesheetFieldLogger.removeHandler(timesheetFieldHandler);
 		if (timesheetFieldLogger != null)
 			timesheetFieldLogger.setLevel(previousTimesheetFieldLoggerLevel);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		Environment.setBatchMode(previousBatchMode);
@@ -361,9 +359,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void fontMenusPreserveTaskSelectionThroughCancelAndUndo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		var undo = new DataFactoryUndoController();
 		var project = Project.createProject(ResourcePool.createRourcePool("Font selection", undo), undo);
@@ -462,9 +458,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskColorGalleriesApplySelectedTasksWithUndoRedoAndMpoReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for color-gallery Robot acceptance.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-color-gallery-acceptance", undo), undo);
@@ -764,9 +758,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskColorGalleryEscapeFromDirectRibbonButton() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for direct color-gallery Escape acceptance.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-color-gallery-direct-escape", undo), undo);
@@ -906,9 +898,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("gantt-output-acceptance", undo), undo);
@@ -1068,9 +1058,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report preview coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("report-preview-acceptance", undo), undo);
@@ -1235,9 +1223,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalProjectDetailsReportShowsProjectWorkAndCostAndExportsTheSameValues() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("project-details-acceptance", undo), undo);
@@ -1336,9 +1322,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalWhoDoesWhatReportShowsResourceGroupsTasksAndWorkTotalsWithoutMutatingProject() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("who-does-what-acceptance", undo), undo);
@@ -1579,10 +1563,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotSaveShowsMpoRecoveryCopyAfterLockFailure() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -1740,7 +1722,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotOpensIssue590DialogsWithoutClippedText() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousUiDebug = System.getProperty("microproject.ui.debug");
 		System.setProperty("microproject.ui.debug", "true");
@@ -1753,7 +1734,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			@Override public void close() { }
 		};
 		diagnosticsLogger.addHandler(diagnosticsHandler);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		NormalTask task = createTask();
@@ -1933,9 +1913,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Resource assignmentResource = task.getProject().getResourcePool().createScriptedResource();
@@ -2002,10 +1980,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotClickOnTaskPropertiesInformationOpensTaskInformation() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		beginCommandDiagnosticCapture();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		NormalTask task = createTask();
@@ -2062,10 +2038,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void advancedConstraintTypePhysicalRouteUndoRedoAndMpoRecomputesFsSuccessor() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		beginCommandDiagnosticCapture();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		NormalTask task = createTask();
@@ -2202,9 +2176,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void advancedConstraintDatePhysicalRouteRejectsInvalidTextAndPersistsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -2635,9 +2607,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void usageDetailViewRouteConstructsWithoutRuntimeFailure() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTaskWithProgress(0.0d);
 		Resource assignmentResource = task.getOwningProject().getResourcePool().getResourceList().get(0);
@@ -2695,9 +2665,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void timescaleRibbonChooserPhysicallyShowsConfiguredHierarchyLabels() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot timescale chooser coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -2783,9 +2751,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalSelectedTasksZoomFitsBothSeparatedGanttTasksWithoutChangingModelOrUndo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -3207,9 +3173,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotBottomViewSelectionRemainsVisibleUntilExplicitNoSubWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3366,9 +3330,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotDetailsOpensResourceUsageForAResourceView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3402,9 +3364,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotTaskFormReadsCurrentSelectionWithoutReplacingOtherDetailsPanes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -3546,9 +3506,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotTaskDetailsFormEditsPercentCompleteAsOneUndoStep() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -3598,9 +3556,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotCalendarOptionsRibbonRouteOpensUsableDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3634,9 +3590,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotChangeWorkingTimeProjectRibbonRouteOpensAndCancels() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3675,9 +3629,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot visual coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -3732,9 +3684,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotChangeWorkingTimeCommandResolvesSelectedResourceCalendar() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -3824,9 +3774,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
 		previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
 		Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ja-JP-u-ca-japanese"));
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3892,9 +3840,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		boolean wasDark = !originalTheme.appBackground().equals(MicroProjectThemeTokens.light().appBackground());
 		LookAndFeel originalLookAndFeel = UIManager.getLookAndFeel();
 		try {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		FlatLafSupport.ensureInitialized();
 		FlatDarkLaf.setup();
@@ -4257,9 +4203,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void calendarDependencyMarkerOpensTheLinkDialogAndCanRemoveTheLink() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("calendar-link-acceptance", undo), undo);
@@ -4363,9 +4307,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void timesheetRouteConstructsItsDedicatedSpreadsheet() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Resource resource = task.getOwningProject().getResourcePool().getResourceList().get(0);
@@ -4462,9 +4404,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void robotHideActualOutlineSummaryAndDescendantsPersistsAndRoundTripsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task ribbon Robot coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("outline-summary-hide-issue-60");
 		Project project = fixture.project();
@@ -4555,9 +4495,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotHideSelectedGroupedSummaryAndMembersPersistsAndRoundTripsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task ribbon Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("group-hide-issue-60");
 		Project project = fixture.project();
@@ -4884,9 +4822,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void updateProjectRibbonRouteOpensAndConfirmsDialogPhysically() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Update Project Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -4934,8 +4870,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void updateProjectMenuRouteUsesDeferredDialogFixture() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Update Project menu coverage.");
-		previousRibbonUi = Environment.isRibbonUI(); previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true); Environment.setNewLook(true);
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay() * 4L);
 		Project project = task.getOwningProject();
@@ -5190,9 +5126,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void baselineRibbonRouteRegistersCoreChangeInSwingUndoHistory() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -5444,9 +5378,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void recaptureBaselineOneEntireProjectPreservesBaselineZeroAndCurrentValuesAcrossUndoRedoAndMpo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -5660,9 +5592,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	 */
 	private void runSelectedTasksBaselineJourney(Integer slot, boolean clear, boolean occupied) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask selected = createTask();
 		Project project = selected.getOwningProject();
@@ -5817,9 +5747,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void clearBaselineRibbonRouteUndoRedoAndMpoRoundTripPreserveCurrentValues() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Clear Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -5929,9 +5857,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			java.util.function.BooleanSupplier after, java.util.function.BooleanSupplier viewAfter,
 			java.util.function.BooleanSupplier before, String commandId, boolean selectTask) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for progress Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		progressTask = createTask();
 		progressProject = progressTask.getOwningProject();
@@ -6013,9 +5939,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private void runTaskModePhysicalRoute(String routeName, boolean manual, TaskModeRoute route) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task Mode Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		task.setManuallyScheduled(!manual);
@@ -6048,9 +5972,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void copyCutPasteThroughRibbonUseTheSharedEditPipeline() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask source = createTask();
 		Project project = source.getOwningProject();
@@ -6214,9 +6136,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void mutationCommandsAreDisabledWithoutTaskSelection() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -6264,9 +6184,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void collapseAndExpandSelectedSummaryChangesVisibleRows() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("ribbon-outline-acceptance");
 		DataFactoryUndoController undo = fixture.undo();
@@ -6392,9 +6310,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotRightClickTaskPopupIndentUsesSharedRouteAndRoundTripsPersistence() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("popup-indent-acceptance");
 		Project project = fixture.project();
@@ -6487,9 +6403,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.CONTEXT_MENU)
 	void robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -6609,10 +6523,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotRightClickTaskPopupHideAndShowUseTheSharedVisibilityRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -6716,9 +6628,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotMoveTaskShortcutRequiresAndUsesWholeRowSelectionWithUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("robot-move-shortcut-acceptance", undo), undo);
@@ -6829,9 +6739,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void physicalTaskRowHeaderDragReordersStableTasksAndSurvivesUndoAndReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -6988,9 +6896,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotRightClickTaskPopupDeleteUsesSharedRouteAndRoundTripsPersistence() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask target = createTask();
 		Project project = target.getOwningProject();
@@ -7036,9 +6942,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void robotNameCellIndentShortcutsRoundTripModelAndPersistence() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("robot-shortcut-acceptance");
 		Project project = fixture.project();
@@ -7204,9 +7108,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotResourceGraphBarOverlapRendersAndSurvivesWorkspaceReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -7379,9 +7281,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("ribbon-link-acceptance");
 		DataFactoryUndoController undo = fixture.undo();
@@ -7927,11 +7827,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void ribbonLinkRejectsCycleWithoutChangingExistingDependenciesOrSchedules() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousBatchMode = Environment.isBatchMode();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -8141,9 +8039,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void clearLevelingRibbonScopesPreserveManualSplitsAndRoundTripUndoMpo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("ribbon-clear-leveling", undo), undo);
@@ -8265,9 +8161,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalTaskInspectorDiagnosticsAreAvailableWithoutATask() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop session required");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		var undo = new com.microproject.undo.DataFactoryUndoController();
 		Project empty = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("Empty inspection", undo), undo);
@@ -8336,9 +8230,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.TASK_ROW_CLICK)
 	void physicalTaskInspectorFollowsSelectionAndNavigatesOnlyVisiblePredecessors() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask successor = createTask();
 		Project project = successor.getOwningProject();
@@ -8774,9 +8666,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalDateRangeFilterOpensTheFixedSizeParameterDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-range-filter", undo), undo);
@@ -8832,9 +8722,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalIncompleteTaskFilterPreservesDomainAndSelectsVisibleTaskByStableId() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-filter-acceptance", undo), undo);
@@ -8920,9 +8808,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskSheetSortsTheVisibleGanttProjection() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-sheet-sorting", undo), undo);
@@ -8989,9 +8875,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalTaskSortSupportsAscendingStartAndDescendingFinishForViewAndOutline() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-sort-acceptance", undo), undo);
@@ -9361,9 +9245,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void nextOverallocationSelectsNextVisibleTaskAndWrapsWithoutMutatingSchedule() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ribbon-next-overallocation", undo);
@@ -9433,9 +9315,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ribbon-dated-overallocation", undo);
@@ -9551,9 +9431,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void unlinkingOneTaskWithMultipleLinksPromptsAndRemovesOnlyTheChosenLink() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("ribbon-unlink-choice", undo), undo);
@@ -9673,9 +9551,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void secondaryDocumentWindowUsesTheSameRibbonShell() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for window coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		NormalTask second = createTask();
@@ -9911,9 +9787,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	// Source: https://support.microsoft.com/en-us/word/use-the-format-painter
 	void formatPainterCopiesTaskTextStyleOnceOrContinuouslyWithUndoAndMpoReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("format-painter-acceptance", undo), undo);

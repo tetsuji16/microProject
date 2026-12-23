@@ -88,7 +88,6 @@ import com.microproject.ui.util.FlatUiSupport;
 class AssignmentDialogGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private boolean previousBatchMode;
@@ -112,7 +111,6 @@ class AssignmentDialogGuiAcceptanceTest {
 			if (manager != null)
 				manager.cleanUp();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		Environment.setBatchMode(previousBatchMode);
@@ -123,9 +121,7 @@ class AssignmentDialogGuiAcceptanceTest {
 	@Test
 	void robotAssignRouteRejectsLockedTaskThenAssignsAndUndoes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -241,9 +237,7 @@ class AssignmentDialogGuiAcceptanceTest {
 
 	private void exerciseFixedDurationReplace(Path directory, boolean requireAutomaticFocus) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		DataFactoryUndoController undo = new DataFactoryUndoController();

@@ -68,13 +68,9 @@ import javax.swing.JComponent;
 import javax.swing.JPopupMenu;
 import javax.swing.MenuElement;
 import javax.swing.JDialog;
-import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JMenu;
-import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JRadioButton;
 import javax.swing.ButtonGroup;
 import javax.swing.JSpinner;
@@ -150,7 +146,6 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.ui.view.IconManager;
-import com.microproject.ui.view.TabbedNavigation;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.frame.workspace.FrameHolder;
@@ -200,7 +195,6 @@ import com.microproject.session.FileHelper;
 import com.microproject.session.SaveOptions;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
-import com.microproject.ui.toolbar.FilterToolBarManager;
 import com.microproject.ui.toolbar.TransformComboBox;
 import com.microproject.ui.toolbar.TransformComboBoxModel;
 import com.microproject.undo.CommandInfo;
@@ -263,7 +257,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private Runnable afterSaveNewProject;
 	protected Container container;
 	protected Frame frame;
-	TabbedNavigation topTabs = null;
 
     private static LafManager lafManager;
 	public static boolean badLAF = false;
@@ -275,8 +268,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final Path workspaceRoot;
 
 	protected GlobalPreferences preferences=null;
-	private FilterToolBarManager filterToolBarManager;
-	private JMenu projectListMenu = null;
 
 	private ArrayList<CommandInfo> history=new ArrayList<>();
 
@@ -814,18 +805,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				setTitle(false);
 				return;
 			}
-			if (previousFrame != null && projectListMenu != null&&!Environment.isPlugin()) {
-				previousFrame.getMenuItem().setSelected(false);
-			}
-
 			if (previousFrame != null&&!Environment.isPlugin())
 				previousFrame.refreshViewButtons(false); // disable buttons for old view
-			if (projectListMenu != null&&!Environment.isPlugin()) {
-				frame.getMenuItem().setSelected(true);
-			}
-			if (topTabs != null&&!Environment.isPlugin()) {
-				topTabs.setCurrentFrame(frame);
-			}
 			DocumentSelectedEvent.fire(this,frame);
 			informationDialogCoordinator.documentSelected(new DocumentSelectedEvent(this,frame));
 
@@ -892,12 +873,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		project.addProjectListener(frame);
 
 
-		if (projectListMenu != null) {
-			JRadioButtonMenuItem mi = new JRadioButtonMenuItem(new SelectDocumentAction(frame));
-			mi.setSelected(true);
-			frame.setMenuItem(mi);
-			projectListMenu.add(mi);
-		}
 		setCurrentFrame(frame);
 		showDocumentRibbon();
 
@@ -1151,9 +1126,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			if (getCurrentFrame() == frame){
 		    	frame.setVisible(false);
-				JMenuItem mi = frame.getMenuItem();
-				if (mi != null && projectListMenu != null)
-					projectListMenu.remove(mi);
 
 				List<DocumentFrame> openFrames = getOpenDocumentFrames();
 			    if (openFrames.size()<=1) {
@@ -1183,7 +1155,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 
 		}
-		setAllButResourceDisabled(false);
 		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,true); // no matter what, you can open a project after closing, since if you closed resource pool you can open after
 		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,true);
 	}
@@ -2737,24 +2708,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!beforeTimesheetRoute(getCurrentFrame())) return;
 			showTimesheetDialog(getCurrentFrame());
-		}
-	}
-
-	public class SelectDocumentAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		DocumentFrame frame;
-		public SelectDocumentAction(DocumentFrame frame) {
-			this.frame = frame;
-		}
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			GraphicManager.this.setCurrentFrame(frame);
-		}
-		@Override
-		public Object getValue(String key) {
-			if (key == Action.NAME)
-				return frame.getProject().getName();
-			return super.getValue(key);
 		}
 	}
 
@@ -4976,8 +4929,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
         if (getCurrentFrame() != null && getCurrentFrame().getFilterToolBarManager() != null) {
         	getCurrentFrame().getFilterToolBarManager().setEnabled(enable);
         }
-        if (topTabs != null)
-        	topTabs.setTrackingEnabled(enable && isDocumentWritable());
 		syncGanttViewRibbonState();
 	}
 
@@ -7014,33 +6965,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
     }
 
 
-    public void setToolBarAndMenus(final Container contentPane) {
+    public void setToolBarAndMenus() {
 		MenuManager documentMenuManager = getMenuManager();
 		installDocumentShortcuts((RootPaneContainer) container);
 		documentMenuManager.setDocumentShortcuts(((RootPaneContainer) container).getRootPane()
 			.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW));
-    	if (Environment.isRibbonUI()){
-			MicroProjectShell.installRibbonShell((MainRibbonFrame) container, documentMenuManager, this::showHelpDialog,
-				autoRecoveryManager);
-    	} else if (Environment.isNewLook()) {
-			MicroProjectShell.ShellHandles handles = MicroProjectShell.installNewLookShell(
-				contentPane,
-				documentMenuManager,
-				getLafManager(),
-				getFrameManager(),
-				Environment.isMac(),
-				menuBar -> ((JFrame) container).setJMenuBar(menuBar));
-			topTabs = handles.getTopTabs();
-			projectListMenu = handles.getProjectListMenu();
-		} else {
-			MicroProjectShell.ShellHandles handles = MicroProjectShell.installClassicShell(
-				contentPane,
-				documentMenuManager,
-				Environment.isMac(),
-				menuBar -> ((JFrame) container).setJMenuBar(menuBar));
-			filterToolBarManager = handles.getFilterToolBarManager();
-			projectListMenu = handles.getProjectListMenu();
-		}
+		MicroProjectShell.installRibbonShell((MainRibbonFrame) container, documentMenuManager, this::showHelpDialog,
+			autoRecoveryManager);
     }
 
 	/** Installs this document manager's shortcuts on one native document window. */
@@ -7637,14 +7568,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (container!=null && container instanceof RootPaneContainer){
 			c=((RootPaneContainer)container).getContentPane();
 		}
-        if (!Environment.isRibbonUI()) c.setLayout(new BorderLayout());
         JPanel panel = new JPanel();
         c.add(panel, "Center"); //$NON-NLS-1$
         setFrameManager(new DefaultFrameManager(container, panel,this));
 
 		initLayout();
 
-		if (!Environment.isPlugin()) setToolBarAndMenus(c);
+		if (!Environment.isPlugin()) setToolBarAndMenus();
 
         setEnabledDocumentMenuActions(false);
         Workspace workspace = decodeWorkspace();
@@ -7709,9 +7639,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 	public ResourceInTeamFilter getAssignmentDialogTransformerInitializationClosure() {
 		return assignmentDialogTransformerInitializationClosure;
-	}
-	public FilterToolBarManager getFilterToolBarManager() {
-		return filterToolBarManager;
 	}
 
 	private volatile boolean initialized=true;
@@ -7812,9 +7739,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame frame=GraphicManager.getDocumentFrameInstance();
 		if (frame==null) return null;
 		return frame.getUndoController();
-	}
-	public void setAllButResourceDisabled(boolean disable) {
-		if (topTabs!=null) topTabs.setAllButResourceDisabled(disable);
 	}
 	public void doFind(Searchable searchable, Field field) {
 		doFind(searchable, field, null);

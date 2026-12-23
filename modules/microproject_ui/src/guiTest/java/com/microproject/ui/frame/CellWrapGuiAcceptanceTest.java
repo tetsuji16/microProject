@@ -65,7 +65,6 @@ import com.microproject.util.Environment;
 class CellWrapGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -77,7 +76,6 @@ class CellWrapGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
@@ -86,11 +84,9 @@ class CellWrapGuiAcceptanceTest {
 	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
 	void taskSheetWrapTextAndGanttGeometryRoundTrip(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project();
 		showProject(project);
@@ -235,11 +231,9 @@ class CellWrapGuiAcceptanceTest {
 	@GuiJourney(GuiJourney.InputMechanism.CONTEXT_MENU)
 	void taskUsageHeaderWrapKeepsBothDistributionRowsInTheSameGroup() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(project());
 		Robot robot = new GuiRobot();

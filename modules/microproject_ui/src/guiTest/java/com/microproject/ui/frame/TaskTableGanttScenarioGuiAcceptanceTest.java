@@ -94,7 +94,6 @@ class TaskTableGanttScenarioGuiAcceptanceTest {
 	@TempDir Path files;
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbon;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private UiServices.FileChooserProvider previousChooser;
@@ -317,7 +316,6 @@ class TaskTableGanttScenarioGuiAcceptanceTest {
 		});
 		if (environmentCaptured) {
 			Alert.setPresenter(null);
-			Environment.setRibbonUI(previousRibbon);
 			Environment.setNewLook(previousNewLook);
 			Environment.setClientSide(previousClientSide);
 			UiServices.setFileChooserProvider(previousChooser);
@@ -328,7 +326,6 @@ class TaskTableGanttScenarioGuiAcceptanceTest {
 	}
 
 	private void createWindow(String title) throws Exception {
-		previousRibbon = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
@@ -336,7 +333,6 @@ class TaskTableGanttScenarioGuiAcceptanceTest {
 		previousRibbonMode = RibbonDisplayPreferences.load();
 		environmentCaptured = true;
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		Alert.setPresenter(new SwingAlertPresenter());

@@ -58,10 +58,8 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop Robot coverage requires a display");
 		var preferences = new GlobalPreferences();
 		boolean tips = preferences.isShowTaskBarTooltip();
-		boolean ribbon = Environment.isRibbonUI();
 		boolean newLook = Environment.isNewLook();
 		try {
-			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			preferences.setShowTaskBarTooltip(true);
 			var undo = new DataFactoryUndoController();
@@ -190,7 +188,6 @@ class MpoGanttBarFormatGuiAcceptanceTest {
 		} finally {
 			closeWindow();
 			preferences.setShowTaskBarTooltip(tips);
-			Environment.setRibbonUI(ribbon);
 			Environment.setNewLook(newLook);
 		}
 	}

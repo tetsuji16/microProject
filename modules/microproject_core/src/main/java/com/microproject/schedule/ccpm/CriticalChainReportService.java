@@ -18,7 +18,7 @@ public final class CriticalChainReportService {
 	/** Localized text bundle for CCPM reports. */
 	public record ReportText(String languageCode,
 		String title,
-		String historyObserved,
+		String historyTitle, String historyObserved,
 		String historyActor,
 		String historyProgressPercent,
 		String historyConsumptionPercent,
@@ -34,7 +34,7 @@ public final class CriticalChainReportService {
 		String bufferKindResource,
 		String bufferStatusGreen,
 		String bufferStatusAmber,
-		String bufferStatusRed) {
+		String bufferStatusRed, java.util.function.LongFunction<String> duration) {
 	}
 
 	/** Exports the same typed buffer projection used by supported CCPM views. */
@@ -72,9 +72,9 @@ public final class CriticalChainReportService {
 	 */
 	public String toHtml(String projectName, CriticalChainBufferHistory history,
 			CriticalChainService.Analysis analysis, ReportText text) {
-		StringBuilder out = new StringBuilder("<!doctype html><meta charset=\"utf-8\"><html lang=\"");
-		out.append(MarkupEscape.escape(text.languageCode())).append("\"><title>");
-		out.append(MarkupEscape.escapeHtml(text.title())).append("</title><h1>");
+		StringBuilder out = new StringBuilder("<!DOCTYPE html><html lang=\"");
+		out.append(MarkupEscape.escape(text.languageCode())).append("\"><head><meta charset=\"utf-8\"/><title>");
+		out.append(MarkupEscape.escapeHtml(text.title())).append("</title></head><body><h1>");
 		out.append(MarkupEscape.escapeHtml(text.title())).append(": ");
 		out.append(MarkupEscape.escapeHtml(projectName == null ? "" : projectName)).append("</h1>");
 
@@ -87,7 +87,7 @@ public final class CriticalChainReportService {
 				.append("<th>").append(MarkupEscape.escapeHtml(text.currentBufferRemaining())).append("</th>")
 				.append("<th>").append(MarkupEscape.escapeHtml(text.currentBufferStatus())).append("</th></tr></thead><tbody>");
 
-			appendBufferHtml(out, text.bufferKindProject(), "project", analysis.projectBuffer(), text);
+			appendBufferHtml(out, text.bufferKindProject(), null, analysis.projectBuffer(), text);
 			for (var entry : analysis.feedingBuffers().entrySet())
 				appendBufferHtml(out, text.bufferKindFeeding(), entry.getKey().toString(), entry.getValue(), text);
 			for (var entry : analysis.resourceBuffers().entrySet())
@@ -99,7 +99,7 @@ public final class CriticalChainReportService {
 		}
 
 		// History table
-		out.append("<h2>").append(MarkupEscape.escapeHtml("History")).append("</h2>");
+		out.append("<h2>").append(MarkupEscape.escapeHtml(text.historyTitle())).append("</h2>");
 		out.append("<table><thead><tr><th>").append(MarkupEscape.escapeHtml(text.historyObserved())).append("</th>")
 			.append("<th>").append(MarkupEscape.escapeHtml(text.historyActor())).append("</th>")
 			.append("<th>").append(MarkupEscape.escapeHtml(text.historyProgressPercent())).append("</th>")
@@ -112,10 +112,10 @@ public final class CriticalChainReportService {
 					.append(MarkupEscape.escapeHtml(p.actorName())).append("</td><td>")
 					.append(p.progressPercent()).append("</td><td>")
 					.append(p.consumptionPercent()).append("</td><td>")
-					.append(MarkupEscape.escapeHtml(p.zone())).append("</td></tr>");
+					.append(MarkupEscape.escapeHtml(switch (p.zone()) { case "GREEN" -> text.bufferStatusGreen(); case "AMBER" -> text.bufferStatusAmber(); case "RED" -> text.bufferStatusRed(); default -> p.zone(); })).append("</td></tr>");
 			}
 		}
-		return out.append("</tbody></table>").toString();
+		return out.append("</tbody></table></body></html>").toString();
 	}
 
 	private void appendBufferHtml(StringBuilder out, String kindName, String id,
@@ -126,11 +126,11 @@ public final class CriticalChainReportService {
 			case AMBER -> text.bufferStatusAmber();
 			case RED -> text.bufferStatusRed();
 		};
-		out.append("<tr><td>").append(MarkupEscape.escapeHtml(kindName)).append(" ")
-			.append(MarkupEscape.escapeHtml(id)).append("</td>")
-			.append("<td>").append(buffer.plannedMillis()).append("</td>")
-			.append("<td>").append(buffer.consumedMillis()).append("</td>")
-			.append("<td>").append(buffer.remainingMillis()).append("</td>")
+		out.append("<tr><td>").append(MarkupEscape.escapeHtml(kindName))
+			.append(id == null ? "" : " " + MarkupEscape.escapeHtml(id)).append("</td>")
+			.append("<td>").append(MarkupEscape.escapeHtml(text.duration().apply(buffer.plannedMillis()))).append("</td>")
+			.append("<td>").append(MarkupEscape.escapeHtml(text.duration().apply(buffer.consumedMillis()))).append("</td>")
+			.append("<td>").append(MarkupEscape.escapeHtml(text.duration().apply(buffer.remainingMillis()))).append("</td>")
 			.append("<td>").append(MarkupEscape.escapeHtml(statusText)).append("</td></tr>");
 	}
 
