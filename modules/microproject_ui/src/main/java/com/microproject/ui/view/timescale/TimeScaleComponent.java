@@ -146,7 +146,7 @@ public class TimeScaleComponent extends JPanel {
 			LineMetrics metrics=font.getLineMetrics(text,context);
 			double bottomLabelX = x1 + 2;
 			double bottomLabelWidth = font.getStringBounds(text, context).getWidth();
-			if (canPaintLabel(bottomLabelX, bottomLabelWidth, lastBottomLabelEnd)) {
+			if (canPaintLabel(bottomLabelX, bottomLabelWidth, x2, lastBottomLabelEnd)) {
 				g2.setColor(textColor);
 				g2.drawString(text,(int)bottomLabelX,((int)h)-metrics.getDescent()-metrics.getLeading());
 				lastBottomLabelEnd = bottomLabelX + bottomLabelWidth;
@@ -163,7 +163,7 @@ public class TimeScaleComponent extends JPanel {
 				metrics=font.getLineMetrics(text,context);
 				double topLabelX = X1 + 2;
 				double topLabelWidth = font.getStringBounds(text, context).getWidth();
-				if ((clipping||((int)X1+2>=x0)) && canPaintLabel(topLabelX, topLabelWidth, lastTopLabelEnd)){
+				if ((clipping||((int)X1+2>=x0)) && canPaintLabel(topLabelX, topLabelWidth, X2, lastTopLabelEnd)){
 					g2.setColor(textColor);
 					g2.drawString(text,(int)topLabelX,((int)h)/2-metrics.getDescent()-metrics.getLeading());
 					lastTopLabelEnd = topLabelX + topLabelWidth;
@@ -176,9 +176,15 @@ public class TimeScaleComponent extends JPanel {
 
 	}
 
-	/** Returns whether a timescale label can be painted without colliding with its predecessor. */
-	static boolean canPaintLabel(double x, double width, double previousEnd) {
-		return width > 0.0d && x >= previousEnd + 4.0d;
+	/**
+	 * Returns whether a timescale label can be painted without colliding with its predecessor.
+	 * A label that fits its own cell needs no extra gap: the grid line separates it from the
+	 * next one, and asking for a gap would leave out every second weekday.
+	 */
+	static boolean canPaintLabel(double x, double width, double cellEnd, double previousEnd) {
+		if (width <= 0.0d)
+			return false;
+		return x >= previousEnd + (x + width <= cellEnd ? 0.0d : 4.0d);
 	}
 
 	public static String formatCalendarLabel(String label, long start, long end, boolean upper) {
