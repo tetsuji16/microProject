@@ -78,8 +78,10 @@ public class PrintDocumentFactory {
 				source == null ? frame.getProject().getFieldArray() : source.getSpreadSheet().getFieldArrayWithWidths(null),
 				null, source == null ? -1 : source.getScale(), true);
 			renderer.getParams().setSupportLeftAndRightParts(true);
-			if (source != null && source.getGantt() != null)
+			if (source != null && source.getGantt() != null) {
+				renderer.setBaselineVisible(source.isBaselineVisible());
 				renderer.setRowHeights(source.getGantt().getRowHeights());
+			}
 			renderer.prepareWrappedGeometry();
 			return new GraphPageable(renderer, printOnly, pdfAsDefault, services, defaultService) {
 				@Override protected void releaseResources() {

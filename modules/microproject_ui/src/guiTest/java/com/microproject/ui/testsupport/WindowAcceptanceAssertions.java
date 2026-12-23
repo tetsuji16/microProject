@@ -103,6 +103,19 @@ public final class WindowAcceptanceAssertions {
 	}
 
 	/**
+	 * Clicks a control that its owner may rebuild while the pointer is on the way, as the ribbon does when a
+	 * late native resize changes its width (#2962). When the control leaves the screen before the press,
+	 * {@code current} finds its replacement on the EDT; it may return null while none is shown.
+	 * The deadline and the pointer checks are those of {@link #clickComponent(Robot, Component)}.
+	 *
+	 * @return the control that received the click
+	 */
+	public static Component clickCurrentComponent(Robot robot, Component component,
+			java.util.function.Supplier<? extends Component> current) throws Exception {
+		return clickComponent(robot, component, current, true, 0);
+	}
+
+	/**
 	 * A collapsed ribbon group closes after one of its commands runs (#2133), as in Office. A test that
 	 * clicks a second command of that group reopens the group with its own button first, as a user does.
 	 */
@@ -137,11 +150,23 @@ public final class WindowAcceptanceAssertions {
 	}
 
 	private static void clickComponent(Robot robot, Component component, boolean expectedEnabled) throws Exception {
-		clickComponent(robot, component, expectedEnabled, 0);
+		clickComponent(robot, component, () -> component, expectedEnabled, 0);
 	}
 
-	private static void clickComponent(Robot robot, Component component, boolean expectedEnabled, int holdMillis)
-		throws Exception {
+	private static Component shownOrReplacement(Component component,
+			java.util.function.Supplier<? extends Component> current) throws Exception {
+		Component[] result = { component };
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			if (component.isShowing()) return;
+			Component replacement = current.get();
+			if (replacement != null) result[0] = replacement;
+		});
+		return result[0];
+	}
+
+	private static Component clickComponent(Robot robot, Component component,
+			java.util.function.Supplier<? extends Component> current, boolean expectedEnabled, int holdMillis)
+			throws Exception {
 		reopenClosedRibbonGroup(robot, component);
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
 		List<JPopupMenu> popupAncestors = popupAncestors(component);
@@ -165,6 +190,7 @@ public final class WindowAcceptanceAssertions {
 			}
 			// Fixed sleep kept: the loop re-moves the Robot pointer every pass and cannot be a pure condition wait.
 			Thread.sleep(25);
+			component = shownOrReplacement(component, current);
 			last = pointerSnapshot(component);
 			appendPointerTransition(observedTransitions, previous, last);
 			previous = last;
@@ -195,6 +221,7 @@ public final class WindowAcceptanceAssertions {
 		}
 		robot.waitForIdle();
 		robot.delay(150);
+		return component;
 	}
 
 	private static String coordinateDiagnostic(Component component, Point logicalTarget) throws Exception {
@@ -378,7 +405,7 @@ public final class WindowAcceptanceAssertions {
 		long mask = java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.WINDOW_EVENT_MASK;
 		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(recorder, mask);
 		try {
-			clickComponent(robot, button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+			clickComponent(robot, button, () -> button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
 		} finally {
 			// clickComponent waits for the EDT after the release, so the events it caused are already recorded.
 			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(recorder);

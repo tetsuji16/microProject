@@ -511,13 +511,18 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		return new Rectangle(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 	}
 
+	/** Outline of the drawing being made or selected. */
+	static Color drawingOutlineColor() {
+		return GanttRendererSupport.forChart(new Color(0x005A57), FlatUiSupport.accentColor());
+	}
+
 	@Override protected void paintComponent(Graphics graphics) {
 		super.paintComponent(graphics);
 		if (!isPaintingForPrint() && drawingStart != null && drawingPointer != null) {
 			var rect = drawingBounds(drawingStart, drawingPointer);
 			var preview = graphics.create();
 			try {
-				preview.setColor(new Color(0xff005a57));
+				preview.setColor(drawingOutlineColor());
 				preview.drawRect(rect.x, rect.y, rect.width, rect.height);
 			} finally { preview.dispose(); }
 		}
@@ -531,7 +536,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				var outline = graphics.create();
 				try {
 					int dx = moveDelta == null ? 0 : moveDelta.x, dy = moveDelta == null ? 0 : moveDelta.y;
-					outline.setColor(new Color(0xff005a57));
+					outline.setColor(drawingOutlineColor());
 					((java.awt.Graphics2D) outline).setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
 							java.awt.BasicStroke.JOIN_MITER, 10f, new float[] {3f, 3f}, 0f));
 					outline.drawRect((int) Math.round(box.getX()) + dx - 2, (int) Math.round(box.getY()) + dy - 2,
@@ -665,6 +670,12 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	@Override
+	public Project getBaselineProject() {
+		return getProject();
+	}
+
+	@Override
 	public boolean isBaselineVisible() {
 		return baselineVisible;
 	}

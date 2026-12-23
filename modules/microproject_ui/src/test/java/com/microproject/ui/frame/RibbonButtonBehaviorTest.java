@@ -96,6 +96,9 @@ import com.microproject.util.Environment;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.ui.frame.workspace.NamedFrame;
 import com.microproject.ui.frame.workspace.Workspace;
+import com.microproject.workspace.SavableToWorkspace;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.workspace.WorkspaceSetting;
 import com.microproject.ribbon.RibbonCommandResult;
 import com.microproject.ribbon.CommandId;
@@ -2790,6 +2793,110 @@ class RibbonButtonBehaviorTest {
 		for (String id : ids) {
 			map.put(id, strategy);
 		}
+	}
+
+	@Test
+	void taskDetailsFormSuccessorsFollowSelectionAndStayInTheirDocument() throws Exception {
+		Harness harness = newHarness();
+		Harness other = newHarness();
+		SwingUtilities.invokeAndWait(() -> {
+			assertDoesNotThrow(() -> {
+				DependencyService.getInstance().newDependency(harness.task, harness.secondTask,
+					DependencyType.FS, 0L, this);
+			});
+		});
+		activateView(harness, MenuActionConstants.ACTION_TASK_DETAILS_FORM);
+		activateView(other, MenuActionConstants.ACTION_TASK_DETAILS_FORM);
+		SwingUtilities.invokeAndWait(() -> {
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = harness.frame.getTopSpreadSheet();
+			var successors = successorTable(harness);
+			selectRows(sheet, harness.task);
+			assertEquals(1, successors.getRowCount());
+			selectRows(sheet, harness.secondTask);
+			assertEquals(0, successors.getRowCount(), "selection change");
+			selectRows(sheet, harness.task);
+			// Several rows: the form follows the lead row, as it does for predecessors.
+			selectRows(sheet, harness.task, harness.secondTask);
+			assertEquals(0, successors.getRowCount(), "multiple selection follows the lead row");
+			selectRows(sheet, harness.secondTask, harness.task);
+			assertEquals(1, successors.getRowCount(), "multiple selection follows the lead row");
+			sheet.clearSelection();
+			assertEquals(0, successors.getRowCount(), "blank selection");
+			selectRows(sheet, harness.task);
+			selectRows(other.frame.getTopSpreadSheet(), other.task);
+			assertEquals(1, successors.getRowCount());
+			assertEquals(0, successorTable(other).getRowCount(), "another document's links must not appear");
+			assertDoesNotThrow(() -> {
+				DependencyService.getInstance().newDependency(other.task, other.secondTask,
+					DependencyType.FS, 0L, this);
+			});
+		});
+		// Schedule events refresh the forms on a later EDT turn.
+		SwingUtilities.invokeAndWait(() -> {
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(1, successorTable(other).getRowCount(), "linking refreshes the open form");
+			assertEquals(1, successorTable(harness).getRowCount());
+		});
+	}
+
+	@Test
+	void taskDetailsAndTaskFormLowerPaneSurviveMpoReopenWithTheSavedWorkspace() throws Exception {
+		for (String viewName : List.of(MenuActionConstants.ACTION_TASK_DETAILS_FORM,
+				MenuActionConstants.ACTION_TASK_FORM)) {
+			Harness harness = newHarness();
+			activateView(harness, viewName);
+			SwingUtilities.invokeAndWait(() -> assertDoesNotThrow(() -> {
+				var saved = new java.io.ByteArrayOutputStream();
+				var importer = new com.microproject.exchange.MpoFileImporter();
+				assertTrue(importer.saveProject(harness.project, saved));
+				Project reloaded = importer.loadProject(new java.io.ByteArrayInputStream(saved.toByteArray()));
+				// The layout is not part of the MPO file; it is the per-user workspace payload,
+				// serialized the way CollaborationSession stores it.
+				var payload = new java.io.ByteArrayOutputStream();
+				try (var out = new java.io.ObjectOutputStream(payload)) {
+					out.writeObject(harness.frame.createWorkspace(SavableToWorkspace.VIEW));
+				}
+				WorkspaceSetting workspace;
+				try (var in = com.microproject.util.SafeObjectInput.create(
+						new java.io.ByteArrayInputStream(payload.toByteArray()))) {
+					workspace = (WorkspaceSetting) in.readObject();
+				}
+				var reopened = new TestDocumentFrame(harness.manager, reloaded);
+				reopened.setActive(true);
+				reopened.activateView(MenuActionConstants.ACTION_GANTT);
+				assertTrue(reopened.getActiveBottomView() == null, "the MPO alone opens no lower pane");
+				reopened.restoreWorkspace(workspace, SavableToWorkspace.VIEW);
+				assertEquals(viewName, reopened.getActiveBottomView().getViewName());
+			}));
+		}
+	}
+
+	private static javax.swing.JTable successorTable(Harness harness) {
+		return findTable((java.awt.Container) harness.frame.getActiveBottomView(), "TaskForm.successorDependencies");
+	}
+
+	private static javax.swing.JTable findTable(java.awt.Container container, String name) {
+		for (java.awt.Component child : container.getComponents()) {
+			if (child instanceof javax.swing.JTable table && name.equals(table.getName())) return table;
+			if (child instanceof java.awt.Container nested) {
+				javax.swing.JTable found = findTable(nested, name);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	/** Selects the rows of the given tasks; the last one becomes the lead row. */
+	private static void selectRows(com.microproject.ui.view.spreadsheet.SpreadSheet sheet, Task... tasks) {
+		sheet.clearSelection();
+		for (Task task : tasks)
+			for (int row = 0; row < sheet.getRowCount(); row++) {
+				Node node = sheet.getNodeAtViewRow(row);
+				if (node != null && node.getImpl() == task) sheet.addRowSelectionInterval(row, row);
+			}
 	}
 
 	private static Harness newHarness() throws Exception {

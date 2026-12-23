@@ -63,6 +63,12 @@ public class NetworkInteractor extends GraphInteractor{
 		super(ui);
 	}
 
+	@Override
+	protected void init() {
+		super.init();
+		if (((Network) ui.getGraph()).supportsBoxSelection()) popup = new NetworkPopupMenu(this);
+	}
+
 
 
 	protected void computeNodeSelection(double x,double y){

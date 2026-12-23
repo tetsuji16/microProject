@@ -295,7 +295,7 @@ subprojects {
 		// recurses via StackWalker on modern JDKs (StackOverflowError in
 		// Configuration.getInstance / Digester config parse), which breaks .pod loading.
 		// log4j-api is kept (POI needs it); jcl-over-slf4j replaces commons-logging and
-		// routes to slf4j-simple (issue #154).
+		// routes to slf4j-jdk14 (issue #154).
 		exclude(group = "org.apache.logging.log4j", module = "log4j-core")
 		exclude(group = "ch.qos.logback", module = "logback-classic")
 		exclude(group = "commons-logging", module = "commons-logging")
@@ -343,8 +343,29 @@ subprojects {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
 
+    // Root tasks that inspect every module's runtime classpath read these files: with parallel
+    // execution a task may resolve only the configurations of its own project.
+    // Each line is "<group>:<module><tab><file>"; the first column is empty for a project's own output.
+    tasks.register("reportRuntimeClasspath") {
+        val runtimeClasspath = configurations.named("runtimeClasspath")
+        inputs.files(runtimeClasspath)
+        val lines = runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }.map { artifacts ->
+            artifacts.map { artifact ->
+                val id = artifact.id.componentIdentifier
+                val module = if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) "${id.group}:${id.module}" else ""
+                "$module\t${artifact.file.absolutePath}"
+            }
+        }
+        val report = layout.buildDirectory.file("reports/runtime-classpath.tsv")
+        outputs.file(report)
+        doLast { report.get().asFile.writeText(lines.get().joinToString("\n")) }
+    }
+
     tasks.withType<Test>().configureEach {
         enabled = false
+        // Some tests read repository files that are not declared as inputs, so a cached
+        // result could report a pass for a run that never happened.
+        outputs.cacheIf("test results always come from a real run") { false }
     }
 
     // Unit tests assert English display text; pin the JVM locale so a Japanese
@@ -400,13 +421,20 @@ subprojects {
 
 }
 
+/** The `group:module` (empty for a project) and file of each runtime artifact, from `reportRuntimeClasspath`. */
+fun runtimeClasspathOf(module: Project): List<Pair<String, String>> =
+    module.layout.buildDirectory.file("reports/runtime-classpath.tsv").get().asFile.readLines()
+        .filter { it.isNotEmpty() }
+        .map { it.substringBefore('\t') to it.substringAfter('\t') }
+
 tasks.register("writeSerialPinClasspath") {
     group = "verification"
     description = "Writes the union of module runtime classpaths for scripts/PinSerialVersionUid.java."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
     doLast {
         val entries = linkedSetOf<String>()
         subprojects.forEach { module ->
-            module.configurations.findByName("runtimeClasspath")?.files?.forEach { entries.add(it.absolutePath) }
+            runtimeClasspathOf(module).forEach { (_, file) -> entries.add(file) }
         }
         val out = layout.buildDirectory.file("serial-pin-classpath.txt").get().asFile
         out.parentFile.mkdirs()
@@ -624,6 +652,7 @@ allprojects {
 tasks.register("verifyDependencyAllowlist") {
     group = "verification"
     description = "Checks the approved external dependency and single logging-backend policy."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
     doLast {
         // This is intentionally a group-level allowlist: versions are managed
         // centrally in libs.versions.toml, while this gate prevents a module
@@ -652,12 +681,12 @@ tasks.register("verifyDependencyAllowlist") {
             }
         }
 
-        val forbiddenBackends = setOf("ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core")
+        // slf4j-jdk14 is the only SLF4J backend; a second one would split the log (#1970).
+        val forbiddenBackends = setOf(
+            "ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core", "org.slf4j:slf4j-simple"
+        )
         subprojects.forEach { module ->
-            val runtime = module.configurations.findByName("runtimeClasspath") ?: return@forEach
-            val resolved = runtime.resolvedConfiguration.resolvedArtifacts.map {
-                "${it.moduleVersion.id.group}:${it.name}"
-            }.toSet()
+            val resolved = runtimeClasspathOf(module).map { (id, _) -> id }.filter { it.isNotEmpty() }.toSet()
             require(resolved.intersect(forbiddenBackends).isEmpty()) {
                 "Forbidden logging backend resolved for ${module.name}: ${resolved.intersect(forbiddenBackends)}"
             }
@@ -668,8 +697,28 @@ tasks.register("verifyDependencyAllowlist") {
             require(forbiddenReportEngines.isEmpty()) {
                 "Removed Jasper report engine resolved for ${module.name}: $forbiddenReportEngines"
             }
-            val simpleBackends = resolved.filter { it == "org.slf4j:slf4j-simple" }
-            require(simpleBackends.size <= 1) { "Duplicate slf4j-simple backend in ${module.name}" }
+            val jdkBackends = resolved.filter { it == "org.slf4j:slf4j-jdk14" }
+            require(jdkBackends.size <= 1) { "Duplicate slf4j-jdk14 backend in ${module.name}" }
+        }
+    }
+}
+
+tasks.register("verifyThirdPartyNotices") {
+    group = "verification"
+    description = "Checks that the third-party notices list exactly the modules and versions that ship."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
+    doLast {
+        val shipped = subprojects.flatMap { runtimeClasspathOf(it) }.filter { (id, _) -> id.isNotEmpty() }
+            .map { (id, file) ->
+                val name = id.substringAfter(':')
+                "$name ${File(file).name.removeSuffix(".jar").removePrefix("$name-")}"
+            }.toSortedSet()
+        val notices = file("packaging/licenses/third-party/index.html").readText()
+        val listed = Regex("<td class=\"modules\">(.*?)</td>").findAll(notices)
+            .flatMap { it.groupValues[1].split("<br>") }.toSortedSet()
+        require(shipped == listed) {
+            "packaging/licenses/third-party/index.html does not match the runtime classpath. " +
+                "Missing: ${shipped - listed}. Not shipped: ${listed - shipped}"
         }
     }
 }
@@ -1109,7 +1158,7 @@ tasks.register("verifyTestTasksEnabled") {
 }
 
 tasks.named("check") {
-    dependsOn("verifyArchitectureBoundaries", "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled")
+    dependsOn("verifyArchitectureBoundaries", "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled", "verifyThirdPartyNotices")
 }
 
 tasks.register<Delete>("cleanLegacyPackagingArtifacts") {
@@ -1344,24 +1393,26 @@ tasks.register<Exec>("packageWindowsExe") {
     }
 }
 
-tasks.register<JavaExec>("verifyPackagedFileImports") {
-    group = "verification"
-    description = "Loads sample MPP and POD files with the same limited modules as the packaged app."
-    dependsOn(":microproject_ui:installDist", ":microproject_ui:compileTestJava")
+// Registered in the UI module, whose test classpath it resolves: with parallel execution a task may
+// resolve only the configurations of its own project. `gradlew verifyPackagedFileImports` still finds it.
+project(":microproject_ui") {
+    val uiTest = extensions.getByType<SourceSetContainer>().named("test")
+    tasks.register<JavaExec>("verifyPackagedFileImports") {
+        group = "verification"
+        description = "Loads sample MPP and POD files with the same limited modules as the packaged app."
+        dependsOn("installDist", "compileTestJava")
 
-    val uiSourceSets = project(":microproject_ui").extensions.getByType<SourceSetContainer>()
-    val uiTestOutput = uiSourceSets.named("test").map { it.output }
-    val uiTestRuntimeClasspath = uiSourceSets.named("test").map { it.runtimeClasspath }
-
-    classpath = files(uiTestOutput, uiTestRuntimeClasspath)
-    mainClass.set("com.microproject.ui.app.PackagedImportSmokeMain")
-    args(
-        "--windows-script",
-        file("modules/microproject_ui/build/install/microproject_ui/bin/microproject_ui.bat").absolutePath,
-        file("samples/Commercial construction project plan.mpp").absolutePath,
-        file("samples/Commercial construction project plan.pod").absolutePath
-    )
-    jvmArgs("--limit-modules", windowsRuntimeModules.joinToString(","))
+        classpath = files(uiTest.map { it.output }, uiTest.map { it.runtimeClasspath })
+        mainClass.set("com.microproject.ui.app.PackagedImportSmokeMain")
+        workingDir = rootProject.projectDir
+        args(
+            "--windows-script",
+            file("build/install/microproject_ui/bin/microproject_ui.bat").absolutePath,
+            rootProject.file("samples/Commercial construction project plan.mpp").absolutePath,
+            rootProject.file("samples/Commercial construction project plan.pod").absolutePath
+        )
+        jvmArgs("--limit-modules", windowsRuntimeModules.joinToString(","))
+    }
 }
 
 tasks.register<Zip>("packageWindowsZip") {
@@ -1473,4 +1524,15 @@ tasks.register("publishReleaseToDocs") {
     group = "distribution"
     description = "Builds the Windows self-contained EXE and publishes split download parts into docs/downloads."
     dependsOn("publishSplitExeToDocs")
+}
+
+// These tasks read the project model or script functions while they run. An invocation that includes
+// one of them is configured afresh; compile and unit-test invocations use the configuration cache.
+listOf(
+    "writeSerialPinClasspath", "verifyArchitectureBoundaries", "verifyDependencyAllowlist", "verifyThirdPartyNotices",
+    "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled",
+    "prepareWindowsReleaseInput", "packageWindowsAppImage", "packageWindowsMsi", "packageWindowsExe",
+    "packageWindowsZip", "publishWindowsMsiToDocs", "publishSplitExeToDocs"
+).forEach { name ->
+    tasks.named(name) { notCompatibleWithConfigurationCache("reads the project model at execution time") }
 }

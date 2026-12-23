@@ -208,7 +208,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		super.setRowHeight(rowHeight);
 		if (rowHeights != null) rowHeights = rowHeights.withDefaultHeight(rowHeight);
 		if (rowHeader != null) {
-			for (int row = 0; row < rowHeader.getRowCount(); row++) rowHeader.setRowHeight(row, rowHeight);
+			for (int row = 0; row < rowHeader.getRowCount(); row++) rowHeader.setRowHeight(row, getRowHeight(row));
 		}
 	}
 

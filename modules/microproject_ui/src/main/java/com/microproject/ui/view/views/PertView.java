@@ -206,14 +206,8 @@ public class PertView extends JScrollPane implements BaseView {
 	public void layoutNow() {
 		if (pert == null || pert.getNetworkLayout() == null) return;
 		PertManualPositions pmp = project.findTransientDocumentState(PertManualPositions.class);
-		if (pmp != null && !pmp.isEmpty()) {
-			java.util.Map<Long, PertManualPositions.Position> previous = new java.util.HashMap<>(pmp.getPositions());
-			pmp.clear();
-			project.setDirty(true);
-			UndoController undoController = project.getUndoController();
-			if (undoController != null && undoController.getEditSupport() != null) {
-				undoController.getEditSupport().postEdit(new com.microproject.ui.view.network.NetworkLayoutNowEdit(pert, previous));
-			}
+		if (pmp != null) {
+			pert.returnToAutomaticLayout(java.util.List.copyOf(pmp.getPositions().keySet()), "Layout Network Diagram Now");
 		}
 		pert.relayout();
 	}

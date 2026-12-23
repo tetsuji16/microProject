@@ -43,15 +43,16 @@ class GanttRowHeightSynchronizationTest {
 		List<RowHeightCase> cases = List.of(
 			new RowHeightCase("null-baselines", null, 20, 5, 20),
 			new RowHeightCase("empty-baselines", new Integer[0], 20, 5, 20),
-			new RowHeightCase("first-baseline-row", new Integer[] { 0 }, 20, 5, 25),
-			new RowHeightCase("sparse-indices-use-highest-row", new Integer[] { 1, 3 }, 60, 15, 120),
-			new RowHeightCase("zero-default-height", new Integer[] { 3 }, 0, 10, 40),
+			new RowHeightCase("first-baseline-fits-below-bar", new Integer[] { 0 }, 20, 5, 20),
+			new RowHeightCase("sparse-indices-count-shown-only", new Integer[] { 1, 3 }, 60, 15, 60),
+			new RowHeightCase("zero-default-height", new Integer[] { 3 }, 0, 10, 25),
 			new RowHeightCase("zero-baseline-height", new Integer[] { 0, 100 }, 25, 0, 25));
 		return cases.stream().map(c -> DynamicTest.dynamicTest(c.name, () -> {
 			SortedSet<Integer> baselines = c.baselines == null
 				? null : new TreeSet<>(Arrays.asList(c.baselines));
-			assertEquals(c.expected, TaskGanttSyncSupport.calculateRowHeight(
-				baselines, c.defaultHeight, c.baselineHeight));
+			// Task bar at offset 4 with height 11, the default configuration.
+			assertEquals(c.expected, GanttRowHeight.heightFor(baselines == null ? 0 : baselines.size(),
+				c.defaultHeight, 4, 11, c.baselineHeight));
 		}));
 	}
 }
