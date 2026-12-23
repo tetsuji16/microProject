@@ -85,6 +85,8 @@ public final class TaskFormView extends JPanel implements BaseView {
 	private final JTextField[] fields;
 	private final DefaultTableModel assignments;
 	private final DefaultTableModel predecessors;
+	/** Null on the basic Task Form, which lists predecessors only. */
+	private final DefaultTableModel successors;
 
 	// Editing support
 	private static final Logger LOG = Logger.getLogger(TaskFormView.class.getName());
@@ -169,13 +171,14 @@ public final class TaskFormView extends JPanel implements BaseView {
 		header.add(fieldList, BorderLayout.CENTER);
 		add(header, BorderLayout.NORTH);
 
-		// Assignments and predecessors tables (read-only for now)
+		// Assignments and dependency tables (read-only for now)
 		assignments = readModel(label("TaskForm.resources"), label("TaskForm.units"));
-		predecessors = readModel(label("TaskForm.predecessors"), label("TaskForm.dependencyType"),
-			Messages.getString("Field.lag"));
-		JPanel grids = new JPanel(new GridLayout(1, 2, 6, 0));
+		predecessors = dependencyModel("TaskForm.predecessors");
+		successors = details ? dependencyModel("TaskForm.successors") : null;
+		JPanel grids = new JPanel(new GridLayout(1, details ? 3 : 2, 6, 0));
 		grids.add(table("TaskForm.assignments", assignments));
 		grids.add(table("TaskForm.dependencies", predecessors));
+		if (successors != null) grids.add(table("TaskForm.successorDependencies", successors));
 		add(grids, BorderLayout.CENTER);
 
 		// Button panel (OK, Next, Cancel)
@@ -220,6 +223,18 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return new DefaultTableModel(columns, 0) {
 			@Override public boolean isCellEditable(int row, int col) { return false; }
 		};
+	}
+
+	private static DefaultTableModel dependencyModel(String titleKey) {
+		return readModel(label(titleKey), label("TaskForm.dependencyType"), Messages.getString("Field.lag"));
+	}
+
+	private static void addDependencyRow(DefaultTableModel model, Task selected, Task other, Dependency relation) {
+		String lag = ((DurationFormat) DurationFormat.getSignedInstance()).format(
+			new Duration(relation.getLag()), new StringBuffer(), new FieldPosition(0),
+			selected.getProject().getDurationDefaults()).toString();
+		model.addRow(new Object[] { other.getId() + "  " + other.getName(),
+			DependencyType.mapValueToString(relation.getDependencyType()), lag });
 	}
 
 	private static JScrollPane table(String name, DefaultTableModel model) {
@@ -312,6 +327,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 		}
 		assignments.setRowCount(0);
 		predecessors.setRowCount(0);
+		if (successors != null) successors.setRowCount(0);
 		if (task instanceof NormalTask normal) {
 			for (var value : normal.getAssignments()) {
 				if (value instanceof Assignment assignment && assignment.getResource() != null
@@ -323,13 +339,14 @@ public final class TaskFormView extends JPanel implements BaseView {
 		}
 		if (task != null) {
 			for (var value : task.getPredecessorList()) {
-				if (value instanceof Dependency relation && relation.getPredecessor() instanceof Task prior) {
-					String lag = ((DurationFormat) DurationFormat.getSignedInstance()).format(
-						new Duration(relation.getLag()), new StringBuffer(), new FieldPosition(0),
-						task.getProject().getDurationDefaults()).toString();
-					predecessors.addRow(new Object[] { prior.getId() + "  " + prior.getName(),
-						DependencyType.mapValueToString(relation.getDependencyType()), lag });
-				}
+				if (value instanceof Dependency relation && relation.getPredecessor() instanceof Task prior)
+					addDependencyRow(predecessors, task, prior, relation);
+			}
+		}
+		if (task != null && successors != null) {
+			for (var value : task.getSuccessorList()) {
+				if (value instanceof Dependency relation && relation.getSuccessor() instanceof Task next)
+					addDependencyRow(successors, task, next, relation);
 			}
 		}
 
