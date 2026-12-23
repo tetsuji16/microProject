@@ -87,7 +87,10 @@ public final class RibbonGuiSupport {
 		if (collapsedTrigger.get() != null) {
 			if (!fullyVisibleInViewportOnEdt(collapsedTrigger.get()))
 				scrollComponentIntoRibbonViewport(robot, root, collapsedTrigger.get(), commandId);
-			WindowAcceptanceAssertions.clickComponent(robot, collapsedTrigger.get());
+			Component clicked = WindowAcceptanceAssertions.clickCurrentComponent(robot, collapsedTrigger.get(),
+				() -> collapsedTriggerFor(root, commandId));
+			// A resize may have rebuilt the group: wait on the popup of the button that was really clicked.
+			collapsedPopup.set((JPopupMenu) ((JComponent) clicked).getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY));
 			GuiAcceptanceSupport.await(() -> {
 				AbstractButton current = visiblePopupCommand(collapsedPopup.get(), commandId);
 				if (current == null) return false;
@@ -100,6 +103,16 @@ public final class RibbonGuiSupport {
 		if (viewportCommand != null && scrollIntoRibbonViewport(robot, root, commandId))
 			return visibleCommand(root, commandId);
 		throw new AssertionError("Ribbon command is neither visible nor reachable through a ribbon viewport or Swing overflow group: " + commandId);
+	}
+
+	/** The button that is now shown for the collapsed group holding the command, or null. Runs on the EDT. */
+	private static AbstractButton collapsedTriggerFor(Component root, String commandId) {
+		for (Component component : UiComponentWalker.flatten(root)) {
+			if (component instanceof AbstractButton button && button.isShowing() && fullyVisibleInViewport(button)
+				&& button.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu popup
+				&& findSwingCommand(popup, commandId) != null) return button;
+		}
+		return null;
 	}
 
 	private static boolean fullyVisibleInViewportOnEdt(Component component) throws Exception {

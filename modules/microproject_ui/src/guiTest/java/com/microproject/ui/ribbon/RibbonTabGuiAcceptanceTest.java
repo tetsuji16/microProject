@@ -970,6 +970,37 @@ class RibbonTabGuiAcceptanceTest {
 		robot.waitForIdle();
 	}
 
+	/** A native resize that arrives while the pointer is on the way replaces the group button (#2962). */
+	@Test
+	void collapsedGroupOpensWhenALateResizeRebuildsItsButton() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		JPanel host = MenuManager.getInstance(new RecordingActionMap()).createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		show(host, 400, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		AbstractButton tab = findButton(host, MenuDefinitionSupport.menuBundle(Locale.getDefault())
+			.getString("TaskRibbonTask.title"));
+		click(robot, tab);
+		GuiAcceptanceSupport.await(tab::isSelected, "Task ribbon tab was not selected");
+		AbstractButton before = findCollapsedProxyForCommand(host, "RibbonPaste");
+		assertNotNull(before, "Paste must be in a collapsed group at this width");
+
+		onEdt(() -> {
+			before.addMouseListener(new java.awt.event.MouseAdapter() {
+				@Override
+				public void mouseEntered(java.awt.event.MouseEvent event) {
+					before.removeMouseListener(this);
+					frame.setSize(frame.getWidth() - 20, frame.getHeight());
+				}
+			});
+			return null;
+		});
+		AbstractButton paste = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, host, "RibbonPaste");
+
+		assertTrue(before != findCollapsedProxyForCommand(host, "RibbonPaste"), "the resize must have replaced the group button");
+		assertTrue(paste.isShowing(), "the group must open from the button that is on screen now");
+	}
+
 	@Test
 	void resizingWindowCollapsesOnlyNecessaryCommandsAndKeepsThemReachable() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
