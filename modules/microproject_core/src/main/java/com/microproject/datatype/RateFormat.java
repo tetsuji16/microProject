@@ -112,10 +112,7 @@ public class RateFormat extends Format implements TimeUnit {
 		this.timeUnitLabel = timeUnitLabel;
 		this.temporal = temporal;
 	}
-	/** Only cost rates use the 52-week year; a consumption rate keeps the length of a year of work. */
-	private double unitFactor(int type, DurationDefaults defaults) {
-		if (money)
-			return Rate.costUnitFactor(type, defaults);
+	private static double unitFactor(int type, DurationDefaults defaults) {
 		return defaults == null ? Duration.timeUnitFactor(type) : Duration.timeUnitFactor(type, defaults);
 	}
 

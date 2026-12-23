@@ -57,7 +57,8 @@ class DurationDefaultsTest {
 		long oneYear = Duration.getInstance(1.0D, TimeUnit.YEARS, defaults);
 
 		assertEquals(22L * 6L * 60L * 60L * 1000L, Duration.millis(oneMonth));
-		assertEquals(365L * 6L * 60L * 60L * 1000L, Duration.millis(oneYear));
+		assertEquals(52L * 30L * 60L * 60L * 1000L, Duration.millis(oneYear));
+		assertEquals(365L * 24L * 60L * 60L * 1000L, Duration.millis(Duration.getInstance(1.0D, TimeUnit.ELAPSED_YEARS, defaults)));
 		assertEquals(1.0D, Duration.getValue(oneMonth, defaults), EPSILON);
 		assertEquals(1.0D, Duration.getValue(oneYear, defaults), EPSILON);
 	}
