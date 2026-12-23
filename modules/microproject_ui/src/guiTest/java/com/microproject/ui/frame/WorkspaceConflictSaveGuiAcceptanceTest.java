@@ -81,7 +81,6 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 	private GraphicManager manager;
 	private Project project;
 	private CollaborationSession peerSession;
-	private boolean previousRibbon;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private UiServices.FileChooserProvider previousChooser;
@@ -389,7 +388,6 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		if (window != null) SwingUtilities.invokeAndWait(window::dispose);
 		if (environmentCaptured) {
 			Alert.setPresenter(null);
-			Environment.setRibbonUI(previousRibbon);
 			Environment.setNewLook(previousNewLook);
 			Environment.setClientSide(previousClientSide);
 			UiServices.setFileChooserProvider(previousChooser);
@@ -402,7 +400,6 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 	}
 
 	private void captureEnvironment(Path tempDirectory) {
-		previousRibbon = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
@@ -412,7 +409,6 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		System.setProperty(TemporaryRoot.ROOT_PROPERTY, tempDirectory.resolve("isolated-temp").toString());
 		environmentCaptured = true;
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		Alert.setPresenter(new SwingAlertPresenter());

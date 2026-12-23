@@ -50,7 +50,6 @@ class ProjectSummaryTaskRibbonGuiAcceptanceTest {
 	@TempDir Path temporary;
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -62,7 +61,6 @@ class ProjectSummaryTaskRibbonGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
@@ -71,11 +69,9 @@ class ProjectSummaryTaskRibbonGuiAcceptanceTest {
 	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
 	void taskSheetFormatCheckBoxShowsAndHidesTheProjectSummaryRow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for ribbon acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(project());
 		Robot robot = new GuiRobot();

@@ -58,13 +58,11 @@ class PodResourceViewGuiAcceptanceTest {
 		Resource resource = reopened.getResourcePool().getResourceList().stream()
 			.filter(candidate -> candidate.getName() != null && !candidate.getName().isBlank()).findFirst().orElseThrow();
 		String originalName = resource.getName();
-		boolean oldRibbon = Environment.isRibbonUI();
 		boolean oldLook = Environment.isNewLook();
 		RibbonDisplayMode oldMode = RibbonDisplayPreferences.load();
 		MainRibbonFrame[] window = new MainRibbonFrame[1];
 		GraphicManager[] manager = new GraphicManager[1];
 		try {
-			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 			SwingUtilities.invokeAndWait(() -> {
@@ -156,7 +154,6 @@ class PodResourceViewGuiAcceptanceTest {
 				if (manager[0] != null) manager[0].cleanUp();
 				if (window[0] != null) window[0].dispose();
 			});
-			Environment.setRibbonUI(oldRibbon);
 			Environment.setNewLook(oldLook);
 			RibbonDisplayPreferences.save(oldMode);
 		}

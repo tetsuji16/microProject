@@ -81,7 +81,6 @@ import com.microproject.util.Environment;
 class ResourceHeaderSortingGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private String previousUiDebug;
 	private Level previousDiagnosticsLevel;
@@ -102,7 +101,6 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 			for (Window candidate : Window.getWindows())
 				if (candidate == window) candidate.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (diagnosticsHandler != null) {
 			Logger logger = Logger.getLogger(UiButtonDiagnostics.class.getName());
@@ -121,7 +119,6 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.HEADER_CLICK)
 	void physicalHeaderClickSortsAndTogglesWithoutMutatingResources() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousUiDebug = System.getProperty("microproject.ui.debug");
 		System.setProperty("microproject.ui.debug", "true");
@@ -134,7 +131,6 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 			@Override public void close() { }
 		};
 		diagnosticsLogger.addHandler(diagnosticsHandler);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("resource-header-sort", undo);
@@ -402,9 +398,7 @@ class ResourceHeaderSortingGuiAcceptanceTest {
 
 	private void physicalResourceStandardRateEditUndoRedoAndMpoRoundTrip(boolean largeProject) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("resource-field-edit", undo);

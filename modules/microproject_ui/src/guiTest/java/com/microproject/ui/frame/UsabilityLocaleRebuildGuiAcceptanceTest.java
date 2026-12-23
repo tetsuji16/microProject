@@ -85,7 +85,6 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 		var previousQueue = SessionFactory.getInstance().getJobQueue();
 		var previousUser = Environment.getUser();
 		boolean previousClient = Environment.isClientSide();
-		boolean previousRibbon = Environment.isRibbonUI();
 		boolean previousLook = Environment.isNewLook();
 		RibbonDisplayMode previousRibbonMode = RibbonDisplayPreferences.load();
 		MainRibbonFrame[] windows = new MainRibbonFrame[1];
@@ -96,7 +95,6 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 			// Resolve the saved locale using the same configuration lookup as cold startup.
 			Locale.setDefault(ConfigurationFile.getLocale());
 			assertEquals(saved.locale, Locale.getDefault(), "the saved language must override the JVM startup language");
-			Environment.setRibbonUI(true);
 			Environment.setNewLook(true);
 			RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 			// The cold configuration coordinator must run off the EDT; the frame factory runs on it.
@@ -152,7 +150,6 @@ class UsabilityLocaleRebuildGuiAcceptanceTest {
 				Messages.reset();
 				Environment.setUser(previousUser);
 				Environment.setClientSide(previousClient);
-				Environment.setRibbonUI(previousRibbon);
 				Environment.setNewLook(previousLook);
 				RibbonDisplayPreferences.save(previousRibbonMode);
 				SessionFactory.getInstance().setJobQueue(previousQueue);

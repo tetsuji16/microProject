@@ -26,11 +26,9 @@ package com.microproject.ui.shell;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.util.HashSet;
 import java.util.Set;
@@ -39,12 +37,10 @@ import java.util.prefs.Preferences;
 
 import javax.swing.AbstractButton;
 import javax.swing.Action;
-import javax.swing.Box;
 import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
-import javax.swing.JToolBar;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -58,21 +54,6 @@ class MicroProjectShellTest {
 	@BeforeAll
 	static void installMicroProjectTheme() {
 		MicroProjectTheme.installLight();
-	}
-
-	@Test
-	void attachNewLookChromePlacesTopAndBottomInExpectedRegions() {
-		JPanel container = new JPanel(new BorderLayout());
-		JToolBar toolBar = new JToolBar();
-		JPanel tabs = new JPanel();
-		JPanel bottom = new JPanel();
-		Color background = new Color(0xF3F2F1);
-
-		MicroProjectShell.attachNewLookChrome(container, toolBar, tabs, bottom, background);
-
-		assertEquals(background, container.getBackground());
-		assertSame(bottom, ((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.AFTER_LAST_LINE));
-		assertTrue(((BorderLayout) container.getLayout()).getLayoutComponent(BorderLayout.BEFORE_FIRST_LINE) instanceof Box);
 	}
 
 	@Test

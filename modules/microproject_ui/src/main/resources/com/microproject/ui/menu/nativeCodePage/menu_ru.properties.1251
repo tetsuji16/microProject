@@ -22,9 +22,6 @@ Refresh.text   = ��������
 Refresh.icon        = menu24.refresh
 Refresh.action      = RefreshAction
 
-StandardMenuBar =  MicroProject File Edit View Insert Tools Project Help
-ServerStandardMenuBar = ServerFile Edit View ServerInsert ServerTools Project Help
-SFMenuBar = SFTracking
 
 # File menu ################
 File = NewProject OpenProject CloseProject - SaveProject SaveProjectAs - Print PrintPreview - Exit
@@ -681,18 +678,7 @@ MicroProjectDocumentation.icon=menu.Help
 #        ToolCut ToolCopy ToolPaste - \
 #       ToolUndo ToolRedo - \
 
-StandardToolBar = ToolNewProject ToolOpenProject ToolSaveProject - \
-		   ToolPrint ToolPrintPreview - \
-		   ToolCut ToolCopy ToolPaste - \
-          ToolUndo ToolRedo - \
-          ToolLink ToolUnlink - \
-          ToolInformation ToolNotes ToolAssignResources ToolChangeWorkingTime - \
-          ToolZoomIn ToolZoomOut ToolScrollToTask - \
-          ToolOutdent ToolIndent
           
-FileToolBar = ToolNewProject ToolOpenProject ToolSaveProject - \
-		   ToolImportMSProject ToolExportMSProject - \
-		   ToolPrint ToolPrintPreview 
 
 ToolNewProject.icon      = menu.new
 ToolNewProject.action    = NewProjectAction
@@ -801,15 +787,6 @@ ResourceUsageDetailToolBar = Tool24Indent Tool24Outdent - Tool24ResourceInformat
 ResourceToolBar = Tool24Indent Tool24Outdent - Tool24ResourceInformation Tool24Notes - Tool24ChangeWorkingTime - Tool24InsertResource
 ReportToolBar =
 
-BigToolBar = Tool24NewProject Tool24OpenProject Tool24SaveProject Tool24SaveProjectAs Tool24CloseProject - \
-			Tool24ImportMSProject Tool24ExportMSProject - \
-		   Tool24Print Tool24PrintPreview - \
-		   Tool24Cut Tool24Copy Tool24Paste Tool24Delete - \
-          Tool24Undo Tool24Redo - \
-          Tool24ZoomIn Tool24ZoomOut Tool24ScrollToTask - \
-          Tool24ProjectInformation - \
-          Tool24TeamFilter - \
-          Tool24Help | Tool24FullScreen
 
 Tool24NewProject.icon      = menu24.new
 Tool24NewProject.action    = NewProjectAction
@@ -988,9 +965,7 @@ ChooseGroup.action = ChooseGroup
 ChooseGroup.tooltip   = ������������
 #ChooseGroup.help=http://hosted/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%204.htm#grouping
 
-ViewToolBarNoSubView = ToolGantt ToolTrackingGantt ToolNetwork ToolResources ToolProjects ToolWBS ToolRBS ToolReport ToolTaskUsageDetail ToolResourceUsageDetail - ToolNoSubWindow ToolHistogram ToolCharts ToolTaskUsage ToolResourceUsage 
 
-ViewToolBar = ToolGantt ToolTrackingGantt ToolNetwork ToolResources ToolProjects ToolWBS ToolRBS ToolReport ToolTaskUsageDetail ToolResourceUsageDetail - ToolHistogram ToolCharts ToolTaskUsage ToolResourceUsage 
 
 ToolGantt.icon =view.gantt
 ToolGantt.action =GanttAction

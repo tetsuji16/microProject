@@ -26,8 +26,6 @@ package com.microproject.ui.frame;
 import java.awt.Frame;
 import java.awt.HeadlessException;
 
-import com.microproject.util.Environment;
-
 /**
  * Creates the single application main frame and remembers it for later lookups.
  */
@@ -40,12 +38,12 @@ public class MainFrameFactory {
 	}
 
 	/**
-	 * Creates the ribbon or classic main frame, depending on the configured UI.
+	 * Creates the ribbon main frame.
 	 *
 	 * @return the created frame, which also becomes the value of {@link #getMainFrame()}
 	 */
 	public static Frame createMainFrame(String name, String projectUrl) throws HeadlessException {
-			mainFrame=Environment.isRibbonUI()? new MainRibbonFrame(name, projectUrl): new MainFrame(name, projectUrl);
+			mainFrame=new MainRibbonFrame(name, projectUrl);
 			return mainFrame;
 	}
 }

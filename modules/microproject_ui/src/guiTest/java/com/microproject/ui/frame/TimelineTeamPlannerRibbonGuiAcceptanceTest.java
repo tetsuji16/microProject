@@ -68,7 +68,6 @@ import com.microproject.util.Environment;
 class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -80,7 +79,6 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
@@ -88,11 +86,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 	@Test
 	void timelineAndTeamPlannerFormatTabsActOnTheirViews() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for timeline/team planner ribbon coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project();
 		showProject(project);
@@ -291,11 +287,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 	@Test
 	void timelinePaneKeepsDocumentSelectionAndEditingOwnership() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(project());
 		Robot robot = new GuiRobot();
@@ -348,11 +342,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 	@Test
 	void backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "a real desktop is required");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(project());
 		DocumentFrame first = onEdt(manager::getCurrentFrame);
@@ -401,11 +393,9 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 	@Test
 	void teamPlannerTimescaleCommandsChangeItsOwnScaleOnly() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for team planner timescale ribbon coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project();
 		showProject(project);
@@ -545,10 +535,8 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 	@Test
 	void timelineChooserAndPictureUseTheSamePlanDatesInEveryZone() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Timeline rendering.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project();
 		var task = project.getTasks().getFirst();

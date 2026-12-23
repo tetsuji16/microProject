@@ -40,7 +40,6 @@ import com.microproject.util.Environment;
 class TwoDocumentShortcutIsolationGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 
 	@AfterEach
@@ -51,7 +50,6 @@ class TwoDocumentShortcutIsolationGuiAcceptanceTest {
 				SwingUtilities.invokeAndWait(frame::dispose);
 		}
 		if (window != null) SwingUtilities.invokeAndWait(window::dispose);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 	}
 
@@ -59,9 +57,7 @@ class TwoDocumentShortcutIsolationGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.KEYBOARD_SHORTCUT)
 	void physicalCtrlDeleteAndUndoStayWithEachActiveDocument() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project[] projects = { project("Shortcut Alpha"), project("Shortcut Beta") };
 		NormalTask[] tasks = { task(projects[0], "Alpha task"), task(projects[1], "Beta task") };

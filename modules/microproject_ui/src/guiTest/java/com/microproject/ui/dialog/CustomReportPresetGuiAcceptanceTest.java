@@ -33,7 +33,6 @@ import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.report.ReportView;
 import com.microproject.ui.testsupport.GuiJourney;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
-import com.microproject.util.Environment;
 import java.util.concurrent.FutureTask;
 
 import javax.swing.JComboBox;
@@ -66,7 +65,6 @@ class CustomReportPresetGuiAcceptanceTest {
 	private CustomReportDialogBox dialog;
 	private MainRibbonFrame ribbonWindow;
 	private GraphicManager ribbonManager;
-	private Boolean previousRibbon;
 
 	@AfterEach
 	void closeDialog() throws Exception {
@@ -79,7 +77,6 @@ class CustomReportPresetGuiAcceptanceTest {
 			if (ribbonWindow != null) ribbonWindow.dispose();
 			if (dialog != null) dialog.dispose();
 		});
-		if (previousRibbon != null) Environment.setRibbonUI(previousRibbon);
 	}
 
 	@Test
@@ -90,8 +87,6 @@ class CustomReportPresetGuiAcceptanceTest {
 		task(project, "Fifth EVM task", 8L, 0D);
 		project.markSaved();
 		SwingUtilities.invokeAndWait(() -> {
-			previousRibbon = Environment.isRibbonUI();
-			Environment.setRibbonUI(true);
 			ribbonWindow = new MainRibbonFrame("Custom report route", null);
 			ribbonManager = new GraphicManager(ribbonWindow);
 			ribbonWindow.setGraphicManager(ribbonManager);

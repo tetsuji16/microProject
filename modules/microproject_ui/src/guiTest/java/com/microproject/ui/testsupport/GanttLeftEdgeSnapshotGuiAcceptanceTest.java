@@ -36,10 +36,8 @@ class GanttLeftEdgeSnapshotGuiAcceptanceTest {
 
 	@Test
 	void snapshotLeftEdgeMatchesTheViewportAfterScrollToDate() throws Exception {
-		boolean ribbonUi = Environment.isRibbonUI();
 		boolean newLook = Environment.isNewLook();
 		JobQueue previousQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("gantt-left-edge", undo), undo);
@@ -115,7 +113,6 @@ class GanttLeftEdgeSnapshotGuiAcceptanceTest {
 				if (frame[0] != null) frame[0].dispose();
 			});
 			SessionFactory.getInstance().setJobQueue(previousQueue);
-			Environment.setRibbonUI(ribbonUi);
 			Environment.setNewLook(newLook);
 		}
 	}

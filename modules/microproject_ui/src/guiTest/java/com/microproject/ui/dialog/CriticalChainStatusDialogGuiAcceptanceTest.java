@@ -61,7 +61,6 @@ import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.util.UiServices;
-import com.microproject.util.Environment;
 
 /**
  * Non-headless regression coverage for the CCPM result windows.  The analysis
@@ -400,24 +399,18 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 
 	private DockableProjectToolView openEmbeddedNetwork(Project project, Robot robot, boolean viaRibbon) throws Exception {
 		observer = new DialogObserver();
-		boolean previousRibbonUi = Environment.isRibbonUI();
-		try {
-			if (viaRibbon) Environment.setRibbonUI(true);
-			observer.open(project, robot);
-			if (viaRibbon) {
-				String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
-				click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
-				click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonCCPMNetwork"));
-			} else {
-				robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
-				robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
-				robot.keyPress(java.awt.event.KeyEvent.VK_N);
-				robot.keyRelease(java.awt.event.KeyEvent.VK_N);
-				robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
-				robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-			}
-		} finally {
-			Environment.setRibbonUI(previousRibbonUi);
+		observer.open(project, robot);
+		if (viaRibbon) {
+			String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+			click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
+			click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonCCPMNetwork"));
+		} else {
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+			robot.keyPress(java.awt.event.KeyEvent.VK_N);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_N);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 		}
 		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
 		GuiAcceptanceSupport.await(() -> isDockableActive(frame),
