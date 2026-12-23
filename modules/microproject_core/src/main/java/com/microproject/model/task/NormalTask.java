@@ -1390,8 +1390,19 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 */
 	private boolean isFlatInsideSplit(Assignment assignment) {
 		return !taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
-			&& !Duration.isElapsed(getRawDuration())
-			&& !assignment.getWorkContour().isPersonal() && !assignment.hasImportedTimephasedWork();
+			&& !Duration.isElapsed(getRawDuration()) && hasFlatContour(assignment);
+	}
+
+	private static boolean hasFlatContour(Assignment assignment) {
+		return !assignment.getWorkContour().isPersonal() && !assignment.hasImportedTimephasedWork();
+	}
+
+	/** Whether the task alone holds its gaps: it has no resource, or no assignment contour repeats them. */
+	private boolean keepsSplitGapsOnTaskOnly() {
+		if (!hasRealAssignments()) return true;
+		for (Association association : getAssignments())
+			if (!hasFlatContour((Assignment) association)) return false;
+		return true;
 	}
 
 	private long progressDateAroundSplits(Assignment assignment, boolean useSooner) {
@@ -2046,15 +2057,33 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	/** Adds work around the gaps projected onto this candidate schedule start. */
 	private long addWorkAroundSplits(long start, long duration, boolean useSooner) {
-		WorkCalendar calendar = getEffectiveWorkCalendar();
-		List<TaskSplitInterval> gaps = taskSplitIntervals;
+		return addWorkAroundAnchoredGaps(start, start, duration, useSooner, splitGapsAt(start));
+	}
+
+	private List<TaskSplitInterval> splitGapsAt(long start) {
 		long currentStart = getStart();
-		if (currentStart != start && translatesUnassignedSplitGaps()) {
-			SplitRelocation origin = currentSplitRelocation(currentStart, calendar);
-			gaps = origin == null ? translateSplitGaps(gaps, currentStart, start, calendar)
-				: translateSplitGaps(origin.origin().intervals(), origin.originStart(), start, calendar);
+		if (currentStart == start || !translatesSplitGaps()) return taskSplitIntervals;
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		SplitRelocation origin = currentSplitRelocation(currentStart, calendar);
+		return origin == null ? translateSplitGaps(taskSplitIntervals, currentStart, start, calendar)
+			: translateSplitGaps(origin.origin().intervals(), origin.originStart(), start, calendar);
+	}
+
+	/** The finish of a flat assignment contour once the gaps held by the task are added to it. */
+	private long finishAroundSplits(Assignment assignment, long startDate, long dependencyDate, boolean useSooner) {
+		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
+		List<TaskSplitInterval> gaps = splitGapsAt(startDate);
+		long start = assignment.computeStart(startDate, dependencyDate);
+		long duration = assignment.getDuration();
+		double complete = assignment.getPercentComplete();
+		if (complete > 0D && complete < 1D && dependencyDate > 0L) {
+			// A predecessor of a started task delays only the remaining work.
+			long actual = assignment.getActualDuration();
+			long stop = addWorkAroundAnchoredGaps(calendar, startDate, start, actual, true, gaps);
+			if (dependencyDate > stop)
+				return addWorkAroundAnchoredGaps(calendar, startDate, dependencyDate, duration - actual, useSooner, gaps);
 		}
-		return addWorkAroundAnchoredGaps(start, start, duration, useSooner, gaps);
+		return addWorkAroundAnchoredGaps(calendar, startDate, start, duration, useSooner, gaps);
 	}
 
 	/** The working cursor can advance independently; gap offsets always belong to the task start. */
@@ -2085,10 +2114,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * the current start. Keep the existing elapsed offsets in the task and MPO compatibility
 	 * layer; only the relocation from one scheduled start to another uses working positions.
 	 */
-	public void relocateUnassignedSplitGaps(long newStart) {
+	public void relocateSplitGaps(long newStart) {
 		if (taskSplitIntervals.isEmpty() && splitRelocation == null) return;
 		long oldStart = getStart();
-		if (oldStart <= 0L || newStart <= 0L || oldStart == newStart || !translatesUnassignedSplitGaps()) return;
+		if (oldStart <= 0L || newStart <= 0L || oldStart == newStart || !translatesSplitGaps()) return;
 		WorkCalendar calendar = getEffectiveWorkCalendar();
 		SplitRelocation anchor = currentSplitRelocation(oldStart, calendar);
 		if (anchor == null) {
@@ -2114,8 +2143,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			&& anchor.calendar() == calendar.getConcreteInstance() ? anchor : null;
 	}
 
-	private boolean translatesUnassignedSplitGaps() {
-		return !hasRealAssignments() && !isWbsParent() && !isSubproject()
+	private boolean translatesSplitGaps() {
+		return keepsSplitGapsOnTaskOnly() && !isWbsParent() && !isSubproject()
 			&& !isManuallyScheduled() && !isInactiveTask() && !isReverseScheduled()
 			&& getActualStart() == 0L && getPercentComplete() == 0.0d
 			&& !Duration.isElapsed(getRawDuration());
@@ -2164,7 +2193,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			// the actual start. Advancing the prefix on a continuous calendar skips its
 			// historical interruptions; anchoring gaps at the resume cursor applies the
 			// wrong interruptions to the remaining work.
-			if (ahead && remainingOnly && startDate == getActualStart() && hasProgressedUnassignedSplit()) {
+			if (ahead && remainingOnly && startDate == getActualStart() && hasProgressedSplit()) {
 				long actualEnd = addWorkAroundAnchoredGaps(startDate, startDate,
 					Duration.millis(getActualDuration()), true, taskSplitIntervals);
 				if (d == 0L) return actualEnd;
@@ -2188,9 +2217,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			result = ahead ? Long.MIN_VALUE : 0;
 		else
 			result = ahead ? 0 : Long.MAX_VALUE;
+		boolean holdsSplitGaps = (!taskSplitIntervals.isEmpty() || splitRelocation != null)
+			&& !isSubproject() && !Duration.isElapsed(getRawDuration());
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
-			long offsetDate = assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
+			boolean aroundSplits = ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment);
+			long offsetDate = aroundSplits ? finishAroundSplits(assignment, startDate, dependencyDate, useSooner)
+				: assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
 			result = ahead ? Math.max(result,offsetDate) : Math.min(result,offsetDate);
 		}
 		return result;
@@ -2562,13 +2595,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			intervals.clear();
 			intervals.addAll(remaining);
 		}
-		if (getStart() == getActualStart() && hasProgressedUnassignedSplit()
+		if (getStart() == getActualStart() && hasProgressedSplit()
 				&& emitDelayedSplitIntervals(intervals, consumer)) return;
 		intervals.forEach(consumer::consumeInterval);
 	}
 
-	private boolean hasProgressedUnassignedSplit() {
-		return getActualStart() > 0L && !hasRealAssignments() && getPercentComplete() > 0D
+	private boolean hasProgressedSplit() {
+		return getActualStart() > 0L && keepsSplitGapsOnTaskOnly() && getPercentComplete() > 0D
 			&& !taskSplitIntervals.isEmpty()
 			&& !isManuallyScheduled() && !Duration.isElapsed(getRawDuration());
 	}
