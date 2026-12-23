@@ -129,6 +129,121 @@ class TimeSpreadSheetReadOnlyCellTest {
 		});
 	}
 
+	@Test
+	void usageTimeScalePreservesSubclassEventsWithoutRetainingTheBuiltInDataModel() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new com.microproject.undo.DataFactoryUndoController();
+			var pool = com.microproject.model.resource.ResourcePool.createRourcePool("usage-scale-test", undo);
+			var project = com.microproject.model.task.Project.createProject(pool, undo);
+			long start = java.time.Instant.parse("2025-01-06T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setEnd(start + 30L * 24 * 60 * 60 * 1000);
+			var coord = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			var sheet = new TimeSpreadSheet(project);
+			var builtIn = new TimeSpreadSheetModel(null, new ArrayList<>(), null, null);
+			builtIn.setCoord(coord);
+			assertEquals(0, coord.getTimeScaleListeners().length);
+			var model = new StubTimeModel(false);
+			sheet.setModel(model);
+			var columns = new TimeSpreadSheetColumnModel(sheet);
+			sheet.setColumnModel(columns);
+			sheet.setCoord(coord);
+			sheet.setCoord(coord);
+			assertEquals(2, coord.getTimeScaleListeners().length);
+			assertTrue(coord.canZoomOut());
+			coord.zoomOut();
+			assertTrue(columns.getColumnCount() > 0, "zoom should materialize the usage date columns");
+			assertEquals(1, model.scaleChanges);
+			var next = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			sheet.setCoord(next);
+			assertEquals(0, coord.getTimeScaleListeners().length);
+			next.zoomOut();
+			assertEquals(2, model.scaleChanges);
+			// A table model and a column model can be rebound through JTable independently.
+			columns.setCoord(coord);
+			sheet.setModel(new StubTimeModel(false));
+			assertEquals(0, next.getTimeScaleListeners().length, "removed model still receives zooms");
+			next.zoomOut();
+			assertEquals(2, model.scaleChanges);
+			sheet.setColumnModel(new TimeSpreadSheetColumnModel(sheet));
+			assertEquals(0, coord.getTimeScaleListeners().length, "removed columns still receive zooms");
+			sheet.setModel(model);
+			sheet.setColumnModel(columns);
+			// A → B → A: reinstalling a previously bound view must resume its own source.
+			assertEquals(1, next.getTimeScaleListeners().length);
+			assertEquals(1, coord.getTimeScaleListeners().length);
+			next.zoomOut();
+			assertEquals(3, model.scaleChanges);
+			sheet.setCoord(next);
+			columns.setCoord(coord);
+			assertEquals(1, next.getTimeScaleListeners().length);
+			assertEquals(1, coord.getTimeScaleListeners().length);
+			sheet.cleanUp();
+			sheet.cleanUp();
+			assertEquals(0, next.getTimeScaleListeners().length);
+			assertEquals(0, coord.getTimeScaleListeners().length);
+			assertEquals(next, model.getCoord(), "cleanup must not inject a null coordinate into a subclass");
+			next.zoomOut();
+			assertEquals(3, model.scaleChanges);
+
+			class ExternalColumns extends javax.swing.table.DefaultTableColumnModel
+					implements com.microproject.timescale.TimeScaleListener {
+				@Override public void timeScaleChanged(com.microproject.timescale.TimeScaleEvent event) {}
+			}
+			var external = new ExternalColumns();
+			next.addTimeScaleListener(external);
+			sheet.setColumnModel(external);
+			sheet.setColumnModel(new javax.swing.table.DefaultTableColumnModel());
+			assertEquals(0, next.getTimeScaleListeners().length,
+				"external columns registered on the data-model source must detach on replacement");
+		});
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = { false, true })
+	void retiredExternalColumnsLeaveEveryInstalledModelConverter(boolean replaceColumns) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new com.microproject.undo.DataFactoryUndoController();
+			var project = com.microproject.model.task.Project.createProject(
+				com.microproject.model.resource.ResourcePool.createRourcePool("external-columns", undo), undo);
+			var first = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			var second = new com.microproject.ui.view.timescale.CoordinatesConverter(project);
+			var sheet = new TimeSpreadSheet(project);
+			var a = new StubTimeModel(false);
+			a.setCoord(first);
+			sheet.setModel(a);
+			class ExternalColumns extends javax.swing.table.DefaultTableColumnModel
+					implements com.microproject.timescale.TimeScaleListener {
+				int calls;
+				@Override public void timeScaleChanged(com.microproject.timescale.TimeScaleEvent event) { calls++; }
+			}
+			var columns = new ExternalColumns();
+			var unrelated = new ExternalColumns();
+			first.addTimeScaleListener(columns);
+			first.addTimeScaleListener(unrelated);
+			sheet.setColumnModel(columns);
+
+			var b = new StubTimeModel(false);
+			b.setCoord(second);
+			sheet.setModel(b);
+			first.zoomOut();
+			assertEquals(1, columns.calls, "still-installed columns receive their original scale event");
+			second.addTimeScaleListener(columns);
+			b.setCoord(first); // extension rebinds its own model before the next JTable call
+			sheet.setModel(new StubTimeModel(false));
+			if (replaceColumns) sheet.setColumnModel(new javax.swing.table.DefaultTableColumnModel());
+			sheet.cleanUp();
+			sheet.cleanUp();
+
+			first.zoomOut();
+			second.zoomOut();
+			assertEquals(2, unrelated.calls, "other listeners stay attached");
+			assertEquals(1, columns.calls, "retired columns must not receive another event");
+			assertEquals(1, first.getTimeScaleListeners().length);
+			assertEquals(0, second.getTimeScaleListeners().length);
+		});
+	}
+
 	private static void assertReadOnlyCellIsReadable() {
 		JLabel cell = cell(FlatUiSupport.spreadsheetBodyBackground());
 		// CellUtility paints spreadsheetReadOnlyForeground() on a read-only cell,
@@ -159,6 +274,17 @@ class TimeSpreadSheetReadOnlyCellTest {
 
 	private static final class StubTimeModel extends TimeSpreadSheetModel {
 		private static final long serialVersionUID = 1L;
+
+		@Override
+		public void setCoord(com.microproject.ui.view.timescale.CoordinatesConverter coord) {
+			super.setCoord(java.util.Objects.requireNonNull(coord, "extension expects a real coordinate"));
+		}
+
+		private int scaleChanges;
+		@Override
+		public void timeScaleChanged(com.microproject.timescale.TimeScaleEvent event) {
+			scaleChanges++;
+		}
 
 		private final boolean editable;
 		private final AbstractLayoutCache layout = new VariableHeightLayoutCache();

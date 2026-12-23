@@ -27,6 +27,7 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 
+import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.event.CacheListener;
@@ -55,6 +56,9 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 	private NodeModelCache cache;
 	/** Initializes this renderer with a dedicated cache that this renderer will close on cleanup. */
 	public void init(Project project, NodeModelCache cache,int type,int scale) {
+		MicroProjectTheme.onPaper(() -> initOnPaper(project, cache, type, scale));
+	}
+	private void initOnPaper(Project project, NodeModelCache cache,int type,int scale) {
 		if (this.cache == cache) {
 			cache.removeNodeModelListener(this);
 			this.cache = null;
@@ -121,6 +125,9 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 		paint(g,-1,-1);
 	}
 	public void paint(Graphics2D g,int prow,int pcol){
+		MicroProjectTheme.onPaper(() -> paintOnPaper(g,prow,pcol));
+	}
+	private void paintOnPaper(Graphics2D g,int prow,int pcol){
 		Rectangle drawingBounds=params.getDrawingBounds();
 		if (prow==-1){
 			g.drawRect(0, 0, drawingBounds.width, drawingBounds.height);

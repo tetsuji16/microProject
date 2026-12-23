@@ -39,6 +39,7 @@ public final class MicroProjectTheme {
 	private static final MicroProjectThemeTokens LIGHT_TOKENS = MicroProjectThemeTokens.light();
 	private static final MicroProjectThemeTokens DARK_TOKENS = MicroProjectThemeTokens.dark();
 	private static volatile MicroProjectThemeTokens currentTokens = LIGHT_TOKENS;
+	private static final ScopedValue<Boolean> ON_PAPER = ScopedValue.newInstance();
 
 	private MicroProjectTheme() {
 	}
@@ -177,7 +178,19 @@ public final class MicroProjectTheme {
 	}
 
 	public static MicroProjectThemeTokens tokens() {
-		return currentTokens;
+		return isPaper() ? LIGHT_TOKENS : currentTokens;
+	}
+
+	/**
+	 * Runs a drawing that goes to paper (print, preview or PDF): semantic colors
+	 * resolve to the light palette on this thread, whatever the screen theme is.
+	 */
+	public static void onPaper(Runnable drawing) {
+		ScopedValue.where(ON_PAPER, Boolean.TRUE).run(drawing);
+	}
+
+	public static boolean isPaper() {
+		return ON_PAPER.isBound();
 	}
 
 	private static java.awt.Color color(boolean dark, int light, int darkValue) {

@@ -41,6 +41,7 @@ import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
+import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.model.task.Project;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
@@ -56,6 +57,9 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 	protected FooterRenderer footerRenderer;
 	protected Project project;
 	public void init(Project project, NodeModelCache cache,SpreadSheetFieldArray fieldArray,List<Integer> colWidth,int scale,boolean printGantt) {
+		MicroProjectTheme.onPaper(() -> initOnPaper(project, cache, fieldArray, colWidth, scale, printGantt));
+	}
+	private void initOnPaper(Project project, NodeModelCache cache,SpreadSheetFieldArray fieldArray,List<Integer> colWidth,int scale,boolean printGantt) {
 		this.project=project;
 		coord = new CoordinatesConverter(project);
 		if (scale!=-1) coord.getTimescaleManager().setCurrentScaleIndex(scale);
@@ -80,7 +84,7 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 
 
 	public void prepareWrappedGeometry() {
-		spreadSheetRenderer.prepareWrappedGeometry();
+		MicroProjectTheme.onPaper(spreadSheetRenderer::prepareWrappedGeometry);
 	}
 
 	/** View-local geometry of a rendered dependency on this export, for coordinate inspection. */
@@ -99,10 +103,12 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 	public SVGRenderer createSafePrintCopy(){
 		GanttSVGRenderer c=(GanttSVGRenderer)clone();
 		c.params=(SpreadSheetParamsImpl)c.params.createSafePrintCopy();
-		c.ganttRenderer=new GanttRenderer(c.params);
-		c.params.setGridLineColor(c.ganttRenderer.getPalette().getGridLine());
-		c.spreadSheetRenderer=new SpreadSheetRenderer(c.params);
-		c.footerRenderer=new FooterRenderer(c.params);
+		MicroProjectTheme.onPaper(() -> {
+			c.ganttRenderer=new GanttRenderer(c.params);
+			c.params.setGridLineColor(c.ganttRenderer.getPalette().getGridLine());
+			c.spreadSheetRenderer=new SpreadSheetRenderer(c.params);
+			c.footerRenderer=new FooterRenderer(c.params);
+		});
 
 		return c;
 	}
@@ -112,6 +118,9 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		paint(g,-1,-1);
 	}
 	public void paint(Graphics2D g,int prow,int pcol){
+		MicroProjectTheme.onPaper(() -> paintOnPaper(g,prow,pcol));
+	}
+	private void paintOnPaper(Graphics2D g,int prow,int pcol){
 		Rectangle drawingBounds=params.getDrawingBounds();
 		int ganttX=params.getSpreadSheetBounds().width;
 		int ganttY=0;

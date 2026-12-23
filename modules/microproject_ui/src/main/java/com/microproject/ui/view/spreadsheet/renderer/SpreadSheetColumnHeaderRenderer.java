@@ -79,6 +79,8 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 			component = override;
 		else if (table==null){
 			setValue(null);
+			// Printing has no table to style the heading; a new label would keep the screen theme's text color.
+			setForeground(FlatUiSupport.headerForeground());
 			component=this;
 		} else component =(JLabel)super.getTableCellRendererComponent(table,value,isSelected,hasFocus,row,column);
 
