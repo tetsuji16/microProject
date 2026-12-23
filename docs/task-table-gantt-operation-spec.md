@@ -35,7 +35,7 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 | Esc | [KB] 入力を取り消す | 編集中はセル編集を取り消す。ガントの分割モードも Esc で解除 | `CommonTableEscapeKeyTest`、`GanttSplitModeExitTest` | 一致 |
 | F5 / Shift+F5 / Ctrl+F | [KB] 移動 (Go To) / 検索 | F5 = Go To (検索項目は ID)、Shift+F5 と Ctrl+F = 検索 (検索項目は現在の列) | `TaskTableMicrosoftKeysGuiAcceptanceTest.f5OpensGoToAndShiftF5AndCtrlFOpenFind` (Robot。物理キーでダイアログが開く) | 一致 |
 | Alt+Home / Alt+End / Alt+左 / Alt+右 | [KB] タイムスケールを先頭・末尾・左・右へ | `GanttTimescaleKeys` | `GanttTimescaleKeysTest` | 一致 |
-| Ctrl+Delete | [KB] 選択項目を消去またはリセット | 文書ルートの `ACTION_CLEAR_CONTENTS` に割り当て済み。行は削除せず、選択した項目だけを消す | `CanonicalProjectWindowGuiAcceptanceTest.robotCtrlDeleteClearsSelectedFieldWithoutDeletingItsTaskAndSupportsUndoRedo` (Robot。Undo/Redo つき) | 一致 (範囲選択の確認は #2866 に残る) |
+| Ctrl+Delete | [KB] 選択項目を消去またはリセット | 文書ルートの `ACTION_CLEAR_CONTENTS` に割り当て済み。行は削除せず、選択した範囲の値だけを消す。読み取り専用の列と空にできない列 (期間など) は変えない。1 回の Undo で範囲全体が戻る。「リセット」で戻す値は文書にないため、既定値へは戻さない (#2866 で決定) | `CanonicalProjectWindowGuiAcceptanceTest.robotCtrlDeleteClearsSelectedFieldWithoutDeletingItsTaskAndSupportsUndoRedo` (Robot。Undo/Redo つき)、`SpreadSheetMouseInteractionTest.clearContentsOverARangeKeepsTheReadOnlyColumnAndIsOneUndo` (範囲選択) | 一致 (リセットの値は文書なし) |
 | Shift+Home / Shift+End、Ctrl+Shift+Home / End / 上 / 下、Shift+PageUp / PageDown | [KB] 選択を行の最初・最後の項目、最初の行の最初の項目・最後の行の最後の項目、最初・最後の行、1 ページ分だけ拡張 | 基点から移動側の端までの範囲に拡張し、移動側の端をアクティブなセルにする。末尾は空入力行を除く | `SpreadSheetKeyboardNavigationTest` | 一致 (#2867) |
 | 編集中: Shift+Home / Shift+End | [EB] 「選択範囲を文字列の先頭まで拡張します」「選択範囲を文字列の末尾まで拡張します」 | エディタ内でカーソル位置から入力の先頭・末尾まで選択。表の選択、アクティブなセル、編集は変えない | `SpreadSheetKeyboardNavigationTest`、`TaskCellEditSelectionKeysGuiAcceptanceTest` | 一致 (#2873) |
 | 編集中: Shift+左 / Shift+右 | 文書なし (入力バーの節に記述がない) | エディタ内で 1 文字ずつ選択を広げる・縮める (標準のテキスト編集)。表と編集は変えない | 同上 | 文書なし (#2873) |
@@ -57,6 +57,6 @@ Issue: #2692。判定の根拠は Microsoft が公開している文書だけで
 
 文書に書かれたセル移動 (Home / End、Ctrl+方向キー、Tab / Enter) は実装・検証済みです。Ctrl+方向キーは #2692 で追加しました。
 文書で差を確認したのは、タスクの挿入位置 (文書は選択行の上、従来は下) でした。共通の経路を直し、Robot の回帰試験を更新しました。
-Ctrl+Delete と範囲拡張キーの結果は #2866 に切り出しました。範囲拡張キーは #2867 で、編集中の選択キーは #2873、編集中の Ctrl+Home / End は #2884 で確認しました。
+Ctrl+Delete の動作は #2866 で決めました。範囲拡張キーは #2867 で、編集中の選択キーは #2873、編集中の Ctrl+Home / End は #2884 で確認しました。
 2030-06-03 の FS 通し確認は `TaskTableGanttScenarioGuiAcceptanceTest` が担当します。
 階層の開閉アイコン、Ctrl+クリック、Shift/Ctrl+Space、Ctrl+Shift+Space、Ctrl+マイナス、Ctrl+D、F5 / Shift+F5 / Ctrl+F、Ctrl+F2 / Ctrl+Shift+F2 は `TaskTableMicrosoftKeysGuiAcceptanceTest` の物理入力試験で確認しました。Ctrl+マイナスは表が先に受けて削除されない差が見つかり、#2692 で直しました。

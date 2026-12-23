@@ -1000,9 +1000,7 @@ public class DocumentFrame extends NamedFrame implements
 					taskSheet.requestFocusInWindow();
 				taskSheet.clearSelection();
 				taskSheet.setRowHeaderSelectionActive(true);
-				taskSheet.getSelectionModel().setSelectionInterval(rows.getFirst(), rows.getFirst());
-				for (int index = 1; index < rows.size(); index++)
-					taskSheet.getSelectionModel().addSelectionInterval(rows.get(index), rows.get(index));
+				taskSheet.restoreSelectedRows(rows.stream().mapToInt(Integer::intValue).toArray());
 				if (taskSheet.getColumnCount() > 0)
 					taskSheet.getColumnModel().getSelectionModel().setSelectionInterval(0, taskSheet.getColumnCount() - 1);
 				return;

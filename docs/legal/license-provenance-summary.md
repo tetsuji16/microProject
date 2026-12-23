@@ -12,14 +12,14 @@
 
 | Module | Total | KEEP_OPENPROJ | KEEP_THIRD_PARTY | KEEP_FORK_ORIGINAL | DELETE_PROJECTLIBRE_DELTA | REIMPLEMENT_PROJECTLIBRE_DELTA | REVIEW |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| microproject_application | 20 | 0 | 0 | 0 | 0 | 0 | 20 |
-| microproject_contrib | 8 | 1 | 1 | 0 | 0 | 0 | 6 |
-| microproject_core | 1043 | 5 | 0 | 0 | 0 | 0 | 1038 |
-| microproject_exchange | 201 | 2 | 7 | 0 | 0 | 0 | 192 |
+| microproject_application | 21 | 0 | 0 | 0 | 0 | 0 | 21 |
+| microproject_contrib | 9 | 1 | 1 | 0 | 0 | 0 | 7 |
+| microproject_core | 1097 | 5 | 0 | 0 | 0 | 0 | 1092 |
+| microproject_exchange | 301 | 2 | 7 | 0 | 0 | 0 | 292 |
 | microproject_reports | 26 | 0 | 0 | 0 | 0 | 0 | 26 |
 | microproject_ribbon | 15 | 0 | 0 | 0 | 0 | 0 | 15 |
-| microproject_ui | 1705 | 0 | 37 | 0 | 0 | 0 | 1668 |
-| packaging | 44 | 0 | 5 | 0 | 0 | 0 | 39 |
+| microproject_ui | 1966 | 0 | 37 | 0 | 0 | 0 | 1929 |
+| packaging | 48 | 0 | 5 | 0 | 0 | 0 | 43 |
 
 ## Required human follow-up
 
