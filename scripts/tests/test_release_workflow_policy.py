@@ -14,9 +14,11 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		cls.gui_build = (REPO_ROOT / "modules" / "microproject_ui" / "build.gradle.kts").read_text(encoding="utf-8")
 		cls.gui_gate = (REPO_ROOT / ".github" / "workflows" / "windows-gui-gate.yml").read_text(encoding="utf-8")
 
-	def test_build_tests_every_release_os_and_keeps_test_reports(self):
+	def test_build_tests_every_release_os_after_merge_and_keeps_test_reports(self):
 		self.assertRegex(self.build, r"(?ms)^  workflow_dispatch:\n    inputs:\n      runner_os:.*?default: ubuntu-latest\n        type: choice\n        options:\n          - ubuntu-latest\n          - windows-latest\n          - macos-latest")
-		self.assertIn("""fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')""", self.build)
+		self.assertIn(
+			"""github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-latest"]') """
+			"""|| fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')""", self.build)
 		self.assertIn("fail-fast: false", self.build)
 		self.assertIn("needs: verify", self.build)
 		self.assertIn('test "${{ needs.verify.result }}" = success', self.build)
