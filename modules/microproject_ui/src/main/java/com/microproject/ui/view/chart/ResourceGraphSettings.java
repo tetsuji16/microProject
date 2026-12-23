@@ -15,6 +15,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Properties;
 
+import com.microproject.model.assignment.TimeDistributedConstants;
 import com.microproject.ui.dialog.CalendarViewSettings.TextStyle;
 import com.microproject.ui.dialog.ViewSettingsState;
 
@@ -105,6 +106,19 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 
 		private final BarStyle defaultStyle;
 
+		/** The chart field whose theme color this item has until the user chooses another. */
+		private Object field() {
+			return switch (this) {
+				case OVERALLOCATED_FILTERED, OVERALLOCATED_RESOURCE -> TimeDistributedConstants.OVERALLOCATED;
+				case ALLOCATED_FILTERED -> TimeDistributedConstants.THIS_PROJECT;
+				case ALLOCATED_RESOURCE -> TimeDistributedConstants.SELECTED;
+			};
+		}
+
+		boolean isOverallocated() {
+			return field() == TimeDistributedConstants.OVERALLOCATED;
+		}
+
 		Item(ShowAs showAs, int rgb) {
 			defaultStyle = new BarStyle(showAs, rgb, Pattern.SOLID);
 		}
@@ -144,6 +158,24 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 
 	public GraphType getGraphType() { return graphType; }
 	public void setGraphType(GraphType type) { graphType = type == null ? GraphType.PEAK_UNITS : type; }
+
+	/** Whether the item still has its default color, which follows the theme. */
+	public boolean isDefaultColor(Item item) {
+		return getStyle(item).rgb() == item.defaultStyle().rgb();
+	}
+
+	/** Color the item is drawn in: the user's choice, or the theme's color for the default. */
+	public Color getDisplayColor(Item item) {
+		return isDefaultColor(item) ? ChartHelper.getColorForField(item.field()) : new Color(getStyle(item).rgb());
+	}
+
+	/** Color of the item that a legend entry stands for. */
+	Color getDisplayColor(Object field) {
+		for (Item item : new Item[] { Item.ALLOCATED_FILTERED, Item.ALLOCATED_RESOURCE })
+			if (item.field().equals(field))
+				return getDisplayColor(item);
+		return ChartHelper.getColorForField(field);
+	}
 
 	public BarStyle getStyle(Item item) {
 		BarStyle style = styles.get(item);

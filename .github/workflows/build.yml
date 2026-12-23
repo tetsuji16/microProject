@@ -26,11 +26,13 @@ concurrency:
 
 jobs:
   verify:
-    # Release builds test on every OS, so a pull request has to as well; all results arrive in one run.
+    # A pull request tests Linux and Windows. macOS runs on pushes to master and again in the release
+    # workflow, because scarce macOS runners kept finished pull requests waiting (#3001). For a change
+    # specific to macOS, run this workflow by hand on the branch with runner_os = macos-latest.
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.runner_os)) || fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.runner_os)) || github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 

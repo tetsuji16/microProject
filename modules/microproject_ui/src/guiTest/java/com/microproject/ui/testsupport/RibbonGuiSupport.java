@@ -290,7 +290,7 @@ public final class RibbonGuiSupport {
 		return null;
 	}
 
-	private static String buttonId(AbstractButton button) {
+	public static String buttonId(AbstractButton button) {
 		String actionCommand = button.getActionCommand();
 		return actionCommand == null || actionCommand.isBlank() ? button.getName() : actionCommand;
 	}

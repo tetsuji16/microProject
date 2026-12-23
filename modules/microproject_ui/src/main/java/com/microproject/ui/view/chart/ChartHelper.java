@@ -28,13 +28,16 @@ package com.microproject.ui.view.chart;
  */
 
 import java.awt.Color;
+import java.awt.Font;
 import java.util.HashMap;
 import java.util.Map;
 
 import org.jfree.chart.JFreeChart;
+import org.jfree.chart.axis.Axis;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.ValueAxis;
 import org.jfree.chart.labels.StandardXYToolTipGenerator;
+import org.jfree.chart.plot.CategoryPlot;
 import org.jfree.chart.plot.DatasetRenderingOrder;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.SeriesRenderingOrder;
@@ -99,7 +102,7 @@ public class ChartHelper implements TimeDistributedConstants {
 
 		XYPlot plot = new XYPlot(dataset, domainAxis, valueAxis, barRenderer);
 		plot.setOrientation(PlotOrientation.VERTICAL);
-		JFreeChart chart = new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false);
+		JFreeChart chart = useUiFont(new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false));
 		removeAxisAndInsets(chart);
 		return chart;
 	}
@@ -123,9 +126,35 @@ public class ChartHelper implements TimeDistributedConstants {
 		XYPlot plot = new XYPlot(dataset, xAxis, yAxis, renderer);
 		plot.setOrientation(PlotOrientation.VERTICAL);
 		renderer.setDefaultToolTipGenerator(new StandardXYToolTipGenerator());
-		JFreeChart chart = new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false);
+		JFreeChart chart = useUiFont(new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, plot, false));
 		removeAxisAndInsets(chart);
 		return chart;
+	}
+
+	/** Shows the chart's title, axes and legend in the typeface of the rest of the window; sizes and styles stay. */
+	public static JFreeChart useUiFont(JFreeChart chart) {
+		if (chart.getTitle() != null)
+			chart.getTitle().setFont(uiFont(chart.getTitle().getFont()));
+		if (chart.getLegend() != null)
+			chart.getLegend().setItemFont(uiFont(chart.getLegend().getItemFont()));
+		if (chart.getPlot() instanceof XYPlot plot) {
+			useUiFont(plot.getDomainAxis());
+			useUiFont(plot.getRangeAxis());
+		} else if (chart.getPlot() instanceof CategoryPlot plot) {
+			useUiFont(plot.getDomainAxis());
+			useUiFont(plot.getRangeAxis());
+		}
+		return chart;
+	}
+
+	private static void useUiFont(Axis axis) {
+		axis.setLabelFont(uiFont(axis.getLabelFont()));
+		axis.setTickLabelFont(uiFont(axis.getTickLabelFont()));
+	}
+
+	/** The window's typeface in the style and size of the given font. */
+	static Font uiFont(Font font) {
+		return FlatUiSupport.uiFont().deriveFont(font.getStyle(), font.getSize2D());
 	}
 
 	public static void removeAxisAndInsets(JFreeChart chart) {
@@ -151,8 +180,9 @@ public class ChartHelper implements TimeDistributedConstants {
 					Map<Object, Color> m = new HashMap<>();
 					m.put(PERCENT_ALLOC, OFFICE_BLUE);
 					m.put(OVERALLOCATED, OFFICE_RED);
-					m.put(SELECTED, OFFICE_LIGHT_BLUE);
-					m.put(THIS_PROJECT, OFFICE_GREEN);
+					m.put(SELECTED, new Color(0x128178)); // the theme shows selection in teal
+					m.put(THIS_PROJECT, new Color(0x6F8FC7));
+					m.put(AVAILABILITY, new Color(0x404040));
 					m.put(WORK, OFFICE_BLUE);
 					m.put(ACTUAL_WORK, OFFICE_ORANGE);
 					m.put(REMAINING_WORK, OFFICE_GREEN);
@@ -194,15 +224,23 @@ public class ChartHelper implements TimeDistributedConstants {
 		return result;
 	}
 
-	/** The availability line sits on the chart surface, so it needs a light value on the dark theme. */
-	private static Color getAvailabilityColor() {
-		return FlatUiSupport.isDarkTheme() ? new Color(0xC8C8C8) : new Color(0x404040);
-	}
+	/** Series whose light color would sink into the dark chart surface. */
+	private static final Map<Object, Color> DARK_COLORS = Map.of(
+		SELECTED, new Color(0x3DB5A7),
+		THIS_PROJECT, new Color(0x5B7FC0),
+		AVAILABILITY, new Color(0xF0F0F0),
+		OVERALLOCATED, new Color(0xFF7777),
+		ACWP, new Color(0xFF7777));
+	private static final Map<Color, Color> DARK_SERIES = Map.of(
+		OFFICE_SERIES[6], new Color(0x8FAADC),
+		OFFICE_SERIES[7], new Color(0xF4B183),
+		OFFICE_SERIES[8], new Color(0xC9C9C9));
 
+	/** Color of a series on the chart surface of the current theme. */
 	public static Color getColorForField(Object field) {
-		if (AVAILABILITY.equals(field))
-			return getAvailabilityColor();
 		Color result = getMap().get(field);
+		if (result != null && FlatUiSupport.isDarkTheme())
+			result = DARK_COLORS.getOrDefault(field, DARK_SERIES.getOrDefault(result, result));
 		if (result == null)
 			result = FlatUiSupport.labelForeground();
 		return result;

@@ -758,7 +758,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
  * @return new date
  */
 
-	private long computeStart(long startDate, long dependencyDate) {
+	/** Where this assignment starts, after its own delay, when its task starts at the given date. */
+	public long computeStart(long startDate, long dependencyDate) {
 		long delay = this.calcTotalDelay();
 		long s = startDate;
 		if (getPercentComplete() == 0) { // if no completion, use task dependency date if needed

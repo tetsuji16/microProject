@@ -37,10 +37,10 @@ public final class MicrosoftProjectGanttPalette implements GanttColorPalette {
 	@Override public Color getProgressTrackColor(Color statusColor) { return MicrosoftProjectGanttTheme.progressTrack(); }
 	@Override public Color getProgressFillColor(Color statusColor) { return MicrosoftProjectGanttTheme.progressFill(); }
 	@Override public Color getBaselineBarColor() { return MicrosoftProjectGanttTheme.baseline(); }
-	@Override public Color getCriticalTaskColor() { return MicrosoftProjectGanttTheme.CRITICAL; }
+	@Override public Color getCriticalTaskColor() { return MicrosoftProjectGanttTheme.critical(); }
 	@Override public Color getExternalLinkColor() { return MicrosoftProjectGanttTheme.dependency(); }
 	@Override public Color getDependencyLinkColor() { return MicrosoftProjectGanttTheme.dependency(); }
-	@Override public Color getProjectLineColor() { return MicrosoftProjectGanttTheme.PROJECT_LINE; }
+	@Override public Color getProjectLineColor() { return MicrosoftProjectGanttTheme.projectLine(); }
 	@Override public Color getStatusDateLineColor() { return MicrosoftProjectGanttTheme.STATUS_DATE; }
 	@Override public Color getSummaryBackgroundColor(Color statusColor) { return MicrosoftProjectGanttTheme.summaryBackground(); }
 	@Override public Color getSummaryProgressColor(Color statusColor) { return MicrosoftProjectGanttTheme.summary(); }

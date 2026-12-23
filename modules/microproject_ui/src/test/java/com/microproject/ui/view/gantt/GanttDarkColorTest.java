@@ -28,6 +28,7 @@ import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.MicrosoftProjectGanttPalette;
+import com.microproject.view.configuration.BarFormat;
 
 /** The fixed colours of the Gantt chart must stand out on the dark chart and stay as they are elsewhere (#2988). */
 @ResourceLock("LookAndFeel")
@@ -38,7 +39,10 @@ class GanttDarkColorTest {
 		"drawing outline", new Color(0x005A57),
 		"late task", new Color(0xB4237A),
 		"purple task", new Color(0x7A4FB5),
-		"driven successors", new Color(0x7C3AED));
+		"driven successors", new Color(0x7C3AED),
+		"default critical", new Color(0xC00000),
+		"critical outline of a user colour", new Color(0xC00000),
+		"project start line", new Color(0xC00000));
 
 	@Test
 	void fixedColoursHaveEnoughContrastOnTheDarkChart() throws Exception {
@@ -87,6 +91,12 @@ class GanttDarkColorTest {
 		colours.put("late task", GanttRenderer.lateTaskColor());
 		colours.put("purple task", GanttBarColorScheme.PURPLE.getTaskColor());
 		colours.put("driven successors", GanttRenderer.taskPathColor(TaskPathAnalyzer.Kind.DRIVEN_SUCCESSORS));
+		var palette = new MicrosoftProjectGanttPalette();
+		var critical = new BarFormat();
+		critical.setId("Bar.critical");
+		colours.put("default critical", palette.getCriticalTaskColor());
+		colours.put("critical outline of a user colour", palette.getAccentColor(critical, null, null));
+		colours.put("project start line", palette.getProjectLineColor());
 		return colours;
 	}
 

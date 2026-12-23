@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.options.CalendarOption;
 import com.microproject.model.availability.Availability;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.chart.ResourceGraphData.ValueKind;
 import com.microproject.ui.view.chart.ResourceGraphSettings.GraphType;
 import com.microproject.ui.view.chart.ResourceGraphSettings.Item;
@@ -452,6 +453,31 @@ class ResourceGraphDataTest {
 		assertTrue(!(line.getRenderer(index) instanceof XYBarRenderer), "a stacked item shown as a line must not draw bars");
 		assertEquals(12D, line.getDataset(index).getYValue(0, 1), DELTA);
 		assertTrue(index > datasetIndex(line, Item.ALLOCATED_FILTERED), "the descending stacked line must be drawn after the filtered fill");
+	}
+
+	@Test
+	void axisAndValueLabelsUseTheWindowFont() {
+		ResourceGraphData data = compute(GraphType.WORK, true);
+		ResourceGraphSettings settings = new ResourceGraphSettings();
+		settings.setShowValues(true);
+		String family = FlatUiSupport.uiFont().getFamily();
+		assertLabels(ResourceGraphChart.build(data, settings).getXYPlot(), family, java.awt.Font.PLAIN, 0);
+		settings.setTextStyle(new com.microproject.ui.dialog.CalendarViewSettings.TextStyle(15, true));
+		assertLabels(ResourceGraphChart.build(data, settings).getXYPlot(), family, java.awt.Font.BOLD, 15);
+	}
+
+	private static void assertLabels(XYPlot plot, String family, int style, int size) {
+		var fonts = new java.util.ArrayList<java.awt.Font>();
+		fonts.add(plot.getRangeAxis().getTickLabelFont());
+		for (Object annotation : plot.getAnnotations())
+			fonts.add(((org.jfree.chart.annotations.XYTextAnnotation) annotation).getFont());
+		assertTrue(fonts.size() > 1, "the value labels must be there");
+		for (java.awt.Font font : fonts) {
+			assertEquals(family, font.getFamily());
+			assertEquals(style, font.getStyle());
+			if (size > 0)
+				assertEquals(size, font.getSize());
+		}
 	}
 
 	@Test
