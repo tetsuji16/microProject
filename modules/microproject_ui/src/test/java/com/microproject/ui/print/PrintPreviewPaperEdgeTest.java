@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.print.PageFormat;
@@ -60,6 +61,42 @@ class PrintPreviewPaperEdgeTest {
 			FlatLafSupport.reapplyLookAndFeel(originalDark);
 			UIManager.setLookAndFeel(originalLookAndFeel);
 		}
+	}
+
+	/** Issue #3185: a page that is larger than its view must not paint over the frame and the scroll bars around it. */
+	@Test
+	void aPagePaintsOnlyInsideTheClipOfItsView() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			GraphPageable document = gantt();
+			try {
+				PageFormat format = document.getPageFormat(0);
+				int width = (int) format.getWidth(), height = (int) format.getHeight();
+				BufferedImage whole = page(document, format, null);
+				for (Rectangle view : List.of(new Rectangle(0, 0, width / 2, height), new Rectangle(0, 0, width, height / 6),
+						new Rectangle(width * 3 / 4, 0, width / 8, height))) {
+					BufferedImage part = page(document, format, view);
+					for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
+						assertEquals(view.contains(x, y) ? whole.getRGB(x, y) : UNTOUCHED.getRGB(), part.getRGB(x, y),
+							"at " + x + "," + y + " with the view " + view);
+				}
+			} finally {
+				document.cleanUp();
+			}
+		});
+	}
+
+	private static BufferedImage page(GraphPageable document, PageFormat format, Rectangle view) {
+		BufferedImage image = canvas((int) format.getWidth(), (int) format.getHeight());
+		Graphics2D graphics = image.createGraphics();
+		graphics.setClip(view);
+		try {
+			document.printWithDefault(graphics, 0);
+		} catch (PrinterException failure) {
+			throw new AssertionError(failure);
+		} finally {
+			graphics.dispose();
+		}
+		return image;
 	}
 
 	private static void assertFramedOnlyInPreview(GraphPageable document, int edge) {
