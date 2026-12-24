@@ -43,11 +43,6 @@ import com.microproject.ui.util.FlatLafFrame;
 
 public class MainRibbonFrame extends FlatLafFrame implements FrameHolder{
 	private static final long serialVersionUID = -5161903673269959353L;
-	/**
-	 * Half of a 1920 pixel wide screen at 150% scale, and the title bar, the ribbon and a few table rows.
-	 * Three windows of this height fit above each other on a 1080 pixel high screen (Arrange All).
-	 */
-	public static final Dimension MINIMUM_SIZE = new Dimension(640, 340);
 	protected GraphicManager graphicManager;
 	private JPanel ribbonPanel;
 	private Runnable windowCloseAction;
@@ -69,7 +64,6 @@ public class MainRibbonFrame extends FlatLafFrame implements FrameHolder{
 		WindowShellInstaller.installOfficeRibbonShell(this);
 		if (Environment.isMac()) setPreferredSize(new Dimension(1280, 768));
 		else setPreferredSize(new Dimension(1024, 768));
-		setMinimumSize(MINIMUM_SIZE);
 		setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE/*DISPOSE_ON_CLOSE*/);
 		addWindowListener(new WindowAdapter() {
 			public void windowClosing(WindowEvent e) {

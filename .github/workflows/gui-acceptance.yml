@@ -19,6 +19,7 @@ on:
           - journeys
           - visual
           - full
+          - screens
       gui_test_filter:
         description: 'Optional targeted Gradle test filter (FQCN or FQCN.method); manual dispatch only'
         required: false
@@ -65,9 +66,66 @@ jobs:
       suite: full
       stable_release_gate: false
 
+  # The pictures for the weekly design review (docs/design-review.md). Pull requests do not run it.
+  screen-review:
+    name: Screen review
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.gui_suite == 'screens' && !inputs.gui_test_filter && !inputs.issue_967_fresh_process) }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies, waiting out temporary repository failures
+        run: python scripts/resolve_dependencies.py
+
+      - name: Paint and check the main screens
+        id: screens
+        shell: pwsh
+        run: .\gradlew.bat :microproject_ui:guiScreenReview --continue --console=plain
+
+      - name: Get the pictures of the last weekly run
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runs = gh run list --repo $env:GITHUB_REPOSITORY --workflow gui-acceptance.yml --branch master --event schedule --status completed --limit 5 --json databaseId --jq '.[].databaseId'
+          foreach ($run in $runs) {
+            gh run download $run --repo $env:GITHUB_REPOSITORY --name screen-review --dir "$env:RUNNER_TEMP/screen-review-before"
+            if ($LASTEXITCODE -eq 0) { Write-Host "Comparing with run $run"; break }
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: List the changed screens and make the sheets
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $before = "$env:RUNNER_TEMP/screen-review-before"
+          $arguments = @(':microproject_ui:guiScreenReviewSheets', '--console=plain')
+          if (Test-Path $before) { $arguments += "-PscreenReviewBefore=$before" }
+          .\gradlew.bat @arguments
+
+      - name: Upload the screens
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-review
+          if-no-files-found: error
+          path: modules/microproject_ui/build/reports/guiTest-artifacts/screen-review
+
   gui-acceptance:
     name: GUI acceptance
-    if: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.gui_suite != 'full' || inputs.gui_test_filter || inputs.issue_967_fresh_process) }}
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || (inputs.gui_suite != 'full' && inputs.gui_suite != 'screens') || inputs.gui_test_filter || inputs.issue_967_fresh_process) }}
     runs-on: windows-latest
     # A visual run has five 20-minute legs. Leave time outside the GUI step for
     # build/setup and failure evidence upload.

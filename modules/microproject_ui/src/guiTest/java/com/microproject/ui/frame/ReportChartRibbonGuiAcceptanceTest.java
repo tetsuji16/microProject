@@ -518,11 +518,9 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var secondary = onEdt(() -> (MainRibbonFrame) SwingUtilities.getWindowAncestor(bFrame));
 			// Distinct visible document windows: moving to a ribbon or a collapsed band must not focus its peer.
 			var screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-			int width = Math.max(MainRibbonFrame.MINIMUM_SIZE.width, (screen.width - 24) / 2);
+			int width = (screen.width - 24) / 2;
 			SwingUtilities.invokeAndWait(() -> {
-				// Two windows of the minimum width overlap on a small screen. The left one starts lower, so that
-				// each title bar stays visible while the other window is in front.
-				primary.setBounds(screen.x + 4, screen.y + 56, width, Math.min(720, screen.height - 72));
+				primary.setBounds(screen.x + 4, screen.y + 8, width, Math.min(720, screen.height - 24));
 				secondary.setBounds(screen.x + screen.width - width - 4, screen.y + 8, width, Math.min(720, screen.height - 24));
 			});
 			window = secondary;

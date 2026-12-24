@@ -172,11 +172,10 @@ class DefaultFrameManagerGuiAcceptanceTest {
 				&& desktopWindowManager.getIndependentWindow(frames[2]).isShowing(),
 				"the second and third projects did not receive independent windows");
 		SwingUtilities.invokeAndWait(() -> {
-			// Two rows of windows of the minimum size fit every supported test screen.
-			Dimension size = MainRibbonFrame.MINIMUM_SIZE;
-			window.setBounds(20, 10, size.width, size.height);
-			desktopWindowManager.getIndependentWindow(frames[1]).setBounds(20, 10 + size.height, size.width, size.height);
-			desktopWindowManager.getIndependentWindow(frames[2]).setBounds(20, 10 + size.height, size.width, size.height);
+			Dimension screen = java.awt.Toolkit.getDefaultToolkit().getScreenSize();
+			window.setBounds(20, 20, 400, 350);
+			desktopWindowManager.getIndependentWindow(frames[1]).setBounds(Math.max(430, screen.width - 420), 20, 400, 350);
+			desktopWindowManager.getIndependentWindow(frames[2]).setBounds(Math.max(430, screen.width - 420), 20, 400, 350);
 		});
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();

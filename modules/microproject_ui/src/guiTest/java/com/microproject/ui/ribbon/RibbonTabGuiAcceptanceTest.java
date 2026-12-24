@@ -83,12 +83,6 @@ import com.microproject.ui.util.FlatUiSupport;
 
 /** Non-headless coverage for a real mouse click on a responsive ribbon tab. */
 class RibbonTabGuiAcceptanceTest {
-	/** The narrowest main window (#3132). */
-	private static final int MINIMUM_WIDTH = com.microproject.ui.frame.MainRibbonFrame.MINIMUM_SIZE.width;
-	/** The built-in tabs fit the minimum width; custom tabs do not. These extra tabs stand in for them. */
-	private static final Set<String> OVERFLOWING_TABS = Set.of("FormatRibbonTask", "NetworkFormatRibbonTask",
-		"CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask");
-
 	private JFrame frame;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousShellDisplayMode;
@@ -800,8 +794,8 @@ class RibbonTabGuiAcceptanceTest {
 		MenuManager manager = MenuManager.getInstance(actions);
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
-		show(host, MINIMUM_WIDTH, true);
+		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		show(host, 320, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -987,7 +981,7 @@ class RibbonTabGuiAcceptanceTest {
 	void collapsedGroupOpensWhenALateResizeRebuildsItsButton() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		JPanel host = MenuManager.getInstance(new RecordingActionMap()).createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
-		show(host, MINIMUM_WIDTH + 20, true);
+		show(host, 400, true);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
 		AbstractButton tab = findButton(host, MenuDefinitionSupport.menuBundle(Locale.getDefault())
@@ -1050,24 +1044,24 @@ class RibbonTabGuiAcceptanceTest {
 		int wideProxyCount = visibleGroupProxyCount(host);
 		captureVisibleRibbon(robot, "ribbon-task-wide-1200.png", 0);
 
-		resizeWindow(760);
+		resizeWindow(672);
 		GuiAcceptanceSupport.await(() -> ribbon.getWidth() < 1000,
 			"ribbon did not receive the medium window resize");
 		int mediumProxyCount = visibleGroupProxyCount(host);
 		assertTrue(mediumProxyCount >= wideProxyCount,
 			"reducing window width must not expand command groups: wide=" + wideProxyCount
 				+ " medium=" + mediumProxyCount);
-		captureVisibleRibbon(robot, "ribbon-task-medium-760.png", 0);
+		captureVisibleRibbon(robot, "ribbon-task-medium-672.png", 0);
 
-		resizeWindow(MINIMUM_WIDTH);
-		GuiAcceptanceSupport.await(() -> ribbon.getWidth() <= MINIMUM_WIDTH,
+		resizeWindow(320);
+		GuiAcceptanceSupport.await(() -> ribbon.getWidth() < 400,
 			"ribbon did not receive the narrow window resize");
 		int narrowProxyCount = visibleGroupProxyCount(host);
 		assertTrue((initialPasteVisible ? narrowProxyCount > wideProxyCount : narrowProxyCount >= mediumProxyCount)
 				&& narrowProxyCount > 0,
 			"narrowing the window must keep command groups collapsed and reachable: medium=" + mediumProxyCount
 				+ " narrow=" + narrowProxyCount + " initialWidth=" + initialRibbonWidth);
-		captureVisibleRibbon(robot, "ribbon-task-narrow-640.png", 0);
+		captureVisibleRibbon(robot, "ribbon-task-narrow-320.png", 0);
 
 		AbstractButton pasteOverflow = UiComponentWalker.flatten(host).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
@@ -1671,7 +1665,7 @@ class RibbonTabGuiAcceptanceTest {
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
-		show(host, MINIMUM_WIDTH, true);
+		show(host, 320, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -1740,8 +1734,8 @@ class RibbonTabGuiAcceptanceTest {
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
-		show(host, MINIMUM_WIDTH, true);
+		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		show(host, 320, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -1777,7 +1771,7 @@ class RibbonTabGuiAcceptanceTest {
 		assertTrue(overflow.getAccessibleContext().getAccessibleDescription() != null
 			&& !overflow.getAccessibleContext().getAccessibleDescription().isBlank(),
 			"tab overflow must explain its purpose to assistive technology");
-		captureVisibleRibbon(robot, "ribbon-tabs-narrow-640.png", 0);
+		captureVisibleRibbon(robot, "ribbon-tabs-narrow-320.png", 0);
 		assertTrue(overflow.isFocusable() && overflow.isFocusPainted(),
 			"tab overflow must support keyboard access with a visible focus indication");
 		String overflowAccessibleName = onEdt(() -> overflow.getAccessibleContext().getAccessibleName());
@@ -1792,7 +1786,7 @@ class RibbonTabGuiAcceptanceTest {
 			.getAccessibleStateSet().contains(AccessibleState.FOCUSED));
 		assertTrue(overflowAccessibleFocused,
 			"tab overflow must expose its focused state to assistive technology");
-		captureVisibleRibbon(robot, "ribbon-tabs-overflow-focused-640.png", 0);
+		captureVisibleRibbon(robot, "ribbon-tabs-overflow-focused-320.png", 0);
 		robot.keyPress(KeyEvent.VK_SPACE);
 		robot.keyRelease(KeyEvent.VK_SPACE);
 		JPopupMenu keyboardPopup = (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
@@ -1812,7 +1806,7 @@ class RibbonTabGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> popupBounds[0] = new Rectangle(keyboardPopup.getLocationOnScreen(), keyboardPopup.getSize()));
 		assertTrue(new Rectangle(frame.getLocationOnScreen(), frame.getSize()).contains(popupBounds[0]),
 			() -> "tab overflow popup escaped the application window: popup=" + popupBounds[0] + " frame=" + frame.getBounds());
-		captureVisibleRibbon(robot, "ribbon-tabs-overflow-popup-640.png", 0);
+		captureVisibleRibbon(robot, "ribbon-tabs-overflow-popup-320.png", 0);
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
 		AbstractButton selectedTab = findTab(host, hiddenTabId);
@@ -1850,24 +1844,19 @@ class RibbonTabGuiAcceptanceTest {
 		robot.keyPress(KeyEvent.VK_SPACE);
 		robot.keyRelease(KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "Space after Escape must reopen without a pointer click");
-		String contextualTabInMenu = onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream()
-			.filter(AbstractButton.class::isInstance)
-			.map(item -> ((AbstractButton) item).getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY))
-			.filter(String.class::isInstance).map(String.class::cast)
-			.filter(id -> OVERFLOWING_TABS.contains(id) && !id.equals(mouseHiddenTabId))
-			.findFirst().orElseThrow(() -> new AssertionError("precondition: a contextual tab must be present in the open menu")));
-		Set<String> withoutThatTab = new java.util.HashSet<>(OVERFLOWING_TABS);
-		withoutThatTab.remove(contextualTabInMenu);
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(withoutThatTab));
+		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().anyMatch(component ->
+			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			"precondition: contextual Format tab must be present in the open menu");
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of()));
 		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
 			"hidden contextual tab remained available to the open tab menu");
 		clickCommand(robot, overflow);
 		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "could not reopen the updated tab list");
 		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().noneMatch(component ->
-			component instanceof AbstractButton item && contextualTabInMenu.equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
 			"updated menu offered a contextual tab absent from this view");
 		pressEscape(robot);
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(OVERFLOWING_TABS));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		clickRibbonTab(robot, host, mouseHiddenTabId);
 		AbstractButton mouseRevealedTab = findTab(host, mouseHiddenTabId);
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),
@@ -1916,7 +1905,7 @@ class RibbonTabGuiAcceptanceTest {
 				frame.add(new JPanel(), BorderLayout.CENTER);
 			}
 			Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-			int boundedWidth = Math.min(width, Math.max(MINIMUM_WIDTH, usable.width - 32));
+			int boundedWidth = Math.min(width, Math.max(320, usable.width - 32));
 			int boundedHeight = Math.min(360, usable.height);
 			frame.setPreferredSize(new Dimension(boundedWidth, boundedHeight));
 			frame.pack();

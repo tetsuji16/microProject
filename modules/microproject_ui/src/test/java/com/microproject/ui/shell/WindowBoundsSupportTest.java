@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
-import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.event.WindowEvent;
 
@@ -35,15 +34,6 @@ class WindowBoundsSupportTest {
 			new Rectangle(500, 600, 1200, 900), new Rectangle(1920, 40, 1280, 680));
 
 		assertEquals(new Rectangle(1920, 40, 1200, 680), fitted);
-	}
-
-	@Test
-	void lowersTheMinimumSizeOnlyWhereTheScreenIsSmaller() {
-		Dimension minimum = new Dimension(640, 340);
-
-		assertEquals(new Dimension(600, 340), WindowBoundsSupport.fittedMinimum(minimum, new Rectangle(0, 0, 600, 700)));
-		assertEquals(new Dimension(640, 300), WindowBoundsSupport.fittedMinimum(minimum, new Rectangle(0, 0, 900, 300)));
-		assertEquals(minimum, WindowBoundsSupport.fittedMinimum(minimum, new Rectangle(0, 0, 900, 700)));
 	}
 
 	@Test

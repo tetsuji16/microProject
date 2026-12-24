@@ -7621,7 +7621,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertFalse(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTaskInformation").isEnabled(),
 			"Task Information must not stay enabled for a multi-task selection");
 		// The width at which the group of Link collapses depends on the label widths of the language (#2950).
-		for (int width = 900; width - 50 >= MainRibbonFrame.MINIMUM_SIZE.width && showingRibbonCommand("RibbonLink"); width -= 50) {
+		for (int width = 900; width > 500 && showingRibbonCommand("RibbonLink"); width -= 50) {
 			int narrower = width - 50;
 			SwingUtilities.invokeAndWait(() -> window.setSize(narrower, 700));
 			GuiAcceptanceSupport.await(() -> window.getWidth() == narrower, "the window did not narrow to " + narrower);
@@ -10250,7 +10250,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"a physical source-row click did not collapse the painted multi-row selection");
 		// An actual double-click in a collapsed group must reach the same button twice.
 		// Looking it up again between clicks can silently reopen a wrongly dismissed popup.
-		SwingUtilities.invokeAndWait(() -> window.setSize(MainRibbonFrame.MINIMUM_SIZE.width, 700));
+		SwingUtilities.invokeAndWait(() -> window.setSize(550, 700));
 		robot.waitForIdle();
 		painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(SwingUtilities.getAncestorOfClass(JPopupMenu.class, painter) instanceof JPopupMenu menu
