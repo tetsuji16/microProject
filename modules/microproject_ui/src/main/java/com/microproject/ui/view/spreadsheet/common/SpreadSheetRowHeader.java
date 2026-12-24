@@ -67,7 +67,6 @@ public class SpreadSheetRowHeader extends JTable {
 		setFont(FlatUiSupport.headerFont());
 		setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
 		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetHeaderBackground));
-		setBorder(FlatUiSupport.tableHeaderBorder());
 		setShowHorizontalLines(true);
 		setShowVerticalLines(false);
 		setIntercellSpacing(new Dimension(0, 0));
@@ -77,6 +76,11 @@ public class SpreadSheetRowHeader extends JTable {
 		CommonSpreadSheet.removeRootPaneShortcutDuplicates(this,
 			KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F2, 0),
 			KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0));
+	}
+
+	/** The row whose number carries the outline of the active cell. */
+	public int getActiveRow() {
+		return table == null ? getSelectedRow() : table.getActiveHeaderRow();
 	}
 
 	private boolean followsMeasuredHeight() {
@@ -267,7 +271,9 @@ public class SpreadSheetRowHeader extends JTable {
 		setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
 		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetHeaderBackground));
 		setGridColor(grid == null || grid instanceof UIResource ? ThemeColor.of(FlatUiSupport::tableGridColor) : grid);
-		setBorder(FlatUiSupport.tableHeaderBorder());
+		// Each row number draws its own edges. A border of the whole table is painted after the
+		// cells and would cover the right edge of the selected number's outline.
+		setBorder(null);
 		setShowHorizontalLines(horizontal);
 		setShowVerticalLines(false);
 		setIntercellSpacing(new Dimension(0, 0));

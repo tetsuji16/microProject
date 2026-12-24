@@ -155,6 +155,47 @@ class CommonSpreadSheetSelectionStateTest {
 	}
 
 	@Test
+	void aCellRangeHighlightsEveryColumnAndOutlinesTheActiveCellsRow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			TestSpreadSheet sheet = new TestSpreadSheet(3);
+			sheet.getColumnModel().addColumn(new TableColumn(2));
+			// Dragged upwards from (1, 2) to (0, 1), then downwards.
+			for (int[] active : new int[][] { { 0, 1 }, { 1, 2 } }) {
+				sheet.setRowSelectionInterval(0, 1);
+				sheet.setColumnSelectionInterval(1, 2);
+				sheet.getSelection().setActiveCellInRange(active[0], active[1]);
+
+				assertFalse(sheet.isHeaderColumnHighlighted(0));
+				assertTrue(sheet.isHeaderColumnHighlighted(1));
+				assertTrue(sheet.isHeaderColumnHighlighted(2));
+				assertEquals(active[0], sheet.getActiveHeaderRow());
+				assertEquals(active[1], sheet.getActiveHeaderColumn());
+			}
+		});
+	}
+
+	@Test
+	void aClickThatSelectsTheRowHighlightsOnlyTheClickedColumn() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			TestSpreadSheet sheet = new TestSpreadSheet(3);
+			sheet.getColumnModel().addColumn(new TableColumn(2));
+			sheet.selectRowAndAllColumns(1);
+			assertFalse(sheet.isHeaderColumnHighlighted(1), "a row number click highlights no column");
+			assertEquals(1, sheet.getActiveHeaderRow());
+
+			sheet.setRowHeaderSelectionActive(false);
+			sheet.getSelection().setActiveCell(1, 1);
+			assertFalse(sheet.isHeaderColumnHighlighted(0));
+			assertTrue(sheet.isHeaderColumnHighlighted(1));
+			assertFalse(sheet.isHeaderColumnHighlighted(2));
+
+			sheet.selectColumnAndAllRows(2);
+			assertFalse(sheet.isHeaderColumnHighlighted(1));
+			assertTrue(sheet.isHeaderColumnHighlighted(2));
+		});
+	}
+
+	@Test
 	void headerHighlightUsesClickedActiveColumnAfterWholeRowSelection() throws Exception {
 		final TestSpreadSheet[] sheetRef = new TestSpreadSheet[1];
 		SwingUtilities.invokeAndWait(() -> sheetRef[0] = new TestSpreadSheet(2));
