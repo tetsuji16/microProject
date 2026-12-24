@@ -220,7 +220,8 @@ public final class GuiAcceptanceSupport {
 
 	private static long lastActivationClick = System.nanoTime() - TimeUnit.MINUTES.toNanos(1);
 
-	private static Point captionActivationPoint(Window window) {
+	/** A point on the title bar that only activates the window: no button or field is there. Call it on the EDT. */
+	public static Point captionActivationPoint(Window window) {
 		List<JComponent> captionTargets = new ArrayList<>();
 		collectCaptionTargets(window, captionTargets);
 		JComponent target = captionTargets.stream()

@@ -537,14 +537,14 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var selectedB = selectFilteredTask(robot, bFrame);
 			boolean bDirty = onEdt(b::needsSaving);
 			for (int cycle = 0; cycle < 2; cycle++) {
-				activateFilterWindow(robot, primary, aFrame, false);
+				activateFilterWindow(robot, primary, aFrame);
 				assertFilterRows(aFrame, "Filter A incomplete");
 				assertFilterLabel(robot, "Filter.IncompleteTasks");
 				assertEquals(selectedA, onEdt(() -> aFrame.getTopSpreadSheet().getSelectedNodes()));
 				assertEquals(sortA, onEdt(transformA::getTaskSortSpec));
 				assertEquals(groupA, onEdt(transformA::getUserGrouperId));
 				assertEquals(aDirty, onEdt(a::needsSaving));
-				activateFilterWindow(robot, secondary, bFrame, true);
+				activateFilterWindow(robot, secondary, bFrame);
 				assertFilterRows(bFrame, "Filter B completed");
 				assertFilterLabel(robot, "Filter.CompletedTasks");
 				assertEquals(selectedB, onEdt(() -> bFrame.getTopSpreadSheet().getSelectedNodes()));
@@ -552,10 +552,10 @@ class ReportChartRibbonGuiAcceptanceTest {
 				assertEquals(groupB, onEdt(transformB::getUserGrouperId));
 				assertEquals(bDirty, onEdt(b::needsSaving));
 			}
-			activateFilterWindow(robot, primary, aFrame, false);
+			activateFilterWindow(robot, primary, aFrame);
 			chooseRibbonFilter(robot, "Filter.None");
 			assertFilterRows(aFrame, "Filter A incomplete", "Filter A completed");
-			activateFilterWindow(robot, secondary, bFrame, true);
+			activateFilterWindow(robot, secondary, bFrame);
 			assertFilterRows(bFrame, "Filter B completed");
 			assertFilterLabel(robot, "Filter.CompletedTasks");
 			assertEquals(aDirty, onEdt(a::needsSaving));
@@ -580,10 +580,9 @@ class ReportChartRibbonGuiAcceptanceTest {
 		return selected;
 	}
 
-	private void activateFilterWindow(Robot robot, MainRibbonFrame host, DocumentFrame frame, boolean right) throws Exception {
-		var bounds = onEdt(host::getBounds);
-		var point = new java.awt.Rectangle(right ? bounds.x + bounds.width - 175 : bounds.x + 90, bounds.y + 15, 2, 2);
-		click(robot, point);
+	private void activateFilterWindow(Robot robot, MainRibbonFrame host, DocumentFrame frame) throws Exception {
+		var point = onEdt(() -> GuiAcceptanceSupport.captionActivationPoint(host));
+		click(robot, new java.awt.Rectangle(point.x, point.y, 1, 1));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame && host.isActive()),
 			"physical window activation did not select " + frame.getProject().getName());
 		window = host;
