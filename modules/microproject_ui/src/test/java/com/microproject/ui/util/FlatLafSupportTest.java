@@ -329,6 +329,25 @@ class FlatLafSupportTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
+	void toolTipsStandOutFromTheRibbonAndStayLongEnoughToRead(boolean dark) {
+		FlatLafSupport.initialize();
+		boolean original = ThemeManager.isDark();
+		try {
+			ThemeManager.applyTheme(dark);
+			javax.swing.JToolTip tip = new javax.swing.JToolTip();
+			assertReadable("ToolTip.foreground", "ToolTip.background");
+			assertEquals(UIManager.getColor("ToolTip.background"), tip.getBackground());
+			assertEquals(new java.awt.Insets(5, 9, 5, 9), tip.getInsets());
+			javax.swing.ToolTipManager manager = javax.swing.ToolTipManager.sharedInstance();
+			assertEquals(List.of(500, 100, 12_000),
+				List.of(manager.getInitialDelay(), manager.getReshowDelay(), manager.getDismissDelay()));
+		} finally {
+			ThemeManager.applyTheme(original);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
 	void lookAndFeelAccentsFollowTheThemeInsteadOfFlatLafBlue(boolean dark) {
 		FlatLafSupport.initialize();
 		boolean original = ThemeManager.isDark();

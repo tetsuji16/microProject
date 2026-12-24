@@ -83,6 +83,11 @@ public class MenuManager {
 		ribbonCommandSource.setDocumentShortcuts(inputMap);
 	}
 
+	/** Returns the key bound to a command on the document root pane, or {@code null} when it has none. */
+	public javax.swing.KeyStroke getShortcut(String commandId) {
+		return ribbonCommandSource.getShortcut(commandId);
+	}
+
 	public static String getMenuString(String key) {
 		MissingResourceException exception = null;
 		String value = null;
