@@ -21,6 +21,7 @@ public final class ReportLayout {
 	public static final double BOTTOM_MARGIN = 30;
 	private static final double TABLE_ROW_HEIGHT = 15;
 	private static final double TABLE_GROUP_HEIGHT = 21;
+	public static final int SECTION_HEADING_HEIGHT = 20;
 
 	public record Segment(int startColumn, int endColumn, double[] widths) {
 		public Segment { widths = widths.clone(); }
@@ -62,7 +63,7 @@ public final class ReportLayout {
 					if (end == first && y + height > bottom) {
 						int lines = model.labelValueSheet() ? labelLineCount(model, end)
 							: tableLineCount(model, segments.get(segment), end);
-						int sectionHeader = model.labelValueSheet() && model.sectionStartingAt(end) != null ? 20 : 0;
+						int sectionHeader = model.labelValueSheet() && model.sectionStartingAt(end) != null ? SECTION_HEADING_HEIGHT : 0;
 						int lineCapacity = availableLines(bottom, model.labelValueSheet(), groupHeader, sectionHeader);
 						int lineStart = 0;
 						while (lineStart < lines) {
@@ -87,11 +88,16 @@ public final class ReportLayout {
 		pages = List.copyOf(calculated);
 	}
 
-	public static int labelHeight(ReportModel model, int row) {
+	/** The height of a row together with the section heading above it. */
+	private static int labelHeight(ReportModel model, int row) {
+		return labelRowHeight(model, row) + (model.sectionStartingAt(row) == null ? 0 : SECTION_HEADING_HEIGHT);
+	}
+
+	/** The height of a row and the gap below it, without the section heading that may stand above it. */
+	public static int labelRowHeight(ReportModel model, int row) {
 		int lines = labelLineCount(model, row);
 		int contentHeight = lines * 12 + 8;
-		int rowHeight = model.columns().get(row).getId().equals("Field.notes") ? Math.max(135, contentHeight) : Math.max(29, contentHeight);
-		return rowHeight + (model.sectionStartingAt(row) == null ? 0 : 20);
+		return model.columns().get(row).getId().equals("Field.notes") ? Math.max(135, contentHeight) : Math.max(29, contentHeight);
 	}
 
 	private static int labelLineCount(ReportModel model, int row) {
