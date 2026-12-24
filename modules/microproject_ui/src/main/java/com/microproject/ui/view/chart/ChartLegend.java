@@ -63,6 +63,7 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
@@ -365,7 +366,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	         boolean chf) { // cell has focus?
 	   		setText(value.toString());
 			setBackground(list.getBackground());
-			setForeground(FlatUiSupport.labelForeground());
+			setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 			Color color = chartInfo.isResourceGraph() ? chartInfo.getResourceGraphSettings().getDisplayColor(value)
 				: ChartHelper.getColorForField(value);
 			setIcon(new LegendSwatch(color, HasTimeDistributedData.AVAILABILITY.equals(value), iss));

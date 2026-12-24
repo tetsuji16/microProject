@@ -94,18 +94,6 @@ public final class Rate implements Comparable<Object>, Serializable, Cloneable {
 		return RateFormat.getInstance(null, false,false,true).format(this);
 	}
 	
-	/**
-	 * Working milliseconds in the unit a cost rate is quoted in. A year of pay is 52 working weeks,
-	 * the length project files use when they store a yearly rate per hour (#3027); the other units are
-	 * those of {@link Duration#timeUnitFactor(int, DurationDefaults)}.
-	 */
-	public static double costUnitFactor(int unit, DurationDefaults defaults) {
-		if (defaults == null)
-			defaults = DurationDefaults.from(com.microproject.options.CalendarOption.getInstance());
-		return unit == TimeUnit.YEARS ? 52D * Duration.timeUnitFactor(TimeUnit.WEEKS, defaults)
-			: Duration.timeUnitFactor(unit, defaults);
-	}
-
 	public void makeUnitless() {
 		value *= Duration.timeUnitFactor(timeUnit);
 		timeUnit = TimeUnit.NON_TEMPORAL;

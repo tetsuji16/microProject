@@ -299,7 +299,10 @@ public class Duration extends Number implements Comparable<Duration> {
 		return timeUnitFactor(type, DurationDefaults.from(CalendarOption.getInstance()));
 	}
 
-	/** Returns the unit factor using an explicit project's duration defaults. */
+	/**
+	 * Returns the unit factor using an explicit project's duration defaults. A working year is 52 working
+	 * weeks, the length project files store it with (#3024); an elapsed year is 365 calendar days.
+	 */
 	public static double timeUnitFactor(int type, DurationDefaults defaults) {
 		if (defaults == null)
 			throw new IllegalArgumentException("Duration defaults are required");
@@ -312,7 +315,7 @@ public class Duration extends Number implements Comparable<Duration> {
 			case TimeUnit.DAYS -> defaults.millisPerDay();
 			case TimeUnit.WEEKS -> defaults.minutesPerWeek() * 60_000.0D;
 			case TimeUnit.MONTHS -> defaults.millisPerDay() * defaults.daysPerMonth();
-			case TimeUnit.YEARS -> defaults.millisPerDay() * 365.0D;
+			case TimeUnit.YEARS -> 52.0D * defaults.minutesPerWeek() * 60_000.0D;
 			case TimeUnit.ELAPSED_DAYS -> 24.0D * 60.0D * 60.0D * 1000.0D;
 			case TimeUnit.ELAPSED_WEEKS -> 7.0D * 24.0D * 60.0D * 60.0D * 1000.0D;
 			case TimeUnit.ELAPSED_MONTHS -> 30.0D * 24.0D * 60.0D * 60.0D * 1000.0D;

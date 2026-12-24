@@ -187,7 +187,7 @@ public class MpxResourceConverter {
 	private static Rate fromMpxRate(org.mpxj.Rate rate, DurationDefaults defaults) {
 		if (rate == null) return new Rate();
 		int unit = MpxUtils.toProjectTimeUnit(rate.getUnits());
-		return new Rate(rate.getAmount() / Rate.costUnitFactor(unit, defaults), unit);
+		return new Rate(rate.getAmount() / Duration.timeUnitFactor(unit, defaults), unit);
 	}
 
 	private static Rate validateNativeMaterialScalar(Rate rate, boolean overtime) {

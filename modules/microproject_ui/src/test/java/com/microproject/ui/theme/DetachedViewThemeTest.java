@@ -26,7 +26,6 @@ package com.microproject.ui.theme;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 
 import javax.swing.JComponent;
@@ -128,11 +127,10 @@ class DetachedViewThemeTest {
 		private static final long serialVersionUID = 1L;
 		private int updates;
 		private final JComponent tree = new JTree();
-		private final Color initial = FlatUiSupport.dataSurfaceBackground();
 
 		private View() {
 			super(new BorderLayout());
-			setBackground(new Color(initial.getRGB())); // a plain color, which a UI update alone would keep
+			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground)); // not a UI resource, so a UI update keeps it
 			add(tree);
 		}
 

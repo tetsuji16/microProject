@@ -56,6 +56,7 @@ import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.util.ColorLuminance;
@@ -85,9 +86,9 @@ final class OfficeChromePanel extends JPanel {
 	static final String WINDOW_BUTTONS_PLACEHOLDER_NAME = "officeChromeWindowButtonsPlaceholder";
 	static final String BRAND_ICON_NAME = "officeChromeBrandIcon";
 
-	private static Color chromeBackground() { return FlatUiSupport.officeTitleBarBackground(); }
+	private static Color chromeBackground() { return ThemeColor.of(FlatUiSupport::officeTitleBarBackground); }
 	private static Color borderColor() { return FlatUiSupport.ribbonSurfaceBorderColor(); }
-	private static Color textColor() { return FlatUiSupport.officeTitleBarForeground(); }
+	private static Color textColor() { return ThemeColor.of(FlatUiSupport::officeTitleBarForeground); }
 	private static Color accentColor() { return FlatUiSupport.accentColor(); }
 	private static final Dimension ICON_BUTTON_SIZE = new Dimension(
 		FlatUiSupport.ribbonQuickAccessButtonSize(),
@@ -110,7 +111,6 @@ final class OfficeChromePanel extends JPanel {
 	private final OfficeChromeTitleBinding titleBinding;
 	private final RibbonController ribbonController;
 	private final JComponent header;
-	private final java.util.List<JLabel> themedLabels = new java.util.ArrayList<>();
 	private final JPanel quickAccessCommands;
 	private final JPanel ribbonOptionsRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
 	private AbstractButton autoHideOptionsButton;
@@ -162,13 +162,8 @@ final class OfficeChromePanel extends JPanel {
 		com.microproject.ui.theme.ThemeManager.bindToComponent(this, this::refreshTheme);
 	}
 
-	/** Re-reads the theme-dependent colors and tinted icons after a live theme switch. */
+	/** Re-reads the tinted icons after a live theme switch. */
 	void refreshTheme() {
-		setBackground(chromeBackground());
-		header.setBackground(chromeBackground());
-		header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, FlatUiSupport.ribbonTopLineColor()));
-		for (JLabel label : themedLabels)
-			label.setForeground(textColor());
 		refreshQuickAccessCommands();
 		revalidate();
 		repaint();
@@ -211,7 +206,7 @@ final class OfficeChromePanel extends JPanel {
 		header.setOpaque(true);
 		header.setBackground(chromeBackground());
 		header.setPreferredSize(new Dimension(0, FlatUiSupport.ribbonChromeHeight()));
-		header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, FlatUiSupport.ribbonTopLineColor()));
+		header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColor.of(FlatUiSupport::ribbonTopLineColor)));
 		JComponent content = buildHeaderContent();
 		// FlatLaf owns caption dragging. Child controls continue to receive their
 		// normal mouse events; only the unhandled header surface is draggable.
@@ -605,7 +600,6 @@ final class OfficeChromePanel extends JPanel {
 	private JLabel createLabel(String text, Color color) {
 		JLabel label = new JLabel(text);
 		label.setForeground(color);
-		themedLabels.add(label);
 		label.setFont(FlatUiSupport.ribbonChromeLabelFont());
 		label.setBorder(new EmptyBorder(0, 0, 0, 0));
 		return label;

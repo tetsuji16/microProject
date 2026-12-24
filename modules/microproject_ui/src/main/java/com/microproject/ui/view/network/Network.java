@@ -48,6 +48,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.graph.Graph;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.LinkRouting;
@@ -85,7 +86,7 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 	}
 	protected Network(NetworkModel model, Project project) {
 		super(model,project);
-		setForeground(FlatUiSupport.tableForeground());
+		setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
 		if (supportsBoxSelection()) {
 			setFocusable(true);
 			bindNavigation(KeyEvent.VK_LEFT, NetworkBoxSelection.Direction.LEFT);

@@ -47,6 +47,7 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormBorders;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.ChangeAwareTextField;
 import com.microproject.configuration.Configuration;
@@ -86,8 +87,8 @@ public class FormComponent extends JPanel{
 		this.editor=editor;
 		this.zoom=zoom;
 		this.texture=texture;
-		setForeground(editor ? FlatUiSupport.tableForeground() : barTextForeground(selectedFormats));
-		setBackground(FlatUiSupport.panelBackground());
+		setForeground(ThemeColor.of(() -> this.editor ? FlatUiSupport.tableForeground() : barTextForeground(this.selectedFormats)));
+		setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 		BarFormat format;
 		if (selectedFormats==null||selectedFormats.size()==0) format=null;
 		else format=selectedFormats.get(0);
@@ -133,7 +134,7 @@ public class FormComponent extends JPanel{
 				
 				fieldComponents.put(box.getFieldId(),component);
 			}
-			component.setForeground(component instanceof JTextField ? FlatUiSupport.tableForeground() : getForeground());
+			component.setForeground(component instanceof JTextField ? ThemeColor.of(FlatUiSupport::tableForeground) : getForeground());
 			Font font = NetworkFormFontResolver.resolve(formBoxLayout, box.getFont());
 			if (font!=null) component.setFont(font);
 			builder.add(component,(box.getAlignment()==null)?
@@ -401,9 +402,6 @@ public class FormComponent extends JPanel{
 	public void paint(Graphics g) {
 		
 		Graphics2D g2=(Graphics2D)g;
-		Color textForeground = editor ? FlatUiSupport.tableForeground() : barTextForeground(selectedFormats);
-		setForeground(textForeground);
-		for (Component component : getComponents()) component.setForeground(textForeground);
 		Dimension d=getSize();
 		double w=d.getWidth();
 		double h=d.getHeight();

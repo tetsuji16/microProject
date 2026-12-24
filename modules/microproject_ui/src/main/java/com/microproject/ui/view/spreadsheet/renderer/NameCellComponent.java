@@ -41,6 +41,7 @@ import javax.swing.JTextField;
 import javax.swing.text.JTextComponent;
 
 import com.microproject.model.format.SheetTextStyles;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.ui.view.model.cache.GraphicNode;
@@ -80,8 +81,8 @@ public class NameCellComponent extends JPanel {
 	}
 	public void init() {
 		setOpaque(true);
-		setBackground(FlatUiSupport.spreadsheetBodyBackground());
-		setForeground(FlatUiSupport.tableForeground());
+		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetBodyBackground));
+		setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
 		setBorder(FlatUiSupport.tableCellBorder());
 		textComponent.setBorder(BorderFactory.createEmptyBorder(0, 1, 0, 0));
 		setLayout(new BoxLayout(this, BoxLayout.X_AXIS));

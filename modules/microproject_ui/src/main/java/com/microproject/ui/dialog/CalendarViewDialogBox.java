@@ -62,6 +62,7 @@ import com.microproject.ui.shell.WindowBoundsSupport;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.HasDependencies;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.Alert;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
@@ -267,7 +268,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 
 		CalendarCanvas(Project project) {
 			this.project = project;
-			setBackground(FlatUiSupport.dataSurfaceBackground());
+			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			updateSize();
 			MouseAdapter mouse = new MouseAdapter() {
 				@Override public void mousePressed(MouseEvent event) {

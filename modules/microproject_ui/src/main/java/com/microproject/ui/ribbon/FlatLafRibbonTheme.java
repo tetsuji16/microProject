@@ -9,6 +9,7 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import javax.swing.AbstractButton;
 import com.microproject.ribbon.RibbonTheme;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.util.FlatUiSupport;
 
 /** FlatLaf-backed adapter; all look-and-feel details stay in the UI module. */
@@ -17,19 +18,15 @@ final class FlatLafRibbonTheme implements RibbonTheme {
 	 * The ribbon sets these colours itself.  A UIResource colour would be replaced by
 	 * the look-and-feel default the next time a component's UI is updated.
 	 */
-	private static Color plain(Color color) {
-		return color == null ? null : new Color(color.getRGB(), true);
-	}
-
-	public Color chromeBackground() { return plain(FlatUiSupport.ribbonChromeBackground()); }
-	public Color topLineColor() { return plain(FlatUiSupport.ribbonTopLineColor()); }
-	public Color surfaceColor() { return plain(FlatUiSupport.ribbonSurfaceColor()); }
-	public Color surfaceBorderColor() { return plain(FlatUiSupport.ribbonSurfaceBorderColor()); }
-	public Color bandSeparatorColor() { return plain(FlatUiSupport.ribbonBandSeparatorColor()); }
-	public Color panelBackground() { return plain(FlatUiSupport.panelBackground()); }
-	public Color tabSelectedForeground() { return plain(FlatUiSupport.tabSelectedForeground()); }
-	public Color tabUnselectedForeground() { return plain(FlatUiSupport.tabUnselectedForeground()); }
-	public Color bandTitleForeground() { return plain(FlatUiSupport.ribbonBandTitleForeground()); }
+	public Color chromeBackground() { return ThemeColor.of(FlatUiSupport::ribbonChromeBackground); }
+	public Color topLineColor() { return ThemeColor.of(FlatUiSupport::ribbonTopLineColor); }
+	public Color surfaceColor() { return ThemeColor.of(FlatUiSupport::ribbonSurfaceColor); }
+	public Color surfaceBorderColor() { return ThemeColor.of(FlatUiSupport::ribbonSurfaceBorderColor); }
+	public Color bandSeparatorColor() { return ThemeColor.of(FlatUiSupport::ribbonBandSeparatorColor); }
+	public Color panelBackground() { return ThemeColor.of(FlatUiSupport::panelBackground); }
+	public Color tabSelectedForeground() { return ThemeColor.of(FlatUiSupport::tabSelectedForeground); }
+	public Color tabUnselectedForeground() { return ThemeColor.of(FlatUiSupport::tabUnselectedForeground); }
+	public Color bandTitleForeground() { return ThemeColor.of(FlatUiSupport::ribbonBandTitleForeground); }
 	public Font buttonFont() { return FlatUiSupport.ribbonButtonFont(); }
 	public Font tabFont() { return FlatUiSupport.ribbonTabFont(); }
 	public Font bandTitleFont() { return FlatUiSupport.ribbonBandTitleFont(); }
