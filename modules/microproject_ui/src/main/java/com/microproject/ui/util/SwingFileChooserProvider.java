@@ -90,6 +90,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	private FileFilter microsoftFilter;
 	private FileFilter microsoftXMLFilter;
 	private FileFilter microsoftXlsxFilter;
+	private FileFilter microsoftMppFilter;
 	private FileFilter plannerFilter;
 	private FileFilter projectFilter;
 
@@ -120,6 +121,9 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		FileFilter currentFilter = chooser.getFileFilter();
 		if (save) {
 			fileName = normalizeSelectedSaveFileName(fileName, currentFilter);
+			if ("mpp".equals(FileHelper.getFileExtension(fileName))) {
+				if (!confirmMppExport(fileChooserParent, fileName)) return null;
+			}
 			boolean normalizedToDifferentTarget = !new File(file.toString()).getAbsoluteFile()
 				.equals(new File(fileName).getAbsoluteFile());
 			if (normalizedToDifferentTarget && new File(fileName).exists()
@@ -129,6 +133,18 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		}
 		rememberProjectDirectory(file);
 		return fileName;
+	}
+
+	private static boolean confirmMppExport(Component parent, String fileName) {
+		if (new File(fileName).exists()) {
+			JOptionPane.showMessageDialog(parent, Messages.format("Message.mppExportExists", fileName),
+				Messages.getString("Text.experimentalMppExport"), JOptionPane.WARNING_MESSAGE);
+			return false;
+		}
+		return JOptionPane.showOptionDialog(parent, Messages.format("Message.experimentalMppExport", fileName),
+			Messages.getString("Text.experimentalMppExport"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+			null, new Object[] { Messages.getString("Text.Yes"), Messages.getString("Text.Cancel") },
+			Messages.getString("Text.Cancel")) == 0;
 	}
 
 	private static boolean confirmExistingSaveTarget(Component parent, String fileName) {
@@ -350,6 +366,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		microsoftXlsxFilter = new FileNameExtensionFilter(
 			"Excel Workbook (*.xlsx)",
 			"xlsx");
+		microsoftMppFilter = new FileNameExtensionFilter("Microsoft Project MPP14 (*.mpp) — " + Messages.getString("Text.experimentalMppExport"), "mpp");
 		plannerFilter = new FileNameExtensionFilter(
 			formatFilterLabel(Messages.getString("File.planner"), "*.planner"),
 			"planner");
@@ -363,6 +380,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			chooser.addChoosableFileFilter(nativeProjectFilter);
 			chooser.addChoosableFileFilter(microsoftXMLFilter);
 			chooser.addChoosableFileFilter(microsoftXlsxFilter);
+			chooser.addChoosableFileFilter(microsoftMppFilter);
 		} else {
 			chooser.addChoosableFileFilter(nativeProjectFilter);
 			chooser.addChoosableFileFilter(legacyPodFilter);
@@ -423,6 +441,9 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		if (baseFileName == null) {
 			return null;
 		}
+		if (filter == microsoftMppFilter) {
+			return FileHelper.changeFileExtension(baseFileName, "mpp");
+		}
 		if (filter == microsoftXlsxFilter) {
 			return FileHelper.changeFileExtension(baseFileName, "xlsx");
 		}
@@ -448,6 +469,9 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	}
 
 	private String getSaveExtension(FileFilter filter) {
+		if (filter == microsoftMppFilter) {
+			return "mpp";
+		}
 		if (filter == microsoftXlsxFilter) {
 			return "xlsx";
 		}

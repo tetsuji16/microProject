@@ -176,6 +176,24 @@ class ProjectDocumentWorkflowTest {
 	}
 
 	@Test
+	void mppSaveAsIsAnExportAndSkipsTheSaveCompletionPath() {
+		Project project = project();
+		project.setFileName("plan.mpo");
+		CountingCallbacks callbacks = new CountingCallbacks();
+
+		SaveOptions options = ProjectDocumentWorkflow.prepareSaveOptions(project, "copy.mpp", true, true,
+			null, "user", "table.sidecar", callbacks);
+
+		assertTrue(options.isExportOnly());
+		assertFalse(options.isCollaborationEnabled());
+		options.getPostSaving().accept(project);
+		assertEquals(0, callbacks.saves.get(), "afterSave discards recovery and records recent files");
+		assertEquals(1, callbacks.exports.get());
+		assertEquals("copy.mpp", callbacks.exportedFileName);
+		assertEquals("plan.mpo", project.getFileName());
+	}
+
+	@Test
 	void xlsxExportSkipsTheCollaborationSavePrompt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) {
 		Project project = project();
 		CountingCallbacks callbacks = new CountingCallbacks();

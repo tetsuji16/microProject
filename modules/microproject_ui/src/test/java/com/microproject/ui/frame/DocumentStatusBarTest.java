@@ -11,9 +11,13 @@ import java.text.MessageFormat;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
+import java.lang.reflect.Proxy;
 import javax.swing.JLabel;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
+import com.microproject.ui.view.views.BaseView;
+import com.microproject.ui.view.views.PertView;
+import com.microproject.ui.view.views.ResourceView;
 
 import org.junit.jupiter.api.Test;
 import com.microproject.i18n.Messages;
@@ -216,6 +220,68 @@ class DocumentStatusBarTest {
 		assertEquals("microProject エラー", japanese.getString("Title.ApplicationError"));
 		assertTrue(japanese.getString("Message.invalidDuration").contains("3ed"));
 	}
+	@Test
+	void networkAndResourceSheetViewsHideTheScale() throws Exception {
+		assertEquals(BaseView.class, PertView.class.getMethod("showsTimescale").getDeclaringClass());
+		assertEquals(BaseView.class, ResourceView.class.getMethod("showsTimescale").getDeclaringClass());
+		BaseView network = view(false, false);
+		BaseView resourceSheet = view(false, true);
+		BaseView timed = view(true, false);
+		DocumentStatusBar bar = new DocumentStatusBar();
+		bar.showViews(network, null);
+		assertFalse(bar.zoomLabel().isVisible(), "the network diagram has no timescale");
+		bar.showViews(resourceSheet, null);
+		assertFalse(bar.zoomLabel().isVisible(), "the resource sheet has no timescale");
+		bar.showViews(network, resourceSheet);
+		assertFalse(bar.zoomLabel().isVisible());
+		bar.showViews(network, timed);
+		assertTrue(bar.zoomLabel().isVisible(), "the lower pane has a timescale");
+		bar.showViews(timed, resourceSheet);
+		assertTrue(bar.zoomLabel().isVisible(), "the upper pane has a timescale");
+	}
+
+	@Test
+	void resourceViewCountsSelectedResources() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Task")) {
+			List<Node> selected = new ArrayList<>();
+			selected.add(NodeFactory.getInstance().createNode(fx.project.getResourcePool().newResourceInstance()));
+			selected.add(NodeFactory.getInstance().createNode(fx.project.getResourcePool().newResourceInstance()));
+			selected.add(fx.project.getTaskModel().search(fx.task(0)));
+			selected.add(NodeFactory.getInstance().createVoidNode());
+			DocumentStatusBar bar = new DocumentStatusBar();
+			bar.showSelection(selected, view(false, true));
+			assertEquals(MessageFormat.format(Messages.getString("StatusBar.SelectedResources"), 2),
+					bar.selectionLabel().getText());
+			bar.showSelection(selected, view(true, false));
+			assertEquals(MessageFormat.format(Messages.getString("StatusBar.SelectedTasks"), 1),
+					bar.selectionLabel().getText());
+		}
+	}
+
+	@Test
+	void statusBarMessagesExistInEnglishAndJapanese() {
+		ResourceBundle.Control exact = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT);
+		ResourceBundle english = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.ROOT, exact);
+		ResourceBundle japanese = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE, exact);
+		for (String key : new String[] {"StatusBar.SelectedResources", "StatusBar.WorkspaceConflict",
+				"StatusBar.WorkspaceRecoveryUnresolved", "StatusBar.ExternalRefreshLocksUnchecked",
+				"StatusBar.ExternalRefreshRetrying", "StatusBar.ExternalRefreshKeptUnsaved"}) {
+			assertFalse(english.getString(key).isBlank(), key);
+			assertFalse(japanese.getString(key).equals(english.getString(key)), key);
+		}
+	}
+
+	/** A view that only answers the questions the status bar asks. */
+	private static BaseView view(boolean timescale, boolean resources) {
+		return (BaseView) Proxy.newProxyInstance(BaseView.class.getClassLoader(), new Class<?>[] {BaseView.class},
+			(self, method, args) -> switch (method.getName()) {
+				case "showsTimescale" -> timescale;
+				case "showsResources" -> resources;
+				case "showsTasks" -> !resources;
+				default -> throw new UnsupportedOperationException(method.getName());
+			});
+	}
+
 	@Test
 	void selectedTaskCountIgnoresVoidRows() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Task")) {

@@ -234,19 +234,25 @@ class LocalSessionSaveTest {
 		assertEquals(destination.toString(), project.getFileName());
 	}
 
-	/** Issue #1664: an Excel workbook is a data export and never becomes the document. */
+	/** A copy export must never become the active document. */
 	@Test
 	void exportOnlySaveKeepsFileNameAndUnsavedState() throws Exception {
+		for (String extension : java.util.List.of("xlsx", "mpp")) {
+			checkCopyExport(extension);
+		}
+	}
+
+	private void checkCopyExport(String extension) throws Exception {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("export-save", undoController), undoController);
 		LocalSession session = new LocalSession();
 		session.setJobQueue(new JobQueue("export-save", false));
-		Path original = tempDirectory.resolve("plan.mpo");
+		Path original = tempDirectory.resolve(extension + "-source.mpo");
 		saveAndAwait(session, project, original, false);
 		var origin = project.getOpenedFileIdentity();
 		assertNotNull(origin);
 		project.setGroupDirty(true);
-		Path destination = tempDirectory.resolve("table.xlsx");
+		Path destination = tempDirectory.resolve("table." + extension);
 		CountDownLatch completed = new CountDownLatch(1);
 		SaveOptions options = new SaveOptions();
 		options.setLocal(true);

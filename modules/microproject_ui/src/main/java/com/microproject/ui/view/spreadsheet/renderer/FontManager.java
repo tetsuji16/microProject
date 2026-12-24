@@ -47,7 +47,6 @@ public class FontManager {
 	
 	public static void setComponentFont(CellFormat props, Component component) {
 		Font font=component.getFont();
-		if (offlineDefaultFont!=null) component.setFont(offlineDefaultFont);
 		if (props.isBold()||props.isItalic()){
 			Map<Font, Font> map;
 			int type;
@@ -71,15 +70,6 @@ public class FontManager {
 		
 	}
 	
-	//UIManager.put("Label.font",DEFAULT_FONT) can impact other parts
-	protected static Font offlineDefaultFont;
-	public static void setOfflineDefaultFont(Font font){
-		offlineDefaultFont=font == null ? FlatUiSupport.uiFont() : font;
-	}
-	public static Font getOfflineDefaultFont(){
-		return offlineDefaultFont;
-	}
-
 	public static Font getDefaultFont() {
 		return FlatUiSupport.uiFont();
 	}

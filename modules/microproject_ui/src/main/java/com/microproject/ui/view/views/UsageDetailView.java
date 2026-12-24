@@ -530,6 +530,10 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	public boolean showsResources() {
 		return !taskUsage;
 	}
+	@Override
+	public boolean showsTimescale() {
+		return true;
+	}
 	public void onActivate(boolean activate) {
 	}
 	public boolean isPrintable() {

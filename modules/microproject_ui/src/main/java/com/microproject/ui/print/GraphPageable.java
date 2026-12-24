@@ -37,7 +37,6 @@ import javax.print.PrintService;
 import com.microproject.ui.export.svg.SVGRenderer;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
-import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.reports.render.ReportPrintable;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
@@ -73,7 +72,6 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 	public GraphPageable(SVGRenderer renderer, boolean printOnly, boolean pdfAsDefault,
 			PrintService[] resolvedServices, PrintService resolvedDefaultService) {
 		   super(false, printOnly, pdfAsDefault, resolvedServices, resolvedDefaultService);
-		   FontManager.setOfflineDefaultFont(FontManager.getDefaultFont());
 		   this.renderer=renderer;
 
 		   GraphParams params=renderer.getParams();
