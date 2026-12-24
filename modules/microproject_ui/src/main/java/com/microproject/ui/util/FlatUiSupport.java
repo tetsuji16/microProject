@@ -74,6 +74,7 @@ import javax.swing.plaf.FontUIResource;
 
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.ThemeColor;
+import com.microproject.util.MarkupEscape;
 
 /**
  * Small FlatLaf-friendly UI helpers for shared Swing styling.
@@ -1405,6 +1406,14 @@ public final class FlatUiSupport {
 	/** Whether {@link #styleDialogButton} has given the button its size and colors. */
 	public static boolean isDialogButton(AbstractButton button) {
 		return Boolean.TRUE.equals(button.getClientProperty(DIALOG_BUTTON_PROPERTY));
+	}
+
+	/** Shows plain text in a label and breaks it into lines when it is wider than {@code width}. */
+	public static void setWrappedText(JLabel label, String text, int width) {
+		boolean wraps = text != null && label.getFontMetrics(label.getFont()).stringWidth(text) > width;
+		// Swing draws an HTML width of 1px as 1.3 pixels.
+		label.setText(wraps ? "<html><div style='width:" + Math.round(width / 1.3f) + "px'>"
+			+ MarkupEscape.escapeHtml(text) + "</div></html>" : text);
 	}
 
 	public static void applyTableHeaderStyle(JComponent component) {

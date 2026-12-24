@@ -29,17 +29,66 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Configuration;
+import com.microproject.i18n.Messages;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
 import com.microproject.ui.testsupport.HeadlessDialogPanels;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.undo.DataFactoryUndoController;
 
-/** The bottom buttons of the small dialogs. */
+/** The form and the bottom buttons of the small dependency dialogs. */
 class DependencyDialogLayoutTest {
+	private static final String LONG_NAME = "基本設計書のレビュー指摘を反映した詳細設計書の作成と関係部署への説明および承認の取得";
+
+	@Test
+	void lagFieldFollowsItsLabelAndLongNamesAreShownInFull() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("dependency layout", undo), undo);
+			project.initialize(false, false);
+			var before = project.createScriptedTask();
+			before.setName(LONG_NAME);
+			var after = project.createScriptedTask();
+			after.setName("次");
+			var dialog = HeadlessDialogPanels.allocate(DependencyDialog.class);
+			HeadlessDialogPanels.set(dialog, "dependencyTypeField",
+				Configuration.getFieldFromId("Field.dependencyType"));
+			HeadlessDialogPanels.set(dialog, "commandProject", project);
+			HeadlessDialogPanels.set(dialog, "removeButton", new JButton());
+			try {
+				dialog.dependency = DependencyService.getInstance().newDependency(before, after, DependencyType.FS, 0, this);
+			} catch (Exception exception) {
+				throw new AssertionError(exception);
+			}
+			JComponent panel = dialog.createContentPanel();
+			layout(panel);
+			JLabel lag = label(panel, Messages.format("Format.label",
+				Messages.getString("Text.Lag")));
+			int gap = dialog.lagTextField.getX() - lag.getX() - lag.getWidth();
+			assertTrue(gap >= 0 && gap <= 12, "gap between the lag label and its field: " + gap);
+			for (JLabel name : new JLabel[] { dialog.preLabel, dialog.sucLabel }) {
+				Dimension needed = name.getPreferredSize();
+				assertTrue(name.getWidth() >= needed.width && name.getHeight() >= needed.height,
+					"name is cut: " + name.getSize() + " needs " + needed);
+			}
+			assertEquals("次", dialog.sucLabel.getText().replaceAll(".*[.: ]", ""));
+		});
+	}
+
 	@Test
 	void everyBottomButtonHasTheSameHeightAndTheDialogButtonWidth() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
@@ -64,6 +113,16 @@ class DependencyDialogLayoutTest {
 		var dialog = HeadlessDialogPanels.allocate(LicenseDialog.class);
 		assertTrue(dialog.hasCloseButton());
 		assertFalse(dialog.hasOkAndCancelButtons());
+	}
+
+	private static JLabel label(Container root, String text) {
+		List<String> seen = new ArrayList<>();
+		for (Component child : root.getComponents())
+			if (child instanceof JLabel label) {
+				if (text.equals(label.getText())) return label;
+				seen.add(label.getText());
+			}
+		throw new AssertionError(text + " is not among " + seen);
 	}
 
 	private static void layout(Container container) {
