@@ -338,16 +338,7 @@ class SplitTaskRecalculationTest {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = newProject(undo, MONDAY);
 		NormalTask predecessor = autoTask(project, 2L);
-		NormalTask task = autoTask(project, 6L);
-		assign(project, task, 0L);
-		Assignment assignment = (Assignment) task.getAssignments().getFirst();
-		WorkCalendar calendar = task.getEffectiveWorkCalendar();
-		long start = task.getStart();
-		assignment.split(this, calendar.add(start, DAY, false), calendar.add(start, 2L * DAY, false));
-		assignment.split(this, calendar.add(start, 3L * DAY, false), calendar.add(start, 4L * DAY, false));
-		splitTask(task, undo);
-		assertTrue(assignment.getWorkContour().isPersonal());
-		assertEquals(8L * DAY, assignment.getDuration());
+		NormalTask task = splitTaskWithGapsInItsContour(project, undo);
 		DependencyService.getInstance().newDependency(predecessor, task, DependencyType.FS, 0L, this);
 		project.recalculate();
 
@@ -385,9 +376,119 @@ class SplitTaskRecalculationTest {
 		assertNoFloat(task, "2026-12-07T08:00", "2026-12-16T17:00");
 	}
 
+	/** A start taken from a required finish leaves room for the gaps, so the task ends on that date (#3073). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void finishNoEarlierThanEndsASplitOnTheConstraintDate(boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = splitTask(project, undo, withResource);
+		task.setScheduleConstraint(ConstraintType.Kind.FNET, utc("2026-12-23T17:00"));
+		assertSplitStaysAt(project, task, "2026-12-14T08:00", "2026-12-23T17:00");
+	}
+
+	/** The gaps keep their work length when the start found from the finish moves them across a weekend (#3073). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void finishNoEarlierThanKeepsGapsThatMoveAcrossAWeekend(boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = splitTask(project, undo, withResource);
+		task.setScheduleConstraint(ConstraintType.Kind.FNET, utc("2026-12-28T17:00"));
+		assertSplitStaysAt(project, task, "2026-12-17T08:00", "2026-12-28T17:00");
+	}
+
+	@Test
+	void finishNoEarlierThanDoesNotAddTheGapsAgainToAContourThatHoldsThem() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = splitTaskWithGapsInItsContour(project, undo);
+		task.setScheduleConstraint(ConstraintType.Kind.FNET, utc("2026-12-23T17:00"));
+		for (int pass = 0; pass < 2; pass++) {
+			project.recalculate();
+			assertDates(task, "2026-12-14T08:00", "2026-12-23T17:00");
+		}
+	}
+
+	/** The delayed assignment ends nine working days after the task starts. */
+	@Test
+	void finishNoEarlierThanIncludesTheDelayOfASplitAssignment() {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = autoTask(project, 6L);
+		assign(project, task, DAY);
+		splitTask(task, undo);
+		task.setScheduleConstraint(ConstraintType.Kind.FNET, utc("2026-12-23T17:00"));
+		for (int pass = 0; pass < 2; pass++) {
+			project.recalculate();
+			assertDates(task, "2026-12-11T08:00", "2026-12-23T17:00");
+		}
+	}
+
+	/** FNLT takes the start from the finish as well, here against a predecessor that asks for a later start (#3073). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void finishNoLaterThanEndsASplitOnTheConstraintDate(boolean withResource) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask predecessor = autoTask(project, 10L);
+		NormalTask task = splitTask(project, undo, withResource);
+		DependencyService.getInstance().newDependency(predecessor, task, DependencyType.FS, 0L, this);
+		task.setScheduleConstraint(ConstraintType.Kind.FNLT, utc("2026-12-23T17:00"));
+		assertSplitStaysAt(project, task, "2026-12-14T08:00", "2026-12-23T17:00");
+	}
+
+	/** FF and SF ask for a finish of 12/18, so the split successor must not end later by its gaps (#3073). */
+	@ParameterizedTest
+	@CsvSource({ "FF, false", "FF, true", "SF, false", "SF, true" })
+	void finishLinksEndASplitSuccessorOnTheRequiredDate(String type, boolean withResource) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		boolean fromStart = "SF".equals(type);
+		NormalTask predecessor = autoTask(project, fromStart ? 2L : 10L);
+		if (fromStart) predecessor.setScheduleConstraint(ConstraintType.Kind.SNET, utc("2026-12-21T08:00"));
+		NormalTask task = splitTask(project, undo, withResource);
+		DependencyService.getInstance().newDependency(predecessor, task, fromStart ? DependencyType.SF : DependencyType.FF, 0L, this);
+		assertSplitStaysAt(project, task, "2026-12-09T08:00", "2026-12-18T17:00");
+	}
+
+	/** The constraint delays only the remaining work, and the gaps before it are not counted again (#3073). */
+	@ParameterizedTest
+	@CsvSource({ "0.1, false", "0.1, true", "0.5, false", "0.5, true" })
+	void finishNoEarlierThanEndsAProgressedSplitOnTheConstraintDate(double complete, boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = splitTask(project, undo, withResource);
+		task.setPercentComplete(complete);
+		task.setScheduleConstraint(ConstraintType.Kind.FNET, utc("2026-12-23T17:00"));
+		project.recalculate();
+		assertDates(task, "2026-12-07T08:00", "2026-12-23T17:00");
+	}
+
+	private void assertSplitStaysAt(Project project, NormalTask task, String start, String finish) {
+		for (int pass = 0; pass < 2; pass++) {
+			project.recalculate();
+			assertDates(task, start, finish);
+			assertEquals(List.of(DAY, DAY, DAY, DAY, 4L * DAY), segmentAndGapWork(task));
+		}
+	}
+
+	private NormalTask splitTaskWithGapsInItsContour(Project project, DataFactoryUndoController undo) throws Exception {
+		NormalTask task = autoTask(project, 6L);
+		assign(project, task, 0L);
+		Assignment assignment = (Assignment) task.getAssignments().getFirst();
+		WorkCalendar calendar = task.getEffectiveWorkCalendar();
+		long start = task.getStart();
+		assignment.split(this, calendar.add(start, DAY, false), calendar.add(start, 2L * DAY, false));
+		assignment.split(this, calendar.add(start, 3L * DAY, false), calendar.add(start, 4L * DAY, false));
+		splitTask(task, undo);
+		assertTrue(assignment.getWorkContour().isPersonal());
+		assertEquals(8L * DAY, assignment.getDuration());
+		return task;
+	}
+
 	private void assertDates(NormalTask task, String start, String finish) {
-		assertEquals(utc(start), task.getStart());
-		assertEquals(utc(finish), task.getEnd());
+		assertEquals(start + " - " + finish, dateTime(task.getStart()) + " - " + dateTime(task.getEnd()));
 	}
 
 	private void assertNoFloat(NormalTask task, String lateStart, String lateFinish) {
@@ -396,6 +497,10 @@ class SplitTaskRecalculationTest {
 		assertEquals(0L, task.getStartSlack());
 		assertEquals(0L, task.getFinishSlack());
 		assertTrue(task.isCritical());
+	}
+
+	private static LocalDateTime dateTime(long millis) {
+		return LocalDateTime.ofEpochSecond(millis / 1000L, 0, ZoneOffset.UTC);
 	}
 
 	private static long utc(String dateTime) {
