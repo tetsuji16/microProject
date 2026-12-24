@@ -9,7 +9,6 @@ import java.awt.Component;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Robot;
-import java.awt.Toolkit;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
@@ -771,10 +770,7 @@ public final class GuiScenarioRunner {
 
 	/** Two clicks closer than the platform's double-click interval would act as a double click. */
 	private void spaceFromLastClick() {
-		Object interval = Toolkit.getDefaultToolkit().getDesktopProperty("awt.multiClickInterval");
-		long millis = (interval instanceof Integer value ? value : 500) + 100L;
-		long elapsed = (System.nanoTime() - lastClickNanos) / 1_000_000L;
-		if (lastClickNanos != 0 && elapsed < millis) robot.delay((int) (millis - elapsed));
+		if (lastClickNanos != 0) GuiAcceptanceSupport.awaitMultiClickIntervalSince(robot, lastClickNanos);
 	}
 
 	private static String onEdtQuietly(java.util.concurrent.Callable<String> action) {
