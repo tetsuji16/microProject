@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from scripts.license_audit import tree_hashes
 
-from scripts.license_audit import keep_reviewed_rows, old_candidates, path_differences, strip_header
+from scripts.license_audit import keep_reviewed_rows, old_candidates, path_differences, strip_header, update_paths
 from scripts.audit.openproj_java25_inventory import current_path
 
 
@@ -38,6 +38,12 @@ class LicenseAuditMappingTest(unittest.TestCase):
 		self.assertEqual(["not listed: modules/new", "no longer tracked: modules/gone"],
 			path_differences({"modules/kept", "modules/new"}, recorded))
 		self.assertEqual([], path_differences({"modules/kept", "modules/gone"}, recorded))
+
+	def test_updating_paths_changes_only_new_and_removed_files(self):
+		recorded = [self._row("modules/changed", current_sha256="old", license="CPAL-1.0"), self._row("modules/gone")]
+		rows = update_paths([self._row("modules/changed"), self._row("modules/new")], recorded)
+		self.assertEqual([recorded[0], self._row("modules/new")], rows)
+		self.assertEqual([], path_differences({"modules/changed", "modules/new"}, rows))
 
 	def test_microproject_package_normalization_matches_legacy_package(self):
 		self.assertEqual(
