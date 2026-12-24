@@ -6,6 +6,7 @@
 package com.microproject.ui.dialog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
@@ -39,6 +40,11 @@ class ColumnDialogTest {
 
 		assertEquals(panel, filter.getParent());
 		assertEquals(panel, fields.getParent());
+		panel.setSize(panel.getPreferredSize());
+		panel.doLayout();
+		assertEquals(filter.getPreferredSize().height, filter.getHeight(), "filter");
+		assertEquals(fields.getPreferredSize().height, fields.getHeight(), "field choice");
+		assertTrue(fields.getY() >= filter.getY() + filter.getHeight(), "the rows overlap");
 	}
 
 	private static Field field(String id, String name) {
