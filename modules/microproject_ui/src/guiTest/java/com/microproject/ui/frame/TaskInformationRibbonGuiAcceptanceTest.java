@@ -1385,8 +1385,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		}
 		assertTrue(taskReportIndex >= 0, "the rendered report selector must expose Task Information");
-		String taskReportName = ((ReportDefinition)reportSelector.getItemAt(taskReportIndex)).getName();
-		String alternateReport = ((ReportDefinition)reportSelector.getItemAt(reportSelector.getItemCount() - 1)).getName();
+		String taskReportName = ((ReportDefinition)reportSelector.getItemAt(taskReportIndex)).getDisplayName();
+		String alternateReport = ((ReportDefinition)reportSelector.getItemAt(reportSelector.getItemCount() - 1)).getDisplayName();
 		click(robot, reportSelector);
 		robot.keyPress(KeyEvent.VK_END);
 		robot.keyRelease(KeyEvent.VK_END);
@@ -1551,7 +1551,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals("Project Details"),
+		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals(Messages.getString("Report.name.ProjectDetails")),
 			"physical report selection did not render Project Details");
 		var model = reportView.getPrintable().model();
 		int workColumn = reportColumn(model, "Field.work");
@@ -1685,7 +1685,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals("Who Does What"),
+		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals(Messages.getString("Report.name.WhoDoesWhat")),
 			"physical report selection did not render Who Does What");
 		var model = reportView.getPrintable().model();
 		assertEquals(projectTaskIds, project.getTasks().stream().map(Task::getId).toList(),

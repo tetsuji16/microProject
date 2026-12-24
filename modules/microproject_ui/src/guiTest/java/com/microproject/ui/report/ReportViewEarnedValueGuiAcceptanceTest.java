@@ -33,6 +33,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.ReportDefinition;
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.field.Field;
@@ -160,11 +161,11 @@ class ReportViewEarnedValueGuiAcceptanceTest {
 		assertNotNull(choices[1], "the column-preset selector must be visible on the reports tab route");
 
 		// 1. Pick the report "Task Information" through the visible combo box.
-		int taskInformation = comboIndex(choices[0], item -> "Task Information".equals(String.valueOf(item)));
+		int taskInformation = comboIndex(choices[0], item -> item instanceof ReportDefinition report && "Task Information".equals(report.getName()));
 		assertTrue(taskInformation >= 0, "the Task Information report must be offered: " + comboItems(choices[0]));
 		GuiAcceptanceSupport.selectComboBoxItem(robot, choices[0], taskInformation);
 		GuiAcceptanceSupport.await(() -> model(view) != null
-			&& "Task Information".equals(model(view).title()),
+			&& Messages.getString("Report.name.TaskInformation").equals(model(view).title()),
 			"the selected Task Information report did not reach the preview model");
 		GuiAcceptanceSupport.await(() -> choices[1].getItemCount() > 1,
 			"the Task Information report did not populate the column presets");
