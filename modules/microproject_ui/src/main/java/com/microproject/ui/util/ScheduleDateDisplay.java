@@ -4,6 +4,7 @@
  *******************************************************************************/
 package com.microproject.ui.util;
 
+import com.microproject.util.DateTime;
 import java.text.DateFormat;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,7 +24,7 @@ public final class ScheduleDateDisplay {
 	}
 
 	public static String dateTime(long value) {
-		return inPlanZone(DateFormat.getDateTimeInstance()).format(new Date(value));
+		return inPlanZone(DateTime.withPlainSpaces(DateFormat.getDateTimeInstance())).format(new Date(value));
 	}
 
 	public static OffsetDateTime atProjectClock(long value) {

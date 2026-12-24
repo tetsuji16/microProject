@@ -58,7 +58,7 @@ public class SpecialDateFormat extends SimpleDateFormat {
 	}
 	protected SpecialDateFormat() {
 		super(DATE_FORMAT);
-		defaultInstance = DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT);
+		defaultInstance = DateTime.withPlainSpaces(DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT));
 		defaultInstance.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
 	}
 	
