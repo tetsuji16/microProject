@@ -167,3 +167,14 @@ same literal `Value=125` as 1.25. It also checks standard `CostPerUse=750` as
 migration cannot apply twice. The fixture was generated from the source model
 through the released writer in a clean probe at `144675b75`; the pre-write
 model values and emitted XML values are asserted by the test and recorded here.
+
+## Friday leveling
+
+`friday-leveling-previous-writer.mpo` was written by the code at commit
+`76411bc55`, before the fix of #3148, with
+`friday-leveling-previous-writer-generator.java.txt` as a test of this module.
+Eight one-day tasks of one resource start on Friday 2026-12-25 and were leveled.
+The earlier calendar calculation put Task 7 and Task 8 on Saturday 2027-01-02
+08:00, with the finish on Monday 2027-01-04 17:00. Opening the file must keep
+these dates. SHA-256:
+`8d691deb23acf2679afa194a1bc836c63b45596a38eebd44e64b60874b72bca3`.

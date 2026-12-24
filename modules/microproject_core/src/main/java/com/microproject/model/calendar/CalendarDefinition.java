@@ -475,7 +475,9 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 			duration -= (numWeeks * weekDuration);
 			duration -= iterator.exceptionDurationDifference(currentDay);
 
-			if (duration <= 0) {
+			// Turn back when the weeks went too far. When they fit exactly, turn back only to find
+			// the end of the last working time; the next working time still lies ahead (#3148).
+			if (duration < 0 || (duration == 0 && forward == useSooner)) {
 				iterator.reverseDirection();
 				duration = -duration;
 				forward = !forward;
