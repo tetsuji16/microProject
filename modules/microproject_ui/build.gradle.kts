@@ -115,6 +115,7 @@ fun guiTestFullSuiteClassWeights(excludeResponsivenessSoak: Boolean): Map<String
 	val excluded = buildSet {
 		// Same exclusions as the full suite in configureGuiRun.
 		add("com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest")
+		add("com.microproject.ui.dialog.ScreenReviewGuiAcceptanceTest")
 		if (providers.environmentVariable("MICROPROJECT_ISSUE967_WORKSPACE").orNull.isNullOrBlank())
 			add("com.microproject.ui.frame.FreshProcessMpoRestartGuiAcceptanceTest")
 		if (excludeResponsivenessSoak)
