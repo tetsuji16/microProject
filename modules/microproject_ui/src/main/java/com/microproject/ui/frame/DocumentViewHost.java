@@ -430,6 +430,8 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.resourceGraphFocus.reset();
 		frame.timelineFocus.reset();
 		frame.refreshUndoButtons();
+		frame.refreshStatusBarViews();
+		frame.refreshStatusBarSelection();
 		if (frame.ownsSharedViewControls()) {
 			frame.menuManager.setActionSelected(viewName, true);
 			frame.refreshSharedViewType();
@@ -482,6 +484,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.setBottomActionSelected(viewName);
 		frame.toggleMinWidth();
 		frame.refreshUndoButtons();
+		frame.refreshStatusBarViews();
 		trackBottomPaneFocus(view instanceof ChartView);
 		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
 			frame.attachReportDetailGanttSelection(view.getSpreadSheet());
@@ -524,6 +527,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.setBottomActionSelected(ACTION_NO_SUB_WINDOW);
 		frame.toggleMinWidth();
 		frame.refreshUndoButtons();
+		frame.refreshStatusBarViews();
 		trackBottomPaneFocus(false);
 	}
 
