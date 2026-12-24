@@ -36,7 +36,6 @@ import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.model.resource.Resource;
 import com.microproject.i18n.Messages;
-import com.microproject.ui.util.FlatUiSupport;
 
 public final class ReplaceAssignmentDialog extends AbstractDialog implements CommonAssignmentDialog{
 	private static final long serialVersionUID = -4353379252354378830L;
@@ -68,8 +67,7 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
         spreadSheetPane = new AssignmentEntryPane(this ,documentFrame.getProject(),null,true,null);
 		spreadSheetPane.setProject(documentFrame.getProject());
 		spreadSheetPane.updateTable();
-        resourceName = new JLabel(Messages.format("Format.words",
-				Messages.getString("Text.Replace"), resource.getName()));
+        resourceName = new JLabel(Messages.format("Text.ReplaceResourceWith", resource.getName()));
 	}
 
 	
@@ -89,7 +87,7 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
 		// from the layout code makes both parts easier to read.
 		initControls();
 		FormLayout layout = new FormLayout("140dlu:grow", // cols
-				FlatUiSupport.preferredFormRows(4) + ",fill:200dlu:grow"); // rows
+				"p, 3dlu, fill:200dlu:grow"); // rows
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.
@@ -97,9 +95,6 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
 		builder.append(resourceName);
-		builder.nextLine(2);
-
-		builder.append(Messages.getString("Text.With"));
 		builder.nextLine(2);
 		builder.append(spreadSheetPane);
 		return builder.getPanel();

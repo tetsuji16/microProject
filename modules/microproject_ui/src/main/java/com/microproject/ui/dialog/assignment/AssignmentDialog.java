@@ -60,6 +60,7 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
 import com.microproject.node.NodeSelections;
 
@@ -129,6 +130,9 @@ public final class AssignmentDialog extends AbstractDialog implements DocumentSe
     	};
         replaceButton = new JButton(replaceAction);
 		replaceButton.setName("replaceResources");
+		FlatUiSupport.styleDialogButton(assignButton, false);
+		FlatUiSupport.styleDialogButton(removeButton, false);
+		FlatUiSupport.styleDialogButton(replaceButton, false);
 		updateSharedPoolAvailability();
     	
         stopEditorButton = new JButton(new AbstractAction(null,IconManager.getIcon("dialog.ok")){ //$NON-NLS-1$
