@@ -915,7 +915,6 @@ public class PageSetup{
 				//update margins
 				changed=true;
 			}
-				pageFormat.setPrintableArea(area);
 		if (changed){
 			double[] m=pageFormat.getMargins(true);
 			return new double[]{m[0],m[1],m[2],m[3]};
