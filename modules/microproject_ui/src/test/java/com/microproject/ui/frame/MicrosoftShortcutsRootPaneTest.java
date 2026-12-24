@@ -342,6 +342,7 @@ class MicrosoftShortcutsRootPaneTest {
 			"RibbonAssignmentInformation", "Shift+F2", "RibbonZoomIn", "Ctrl+Num /", "RibbonZoomOut", "Ctrl+Num *",
 			"RibbonFont", "Ctrl+Shift+F", "RibbonTaskModeAutomatic", "Ctrl+Shift+A",
 			"RibbonTaskModeManual", "Ctrl+Shift+M", "RibbonExpand", "Alt+Shift+="));
+		expected.put("RibbonCollapse", "Alt+Shift+Hyphen");
 		Map<String, String> actual = new java.util.TreeMap<>();
 		for (String id : expected.keySet()) {
 			KeyStroke key = menus.getShortcut(id);

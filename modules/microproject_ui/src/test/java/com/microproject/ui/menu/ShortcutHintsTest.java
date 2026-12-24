@@ -140,6 +140,15 @@ class ShortcutHintsTest {
 			ShortcutHints.commandTip(texts::get, "C", null));
 	}
 
+	@Test
+	void prefersAMainKeyToTheKeypadWhateverTheLengthOfItsName() {
+		KeyStroke hyphen = KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, ALT | SHIFT);
+		InputMap shortcuts = new InputMap();
+		shortcuts.put(hyphen, "Collapse");
+		shortcuts.put(KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, ALT | SHIFT), "Collapse");
+		assertEquals(hyphen, ShortcutHints.primary(shortcuts, "Collapse"));
+	}
+
 	/** "=" is Shift+"-" on a Japanese keyboard, and "-" hides the subtasks that "=" should show. */
 	@Test
 	void japaneseAdvertisesTheKeypadKeyThatShowsSubtasks() {

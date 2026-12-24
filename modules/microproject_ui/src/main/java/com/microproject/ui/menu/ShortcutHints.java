@@ -59,6 +59,7 @@ public final class ShortcutHints {
 	private static final Comparator<KeyStroke> SIMPLEST_FIRST = Comparator
 		.comparing((KeyStroke key) -> !isDocumented(key))
 		.thenComparingInt(key -> Integer.bitCount(modifiers(key)))
+		.thenComparing(key -> key.getKeyCode() >= KeyEvent.VK_MULTIPLY && key.getKeyCode() <= KeyEvent.VK_DIVIDE)
 		.thenComparingInt(key -> describe(key).length())
 		.thenComparing(ShortcutHints::describe);
 
