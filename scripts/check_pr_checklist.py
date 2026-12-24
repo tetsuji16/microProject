@@ -9,6 +9,11 @@ Every other checkbox must be checked, and every completion criterion of the
 linked issue must be copied into the body as a checked line followed by
 `→ <evidence>`.
 
+A pull request may close up to MAX_BUNDLED_ISSUES small issues about the same
+screen or component. Each of them then has its own `### #N` heading under
+`## Completion criteria`, and its criteria are looked for only there, so that
+one line cannot prove the same criterion of two issues.
+
 Usage:
 	python scripts/check_pr_checklist.py --body-file pr.md            # issue fetched with gh
 	python scripts/check_pr_checklist.py --body-file pr.md --issue-body-file issue.md
@@ -31,6 +36,7 @@ DEFAULT_REPO = "tetsuji16/microProject"
 REQUIRED_HEADINGS = ("Summary", "Verification", "Completion criteria", "Risk / remaining work")
 CRITERIA_HEADINGS = ("完了条件", "完了基準・提出証跡", "完了基準", "Completion criteria", "Acceptance criteria")
 CHECKBOX = re.compile(r"^(\s*)[-*]\s+\[( |x|X)\]\s*(.*)$")
+MAX_BUNDLED_ISSUES = 4
 ISSUE_LINK = re.compile(r"\b(Closes|Refs)\s+#(\d+)\b", re.IGNORECASE)
 PLACEHOLDER = re.compile(r"<(command|result|command and result|evidence|criterion copied from the issue)>", re.IGNORECASE)
 # "→ CI", "→ not run: Windows required", "→ 未実行（理由）" and the like are not evidence.
@@ -104,6 +110,35 @@ def checkbox_items(markdown: str) -> list[Item]:
 	return items
 
 
+def issue_sections(criteria_section: str) -> dict[int, str]:
+	"""Map each `### #N` heading of the completion criteria to the text up to the next heading."""
+	result: dict[int, str] = {}
+	current = None
+	for line in criteria_section.splitlines():
+		if re.match(r"^#{3,6}\s", line):
+			match = re.match(r"^###\s+#(\d+)\b", line)
+			current = int(match.group(1)) if match else None
+			if current is not None:
+				result.setdefault(current, "")
+		elif current is not None:
+			result[current] += line + "\n"
+	return result
+
+
+def issue_links(body: str) -> list[tuple[str, int]]:
+	return [(kind.capitalize(), int(number)) for kind, number in ISSUE_LINK.findall(body)]
+
+
+def linked_issues(body: str) -> list[int]:
+	"""Return the issues a body addresses, or nothing when its links break the rules."""
+	links = issue_links(body)
+	numbers = [number for _, number in links]
+	if len(links) == 1:
+		return numbers
+	bundled = 1 < len(links) <= MAX_BUNDLED_ISSUES and len(set(numbers)) == len(numbers)
+	return numbers if bundled and all(kind == "Closes" for kind, _ in links) else []
+
+
 def is_required_ci_item(text: str) -> bool:
 	return bool(REQUIRED_CI_LABEL.match(normalize(text)))
 
@@ -121,11 +156,16 @@ def issue_criteria(issue_body: str, comments: list[str] = ()) -> list[str]:
 
 
 def check(body: str, issue_number: int | None, criteria: list[str]) -> list[str]:
+	return check_issues(body, {} if issue_number is None else {issue_number: criteria})
+
+
+def check_issues(body: str, criteria_by_issue: dict[int, list[str]]) -> list[str]:
 	problems: list[str] = []
 	body = body or ""
-	links = [(kind.capitalize(), int(number)) for kind, number in ISSUE_LINK.findall(body)]
-	if len(links) != 1:
-		problems.append("本文に `Closes #N` か `Refs #N` を 1 つだけ書く（今: %d 個）。" % len(links))
+	links = issue_links(body)
+	if not linked_issues(body):
+		problems.append("本文に `Closes #N` か `Refs #N` を 1 つだけ書く。小さな issue をまとめるときは、"
+			"別々の `Closes #N` を %d つまで書く（`Refs` は混ぜない）。今: %d 個。" % (MAX_BUNDLED_ISSUES, len(links)))
 	kind = links[0][0] if len(links) == 1 else "Closes"
 
 	found = sections(body)
@@ -147,15 +187,28 @@ def check(body: str, issue_number: int | None, criteria: list[str]) -> list[str]
 		if re.search(r"(:|：|→)\s*$", item.text):
 			problems.append(label + ": 根拠か「not applicable」の理由が空。")
 
-	if issue_number is None:
-		return problems
+	bundled = issue_sections(found.get("Completion criteria", "")) if len(criteria_by_issue) > 1 else None
+	for issue_number, criteria in criteria_by_issue.items():
+		if bundled is None:
+			issue_items = items
+		elif issue_number in bundled:
+			issue_items = checkbox_items(bundled[issue_number])
+		else:
+			problems.append("`## Completion criteria` の下に見出し `### #%d` がない。まとめた issue ごとに完了条件を分けて書く。" % issue_number)
+			continue
+		problems.extend(check_criteria(issue_number, criteria, issue_items, kind, found.get("Risk / remaining work", "")))
+	return problems
+
+
+def check_criteria(issue_number: int, criteria: list[str], items: list[Item], kind: str, remaining_work: str) -> list[str]:
+	problems: list[str] = []
 	if not criteria:
 		problems.append("issue #%d に `## 完了条件` のチェックボックスがない。実装する前に issue に完了条件を足す。" % issue_number)
 		return problems
 
 	# Each remaining-work bullet starts with a whole criterion label, optionally followed by an explanation.
 	risk_lines = [normalize(re.sub(r"^\s*([-*]|\d+\.)\s+(\[[ xX]\]\s*)?", "", line))
-		for line in found.get("Risk / remaining work", "").splitlines() if line.strip()]
+		for line in remaining_work.splitlines() if line.strip()]
 	normalized_items = [(item, normalize(item.text)) for item in items]
 	for criterion in criteria:
 		if is_required_ci_item(criterion):
@@ -204,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
 	source.add_argument("--body-file", type=Path, help="PR body to check")
 	source.add_argument("--pr", type=int, help="number of an existing PR to check")
 	source.add_argument("--event", type=Path, help="GitHub Actions event payload")
-	parser.add_argument("--issue-body-file", type=Path, help="issue body (skips fetching the issue)")
+	parser.add_argument("--issue-body-file", type=Path, help="issue body for a PR with one issue (skips fetching it)")
 	parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO))
 	args = parser.parse_args(argv)
 
@@ -216,21 +269,22 @@ def main(argv: list[str] | None = None) -> int:
 	else:
 		body = args.body_file.read_text(encoding="utf-8")
 
-	links = ISSUE_LINK.findall(body)
-	issue_number = int(links[0][1]) if len(links) == 1 else None
-	criteria: list[str] = []
+	numbers = linked_issues(body)
 	if args.issue_body_file:
-		criteria = issue_criteria(args.issue_body_file.read_text(encoding="utf-8"))
-	elif issue_number is not None:
-		criteria = issue_criteria(*fetch_issue(args.repo, issue_number))
+		if len(numbers) > 1:
+			parser.error("--issue-body-file works only for a PR with one issue")
+		criteria_by_issue = {number: issue_criteria(args.issue_body_file.read_text(encoding="utf-8")) for number in numbers}
+	else:
+		criteria_by_issue = {number: issue_criteria(*fetch_issue(args.repo, number)) for number in numbers}
 
-	problems = check(body, issue_number, criteria)
+	problems = check_issues(body, criteria_by_issue)
 	if problems:
 		print("PR のチェックリストが未完了です（%d 件）:" % len(problems))
 		for problem in problems:
 			print("- " + problem)
 		return 1
-	print("OK: すべてのチェックボックスと issue #%s の完了条件 %d 件に根拠がある。" % (issue_number, len(criteria)))
+	print("OK: すべてのチェックボックスと issue %s の完了条件 %d 件に根拠がある。" % (
+		"、".join("#%d" % number for number in numbers), sum(map(len, criteria_by_issue.values()))))
 	return 0
 
 

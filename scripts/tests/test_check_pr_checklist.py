@@ -43,6 +43,28 @@ GOOD = """## Summary
 - なし
 """
 
+SECOND_ISSUE = """## 完了条件
+
+- [ ] 手順 1 のテストが前と後の両方で通る（PR に両方の結果を書く）
+- [ ] ボタンの高さがそろう
+- [ ] PR の `build` と `GUI acceptance` が通る
+"""
+
+BUNDLE = GOOD.replace("Closes #10", "Closes #10, Closes #11").replace(
+	"## Completion criteria\n", "## Completion criteria\n\n### #10\n").replace(
+	"## Risk / remaining work", """### #11 ボタン
+
+- [x] 手順 1 のテストが前と後の両方で通る → ButtonTest: 前 1 failure、後 0 failures
+- [x] ボタンの高さがそろう → ButtonTest.sameHeight
+- [ ] PR の `build` と `GUI acceptance` が通る
+
+## Risk / remaining work""")
+
+
+def bundle_problems(body):
+	issues = {10: ISSUE, 11: SECOND_ISSUE}
+	return checklist.check_issues(body, {n: checklist.issue_criteria(issues.get(n, ISSUE)) for n in checklist.linked_issues(body)})
+
 
 def problems(body, issue=ISSUE):
 	return checklist.check(body, 10, checklist.issue_criteria(issue))
@@ -124,6 +146,31 @@ class CheckPrChecklistTest(unittest.TestCase):
 		self.assertTrue(any("保存テストが通る" in p and "PR にない" in p for p in problems(body, issue)))
 		listed = body.replace("- 自動保存テストが通る: 次の PR で行う。", "- 保存テストが通る: 次の PR で行う。")
 		self.assertEqual([], problems(listed, issue))
+
+	def test_a_bundle_with_evidence_for_every_issue_passes(self):
+		self.assertEqual([], bundle_problems(BUNDLE))
+
+	def test_a_bundle_fails_when_one_issue_misses_a_criterion(self):
+		body = BUNDLE.replace("- [x] ボタンの高さがそろう → ButtonTest.sameHeight\n", "")
+		self.assertTrue(any("ボタンの高さ" in p and "PR にない" in p for p in bundle_problems(body)))
+
+	def test_a_shared_criterion_needs_evidence_under_each_issue(self):
+		body = BUNDLE.replace("- [x] 手順 1 のテストが前と後の両方で通る → ButtonTest: 前 1 failure、後 0 failures\n", "")
+		self.assertEqual(1, len(bundle_problems(body)))
+		self.assertIn("手順 1", bundle_problems(body)[0])
+
+	def test_a_bundle_needs_a_heading_for_each_issue(self):
+		self.assertTrue(any("### #11" in p for p in bundle_problems(BUNDLE.replace("### #11 ボタン\n", ""))))
+
+	def test_a_bundle_takes_four_closed_issues_at_most(self):
+		four = "Closes #10, Closes #11, Closes #12, Closes #13"
+		self.assertEqual([10, 11, 12, 13], checklist.linked_issues(four))
+		self.assertEqual([], checklist.linked_issues(four + ", Closes #14"))
+		self.assertTrue(any("Closes #N" in p for p in bundle_problems(BUNDLE.replace("Closes #11", four[12:] + ", Closes #14"))))
+
+	def test_a_bundle_cannot_leave_an_issue_open(self):
+		body = BUNDLE.replace("Closes #11", "Refs #11")
+		self.assertTrue(any("Closes #N" in p for p in bundle_problems(body)))
 
 
 if __name__ == "__main__":
