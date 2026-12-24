@@ -30,6 +30,7 @@ import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.field.BooleanText;
 import com.microproject.field.Field;
 import com.microproject.ui.view.IconManager;
@@ -75,6 +76,7 @@ public class YesNoRenderer extends SimpleRenderer {
 	@Override
 	public Component getComponent(Object value, GraphicNode node, Field field, SpreadSheetParams params) {
 		Component component = render(field == null ? fieldId : field.getId(), null, value, false, false, -1, -1);
+		component.setFont(FlatUiSupport.uiFont());
 		FontManager.setComponentFont(params.getFieldArray().getCellStyle().getCellFormat(node), component);
 		return component;
 	}
