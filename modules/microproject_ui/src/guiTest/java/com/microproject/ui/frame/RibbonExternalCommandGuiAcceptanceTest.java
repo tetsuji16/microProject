@@ -3223,11 +3223,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 			awaitLicensePosition(pane, false, "First license line not reachable on tab " + tabIndex);
 		}
-		AbstractButton ok = findButton(license, Messages.getString("ButtonText.OK"),
-			"License dialog has no OK button");
-		click(robot, ok);
+		AbstractButton close = findButton(license, Messages.getString("ButtonText.Close"),
+			"License dialog has no Close button");
+		click(robot, close);
 		GuiAcceptanceSupport.await(() -> visibleDialog(LicenseDialog.class) == null,
-			"OK did not close LicenseDialog");
+			"Close did not close LicenseDialog");
 		GuiAcceptanceSupport.await(help::isActive, "Help dialog did not regain focus after closing LicenseDialog");
 		click(robot, findButton(help, Messages.getString("HelpDialog.ShowLicense"),
 			"Help dialog License button disappeared after closing LicenseDialog"));
