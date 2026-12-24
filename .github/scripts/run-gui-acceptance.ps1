@@ -536,6 +536,20 @@ function Assert-ExactGuiTestEvidence([string]$label, [System.IO.FileInfo[]]$resu
   }
 }
 
+# Says how far a stopped run got: the tests that started and never ended, and the finished count.
+function Get-GuiTestProgress([string]$logText) {
+  $running = [System.Collections.Generic.List[string]]::new()
+  $finished = 0
+  foreach ($match in [regex]::Matches($logText, '(?m)^(?<test>\S.* > .+) (?<state>STARTED|PASSED|FAILED|SKIPPED)\r?$')) {
+    $test = $match.Groups['test'].Value
+    if ($match.Groups['state'].Value -ceq 'STARTED') { $running.Add($test); continue }
+    [void]$running.Remove($test)
+    $finished++
+  }
+  $names = if ($running.Count -eq 0) { 'none' } else { $running -join '; ' }
+  return "finished tests=$finished; running test=$names"
+}
+
 function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
@@ -580,11 +594,13 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
     $timer.Stop()
     Save-GuiFailureScreenshot $label
     taskkill.exe /PID $process.Id /T /F | Out-Null
+    $progress = Get-GuiTestProgress ([string](Get-Content -LiteralPath $stdout -Raw))
+    Write-Host "GUI gate progress at the time limit: $label $progress"
     if (Test-Path -LiteralPath $contentionMarker) {
       $markerText = Get-Content -LiteralPath $contentionMarker -Raw
       throw "GUI_ENVIRONMENT_CONTENDED: desktop interference was recorded and the GUI gate also timed out: $label marker=$markerText"
     }
-    throw "GUI gate watchdog timed out: $label after $($timer.Elapsed.ToString('hh\:mm\:ss')) (limit $([TimeSpan]::FromSeconds($timeoutSeconds).ToString('hh\:mm\:ss'))); this is a gate timeout, not an assertion result."
+    throw "GUI gate watchdog timed out: $label after $($timer.Elapsed.ToString('hh\:mm\:ss')) (limit $([TimeSpan]::FromSeconds($timeoutSeconds).ToString('hh\:mm\:ss'))); this is a gate timeout, not an assertion result; $progress."
   }
   $timer.Stop()
   Write-Host "GUI gate elapsed: $label $($timer.Elapsed.ToString('hh\:mm\:ss')) (limit $([TimeSpan]::FromSeconds($timeoutSeconds).ToString('hh\:mm\:ss')))"

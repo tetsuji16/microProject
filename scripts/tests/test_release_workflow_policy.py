@@ -35,8 +35,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertRegex(self.gui, r"(?m)^name: GUI acceptance$")
 		self.assertRegex(self.gui, r"(?ms)^  gui-acceptance:\n    name: GUI acceptance\b")
 		self.assertRegex(self.gui, r"(?ms)gui_suite:\n.*?default: smoke\n.*?options:\n          - smoke\n          - journeys\n          - visual\n          - full")
-		self.assertIn("if ($env:GITHUB_EVENT_NAME -eq 'schedule') { $requestedSuite = 'full' }", self.gui)
-		self.assertIn("else { $requestedSuite = 'smoke' }", self.gui)
+		self.assertIn("$requestedSuite = 'smoke'", self.gui)
 		self.assertNotIn("codex/stable-", self.gui)
 
 	def test_gui_monkey_is_limited_to_unfiltered_manual_runs_and_schedules(self):
@@ -45,6 +44,16 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("github.event_name == 'workflow_dispatch'", monkey_job)
 		self.assertIn("!inputs.issue_967_fresh_process", monkey_job)
 		self.assertIn("!inputs.gui_test_filter", monkey_job)
+
+	def test_scheduled_and_manual_full_runs_use_the_parallel_gate_with_every_test(self):
+		full_job = re.search(r"(?ms)^  full-gui:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.gui).group(1)
+		self.assertIn("uses: ./.github/workflows/windows-gui-gate.yml", full_job)
+		self.assertIn("suite: full", full_job)
+		self.assertIn("stable_release_gate: false", full_job)
+		self.assertIn("github.event_name == 'schedule'", full_job)
+		self.assertIn("inputs.gui_suite == 'full'", full_job)
+		single_job = re.search(r"(?ms)^  gui-acceptance:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.gui).group(1)
+		self.assertIn("if: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.gui_suite != 'full'", single_job)
 
 	def test_stable_release_has_one_full_gate_and_no_stable_tag_trigger(self):
 		self.assertRegex(self.release, r"(?ms)^  push:\n.*?^    tags: \['v\*-beta\.\*'\]")

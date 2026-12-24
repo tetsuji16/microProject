@@ -3083,7 +3083,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 				"Robot could not select license tab " + tabs.getTitleAt(tabIndex));
 			// A license may be longer than its viewport. Check the actual last and first
 			// lines, not merely a nonempty document or a scrollbar with a guessed height.
-			click(robot, scrollPane.getViewport());
+			// Click the page margin: the middle of the page can be a link, which opens the browser.
+			clickCorner(robot, scrollPane.getViewport());
+			GuiAcceptanceSupport.await(pane::isFocusOwner, "Clicking license tab " + tabIndex + " did not focus its text");
 			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
 			robot.keyPress(java.awt.event.KeyEvent.VK_END);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_END);
@@ -3175,6 +3177,15 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		});
 		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+	}
+
+	/** Clicks just inside the top left corner of the component. */
+	private static void clickCorner(Robot robot, Component component) throws Exception {
+		Point[] corner = new Point[1];
+		SwingUtilities.invokeAndWait(() -> corner[0] = component.getLocationOnScreen());
+		robot.mouseMove(corner[0].x + 4, corner[0].y + 4);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 	}
 
 	private static void click(Robot robot, Component component) throws Exception {

@@ -146,7 +146,35 @@ function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
   Write-Host 'Exact GUI coverage evidence passed the named success and fail-closed cases.'
 }
 
+function Test-GuiProgressReport([string]$runnerScript) {
+  $tokens = $null
+  $parseErrors = $null
+  $runnerAst = [System.Management.Automation.Language.Parser]::ParseFile($runnerScript, [ref]$tokens, [ref]$parseErrors)
+  $function = $runnerAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-GuiTestProgress'
+  }, $true)
+  . ([scriptblock]::Create($function.Extent.Text))
+  $log = @(
+    '> Task :microproject_ui:guiTest',
+    'FirstTest > passes() STARTED', 'FirstTest > passes() PASSED',
+    'SecondTest > cases(String, Path) > "a.json" STARTED', 'SecondTest > cases(String, Path) > "a.json" FAILED',
+    'ThirdTest > hangs() STARTED', '    some output'
+  )
+  $cases = @{
+    ($log -join "`r`n") = 'finished tests=2; running test=ThirdTest > hangs()'
+    ($log[0..4] -join "`n") = 'finished tests=2; running test=none'
+    '' = 'finished tests=0; running test=none'
+  }
+  foreach ($case in $cases.GetEnumerator()) {
+    $actual = Get-GuiTestProgress $case.Key
+    if ($actual -cne $case.Value) { throw "GUI progress report: expected '$($case.Value)', got '$actual'." }
+  }
+  Write-Host 'GUI progress report named the running test and counted the finished ones.'
+}
+
 try {
+  Test-GuiProgressReport (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1')
   Test-ExactGuiEvidence (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1') $testRoot
   Invoke-ExitCodeCase 'success' @(':microproject_ui:tasks', '--max-workers=1', '--console=plain') $true
   Invoke-ExitCodeCase 'failure' @(':microproject_ui:no-such-gui-exit-code-test-task', '--console=plain') $false
