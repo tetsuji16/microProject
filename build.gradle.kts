@@ -757,8 +757,8 @@ tasks.register("verifyThirdPartyNotices") {
                 "$name ${File(file).name.removeSuffix(".jar").removePrefix("$name-")}"
             }.toSortedSet()
         val notices = file("packaging/licenses/third-party/index.html").readText()
-        val listed = Regex("<td class=\"modules\">(.*?)</td>").findAll(notices)
-            .flatMap { it.groupValues[1].split("<br>") }.toSortedSet()
+        val listed = Regex("<td class=\"modules\"[^>]*>(.*?)</td>").findAll(notices)
+            .flatMap { it.groupValues[1].split(", ") }.map { it.replace("&nbsp;", " ") }.toSortedSet()
         require(shipped == listed) {
             "packaging/licenses/third-party/index.html does not match the runtime classpath. " +
                 "Missing: ${shipped - listed}. Not shipped: ${listed - shipped}"
