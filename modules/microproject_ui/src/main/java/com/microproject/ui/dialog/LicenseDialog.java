@@ -23,14 +23,21 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import java.awt.BorderLayout;
 import java.awt.Dialog;
+import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.Rectangle;
 import java.net.URL;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JEditorPane;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
+import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import javax.swing.event.HyperlinkEvent;
 import javax.swing.event.HyperlinkListener;
@@ -38,8 +45,6 @@ import javax.swing.text.AbstractDocument;
 import javax.swing.text.Document;
 import javax.swing.text.html.HTMLEditorKit;
 
-import com.microproject.ui.layout.DefaultFormBuilder;
-import com.microproject.ui.layout.FormLayout;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.BrowserControl;
@@ -155,21 +160,52 @@ public final class LicenseDialog extends AbstractDialog {
 	}
 
 	static JComponent createTabbedContent(JEditorPane license, JEditorPane thirdParty) {
-		FormLayout layout = new FormLayout("700px:grow", // cols //$NON-NLS-1$
-				"fill:600px:grow"); // rows, the tabbed text view fills the row and absorbs resize (#724, #2920) //$NON-NLS-1$
-
-		// Create a builder that assists in adding components to the container.
-		// Wrap the panel with a standardized border.
-		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
-		builder.setDefaultDialogBorder();
 		JTabbedPane tabbed= new JTabbedPane();
 		FlatUiSupport.styleTabbedPane(tabbed);
 		tabbed.addTab(Messages.getString("LicenseDialog.License"),new JScrollPane(license));
 		tabbed.addTab(Messages.getString("LicenseDialog.ThirdParty"),new JScrollPane(thirdParty));
-		builder.append(tabbed);
+		tabbed.setPreferredSize(new Dimension(700, 600));
+		JPanel content = new ShrinkingPanel();
+		content.setBorder(BorderFactory.createEmptyBorder(9, 9, 9, 9));
+		content.add(tabbed, BorderLayout.CENTER);
+		return content;
+	}
 
-		JComponent result =  builder.getPanel();
-		return result;
+	/**
+	 * Follows the size of the dialog's own scroll pane. The license pages scroll themselves, and
+	 * a second scroll bar around them hides the end of the page on a small screen (#3052).
+	 */
+	private static final class ShrinkingPanel extends JPanel implements Scrollable {
+		private static final long serialVersionUID = 1L;
+
+		ShrinkingPanel() {
+			super(new BorderLayout());
+		}
+
+		@Override
+		public Dimension getPreferredScrollableViewportSize() {
+			return getPreferredSize();
+		}
+
+		@Override
+		public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+			return 16;
+		}
+
+		@Override
+		public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+			return orientation == SwingConstants.VERTICAL ? visible.height : visible.width;
+		}
+
+		@Override
+		public boolean getScrollableTracksViewportWidth() {
+			return true;
+		}
+
+		@Override
+		public boolean getScrollableTracksViewportHeight() {
+			return true;
+		}
 	}
 
 
