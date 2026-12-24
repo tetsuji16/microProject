@@ -231,6 +231,12 @@ final class OfficeChromePanel extends JPanel {
 				// yields first on compact desktop work areas.
 				if (!headerClustersFit(this)) center.setVisible(false);
 				if (!headerClustersFit(this)) documentTitleLabel.setVisible(false);
+				// The search column takes the spare width. GridBagLayout ignores a hidden component and
+				// would center the remaining clusters, so the left cluster takes over while it is hidden.
+				GridBagLayout layout = (GridBagLayout) getLayout();
+				GridBagConstraints left = layout.getConstraints(getComponent(0));
+				left.weightx = center.isVisible() ? 0.0 : 1.0;
+				layout.setConstraints(getComponent(0), left);
 				super.doLayout();
 			}
 		};
