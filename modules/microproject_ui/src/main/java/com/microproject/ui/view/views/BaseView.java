@@ -65,6 +65,8 @@ public interface BaseView extends SpreadSheetCategories, SavableToWorkspace{
 	default String getProjectionStateSignature() { return ""; }
 	boolean showsTasks();
 	boolean showsResources();
+	/** Whether the view draws the document timescale that the status bar zoom describes. */
+	default boolean showsTimescale() { return false; }
 	void onActivate(boolean activate);
 	boolean isPrintable();
 	/** Optional specialized document that still participates in the shared print/export pipeline. */

@@ -58,6 +58,16 @@ public class MpxImportState {
 	protected boolean mspdi;
 	private boolean nativeMpoSnapshot;
 	private boolean aggregateSnapshot;
+	private final java.util.List<String> importWarnings = new java.util.ArrayList<>();
+
+	/** Records a value of the file that this import could not keep. */
+	public void addImportWarning(String warning) { importWarnings.add(warning); }
+	public java.util.List<String> drainImportWarnings() {
+		var result = java.util.List.copyOf(importWarnings);
+		importWarnings.clear();
+		return result;
+	}
+
 	public boolean isAggregateSnapshot() { return aggregateSnapshot; }
 	public void setAggregateSnapshot(boolean value) { aggregateSnapshot = value; }
 	protected ProjectFile mpxProjectFile;

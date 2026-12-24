@@ -40,7 +40,6 @@ import org.openpdf.text.pdf.PRStream;
 import org.openpdf.text.pdf.parser.PdfTextExtractor;
 import com.microproject.field.Field;
 import com.microproject.ui.print.GraphPageable;
-import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.model.ReportModel.Section;
 import com.microproject.reports.render.ReportPrintable;
@@ -241,14 +240,12 @@ class PageablePdfWriterTest {
 		String[] keys = {"defaultFont", "Table.font", "Label.font"};
 		Object[] before = new Object[keys.length];
 		var locale = Locale.getDefault();
-		Font previousGraphFont = FontManager.getOfflineDefaultFont();
 		try {
 			Locale.setDefault(Locale.ENGLISH);
 			for (int i = 0; i < keys.length; i++) before[i] = UIManager.put(keys[i], host);
 			checkGraphTaskLabels();
 		} finally {
 			for (int i = 0; i < keys.length; i++) UIManager.put(keys[i], before[i]);
-			FontManager.setOfflineDefaultFont(previousGraphFont);
 			Locale.setDefault(locale);
 		}
 	}
