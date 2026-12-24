@@ -196,7 +196,8 @@ public class ComponentFactory {
 			
 		}
 		
-		component.setEnabled(!readOnly);
+		// A plain label is a value to read, not a control that is switched off: it keeps the normal text color.
+		component.setEnabled(!readOnly || component.getClass() == JLabel.class);
 		markComponentAsUnmodified(component);
 	}
 	
