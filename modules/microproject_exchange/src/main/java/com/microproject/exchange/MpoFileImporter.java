@@ -7,6 +7,7 @@ package com.microproject.exchange;
 
 import com.microproject.persistence.FileImporter;
 
+import com.microproject.exchange.mpp.Mpp14SourceData;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.BufferedReader;
@@ -150,6 +151,8 @@ public class MpoFileImporter extends FileImporter {
 		/** Gantt drawings anchored to task bars; MSPDI has no equivalent. */
 		static final String GANTT_DRAWINGS_ENTRY = "microproject/gantt-drawings.json";
 
+		/** View tables of an imported MPP, kept for a later MPP export. */
+		static final String MPP_VIEWS_ENTRY = "microproject/mpp-views-v1.bin";
 static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.json";
 		/** MPOF v2.0 container layout (ODF conventions). */
 	static final String FORMAT_ID = "mpof";
@@ -596,6 +599,9 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoReportPresets.restore(project, entries.get(MpoReportPresets.ENTRY));
 		MpoProjectNotes.restore(project, entries.get(MpoProjectNotes.ENTRY));
 		MpoProjectFields.restore(project, entries.get(MpoProjectFields.ENTRY));
+		Mpp14SourceData.loadViews(project, entries.get(MPP_VIEWS_ENTRY));
+		MpoMppDocumentFields.restore(project, entries.get(MpoMppDocumentFields.ENTRY));
+		MpoMppResourceFields.restore(project, entries.get(MpoMppResourceFields.ENTRY));
 		MpoCivilFinishDay.restore(project, entries.get(MpoCivilFinishDay.ENTRY), projectXml);
 		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
@@ -1286,10 +1292,17 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 		byte[] projectFields = MpoProjectFields.capture(writtenFields,
 			extensions == null ? null : extensions.entries.get(MpoProjectFields.ENTRY));
 		if (projectFields != null) entries.put(MpoProjectFields.ENTRY, projectFields);
+		byte[] views = Mpp14SourceData.saveViews(project);
+		if (views != null) entries.put(MPP_VIEWS_ENTRY, views);
+		byte[] mppDocument = MpoMppDocumentFields.capture(project);
+		if (mppDocument != null) entries.put(MpoMppDocumentFields.ENTRY, mppDocument);
+		byte[] mppResources = MpoMppResourceFields.capture(project);
+		if (mppResources != null) entries.put(MpoMppResourceFields.ENTRY, mppResources);
 		byte[] externalDates = MpoExternalPredecessors.captureDates(project);
 		if (externalDates != null) entries.put(MpoExternalPredecessors.DATES_ENTRY, externalDates);
 		if (extensions != null) for (java.util.Map.Entry<String, byte[]> extension : extensions.entries.entrySet()) {
 			if (MpoReportPresets.ENTRY.equals(extension.getKey()) || MpoProjectFields.ENTRY.equals(extension.getKey())
+					|| MPP_VIEWS_ENTRY.equals(extension.getKey()) || MpoMppDocumentFields.ENTRY.equals(extension.getKey()) || MpoMppResourceFields.ENTRY.equals(extension.getKey())
 					|| MpoExternalPredecessors.DATES_ENTRY.equals(extension.getKey())
 					|| MpoAggregateAssignments.ENTRY.equals(extension.getKey())
 					|| MpoNativeOrigin.ENTRY.equals(extension.getKey())
