@@ -605,6 +605,38 @@ class AssignmentWorkPrecisionRoundTripTest {
 		assertEquals(60_000L, existing.getWork(null), "an untouched assignment keeps its existing work");
 	}
 
+	/** Overtime that contradicts the totals is dropped with a warning; the file still opens. */
+	@ParameterizedTest
+	@CsvSource({ "2,0,6,0,2", "9,0,8,1,0", "2,3,8,1,0", "-1,0,8,1,0" })
+	void mppOvertimeIsSeparatedOnlyWhenItFitsTheTotals(double overtime, double actualOvertime, long expectedRegular,
+			int warnings, long expectedOvertime) {
+		var source = new org.mpxj.ProjectFile();
+		source.getProjectProperties().setMppFileType(14);
+		var sourceResource = source.addResource();
+		sourceResource.setUniqueID(19);
+		var sourceAssignment = source.addTask().addResourceAssignment(sourceResource);
+		LocalDateTime start = LocalDateTime.of(2026, 11, 23, 8, 0);
+		sourceAssignment.setStart(start);
+		sourceAssignment.setFinish(start.plusHours(9));
+		sourceAssignment.setUnits(100D);
+		sourceAssignment.setWork(org.mpxj.Duration.getInstance(8, org.mpxj.TimeUnit.HOURS));
+		sourceAssignment.setRemainingWork(org.mpxj.Duration.getInstance(8, org.mpxj.TimeUnit.HOURS));
+		sourceAssignment.setOvertimeWork(org.mpxj.Duration.getInstance(overtime, org.mpxj.TimeUnit.HOURS));
+		sourceAssignment.setActualOvertimeWork(org.mpxj.Duration.getInstance(actualOvertime, org.mpxj.TimeUnit.HOURS));
+
+		Project project = project(60_000, 0);
+		Assignment existing = assignment(project);
+		Assignment imported = Assignment.getInstance(existing.getTask(), ResourceImpl.getUnassignedInstance(), 0, 0);
+		var state = new MpxImportState();
+		state.setMpxProjectFile(source);
+		state.mapResource(sourceResource, existing.getResource());
+		new MpxAssignmentConverter().from(sourceAssignment, imported, state, existing.getTask(), 0);
+
+		assertEquals(warnings, state.drainImportWarnings().size());
+		assertEquals(expectedOvertime * 3_600_000L, imported.getDetail().getOvertimeWork());
+		assertEquals((expectedRegular + expectedOvertime) * 3_600_000L, imported.getWork(null));
+	}
+
 	private static void assertShortCustomProfile(Project project) {
 		Assignment assignment = assignment(project);
 		assertTrue(assignment.hasImportedTimephasedWork());

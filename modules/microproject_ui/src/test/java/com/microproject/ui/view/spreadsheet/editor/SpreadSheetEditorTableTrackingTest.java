@@ -14,6 +14,8 @@ import java.awt.Font;
 import java.awt.event.MouseEvent;
 
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 
 import org.junit.jupiter.api.Test;
 
@@ -112,6 +114,30 @@ class SpreadSheetEditorTableTrackingTest {
 			assertEquals(rendered.getFamily(), editing.getFamily());
 			assertEquals(rendered.getSize(), editing.getSize());
 			assertEquals(rendered.getStyle(), editing.getStyle());
+		});
+	}
+
+	@Test
+	void nameRendererAndEditorFollowAUiFontChange() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet a = sheet("A");
+			NameCellComponent.getComponent(a, "A task", false, false, 0, NAME_COLUMN);
+			boolean overridden = UIManager.getDefaults().containsKey("defaultFont");
+			Object prior = UIManager.get("defaultFont");
+			try {
+				UIManager.put("defaultFont", new FontUIResource(Font.MONOSPACED, Font.PLAIN, 12));
+
+				Font rendered = NameCellComponent.getComponent(a, "A task", false, false, 0, NAME_COLUMN)
+					.getTextComponent().getFont();
+				assertTrue(edit(a, 0, NAME_COLUMN));
+				Font editing = ((NameCellComponent) a.getEditorComponent()).getTextComponent().getFont();
+
+				assertEquals(Font.MONOSPACED, rendered.getFamily());
+				assertEquals(Font.MONOSPACED, editing.getFamily());
+			} finally {
+				a.cleanUp();
+				UIManager.put("defaultFont", overridden ? prior : null);
+			}
 		});
 	}
 

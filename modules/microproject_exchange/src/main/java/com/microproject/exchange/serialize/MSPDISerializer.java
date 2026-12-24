@@ -111,6 +111,14 @@ public class MSPDISerializer {
     
     
     
+	private boolean mppExport;
+
+	public static MSPDISerializer forMppExport() {
+		var serializer = new MSPDISerializer();
+		serializer.mppExport = true;
+		return serializer;
+	}
+
     protected Linker resourceLinker=new ResourceLinker(){
 //    	int count = 0; // unassigned should start at 0
     	public Object addTransformedObjects(Object child) throws Exception{
@@ -118,7 +126,7 @@ public class MSPDISerializer {
     		ProjectFile projectFile=(ProjectFile)transformedParent;
     		ResourceImpl resource=(ResourceImpl)child;
     		org.mpxj.Resource resourceData=projectFile.addResource();
-			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] ? projectFile : null);
+			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport ? projectFile : null);
     		            
             transformationMap.put(resource,resourceData);
             return resourceData;
@@ -161,7 +169,9 @@ public class MSPDISerializer {
                         
                         ResourceAssignment assignmentData=taskData.addResourceAssignment(resourceData);
                         if (s==Snapshottable.CURRENT.intValue()){
-							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1]);
+							boolean material = mppExport && r.getResourceTypeKind()
+								== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
+							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1] || material);
 							exportedAssignments.put(assignmentData, assignment);
                         }
                         
@@ -366,16 +376,19 @@ public class MSPDISerializer {
 			java.util.Map<Long, WorkingCalendar> aggregateCalendarSources = new java.util.HashMap<>();
 			boolean aggregateProject = project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null;
 			for (WorkingCalendar workCalendar : calendars) {
-				ProjectCalendar cal = aggregateProject && workCalendar.getId() > 0L
-					? aggregateCalendarIds.get(workCalendar.getId()) : null;
+				// MPO can recreate several objects for the same MPP calendar UID.
+				long calendarKey = aggregateProject ? workCalendar.getId() : mppExport ? workCalendar.getUniqueId() : 0L;
+				boolean reuse = aggregateProject ? calendarKey > 0L : mppExport;
+				ProjectCalendar cal = reuse
+					? aggregateCalendarIds.get(calendarKey) : null;
 				if (cal == null) {
 					cal = projectFile.addCalendar();
 					MPXConverter.toMpxCalendar(workCalendar, cal);
-					if (aggregateProject && workCalendar.getId() > 0L) {
-						aggregateCalendarIds.put(workCalendar.getId(), cal);
-						aggregateCalendarSources.put(workCalendar.getId(), workCalendar);
+					if (reuse) {
+						aggregateCalendarIds.put(calendarKey, cal);
+						aggregateCalendarSources.put(calendarKey, workCalendar);
 					}
-				} else if (!aggregateCalendarSources.get(workCalendar.getId()).hasSameDefinition(workCalendar)) {
+				} else if (!aggregateCalendarSources.get(calendarKey).hasSameDefinition(workCalendar)) {
 					throw new IllegalStateException("Conflicting aggregate calendar identities");
 				}
 				ImportedCalendarService.getInstance().addExportedCalendar(cal, workCalendar);
@@ -588,6 +601,15 @@ public class MSPDISerializer {
 			result.put(entry.getValue(), uid);
 		}
 		return java.util.Collections.unmodifiableMap(result);
+	}
+
+	public org.mpxj.Task exportedTask(com.microproject.model.task.Task task) {
+		return (org.mpxj.Task) taskLinker.getTransformationMap().get(task);
+	}
+
+	/** Resource created for this exact model object in the most recent export. */
+	public org.mpxj.Resource exportedResource(com.microproject.model.resource.Resource resource) {
+		return (org.mpxj.Resource) resourceLinker.getTransformationMap().get(resource);
 	}
 
 	private byte[] normalizeMspdiData(byte[] xml, Set<String> zeroUnassignedTaskWork,
