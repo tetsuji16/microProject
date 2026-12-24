@@ -56,6 +56,7 @@ import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.menu.ShortcutHints;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.dialog.UsabilityStrings;
@@ -63,6 +64,7 @@ import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatLafSupport;
+import com.microproject.ui.util.WorkspaceRibbonShortcut;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -383,7 +385,8 @@ final class OfficeChromePanel extends JPanel {
 		button.setFocusPainted(true);
 		button.setRequestFocusEnabled(false); // pointer operation must not take focus from the document
 		button.putClientProperty(RibbonController.AUTO_HIDE_REVEAL_CONTROL_PROPERTY, Boolean.TRUE);
-		button.setToolTipText(UsabilityStrings.text("chrome.ribbonDisplayOptions"));
+		button.setToolTipText(chromeScreenTip(UsabilityStrings.text("chrome.ribbonDisplayOptions"),
+			WorkspaceRibbonShortcut.ACTION_ID));
 		JPopupMenu popup = new JPopupMenu();
 		popup.setName(RIBBON_DISPLAY_OPTIONS_POPUP_NAME);
 		var toggle = SwingRibbonFactory.createPopupToggle(button, popup, () -> showRibbonDisplayOptions(button, popup));
@@ -678,7 +681,7 @@ final class OfficeChromePanel extends JPanel {
 		OfficeIconButton button = new OfficeIconButton(resolveActionIcon(
 			"RibbonMicroProjectDocumentation", QUICK_ACCESS_ICON_SIZE, ActionIconPresentation.PRESERVE_SOURCE_COLORS), help, false);
 		button.setName(HELP_BUTTON_NAME);
-		button.setToolTipText(help);
+		button.setToolTipText(chromeScreenTip(help, "RibbonMicroProjectDocumentation"));
 		button.addActionListener(event -> {
 			if (helpAction != null) {
 				helpAction.run();
@@ -723,8 +726,12 @@ final class OfficeChromePanel extends JPanel {
 		if (menuManager == null) {
 			return actionId;
 		}
-		String tooltip = menuManager.getFullTipText(actionId);
-		return tooltip == null ? actionId : tooltip;
+		return ShortcutHints.commandTip(menuManager::getStringOrNull, actionId, menuManager.getShortcut(actionId));
+	}
+
+	/** The screen tip of a title bar button that has its own caption but shares a command's shortcut. */
+	private String chromeScreenTip(String name, String commandId) {
+		return ShortcutHints.screenTip(name, menuManager == null ? null : menuManager.getShortcut(commandId), null);
 	}
 
 	private final class SearchBoxPanel extends JPanel {

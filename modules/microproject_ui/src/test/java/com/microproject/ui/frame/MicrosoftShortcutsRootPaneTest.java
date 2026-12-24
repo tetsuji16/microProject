@@ -270,30 +270,85 @@ class MicrosoftShortcutsRootPaneTest {
 					String resolved = menus.getActionStringFromId(id);
 					return resolved == null ? id : resolved;
 				};
-				KeyStroke key = com.microproject.ui.menu.ShortcutHints.primary(shortcuts,
+				KeyStroke own = com.microproject.ui.menu.ShortcutHints.primary(shortcuts,
 					actionKey.apply(commandId), actionKey);
+				KeyStroke key = menus.getShortcut(commandId);
+				if (own != null && !own.equals(key))
+					problems.add(commandId + " must advertise its own key " + own + " but has " + key);
+				if (key != null && shortcuts.get(key) == null)
+					problems.add(commandId + " advertises a key the root pane does not bind: " + key);
 				if (tooltip == null) {
 					if (key != null)
 						problems.add(commandId + " has a registered key but no screen tip");
 					continue;
 				}
 				if (key == null) {
-					if (tooltip.matches(".*</b> \\((Ctrl|Cmd|Alt|Shift)\\+[^)]*\\).*"))
+					if (tooltip.matches(".* \\((Ctrl|Cmd|Alt|Shift)\\+[^)]*\\)</b>.*"))
 						problems.add(commandId + " advertises an unregistered key: " + tooltip);
 					continue;
 				}
 				String hint = "(" + com.microproject.ui.menu.ShortcutHints.describe(key) + ")";
 				hinted.put(commandId, hint);
-				if (!tooltip.contains("</b> " + hint) || tooltip.indexOf(hint) != tooltip.lastIndexOf(hint))
+				if (!tooltip.contains(" " + hint + "</b>") || tooltip.indexOf(hint) != tooltip.lastIndexOf(hint))
 					problems.add(commandId + " must show exactly one " + hint + " after its name but was: " + tooltip);
 			}
 			assertTrue(problems.isEmpty(), "ribbon screen tips must match the registered shortcuts: " + problems);
-			assertEquals("(Alt+Shift+Up)", hinted.get("RibbonMoveTaskUp"), "hinted commands: " + hinted);
+			assertEquals("(" + describe(KeyEvent.VK_UP) + ")", hinted.get("RibbonMoveTaskUp"), "hinted commands: " + hinted);
 			assertEquals("(Ctrl+X)", hinted.get("RibbonCut"), "hinted commands: " + hinted);
 			assertEquals("(Ctrl+C)", hinted.get("RibbonCopy"), "hinted commands: " + hinted);
 			assertEquals("(Ctrl+V)", hinted.get("RibbonPaste"), "hinted commands: " + hinted);
+			assertEquals("(Shift+F2)", hinted.get("RibbonTaskInformation"), "hinted commands: " + hinted);
+			assertEquals("(" + describe(KeyEvent.VK_RIGHT) + ")", hinted.get("RibbonIndent"), "hinted commands: " + hinted);
+			assertEquals("(" + describe(KeyEvent.VK_LEFT) + ")", hinted.get("RibbonOutdent"), "hinted commands: " + hinted);
 			assertTrue(hinted.size() >= 8, "the built ribbon must expose its shortcut commands: " + hinted);
 		});
+	}
+
+	/** A key without a command behind it looks like a broken shortcut, as Ctrl+Shift+F did (#3122). */
+	@Test
+	void everyRegisteredShortcutReachesAnAction() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			ShortcutHarness harness = new ShortcutHarness();
+			InputMap shortcuts = new InputMap();
+			harness.manager.applyMicrosoftShortcuts(shortcuts, harness.panel.getActionMap());
+			java.util.List<String> dead = new java.util.ArrayList<>();
+			for (KeyStroke key : shortcuts.keys())
+				if (harness.panel.getActionMap().get(shortcuts.get(key)) == null)
+					dead.add(com.microproject.ui.menu.ShortcutHints.describe(key) + " -> " + shortcuts.get(key));
+			assertTrue(dead.isEmpty(), "shortcuts without an action: " + dead);
+		});
+	}
+
+	/** Commands that run a ribbon-only action still show the key that does the same from the keyboard (#3122). */
+	@Test
+	void commandsWithARibbonOnlyActionShowTheKeyOfTheSharedCommand() throws Exception {
+		Locale previous = Locale.getDefault();
+		Locale.setDefault(Locale.US);
+		try {
+			SwingUtilities.invokeAndWait(MicrosoftShortcutsRootPaneTest::assertSharedKeys);
+		} finally {
+			Locale.setDefault(previous);
+		}
+	}
+
+	private static void assertSharedKeys() {
+		ShortcutHarness harness = new ShortcutHarness();
+		InputMap shortcuts = new InputMap();
+		harness.manager.applyMicrosoftShortcuts(shortcuts, harness.panel.getActionMap());
+		MenuManager menus = harness.manager.getMenuManager();
+		menus.setDocumentShortcuts(shortcuts);
+		Map<String, String> expected = new java.util.TreeMap<>(Map.of(
+			"RibbonTaskInformation", "Shift+F2", "RibbonResourceInformation", "Shift+F2",
+			"RibbonAssignmentInformation", "Shift+F2", "RibbonZoomIn", "Ctrl+Num /", "RibbonZoomOut", "Ctrl+Num *",
+			"RibbonFont", "Ctrl+Shift+F", "RibbonTaskModeAutomatic", "Ctrl+Shift+A",
+			"RibbonTaskModeManual", "Ctrl+Shift+M", "RibbonExpand", "Alt+Shift+="));
+		expected.put("RibbonCollapse", "Alt+Shift+Hyphen");
+		Map<String, String> actual = new java.util.TreeMap<>();
+		for (String id : expected.keySet()) {
+			KeyStroke key = menus.getShortcut(id);
+			actual.put(id, key == null ? "none" : com.microproject.ui.menu.ShortcutHints.describe(key).replace("Cmd+", "Ctrl+"));
+		}
+		assertEquals(expected, actual);
 	}
 
 	/**
@@ -308,53 +363,82 @@ class MicrosoftShortcutsRootPaneTest {
 	 */
 	@Test
 	void japaneseRibbonScreenTipsKeepTheShortcutAfterTheTranslatedName() throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			ShortcutHarness harness = new ShortcutHarness();
-			InputMap shortcuts = new InputMap();
-			harness.manager.applyMicrosoftShortcuts(shortcuts, harness.panel.getActionMap());
-			JPanel ribbon = japaneseRibbon(shortcuts);
-			com.microproject.ui.menu.MenuRibbonCommandSource commands =
-				(com.microproject.ui.menu.MenuRibbonCommandSource) ribbon.getClientProperty(COMMANDS_PROPERTY);
+		Locale previous = Locale.getDefault();
+		Locale.setDefault(Locale.JAPAN);
+		try {
+			SwingUtilities.invokeAndWait(MicrosoftShortcutsRootPaneTest::assertJapaneseScreenTips);
+		} finally {
+			Locale.setDefault(previous);
+		}
+	}
 
-			java.util.List<String> problems = new java.util.ArrayList<>();
-			java.util.Map<String, String> tooltips = new java.util.TreeMap<>();
-			java.util.ArrayDeque<java.awt.Component> pending = new java.util.ArrayDeque<>();
-			pending.add(ribbon);
-			while (!pending.isEmpty()) {
-				java.awt.Component component = pending.poll();
-				if (component instanceof java.awt.Container container)
-					pending.addAll(java.util.Arrays.asList(container.getComponents()));
-				if (!(component instanceof javax.swing.AbstractButton button))
-					continue;
-				String commandId = button.getActionCommand();
-				String tooltip = button.getToolTipText();
-				if (commandId == null || !commandId.startsWith("Ribbon"))
-					continue;
-				KeyStroke key = commands.getShortcut(commandId);
-				if (tooltip == null) {
-					if (key != null)
-						problems.add(commandId + " has a registered key but no screen tip");
-					continue;
-				}
-				tooltips.put(commandId, tooltip);
-				if (key == null) {
-					if (tooltip.contains("</b> ("))
-						problems.add(commandId + " advertises an unregistered key: " + tooltip);
-					continue;
-				}
-				String hint = "(" + com.microproject.ui.menu.ShortcutHints.describe(key) + ")";
-				if (!tooltip.contains("</b> " + hint) || tooltip.indexOf(hint) != tooltip.lastIndexOf(hint))
-					problems.add(commandId + " must show exactly one " + hint + " after its name but was: " + tooltip);
+	private static void assertJapaneseScreenTips() {
+		ShortcutHarness harness = new ShortcutHarness();
+		InputMap shortcuts = new InputMap();
+		harness.manager.applyMicrosoftShortcuts(shortcuts, harness.panel.getActionMap());
+		JPanel ribbon = japaneseRibbon(shortcuts);
+		com.microproject.ui.menu.MenuRibbonCommandSource commands =
+			(com.microproject.ui.menu.MenuRibbonCommandSource) ribbon.getClientProperty(COMMANDS_PROPERTY);
+
+		java.util.List<String> problems = new java.util.ArrayList<>();
+		java.util.Map<String, String> tooltips = new java.util.TreeMap<>();
+		java.util.ArrayDeque<java.awt.Component> pending = new java.util.ArrayDeque<>();
+		pending.add(ribbon);
+		while (!pending.isEmpty()) {
+			java.awt.Component component = pending.poll();
+			if (component instanceof java.awt.Container container)
+				pending.addAll(java.util.Arrays.asList(container.getComponents()));
+			if (!(component instanceof javax.swing.AbstractButton button))
+				continue;
+			String commandId = button.getActionCommand();
+			String tooltip = button.getToolTipText();
+			if (commandId == null || !commandId.startsWith("Ribbon"))
+				continue;
+			KeyStroke key = commands.getShortcut(commandId);
+			if (tooltip == null) {
+				if (key != null)
+					problems.add(commandId + " has a registered key but no screen tip");
+				continue;
 			}
-			assertTrue(problems.isEmpty(), "the Japanese ribbon must keep every key hint: " + problems);
-			assertEquals("<html><b>クリア</b> (Ctrl+Delete)<br>選択したセルの内容をクリアします</html>",
-				tooltips.get("RibbonClear"));
-			assertEquals("<html><b>検索</b> (Ctrl+F)<br>検索</html>", tooltips.get("RibbonFind"));
-			assertEquals("<html><b>リンク</b> (Ctrl+F2)<br>リンク</html>", tooltips.get("RibbonLink"));
-			assertEquals("<html><b>上へ移動</b> (Alt+Shift+Up)<br>タスクを上へ移動</html>",
-				tooltips.get("RibbonMoveTaskUp"));
-			assertEquals("<html><b>レベル下げ</b> (Ctrl+.)<br>レベル下げ</html>", tooltips.get("RibbonIndent"));
-		});
+			tooltips.put(commandId, tooltip);
+			if (key == null) {
+				if (tooltip.contains(")</b>"))
+					problems.add(commandId + " advertises an unregistered key: " + tooltip);
+				continue;
+			}
+			String hint = "(" + com.microproject.ui.menu.ShortcutHints.describe(key) + ")";
+			if (!tooltip.contains(" " + hint + "</b>") || tooltip.indexOf(hint) != tooltip.lastIndexOf(hint))
+				problems.add(commandId + " must show exactly one " + hint + " after its name but was: " + tooltip);
+		}
+		assertTrue(problems.isEmpty(), "the Japanese ribbon must keep every key hint: " + problems);
+		assertEquals("<html><b>クリア (Ctrl+Delete)</b><div style='margin-top:4px;'>選択したセルの内容をクリアします</div></html>",
+			tooltips.get("RibbonClear"));
+		assertEquals("<html><b>検索 (Ctrl+F)</b></html>", tooltips.get("RibbonFind"));
+		assertEquals("<html><b>リンク (Ctrl+F2)</b></html>", tooltips.get("RibbonLink"));
+		assertEquals("<html><b>上へ移動 (Alt+Shift+↑)</b><div style='margin-top:4px;'>タスクを上へ移動</div></html>",
+			tooltips.get("RibbonMoveTaskUp"));
+		assertEquals("<html><b>レベル下げ (Alt+Shift+→)</b></html>", tooltips.get("RibbonIndent"));
+		assertEquals("<html><b>レベル上げ (Alt+Shift+←)</b></html>", tooltips.get("RibbonOutdent"));
+		assertEquals("<html><b>展開 (Alt+Shift+テンキー +)</b><div style='margin-top:4px;'>選択したタスクのサブタスクを表示します</div></html>",
+			japaneseTip(commands, "RibbonExpand"));
+		assertEquals("<html><b>折りたたみ (Alt+Shift+ハイフン)</b><div style='margin-top:4px;'>選択したタスクのサブタスクを隠します</div></html>",
+			japaneseTip(commands, "RibbonCollapse"));
+		assertEquals("<html><b>タスク情報 (Shift+F2)</b></html>", tooltips.get("RibbonTaskInformation"));
+		assertEquals("<html><b>バージョン情報</b></html>", japaneseTip(commands, "RibbonAboutMicroProject"));
+	}
+
+	/** The screen tip of a command on a tab that {@link #japaneseRibbon} does not build. */
+	private static String japaneseTip(com.microproject.ui.menu.MenuRibbonCommandSource commands, String commandId) {
+		ResourceBundle[] bundles = MenuDefinitionSupport.ribbonBundles(Locale.JAPANESE);
+		return com.microproject.ui.menu.ShortcutHints.commandTip(key -> java.util.Arrays.stream(bundles)
+			.filter(bundle -> bundle.containsKey(key)).map(bundle -> bundle.getString(key)).findFirst().orElse(null),
+			commandId, commands.getShortcut(commandId));
+	}
+
+	/** Arrow keys are named in the language of the user interface, which the test run does not fix. */
+	private static String describe(int arrow) {
+		return com.microproject.ui.menu.ShortcutHints.describe(
+			KeyStroke.getKeyStroke(arrow, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
 	}
 
 	private static JPanel japaneseRibbon(InputMap shortcuts) {
@@ -651,9 +735,9 @@ class MicrosoftShortcutsRootPaneTest {
 					"Ctrl+Shift+J must toggle the critical-chain Gantt overlay");
 
 			// MS Project-conformant editing shortcuts.
-			assertEquals(MenuActionConstants.ACTION_FONT,
+			assertEquals(MenuActionConstants.ACTION_TEXT_STYLES,
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_F, ctrl | InputEvent.SHIFT_DOWN_MASK)),
-					"Ctrl+Shift+F must open the Font dialog");
+					"Ctrl+Shift+F must open Text Styles, like the Font command of the ribbon");
 			assertEquals(MenuActionConstants.ACTION_INFORMATION,
 					harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_P, ctrl | InputEvent.SHIFT_DOWN_MASK)),
 					"Ctrl+Shift+P must open Task Information");

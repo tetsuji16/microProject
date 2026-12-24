@@ -39,6 +39,18 @@ import com.microproject.ui.diagnostics.UiButtonDiagnostics;
  */
 public final class MenuRibbonCommandSource implements RibbonCommandSource {
 	private static final Logger logger = Logger.getLogger(MenuRibbonCommandSource.class.getName());
+	/**
+	 * Ribbon commands with an action of their own that do the work of a command the keyboard reaches
+	 * under another name. The screen tip shows the key of that command.
+	 */
+	private static final Map<String, String> SHORTCUT_OWNERS = Map.of(
+		"RibbonTaskInformation", MenuActionConstants.ACTION_INFORMATION,
+		"RibbonResourceInformation", MenuActionConstants.ACTION_INFORMATION,
+		"RibbonAssignmentInformation", MenuActionConstants.ACTION_INFORMATION,
+		"RibbonFont", MenuActionConstants.ACTION_TEXT_STYLES,
+		"RibbonZoomIn", MenuActionConstants.GANTT_KEYPAD_ZOOM_IN,
+		"RibbonZoomOut", MenuActionConstants.GANTT_KEYPAD_ZOOM_OUT);
+
 	private final ExtToolBarFactory factory;
 	private final Map<String, CommandBinding> bindingsById = new LinkedHashMap<>();
 	private javax.swing.InputMap documentShortcuts;
@@ -100,7 +112,8 @@ public final class MenuRibbonCommandSource implements RibbonCommandSource {
 
 	@Override
 	public javax.swing.KeyStroke getShortcut(String commandId) {
-		return ShortcutHints.primary(documentShortcuts, actionKey(commandId), this::actionKey);
+		return ShortcutHints.primary(documentShortcuts,
+			actionKey(SHORTCUT_OWNERS.getOrDefault(commandId, commandId)), this::actionKey);
 	}
 
 	private String actionKey(String id) {

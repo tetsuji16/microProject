@@ -105,8 +105,11 @@ public final class FlatLafSupport {
 			MicroProjectTheme.installDark();
 		else
 			MicroProjectTheme.installLight();
-		UIManager.put("ToolTip.initialDelay", Integer.valueOf(500));
-		UIManager.put("ToolTip.dismissDelay", Integer.valueOf(12_000));
+		// Swing takes these delays from the manager only; a description needs more than its 4 seconds.
+		javax.swing.ToolTipManager toolTips = javax.swing.ToolTipManager.sharedInstance();
+		toolTips.setInitialDelay(500);
+		toolTips.setReshowDelay(100);
+		toolTips.setDismissDelay(12_000);
 		UIManager.put("Component.hideMnemonics", Boolean.FALSE);
 		installStandardButtonTexts();
 	}
