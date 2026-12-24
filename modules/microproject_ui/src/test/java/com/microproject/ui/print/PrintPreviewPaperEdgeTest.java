@@ -69,28 +69,41 @@ class PrintPreviewPaperEdgeTest {
 		SwingUtilities.invokeAndWait(() -> {
 			GraphPageable document = gantt();
 			try {
-				PageFormat format = document.getPageFormat(0);
-				int width = (int) format.getWidth(), height = (int) format.getHeight();
-				BufferedImage whole = page(document, format, null);
-				for (Rectangle view : List.of(new Rectangle(0, 0, width / 2, height), new Rectangle(0, 0, width, height / 6),
-						new Rectangle(width * 3 / 4, 0, width / 8, height))) {
-					BufferedImage part = page(document, format, view);
-					for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
-						assertEquals(view.contains(x, y) ? whole.getRGB(x, y) : UNTOUCHED.getRGB(), part.getRGB(x, y),
-							"at " + x + "," + y + " with the view " + view);
-				}
+				assertEquals(2, document.getNumberOfPages(), "the table and the chart");
+				for (int number = 0; number < 2; number++) assertPaintsOnlyInsideItsView(document, number);
 			} finally {
 				document.cleanUp();
 			}
 		});
 	}
 
-	private static BufferedImage page(GraphPageable document, PageFormat format, Rectangle view) {
+	private static void assertPaintsOnlyInsideItsView(GraphPageable document, int number) {
+		PageFormat format = document.getPageFormat(number);
+		int width = (int) format.getWidth(), height = (int) format.getHeight();
+		BufferedImage whole = page(document, format, number, null);
+		for (Rectangle view : List.of(new Rectangle(0, 0, width / 2, height), new Rectangle(0, 0, width, height / 6),
+				new Rectangle(width * 3 / 4, 0, width / 8, height))) {
+			BufferedImage part = page(document, format, number, view);
+			for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+				String place = "page " + number + " at " + x + "," + y + " with the view " + view;
+				if (view.contains(x, y)) assertSameToTheEye(whole.getRGB(x, y), part.getRGB(x, y), place);
+				else assertEquals(UNTOUCHED.getRGB(), part.getRGB(x, y), place);
+			}
+		}
+	}
+
+	/** The edge of a smoothed line is rounded by a few levels in another way when a clip is set. */
+	private static void assertSameToTheEye(int expected, int actual, String place) {
+		for (int shift = 0; shift < 24; shift += 8)
+			assertEquals(expected >> shift & 0xFF, actual >> shift & 0xFF, 4, place);
+	}
+
+	private static BufferedImage page(GraphPageable document, PageFormat format, int number, Rectangle view) {
 		BufferedImage image = canvas((int) format.getWidth(), (int) format.getHeight());
 		Graphics2D graphics = image.createGraphics();
 		graphics.setClip(view);
 		try {
-			document.printWithDefault(graphics, 0);
+			document.printWithDefault(graphics, number);
 		} catch (PrinterException failure) {
 			throw new AssertionError(failure);
 		} finally {
