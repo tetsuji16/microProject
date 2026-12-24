@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import com.microproject.exchange.mpp.Mpp14Writer;
 import com.microproject.exchange.xlsx.MicroProjectXlsxWriter;
 
 import org.mpxj.json.JsonWriter;
@@ -40,6 +41,7 @@ import org.mpxj.writer.ProjectWriter;
 /** Selects the microProject-compatible writer for an output file extension. */
 public final class ProjectWriterFactory {
 	private static final Map<String, Supplier<? extends ProjectWriter>> WRITERS = Map.of(
+		"MPP", Mpp14Writer::new,
 		"MPX", MPXWriter::new,
 		"XML", MSPDIWriter::new,
 		"PMXML", PrimaveraPMFileWriter::new,

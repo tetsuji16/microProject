@@ -106,7 +106,8 @@ For GUI stabilization work, follow the phase order in
 ## Packaging and release
 
 - Releases stay on the 0.1 series. The owner validates release candidates and
-  publishes them.
+  publishes them. The alpha label covers MPP import and export
+  only; it changes neither the product version nor the release channel.
 - Run packaging only when the change affects distribution, runtime modules,
   dependencies, icons, licenses, file associations, or release behavior. Tasks:
   `stageAppDist`, `verifyPackagedFileImports`, `packageWindowsAppImage`,

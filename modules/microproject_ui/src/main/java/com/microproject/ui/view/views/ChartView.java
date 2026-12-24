@@ -207,6 +207,10 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 	public boolean showsResources() {
 		return false;
 	}
+	@Override
+	public boolean showsTimescale() {
+		return true;
+	}
 	
 	NodeModelCache cache = null;
 	public NodeModelCache getCache() {

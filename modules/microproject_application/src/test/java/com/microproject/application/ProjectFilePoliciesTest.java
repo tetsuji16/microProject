@@ -77,6 +77,7 @@ class ProjectFilePoliciesTest {
 		ProjectFilePolicies.configureSaveOptions(saveOptions, "plan.mpp");
 		assertEquals("plan.mpp", saveOptions.getFileName());
 		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, saveOptions.getImporter());
+		assertTrue(saveOptions.isExportOnly());
 		assertThrows(IllegalArgumentException.class,
 			() -> ProjectFilePolicies.configureSaveOptions(new SaveOptions(), "plan.pod"));
 	}

@@ -30,7 +30,6 @@ import java.awt.Toolkit;
 
 import javax.swing.JButton;
 import javax.swing.JPanel;
-import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
 
 /**
@@ -50,8 +49,6 @@ public final class DialogUnits {
 	/** Fixed base units for tests; {@code null} measures the dialog font. */
 	private static volatile double[] testBaseUnits;
 
-	private static LookAndFeel cachedLookAndFeel;
-	private static Font cachedDialogFont;
 	private static FontMetrics cachedMetrics;
 	private static double[] cachedBaseUnits;
 
@@ -97,14 +94,8 @@ public final class DialogUnits {
 	}
 
 	private static Font dialogFont() {
-		LookAndFeel lookAndFeel = UIManager.getLookAndFeel();
-		if (lookAndFeel != cachedLookAndFeel || cachedDialogFont == null) {
-			cachedLookAndFeel = lookAndFeel;
-			Font buttonFont = UIManager.getFont("Button.font");
-			cachedDialogFont = buttonFont != null ? buttonFont : new JButton().getFont();
-			cachedMetrics = null;
-		}
-		return cachedDialogFont;
+		Font buttonFont = UIManager.getFont("Button.font");
+		return buttonFont != null ? buttonFont : new JButton().getFont();
 	}
 
 	private static double[] measure(FontMetrics metrics) {

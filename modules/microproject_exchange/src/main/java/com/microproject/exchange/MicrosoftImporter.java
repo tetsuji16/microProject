@@ -57,6 +57,7 @@ import com.microproject.i18n.Messages;
 import com.microproject.util.Environment;
 
 import org.mpxj.writer.ProjectWriter;
+import com.microproject.exchange.mpp.Mpp14Export;
 import com.microproject.exchange.xlsx.MicroProjectXlsxWriter;
 import java.util.logging.Logger;
 /**
@@ -170,6 +171,11 @@ public class MicrosoftImporter extends FileImporter {
 	public void exportFile() throws Exception {
 		checkXlsxCcpmState(project, fileName);
 		File file = new File(fileName).getAbsoluteFile();
+		if ("mpp".equalsIgnoreCase(getFileExtension(fileName))) {
+			// The MPP writer validates before publishing and never replaces an existing file.
+			ProjectWriterFactory.forFile(fileName).write(Mpp14Export.snapshot(project), file);
+			return;
+		}
 		Path parent = file.toPath().getParent();
 		if (parent == null) throw new IOException("Cannot determine target directory: " + file);
 		// Always stage beside the target in a uniquely-created file.  The old
@@ -415,7 +421,7 @@ public class MicrosoftImporter extends FileImporter {
 		}
 
 		ProjectWriter writer = ProjectWriterFactory.forFile(targetFileName);
-		writer.write(serializer.serializeProject(project), out);
+		writer.write("mpp".equals(extension) ? Mpp14Export.snapshot(project) : serializer.serializeProject(project), out);
 	}
 
 	private String getFileExtension() {

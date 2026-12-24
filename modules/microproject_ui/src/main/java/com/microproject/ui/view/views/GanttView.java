@@ -750,6 +750,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public boolean showsResources() {
 		return false;
 	}
+	@Override
+	public boolean showsTimescale() {
+		return !isTaskSheet();
+	}
 	public void onActivate(boolean activate) {
 	}
 

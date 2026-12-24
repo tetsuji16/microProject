@@ -115,6 +115,7 @@ fun guiTestFullSuiteClassWeights(excludeResponsivenessSoak: Boolean): Map<String
 	val excluded = buildSet {
 		// Same exclusions as the full suite in configureGuiRun.
 		add("com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest")
+		add("com.microproject.ui.dialog.ScreenReviewGuiAcceptanceTest")
 		if (providers.environmentVariable("MICROPROJECT_ISSUE967_WORKSPACE").orNull.isNullOrBlank())
 			add("com.microproject.ui.frame.FreshProcessMpoRestartGuiAcceptanceTest")
 		if (excludeResponsivenessSoak)
@@ -237,6 +238,8 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	}
 	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.
 	if (onlyClass == null) exclude("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")
+	// The screen review has its own task (guiScreenReview) with one run for each language, theme and scale.
+	if (onlyClass == null) exclude("com/microproject/ui/dialog/ScreenReviewGuiAcceptanceTest.class")
 	// This two-invocation acceptance case uses a shared temp workspace and a fresh
 	// Gradle test worker per phase. Keep it out of ordinary full-suite discovery;
 	// the dedicated driver supplies the workspace and requires phase markers.
@@ -358,6 +361,41 @@ tasks.register<Test>("guiMonkey") {
         inputs.property(property, value ?: "default")
         if (value != null) systemProperty(systemName, value)
     }
+}
+
+// Pictures and checks of the main screens (docs/design-review.md). A person looks at the pictures of "review" only;
+// the other variants keep a picture only when a check fails. Each variant needs its own language or theme, so its own JVM.
+val guiScreenReviewVariants = mapOf(
+    "review" to mapOf("user.language" to "ja", "user.country" to "JP"),
+    "english" to mapOf("user.language" to "en", "user.country" to "US"),
+    "dark" to mapOf("user.language" to "ja", "user.country" to "JP", "microproject.gui.review.dark" to "true"),
+    "scale150" to mapOf("user.language" to "ja", "user.country" to "JP", "microproject.gui.review.scale" to "1.5"))
+    .map { (variant, properties) ->
+        tasks.register<Test>("guiScreenReview-$variant") {
+            configureGuiRun("com/microproject/ui/dialog/ScreenReviewGuiAcceptanceTest.class")
+            systemProperties(properties)
+            systemProperty("microproject.gui.review.variant", variant)
+            ignoreFailures = false
+        }
+    }
+
+tasks.register("guiScreenReview") {
+    group = "verification"
+    description = "Paints the main screens for the design review and checks them in Japanese, English, dark and at 150%."
+    dependsOn(guiScreenReviewVariants)
+}
+
+tasks.register<JavaExec>("guiScreenReviewSheets") {
+    group = "verification"
+    notCompatibleWithConfigurationCache("reads the script's source sets at execution time")
+    description = "Puts the pictures of guiScreenReview on sheets and lists the screens that changed since -PscreenReviewBefore=<directory>."
+    classpath = guiTestSourceSet.runtimeClasspath
+    mainClass.set("com.microproject.ui.testsupport.review.ScreenReviewSheets")
+    val now = providers.gradleProperty("guiTestArtifactsDir")
+        .orElse(layout.buildDirectory.dir("reports/guiTest-artifacts").map { it.asFile.absolutePath }).map { "$it/screen-review" }
+    val before = providers.gradleProperty("screenReviewBefore").map { rootProject.file(it).absolutePath }
+    argumentProviders.add(CommandLineArgumentProvider { listOfNotNull(now.get(), before.orNull) })
+    dependsOn(guiTestSourceSet.classesTaskName)
 }
 
 val guiTestArtifactsDirectory = providers.gradleProperty("guiTestArtifactsDir")
