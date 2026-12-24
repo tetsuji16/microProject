@@ -98,7 +98,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		loadTasks();
 		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		setLayout(new BorderLayout(8, 8));
-		add(new JLabel(UsabilityStrings.text("timeline.hint")), BorderLayout.NORTH);
+		add(FlatUiSupport.hintLabel(UsabilityStrings.text("timeline.hint")), BorderLayout.NORTH);
 		chooser = new JTable(new TaskChoiceModel());
 		chooser.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 		chooser.setAutoCreateRowSorter(true);

@@ -64,6 +64,7 @@ import javax.swing.JToolBar;
 import javax.swing.JViewport;
 import javax.swing.InputMap;
 import javax.swing.KeyStroke;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.AbstractBorder;
@@ -1397,6 +1398,20 @@ public final class FlatUiSupport {
 		int height = Math.max(preferred.height, dialogButtonHeight());
 		button.setPreferredSize(new Dimension(width, height));
 		button.setMinimumSize(new Dimension(92, height));
+	}
+
+	/** A line that explains a view, placed along its upper or lower edge. */
+	public static JLabel hintLabel(String text) {
+		JLabel label = new JLabel(text);
+		label.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+		return label;
+	}
+
+	/** The message that takes the place of a view without content. */
+	public static JLabel emptyStateLabel(String text) {
+		JLabel label = new JLabel(text, SwingConstants.CENTER);
+		label.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 16));
+		return label;
 	}
 
 	public static void applyTableHeaderStyle(JComponent component) {
