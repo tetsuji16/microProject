@@ -799,9 +799,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			g2.setFont(annotationFont);
 			g2.clipRect(x, textTop, availableWidth, clipHeight);
 			// Dependency connectors are painted before annotations.  Paint an
-			// opaque chart-background strip first so a connector cannot remain
-			// visible through the glyphs or obscure the task label (issue #322).
-			Color annotationBackground = palette.getChartBackground();
+			// opaque strip in the color of the row first so a connector cannot remain
+			// visible through the glyphs or obscure the task label (issues #322, #3171).
+			Color annotationBackground = isRowHighlighted(row)
+				? FlatUiSupport.spreadsheetRangeSelectionBackground() : palette.getChartBackground();
 			if (annotationBackground != null) {
 				g2.setColor(annotationBackground);
 				int backgroundWidth = Math.min(availableWidth, fontMetrics.stringWidth(clipped) + 4);
@@ -1184,6 +1185,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		g2.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
 		if (oldPaint != null)
 			g2.setPaint(oldPaint);
+	}
+
+	private boolean isRowHighlighted(int row) {
+		return graphInfo instanceof Gantt gantt && gantt.getHighlightedRows().contains(row);
 	}
 
 	/**
