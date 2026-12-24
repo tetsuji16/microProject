@@ -208,8 +208,8 @@ class NonTaskRowPopupCommandsTest {
 				cache.update();
 				assertPopupCommands(sheet, List.of(MenuActionConstants.ACTION_INDENT,
 						MenuActionConstants.ACTION_OUTDENT, MenuActionConstants.ACTION_INSERT_RESOURCE,
-						MenuActionConstants.ACTION_DELETE, MenuActionConstants.ACTION_COPY,
-						MenuActionConstants.ACTION_CUT, MenuActionConstants.ACTION_PASTE,
+						MenuActionConstants.ACTION_DELETE, MenuActionConstants.ACTION_CUT,
+						MenuActionConstants.ACTION_COPY, MenuActionConstants.ACTION_PASTE,
 						MenuActionConstants.ACTION_EXPAND, MenuActionConstants.ACTION_COLLAPSE));
 			} finally {
 				reference.close();
@@ -245,7 +245,7 @@ class NonTaskRowPopupCommandsTest {
 				cache.update();
 				assertPopupCommands(sheet, List.of(MenuActionConstants.ACTION_INDENT,
 						MenuActionConstants.ACTION_OUTDENT, MenuActionConstants.ACTION_DELETE,
-						MenuActionConstants.ACTION_COPY, MenuActionConstants.ACTION_CUT,
+						MenuActionConstants.ACTION_CUT, MenuActionConstants.ACTION_COPY,
 						MenuActionConstants.ACTION_PASTE, MenuActionConstants.ACTION_EXPAND,
 						MenuActionConstants.ACTION_COLLAPSE));
 			} finally {

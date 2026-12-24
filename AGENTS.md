@@ -8,6 +8,7 @@ This file holds the rules that apply to every task. Open the others when the tas
 |---|---|
 | Implement an issue | `.claude/skills/implement-issue/SKILL.md` (a plain file; any tool can read it) |
 | Write or triage an issue | `docs/issue-authoring.md` |
+| Finish or merge PRs, prepare a release, clean up worktrees, review recent agent work | the skill in `.claude/skills/`: `land-prs`, `prepare-release`, `clean-worktrees`, `review-agent-work` |
 | Long, multi-session, or parent issue; closing an issue | `docs/issue-execution.md` |
 | Microsoft Project behavior, ribbon, shortcuts, dependencies, running the app, packaging | the matching section of `docs/agent-workflows.md` |
 | Choose tests | `TEST_PLAN.md` section 1.3, `docs/test-strategy.md` |
@@ -26,7 +27,7 @@ This file holds the rules that apply to every task. Open the others when the tas
 
 Modules live in `modules/microproject_*`: `core` (scheduling, model), `application` (open/save workflows, file policy), `exchange` (MPO/MPP/POD/XML/XLSX), `ui` (Swing), `ribbon` (ribbon model, command IDs), `reports`, `contrib` (bundled third-party code). Put behavior in the module that owns it and keep the Gradle dependency direction. Package responsibilities: `docs/architecture/package-layout.md`.
 
-- `.editorconfig` applies: UTF-8, **CRLF**, tabs (YAML: 2 spaces, properties: 4 spaces). New files carry the MIT header with `Copyright (c) 2026 microProject`.
+- `.editorconfig` applies: UTF-8, **CRLF**, tabs (YAML: 2 spaces, properties: 4 spaces). New files carry the MIT header with `Copyright (c) 2026 microProject`. After adding, moving, or deleting files under `modules/` or `packaging/`, commit, run `python scripts/license_audit.py --update-paths`, and commit the ledger; `build` checks it.
 - New code uses `com.microproject`. Old `projectlibre` names remain only where persisted files need them, listed in `docs/architecture/legacy-name-allowlist.tsv`; do not widen that list. `verifyNamingConventions` and `verifyArchitectureBoundaries` enforce this.
 - Stored schedule values are GMT-read milliseconds. New boundary code uses `java.time`; convert existing call sites test-first ([ADR-0003](docs/architecture/ADR-0003-date-time-api.md)).
 - Swing: respect the EDT, convert between view and model indexes, and keep the selection across focus changes and repaints.

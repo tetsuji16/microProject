@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -96,7 +95,6 @@ class ProjectCloseReleaseTest {
 		@Override public int confirmYesNo(Object message) { return answer; }
 		@Override public int confirm(Object message) { return answer; }
 		@Override public boolean okCancel(Object message) { return false; }
-		@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }

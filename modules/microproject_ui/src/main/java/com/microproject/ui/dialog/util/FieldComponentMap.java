@@ -30,6 +30,7 @@ import java.util.Map;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.dialog.FieldDialog;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.layout.FormRowBuilder;
@@ -136,7 +137,7 @@ public class FieldComponentMap implements ObjectRef {
 		if (component instanceof JCheckBox) // checkboxes already have a label to the right
 			builder.append(component);
 		else 
-			builder.append(getLabel(fieldId)+":",component);
+			builder.append(FlatUiSupport.fieldLabel(getLabel(fieldId)),component);
 		String fieldDoc = field.getHelp();
 		if (fieldDoc != null)
 			HelpUtil.addDocHelp(component,fieldDoc);
@@ -154,7 +155,7 @@ public class FieldComponentMap implements ObjectRef {
 		if (isCheckbox) {// checkboxes already have a label to the right
 			builder.addSpanning(component, column, row, span);
 		} else {
-			builder.addLabel(getLabel(fieldId)+":");
+			builder.addLabel(FlatUiSupport.fieldLabel(getLabel(fieldId)));
 			builder.nextColumn(2);
 			builder.addSpanning(component, column, row, span);
 			builder.nextColumn(1);

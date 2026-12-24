@@ -531,6 +531,5 @@ class CollaborationCloseFenceGuiAcceptanceTest {
 		@Override public void warn(Object message, Object parent) { warning.set(message); }
 		@Override public void error(Object message, Object parent) { error.set(message); }
 		@Override public void warnWithOnceOption(Object message, String key, Object parent) { warn(message, parent); }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return name; }
 	}
 }

@@ -88,7 +88,7 @@ public final class TaskInspectorPanel extends JPanel {
 		section(Messages.getString("TaskInspector.LevelingDelay"), selected.getLevelingDelay() == 0
 			? Messages.getString("TaskInspector.None") : formatDuration(selected, selected.getLevelingDelay()));
 		section(Messages.getString("TaskInspector.Constraint"), format("TaskInspector.ConstraintValue",
-			selected.getConstraintTypeKind(), date(selected.getConstraintDate())));
+			constraintName(selected), date(selected.getConstraintDate())));
 		section(Messages.getString("TaskInspector.SummaryConstraint"), summaryConstraint(selected));
 		section(Messages.getString("TaskInspector.Predecessors"), predecessorPanel(selected));
 		section(Messages.getString("TaskInspector.Subtasks"), subtasks(selected));
@@ -113,7 +113,7 @@ public final class TaskInspectorPanel extends JPanel {
 		content.add(indicators);
 		section(Messages.getString("TaskInspector.Refresh"), Messages.getString("TaskInspector.RefreshGuidance"));
 		String diagnostics = new ScheduleDiagnosticsService().diagnose(selected).stream()
-			.map(issue -> issue.severity() + ": " + issue.summary() + "\n" + issue.recommendation())
+			.map(TaskDiagnosticsPanel::describe)
 			.collect(java.util.stream.Collectors.joining("\n\n"));
 		section(Messages.getString("TaskInformationDialog.Diagnostics"), diagnostics);
 		content.revalidate();
@@ -230,9 +230,13 @@ public final class TaskInspectorPanel extends JPanel {
 	private static String summaryConstraint(Task selected) {
 		for (Task parent = selected.getWbsParentTask(); parent != null; parent = parent.getWbsParentTask()) {
 			if (isFixedConstraint(parent))
-				return parent.getName() + ": " + parent.getConstraintTypeKind() + " — " + date(parent.getConstraintDate());
+				return parent.getName() + ": " + constraintName(parent) + " — " + date(parent.getConstraintDate());
 		}
 		return Messages.getString("TaskInspector.NoneDetected");
+	}
+
+	private static String constraintName(Task task) {
+		return Messages.getString("ConstraintType." + task.getConstraintTypeKind());
 	}
 
 	private static boolean isFixedConstraint(Task task) {

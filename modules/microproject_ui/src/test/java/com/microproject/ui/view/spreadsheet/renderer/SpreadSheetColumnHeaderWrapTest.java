@@ -95,6 +95,22 @@ class SpreadSheetColumnHeaderWrapTest {
 		});
 	}
 
+	/** A column fitted to its heading must not wrap it, whether the column is active or not (#3100). */
+	@Test
+	void theSingleLineWidthOfAHeadingIsEnoughForOneLine() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (String heading : List.of("プロジェクト", "実績作業時間", "Remaining Work", "%")) {
+				SpreadSheetColumnHeaderRenderer renderer = new SpreadSheetColumnHeaderRenderer();
+				JTable table = table(heading, renderer.singleLineWidth(table(heading, 20), heading, 0));
+				for (boolean active : new boolean[] { false, true }) {
+					if (active) table.getColumnModel().getSelectionModel().setSelectionInterval(0, 0);
+					renderer.getTableCellRendererComponent(table, heading, active, false, -1, 0);
+					assertEquals(List.of(heading), renderer.getWrappedLines());
+				}
+			}
+		});
+	}
+
 	@Test
 	void activeColumnKeepsTheClosedOutlineBorderOnTheWrappedComponent() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

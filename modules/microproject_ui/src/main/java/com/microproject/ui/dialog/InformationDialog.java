@@ -110,7 +110,7 @@ public abstract class InformationDialog extends FieldDialog {
 				.getRow(), 1));
 		
 		builder.nextLine(2);
-		builder.append(map.getLabel("Field.notes") + ":"); //$NON-NLS-1$ //$NON-NLS-2$
+		builder.append(FlatUiSupport.fieldLabel(map.getLabel("Field.notes"))); //$NON-NLS-1$ //$NON-NLS-2$
 		builder.nextLine(2);
 		builder.append(map.getComponent("Field.notes", 0)); //$NON-NLS-1$
 		return builder.getPanel();

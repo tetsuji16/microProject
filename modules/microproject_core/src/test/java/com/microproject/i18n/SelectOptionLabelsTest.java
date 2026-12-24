@@ -92,7 +92,7 @@ class SelectOptionLabelsTest {
 
 	@Test
 	void japaneseDaysPerMonthIsNotLabelledAsHours() {
-		assertEquals("1か月の稼働日数 :", bundle(Locale.JAPANESE).getString("CalendarDialogBox.DaysPerMonth"));
+		assertEquals("1か月の稼働日数", bundle(Locale.JAPANESE).getString("CalendarDialogBox.DaysPerMonth"));
 	}
 
 	private static ResourceBundle bundle(Locale locale) {

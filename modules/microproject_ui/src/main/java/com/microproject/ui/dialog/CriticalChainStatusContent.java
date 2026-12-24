@@ -20,6 +20,7 @@ import com.microproject.schedule.ccpm.CriticalChainService.Analysis;
 import com.microproject.schedule.ccpm.CriticalChainService.Buffer;
 import com.microproject.schedule.ccpm.CriticalChainService.Generation;
 import com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface;
+import com.microproject.ui.util.FlatUiSupport;
 
 /** EDT-only status surface. The header consumes the finished analysis, never the live project. */
 final class CriticalChainStatusContent extends JPanel {
@@ -54,7 +55,7 @@ final class CriticalChainStatusContent extends JPanel {
 		if (!current(request)) return;
 		displayedAnalysis = null;
 		removeAll();
-		add(new JLabel(UsabilityStrings.text(key)), BorderLayout.CENTER);
+		add(FlatUiSupport.emptyStateLabel(UsabilityStrings.text(key)), BorderLayout.CENTER);
 		revalidate();
 		repaint();
 	}

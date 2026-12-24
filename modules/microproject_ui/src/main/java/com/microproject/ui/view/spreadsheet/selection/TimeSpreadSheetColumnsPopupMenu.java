@@ -28,7 +28,7 @@ import java.awt.event.ActionListener;
 import java.util.ArrayList;
 
 import javax.swing.JPopupMenu;
-import javax.swing.JRadioButtonMenuItem;
+import javax.swing.JCheckBoxMenuItem;
 
 import com.microproject.ui.view.spreadsheet.time.TimeSpreadSheet;
 import com.microproject.configuration.Dictionary;
@@ -43,7 +43,7 @@ public class TimeSpreadSheetColumnsPopupMenu extends JPopupMenu {
      * 
      */
     
-    private class MenuAction extends JRadioButtonMenuItem implements ActionListener {
+    private class MenuAction extends JCheckBoxMenuItem implements ActionListener {
     	TimeSpreadSheet spreadSheet;
     	Field field;
     	MenuAction(String text, TimeSpreadSheet spreadSheet, Field field, boolean selected) {

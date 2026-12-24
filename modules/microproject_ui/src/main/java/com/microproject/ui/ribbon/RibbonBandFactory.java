@@ -224,6 +224,7 @@ final class RibbonBandFactory {
 		javax.swing.ToolTipManager.sharedInstance().registerComponent(launcher); // stays registered when the Action clears the tip
 		launcher.getAccessibleContext().setAccessibleName(name);
 		launcher.setActionCommand(commandId);
+		DocumentFocusReturn.watch(launcher);
 		launcher.setBorderPainted(false);
 		launcher.setContentAreaFilled(false);
 		launcher.setFocusPainted(false);
@@ -560,6 +561,7 @@ final class RibbonBandFactory {
 		button.setAlignmentY(Component.TOP_ALIGNMENT);
 		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
 		button.setActionCommand(buttonId);
+		DocumentFocusReturn.watch(button);
 		ReportChartPaneToggle.mark(button, buttonId);
 		if (specification.getIconKey() != null) {
 			button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, specification.getIconKey());

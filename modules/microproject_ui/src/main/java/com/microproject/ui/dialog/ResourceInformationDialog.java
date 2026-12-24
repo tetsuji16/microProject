@@ -205,7 +205,7 @@ public class ResourceInformationDialog extends InformationDialog {
 		map.append(builder,"Field.resourceType"); //$NON-NLS-1$
 		map.appendSometimesReadOnly(builder,"Field.materialLabel"); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.addLabel(map.getLabel("Field.baseCalendar")+":"); //$NON-NLS-1$ //$NON-NLS-2$
+		builder.addLabel(FlatUiSupport.fieldLabel(map.getLabel("Field.baseCalendar"))); //$NON-NLS-1$ //$NON-NLS-2$
 		changeWorkingTimeButton=getChangeWorkingTimeButton();
 		builder.append(pairedComponents(map,"Field.baseCalendar",0,changeWorkingTimeButton)); //$NON-NLS-1$
 	   	return builder.getPanel();

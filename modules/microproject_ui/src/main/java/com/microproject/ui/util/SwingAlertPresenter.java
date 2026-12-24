@@ -10,7 +10,6 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Frame;
 import java.awt.Window;
-import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.Preferences;
@@ -60,21 +59,6 @@ public final class SwingAlertPresenter implements AlertPresenter {
 		return JOptionPane.OK_OPTION == PopupDialogSupport.showConfirmDialog(getFrame(), message,
 				Messages.getContextString("Text.ApplicationTitle"), JOptionPane.OK_CANCEL_OPTION,
 				JOptionPane.QUESTION_MESSAGE, JOptionPane.CANCEL_OPTION);
-	}
-
-	@Override
-	public String renameProject(String name, Set<String> projectNames, boolean saveAs) {
-		try {
-			GraphicManager manager = GraphicManager.getInstance();
-			if (manager == null) {
-				logger.warning("No active GraphicManager for rename project dialog");
-				return null;
-			}
-			return manager.doRenameProjectDialog(name, projectNames, saveAs);
-		} catch (RuntimeException e) {
-			logger.log(Level.WARNING, "Failed to open rename project dialog", e);
-			return null;
-		}
 	}
 
 	@Override

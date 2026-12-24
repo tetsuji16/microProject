@@ -123,8 +123,13 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 	public int singleLineWidth(JTable table, Object value, int column) {
 		List<String> saved = wrappedLines;
 		try {
-			Component component = getTableCellRendererComponent(table, value, false, false, -1, -1);
-			return component.getPreferredSize().width;
+			JLabel component = (JLabel) getTableCellRendererComponent(table, value, false, false, -1, -1);
+			if (override != null)
+				return component.getPreferredSize().width;
+			// The same measure as for the wrapping, or a heading would wrap in a column that was fitted to it.
+			double text = component.getFont().getStringBounds(component.getText(),
+					component.getFontMetrics(component.getFont()).getFontRenderContext()).getWidth();
+			return Math.max(component.getPreferredSize().width, (int) Math.ceil(text) + horizontalInsets(component));
 		} finally {
 			wrappedLines = saved;
 		}

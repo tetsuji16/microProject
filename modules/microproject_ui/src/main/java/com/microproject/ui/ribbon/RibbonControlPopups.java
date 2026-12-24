@@ -779,6 +779,7 @@ final class RibbonControlPopups {
 
 			@Override
 			public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+				DocumentFocusReturn.menuClosing(trigger);
 			}
 
 			@Override
@@ -798,6 +799,7 @@ final class RibbonControlPopups {
 				}
 			}
 		}
+		DocumentFocusReturn.install();
 		Toggle toggle = new Toggle();
 		popup.addPopupMenuListener(toggle);
 		trigger.addMouseListener(new java.awt.event.MouseAdapter() {

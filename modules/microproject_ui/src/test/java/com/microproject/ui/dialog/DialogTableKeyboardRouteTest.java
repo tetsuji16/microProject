@@ -36,7 +36,6 @@ import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
-import java.util.Set;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -117,11 +116,6 @@ class DialogTableKeyboardRouteTest {
 			@Override
 			public boolean okCancel(Object message) {
 				return true;
-			}
-
-			@Override
-			public String renameProject(String name, Set<String> projectNames, boolean saveAs) {
-				return null;
 			}
 
 			@Override

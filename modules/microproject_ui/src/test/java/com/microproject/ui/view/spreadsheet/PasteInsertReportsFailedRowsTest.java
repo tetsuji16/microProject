@@ -15,7 +15,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.SwingUtilities;
@@ -65,7 +64,6 @@ class PasteInsertReportsFailedRowsTest {
 			@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
 			@Override public int confirm(Object message) { return Alert.NO_OPTION; }
 			@Override public boolean okCancel(Object message) { return false; }
-			@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return null; }
 			@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 		});
 	}

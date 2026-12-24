@@ -416,19 +416,19 @@ public class CalendarDialogBox extends AbstractDialog{
 			builder.add(new JLabel(Messages.getString("CalendarDialogBox.TheseSettingsOnlyApplyToDuration")),cc.xyw(builder.getColumn(), builder //$NON-NLS-1$
 					.getRow(), 4));
     		builder.nextLine(2);
-    		builder.append(Messages.getString("CalendarDialogBox.HoursPerday"),hoursPerDay); //$NON-NLS-1$
+			builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.HoursPerday")), hoursPerDay); //$NON-NLS-1$
     		builder.nextLine(2);
-    		builder.append(Messages.getString("CalendarDialogBox.HoursPerWeek"),hoursPerWeek); //$NON-NLS-1$
+			builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.HoursPerWeek")), hoursPerWeek); //$NON-NLS-1$
     		builder.nextLine(2);
-    		builder.append(Messages.getString("CalendarDialogBox.DaysPerMonth"),daysPerMonth); //$NON-NLS-1$
+			builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.DaysPerMonth")), daysPerMonth); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.WeekStartsOn"), weekStart); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.WeekStartsOn")), weekStart); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.FiscalYearStartsIn"), fiscalYearStart); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.FiscalYearStartsIn")), fiscalYearStart); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.DefaultStartTime"), startTime); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.DefaultStartTime")), startTime); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.DefaultEndTime"), endTime); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.DefaultEndTime")), endTime); //$NON-NLS-1$
     		builder.nextLine(2);
     		builder.append(setAsDefault);
     		builder.nextLine(2);

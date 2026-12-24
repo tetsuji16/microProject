@@ -78,6 +78,13 @@ public class ReportDefinition implements NamedItem {
 		return name;
 	}
 
+	/** The name to show. The stored name stays the same in every language, because saved views refer to it. */
+	public String getDisplayName() {
+		String key = "Report.name." + name.replace(" ", "");
+		String text = Messages.getStringOrSelf(key);
+		return text.equals(key) ? name : text;
+	}
+
 	public String getCategory() {
 		return CATEGORY;
 	}
@@ -120,6 +127,6 @@ public class ReportDefinition implements NamedItem {
 		
 	}
 	public String toString() {
-		return name;
+		return getDisplayName();
 	}
 }

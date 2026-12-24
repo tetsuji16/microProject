@@ -11,13 +11,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.awt.font.TextAttribute;
+import java.util.Arrays;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.model.task.NormalTask;
 
 class TaskFontStyleTest {
+	/** Most Latin fonts have no Japanese glyphs, and a plain {@link Font} then paints boxes. */
+	@Test
+	void japaneseTextStaysReadableInAFontWithoutJapaneseGlyphs() {
+		String japanese = "設計レビュー";
+		Assumptions.assumeTrue(new Font("Dialog", Font.PLAIN, 11).canDisplayUpTo(japanese) < 0, "no Japanese font is installed");
+		String latin = Arrays.stream(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames())
+			.filter(family -> new Font(family, Font.PLAIN, 11).canDisplayUpTo("Design") < 0
+				&& new Font(family, Font.PLAIN, 11).canDisplayUpTo(japanese) == 0)
+			.findFirst().orElse(null);
+		Assumptions.assumeTrue(latin != null, "every installed font has Japanese glyphs");
+		Font fallback = new Font("Dialog", Font.PLAIN, 11);
+		for (int variant = 0; variant < 16; variant++) {
+			NormalTask task = new NormalTask();
+			task.setFontFamily(latin);
+			task.setFontSize(20);
+			task.setFontBold((variant & 1) != 0);
+			task.setFontItalic((variant & 2) != 0);
+			task.setFontStrikethrough((variant & 4) != 0);
+			task.setFontUnderline((variant & 8) != 0);
+			Font resolved = TaskFontStyle.resolveFont(task, fallback);
+			assertEquals(latin, resolved.getFamily());
+			assertEquals(20, resolved.getSize());
+			assertEquals(-1, resolved.canDisplayUpTo(japanese), latin + " variant " + variant);
+		}
+	}
+
 	@Test
 	void resolvesAllTaskFontPropertiesWithoutChangingFallbackForPlainTasks() {
 		Font fallback = new Font("Dialog", Font.PLAIN, 11);

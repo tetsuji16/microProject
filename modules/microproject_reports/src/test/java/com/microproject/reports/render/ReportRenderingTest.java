@@ -127,6 +127,66 @@ class ReportRenderingTest {
 		assertTrue(inkPixels(image) > 100, "the continuation page must render its heading and first value");
 	}
 
+	/** The heading of a section must not make its first row taller, and drawing must use the height that paging planned (#3112). */
+	@Test
+	void everyRowOfOneLineHasTheSameHeightAndEveryPageEndsAbovePlannedBottom() throws Exception {
+		ArrayList<Field> fields = new ArrayList<>();
+		ArrayList<Object> values = new ArrayList<>();
+		ArrayList<ReportModel.Section> sections = new ArrayList<>();
+		for (int i = 0; i < 60; i++) {
+			boolean notes = i == 31;
+			fields.add(field(notes ? "Field.notes" : "Field.value" + i, "Field " + i));
+			values.add(notes ? "日本語 long notes ".repeat(60) : "value-" + i);
+			if (i % 4 == 0) sections.add(new ReportModel.Section("Section " + i, i, i + 4));
+		}
+		ReportModel model = new ReportModel("Project Details", fields, List.of(values),
+			fields.stream().mapToInt(ignored -> 120).toArray(), -1, java.util.Collections.singletonList(null),
+			"Rows", false, true, true, fields.stream().map(Field::getName).toList(), sections);
+		ReportPrintable printable = new ReportPrintable(model);
+		ReportLayout layout = printable.layout();
+		assertTrue(printable.getNumberOfPages() > 1);
+		for (int page = 0; page < printable.getNumberOfPages(); page++) {
+			ReportLayout.Page range = layout.page(page);
+			assertTrue(!range.hasRowFragment(), "the notes fit on one page");
+			List<int[]> rows = paintedRows(printable, page);
+			assertEquals(range.endRow() - range.firstRow(), rows.size(), "rows on page " + page);
+			int planned = 117;
+			for (int i = range.firstRow(); i < range.endRow(); i++) {
+				int[] painted = rows.get(i - range.firstRow());
+				if (i != 31) assertEquals(26, painted[1] - painted[0], "height of row " + i);
+				planned += ReportLayout.labelRowHeight(model, i) + (model.sectionStartingAt(i) == null ? 0 : ReportLayout.SECTION_HEADING_HEIGHT);
+				assertEquals(planned - 3, painted[1], "end of row " + i);
+			}
+			assertTrue(planned <= ReportLayout.PORTRAIT_HEIGHT - ReportLayout.BOTTOM_MARGIN - 38, "page " + page + " ends at " + planned);
+		}
+	}
+
+	/** Top and bottom of each grey row, in the coordinates of the layout. */
+	private static List<int[]> paintedRows(ReportPrintable printable, int page) throws Exception {
+		java.awt.print.PageFormat format = printable.getPageFormat(page);
+		int width = (int) ReportLayout.PORTRAIT_WIDTH, height = (int) ReportLayout.PORTRAIT_HEIGHT;
+		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		try {
+			graphics.scale(width / format.getImageableWidth(), height / format.getImageableHeight());
+			graphics.translate(-format.getImageableX(), -format.getImageableY());
+			printable.print(graphics, format, page);
+		} finally {
+			graphics.dispose();
+		}
+		List<int[]> rows = new ArrayList<>();
+		int start = -1;
+		for (int y = 0; y < height; y++) {
+			boolean grey = image.getRGB(30, y) == 0xFFF0F0F0;
+			if (grey && start < 0) start = y;
+			if (!grey && start >= 0) {
+				rows.add(new int[] { start, y });
+				start = -1;
+			}
+		}
+		return rows;
+	}
+
 	@Test
 	void tableDataRowsPaintTheirValuesInsteadOfOnlyTheHeader() throws Exception {
 		// #943: drawHeader() left the paint colour white, so every task row was drawn

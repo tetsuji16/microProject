@@ -24,6 +24,7 @@
 package com.microproject.ui.view.spreadsheet.time;
 import java.util.function.Function;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.EventListener;
 
 import javax.swing.event.EventListenerList;
@@ -75,11 +76,10 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	
 	public void resetSelectedFieldArray(){
-		int oldSize=selectedFieldArray.size();
+		List<Field> previous = List.copyOf(selectedFieldArray);
 		selectedFieldArray.clear();
 		if (fieldArray.size()>0) selectedFieldArray.add(fieldArray.get(0));
-		//only size is used
-		if (oldSize!=selectedFieldArray.size()){
+		if (!previous.equals(selectedFieldArray)){
 			fireFieldArrayChanged(this);
 			fireUpdateAll();
 		}
@@ -93,10 +93,9 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		return selectedFieldArray;
 	}
 	public void setSelectedFieldArray(ArrayList<Field> selectedFieldArray) {
-		int oldSize=this.selectedFieldArray.size();
+		boolean changed = !this.selectedFieldArray.equals(selectedFieldArray);
 		this.selectedFieldArray = selectedFieldArray;
-		//only size is used
-		if (oldSize!=selectedFieldArray.size()){
+		if (changed){
 			fireFieldArrayChanged(this);
 			fireUpdateAll();
 		}
@@ -134,9 +133,9 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	
 	public Object getValueAt(int row, int col) {
-		if (col==0) return getFieldInRow(row).toString();
 		Node node=getNodeInRow(row);
 		if (node.isVoid()) return null;
+		if (col==0) return getFieldInRow(row).toString();
 		getFieldContext().setInterval(timeIntervals.get(col-1));
 
 		 return getFieldInRow(row).getValue(node, getCache().getWalkersModel(), fieldContext);
