@@ -62,17 +62,18 @@ class PDFPrintServiceBoundaryTest {
 
 		MediaPrintableArea adaptedForPdf = ExtendedPageFormat.adaptMediaPrintableArea(requested, constrained,
 			MediaSizeName.ISO_A4, true);
-		// A PDF has no printer margins to clamp to, so the legacy path used the full paper area
-		// as the limit and moved the origin to zero.
-		assertEquals(0, adaptedForPdf.getX(MediaSize.MM), 0.01);
-		assertEquals(0, adaptedForPdf.getY(MediaSize.MM), 0.01);
+		// A PDF has no printer margins, so only the paper limits the area and the origin stays.
+		assertEquals(15, adaptedForPdf.getX(MediaSize.MM), 0.01);
+		assertEquals(18, adaptedForPdf.getY(MediaSize.MM), 0.01);
 		assertEquals(130, adaptedForPdf.getWidth(MediaSize.MM), 0.01);
 		assertEquals(150, adaptedForPdf.getHeight(MediaSize.MM), 0.01);
 
 		MediaPrintableArea adaptedForPrinter = ExtendedPageFormat.adaptMediaPrintableArea(requested, constrained,
 			MediaSizeName.ISO_A4);
-		assertEquals(10, adaptedForPrinter.getX(MediaSize.MM), 0.01);
-		assertEquals(12, adaptedForPrinter.getY(MediaSize.MM), 0.01);
+		assertEquals(15, adaptedForPrinter.getX(MediaSize.MM), 0.01);
+		assertEquals(18, adaptedForPrinter.getY(MediaSize.MM), 0.01);
+		assertEquals(95, adaptedForPrinter.getWidth(MediaSize.MM), 0.01);
+		assertEquals(114, adaptedForPrinter.getHeight(MediaSize.MM), 0.01);
 	}
 
 	private static PrintService defaultMediaService(Object defaultMedia) {
