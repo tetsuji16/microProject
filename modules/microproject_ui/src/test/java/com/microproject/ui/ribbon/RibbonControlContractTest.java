@@ -613,6 +613,16 @@ class RibbonControlContractTest {
 		assertEquals(0, button.getComponentCount());
 	}
 
+	/** Rectangle and Line arm a drag on the chart at once; only the text box asks for its text first (#3050). */
+	@Test
+	void drawingToolsDeclareADialogOnlyWhenTheyOpenOne() {
+		SwingRibbonModel model = model(Map.of());
+		assertEquals(RibbonActivation.COMMAND, button(model, "RibbonDrawRectangle").getActivation());
+		assertEquals(RibbonActivation.COMMAND, button(model, "RibbonDrawLine").getActivation());
+		assertEquals(RibbonActivation.DIALOG, button(model, "RibbonDrawTextBox").getActivation());
+		assertEquals(RibbonActivation.DIALOG, button(model, "RibbonDrawingProperties").getActivation());
+	}
+
 	@Test
 	void activationIsReadFromResourcesOrInferred() {
 		SwingRibbonModel model = model(Map.of(
