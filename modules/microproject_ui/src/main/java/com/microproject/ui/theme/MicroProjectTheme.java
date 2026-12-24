@@ -178,7 +178,7 @@ public final class MicroProjectTheme {
 		put("ToolTip.background", color(dark, 0xFFFFFF, 0x2B2F36));
 		put("ToolTip.foreground", color(dark, 0x201F1E, 0xF3F3F3));
 		put("ToolTip.border", new BorderUIResource(BorderFactory.createCompoundBorder(
-			BorderFactory.createLineBorder(toolTipBorder), BorderFactory.createEmptyBorder(6, 9, 6, 9))));
+			BorderFactory.createLineBorder(toolTipBorder), BorderFactory.createEmptyBorder(4, 8, 4, 8))));
 		put("Component.borderColor", tokens.borderColor());
 		put("Separator.foreground", tokens.separatorColor());
 		put("Component.focusColor", tokens.accentColor());

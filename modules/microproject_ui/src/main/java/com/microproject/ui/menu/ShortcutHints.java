@@ -54,8 +54,10 @@ public final class ShortcutHints {
 		KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, ALT_SHIFT),
 		KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
 		KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.META_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
-	/** Longer descriptions wrap at this width, in pixels. */
+	/** Descriptions never get wider than this, in pixels. */
 	private static final int DESCRIPTION_WIDTH = 280;
+	/** Room for a word that does not fit at the end of a line. */
+	private static final int LINE_SLACK = 30;
 	private static final Comparator<KeyStroke> SIMPLEST_FIRST = Comparator
 		.comparing((KeyStroke key) -> !isDocumented(key))
 		.thenComparingInt(key -> Integer.bitCount(modifiers(key)))
@@ -150,10 +152,10 @@ public final class ShortcutHints {
 		if (title == null && detail == null)
 			return null;
 		if (title == null)
-			return "<html>" + paragraph(detail, "") + "</html>";
-		String heading = "<b>" + MarkupEscape.escapeHtml(title)
-			+ (key == null ? "" : " (" + MarkupEscape.escapeHtml(describe(key)) + ")") + "</b>";
-		return "<html>" + heading + (detail == null || detail.equals(title) ? "" : paragraph(detail, "margin-top:4px;")) + "</html>";
+			return "<html>" + paragraph(detail, "", 0) + "</html>";
+		String heading = title + (key == null ? "" : " (" + describe(key) + ")");
+		return "<html><b>" + MarkupEscape.escapeHtml(heading) + "</b>" + (detail == null || detail.equals(title) ? ""
+			: paragraph(detail, "margin-top:4px;", textWidth(heading, Font.BOLD))) + "</html>";
 	}
 
 	/** Captions end in "..." or ":" for the sake of the control they label; a screen tip needs neither. */
@@ -163,13 +165,23 @@ public final class ShortcutHints {
 		return result.isEmpty() ? null : result;
 	}
 
-	/** Only a long text gets a width: the HTML view would stretch a short one to it. */
-	private static String paragraph(String text, String style) {
-		Font font = UIManager.getFont("ToolTip.font");
-		boolean wrap = font != null && new JLabel().getFontMetrics(font).stringWidth(text) > DESCRIPTION_WIDTH;
+	/**
+	 * Only a long text gets a width: the HTML view would stretch a short one to it. The lines of a long
+	 * text are about equally long, which keeps the tip small and leaves no single word on the last line.
+	 */
+	private static String paragraph(String text, String style, int headingWidth) {
+		int length = textWidth(text, Font.PLAIN);
+		boolean wrap = length > DESCRIPTION_WIDTH;
 		if (style.isEmpty() && !wrap)
 			return MarkupEscape.escapeHtml(text);
-		return "<div style='" + style + (wrap ? "width:" + DESCRIPTION_WIDTH : "") + "'>" + MarkupEscape.escapeHtml(text) + "</div>";
+		int lines = (length + DESCRIPTION_WIDTH - 1) / DESCRIPTION_WIDTH;
+		int width = wrap ? Math.min(DESCRIPTION_WIDTH, Math.max(headingWidth, length / lines + LINE_SLACK)) : 0;
+		return "<div style='" + style + (wrap ? "width:" + width : "") + "'>" + MarkupEscape.escapeHtml(text) + "</div>";
+	}
+
+	private static int textWidth(String text, int style) {
+		Font font = UIManager.getFont("ToolTip.font");
+		return font == null ? 0 : new JLabel().getFontMetrics(font.deriveFont(style)).stringWidth(text);
 	}
 
 	private static int modifiers(KeyStroke key) {

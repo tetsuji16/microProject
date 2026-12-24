@@ -121,8 +121,10 @@ class ShortcutHintsTest {
 			String tip = ShortcutHints.screenTip("Fit", null, "A long description that goes on ".repeat(6));
 			JLabel shown = new JLabel(tip);
 			assertTrue(tip.contains("width"), tip);
-			assertTrue(shown.getPreferredSize().width >= 260 && shown.getPreferredSize().width <= 300,
-				"wrapped width: " + shown.getPreferredSize().width);
+			assertTrue(shown.getPreferredSize().width <= 280, "wrapped width: " + shown.getPreferredSize().width);
+			// A text slightly too long for one line gives two lines of about the same length.
+			JLabel two = new JLabel(ShortcutHints.screenTip("Fit", null, "word ".repeat(1 + 280 / shown.getFontMetrics(UIManager.getFont("ToolTip.font")).stringWidth("word "))));
+			assertTrue(two.getPreferredSize().width < 220, "balanced width: " + two.getPreferredSize().width);
 		} finally {
 			UIManager.put("ToolTip.font", font);
 		}

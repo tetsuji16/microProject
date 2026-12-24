@@ -337,7 +337,7 @@ class FlatLafSupportTest {
 			javax.swing.JToolTip tip = new javax.swing.JToolTip();
 			assertReadable("ToolTip.foreground", "ToolTip.background");
 			assertEquals(UIManager.getColor("ToolTip.background"), tip.getBackground());
-			assertEquals(new java.awt.Insets(7, 10, 7, 10), tip.getInsets());
+			assertEquals(new java.awt.Insets(5, 9, 5, 9), tip.getInsets());
 			javax.swing.ToolTipManager manager = javax.swing.ToolTipManager.sharedInstance();
 			assertEquals(List.of(500, 100, 12_000),
 				List.of(manager.getInitialDelay(), manager.getReshowDelay(), manager.getDismissDelay()));
