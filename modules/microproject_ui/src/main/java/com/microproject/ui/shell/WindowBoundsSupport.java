@@ -58,10 +58,8 @@ public final class WindowBoundsSupport {
 			// when the monitor cannot fit the packed dialog, otherwise AWT ignores
 			// the smaller bounds and leaves scrollable content clipped off-screen.
 			Dimension minimum = window.getMinimumSize();
-			if (minimum.width > fitted.width || minimum.height > fitted.height) {
-				window.setMinimumSize(new Dimension(Math.min(minimum.width, fitted.width),
-					Math.min(minimum.height, fitted.height)));
-			}
+			Dimension fittedMinimum = fittedMinimum(minimum, fitted);
+			if (!fittedMinimum.equals(minimum)) window.setMinimumSize(fittedMinimum);
 			window.setBounds(fitted);
 		}
 	}
@@ -194,6 +192,11 @@ public final class WindowBoundsSupport {
 			bounds = new Rectangle(currentBounds);
 			return null;
 		}
+	}
+
+	/** Lowers a minimum size to the bounds that fit the screen, so that AWT accepts those bounds. */
+	static Dimension fittedMinimum(Dimension minimum, Rectangle fitted) {
+		return new Dimension(Math.min(minimum.width, fitted.width), Math.min(minimum.height, fitted.height));
 	}
 
 	public static Rectangle fittedBounds(Rectangle bounds, Rectangle usable) {
