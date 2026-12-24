@@ -85,6 +85,9 @@ import com.microproject.ui.util.FlatUiSupport;
 class RibbonTabGuiAcceptanceTest {
 	/** The narrowest main window (#3132). */
 	private static final int MINIMUM_WIDTH = com.microproject.ui.frame.MainRibbonFrame.MINIMUM_SIZE.width;
+	/** The built-in tabs fit the minimum width; custom tabs do not. These extra tabs stand in for them. */
+	private static final Set<String> OVERFLOWING_TABS = Set.of("FormatRibbonTask", "NetworkFormatRibbonTask",
+		"CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask");
 
 	private JFrame frame;
 	private boolean previousNewLook;
@@ -797,7 +800,7 @@ class RibbonTabGuiAcceptanceTest {
 		MenuManager manager = MenuManager.getInstance(actions);
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
 		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1737,9 +1740,7 @@ class RibbonTabGuiAcceptanceTest {
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		// The built-in tabs fit the minimum width; custom tabs do not. More tabs stand in for them.
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask",
-			"TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask"));
+		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
 		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1849,19 +1850,24 @@ class RibbonTabGuiAcceptanceTest {
 		robot.keyPress(KeyEvent.VK_SPACE);
 		robot.keyRelease(KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "Space after Escape must reopen without a pointer click");
-		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().anyMatch(component ->
-			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
-			"precondition: contextual Format tab must be present in the open menu");
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of()));
+		String contextualTabInMenu = onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream()
+			.filter(AbstractButton.class::isInstance)
+			.map(item -> ((AbstractButton) item).getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY))
+			.filter(String.class::isInstance).map(String.class::cast)
+			.filter(id -> OVERFLOWING_TABS.contains(id) && !id.equals(mouseHiddenTabId))
+			.findFirst().orElseThrow(() -> new AssertionError("precondition: a contextual tab must be present in the open menu")));
+		Set<String> withoutThatTab = new java.util.HashSet<>(OVERFLOWING_TABS);
+		withoutThatTab.remove(contextualTabInMenu);
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(withoutThatTab));
 		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
 			"hidden contextual tab remained available to the open tab menu");
 		clickCommand(robot, overflow);
 		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "could not reopen the updated tab list");
 		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().noneMatch(component ->
-			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			component instanceof AbstractButton item && contextualTabInMenu.equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
 			"updated menu offered a contextual tab absent from this view");
 		pressEscape(robot);
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(OVERFLOWING_TABS));
 		clickRibbonTab(robot, host, mouseHiddenTabId);
 		AbstractButton mouseRevealedTab = findTab(host, mouseHiddenTabId);
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),
