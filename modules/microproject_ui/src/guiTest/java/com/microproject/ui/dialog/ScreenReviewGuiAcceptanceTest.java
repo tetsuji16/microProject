@@ -212,7 +212,7 @@ class ScreenReviewGuiAcceptanceTest {
 			List<Finding> fresh = new ArrayList<>();
 			Set<String> seen = new HashSet<>();
 			for (Finding finding : ScreenChecks.check(screen, picture)) {
-				String text = finding.text().replaceAll("\\s+", " ").strip();
+				String text = finding.text().replaceAll("[\\s\\h]+", " ").strip();
 				// A date or time in a text must not make the same defect look new on another day.
 				if (!finding.kind().equals("contrast")) text = text.replaceAll("\\d+", "0");
 				String listedText = text;
