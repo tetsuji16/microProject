@@ -3171,15 +3171,17 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			getCache().expandNodes(getSelected(),true);
 		}
 	};
-	/** Opens every outline level. Opening a level reveals the next one, so repeat until none is closed. */
+	/** Opens every outline level. Opening a level reveals the next one, so repeat until no new closed row appears. */
 	public void expandAllOutlineLevels() {
 		finishCurrentOperations();
+		// A subproject that cannot be loaded stays closed; try each row once.
+		var tried = java.util.Collections.<Object>newSetFromMap(new java.util.IdentityHashMap<>());
 		List<GraphicNode> closed;
 		do {
 			closed = new ArrayList<>();
 			for (int row = 0; row < getCache().getSize(); row++) {
 				GraphicNode node = (GraphicNode) getCache().getElementAt(row);
-				if (node.isComposite() && node.isCollapsed())
+				if (node.isComposite() && node.isCollapsed() && tried.add(node.getNode()))
 					closed.add(node);
 			}
 			getCache().expandNodes(closed, true);
