@@ -322,7 +322,10 @@ public class ComponentFactory {
 				}});
 		} else {
 			if (field.isMemo()) {
-				text = new JTextArea();
+				JTextArea memo = new JTextArea();
+				memo.setLineWrap(true);
+				memo.setWrapStyleWord(true);
+				text = memo;
 				component = new JScrollPane(text);
 			} else {
 				text = new JTextField();
