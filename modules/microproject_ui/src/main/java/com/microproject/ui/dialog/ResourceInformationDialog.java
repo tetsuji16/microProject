@@ -431,7 +431,7 @@ public class ResourceInformationDialog extends InformationDialog {
 	public JComponent createCostsPanel(){
 		FieldComponentMap map = createMap();
 		FormLayout layout = new FormLayout(
-		        "50dlu,3dlu,50dlu,3dlu,p:grow", //$NON-NLS-1$
+		        "50dlu,3dlu,pref,3dlu,p:grow", //$NON-NLS-1$
 			  "p,p,p,p,fill:p:grow,p,p,p"); //$NON-NLS-1$
 	
 	
