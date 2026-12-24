@@ -3090,14 +3090,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			robot.keyPress(java.awt.event.KeyEvent.VK_END);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_END);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-			GuiAcceptanceSupport.await(() -> visibleLicensePosition(pane, true),
-				"Last license line not reachable on tab " + tabIndex);
+			awaitLicensePosition(pane, true, "Last license line not reachable on tab " + tabIndex);
 			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
 			robot.keyPress(java.awt.event.KeyEvent.VK_HOME);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_HOME);
 			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-			GuiAcceptanceSupport.await(() -> visibleLicensePosition(pane, false),
-				"First license line not reachable on tab " + tabIndex);
+			awaitLicensePosition(pane, false, "First license line not reachable on tab " + tabIndex);
 		}
 		AbstractButton ok = findButton(license, Messages.getString("ButtonText.OK"),
 			"License dialog has no OK button");
@@ -3113,6 +3111,22 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		clickCancel(robot, reopenedLicense);
 		GuiAcceptanceSupport.await(() -> visibleDialog(LicenseDialog.class) == null,
 			"Escape did not close LicenseDialog");
+	}
+
+	private static void awaitLicensePosition(JEditorPane pane, boolean last, String message) throws Exception {
+		try {
+			GuiAcceptanceSupport.await(() -> visibleLicensePosition(pane, last), message);
+		} catch (AssertionError unreachable) {
+			String[] state = new String[1];
+			SwingUtilities.invokeAndWait(() -> state[0] = "caret=" + pane.getCaretPosition() + " of " + pane.getDocument().getLength()
+				+ " selection=" + pane.getSelectionStart() + "-" + pane.getSelectionEnd()
+				+ " visible=" + pane.getVisibleRect() + " size=" + pane.getSize()
+				+ " focusOwner=" + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+				+ " window=" + SwingUtilities.getWindowAncestor(pane).getBounds()
+				+ " screen=" + java.awt.Toolkit.getDefaultToolkit().getScreenSize()
+				+ " mouse=" + java.awt.MouseInfo.getPointerInfo().getLocation());
+			throw new AssertionError(message + "; " + state[0], unreachable);
+		}
 	}
 
 	private static boolean visibleLicensePosition(JEditorPane pane, boolean last) {
