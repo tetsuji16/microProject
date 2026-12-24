@@ -38,7 +38,8 @@ final class TaskAdvancedPanel {
 	TaskAdvancedPanel(FieldComponentMap fields, JComponent nameField) {
 		FormLayout layout = new FormLayout(
 				"max(50dlu;pref), 3dlu, max(90dlu;pref), 10dlu, p, 3dlu,max(90dlu;pref),30dlu",
-				"max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),max(24dlu;pref),fill:50dlu:grow");
+				// Field rows are 3dlu apart; the two separator rows (5 and 11) have more room above.
+				"p,3dlu,p,9dlu,p,3dlu,p,3dlu,p,9dlu,p,3dlu,p,3dlu,p,3dlu,p");
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		CellConstraints constraints = new CellConstraints();
@@ -55,8 +56,8 @@ final class TaskAdvancedPanel {
 		fields.appendSometimesReadOnly(builder, "Field.constraintDate");
 		builder.nextLine(2);
 		fields.append(builder, "Field.deadline");
-		builder.nextLine(4);
-		builder.addSeparator("\t");
+		builder.nextLine(2);
+		builder.addSeparator("");
 		builder.nextLine();
 		fields.append(builder, "Field.taskType");
 		fields.append(builder, "Field.effortDriven", 3);
