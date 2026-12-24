@@ -190,7 +190,9 @@ class RibbonViewStateGuiAcceptanceTest {
 			assertChecks(fixture, gantt, critical, slack, false, false, "second accessible action on Slack");
 
 			// Fit: both check boxes are fully inside the visible window at the current locale and scale.
-			for (AbstractButton box : new AbstractButton[] { critical, slack }) {
+			// In a narrow window the group is collapsed and its popup has closed by now, so show each one again.
+			for (String id : new String[] { "RibbonCriticalTasks", "RibbonSlack" }) {
+				AbstractButton box = fixture.showCommand(id);
 				String bounds = fixture.onEdt(() -> {
 					java.awt.Rectangle onScreen = new java.awt.Rectangle(box.getLocationOnScreen(), box.getSize());
 					boolean inside = fixture.window.getBounds().contains(onScreen);

@@ -265,13 +265,17 @@ class RibbonTabGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
 		clickRibbonTab(robot, host, "TaskRibbonTask");
-		AbstractButton body = onEdt(() -> UiComponentWalker.flatten(host).stream()
-			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-			.filter(this::isInsideTestWindow)
-			.filter(button -> button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY) == RibbonControlKind.SPLIT_BUTTON)
-			.filter(button -> button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof AbstractButton a && a.isShowing())
-			.findFirst().orElse(null));
-		assertNotNull(body, "Task tab must expose a direct split button");
+		// The groups are laid out once more after the tab is shown, so wait for the button itself.
+		AbstractButton[] found = new AbstractButton[1];
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				found[0] = onEdt(() -> directSplitButton(host));
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+			return found[0] != null;
+		}, "Task tab must expose a direct split button");
+		AbstractButton body = found[0];
 		AbstractButton arrow = (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
 		assertNotNull(arrow, "the split button must have a separate disclosure target");
 		JPopupMenu split = (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY);
@@ -2122,6 +2126,15 @@ class RibbonTabGuiAcceptanceTest {
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
 		return location[0];
+	}
+
+	private AbstractButton directSplitButton(JPanel host) {
+		return UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(this::isInsideTestWindow)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY) == RibbonControlKind.SPLIT_BUTTON)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof AbstractButton a && a.isShowing())
+			.findFirst().orElse(null);
 	}
 
 	private boolean isInsideTestWindow(AbstractButton button) {
