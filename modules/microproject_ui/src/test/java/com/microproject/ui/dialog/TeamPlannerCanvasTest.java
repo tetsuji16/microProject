@@ -164,6 +164,33 @@ class TeamPlannerCanvasTest {
 	}
 
 	@Test
+	void theNameOfAOneDayTaskIsReadableBesideItsBar() throws Exception {
+		Fixture fixture = fixture();
+		fixture.task.setName("");
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
+		SwingUtilities.invokeAndWait(() -> {
+			BufferedImage without = image(canvas);
+			fixture.task.setName("Planned work");
+			canvas.reload();
+			BufferedImage with = image(canvas);
+			int first = Integer.MAX_VALUE, last = -1;
+			for (int x = 0; x < with.getWidth(); x++)
+				for (int y = 0; y < with.getHeight(); y++)
+					if (with.getRGB(x, y) != without.getRGB(x, y)) { first = Math.min(first, x); last = Math.max(last, x); }
+			int needed = canvas.getFontMetrics(com.microproject.ui.util.FlatUiSupport.uiFont()).stringWidth("Planned work");
+			assertTrue(last - first >= needed - 4, "the visible name is " + (last - first) + " of " + needed + " pixels wide");
+		});
+	}
+
+	private static BufferedImage image(TeamPlannerDialogBox.TeamPlannerCanvas canvas) {
+		BufferedImage image = new BufferedImage(canvas.getWidth(), canvas.getHeight(), BufferedImage.TYPE_INT_RGB);
+		Graphics2D graphics = image.createGraphics();
+		canvas.printAll(graphics);
+		graphics.dispose();
+		return image;
+	}
+
+	@Test
 	void theTimelineStartsAtTheCanvasLeftEdge() throws Exception {
 		Fixture fixture = fixture();
 		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
