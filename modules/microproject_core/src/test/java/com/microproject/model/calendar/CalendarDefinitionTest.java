@@ -452,6 +452,93 @@ class CalendarDefinitionTest {
 		}
 	}
 
+	@Test
+	void additionAgreesWithCountingDayByDayAroundWholeWeeks() throws WorkRangeException {
+		CalendarDefinition singleException = standardWeekCalendar();
+		singleException.addOrReplaceException(nonWorkingDay(timestamp(2027, Calendar.JANUARY, 1, 0)));
+		CalendarDefinition workingSaturday = standardWeekCalendar();
+		WorkDay saturday = nonWorkingDay(timestamp(2027, Calendar.JANUARY, 2, 0));
+		saturday.setWorkingHours(WorkDay.getDefaultWorkDay().getWorkingHours());
+		workingSaturday.addOrReplaceException(saturday);
+		CalendarDefinition rangedException = standardWeekCalendar();
+		rangedException.addOrReplaceException(nonWorkingRange(timestamp(2026, Calendar.DECEMBER, 30, 0),
+			timestamp(2027, Calendar.JANUARY, 4, 0)));
+		CalendarDefinition shortFriday = standardWeekCalendar();
+		WorkDay friday = nonWorkingDay(0L);
+		WorkingHours morning = new WorkingHours();
+		morning.setInterval(0, eightHours(), 11 * eightHours() / 8);
+		friday.setWorkingHours(morning);
+		shortFriday.week.setWeekDay(Calendar.FRIDAY - 1, friday);
+		shortFriday.week.updateWorkingDuration();
+
+		List<String> differences = new ArrayList<>();
+		collectDifferences("standard", standardWeekCalendar(), differences);
+		collectDifferences("one day off", singleException, differences);
+		collectDifferences("working Saturday", workingSaturday, differences);
+		collectDifferences("ranged exception", rangedException, differences);
+		collectDifferences("short Friday", shortFriday, differences);
+		assertTrue(differences.isEmpty(), () -> differences.size() + " differences, first: "
+			+ differences.subList(0, Math.min(8, differences.size())));
+	}
+
+	private static void collectDifferences(String name, CalendarDefinition calendar, List<String> differences) {
+		for (int startDay = 21; startDay < 28; startDay++) { // Monday to Sunday
+			for (int hour : new int[]{0, 8, 10, 12, 17}) {
+				long start = timestamp(2026, Calendar.DECEMBER, startDay, hour);
+				for (int hours = 1; hours <= 15 * 8; hours++) {
+					for (int sign : new int[]{1, -1}) {
+						long duration = sign * hours * eightHours() / 8;
+						for (boolean useSooner : new boolean[]{true, false}) {
+							long expected = countDayByDay(calendar, start, duration, useSooner);
+							long actual = calendar.add(start, duration, useSooner);
+							long mirrored = -calendar.add(-start, -duration, !useSooner);
+							if (afterLunch(actual) != afterLunch(expected) || afterLunch(mirrored) != afterLunch(expected))
+								differences.add(name + " " + new java.util.Date(start).toInstant() + " " + sign * hours + "h sooner="
+									+ useSooner + ": " + new java.util.Date(actual).toInstant() + " instead of "
+									+ new java.util.Date(expected).toInstant());
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/** No work is done between 12:00 and 13:00, so both stand for the same point of the working day. */
+	private static long afterLunch(long date) {
+		long hour = eightHours() / 8;
+		return Math.floorMod(date, 24 * hour) == 12 * hour ? date + hour : date;
+	}
+
+	/** The plain definition: walk one day at a time and use up the working hours of each day. */
+	private static long countDayByDay(CalendarDefinition calendar, long start, long duration, boolean useSooner) {
+		boolean forward = duration > 0;
+		long left = Math.abs(duration);
+		Calendar day = DateTime.calendarInstance();
+		day.setTimeInMillis(start);
+		day.set(Calendar.HOUR_OF_DAY, 0);
+		for (int count = 0; count < 100; count++) {
+			WorkingHours hours = calendar.getWorkDay(day.getTimeInMillis()).getWorkingHours();
+			List<WorkRange> ranges = new ArrayList<>();
+			for (int index = 0; index < 5; index++)
+				if (hours.getInterval(index) != null) ranges.add(hours.getInterval(index));
+			if (!forward) java.util.Collections.reverse(ranges);
+			for (WorkRange range : ranges) {
+				long from = day.getTimeInMillis() + range.getStart();
+				long to = day.getTimeInMillis() + range.getEnd();
+				if (forward) from = Math.max(from, start);
+				else to = Math.min(to, start);
+				if (to <= from) continue;
+				// At an exact boundary the sooner answer is the end of work, the later one the next start.
+				boolean stopAtBoundary = forward == useSooner;
+				if (left < to - from || (stopAtBoundary && left == to - from))
+					return forward ? from + left : to - left;
+				left -= to - from;
+			}
+			day.add(Calendar.DATE, forward ? 1 : -1);
+		}
+		throw new AssertionError("no result within 100 days");
+	}
+
 	private static CalendarDefinition standardWeekCalendar() {
 		CalendarDefinition calendar = new CalendarDefinition();
 		for (int day = 0; day < WorkWeek.DAYS_IN_WEEK; day++) {
