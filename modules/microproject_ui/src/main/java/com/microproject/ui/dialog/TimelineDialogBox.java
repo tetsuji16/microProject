@@ -56,6 +56,7 @@ import javax.swing.table.AbstractTableModel;
 import com.microproject.util.DateTime;
 import com.microproject.ui.frame.ViewPictureClipboard;
 import com.microproject.ui.theme.ThemeColor;
+import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectHierarchyQueries;
@@ -359,6 +360,16 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 	}
 
+	/** The font of a task on the timeline, from the text style of the timeline and the font of the task. */
+	static Font taskFont(Font base, Task task) {
+		// Keep the bold/italic of the Text Styles base font when the task has no flags of its own.
+		int style = base.getStyle() | (task.isFontBold() ? Font.BOLD : Font.PLAIN) | (task.isFontItalic() ? Font.ITALIC : Font.PLAIN);
+		String family = task.getFontFamily();
+		float size = task.getFontSize() > 0 ? task.getFontSize() : base.getSize2D();
+		Font font = family == null || family.isBlank() ? base : TaskFontStyle.createFont(family, style, Math.round(size));
+		return font.deriveFont(style, size);
+	}
+
 	private final class TimelineCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
 		TimelineCanvas() { setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground)); setPreferredSize(new Dimension(900, 520)); }
@@ -566,15 +577,6 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				g.drawString(dates, x1, below + 14);
 			}
 			g.setFont(labelFont);
-		}
-
-		private Font taskFont(Font base, Task task) {
-			// Keep the bold/italic of the Text Styles base font when the task has no flags of its own.
-			int style = base.getStyle() | (task.isFontBold() ? Font.BOLD : Font.PLAIN) | (task.isFontItalic() ? Font.ITALIC : Font.PLAIN);
-			String family = task.getFontFamily();
-			float size = task.getFontSize() > 0 ? task.getFontSize() : base.getSize2D();
-			Font font = family == null || family.isBlank() ? base : new Font(family, style, Math.round(size));
-			return font.deriveFont(style, size);
 		}
 
 		private int position(long value, long min, long max, int right) {
