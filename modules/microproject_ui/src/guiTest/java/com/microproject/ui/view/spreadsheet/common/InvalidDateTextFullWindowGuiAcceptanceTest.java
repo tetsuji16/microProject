@@ -32,7 +32,6 @@ import java.awt.event.KeyEvent;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.TimeZone;
 
@@ -146,7 +145,6 @@ class InvalidDateTextFullWindowGuiAcceptanceTest {
 		public int confirmYesNo(Object message) { return Alert.YES_OPTION; }
 		public int confirm(Object message) { return Alert.OK_OPTION; }
 		public boolean okCancel(Object message) { return true; }
-		public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 		public void warnWithOnceOption(Object message, String preference, Object parent) { warnings.add(message); }
 	}
 

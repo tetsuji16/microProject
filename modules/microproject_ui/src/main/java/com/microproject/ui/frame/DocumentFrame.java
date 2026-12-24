@@ -49,7 +49,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.undo.UndoableEdit;
 
 import com.microproject.ui.dialog.BaselineDialog;
-import com.microproject.ui.dialog.DelegateTaskDialog;
 import com.microproject.ui.dialog.DependencyDialog;
 import com.microproject.ui.dialog.FindDialog;
 import com.microproject.ui.dialog.ResourceLevelingDialogBox;

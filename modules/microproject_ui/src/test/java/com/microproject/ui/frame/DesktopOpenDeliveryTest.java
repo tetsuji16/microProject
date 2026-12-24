@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -213,7 +212,6 @@ class DesktopOpenDeliveryTest {
 		@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
 		@Override public int confirm(Object message) { return Alert.CANCEL_OPTION; }
 		@Override public boolean okCancel(Object message) { return false; }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }

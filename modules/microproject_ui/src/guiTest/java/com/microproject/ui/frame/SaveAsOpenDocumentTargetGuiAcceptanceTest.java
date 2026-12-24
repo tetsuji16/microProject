@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -648,7 +647,6 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		@Override public int confirmYesNo(Object message) { return Alert.YES_OPTION; }
 		@Override public int confirm(Object message) { return Alert.YES_OPTION; }
 		@Override public boolean okCancel(Object message) { return true; }
-		@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }
