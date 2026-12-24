@@ -593,6 +593,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		if (backstageView != null) return backstageView;
 		backstageView = new JPanel(new BorderLayout());
 		backstageView.setName("officeBackstageView");
+		// The view covers the ribbon, so Tab must not reach the controls behind it.
+		backstageView.setFocusCycleRoot(true);
 		backstageView.setOpaque(true);
 		backstageView.setBackground(theme.surfaceColor());
 		Color navigationBackground = ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationBackground());
@@ -721,6 +723,59 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 					button.repaint();
 				}
 			});
+		}
+	}
+
+	/**
+	 * Lets Tab reach a command on a Backstage page. Ribbon buttons never take the focus, so that the
+	 * sheet keeps it, but the File view covers the sheet and has no other keyboard route to them.
+	 */
+	private static void installBackstageCommandKeys(AbstractButton button) {
+		button.setFocusable(true);
+		bindBackstageKey(button, KeyEvent.VK_ENTER, "backstageActivate", () -> button.doClick(0));
+		button.addFocusListener(new FocusAdapter() {
+			@Override public void focusGained(FocusEvent event) {
+				if (!(button.getBorder() instanceof BackstageFocusBorder))
+					button.setBorder(new BackstageFocusBorder(button.getBorder()));
+				button.scrollRectToVisible(new java.awt.Rectangle(0, 0, button.getWidth(), button.getHeight()));
+			}
+
+			@Override public void focusLost(FocusEvent event) {
+				if (button.getBorder() instanceof BackstageFocusBorder focused) button.setBorder(focused.original);
+			}
+		});
+	}
+
+	/** The button's own border with a focus ring over it; the insets stay the same, so nothing moves. */
+	private static final class BackstageFocusBorder implements javax.swing.border.Border {
+		private final javax.swing.border.Border original;
+
+		BackstageFocusBorder(javax.swing.border.Border original) {
+			this.original = original;
+		}
+
+		@Override
+		public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+			if (original != null) original.paintBorder(component, graphics, x, y, width, height);
+			Graphics2D ring = (Graphics2D) graphics.create();
+			try {
+				ring.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				ring.setColor(FlatUiSupport.accentColor());
+				ring.setStroke(new java.awt.BasicStroke(2f));
+				ring.drawRoundRect(x + 1, y + 1, width - 3, height - 3, 8, 8);
+			} finally {
+				ring.dispose();
+			}
+		}
+
+		@Override
+		public Insets getBorderInsets(Component component) {
+			return original == null ? new Insets(0, 0, 0, 0) : original.getBorderInsets(component);
+		}
+
+		@Override
+		public boolean isBorderOpaque() {
+			return false;
 		}
 	}
 
@@ -962,6 +1017,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setText(localized("FileBackstage.open.recentItems"));
 		button.getAccessibleContext().setAccessibleName(button.getText());
 		commandSource.registerCommandControl("RibbonRecentProjects", button);
+		installBackstageCommandKeys(button);
 		return button;
 	}
 
@@ -1071,6 +1127,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 					new Insets(8, 12, 8, 12), theme.surfaceBorderColor(), 1f, 8));
 			button.setPreferredSize(new Dimension(280, 38));
 			closeBackstageBeforeCommand(button);
+			installBackstageCommandKeys(button);
 			commands.put(specification.getId(), button);
 		}
 		return commands;
@@ -1119,8 +1176,11 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 				List.of(portrait, landscape), portrait, paperSizes, paperSizes.getFirst());
 
 		Map<String, AbstractButton> commands = new LinkedHashMap<>();
-		for (SwingRibbonModel.RibbonButton specification : page.commands())
-			commands.put(specification.getId(), bandFactory.createButton(specification, true));
+		for (SwingRibbonModel.RibbonButton specification : page.commands()) {
+			AbstractButton button = bandFactory.createButton(specification, true);
+			installBackstageCommandKeys(button);
+			commands.put(specification.getId(), button);
+		}
 		AbstractButton printButton = commands.get("RibbonPrint");
 		if (printButton == null) throw new IllegalStateException("Print page is missing RibbonPrint command");
 		printButton.setName("officeBackstageCommand-RibbonPrint");
@@ -1357,6 +1417,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setPreferredSize(new Dimension(220, 132));
 		button.setMinimumSize(new Dimension(220, 132));
 		closeBackstageBeforeCommand(button);
+		installBackstageCommandKeys(button);
 		return button;
 	}
 
@@ -1442,6 +1503,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setName("officeBackstageCommand-" + commandId);
 		button.setText(localized(textKey));
 		closeBackstageBeforeCommand(button);
+		installBackstageCommandKeys(button);
 		return button;
 	}
 
