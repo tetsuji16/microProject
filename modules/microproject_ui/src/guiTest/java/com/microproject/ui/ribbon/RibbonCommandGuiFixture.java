@@ -408,11 +408,15 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 		SpreadSheet sheet = activeSheet();
 		for (int attempt = 0; attempt < 3 && sheet.getSelectedRow() != row; attempt++) {
 			if (attempt > 0) activateWindow();
+			// A click soon after another one is a double-click, which opens Task Information.
+			GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 			Rectangle cell = cellOnScreen(sheet, row);
 			robot.mouseMove(cell.x + cell.width / 2, cell.y + cell.height / 2);
 			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 			robot.waitForIdle();
+			// The selection can follow the click late; clicking again at once would make a double-click.
+			for (int wait = 0; wait < 20 && sheet.getSelectedRow() != row; wait++) robot.delay(50);
 		}
 		try {
 			GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == row,

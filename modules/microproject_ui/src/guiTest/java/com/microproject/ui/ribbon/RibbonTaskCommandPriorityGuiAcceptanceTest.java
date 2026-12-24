@@ -79,7 +79,7 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 					}
 				}
 			}
-			resize(fixture, WIDTHS[0]);
+			resize(fixture, widthsOnThisScreen(fixture)[0]);
 			assertTrue(fixture.selectTab(TASK_TAB));
 			for (String id : PRIMARY) {
 				assertTrue(describe(fixture, id).startsWith("direct"), id + " must return to a direct button when the window widens again");
