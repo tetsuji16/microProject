@@ -266,7 +266,7 @@ public class NameCellComponent extends JPanel {
 		NameCellComponent component = getUninitializedComponent(false);
 
 		component.setOffline(false);
-		CellUtility.setRendererAppearance(table, isSelected, hasFocus, row, column, component);
+		CellUtility.setAppearance(table, isSelected, hasFocus, row, column, component);
 		// row-grid overlay is applied centrally in CellUtility.setAppearance (issue #349)
 		CommonSpreadSheetModel model = (CommonSpreadSheetModel) table.getModel();
 		component.setupNode(model, model.getNode(row), value, isSelected);
