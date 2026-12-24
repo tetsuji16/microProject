@@ -317,6 +317,17 @@ public class DocumentFrame extends NamedFrame implements
 		statusBar.setZoom(index, count, scale);
 	}
 
+	/** Shows the timescale zoom only while an upper or lower view has a timescale. */
+	void refreshStatusBarViews() {
+		statusBar.showViews(activeTopView, activeBottomView);
+	}
+
+	/** Recounts after a top view switch, which emits no selection event of its own. */
+	void refreshStatusBarSelection() {
+		SpreadSheet sheet = getTopSpreadSheet();
+		statusBar.showSelection(sheet == null ? List.of() : sheet.getSelectedNodes(), activeTopView);
+	}
+
 	private void setMainView(boolean activate) {
 		// The previous main view lives inside the previous inspector split. Remove that split:
 		// BorderLayout keeps only the newest CENTER child in layout, so a stale split would stay
@@ -348,6 +359,7 @@ public class DocumentFrame extends NamedFrame implements
 		add(taskInspectorSplit, BorderLayout.CENTER);
 		add(statusBar, BorderLayout.SOUTH);
 		updateStatusBarZoom();
+		refreshStatusBarViews();
 
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
@@ -1474,6 +1486,8 @@ public class DocumentFrame extends NamedFrame implements
 		activeTopView.onActivate(false);
 		activeTopView = null;
 		toggleMinWidth();
+		refreshStatusBarViews();
+		refreshStatusBarSelection();
 		refreshUndoButtons();
 		if (ownsSharedViewControls()) {
 			refreshSharedViewType();
@@ -1635,7 +1649,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskTextFormat.applyFormatPainterToSelection(e);
 		lastSelectionEvent=e;
 		syncTaskStateToggles();
-		statusBar.setSelectedCount(DocumentStatusBar.selectedTaskCount(e.getNodes()));
+		statusBar.showSelection(e.getNodes(), activeTopView);
 		Component bottom = mainView.getBottomComponent();
 		if (bottom instanceof TaskFormView)
 			refreshTaskFormSelection();

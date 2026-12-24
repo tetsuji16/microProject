@@ -220,7 +220,6 @@ import com.microproject.ribbon.CommandId;
  */
 public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowStateListener,  SelectionNodeListener, ObjectEvent.Listener, ProjectMenuActionMap, MenuActionConstants, SavableToWorkspace {
 	private static final Logger logger = Logger.getLogger(GraphicManager.class.getName());
-	private static final String WORKSPACE_CONFLICT_STATUS = "Workspace saving did not complete. Local and shared layouts are preserved; resolve the conflict before retrying.";
 	private static final String UI_DEBUG_PROPERTY = "microproject.ui.debug";
 	private static final String ACTION_CANCEL_FORMAT_PAINTER = "CancelFormatPainter";
 	private RibbonCommandResult lastRibbonCommandResult;
@@ -935,7 +934,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		DocumentFrame frame = getFrameForProject(project);
 		if (frame != null && session.hasWorkspaceConflictNotice()) {
-			frame.statusBar.setMessage(WORKSPACE_CONFLICT_STATUS);
+			frame.statusBar.setMessage(Messages.getString("StatusBar.WorkspaceConflict"));
 		}
 		if (restoreSavedWorkspace && frame != null && project.getCollaborationWorkspace() != null) {
 			frame.restoreWorkspace(project.getCollaborationWorkspace(), SavableToWorkspace.VIEW);
@@ -984,9 +983,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			project.setCollaborationWorkspace(workspace);
 			boolean saved = session.saveWorkspace(workspace);
 			if (session.hasWorkspaceConflictNotice()) {
-				frame.statusBar.setMessage(WORKSPACE_CONFLICT_STATUS);
+				frame.statusBar.setMessage(Messages.getString("StatusBar.WorkspaceConflict"));
 			} else if (saved) {
-				frame.statusBar.clearMessageIfEquals(WORKSPACE_CONFLICT_STATUS);
+				frame.statusBar.clearMessageIfEquals(Messages.getString("StatusBar.WorkspaceConflict"));
 			}
 		}
 	}
@@ -1051,7 +1050,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				session.afterExternalProjectRefreshFailure();
 				if (session.shouldWarnExternalProjectRefreshFailure()) {
 					DocumentFrame frame = getFrameForProject(project);
-					if (frame != null) frame.statusBar.setMessage("Collaboration locks could not be checked; external refresh will retry.");
+					if (frame != null) frame.statusBar.setMessage(Messages.getString("StatusBar.ExternalRefreshLocksUnchecked"));
 				}
 				logger.log(Level.FINE, "External project refresh deferred because collaboration locks could not be checked for " + fileName, leaseCheckFailure);
 				return;
@@ -1078,10 +1077,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				logger.log(Level.WARNING, "External project refresh failed for " + fileName + " ("
 					+ result.getLoadStatus() + ")", result.getLoadFailure());
 				if (session == null || session.shouldWarnExternalProjectRefreshFailure()) {
-					String message = "External refresh failed (" + result.getLoadStatus() + "); change remains pending.";
 					DocumentFrame frame = getFrameForProject(project);
 					if (result.getLoadStatus() == ProjectMergeService.LoadStatus.TRANSIENT_FAILURE && frame != null) {
-						frame.statusBar.setMessage(message + " Retrying.");
+						frame.statusBar.setMessage(Messages.getString("StatusBar.ExternalRefreshRetrying"));
 					} else {
 						Alert.warn("The external project could not be refreshed (" + result.getLoadStatus()
 							+ "). The change remains pending; retry or save a copy.");
@@ -1095,7 +1093,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame frame = getFrameForProject(project);
 			if (frame != null) {
 				if (refreshLease != null && !refreshLease.getDirtyLostTaskIds().isEmpty()) {
-					frame.statusBar.setMessage("Unsaved changes remain on task(s) after a collaboration lock expired; external refresh kept them. Reacquire the lock and save or use Save Copy.");
+					frame.statusBar.setMessage(Messages.getString("StatusBar.ExternalRefreshKeptUnsaved"));
 				} else {
 					frame.statusBar.setMessage(null);
 				}
@@ -5188,7 +5186,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					refreshSaveStatus(true);
 					CollaborationSession savedSession = savedProject.getCollaborationSession();
 					if (frame != null && savedSession != null && savedSession.hasAmbiguousWorkspaceFallback()) {
-						frame.statusBar.setMessage("The project was saved, but workspace recovery remains unresolved. Both workspace copies were preserved.");
+						frame.statusBar.setMessage(Messages.getString("StatusBar.WorkspaceRecoveryUnresolved"));
 					}
 					Runnable continuation = afterSaveNewProject;
 					afterSaveNewProject = null;
