@@ -1369,6 +1369,8 @@ public final class FlatUiSupport {
 			BorderFactory.createEmptyBorder(compactSpacing(), sectionSpacing(), compactSpacing(), sectionSpacing())));
 	}
 
+	private static final String DIALOG_BUTTON_PROPERTY = "MicroProject.dialogButton";
+
 	public static void styleDialogButton(AbstractButton button, boolean primary) {
 		if (button == null)
 			return;
@@ -1397,6 +1399,12 @@ public final class FlatUiSupport {
 		int height = Math.max(preferred.height, dialogButtonHeight());
 		button.setPreferredSize(new Dimension(width, height));
 		button.setMinimumSize(new Dimension(92, height));
+		button.putClientProperty(DIALOG_BUTTON_PROPERTY, Boolean.TRUE);
+	}
+
+	/** Whether {@link #styleDialogButton} has given the button its size and colors. */
+	public static boolean isDialogButton(AbstractButton button) {
+		return Boolean.TRUE.equals(button.getClientProperty(DIALOG_BUTTON_PROPERTY));
 	}
 
 	public static void applyTableHeaderStyle(JComponent component) {

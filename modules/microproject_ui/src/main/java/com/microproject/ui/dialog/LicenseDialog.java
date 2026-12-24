@@ -78,6 +78,12 @@ public final class LicenseDialog extends AbstractDialog {
 			Messages.getString("LicenseDialog.License")), Dialog.ModalityType.APPLICATION_MODAL);
 	}
 
+	/** The page is only read, so there is nothing to cancel. */
+	@Override
+	protected boolean hasCloseButton() {
+		return true;
+	}
+
 	static String buildDialogTitle(String applicationTitle, String licenseTitle) {
 		if (licenseTitle == null || licenseTitle.isBlank()) {
 			return applicationTitle;
