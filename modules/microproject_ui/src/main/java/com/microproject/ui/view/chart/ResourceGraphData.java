@@ -369,8 +369,8 @@ public final class ResourceGraphData {
 			x[i] = dates[i];
 
 		List<Series> list = new ArrayList<>(4);
-		boolean showsAllocated = type != GraphType.OVERALLOCATION;
-		if (showsAllocated) {
+		GraphType plotted = type == null ? GraphType.PEAK_UNITS : type;
+		if (plotted.plotsAllocated()) {
 			double[] plottedFiltered = filtered;
 			double[] plottedResource = resource;
 			if (stackable && stackSelected) {
@@ -385,9 +385,7 @@ public final class ResourceGraphData {
 				list.add(new Series(Item.ALLOCATED_RESOURCE, x, plottedResource, resource));
 			}
 		}
-		boolean showsOver = type == GraphType.PEAK_UNITS || type == GraphType.WORK || type == GraphType.CUMULATIVE_WORK
-			|| type == GraphType.OVERALLOCATION || type == GraphType.PERCENT_ALLOCATION || type == null;
-		if (showsOver) {
+		if (plotted.plotsOverallocated()) {
 			list.add(positiveOnly(Item.OVERALLOCATED_FILTERED, x, overFiltered));
 			list.add(positiveOnly(Item.OVERALLOCATED_RESOURCE, x, overResource));
 		}
@@ -406,7 +404,7 @@ public final class ResourceGraphData {
 				lineY[2 * i + 1] = previous;
 			}
 		}
-		return new ResourceGraphData(type == null ? GraphType.PEAK_UNITS : type, kind, list, lineX, lineY);
+		return new ResourceGraphData(plotted, kind, list, lineX, lineY);
 	}
 
 	/**

@@ -405,8 +405,11 @@ public class ChartInfo implements Serializable, SelectionNodeListener, ScheduleE
 
 	/** Re-plots the graph after its settings changed. */
 	public void resourceGraphSettingsChanged() {
-		if (chartPanel != null && isResourceGraph())
+		if (chartPanel != null && isResourceGraph()) {
+			if (chartLegend != null)
+				chartLegend.refreshResourceGraphEntries();
 			updateChart(tasks, resources);
+		}
 	}
 
 	public void setWork(boolean work) {

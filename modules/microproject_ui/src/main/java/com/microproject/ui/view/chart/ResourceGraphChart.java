@@ -98,7 +98,7 @@ public final class ResourceGraphChart {
 				renderer = renderer(style.showAs());
 			}
 			if (style.showAs() == ShowAs.STEP_LINE || style.showAs() == ShowAs.LINE)
-				renderer.setSeriesStroke(0, series.item().isOverallocated() ? OVERALLOCATED_STROKE : PredefinedStroke.LARGE_FRAMED);
+				renderer.setSeriesStroke(0, isDashed(series.item(), style.showAs()) ? OVERALLOCATED_STROKE : PredefinedStroke.LARGE_FRAMED);
 			plot.setRenderer(index, renderer);
 			index++;
 		}
@@ -176,6 +176,11 @@ public final class ResourceGraphChart {
 		double barCenter = slotCenter + (center - slotCenter) * overlap;
 		double barWidth = width * (1D / Math.max(1, count) + (1D - 1D / Math.max(1, count)) * overlap);
 		return barCenter + barWidth / 2D;
+	}
+
+	/** The heavy lines of the overallocation are dashed, so that the availability line stays visible under them. */
+	static boolean isDashed(ResourceGraphSettings.Item item, ShowAs showAs) {
+		return item.isOverallocated() && (showAs == ShowAs.LINE || showAs == ShowAs.STEP_LINE);
 	}
 
 	static boolean isLineOnly(ShowAs showAs) {

@@ -257,7 +257,6 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		workTraces = getListInstance(false);
 		tracesList = workTraces; // start off work
 		tracesScrollPane = new JScrollPane(workTraces);
-		workTraces.setVisibleRowCount(HasTimeDistributedData.tracesCount);
 
 		if (simple) {
 			chartInfo.setTraces(fields);
@@ -270,9 +269,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 					chartInfo.setSelectedOnTop(e.getStateChange() == ItemEvent.SELECTED);
 					Object[] traces = getFields(false);
 			    	chartInfo.setTraces(traces);
-					workTraces = getListInstance(false);
-					tracesScrollPane.getViewport().add(workTraces);
-					workTraces.setVisibleRowCount(HasTimeDistributedData.tracesCount);
+					refreshResourceGraphEntries();
 				}
 			});
 			selectedOnTop.setSelected(chartInfo.isSelectedOnTop()); // start off as histogram
@@ -280,6 +277,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 			return;
 		}
 
+		workTraces.setVisibleRowCount(HasTimeDistributedData.tracesCount);
 		costTraces = getListInstance(true);		
 		cumulative = new JCheckBox(Messages.getString("Text.Cumulative")); //$NON-NLS-1$
 		cumulative.setSelected(chartInfo.isCumulative()); // start off as histogram
@@ -364,12 +362,13 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	         int index,    // cell index
 	         boolean iss,  // is selected
 	         boolean chf) { // cell has focus?
-	   		setText(value.toString());
+			setText(legendText(value));
 			setBackground(list.getBackground());
 			setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
-			Color color = chartInfo.isResourceGraph() ? chartInfo.getResourceGraphSettings().getDisplayColor(value)
-				: ChartHelper.getColorForField(value);
-			setIcon(new LegendSwatch(color, HasTimeDistributedData.AVAILABILITY.equals(value), iss));
+			ResourceGraphSettings settings = chartInfo.getResourceGraphSettings();
+			setIcon(chartInfo.isResourceGraph()
+				? new LegendSwatch(settings.getDisplayColor(value), settings.isLine(value), settings.isDashed(value), true)
+				: new LegendSwatch(ChartHelper.getColorForField(value), HasTimeDistributedData.AVAILABILITY.equals(value), false, iss));
 			setIconTextGap(6);
 			Border focus = chf ? UIManager.getBorder("List.focusCellHighlightBorder") : null; //$NON-NLS-1$
 			setBorder(focus != null ? focus : BorderFactory.createEmptyBorder(1, 4, 1, 4));
@@ -377,8 +376,26 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	   }
 	}
 
-	/** Sample of a series: a filled box or a line while the series is shown, an empty box while it is hidden. */
-	record LegendSwatch(Color color, boolean line, boolean shown) implements Icon {
+	/** The overallocation of one resource is marked with the name the legend uses for that resource's own work. */
+	private static String legendText(Object entry) {
+		if (entry == ResourceGraphSettings.Item.OVERALLOCATED_FILTERED)
+			return HasTimeDistributedData.OVERALLOCATED.toString();
+		if (entry == ResourceGraphSettings.Item.OVERALLOCATED_RESOURCE)
+			return HasTimeDistributedData.OVERALLOCATED + " (" + HasTimeDistributedData.SELECTED + ")"; //$NON-NLS-1$ //$NON-NLS-2$
+		return entry.toString();
+	}
+
+	/** Lists what the resource graph draws with its current settings; the traces of the chart stay as they are. */
+	void refreshResourceGraphEntries() {
+		if (workTraces == null)
+			return;
+		setListFields(workTraces, false);
+		tracesScrollPane.revalidate();
+		tracesScrollPane.repaint();
+	}
+
+	/** Sample of a series: a filled box or a solid or dashed line while the series is shown, an empty box while it is hidden. */
+	record LegendSwatch(Color color, boolean line, boolean dashed, boolean shown) implements Icon {
 		@Override
 		public int getIconWidth() {
 			return 14;
@@ -397,7 +414,10 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 				return;
 			}
 			g.setColor(color);
-			if (line)
+			if (dashed) {
+				g.fillRect(x, y + getIconHeight() / 2 - 1, 6, 3);
+				g.fillRect(x + getIconWidth() - 6, y + getIconHeight() / 2 - 1, 6, 3);
+			} else if (line)
 				g.fillRect(x, y + getIconHeight() / 2 - 1, getIconWidth(), 3);
 			else
 				g.fillRect(x, y, getIconWidth(), getIconHeight());
@@ -460,11 +480,10 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
  	}
 	
 	private void setListFields(JList<Object> list, boolean cost) {
-		Object[] items = getFields(cost);
+		Object[] items = simple ? chartInfo.getResourceGraphSettings().legendEntries(getFields(cost)) : getFields(cost);
 		list.setListData(items);
 		list.setVisibleRowCount(items.length);
 		if (simple) {
-			list.setSelectionInterval(0,items.length);
 			list.setEnabled(false); // in simple mode, no selection allowed
 		}
 	}

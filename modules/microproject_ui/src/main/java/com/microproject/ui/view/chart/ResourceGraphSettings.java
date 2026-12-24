@@ -11,7 +11,9 @@ import java.awt.Paint;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.TexturePaint;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -33,6 +35,22 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 		/** Resource bundle key of the display name. */
 		public String messageKey() {
 			return "ResourceGraph.type." + name();
+		}
+
+		/** Whether this graph plots the work of the resources, and not only what exceeds the availability. */
+		boolean plotsAllocated() {
+			return this != OVERALLOCATION;
+		}
+
+		boolean plotsOverallocated() {
+			return switch (this) {
+				case PEAK_UNITS, WORK, CUMULATIVE_WORK, OVERALLOCATION, PERCENT_ALLOCATION -> true;
+				default -> false;
+			};
+		}
+
+		boolean plotsAvailabilityLine() {
+			return plotsOverallocated() && this != OVERALLOCATION;
 		}
 	}
 
@@ -169,12 +187,51 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 		return isDefaultColor(item) ? ChartHelper.getColorForField(item.field()) : new Color(getStyle(item).rgb());
 	}
 
-	/** Color of the item that a legend entry stands for. */
-	Color getDisplayColor(Object field) {
+	/** The item that a legend entry stands for, or null for the availability line. */
+	private static Item legendItem(Object entry) {
+		if (entry instanceof Item item)
+			return item;
 		for (Item item : new Item[] { Item.ALLOCATED_FILTERED, Item.ALLOCATED_RESOURCE })
-			if (item.field().equals(field))
-				return getDisplayColor(item);
-		return ChartHelper.getColorForField(field);
+			if (item.field().equals(entry))
+				return item;
+		return null;
+	}
+
+	/** Color of the item that a legend entry stands for. */
+	Color getDisplayColor(Object entry) {
+		Item item = legendItem(entry);
+		return item == null ? ChartHelper.getColorForField(entry) : getDisplayColor(item);
+	}
+
+	/** Whether the legend entry stands for something drawn as a line. */
+	boolean isLine(Object entry) {
+		Item item = legendItem(entry);
+		return item == null || ResourceGraphChart.isLineOnly(getStyle(item).showAs());
+	}
+
+	/** Whether the legend entry stands for something drawn as a dashed line. */
+	boolean isDashed(Object entry) {
+		Item item = legendItem(entry);
+		return item != null && ResourceGraphChart.isDashed(item, getStyle(item).showAs());
+	}
+
+	/** The legend entries of what the graph draws now: those of the given fields, then the overallocations. */
+	Object[] legendEntries(Object[] fields) {
+		List<Object> entries = new ArrayList<>();
+		for (Object field : fields) {
+			Item item = legendItem(field);
+			if (item == null ? showAvailabilityLine && graphType.plotsAvailabilityLine()
+					: graphType.plotsAllocated() && isShown(item))
+				entries.add(field);
+		}
+		for (Item item : Item.values())
+			if (item.isOverallocated() && graphType.plotsOverallocated() && isShown(item))
+				entries.add(item);
+		return entries.toArray();
+	}
+
+	private boolean isShown(Item item) {
+		return getStyle(item).showAs() != ShowAs.DO_NOT_SHOW;
 	}
 
 	public BarStyle getStyle(Item item) {
