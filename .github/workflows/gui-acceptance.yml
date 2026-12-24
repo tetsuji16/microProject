@@ -93,13 +93,13 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat :microproject_ui:guiScreenReview --continue --console=plain
 
-      - name: Get the pictures of the last weekly run
+      - name: Get the pictures of the last run on master
         if: ${{ !cancelled() }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runs = gh run list --repo $env:GITHUB_REPOSITORY --workflow gui-acceptance.yml --branch master --event schedule --status completed --limit 5 --json databaseId --jq '.[].databaseId'
+          $runs = gh run list --repo $env:GITHUB_REPOSITORY --workflow gui-acceptance.yml --branch master --status completed --limit 10 --json databaseId --jq '.[].databaseId'
           foreach ($run in $runs) {
             gh run download $run --repo $env:GITHUB_REPOSITORY --name screen-review --dir "$env:RUNNER_TEMP/screen-review-before"
             if ($LASTEXITCODE -eq 0) { Write-Host "Comparing with run $run"; break }
