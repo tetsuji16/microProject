@@ -182,7 +182,6 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		robot.setAutoDelay(40);
 		Rectangle primaryBounds = window.getBounds();
 		java.util.concurrent.atomic.AtomicBoolean windowClosingReached = new java.util.concurrent.atomic.AtomicBoolean();
-		boolean windowsCloseRoute = System.getProperty("os.name", "").startsWith("Windows");
 		SwingUtilities.invokeAndWait(() -> window.addWindowListener(new WindowAdapter() {
 			@Override public void windowClosing(WindowEvent event) { windowClosingReached.set(true); }
 		}));
@@ -193,11 +192,7 @@ class DefaultFrameManagerGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(window::isActive,
 			"original primary window did not become active before its physical close route");
 		try {
-			if (windowsCloseRoute) {
-				postWindowsCloseToOwnedFrame(window);
-			} else {
-				WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");
-			}
+			WindowAcceptanceAssertions.clickNativeTitleButton(robot, window, "Close");
 			GuiAcceptanceSupport.await(windowClosingReached::get,
 				"the original primary did not receive WINDOW_CLOSING from the physical close route");
 			GuiAcceptanceSupport.await(() -> desktopWindowManager.getIndependentWindowCount() == 1
@@ -238,7 +233,6 @@ class DefaultFrameManagerGuiAcceptanceTest {
 					+ "; primaryBounds=" + primaryBounds
 					+ "; screen=" + window.getGraphicsConfiguration().getBounds()
 					+ "; defaultTransform=" + window.getGraphicsConfiguration().getDefaultTransform()
-					+ "; close route=" + (windowsCloseRoute ? "Windows owned HWND WM_CLOSE" : "native Close button")
 					+ "; physical windowClosing reached JFrame=" + windowClosingReached.get()
 					+ "; promotion predicates={independentWindowCount==1:" + (desktopWindowManager.getIndependentWindowCount() == 1)
 					+ ", originalRemoved:" + !desktopWindowManager.getAllFrames().contains(frames[0])
@@ -266,50 +260,6 @@ class DefaultFrameManagerGuiAcceptanceTest {
 			assertTrue(frames[1].isActive());
 			assertFalse(frames[2].isActive());
 		});
-	}
-
-	/** Post the native close message to this test's unique, process-owned top-level frame. */
-	private static void postWindowsCloseToOwnedFrame(JFrame frame) throws Exception {
-		String[] title = new String[1];
-		SwingUtilities.invokeAndWait(() -> {
-			assertTrue(frame.isShowing() && frame.isActive(), "original primary must still be active");
-			title[0] = frame.getTitle();
-			assertTrue(title[0].contains("Focus Primary "), "unexpected original primary title: " + title[0]);
-		});
-		try (var arena = java.lang.foreign.Arena.ofConfined()) {
-			var linker = java.lang.foreign.Linker.nativeLinker();
-			var user32 = java.lang.foreign.SymbolLookup.libraryLookup("user32", arena);
-			var address = java.lang.foreign.ValueLayout.ADDRESS;
-			var integer = java.lang.foreign.ValueLayout.JAVA_INT;
-			var word = java.lang.foreign.ValueLayout.JAVA_LONG;
-			var find = linker.downcallHandle(user32.findOrThrow("FindWindowW"),
-				java.lang.foreign.FunctionDescriptor.of(address, address, address));
-			var pidOf = linker.downcallHandle(user32.findOrThrow("GetWindowThreadProcessId"),
-				java.lang.foreign.FunctionDescriptor.of(integer, address, address));
-			var titleOf = linker.downcallHandle(user32.findOrThrow("GetWindowTextW"),
-				java.lang.foreign.FunctionDescriptor.of(integer, address, address, integer));
-			var visible = linker.downcallHandle(user32.findOrThrow("IsWindowVisible"),
-				java.lang.foreign.FunctionDescriptor.of(integer, address));
-			var post = linker.downcallHandle(user32.findOrThrow("PostMessageW"),
-				java.lang.foreign.FunctionDescriptor.of(integer, address, integer, word, word));
-			var encoding = java.nio.charset.StandardCharsets.UTF_16LE;
-			var expected = arena.allocateFrom(title[0], encoding);
-			var hwnd = (java.lang.foreign.MemorySegment) find.invokeExact(java.lang.foreign.MemorySegment.NULL, expected);
-			assertTrue(hwnd.address() != 0L, "no native top-level window with exact title " + title[0]);
-			var actual = arena.allocate(2L * (title[0].length() + 2), 2);
-			assertEquals(title[0].length(), (int) titleOf.invokeExact(hwnd, actual, title[0].length() + 2));
-			assertEquals(title[0], actual.getString(0, encoding), "native title must identify the exact fixture");
-			assertTrue((int) visible.invokeExact(hwnd) != 0, "owned HWND must still be visible");
-			var pid = arena.allocate(integer);
-			assertTrue((int) pidOf.invokeExact(hwnd, pid) != 0, "could not resolve HWND owner PID");
-			assertEquals(ProcessHandle.current().pid(), Integer.toUnsignedLong(pid.get(integer, 0)),
-				"do not post WM_CLOSE to a different process");
-			assertTrue((int) post.invokeExact(hwnd, 0x0010, 0L, 0L) != 0, "WM_CLOSE was not posted");
-		} catch (RuntimeException | Error e) {
-			throw e;
-		} catch (Throwable e) {
-			throw new AssertionError("Could not close the exact owned Windows frame", e);
-		}
 	}
 
 	private static void clickWindowCenter(Robot robot, JFrame target) {
