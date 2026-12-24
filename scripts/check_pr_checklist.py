@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -233,9 +234,25 @@ def check_criteria(issue_number: int, criteria: list[str], items: list[Item], ki
 	return problems
 
 
-def gh_json(path: str) -> object:
-	output = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, encoding="utf-8").stdout
-	return json.loads(output)
+GH_API_ATTEMPTS = 3
+GH_API_RETRY_DELAYS = (1, 2)
+
+
+def gh_json(path: str, sleep=time.sleep) -> object:
+	"""Return the JSON of `gh api <path>`, calling it again after a transient failure.
+
+	A non-zero exit is retried after 1 and then 2 seconds, up to three calls in all.
+	When every call fails, the error message carries the last standard error of `gh`.
+	"""
+	command = ["gh", "api", path]
+	for attempt in range(1, GH_API_ATTEMPTS + 1):
+		result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+		if result.returncode == 0:
+			return json.loads(result.stdout)
+		if attempt < GH_API_ATTEMPTS:
+			sleep(GH_API_RETRY_DELAYS[attempt - 1])
+	stderr = (result.stderr or "").strip() or "(標準エラーなし)"
+	raise RuntimeError("`gh api %s` が %d 回とも失敗した（終了コード %d）: %s" % (path, GH_API_ATTEMPTS, result.returncode, stderr))
 
 
 def fetch_issue(repo: str, number: int) -> tuple[str, list[str]]:

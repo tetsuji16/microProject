@@ -1,5 +1,7 @@
+import subprocess
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -172,6 +174,38 @@ class CheckPrChecklistTest(unittest.TestCase):
 		body = BUNDLE.replace("Closes #11", "Refs #11")
 		self.assertTrue(any("Closes #N" in p for p in bundle_problems(body)))
 
+
+def completed(returncode, stdout="", stderr=""):
+	return subprocess.CompletedProcess(["gh", "api", "x"], returncode, stdout, stderr)
+
+
+class GhJsonRetryTest(unittest.TestCase):
+	def test_a_failed_first_call_is_retried_and_the_second_result_is_returned(self):
+		calls = [completed(1, stderr="HTTP 502: Bad Gateway"), completed(0, stdout='{"body": "second"}')]
+		waits = []
+		with mock.patch.object(checklist.subprocess, "run", side_effect=calls) as run:
+			self.assertEqual({"body": "second"}, checklist.gh_json("repos/o/r/pulls/1", sleep=waits.append))
+		self.assertEqual(2, run.call_count)
+		self.assertEqual([1], waits)
+
+	def test_three_failed_calls_raise_with_the_last_standard_error(self):
+		calls = [completed(1, stderr="first error"), completed(1, stderr="second error"),
+			completed(1, stderr="HTTP 503: Service Unavailable (https://api.github.com/repos/o/r/pulls/1)")]
+		waits = []
+		with mock.patch.object(checklist.subprocess, "run", side_effect=calls) as run:
+			with self.assertRaises(RuntimeError) as raised:
+				checklist.gh_json("repos/o/r/pulls/1", sleep=waits.append)
+		self.assertEqual(3, run.call_count)
+		self.assertEqual([1, 2], waits)
+		self.assertIn("HTTP 503: Service Unavailable", str(raised.exception))
+		self.assertIn("repos/o/r/pulls/1", str(raised.exception))
+
+	def test_a_successful_first_call_does_not_wait(self):
+		waits = []
+		with mock.patch.object(checklist.subprocess, "run", return_value=completed(0, stdout="[]")) as run:
+			self.assertEqual([], checklist.gh_json("repos/o/r/issues/1/comments", sleep=waits.append))
+		self.assertEqual(1, run.call_count)
+		self.assertEqual([], waits)
 
 if __name__ == "__main__":
 	unittest.main()
