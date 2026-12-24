@@ -119,11 +119,8 @@ def receipt(raw, cwd, library, args):
     require(normalized(values["cwd"][0]) == normalized(cwd), f"Caller cwd changed: {values['cwd']!r}")
     require(values["arg"] == list(args), f"Incorrect Java arguments: {values['arg']!r}")
     library_path = values["classpath"][0].split(os.pathsep)
-    require([normalized(p) for p in library_path[:2]] == [
-        normalized(library / "microproject_ui.jar"), normalized(library / "jgoodies-forms-1.9.0.jar")
-    ], f"UI compatibility JAR order changed: {library_path!r}")
-    require(normalized(library / "probe-other.jar") in [normalized(p) for p in library_path[2:]],
-            f"Classpath wildcard no longer includes other dependencies: {library_path!r}")
+    require(sorted(normalized(p) for p in library_path) == sorted(normalized(p) for p in library.glob("*.jar")),
+            f"The class path does not list exactly the installed JARs: {library_path!r}")
     required_jvm = {"--enable-native-access=ALL-UNNAMED", "-XX:-UsePerfData"}
     require(required_jvm.issubset(values["jvm"]), f"Missing JVM options: {values['jvm']!r}")
     return values
@@ -179,9 +176,11 @@ def verify(root, distribution, bash, temp, prefix):
     require_empty_temp(launcher_temp, "Before any launcher command")
     with ZipFile(lib / "microproject_ui.jar", "w") as jar:
         jar.write(classes / "com/microproject/ui/app/Main.class", "com/microproject/ui/app/Main.class")
-    for name in ("jgoodies-forms-1.9.0.jar", "probe-other.jar"):
-        with ZipFile(lib / name, "w"):
-            pass
+    # The generated Unix launcher names every JAR, so the fixture holds an empty one for each.
+    for installed in (distribution / "lib").glob("*.jar"):
+        if installed.name != "microproject_ui.jar":
+            with ZipFile(lib / installed.name, "w"):
+                pass
 
     def test_unix_route(wrapper, entry, cwd, status, case_env):
         if wrapper == "launch_noexec.sh":

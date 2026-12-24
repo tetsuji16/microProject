@@ -1,7 +1,10 @@
 dependencies {
     implementation(project(":microproject_contrib"))
     implementation(project(":microproject_core"))
-    implementation(libs.mpxj)
+    implementation(libs.mpxj) {
+        // Only the org.mpxj.explorer desktop tool uses this, and the application never opens it.
+        exclude(module = "jgoodies-binding")
+    }
     implementation(libs.bundles.jaxb)
     implementation(libs.bundles.jackson3)
     implementation(libs.commons.lang3)

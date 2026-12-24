@@ -111,8 +111,8 @@ No orphan window, missing ribbon, stale active frame, or inconsistent title.
 
 - Establish a shared dialog form/layout policy that honors preferred component
   height and viewport bounds.
-- Keep the bundled `DefaultFormBuilder.nextLine(int)` grid-row contract aligned
-  with JGoodies: subtracting one from `nextLine(2)` places controls on the
+- Keep the grid-row contract of `com.microproject.ui.layout.DefaultFormBuilder.nextLine(int)`:
+  `nextLine(2)` advances two grid rows. Subtracting one places controls on the
   `3dlu` spacer track, clipping text across unrelated dialogs. Update callers
   that follow a separator, because `addSeparator()` already advances once.
 - In Recurring Task, keep the two end-condition choices and their controls in

@@ -18,7 +18,6 @@ dependencies {
 	// through the core module.
 	implementation(libs.commons.lang3)
 	implementation(libs.commons.text)
-	implementation(libs.forms)
 	implementation(libs.flatlaf)
 	implementation(libs.flatlaf.extras)
 	// Approved exception to the dependency policy (issue #1978): the date
@@ -47,29 +46,14 @@ application {
 
 tasks.named<CreateStartScripts>("startScripts") {
     doLast {
-        val scriptDir = requireNotNull(outputDir) { "startScripts outputDir must be configured" }
-        val scriptName = requireNotNull(applicationName) { "startScripts applicationName must be configured" }
-        val candidates = listOf(scriptName, "$scriptName.bat")
-        for (candidate in candidates) {
-            val scriptFile = scriptDir.resolve(candidate)
-            if (!scriptFile.isFile) continue
-            val original = scriptFile.readText(Charsets.UTF_8)
-            val isWindows = candidate.endsWith(".bat")
-            val prefix = if (isWindows) "%APP_HOME%\\lib\\" else "\$APP_HOME/lib/"
-            // microproject_ui.jar contains the compatibility DefaultFormBuilder.
-            // It must precede the bundled JGoodies jars, which expose an older
-            // binary-incompatible implementation of the same class.
-            val separator = if (isWindows) ";" else ":"
-            val classpathValue = "${prefix}microproject_ui.jar${separator}${prefix}jgoodies-forms-1.9.0.jar${separator}${prefix}*"
-            val updated = original.replace(Regex("""(?m)^set CLASSPATH=.*$""")) {
-                "set CLASSPATH=$classpathValue"
-            }.replace(Regex("""(?m)^CLASSPATH=.*$""")) {
-                "CLASSPATH=$classpathValue"
-            }
-            if (updated != original) {
-                scriptFile.writeText(updated, Charsets.UTF_8)
-            }
-        }
+        // cmd.exe stops at a command line of 8191 characters. Naming every jar passes that
+        // limit once the install folder's path is about 110 characters long, so the Windows
+        // script uses the wildcard. The Unix script keeps the list that Gradle writes.
+        val script = windowsScript
+        val original = script.readText(Charsets.UTF_8)
+        val classpathLine = Regex("""(?m)^set CLASSPATH=.*$""")
+        check(classpathLine.containsMatchIn(original)) { "No CLASSPATH line in $script" }
+        script.writeText(original.replace(classpathLine) { "set CLASSPATH=%APP_HOME%\\lib\\*" }, Charsets.UTF_8)
     }
 }
 
@@ -166,10 +150,7 @@ fun Test.configureGuiRun(onlyClass: String?) {
     enabled = true
     dependsOn(tasks.installDist)
     testClassesDirs = guiTestSourceSet.output.classesDirs
-	// The installed desktop launcher intentionally puts microproject_ui.jar before
-	// jgoodies-forms so the bundled DefaultFormBuilder compatibility shim wins.
-	// Keep the GUI acceptance runtime in that same order; otherwise dialog tests
-	// exercise the incompatible library class rather than the shipped application.
+	// Run GUI acceptance against the packaged jar, as the installed launcher does.
 	classpath = files(tasks.jar).plus(guiTestSourceSet.runtimeClasspath)
 	useJUnitPlatform()
 	val guiTestSuite = providers.gradleProperty("guiTestSuite").orElse("full").get()
