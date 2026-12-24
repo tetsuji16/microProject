@@ -1,6 +1,6 @@
 {
 	"name": "insert-delete-task",
-	"description": "Insert a row, name it so it becomes a task, then delete that task again.",
+	"description": "Insert a row above the selected one, name it so it becomes a task, then delete that task again.",
 	"fixture": {
 		"tasks": [
 			{ "name": "A", "durationDays": 1 },
@@ -12,9 +12,9 @@
 		{ "expect": { "project.taskCount": 3 } },
 		{ "select": { "rows": [2] } },
 		{ "command": "RibbonInsert" },
-		{ "expect": { "project.taskCount": 3, "task#2.name": "B", "task#4.name": "C" } },
-		{ "edit": { "row": 3, "field": "Field.name", "text": "Inserted" } },
-		{ "expect": { "project.taskCount": 4, "task#3.name": "Inserted", "task#4.name": "C" } },
+		{ "expect": { "project.taskCount": 3, "task#1.name": "A", "task#3.name": "B", "task#4.name": "C" } },
+		{ "edit": { "row": 2, "field": "Field.name", "text": "Inserted" } },
+		{ "expect": { "project.taskCount": 4, "task#2.name": "Inserted", "task#3.name": "B", "task#4.name": "C" } },
 		{ "select": { "tasks": ["Inserted"] } },
 		{ "command": "RibbonDelete" },
 		{ "expect": { "project.taskCount": 3, "task#2.name": "B", "task#3.name": "C", "errors": 0 } }

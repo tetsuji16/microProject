@@ -39,8 +39,10 @@ import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
 import com.microproject.ui.dialog.ResourceInformationDialog;
 import com.microproject.job.JobQueue;
 import com.microproject.session.SessionFactory;
@@ -255,6 +257,18 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 				throw new AssertionError(failure);
 			}
 		}, "the physical Gantt command did not restore the task sheet");
+	}
+
+	/** Drawing Properties applies to one selected drawing, so it needs a drawing first. */
+	void selectNewDrawing() throws Exception {
+		clickRow(0);
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = manager.getCurrentFrame().getProject();
+			Task task = project.getTasks().iterator().next();
+			GanttDrawing drawing = project.getGanttDrawings().add(project, GanttDrawing.Kind.RECTANGLE, task.getUniqueId(),
+				GanttDrawing.AnchorSide.START, 0, 0, 40, 10, 0xff000000, 0xffffffff, "");
+			manager.getCurrentFrame().getGanttView().getGantt().selectDrawing(drawing.id());
+		});
 	}
 
 	/** Gives commands that require a persisted peer project the real saved-project precondition. */

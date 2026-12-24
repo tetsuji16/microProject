@@ -216,6 +216,45 @@ class ScaledScrollPaneTest {
 		});
 	}
 
+	/** A usage view widens the shared time axis, may extend it, and narrows it again when it closes (#3036). */
+	@Test
+	void scaleChangesOfTheSharedTimeAxisKeepTheLeftDateAndTheRange() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undoController = new DataFactoryUndoController();
+			var resourcePool = ResourcePool.createRourcePool("scaled-scroll-pane-shared-axis-test", undoController);
+			var project = Project.createProject(resourcePool, undoController);
+			var coord = new CoordinatesConverter(project);
+			var component = new SelfSizingScaledComponent();
+			var pane = new ScaledScrollPane(component, coord, null, 20);
+			pane.setSize(400, 300);
+			coord.extendViewBefore(60);
+			coord.extendViewAfter(60);
+			component.matchRange();
+			pane.validate();
+			JViewport viewport = pane.getViewport();
+			pane.scrollToViewX(300);
+			double leftDate = coord.toTime(300);
+			double onePixel = coord.toTime(1) - coord.toTime(0);
+			double dayWidth = coord.toW(86_400_000d);
+
+			for (int round = 1; round <= 3; round++) {
+				coord.toggleMinWidth(false);
+				pane.validate();
+				assertTrue(coord.toW(86_400_000d) > dayWidth, "the usage scale must be wider");
+				assertEquals(leftDate, coord.toTime(viewport.getViewPosition().x), onePixel, "wider scale, round " + round);
+				coord.extendViewBefore(30);
+				pane.validate();
+				long origin = coord.getOrigin();
+				long end = coord.getEnd();
+				coord.toggleMinWidth(true);
+				pane.validate();
+				assertEquals(leftDate, coord.toTime(viewport.getViewPosition().x), onePixel, "normal scale, round " + round);
+				assertEquals(origin, coord.getOrigin(), "a scale change must not extend the range");
+				assertEquals(end, coord.getEnd(), "a scale change must not extend the range");
+			}
+		});
+	}
+
 	@Test
 	void deferredResizePreservationKeepsClampedOriginRestoreRetry() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

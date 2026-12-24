@@ -67,13 +67,15 @@ class ReportPrintPreviewGuiAcceptanceTest {
 
 			Dimension normal = frame.getPagePanel().getPreferredSize();
 			PageFormat format = frame.document.getPageFormat(0);
-			assertEquals(format.getWidth(), normal.getWidth(), 1.0);
-			assertEquals(format.getHeight(), normal.getHeight(), 1.0);
+			// The preview draws a 1 px paper edge outside the page on every side; it does not zoom.
+			int edges = 2;
+			assertEquals(format.getWidth() + edges, normal.getWidth(), 1.0);
+			assertEquals(format.getHeight() + edges, normal.getHeight(), 1.0);
 			frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_ZOOMIN).actionPerformed(null);
-			assertEquals(format.getWidth() * 1.25, frame.getPagePanel().getPreferredSize().getWidth(), 1.0);
+			assertEquals(format.getWidth() * 1.25 + edges, frame.getPagePanel().getPreferredSize().getWidth(), 1.0);
 			frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_ZOOMOUT).actionPerformed(null);
 			frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_ZOOMOUT).actionPerformed(null);
-			assertEquals(format.getWidth() / 1.25, frame.getPagePanel().getPreferredSize().getWidth(), 1.0);
+			assertEquals(format.getWidth() / 1.25 + edges, frame.getPagePanel().getPreferredSize().getWidth(), 1.0);
 		});
 	}
 

@@ -32,6 +32,7 @@ import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import javax.imageio.ImageIO;
+import javax.swing.AbstractButton;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JToggleButton;
@@ -121,6 +122,22 @@ class RibbonSplitButtonSelectedPaintTest {
 	}
 
 	@ParameterizedTest
+	@CsvSource({ "large,false", "medium,false", "small,false", "large,true", "medium,true", "small,true" })
+	void hoveredBodyHasTheSameColorAsAHoveredArrow(String size, boolean dark) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			// Look and feels paint plain buttons and toggle buttons by different rules; Paste is a plain one.
+			JButton button = split(new JButton("Paste"), size, dark);
+			Color hover = FlatUiSupport.commandButtonHoverBackground(button);
+			button.getModel().setRollover(true);
+			assertColor(hover, paint(button, null), 4, 4, "body");
+			button.getModel().setRollover(false);
+			((JButton) button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY)).getModel().setRollover(true);
+			Rectangle arrow = FlatUiSupport.ribbonSplitArrowBounds(button);
+			assertColor(hover, paint(button, null), arrow.x + arrow.width - 4, arrow.y + arrow.height - 4, "arrow side");
+		});
+	}
+
+	@ParameterizedTest
 	@CsvSource({ "large", "medium", "small" })
 	void selectedColorFollowsAThemeSwitch(String size) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
@@ -165,6 +182,10 @@ class RibbonSplitButtonSelectedPaintTest {
 	}
 
 	private static JToggleButton splitToggle(String size, boolean dark) {
+		return split(new JToggleButton("Task Usage"), size, dark);
+	}
+
+	private static <T extends AbstractButton> T split(T button, String size, boolean dark) {
 		if (dark) {
 			FlatDarkLaf.setup();
 			MicroProjectTheme.installDark();
@@ -172,8 +193,8 @@ class RibbonSplitButtonSelectedPaintTest {
 			FlatLightLaf.setup();
 			MicroProjectTheme.installLight();
 		}
-		JToggleButton button = new JToggleButton("Task Usage",
-			new ImageIcon(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB)));
+		button.updateUI();
+		button.setIcon(new ImageIcon(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB)));
 		new RibbonButtonStyler().styleActionButton(button, size);
 		RibbonControlPopups.install(button, specification(RibbonControlKind.SPLIT_BUTTON), commandSource(), key -> null);
 		var preferred = button.getPreferredSize();
@@ -183,7 +204,7 @@ class RibbonSplitButtonSelectedPaintTest {
 		return button;
 	}
 
-	private static BufferedImage paint(JToggleButton button, String name) {
+	private static BufferedImage paint(AbstractButton button, String name) {
 		BufferedImage image = new BufferedImage(button.getWidth(), button.getHeight(), BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();
 		try {
