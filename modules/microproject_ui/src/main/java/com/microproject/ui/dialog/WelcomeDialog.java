@@ -30,7 +30,6 @@ import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.nio.file.Path;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
 
 import javax.swing.BorderFactory;
@@ -51,6 +50,7 @@ import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.IconManager;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
@@ -101,15 +101,9 @@ public final class WelcomeDialog extends AbstractDialog {
 	JComboBox<String> templateChoice;
 	private final RecentProjectStore recentStore = new RecentProjectStore();
 
+	/** The buttons write the chosen action straight into the form. */
 	protected boolean bind(boolean get) {
-		if (form == null)
-			return false;
-		if (!get) {
-			form.setCreateProject(createProject.isSelected());
-			form.setOpenProject(openProject.isSelected());
-			form.setManageResources(manageResources.isSelected());
-		}
-		return true;
+		return form != null;
 	}
 	public static WelcomeDialog getInstance(Frame owner, MenuManager menuManager) {
 		return new WelcomeDialog(owner,menuManager,false);
@@ -167,22 +161,22 @@ public final class WelcomeDialog extends AbstractDialog {
 		HelpUtil.addDocHelp(createProject,"Creating_a_Project");
 		HelpUtil.addDocHelp(manageResources,"Managing_your_resource_pool");
 		
-		createProject.setSelected(true);
-		
-		ActionListener buttonListener = new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				createProject.setSelected(false);
-				openProject.setSelected(false);
-				manageResources.setSelected(false);
-				((JButton)e.getSource()).setSelected(true);
-				onOk();
-			}};
-			
-		createProject.addActionListener(buttonListener);
-		openProject.addActionListener(buttonListener);
-		manageResources.addActionListener(buttonListener);
-		
+		createProject.addActionListener(event -> choose(true, false, false));
+		openProject.addActionListener(event -> choose(false, true, false));
+		manageResources.addActionListener(event -> choose(false, false, true));
+		FlatUiSupport.styleDialogButton(createProject, true);
+		FlatUiSupport.styleDialogButton(openProject, false);
+		FlatUiSupport.styleDialogButton(manageResources, false);
+		getRootPane().setDefaultButton(createProject);
+
 		bind(true);
+	}
+
+	private void choose(boolean create, boolean open, boolean resources) {
+		form.setCreateProject(create);
+		form.setOpenProject(open);
+		form.setManageResources(resources);
+		onOk();
 	}
 
 	// Building *************************************************************
@@ -206,7 +200,7 @@ public final class WelcomeDialog extends AbstractDialog {
 		if (Environment.isAdministrator()) start.add(manageResources);
 		JPanel template = new JPanel(new BorderLayout(4, 4)); template.add(new JLabel(UsabilityStrings.text("welcome.template")), BorderLayout.NORTH); template.add(templateChoice, BorderLayout.CENTER);
 		JButton createTemplate = new JButton(UsabilityStrings.text("welcome.createTemplate"));
-		createTemplate.addActionListener(event -> { createProject.setSelected(false); openProject.setSelected(false); manageResources.setSelected(false); form.templateId = switch (templateChoice.getSelectedIndex()) { case 1 -> "software"; case 2 -> "construction"; default -> "basic"; }; onOk(); });
+		createTemplate.addActionListener(event -> { form.templateId = switch (templateChoice.getSelectedIndex()) { case 1 -> "software"; case 2 -> "construction"; default -> "basic"; }; choose(false, false, false); });
 		template.add(createTemplate, BorderLayout.SOUTH); start.add(template);
 		builder.add(start, BorderLayout.WEST);
 		JPanel recent = new JPanel(new BorderLayout(4, 4)); recent.add(new JLabel(UsabilityStrings.text("welcome.recent")), BorderLayout.NORTH);
@@ -216,24 +210,24 @@ public final class WelcomeDialog extends AbstractDialog {
 		JPanel recentButtons = new JPanel(); JButton openRecent = new JButton(UsabilityStrings.text("welcome.openSelected"));
 		openRecent.addActionListener(event -> openSelectedRecentProject());
 		JButton pin = new JButton();
+		JButton remove = new JButton(UsabilityStrings.text("welcome.remove"));
 		pin.addActionListener(event -> {
 			RecentProjectStore.Entry entry = singleSelectedRecentProject(); if (entry == null) return;
 			recentStore.setPinnedEntry(entry, !entry.pinned());
 			refreshRecentProjects();
 			restoreSelection(entry.resolvedPath()); // MSP keeps the same document selected across pin/unpin
-			updateRecentButtons(openRecent, pin);
+			updateRecentButtons(openRecent, pin, remove);
 		});
-		JButton remove = new JButton(UsabilityStrings.text("welcome.remove"));
 		remove.addActionListener(event -> {
 			var selectedEntries = recentProjects.getSelectedValuesList();
 			if (!selectedEntries.isEmpty()) {
 				selectedEntries.forEach(recentStore::removeEntry);
 				refreshRecentProjects();
-				updateRecentButtons(openRecent, pin);
+				updateRecentButtons(openRecent, pin, remove);
 			}
 		});
-		recentProjects.addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) updateRecentButtons(openRecent, pin); });
-		updateRecentButtons(openRecent, pin);
+		recentProjects.addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) updateRecentButtons(openRecent, pin, remove); });
+		updateRecentButtons(openRecent, pin, remove);
 		recentButtons.add(openRecent); recentButtons.add(pin); recentButtons.add(remove); recent.add(recentButtons, BorderLayout.SOUTH); recent.setPreferredSize(new Dimension(560, 260));
 		builder.add(recent, BorderLayout.CENTER);
 		if (focusRecentProjects) SwingUtilities.invokeLater(() -> {
@@ -289,10 +283,11 @@ public final class WelcomeDialog extends AbstractDialog {
 	}
 
 	/** The pin button names the action on the current selection, like MSP's pin toggle. */
-	private void updateRecentButtons(JButton open, JButton pin) {
+	private void updateRecentButtons(JButton open, JButton pin, JButton remove) {
 		RecentProjectStore.Entry entry = singleSelectedRecentProject();
 		open.setEnabled(entry != null);
 		pin.setEnabled(entry != null);
+		remove.setEnabled(!recentProjects.isSelectionEmpty());
 		if (entry == null) { pin.setText(UsabilityStrings.text("welcome.pin")); return; }
 		pin.setText(UsabilityStrings.text(entry.pinned() ? "welcome.unpin" : "welcome.pin"));
 	}
@@ -310,11 +305,8 @@ public final class WelcomeDialog extends AbstractDialog {
 			Alert.warn(entry.path().getFileName() + ": " + UsabilityStrings.text("welcome.missing"), this);
 			return;
 		}
-		createProject.setSelected(false);
-		openProject.setSelected(false);
-		manageResources.setSelected(false);
 		form.recentPath = path.toString();
-		onOk();
+		choose(false, false, false);
 	}
 
 	/**
