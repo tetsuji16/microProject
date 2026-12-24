@@ -494,7 +494,7 @@ public final class LocaleDialog extends AbstractDialog {
 					if (!path.isDirectory())
 						path=FileSystemView.getFileSystemView().getHomeDirectory();
 				}
-				SystemFileChooser fileChooser = new SystemFileChooser(path);
+				SystemFileChooser fileChooser = com.microproject.ui.util.NativeFileDialogs.create(path);
 				fileChooser.setFileSelectionMode(SystemFileChooser.DIRECTORIES_ONLY);
 		        if (fileChooser.showOpenDialog(LocaleDialog.this) == SystemFileChooser.APPROVE_OPTION) {
 		        	displayChangeMessage();
