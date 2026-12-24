@@ -139,7 +139,8 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 				var undo = third.getUndoController();
 				return "lag=" + lag(third) + " canUndo=" + undo.canUndo() + " canRedo=" + undo.canRedo()
 					+ " undo=" + undo.getUndoNames(5) + " redo=" + undo.getRedoNames(5) + " active=" + window.isActive()
-					+ " focusOwner=" + focus.getFocusOwner() + " dialog=";
+					+ " focusOwner=" + focus.getFocusOwner()
+					+ " status=" + manager.getCurrentFrame().statusBar.historyFeedbackLabel().getText() + " dialog=";
 			}) + visibleDialogText(), notRedone);
 		}
 		assertEquals(laggedStart, (long) onEdt(() -> task(third, "Implementation").getStart()));
