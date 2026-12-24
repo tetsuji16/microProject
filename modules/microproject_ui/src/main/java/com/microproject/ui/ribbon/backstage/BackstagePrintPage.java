@@ -26,7 +26,6 @@ package com.microproject.ui.ribbon.backstage;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -48,9 +47,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
-import javax.swing.SwingConstants;
 
-import com.microproject.util.MarkupEscape;
 
 /**
  * Office-style Backstage "Print" page: print settings on the left and a preview
@@ -156,7 +153,7 @@ public final class BackstagePrintPage extends JPanel {
 		this.printerCombo = combo("officeBackstagePrintPrinter", settings.printers(), settings.printer());
 		this.statusLabel = new JLabel(hasPrinter ? "" : this.noPrintersText);
 		this.statusLabel.setName("officeBackstagePrintStatus");
-		this.pageSetupLink = link(label.apply("pageSetup"), "officeBackstagePrintPageSetup", actions::openPageSetup);
+		this.pageSetupLink = BackstageLink.create(label.apply("pageSetup"), "officeBackstagePrintPageSetup", actions::openPageSetup);
 
 		int row = 1;
 		addRow(left, label.apply("copies"), copiesField, row++);
@@ -222,7 +219,7 @@ public final class BackstagePrintPage extends JPanel {
 		name.setName("officeBackstagePrintFieldLabel");
 		name.setFont(name.getFont().deriveFont(Font.BOLD));
 		GridBagConstraints nameConstraints = rowConstraints(row, 0, 1);
-		nameConstraints.anchor = GridBagConstraints.WEST;
+		nameConstraints.insets.right = 8;
 		panel.add(name, nameConstraints);
 		GridBagConstraints fieldConstraints = rowConstraints(row, 1, 1);
 		fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
@@ -260,18 +257,6 @@ public final class BackstagePrintPage extends JPanel {
 		combo.setName(name);
 		combo.setPreferredSize(new Dimension(FIELD_WIDTH, combo.getPreferredSize().height));
 		return combo;
-	}
-
-	private static JButton link(String text, String name, Runnable action) {
-		JButton button = new JButton("<html><u>" + MarkupEscape.escapeHtml(text) + "</u></html>");
-		button.setName(name);
-		button.setContentAreaFilled(false);
-		button.setBorderPainted(false);
-		button.setFocusPainted(false);
-		button.setHorizontalAlignment(SwingConstants.LEFT);
-		button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-		button.addActionListener(event -> action.run());
-		return button;
 	}
 
 	/**
