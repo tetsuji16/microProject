@@ -630,7 +630,6 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			@Override public int confirmYesNo(Object message) { return com.microproject.util.Alert.NO_OPTION; }
 			@Override public int confirm(Object message) { return com.microproject.util.Alert.CANCEL_OPTION; }
 			@Override public boolean okCancel(Object message) { return false; }
-			@Override public String renameProject(String name, java.util.Set<String> names, boolean saveAs) { return null; }
 			@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 		});
 		try {

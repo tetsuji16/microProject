@@ -30,6 +30,7 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
@@ -55,7 +56,7 @@ final class TaskResourcesPanel extends JPanel {
 		CellConstraints constraints = new CellConstraints();
 		builder.add(header, constraints.xyw(builder.getColumn(), builder.getRow(), 3));
 		builder.nextLine(2);
-		builder.append(Messages.format("Format.label", Messages.getString("TaskInformationDialog.Resources")),
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("TaskInformationDialog.Resources")),
 				assignResourceButton); //$NON-NLS-1$ //$NON-NLS-2$
 		builder.nextLine(2);
 		assignmentSpreadsheet = AssignmentSpreadsheetSupport.create(owner,

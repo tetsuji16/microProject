@@ -20,7 +20,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -621,7 +620,6 @@ class CloseSaveRevisionGuiAcceptanceTest {
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
 		@Override public int confirm(Object message) { prompts.incrementAndGet(); return choice; }
 		@Override public boolean okCancel(Object message) { return true; }
-		@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }

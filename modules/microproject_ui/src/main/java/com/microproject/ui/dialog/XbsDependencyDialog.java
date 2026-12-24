@@ -108,7 +108,7 @@ public class XbsDependencyDialog extends AbstractDialog {
 		// from the layout code makes both parts easier to read.
 		initControls();
 		FormLayout layout = new FormLayout(
-				"50dlu,3dlu,50dlu,3dlu,50dlu,3dlu,50dlu", // cols
+				"pref,3dlu,50dlu,3dlu,50dlu,3dlu,60dlu", // cols
 				FlatUiSupport.preferredFormRows(6)); // rows
 
 		// Create a builder that assists in adding components to the container.
@@ -116,11 +116,11 @@ public class XbsDependencyDialog extends AbstractDialog {
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
-		builder.append(Messages.format("Format.label", Messages.getString("Text.From")));
+		builder.append(Messages.format("Format.label", Messages.getString("Text.HierarchyParent")));
 		builder.add(preLabel,cc.xyw(builder.getColumn(), builder
 				.getRow(), 5)); 
 		builder.nextLine(2);
-		builder.append(Messages.format("Format.label", Messages.getString("Text.To")));
+		builder.append(Messages.format("Format.label", Messages.getString("Text.HierarchyChild")));
 		builder.add(sucLabel,cc.xyw(builder.getColumn(), builder
 				.getRow(), 5)); 
 		
@@ -138,8 +138,8 @@ public class XbsDependencyDialog extends AbstractDialog {
 		if (dependency == null)
 			return false;
 		if (get) {
-			preLabel.setText(((HasName)dependency.getPredecessor().getNode().getImpl()).getName());
-			sucLabel.setText(((HasName)dependency.getSuccessor().getNode().getImpl()).getName());
+			FlatUiSupport.setWrappedText(preLabel, ((HasName)dependency.getPredecessor().getNode().getImpl()).getName(), DependencyDialog.NAME_WIDTH);
+			FlatUiSupport.setWrappedText(sucLabel, ((HasName)dependency.getSuccessor().getNode().getImpl()).getName(), DependencyDialog.NAME_WIDTH);
 		} else {
 		}
 		return true;

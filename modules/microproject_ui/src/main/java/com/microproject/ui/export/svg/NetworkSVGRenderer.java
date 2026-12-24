@@ -23,10 +23,14 @@
  *******************************************************************************/
 package com.microproject.ui.export.svg;
 
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.Shape;
 
+import com.microproject.ui.privacy.PrivacyDisplayMode;
+import com.microproject.ui.print.FooterRenderer;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -52,6 +56,7 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 	protected CoordinatesConverter coord;
 	protected SpreadSheet spreadSheet;
 	protected NetworkRenderer renderer;
+	private FooterRenderer footerRenderer;
 	protected Project project;
 	private NodeModelCache cache;
 	/** Initializes this renderer with a dedicated cache that this renderer will close on cleanup. */
@@ -94,6 +99,8 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 		cache.addNodeModelListener(this);
 		cache.update();
 		params.updateLayout();
+		params.setNodeBounds(renderer::getNodeBounds);
+		footerRenderer=new FooterRenderer(params);
 	}
 
 	/** Releases the cache listener owned by this renderer. Safe to call more than once. */
@@ -117,6 +124,7 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 		NetworkSVGRenderer c=(NetworkSVGRenderer)clone();
 		c.params=(NetworkParamsImpl)c.params.createSafePrintCopy();
 		c.renderer.setGraphInfo(c.params);
+		c.footerRenderer=new FooterRenderer(c.params);
 		return c;
 	}
 
@@ -133,13 +141,26 @@ public class NetworkSVGRenderer implements SVGRenderer, CacheListener, Cloneable
 			g.drawRect(0, 0, drawingBounds.width, drawingBounds.height);
 			renderer.paint(g);
 		}else{
-			Rectangle printBounds=params.getPrintBounds();
-			Rectangle networkPrintBounds=params.getNetworkPrintBounds(prow, pcol);
-			g.translate(-pcol*printBounds.width,-prow*printBounds.height);
-			renderer.paint(g,networkPrintBounds);
-
+			Rectangle page=params.getNetworkPrintBounds(prow, pcol);
+			Shape clip=g.getClip();
+			g.translate(-page.x,-page.y);
+			g.clip(page);
+			renderer.paint(g,page,node->params.isNodeOnPage(node,page));
+			g.translate(page.x,page.y);
+			g.setClip(clip);
+			paintFrameAndFooter(g,prow*params.getPrintCols()+pcol);
 		}
 	 }
+
+	private void paintFrameAndFooter(Graphics2D g,int page){
+		Rectangle printBounds=params.getPrintBounds();
+		int footerH=params.getConfiguration().getPrintFooterHeight();
+		int footerY=printBounds.height-footerH;
+		g.setColor(Color.BLACK);
+		g.drawRect(0, 0, printBounds.width, printBounds.height);
+		g.drawLine(0, footerY, printBounds.width, footerY);
+		footerRenderer.paint(g, page, new Rectangle(0,footerY,printBounds.width,footerH),PrivacyDisplayMode.projectName(project));
+	}
 
 	public Dimension getCanvasSize(){
 		return params.getDrawingBounds().getSize();

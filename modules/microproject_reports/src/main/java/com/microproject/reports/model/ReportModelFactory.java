@@ -60,7 +60,7 @@ public final class ReportModelFactory {
 			}
 			ReportDataSource.Row row = source.rows(fields, true, null).stream().findFirst().orElse(null);
 			List<List<Object>> rows = row == null ? List.of() : List.of(row.values());
-			return new ReportModel(definition.getName(), fields, rows,
+			return new ReportModel(definition.getDisplayName(), fields, rows,
 				fields.stream().mapToInt(field -> Math.max(1, field.getColumnWidth())).toArray(),
 				-1, row == null ? List.of() : java.util.Collections.singletonList(row.groupKey()),
 				projectName, false, true, true, labels, sections);
@@ -93,7 +93,7 @@ public final class ReportModelFactory {
 				if (groupId.equals(columns.get(i).getId())) { groupColumn = i; break; }
 			}
 		}
-		return new ReportModel(definition.getName(), columns, rows, widths, groupColumn, groupKeys,
+		return new ReportModel(definition.getDisplayName(), columns, rows, widths, groupColumn, groupKeys,
 			projectName, false, false, false);
 	}
 

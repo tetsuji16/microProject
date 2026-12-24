@@ -43,7 +43,10 @@ final class TaskColorGallery {
 		UnaryOperator<String> text) {
 		JPopupMenu popup = ColorPalette.createPopup(RibbonControlPopups.POPUP_NAME_PREFIX + specification.getId(),
 			text, true, specification.getId(),
-			(value, source) -> commit(commandSource, specification.getId(), source, value));
+			(value, source) -> {
+				DocumentFocusReturn.commandChosen(source);
+				commit(commandSource, specification.getId(), source, value);
+			});
 		ColorPalette.content(popup).getActionMap().put(ColorPalette.DISMISS_ACTION, new AbstractAction() {
 			private static final long serialVersionUID = 1L;
 			@Override public void actionPerformed(java.awt.event.ActionEvent event) {

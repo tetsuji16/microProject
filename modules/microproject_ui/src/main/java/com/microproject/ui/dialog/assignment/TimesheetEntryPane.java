@@ -34,7 +34,9 @@ import java.util.LinkedList;
 import java.util.List;
 
 import javax.swing.JScrollPane;
+import javax.swing.JTable;
 import javax.swing.JViewport;
+import javax.swing.table.TableColumn;
 
 import com.microproject.configuration.SpreadsheetCategoryIds;
 import com.microproject.association.Association;
@@ -48,6 +50,7 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.timesheet.TimesheetAssignment;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.model.resource.Resource;
@@ -58,6 +61,9 @@ public class TimesheetEntryPane extends JScrollPane {
 	private static final long serialVersionUID = 1L;
 
 	public static final String spreadsheetCategory = SpreadsheetCategoryIds.TIMESHEET;
+
+	private static final int MAX_NAME_WIDTH = 220;
+	private static final int NAME_PADDING = 12;
 
 	private final CommonAssignmentDialog dialog;
 	private final Project project;
@@ -136,6 +142,7 @@ public class TimesheetEntryPane extends JScrollPane {
 				false,
 				(NodeModelDataFactory) project,
 				0);
+			fitColumnsToContent();
 		} else {
 			SpreadSheetUtils.updateCollectionSpreadSheet(
 				spreadSheet,
@@ -160,6 +167,25 @@ public class TimesheetEntryPane extends JScrollPane {
 		if (spreadSheet.getRowHeader() != null) {
 			spreadSheet.getRowHeader().setEnabled(!timesheetAssignments.isEmpty());
 		}
+	}
+
+	/** Shows every heading on one line and the whole resource name of each row; long names get at most {@link #MAX_NAME_WIDTH}. */
+	private void fitColumnsToContent() {
+		SpreadSheetColumnModel columns = (SpreadSheetColumnModel) spreadSheet.getColumnModel();
+		columns.autoSizeColumnsToContent(spreadSheet);
+		for (TableColumn column : Collections.list(columns.getColumns()))
+			column.setPreferredWidth(Math.min(MAX_NAME_WIDTH, column.getPreferredWidth()));
+
+		JTable names = spreadSheet.getRowHeader();
+		TableColumn column = names.getColumnModel().getColumn(0);
+		int width = column.getMinWidth();
+		for (int row = 0; row < names.getRowCount(); row++)
+			width = Math.max(width, names.prepareRenderer(column.getCellRenderer(), row, 0).getPreferredSize().width + NAME_PADDING);
+		width = Math.min(MAX_NAME_WIDTH, width);
+		column.setMaxWidth(width);
+		column.setMinWidth(width);
+		column.setPreferredWidth(width);
+		names.setPreferredScrollableViewportSize(new Dimension(width, names.getPreferredSize().height));
 	}
 
 	private void rebuildTimesheetAssignments() {

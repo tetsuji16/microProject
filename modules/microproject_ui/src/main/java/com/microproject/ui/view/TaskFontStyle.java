@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import javax.swing.UIManager;
+import javax.swing.text.StyleContext;
 
 import com.microproject.model.format.SheetTextFormat;
 import com.microproject.model.task.Task;
@@ -58,7 +59,7 @@ public final class TaskFontStyle {
 		}
 		Font resolved = fallback.deriveFont(style, (float)(size == 0 ? fallback.getSize() : size));
 		if (family != null && !family.isBlank())
-			resolved = new Font(family, style, size == 0 ? fallback.getSize() : size);
+			resolved = createFont(family, style, size == 0 ? fallback.getSize() : size);
 		if (strikethrough || underline) {
 			Map<TextAttribute, Object> attributes = new HashMap<>(resolved.getAttributes());
 			if (strikethrough)
@@ -71,6 +72,14 @@ public final class TaskFontStyle {
 			FONT_CACHE.put(key, resolved);
 		}
 		return resolved;
+	}
+
+	/**
+	 * Creates a font that shows the characters its family lacks in another installed font. {@code new Font} paints a box
+	 * for them, for example for Japanese task names in Arial.
+	 */
+	public static Font createFont(String family, int style, int size) {
+		return StyleContext.getDefaultStyleContext().getFont(family, style, size);
 	}
 
 	private record FontKey(Font fallback, String family, int style, int size, boolean strikethrough, boolean underline) {

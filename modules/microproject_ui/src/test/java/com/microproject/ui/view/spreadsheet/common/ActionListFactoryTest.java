@@ -24,11 +24,11 @@ class ActionListFactoryTest {
             for (boolean master : List.of(false, true)) {
                 model.setLocal(local);
                 model.setMaster(master);
-                String editable = local || master ? "Delete,Copy,Cut" : "Copy";
+                String editable = local || master ? "Delete,Cut,Copy" : "Copy";
                 List<String> expected = List.of(
-                        "Indent,Outdent,InsertTask,Delete,Copy,Cut,Paste,Expand,Collapse",
-                        "Indent,Outdent,InsertTask,InsertResource,Delete,Copy,Cut,Paste,Expand,Collapse",
-                        "Copy", "Delete,Copy,Cut", editable, editable, "Copy");
+                        "Indent,Outdent,InsertTask,Delete,Cut,Copy,Paste,Expand,Collapse",
+                        "Indent,Outdent,InsertTask,InsertResource,Delete,Cut,Copy,Paste,Expand,Collapse",
+                        "Copy", "Delete,Cut,Copy", editable, editable, "Copy");
                 int index = 0;
                 for (var factory : catalog.getFactories()) {
                     String commands = expected.get(index++);

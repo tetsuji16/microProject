@@ -95,7 +95,7 @@ class PageMarginsGuiAcceptanceTest {
 		assertArrayEquals(expected, used, 0.05, "used " + Arrays.toString(used));
 	}
 
-	private static PrintSettings settings(PrintService printer, boolean pdf, int orientation) {
+	static PrintSettings settings(PrintService printer, boolean pdf, int orientation) {
 		ExtendedPageFormat format = new ExtendedPageFormat(MediaSizeName.ISO_A4,
 				ExtendedPageFormat.getDefaultMediaPrintableArea(printer, MediaSizeName.ISO_A4, pdf));
 		format.setOrientation(orientation);
@@ -107,7 +107,7 @@ class PageMarginsGuiAcceptanceTest {
 		return settings;
 	}
 
-	private static GraphPageable document(PrintService[] services, PrintService defaultService) {
+	static GraphPageable document(PrintService[] services, PrintService defaultService) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("page-margins", undo), undo);
 		project.initialize(false, false);
@@ -136,7 +136,7 @@ class PageMarginsGuiAcceptanceTest {
 				});
 	}
 
-	private static void capture(PrintPreviewFrame frame, String name) throws Exception {
+	static void capture(PrintPreviewFrame frame, String name) throws Exception {
 		String directory = System.getProperty("microproject.gui.artifacts.dir");
 		if (directory == null) return;
 		var root = frame.getRootPane();
@@ -149,7 +149,7 @@ class PageMarginsGuiAcceptanceTest {
 		ImageIO.write(image, "png", target.toFile());
 	}
 
-	private static void onEventThread(Callable<Void> work) throws Exception {
+	static void onEventThread(Callable<Void> work) throws Exception {
 		FutureTask<Void> task = new FutureTask<>(work);
 		SwingUtilities.invokeAndWait(task);
 		task.get();

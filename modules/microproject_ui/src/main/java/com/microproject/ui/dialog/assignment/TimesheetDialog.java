@@ -41,10 +41,13 @@ import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.model.resource.Resource;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
 
 public class TimesheetDialog extends AbstractDialog implements CommonAssignmentDialog {
 	private static final long serialVersionUID = 1L;
+
+	private static final int INITIAL_WIDTH = 960;
 
 	private final DocumentFrame documentFrame;
 	private final List<Resource> selectedResources;
@@ -77,6 +80,7 @@ public class TimesheetDialog extends AbstractDialog implements CommonAssignmentD
 				applyTimesheet();
 			}
 		});
+		FlatUiSupport.styleDialogButton(applyButton, false);
 		stopEditorButton = new JButton(new AbstractAction(null, IconManager.getIcon("dialog.ok")) {
 			private static final long serialVersionUID = 1L;
 
@@ -97,6 +101,14 @@ public class TimesheetDialog extends AbstractDialog implements CommonAssignmentD
 			}
 		});
 		setEditorButtonsVisible(false);
+	}
+
+	/** Opens wide enough for the entry columns; the packed size stays the smallest one. */
+	@Override
+	public void pack() {
+		super.pack();
+		setSize(Math.max(getWidth(), INITIAL_WIDTH), getHeight());
+		setLocationRelativeTo(getOwner());
 	}
 
 	private void updateSelectionLabel() {

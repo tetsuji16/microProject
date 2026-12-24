@@ -1400,7 +1400,6 @@ final class StandaloneMpoChooserReplacementTest {
 			return reply == null ? Alert.NO_OPTION : reply;
 		}
 		@Override public boolean okCancel(Object message) { return false; }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }
