@@ -34,7 +34,6 @@ commons-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "co
 commons-text = { module = "org.apache.commons:commons-text", version.ref = "commons-text" }
 commons-logging = { module = "commons-logging:commons-logging", version.ref = "commons-logging" }
 jcl-over-slf4j = { module = "org.slf4j:jcl-over-slf4j", version.ref = "jcl-over-slf4j" }
-forms = { module = "com.jgoodies:jgoodies-forms", version = "1.9.0" }
 flatlaf = { module = "com.formdev:flatlaf", version.ref = "flatlaf" }
 flatlaf-extras = { module = "com.formdev:flatlaf-extras", version.ref = "flatlaf" }
 groovy = { module = "org.apache.groovy:groovy", version.ref = "groovy" }

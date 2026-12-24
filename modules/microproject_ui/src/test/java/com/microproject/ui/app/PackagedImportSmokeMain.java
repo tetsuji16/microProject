@@ -110,12 +110,10 @@ public final class PackagedImportSmokeMain {
 		} catch (IOException e) {
 			throw new IllegalStateException("Failed to read generated Windows start script: " + scriptPath, e);
 		}
-		String expectedClasspath = "set CLASSPATH=%APP_HOME%\\lib\\microproject_ui.jar;"
-				+ "%APP_HOME%\\lib\\jgoodies-forms-1.9.0.jar;%APP_HOME%\\lib\\*";
-		if (!script.contains(expectedClasspath)) {
+		if (!script.contains("set CLASSPATH=%APP_HOME%\\lib\\*")) {
 			throw new IllegalStateException(
-					"Generated Windows start script does not preserve the required classpath order: " + scriptPath);
+					"Generated Windows start script does not use the short classpath: " + scriptPath);
 		}
-		System.out.println("OK " + scriptPath + " preserves compatibility jars before the wildcard classpath");
+		System.out.println("OK " + scriptPath + " uses the short classpath");
 	}
 }

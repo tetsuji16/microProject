@@ -325,9 +325,7 @@ val activeToolchainVersion =maxOf(minimumJavaRelease, JavaVersion.current().majo
 subprojects {
 	apply(plugin = "java-library")
 
-	// Keep the obsolete com.jgoodies:forms artifact out; jgoodies-forms 1.9.0 is the only provider.
 	configurations.configureEach {
-		exclude(group = "com.jgoodies", module = "forms")
 		// Exclude log4j2 core and logback: commons-logging 1.3.x auto-discovers them and
 		// recurses via StackWalker on modern JDKs (StackOverflowError in
 		// Configuration.getInstance / Digester config parse), which breaks .pod loading.
@@ -702,7 +700,7 @@ tasks.register("verifyDependencyAllowlist") {
         // from quietly introducing an unrelated public/runtime dependency.
         val allowedGroups = setOf(
                     "com.fasterxml.jackson.core", "com.fasterxml.jackson.dataformat",
-                    "com.formdev", "com.jgoodies",
+                    "com.formdev",
                     "commons-codec",
                     "commons-io", "commons-logging", "org.apache.commons",
                     "io.reactivex.rxjava3", "jakarta.xml.bind", "jakarta.activation",
@@ -1284,15 +1282,7 @@ tasks.register<Sync>("prepareWindowsReleaseInput") {
     val iconFile = layout.projectDirectory.file("packaging/windows/icons/microproject.ico")
     val licenseFile = layout.projectDirectory.file("packaging/licenses/license.txt")
 
-    from(installLibDir) {
-        // jpackage writes input JARs to microProject.cfg in filename order.
-        // microproject_ui.jar contains the compatibility DefaultFormBuilder
-        // that must shadow the older class with the same name in this JGoodies
-        // dependency. Keep that dependency after the UI JAR in packaged builds.
-        rename { fileName ->
-            if (fileName == "jgoodies-forms-1.9.0.jar") "zz-jgoodies-forms-1.9.0.jar" else fileName
-        }
-    }
+    from(installLibDir)
     from(iconFile) {
         rename { "microproject.ico" }
     }
@@ -1355,26 +1345,8 @@ tasks.register<Exec>("packageWindowsAppImage") {
         }
         val classpathEntries = launcherConfig.readLines(Charsets.UTF_8)
             .filter { it.startsWith("app.classpath=") }
-        val uiJarIndex = classpathEntries.indexOfFirst { it.endsWith("\\microproject_ui.jar") }
-        val formsJarIndex = classpathEntries.indexOfFirst {
-            it.endsWith("\\zz-jgoodies-forms-1.9.0.jar")
-        }
-        check(uiJarIndex >= 0 && formsJarIndex > uiJarIndex) {
-            "Packaged classpath must load microproject_ui.jar before JGoodies Forms; " +
-                "inspect $launcherConfig"
-        }
-
-        val appDir = launcherConfig.parentFile.toPath()
-        val classpathUrls = classpathEntries.map { entry ->
-            val relativeJar = entry.substringAfter("=").replace("\$APPDIR\\", "")
-            appDir.resolve(relativeJar).toUri().toURL()
-        }.toTypedArray()
-        java.net.URLClassLoader(classpathUrls, null).use { loader ->
-            val compatibilityClass = loader.getResource(
-                "com/jgoodies/forms/builder/DefaultFormBuilder.class")
-            check(compatibilityClass?.toExternalForm()?.contains("/microproject_ui.jar!") == true) {
-                "Packaged DefaultFormBuilder must resolve from microproject_ui.jar, got $compatibilityClass"
-            }
+        check(classpathEntries.any { it.endsWith("\\microproject_ui.jar") }) {
+            "Packaged classpath must contain microproject_ui.jar; inspect $launcherConfig"
         }
     }
 }
