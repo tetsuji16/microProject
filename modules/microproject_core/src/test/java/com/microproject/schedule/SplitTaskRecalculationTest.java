@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.dependency.Dependency;
@@ -311,6 +312,95 @@ class SplitTaskRecalculationTest {
 			"the target's pre-copy split geometry must not come back when it moves");
 	}
 
+	/** The late start includes the gaps, so a predecessor without real float stays critical (#3067). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void lateStartIncludesTheGapsAndKeepsThePredecessorCritical(boolean withResource) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask predecessor = autoTask(project, 2L);
+		NormalTask task = splitTask(project, undo, withResource);
+		DependencyService.getInstance().newDependency(predecessor, task, DependencyType.FS, 0L, this);
+
+		for (int pass = 0; pass < 2; pass++) {
+			project.recalculate();
+			assertDates(predecessor, "2026-12-07T08:00", "2026-12-08T17:00");
+			assertDates(task, "2026-12-09T08:00", "2026-12-18T17:00");
+			assertEquals(List.of(DAY, DAY, DAY, DAY, 4L * DAY), segmentAndGapWork(task));
+			assertNoFloat(task, "2026-12-09T08:00", "2026-12-18T17:00");
+			assertNoFloat(predecessor, "2026-12-07T08:00", "2026-12-08T17:00");
+		}
+	}
+
+	/** A contour that already holds the gaps must not get the gaps of the task a second time (#3067). */
+	@Test
+	void lateStartDoesNotAddTheGapsAgainToAContourThatHoldsThem() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask predecessor = autoTask(project, 2L);
+		NormalTask task = autoTask(project, 6L);
+		assign(project, task, 0L);
+		Assignment assignment = (Assignment) task.getAssignments().getFirst();
+		WorkCalendar calendar = task.getEffectiveWorkCalendar();
+		long start = task.getStart();
+		assignment.split(this, calendar.add(start, DAY, false), calendar.add(start, 2L * DAY, false));
+		assignment.split(this, calendar.add(start, 3L * DAY, false), calendar.add(start, 4L * DAY, false));
+		splitTask(task, undo);
+		assertTrue(assignment.getWorkContour().isPersonal());
+		assertEquals(8L * DAY, assignment.getDuration());
+		DependencyService.getInstance().newDependency(predecessor, task, DependencyType.FS, 0L, this);
+		project.recalculate();
+
+		assertDates(task, "2026-12-09T08:00", "2026-12-18T17:00");
+		assertNoFloat(task, "2026-12-09T08:00", "2026-12-18T17:00");
+		assertNoFloat(predecessor, "2026-12-07T08:00", "2026-12-08T17:00");
+	}
+
+	/** SS and SNLT turn a late start into a late finish, so they need the same gaps (#3067). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void lateFinishFromALateStartIncludesTheGaps(boolean withResource) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = splitTask(project, undo, withResource);
+		NormalTask successor = autoTask(project, 10L);
+		Dependency dependency = DependencyService.getInstance().newDependency(task, successor, DependencyType.SS, 0L, this);
+		project.recalculate();
+		assertNoFloat(task, "2026-12-07T08:00", "2026-12-16T17:00");
+
+		DependencyService.getInstance().remove(dependency, this, false);
+		task.setScheduleConstraint(ConstraintType.Kind.SNLT, task.getStart());
+		project.recalculate();
+		assertNoFloat(task, "2026-12-07T08:00", "2026-12-16T17:00");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void lateStartOfAProgressedSplitIncludesTheGaps(boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask task = splitTask(project, undo, withResource);
+		task.setPercentComplete(0.5D);
+		project.recalculate();
+		assertNoFloat(task, "2026-12-07T08:00", "2026-12-16T17:00");
+	}
+
+	private void assertDates(NormalTask task, String start, String finish) {
+		assertEquals(utc(start), task.getStart());
+		assertEquals(utc(finish), task.getEnd());
+	}
+
+	private void assertNoFloat(NormalTask task, String lateStart, String lateFinish) {
+		assertEquals(LocalDateTime.parse(lateStart), LocalDateTime.ofEpochSecond(task.getLateStart() / 1000L, 0, ZoneOffset.UTC));
+		assertEquals(LocalDateTime.parse(lateFinish), LocalDateTime.ofEpochSecond(task.getLateFinish() / 1000L, 0, ZoneOffset.UTC));
+		assertEquals(0L, task.getStartSlack());
+		assertEquals(0L, task.getFinishSlack());
+		assertTrue(task.isCritical());
+	}
+
+	private static long utc(String dateTime) {
+		return LocalDateTime.parse(dateTime).toInstant(ZoneOffset.UTC).toEpochMilli();
+	}
 	private List<Long> segmentAndGapWork(NormalTask task) {
 		List<Long> result = new ArrayList<>();
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
