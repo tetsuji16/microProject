@@ -47,6 +47,7 @@ import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.ribbon.ModernRibbonPanel;
+import com.microproject.ui.testsupport.WithoutDesktop;
 import com.microproject.ui.testsupport.review.ReviewProject;
 import com.microproject.ui.testsupport.review.ScreenChecks;
 import com.microproject.ui.testsupport.review.ScreenChecks.Finding;
@@ -57,6 +58,7 @@ import com.microproject.ui.theme.ThemeManager;
  * Shows the main screens with one project, checks each for the defects a program can find, and keeps the pictures
  * for the review by a person ({@code docs/design-review.md}). The Gradle task {@code guiScreenReview} runs it.
  */
+@WithoutDesktop
 class ScreenReviewGuiAcceptanceTest {
 	/** The pictures a person looks at; more would make the review too long. */
 	private static final int MOST_SCREENS = 60;
