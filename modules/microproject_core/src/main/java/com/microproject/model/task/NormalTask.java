@@ -2427,8 +2427,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			long addedWorkingGap = workingLength(updated) - workingLength(current);
 			long workingFinish = calendar.add(originalEnd, addedWorkingGap, true);
 			// Keep the wall-clock finish when it is the same working instant, so only a gap spanning
-			// non-working time changes the result.
-			if (calendar.compare(updatedFinish, workingFinish, false) != 0) updatedFinish = workingFinish;
+			// non-working time changes the result. Within one day the finish is the end of the work,
+			// not the other side of a break (#3174).
+			if (calendar.compare(updatedFinish, workingFinish, false) != 0
+					|| DateTime.dayFloor(updatedFinish) == DateTime.dayFloor(workingFinish))
+				updatedFinish = workingFinish;
 			getCurrentSchedule().setFinish(updatedFinish);
 		}
 		setDirty(true);
@@ -2453,7 +2456,16 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		long originalEnd = getEnd();
 		TaskSplitIntervalSet updated = current.withoutLevelingGenerated();
 		long removedLength = current.totalLength() - updated.totalLength();
-		if (removedLength > 0L) getCurrentSchedule().setFinish(Math.subtractExact(originalEnd, removedLength));
+		if (removedLength > 0L) {
+			WorkCalendar calendar = getEffectiveWorkCalendar();
+			long updatedFinish = Math.subtractExact(originalEnd, removedLength);
+			long workingFinish = calendar.add(originalEnd, -(workingLength(current) - workingLength(updated)), false);
+			// Mirrors split(): do not leave the finish inside a break of the same day (#3174).
+			if (calendar.compare(updatedFinish, workingFinish, false) == 0
+					&& DateTime.dayFloor(updatedFinish) == DateTime.dayFloor(workingFinish))
+				updatedFinish = workingFinish;
+			getCurrentSchedule().setFinish(updatedFinish);
+		}
 		applySplitIntervals(updated);
 		setDirty(true);
 		getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
@@ -2518,14 +2530,19 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		applySplitIntervals(TaskSplitIntervalSet.of(manual, levelingGenerated, imported));
 	}
 
-	/** Restores the native MPO snapshot after MSPDI assignments have been reconstructed. */
-	public void restoreMpoScheduleSnapshot(int constraintType, long constraintDate, long start, long finish,
-			long actualStart) {
-		setScheduleConstraint(constraintType, constraintDate);
+	/** Restores saved start and finish dates without scheduling anything from them. */
+	public void restoreMpoDates(long start, long finish) {
 		getCurrentSchedule().setStart(start);
 		getCurrentSchedule().setFinish(finish);
 		// A dependency date from the import calculation would push assignments past the restored start.
 		if (getCurrentSchedule().getDependencyDate() > start) getCurrentSchedule().setDependencyDate(start);
+	}
+
+	/** Restores the native MPO snapshot after MSPDI assignments have been reconstructed. */
+	public void restoreMpoScheduleSnapshot(int constraintType, long constraintDate, long start, long finish,
+			long actualStart) {
+		setScheduleConstraint(constraintType, constraintDate);
+		restoreMpoDates(start, finish);
 		// A summary shows its stored duration, which must describe the restored span.
 		if (isWbsParent()) setRawDuration(Duration.setAsEstimated(
 			getEffectiveWorkCalendar().compare(finish, start, false), Duration.isEstimated(getRawDuration())));
