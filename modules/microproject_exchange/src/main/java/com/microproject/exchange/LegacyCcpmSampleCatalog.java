@@ -27,16 +27,16 @@ import java.util.Optional;
 public final class LegacyCcpmSampleCatalog {
 	private static final Correction ENGLISH_PATH = new Correction(
 		4368, "3737f2bfba23c239ecd61ff64824603b9c04e7682ceaa014b73205292ac56b9e",
-		"english-path", 4339, "91af2609b6eab815d8dba79874ceb3e250e06889fa83faa9d6fd8bc0f79ae0c7");
+		"english-path", 4127, "6e47b41832e793032f1f727c3516a6ac6a00235ccda5313d90525c92f69c3545");
 	private static final Correction JAPANESE_PATH = new Correction(
 		4511, "0102b947501f88b3aff2994ef0b28ef5a2855feeb810d9174c9059127e1a878e",
-		"japanese-path", 4491, "de5238b571f2a732930fc43449d1ac545101f6a07e2151e7b8e04f040f9e89ca");
+		"japanese-path", 4296, "f1292bc9404c44d493f58f91e41fecf631652875f8e0cc710ff5691c4e7751fb");
 	private static final Correction STANDARD = new Correction(
 		5050, "d5908c4874212e58454057206ab5bbde0fc325f77bab58db4cb2ad4437b22dd5",
-		"standard-japanese", 4984, "47a5a39cabc714b75230b3c5555e9bbc98e3b69b6808ad37168a35b9da691c84");
+		"standard-japanese", 4786, "14c3350bf9d89592132a0641456989c352aa83a60b1d7edcab1d7ba622de289d");
 	private static final List<Correction> ALLOWED = List.of(ENGLISH_PATH, JAPANESE_PATH, STANDARD,
 		new Correction(5292, "7f86952aad5dfe0983a32b873ddfd8cb4ea8800a39c482ad48cb9cc3c5a9794f",
-			"standard-history-japanese", 5226, "93a2f88ced67acc3d453c48685f590c68063f866cf2c18eafcd4baadefc605e2"),
+			"standard-history-japanese", 5028, "5883cd1f8f0ce1a8218c242dccf77a101d41c7ea2f263797dbd8a8d1f80f9410"),
 		// The path-comparison pair is from 3cb51b298; the standard sample from 5e463c763.
 		ENGLISH_PATH.forOriginal(4256, "579265f6888daf3d389ee6a51d8c287a1ae092bda2e0aa021ac9499605132ce5"),
 		JAPANESE_PATH.forOriginal(4399, "6e35da2bc9319fe1f42ea3569f2f86c455934a9a06ff3253dea3853d0d2b7c57"),
