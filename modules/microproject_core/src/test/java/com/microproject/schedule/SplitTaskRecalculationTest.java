@@ -465,6 +465,81 @@ class SplitTaskRecalculationTest {
 		assertDates(task, "2026-12-07T08:00", "2026-12-23T17:00");
 	}
 
+	/** An ALAP task takes its dates from the late schedule, which must include and move the gaps (#3072). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void asLateAsPossibleKeepsTheGapsOfASplit(boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		autoTask(project, 15L);
+		NormalTask task = splitTask(project, undo, withResource);
+		task.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		assertSplitStaysAt(project, task, "2026-12-16T08:00", "2026-12-25T17:00");
+	}
+
+	/** The successor limits the late finish, so the split ends right before it (#3072). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void asLateAsPossibleSplitEndsBeforeItsSuccessor(boolean withResource) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		autoTask(project, 15L);
+		NormalTask task = splitTask(project, undo, withResource);
+		NormalTask successor = autoTask(project, 2L);
+		DependencyService.getInstance().newDependency(task, successor, DependencyType.FS, 0L, this);
+		task.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		successor.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		assertSplitStaysAt(project, task, "2026-12-14T08:00", "2026-12-23T17:00");
+		assertDates(successor, "2026-12-24T08:00", "2026-12-25T17:00");
+	}
+
+	/** Going back to ASAP returns the split to the project start with the same gaps (#3072). */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void switchingBetweenAlapAndAsapKeepsTheGaps(boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		autoTask(project, 15L);
+		NormalTask task = splitTask(project, undo, withResource);
+		List<String> original = taskIntervals(task);
+		task.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		project.recalculate();
+		task.setScheduleConstraint(ConstraintType.Kind.ASAP, 0L);
+		assertSplitStaysAt(project, task, "2026-12-07T08:00", "2026-12-16T17:00");
+		assertEquals(original, taskIntervals(task));
+	}
+
+	@Test
+	void asLateAsPossibleDoesNotAddTheGapsAgainToAContourThatHoldsThem() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		autoTask(project, 15L);
+		NormalTask task = splitTaskWithGapsInItsContour(project, undo);
+		task.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		for (int pass = 0; pass < 2; pass++) {
+			project.recalculate();
+			assertDates(task, "2026-12-16T08:00", "2026-12-25T17:00");
+		}
+	}
+
+	/** Scheduling from the finish takes ALAP dates from the late schedule and ASAP dates from the early one (#3072). */
+	@ParameterizedTest
+	@CsvSource({ "ALAP, false", "ALAP, true", "ASAP, false", "ASAP, true" })
+	void schedulingFromTheFinishKeepsTheGapsOfASplit(ConstraintType.Kind constraint, boolean withResource) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = newProject(undo, MONDAY);
+		NormalTask longTask = autoTask(project, 15L);
+		NormalTask task = splitTask(project, undo, withResource);
+		project.setForward(false);
+		project.setEndConstraint(utc("2026-12-25T17:00"));
+		longTask.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+		task.setScheduleConstraint(constraint, 0L);
+		if (constraint == ConstraintType.Kind.ALAP)
+			assertSplitStaysAt(project, task, "2026-12-16T08:00", "2026-12-25T17:00");
+		else
+			assertSplitStaysAt(project, task, "2026-12-07T08:00", "2026-12-16T17:00");
+	}
+
 	private void assertSplitStaysAt(Project project, NormalTask task, String start, String finish) {
 		for (int pass = 0; pass < 2; pass++) {
 			project.recalculate();
