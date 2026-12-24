@@ -102,10 +102,14 @@ public final class ShortcutHints {
 
 	private static boolean isDocumented(KeyStroke key) {
 		KeyStroke plain = KeyStroke.getKeyStroke(key.getKeyCode(), modifiers(key));
-		// Showing subtasks is Alt+Shift+= or Alt+Shift+Plus on the keypad. On a Japanese keyboard "=" is typed
-		// with Shift on the "-" key, which hides subtasks instead, so only the keypad key can be advertised there.
-		int expand = "ja".equals(Locale.getDefault().getLanguage()) ? KeyEvent.VK_ADD : KeyEvent.VK_EQUALS;
+		// Showing subtasks is Alt+Shift+= on the key that also types "+". On a Japanese keyboard that key is ";",
+		// and "=" is typed with Shift on the "-" key, which hides subtasks instead.
+		int expand = isJapanese() ? KeyEvent.VK_SEMICOLON : KeyEvent.VK_EQUALS;
 		return DOCUMENTED.contains(plain) || plain.equals(KeyStroke.getKeyStroke(expand, ALT_SHIFT));
+	}
+
+	private static boolean isJapanese() {
+		return "ja".equals(Locale.getDefault().getLanguage());
 	}
 
 	/** Formats a key the way Office screen tips do, for example {@code Ctrl+Shift+F5}, in the language of the user interface. */
@@ -120,7 +124,7 @@ public final class ShortcutHints {
 			text.append("Alt+");
 		if ((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0)
 			text.append("Shift+");
-		return text.append(keyName(key.getKeyCode())).toString();
+		return text.append(keyName(key.getKeyCode(), (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0)).toString();
 	}
 
 	/**
@@ -190,7 +194,7 @@ public final class ShortcutHints {
 	}
 
 	/** Key names from the application's own texts; {@link KeyEvent#getKeyText(int)} is translated by the JDK. */
-	private static String keyName(int keyCode) {
+	private static String keyName(int keyCode, boolean shift) {
 		if (keyCode >= KeyEvent.VK_A && keyCode <= KeyEvent.VK_Z || keyCode >= KeyEvent.VK_0 && keyCode <= KeyEvent.VK_9)
 			return String.valueOf((char) keyCode);
 		if (keyCode >= KeyEvent.VK_F1 && keyCode <= KeyEvent.VK_F12)
@@ -210,6 +214,7 @@ public final class ShortcutHints {
 			case KeyEvent.VK_PERIOD -> text("period");
 			case KeyEvent.VK_SPACE -> text("space");
 			case KeyEvent.VK_EQUALS -> "=";
+			case KeyEvent.VK_SEMICOLON -> shift && isJapanese() ? text("plus") : ";";
 			case KeyEvent.VK_SLASH -> "/";
 			case KeyEvent.VK_DELETE -> "Delete";
 			case KeyEvent.VK_INSERT -> "Insert";

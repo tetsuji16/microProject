@@ -419,7 +419,7 @@ class MicrosoftShortcutsRootPaneTest {
 			tooltips.get("RibbonMoveTaskUp"));
 		assertEquals("<html><b>レベル下げ (Alt+Shift+→)</b></html>", tooltips.get("RibbonIndent"));
 		assertEquals("<html><b>レベル上げ (Alt+Shift+←)</b></html>", tooltips.get("RibbonOutdent"));
-		assertEquals("<html><b>展開 (Alt+Shift+テンキー +)</b><div style='margin-top:4px;'>選択したタスクのサブタスクを表示します</div></html>",
+		assertEquals("<html><b>展開 (Alt+Shift+プラス)</b><div style='margin-top:4px;'>選択したタスクのサブタスクを表示します</div></html>",
 			japaneseTip(commands, "RibbonExpand"));
 		assertEquals("<html><b>折りたたみ (Alt+Shift+ハイフン)</b><div style='margin-top:4px;'>選択したタスクのサブタスクを隠します</div></html>",
 			japaneseTip(commands, "RibbonCollapse"));
@@ -681,6 +681,11 @@ class MicrosoftShortcutsRootPaneTest {
 				harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_ADD,
 						InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
 					"Alt+Shift+Numpad Plus must expand");
+			assertSame(harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS,
+						InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
+				harness.actionFor(KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON,
+						InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),
+					"Alt+Shift+Plus of a Japanese keyboard must expand");
 			assertEquals(MenuActionConstants.ACTION_COLLAPSE,
 				harness.bindingFor(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS,
 						InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)),

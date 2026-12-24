@@ -151,18 +151,23 @@ class ShortcutHintsTest {
 		assertEquals(hyphen, ShortcutHints.primary(shortcuts, "Collapse"));
 	}
 
-	/** "=" is Shift+"-" on a Japanese keyboard, and "-" hides the subtasks that "=" should show. */
+	/**
+	 * "=" is Shift+"-" on a Japanese keyboard, and "-" hides the subtasks that "=" should show. "+" is Shift+";".
+	 */
 	@Test
-	void japaneseAdvertisesTheKeypadKeyThatShowsSubtasks() {
+	void japaneseAdvertisesThePlusKeyThatShowsSubtasks() {
+		KeyStroke semicolon = KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON, ALT | SHIFT);
 		KeyStroke equals = KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, ALT | SHIFT);
 		KeyStroke keypad = KeyStroke.getKeyStroke(KeyEvent.VK_ADD, ALT | SHIFT);
 		InputMap shortcuts = new InputMap();
 		shortcuts.put(KeyStroke.getKeyStroke(KeyEvent.VK_PLUS, CTRL), "Expand");
 		shortcuts.put(equals, "Expand");
 		shortcuts.put(keypad, "Expand");
+		shortcuts.put(semicolon, "Expand");
 		assertEquals(equals, ShortcutHints.primary(shortcuts, "Expand"));
 		Locale.setDefault(Locale.JAPAN);
-		assertEquals(keypad, ShortcutHints.primary(shortcuts, "Expand"));
+		assertEquals(semicolon, ShortcutHints.primary(shortcuts, "Expand"));
+		assertEquals("Alt+Shift+プラス", ShortcutHints.describe(semicolon));
 	}
 
 	@Test
