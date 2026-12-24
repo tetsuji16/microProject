@@ -446,7 +446,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		ViewTransformer transformer = ((NodeCacheTransformer) cache.getVisibleNodes().getTransformer()).getTransformer();
 		NodeFilter filter = transformer.getHiddenFilter();
 		if (filter instanceof SelectionFilter) {
-			((SelectionFilter) filter).setSelectedNodesImpl(documentFrame.getTopSpreadSheet().getSelectedNodesImpl(), taskSelection);
+			((SelectionFilter) filter).setSelectedNodesImpl(selectedNodesInTopSheet(), taskSelection);
 			forceUpdateOfTimeSpreadSheet(); // because it doesn't update automatically
 		}
 	}
@@ -479,11 +479,11 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	 * Selection=True fits the selected tasks in Task Usage and Resource Usage.
 	 */
 	public boolean canZoomToSelectedTasks() {
-		return SelectedTasksTimescaleZoom.canZoom(selectedNodesForZoom());
+		return SelectedTasksTimescaleZoom.canZoom(selectedNodesInTopSheet());
 	}
 
 	public void zoomToSelectedTasks() {
-		SelectedTasksTimescaleZoom.zoom(selectedNodesForZoom(), coord, timeScrollPane);
+		SelectedTasksTimescaleZoom.zoom(selectedNodesInTopSheet(), coord, timeScrollPane);
 	}
 
 	public boolean canZoomToProject() {
@@ -499,9 +499,10 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		return SelectedTasksTimescaleZoom.visibleRange(coord, timeScrollPane);
 	}
 
-	private Collection<?> selectedNodesForZoom() {
+	/** The selection in the table of the upper view; empty when that view has no table, for example the WBS chart. */
+	private List<?> selectedNodesInTopSheet() {
 		return documentFrame == null || documentFrame.getTopSpreadSheet() == null
-				? java.util.List.of() : documentFrame.getTopSpreadSheet().getSelectedNodesImpl();
+				? List.of() : documentFrame.getTopSpreadSheet().getSelectedNodesImpl();
 	}
 
 	public boolean canZoomIn() {
