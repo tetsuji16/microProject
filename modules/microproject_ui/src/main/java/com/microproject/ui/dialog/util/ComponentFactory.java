@@ -165,8 +165,10 @@ public class ComponentFactory {
 	public static void setValueOfComponent(JComponent component, Object value, boolean readOnly) {
 		boolean isMultipleValues = ClassUtils.isMultipleValue(value);
 		component = getFieldComponent(component);
-		if (component instanceof JTextField) 
-			((JTextField)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
+		if (component instanceof JTextField textField) {
+			textField.setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
+			if (textField instanceof ValueTextField valueField) valueField.showStart();
+		}
 		else if (component instanceof JTextArea) 
 			((JTextArea)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
 		else if (component instanceof JCheckBox) 
@@ -329,7 +331,7 @@ public class ComponentFactory {
 				text = memo;
 				component = new JScrollPane(text);
 			} else {
-				text = new JTextField();
+				text = new ValueTextField();
 				int width = field.getTextWidth(null,null);
 				if (width != Integer.MAX_VALUE) {
 					((AbstractDocument)text.getDocument()).setDocumentFilter(new FixedSizeFilter(width));
