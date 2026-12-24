@@ -699,6 +699,10 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			start=getEffectiveWorkCalendar().add(start,getActualDuration(),useSooner);
 
 		long duration = remainingOnly ? detail.getRemainingDuration() : detail.getDuration();
+		// Work that has not started also waits for its delay, so the task starts that much earlier than the
+		// work. Going ahead, computeStart has already added the delay (#3079).
+		if (!ahead && getPercentComplete() == 0)
+			duration += Math.max(0L, calcTotalDelay());
 		long amount = (ahead ? duration : -duration);
 		return  getEffectiveWorkCalendar().add(start,amount, useSooner);
 	}
