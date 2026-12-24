@@ -408,11 +408,19 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	/** Where a drawing anchored to this task is measured from, or null when the task is not shown. */
+	public java.awt.geom.Point2D drawingOrigin(long taskUniqueId, GanttDrawing.AnchorSide side) {
+		var cache = getCache();
+		if (cache == null || getCoord() == null || cache.getVisibleNodes() == null) return null;
+		return GanttDrawingLayer.origin(getCoord(), getRowHeights(), cache.getVisibleNodes().getProjectionIndex(),
+				taskUniqueId, side);
+	}
+
 	private GanttDrawing drawingAt(Point p) {
 		var cache = getCache();
 		var coord = getCoord();
 		if (cache == null || coord == null || cache.getVisibleNodes() == null) return null;
-		return GanttDrawingLayer.hit(coord, cache.getVisibleNodes().getProjectionIndex(), p);
+		return GanttDrawingLayer.hit(coord, getRowHeights(), cache.getVisibleNodes().getProjectionIndex(), p);
 	}
 
 	/** Deletes the selected drawing as one undoable operation. */
@@ -571,7 +579,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				&& !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(getProject())) {
 			var store = getProject() == null ? null : getProject().findGanttDrawings();
 			var selected = store == null ? null : store.find(selectedDrawingId);
-			var box = selected == null ? null : GanttDrawingLayer.bounds(getCoord(),
+			var box = selected == null ? null : GanttDrawingLayer.bounds(getCoord(), getRowHeights(),
 					getCache().getVisibleNodes().getProjectionIndex(), selected);
 			if (box != null) {
 				var outline = graphics.create();
