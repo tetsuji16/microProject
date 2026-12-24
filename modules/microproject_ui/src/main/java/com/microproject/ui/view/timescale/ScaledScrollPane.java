@@ -74,11 +74,13 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	 */
 	private boolean pendingLeftEdgeRestore;
 	/**
-	 * Origin the viewport pixel positions were last confirmed against. While the
-	 * converter's origin differs (an origin change not yet processed here) a pixel
-	 * position cannot be turned into a trustworthy date.
+	 * Origin and scale the viewport pixel positions were last confirmed against. While the
+	 * converter's differ (a change not yet processed here) a pixel position cannot be turned
+	 * into a trustworthy date. The scale also changes while this pane is hidden: a usage view
+	 * widens the shared time axis when it opens (#3036).
 	 */
 	private long lastOrigin;
+	private double lastScale;
 	private boolean extendingHorizontalRange;
 	/** Set while a restored workspace position waits for the chart to grow to the restored range. */
 	private boolean pendingWorkspaceLeftEdge;
@@ -98,7 +100,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		this.coord=coord;
 		this.documentFrame=documentFrame;
 		main.setCoord(coord);
-		lastOrigin = coord.getOrigin();
+		confirmConverter();
 		createLayout();
 		lastLeftEdgeDate = coord.toTime(0);
 		coord.addTimeScaleListener(this);
@@ -122,6 +124,8 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		// A pending workspace restore sits clamped at the edge of a view that has not
 		// grown yet; that is not the user reaching the edge.
 		if (extendingHorizontalRange || pendingWorkspaceLeftEdge || coord == null) return;
+		// Neither is a position that has not yet followed a change of the origin or the scale.
+		if (restoringLeftEdge || pendingLeftEdgeRestore || !converterConfirmed()) return;
 		JViewport viewport = getViewport();
 		int value = getHorizontalScrollBar().getValue();
 		int extent = getHorizontalScrollBar().getVisibleAmount();
@@ -165,7 +169,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 					restoreViewportLeftDate();
 			    Point position = viewport.getViewPosition();
 			    if (preserveLeftDateOnResize && !deferLeftDatePreservationUntilLayoutComplete && !restoringViewportLeftDate
-						&& !restoringLeftEdge && !pendingLeftEdgeRestore && !pendingWorkspaceLeftEdge && coord.getOrigin() == lastOrigin
+						&& !restoringLeftEdge && !pendingLeftEdgeRestore && !pendingWorkspaceLeftEdge && converterConfirmed()
 						&& lastViewportExtent.width > 0 && extent.width > 0
 						&& lastViewportExtent.width != extent.width && !Double.isNaN(lastLeftEdgeDate)) {
 					lastViewportExtent = new Dimension(extent);
@@ -185,7 +189,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 						position = viewport.getViewPosition();
 					}
 			    }
-			    if (!restoringLeftEdge && !pendingLeftEdgeRestore && !pendingWorkspaceLeftEdge && coord.getOrigin() == lastOrigin)
+			    if (!restoringLeftEdge && !pendingLeftEdgeRestore && !pendingWorkspaceLeftEdge && converterConfirmed())
 					lastLeftEdgeDate = coord.toTime(Math.max(0, position.x));
 			    if (!position.equals(lastViewportPosition)) {
 					lastViewportPosition = new Point(position);
@@ -198,11 +202,25 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		setCorner(ScrollPaneConstants.UPPER_RIGHT_CORNER,new GradientCorner());
 	}
 	
+	private void confirmConverter() {
+		lastOrigin = coord.getOrigin();
+		lastScale = scale();
+	}
+
+	private boolean converterConfirmed() {
+		return coord.getOrigin() == lastOrigin && scale() == lastScale;
+	}
+
+	/** Width of one day in pixels. */
+	private double scale() {
+		return coord.toW(24.0 * 60 * 60 * 1000);
+	}
+
 	public void timeScaleChanged(TimeScaleEvent e) {
-		if (e != null && e.getType() == ChangeType.ORIGIN_AND_END) {
+		if (e != null && (e.getType() == ChangeType.ORIGIN_AND_END || e.getType() == ChangeType.SCALE)) {
 			restoreViewportLeftDate();
 		}
-		lastOrigin = coord.getOrigin();
+		confirmConverter();
 		timeScaleComponent.repaint();
 		updateHorizontalScrollIncrement();
 	}
@@ -233,7 +251,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		JViewport viewport = getViewport();
 		pendingLeftEdgeRestore = false;
 		pendingWorkspaceLeftEdge = false;
-		lastOrigin = coord.getOrigin();
+		confirmConverter();
 		Point position = viewport.getViewPosition();
 		position.x = Math.max(0, x);
 		viewport.setViewPosition(position);
@@ -262,13 +280,13 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 	private void rememberViewportLeftDate() {
 		if (!preserveLeftDateOnResize || getViewport().getExtentSize().width <= 0)
 			return;
-		if (restoringLeftEdge || pendingLeftEdgeRestore || pendingWorkspaceLeftEdge || coord.getOrigin() != lastOrigin)
+		if (restoringLeftEdge || pendingLeftEdgeRestore || pendingWorkspaceLeftEdge || !converterConfirmed())
 			return;
 		lastLeftEdgeDate = coord.toTime(Math.max(0, getViewport().getViewPosition().x));
 	}
 
 	/**
-	 * Restore the visible time range after the coordinate origin has moved: the
+	 * Restore the visible time range after the coordinate origin or scale has changed: the
 	 * last confirmed left-edge date is mapped through the current converter.
 	 */
 	private void restoreViewportLeftDate() {
@@ -375,7 +393,7 @@ public class ScaledScrollPane extends JScrollPane implements TimeScaleListener, 
 		Workspace ws = (Workspace) w;
 		// Workspace restoration may restore the coordinate converter without
 		// emitting a time-scale event, so re-read the left-edge date explicitly.
-		lastOrigin = coord.getOrigin();
+		confirmConverter();
 		if (ws.viewPosition == null) {
 			lastLeftEdgeDate = coord.toTime(Math.max(0, getViewport().getViewPosition().x));
 			return;
