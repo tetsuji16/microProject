@@ -41,7 +41,7 @@ final class CustomizationTransfer {
 	static volatile FileChoice fileChoice = CustomizationTransfer::chooseWithDialog;
 
 	/** Creates the operating system's file chooser. Tests replace it so that no native chooser opens. */
-	static volatile Supplier<SystemFileChooser> chooserFactory = SystemFileChooser::new;
+	static volatile Supplier<SystemFileChooser> chooserFactory = com.microproject.ui.util.NativeFileDialogs::create;
 
 	/** Asks before an existing file is replaced. Tests replace it so that no modal dialog opens. */
 	static volatile java.util.function.BiPredicate<Component, String> overwriteConfirmation = (parent, message) ->

@@ -94,7 +94,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 	private FileFilter projectFilter;
 
 	public SwingFileChooserProvider() {
-		this(SystemFileChooser::new, () -> Preferences.userNodeForPackage(FileHelper.class),
+		this(NativeFileDialogs::create, () -> Preferences.userNodeForPackage(FileHelper.class),
 			SwingFileChooserProvider::userHome, SwingFileChooserProvider::confirmExistingSaveTarget);
 	}
 
