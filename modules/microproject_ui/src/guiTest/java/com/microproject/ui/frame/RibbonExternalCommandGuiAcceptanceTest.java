@@ -124,7 +124,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	private static final Duration NATIVE_CHOOSER_READINESS_BUDGET = Duration.ofSeconds(30);
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private UiServices.FileChooserProvider previousChooser;
@@ -171,7 +170,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			if (fixtureSwingDispatcherInstalled) UiDispatch.setDispatcher(null);
 		}
 		Alert.setPresenter(null);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		UiServices.setFileChooserProvider(previousChooser);
@@ -221,12 +219,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "June_1_sample.pod");
 		byte[] sampleBytes = Files.readAllBytes(sample);
@@ -379,13 +375,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void robotCloseSaveDeclinesXlsxThenSavesNewAndImportedProjectsAsMpo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		mppSaveDirectory = Files.createTempDirectory("close-save-mpo-");
 		Path mpp = mppSaveDirectory.resolve("import.mpp");
@@ -478,7 +472,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		activateWindowForRobot(robot);
 		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonCloseProject", robot));
 		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "File > Close did not prompt to save");
-		click(robot, findButton(visibleOptionDialog(), UsabilityStrings.text("dialog.yes", "Yes (Y)")));
+		click(robot, findButton(visibleOptionDialog(), UsabilityStrings.text("dialog.yes", "Yes")));
 	}
 
 	/** GUI-MPO-SAVE-01: ordinary Save of imported MPP and POD sources asks for MPO and preserves each source. */
@@ -486,13 +480,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotSavesImportedMppAsMpoAndCancellationOrOverwriteRefusalKeepsSource() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -1041,13 +1033,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 	private Robot openLegacySampleTestWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
 		createWindow("microProject — historical CCPM sample repair");
@@ -1131,12 +1121,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void physicalCcpmSettingsPreviewAndCancelPreserveOpenedHistory(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Path sample = Path.of(System.getProperty("microproject.project.dir"), "samples", "CCPM 標準システム導入 20タスク（履歴付き）.mpo");
 		Path openedPath = directory.resolve("ccpm-history.mpo");
@@ -1225,12 +1213,10 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotOpensCcpmHistorySampleFromTheFileRibbon() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Path historySample = Path.of(System.getProperty("microproject.project.dir"), "samples",
 			"CCPM 標準システム導入 20タスク（履歴付き）.mpo");
@@ -1256,14 +1242,166 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	}
 
 	@Test
-	void robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs() throws Exception {
-		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
-			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
+	void robotOpensHelpAndAboutWithCurrentArtwork() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot coverage.");
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
+		Environment.setNewLook(true);
+		createStartedWindow("microProject — Help and About acceptance");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindowForRobot(robot);
+		robot.keyPress(java.awt.event.KeyEvent.VK_F1);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_F1);
+		verifyAndCloseDialog(robot, "F1", HelpDialog.class);
+
+		click(robot, findRibbonTab(window.getRibbonPanel(), "File", "ファイル"));
+		Window owner = SwingUtilities.getWindowAncestor(window.getRibbonPanel());
+		GuiAcceptanceSupport.await(() -> findNamedOnEdt(owner, "officeBackstageNav-account") != null,
+			"File tab did not expose Account");
+		click(robot, findNamedOnEdt(owner, "officeBackstageNav-account"));
+		GuiAcceptanceSupport.await(() -> {
+			Component about = findNamedOnEdt(owner, "officeBackstageAccountAbout");
+			return about != null && isShowingOnEdt(about);
+		}, "Account page did not expose About");
+		click(robot, findNamedOnEdt(owner, "officeBackstageAccountAbout"));
+		verifyAndCloseDialog(robot, "File > Account > About", AboutDialog.class);
+	}
+
+	/** The rest of the keyboard-only customization journey is in PreferencesCustomizeGuiAcceptanceTest. */
+	@Test
+	void keyboardAloneOpensTheCustomizeRibbonOptionsFromTheFileTab() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setNewLook(true);
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("microProject — keyboard options route", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+			manager.setConnected(true);
+			window.setSize(1200, 700);
+			window.setLocationByPlatform(true);
+			window.setAlwaysOnTop(true);
+			window.setVisible(true);
+		});
+		GuiAcceptanceSupport.await(() -> window.isShowing(), "the project window did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+
+		// Only the title bar is clicked, so that the keys reach this window. Everything after it is the keyboard.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window, window.getRibbonPanel(), robot, true, "project window");
+
+		List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());
+		java.awt.KeyEventDispatcher recorder = event -> {
+			if (event.getID() != java.awt.event.KeyEvent.KEY_TYPED)
+				keys.add(event.getID() == java.awt.event.KeyEvent.KEY_PRESSED ? "+" + event.getKeyCode() : "-" + event.getKeyCode());
+			return false;
+		};
+		SwingUtilities.invokeAndWait(() -> java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(recorder));
+		// Activating the window sends Alt as well. When that already shows the KeyTips, the next Alt would close them.
+		tapKey(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		tapKey(robot, java.awt.event.KeyEvent.VK_ALT);
+		tapKey(robot, java.awt.event.KeyEvent.VK_F);
+		try {
+			GuiAcceptanceSupport.await(() -> {
+				Component options = findNamedOnEdt(window, "officeBackstageNav-options");
+				return options != null && isShowingOnEdt(options);
+			}, "Alt, F did not open the File tab");
+		} catch (AssertionError notOpened) {
+			throw new AssertionError(notOpened.getMessage() + "; keys=" + keys + " active=" + window.isActive() + " focus="
+				+ java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), notOpened);
+		}
+		SwingUtilities.invokeAndWait(() -> java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(recorder));
+		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_DOWN, window, "officeBackstageNav-options");
+		tapKey(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> {
+			Component command = findNamedOnEdt(window, "officeBackstageCommand-RibbonBackstageOptions");
+			return command != null && isShowingOnEdt(command);
+		}, "Enter did not open the Options page");
+		Component fileView = findNamedOnEdt(window, "officeBackstageView");
+		assertEquals(List.of(), unreachableBackstageCommands(), "commands of the File pages that the keyboard cannot reach");
+		// The ribbon stays behind the File view. Go all the way round in both directions.
+		for (int step = 0; step < 30; step++) {
+			if (step >= 15) robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+			tapKey(robot, java.awt.event.KeyEvent.VK_TAB);
+			if (step >= 15) robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+			Component focused = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			assertTrue(focused != null && SwingUtilities.isDescendingFrom(focused, fileView),
+				"Tab left the File view at step " + step + " for " + (focused == null ? "nothing" : focused.getName()));
+		}
+		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_TAB, window, "officeBackstageCommand-RibbonBackstageOptions");
+		DialogScreenshotArtifacts.captureScreen(window.getBounds(), "backstage-options-keyboard-focus");
+		tapKey(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> visibleDialog(PreferencesDialogBox.class) != null,
+			"the keyboard did not open the Options dialog");
+
+		PreferencesDialogBox dialog = (PreferencesDialogBox) visibleDialog(PreferencesDialogBox.class);
+		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_TAB, dialog, "preferencesCategories");
+		javax.swing.JList<?> categories = (javax.swing.JList<?>) findNamedOnEdt(dialog, "preferencesCategories");
+		String customize = com.microproject.ui.dialog.UsabilityStrings.text("preferences.customizeRibbon");
+		for (int step = 0; step < 20 && !customize.equals(categories.getSelectedValue()); step++)
+			tapKey(robot, java.awt.event.KeyEvent.VK_DOWN);
+		assertEquals(customize, categories.getSelectedValue(), "the arrow keys did not reach Customize Ribbon");
+		GuiAcceptanceSupport.await(() -> {
+			Component tree = findNamedOnEdt(dialog, "ribbonCustomizeTree");
+			return tree != null && isShowingOnEdt(tree);
+		}, "the Customize Ribbon page is not shown");
+		tapKey(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> visibleDialog(PreferencesDialogBox.class) == null,
+			"Escape did not close the Options dialog");
+	}
+
+	/** Shows every File page in turn and ends on Options. */
+	private List<String> unreachableBackstageCommands() throws Exception {
+		List<String> unreachable = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> {
+			for (String page : List.of("home", "new", "open", "info", "saveAs", "print", "export", "account", "options")) {
+				Component nav = flatten(window).stream()
+					.filter(component -> ("officeBackstageNav-" + page).equals(component.getName())).findFirst().orElse(null);
+				// A destination without a page of its own runs its command at once.
+				if (!(nav instanceof AbstractButton button)) continue;
+				button.doClick(0);
+				Component details = flatten(window).stream()
+					.filter(component -> "officeBackstageDetails".equals(component.getName())).findFirst().orElseThrow();
+				for (Component component : flatten((java.awt.Container) details))
+					if (component instanceof AbstractButton command && component.getName() != null
+						&& component.getName().startsWith("officeBackstageCommand-") && !command.isFocusable())
+						unreachable.add(page + ": " + component.getName());
+			}
+		});
+		return unreachable;
+	}
+
+	private static void tapKey(Robot robot, int keyCode) {
+		robot.keyPress(keyCode);
+		robot.keyRelease(keyCode);
+		robot.waitForIdle();
+	}
+
+	private static void tapUntilFocused(Robot robot, int keyCode, java.awt.Window root, String name) throws Exception {
+		for (int step = 0; step < 30; step++) {
+			Component target = findNamedOnEdt(root, name);
+			if (target != null && target.isFocusOwner()) return;
+			tapKey(robot, keyCode);
+		}
+		Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		throw new AssertionError("The keyboard did not reach " + name + "; focus is on "
+			+ (owner == null ? "nothing" : owner.getClass().getSimpleName() + " " + owner.getName()));
+	}
+
+	@Test
+	void robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
 		Environment.setNewLook(true);
 
 		SwingUtilities.invokeAndWait(() -> {
@@ -1312,11 +1450,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotOpensBackstageInfoForAnActiveProject() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Backstage Info acceptance");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1344,11 +1480,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void backstageBlocksDocumentShortcutsButKeepsFileWideOnes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Backstage shortcuts acceptance");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1479,11 +1613,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotPrintPreviewKeepsBackstagePrintPageOpenAndItsSettings() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject — Backstage Print Preview acceptance");
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -1553,13 +1685,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotEscapeAndCancelCloseTheFileOpenChooserWithoutOpeningAProject() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		System.setProperty("flatlaf.useSystemFileChooser", "false");
 		createWindow("microProject — File/Open cancellation acceptance (#398)");
@@ -1623,14 +1753,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"A desktop session is required for native chooser acceptance coverage.");
 		assertTrue(FlatNativeWindowsLibrary.isLoaded(),
 			"The Windows native chooser acceptance route requires FlatLaf's loaded Windows native library.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		System.clearProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createWindow("microProject — native File/Open Escape acceptance (#398)");
@@ -1744,11 +1872,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		previousDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
 		localePreferences.put("locale", "default");
 		localePreferences.flush();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createWindow("microProject — locale preference acceptance");
@@ -1798,9 +1924,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotReturnsFromReportToGanttThroughTheDocumentedViewRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createWindow("microProject — Report to Gantt navigation acceptance");
@@ -1871,11 +1995,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void robotCreatesNewLocalProjectFromTheFileRibbon() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		createStartedWindow("microProject — New project creation acceptance");
@@ -1953,11 +2075,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void localeChangeRestartsThroughStartupFactoryAndKeepsWindowUsable() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		previousDefaultLocale = Locale.getDefault();
 		previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
@@ -2040,11 +2160,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	void startupFactoryRestartRestoresBothOpenMpoDocuments() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		restartFirstProject = Files.createTempFile("restart-workspace-alpha-", ".mpo");
@@ -2321,7 +2439,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return control;
 	}
 
-	private static Map<String, String> parseFields(String line) {
+	static Map<String, String> parseFields(String line) {
 		Map<String, String> fields = new HashMap<>();
 		if (line == null) return fields;
 		for (String field : line.split(" ")) {
@@ -2702,7 +2820,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return output + " (" + threads.length + " threads)";
 	}
 
-	private static String captureNativeWindowState(String route) throws IOException {
+	static String captureNativeWindowState(String route) throws IOException {
 		String routeName = route.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", "-");
 		Path projectDirectory = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath();
 		Path script = projectDirectory.resolve(".github").resolve("scripts").resolve("capture-gui-desktop-state.ps1");
@@ -2854,11 +2972,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 	@Test
 	void robotRejectsCyclicTaskTablePasteAndUndoesValidReversal() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop session");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		createStartedWindow("microProject - dependency paste acceptance");
 		SwingUtilities.invokeAndWait(() -> Alert.setPresenter(new SwingAlertPresenter()));
@@ -3023,14 +3139,49 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertTrue(button.isShowing(), commandId + " is not physically visible");
 		assertTrue(button.isEnabled(), commandId + " is disabled in the real application state");
 		click(robot, button);
+		verifyAndCloseDialog(robot, commandId, dialogType);
+	}
+
+	private void verifyAndCloseDialog(Robot robot, String commandId, Class<? extends Window> dialogType) throws Exception {
 		GuiAcceptanceSupport.await(() -> visibleDialog(dialogType) != null,
 			commandId + " did not open " + dialogType.getSimpleName());
 		Window dialog = visibleDialog(dialogType);
 		if (dialog instanceof HelpDialog || dialog instanceof AboutDialog) {
+			javax.swing.Icon expectedLogo = com.microproject.ui.view.IconManager.getIcon("application.icon");
+			assertNotNull(expectedLogo);
+			assertTrue(flatten(dialog).stream().filter(javax.swing.JLabel.class::isInstance)
+				.map(javax.swing.JLabel.class::cast).filter(javax.swing.JLabel::isShowing)
+				.anyMatch(label -> label.getIcon() != null
+					&& label.getIcon().getIconWidth() == expectedLogo.getIconWidth()
+					&& label.getIcon().getIconHeight() == expectedLogo.getIconHeight()),
+				commandId + " must show the current application artwork");
+			if (dialog instanceof AboutDialog) {
+				assertTrue(flatten(dialog).stream().filter(javax.swing.JLabel.class::isInstance)
+					.map(javax.swing.JLabel.class::cast).filter(javax.swing.JLabel::isShowing)
+					.anyMatch(label -> label.getText() != null && label.getText().startsWith("Version ")),
+					"About must display the product version");
+			} else {
+				assertTrue(findButton(dialog, Messages.getString("HelpDialog.GoToOnlineHelp"), "Help must offer documentation").isShowing());
+				assertTrue(findButton(dialog, UsabilityStrings.text("help.support"), "Help must offer support").isShowing());
+			}
 			String productName = Messages.getContextString("Text.ApplicationTitle");
 			String title = ((java.awt.Dialog) dialog).getTitle();
 			assertTrue(title.contains(productName), commandId + " dialog title did not render " + productName);
 			assertFalse(title.contains("ProjectLibre"), commandId + " dialog title still renders the upstream product name");
+		}
+		if (dialog instanceof HelpDialog || dialog instanceof AboutDialog) {
+			var visibleLabels = flatten(dialog).stream()
+				.filter(javax.swing.JLabel.class::isInstance).map(javax.swing.JLabel.class::cast)
+				.filter(Component::isShowing).map(javax.swing.JLabel::getText).toList();
+			String version = com.microproject.util.VersionUtils.getVersion();
+			assertEquals(dialog instanceof AboutDialog,
+				visibleLabels.stream().anyMatch(text -> text != null
+					&& text.endsWith("Version " + (version == null ? "Unknown" : version))));
+			assertEquals(dialog instanceof AboutDialog,
+				visibleLabels.contains(Messages.getString("AboutDialog.copyright")));
+			if (dialog instanceof HelpDialog) {
+				assertTrue(findButton(dialog, Messages.getString("HelpDialog.GoToOnlineHelp")).isShowing());
+			}
 		}
 		assertDialogBodyIsRendered(dialog, commandId);
 		if (dialog instanceof HelpDialog)
@@ -3078,12 +3229,27 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			clickTab(robot, tabs, tabIndex);
 			GuiAcceptanceSupport.await(() -> tabs.getSelectedIndex() == tabIndex,
 				"Robot could not select license tab " + tabs.getTitleAt(tabIndex));
+			// A license may be longer than its viewport. Check the actual last and first
+			// lines, not merely a nonempty document or a scrollbar with a guessed height.
+			// Click the page margin: the middle of the page can be a link, which opens the browser.
+			clickCorner(robot, scrollPane.getViewport());
+			GuiAcceptanceSupport.await(pane::isFocusOwner, "Clicking license tab " + tabIndex + " did not focus its text");
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			robot.keyPress(java.awt.event.KeyEvent.VK_END);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_END);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			awaitLicensePosition(pane, true, "Last license line not reachable on tab " + tabIndex);
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			robot.keyPress(java.awt.event.KeyEvent.VK_HOME);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_HOME);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+			awaitLicensePosition(pane, false, "First license line not reachable on tab " + tabIndex);
 		}
-		AbstractButton ok = findButton(license, Messages.getString("ButtonText.OK"),
-			"License dialog has no OK button");
-		click(robot, ok);
+		AbstractButton close = findButton(license, Messages.getString("ButtonText.Close"),
+			"License dialog has no Close button");
+		click(robot, close);
 		GuiAcceptanceSupport.await(() -> visibleDialog(LicenseDialog.class) == null,
-			"OK did not close LicenseDialog");
+			"Close did not close LicenseDialog");
 		GuiAcceptanceSupport.await(help::isActive, "Help dialog did not regain focus after closing LicenseDialog");
 		click(robot, findButton(help, Messages.getString("HelpDialog.ShowLicense"),
 			"Help dialog License button disappeared after closing LicenseDialog"));
@@ -3093,6 +3259,57 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		clickCancel(robot, reopenedLicense);
 		GuiAcceptanceSupport.await(() -> visibleDialog(LicenseDialog.class) == null,
 			"Escape did not close LicenseDialog");
+	}
+
+	private static void awaitLicensePosition(JEditorPane pane, boolean last, String message) throws Exception {
+		try {
+			GuiAcceptanceSupport.await(() -> visibleLicensePosition(pane, last), message);
+		} catch (AssertionError unreachable) {
+			String[] state = new String[1];
+			SwingUtilities.invokeAndWait(() -> state[0] = "caret=" + pane.getCaretPosition() + " of " + pane.getDocument().getLength()
+				+ " selection=" + pane.getSelectionStart() + "-" + pane.getSelectionEnd()
+				+ " visible=" + pane.getVisibleRect() + " size=" + pane.getSize()
+				+ " focusOwner=" + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+				+ " window=" + SwingUtilities.getWindowAncestor(pane).getBounds()
+				+ " screen=" + java.awt.Toolkit.getDefaultToolkit().getScreenSize()
+				+ " mouse=" + java.awt.MouseInfo.getPointerInfo().getLocation());
+			throw new AssertionError(message + "; " + state[0], unreachable);
+		}
+	}
+
+	private static boolean visibleLicensePosition(JEditorPane pane, boolean last) {
+		boolean[] visible = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> visible[0] = visibleLicensePositionOnEdt(pane, last));
+		} catch (Exception error) {
+			throw new AssertionError("Could not inspect visible license text on the EDT", error);
+		}
+		return visible[0];
+	}
+
+	private static boolean visibleLicensePositionOnEdt(JEditorPane pane, boolean last) {
+		if (!pane.isFocusOwner()) return false;
+		try {
+			// HTMLDocument position zero may be the nonrendered HEAD/newline.
+			// Observe an actual glyph at each end of BODY, not a synthetic caret offset.
+			var doc = (javax.swing.text.html.HTMLDocument) pane.getDocument();
+			var iter = new javax.swing.text.ElementIterator(doc);
+			javax.swing.text.Element body = null;
+			for (var e = iter.first(); e != null; e = iter.next()) {
+				if ("body".equals(e.getName())) { body = e; break; }
+			}
+			if (body == null) return false;
+			int start = body.getStartOffset(), end = Math.min(body.getEndOffset(), doc.getLength());
+			String text = doc.getText(start, end - start);
+			int offset = last ? text.length() - 1 : 0;
+			while (offset >= 0 && offset < text.length() && Character.isWhitespace(text.charAt(offset)))
+				offset += last ? -1 : 1;
+			if (offset < 0 || offset >= text.length()) return false;
+			java.awt.geom.Rectangle2D line = pane.modelToView2D(start + offset);
+			return line != null && pane.getVisibleRect().contains(line.getX(), line.getCenterY());
+		} catch (javax.swing.text.BadLocationException invalid) {
+			throw new AssertionError(invalid);
+		}
 	}
 
 	private static AbstractButton findButton(Component root, String text, String failureMessage) {
@@ -3122,6 +3339,15 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		});
 		robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+	}
+
+	/** Clicks just inside the top left corner of the component. */
+	private static void clickCorner(Robot robot, Component component) throws Exception {
+		Point[] corner = new Point[1];
+		SwingUtilities.invokeAndWait(() -> corner[0] = component.getLocationOnScreen());
+		robot.mouseMove(corner[0].x + 4, corner[0].y + 4);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 	}
 
 	private static void click(Robot robot, Component component) throws Exception {

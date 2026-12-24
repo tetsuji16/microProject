@@ -14,9 +14,11 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		cls.gui_build = (REPO_ROOT / "modules" / "microproject_ui" / "build.gradle.kts").read_text(encoding="utf-8")
 		cls.gui_gate = (REPO_ROOT / ".github" / "workflows" / "windows-gui-gate.yml").read_text(encoding="utf-8")
 
-	def test_build_tests_every_release_os_and_keeps_test_reports(self):
+	def test_build_tests_every_release_os_after_merge_and_keeps_test_reports(self):
 		self.assertRegex(self.build, r"(?ms)^  workflow_dispatch:\n    inputs:\n      runner_os:.*?default: ubuntu-latest\n        type: choice\n        options:\n          - ubuntu-latest\n          - windows-latest\n          - macos-latest")
-		self.assertIn("""fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')""", self.build)
+		self.assertIn(
+			"""github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-latest"]') """
+			"""|| fromJSON('["ubuntu-latest","windows-latest","macos-latest"]')""", self.build)
 		self.assertIn("fail-fast: false", self.build)
 		self.assertIn("needs: verify", self.build)
 		self.assertIn('test "${{ needs.verify.result }}" = success', self.build)
@@ -33,8 +35,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertRegex(self.gui, r"(?m)^name: GUI acceptance$")
 		self.assertRegex(self.gui, r"(?ms)^  gui-acceptance:\n    name: GUI acceptance\b")
 		self.assertRegex(self.gui, r"(?ms)gui_suite:\n.*?default: smoke\n.*?options:\n          - smoke\n          - journeys\n          - visual\n          - full")
-		self.assertIn("if ($env:GITHUB_EVENT_NAME -eq 'schedule') { $requestedSuite = 'full' }", self.gui)
-		self.assertIn("else { $requestedSuite = 'smoke' }", self.gui)
+		self.assertIn("$requestedSuite = 'smoke'", self.gui)
 		self.assertNotIn("codex/stable-", self.gui)
 
 	def test_gui_monkey_is_limited_to_unfiltered_manual_runs_and_schedules(self):
@@ -43,6 +44,16 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("github.event_name == 'workflow_dispatch'", monkey_job)
 		self.assertIn("!inputs.issue_967_fresh_process", monkey_job)
 		self.assertIn("!inputs.gui_test_filter", monkey_job)
+
+	def test_scheduled_and_manual_full_runs_use_the_parallel_gate_with_every_test(self):
+		full_job = re.search(r"(?ms)^  full-gui:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.gui).group(1)
+		self.assertIn("uses: ./.github/workflows/windows-gui-gate.yml", full_job)
+		self.assertIn("suite: full", full_job)
+		self.assertIn("stable_release_gate: false", full_job)
+		self.assertIn("github.event_name == 'schedule'", full_job)
+		self.assertIn("inputs.gui_suite == 'full'", full_job)
+		single_job = re.search(r"(?ms)^  gui-acceptance:\r?\n(.*?)(?=^  [a-z][a-z-]*:\r?$)", self.gui).group(1)
+		self.assertIn("if: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.gui_suite != 'full'", single_job)
 
 	def test_stable_release_has_one_full_gate_and_no_stable_tag_trigger(self):
 		self.assertRegex(self.release, r"(?ms)^  push:\n.*?^    tags: \['v\*-beta\.\*'\]")

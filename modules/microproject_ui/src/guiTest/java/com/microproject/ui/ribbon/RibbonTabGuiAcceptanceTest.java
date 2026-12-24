@@ -83,15 +83,19 @@ import com.microproject.ui.util.FlatUiSupport;
 
 /** Non-headless coverage for a real mouse click on a responsive ribbon tab. */
 class RibbonTabGuiAcceptanceTest {
+	/** The narrowest main window (#3132). */
+	private static final int MINIMUM_WIDTH = com.microproject.ui.frame.MainRibbonFrame.MINIMUM_SIZE.width;
+	/** The built-in tabs fit the minimum width; custom tabs do not. These extra tabs stand in for them. */
+	private static final Set<String> OVERFLOWING_TABS = Set.of("FormatRibbonTask", "NetworkFormatRibbonTask",
+		"CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask");
+
 	private JFrame frame;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousShellDisplayMode;
 	private Path recentProjectFixture;
 
 	@BeforeEach
 	void configureRibbonEnvironment() {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		RibbonGuiEnvironment.initialize();
 	}
@@ -126,7 +130,6 @@ class RibbonTabGuiAcceptanceTest {
 						previousShellDisplayMode = null;
 					}
 				} finally {
-					Environment.setRibbonUI(previousRibbonUi);
 					Environment.setNewLook(previousNewLook);
 				}
 			}
@@ -134,7 +137,7 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
-	void directRecentReportsDismissesWithoutSelectingAReport() throws Exception {
+	void directRecentReportsDismissAndReopenWithMouseAndKeyboard() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
 			frame = fixture.window;
@@ -182,7 +185,74 @@ class RibbonTabGuiAcceptanceTest {
 			assertEquals(com.microproject.ui.menu.MenuActionConstants.ACTION_REPORT, onEdt(fixture.manager::getTopViewId),
 				"dismissal must not run a recent report or change the active view");
 			assertTrue(repeatClosed, "second click left a visible popup or reopened one");
+
+			// Selecting a real item must close the popup, change the document's view,
+			// and allow reopening without reusing a stale reference across ribbon layouts.
+			fixture.restoreGanttView();
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton mouseTrigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(mouseTrigger);
+			clickCommand(robot, mouseTrigger);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(mouseTrigger) != null),
+				"Recent Reports did not reopen from Gantt");
+			javax.swing.JMenuItem item = onEdt(() -> recentReportItem(showingRecentPopup(mouseTrigger)));
+			assertNotNull(item, "Recent Reports must offer the actual seeded report");
+			clickCommand(robot, item);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(mouseTrigger) == null
+				&& "Report".equals(fixture.manager.getTopViewId())), "mouse selection did not close Recent and activate Report");
+
+			fixture.restoreGanttView();
+			clickRibbonTab(robot, host, "ReportRibbonTask");
+			AbstractButton keyboardTrigger = findAttachedButtonByCommand(frame, "RibbonReportRecent");
+			assertNotNull(keyboardTrigger);
+			assertTrue(onEdt(keyboardTrigger::isFocusable), "direct Recent Reports has no keyboard focus route");
+			for (int step = 0; step < 90 && !onEdt(keyboardTrigger::isFocusOwner); step++) tapRecentKey(robot, KeyEvent.VK_TAB);
+			assertTrue(onEdt(keyboardTrigger::isFocusOwner), "physical Tab could not reach Recent Reports");
+			tapRecentKey(robot, KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) != null),
+				"Space did not open Recent Reports");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) == null
+				&& keyboardTrigger.isFocusOwner() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0),
+				"Escape did not return focus to the same live Recent Reports opener");
+			assertEquals("Gantt", onEdt(fixture.manager::getTopViewId), "Escape must not activate a report");
+			tapRecentKey(robot, KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) != null),
+				"Space did not reopen after Escape");
+			tapRecentKey(robot, KeyEvent.VK_DOWN);
+			GuiAcceptanceSupport.await(() -> recentState(() -> java.util.Arrays.asList(MenuSelectionManager.defaultManager().getSelectedPath())
+				.contains(recentReportItem(showingRecentPopup(keyboardTrigger)))), "Down did not select the actual report item");
+			tapRecentKey(robot, KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> recentState(() -> showingRecentPopup(keyboardTrigger) == null
+				&& "Report".equals(fixture.manager.getTopViewId())), "Enter did not close Recent and activate Report");
 		}
+	}
+
+	private static boolean recentState(java.util.concurrent.Callable<Boolean> read) {
+		try { return onEdt(read); } catch (Exception error) { throw new AssertionError(error); }
+	}
+
+	private static void tapRecentKey(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.waitForIdle();
+	}
+
+	private static JPopupMenu showingRecentPopup(AbstractButton trigger) {
+		if (trigger.getClientProperty(RibbonControlPopups.POPUP_PROPERTY) instanceof JPopupMenu popup && popup.isShowing())
+			return popup;
+		for (var selected : MenuSelectionManager.defaultManager().getSelectedPath())
+			if (selected instanceof JPopupMenu popup && popup.isShowing() && popup.getInvoker() == trigger)
+				return popup;
+		return null;
+	}
+
+	private static javax.swing.JMenuItem recentReportItem(JPopupMenu popup) {
+		if (popup == null) return null;
+		String text = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("RibbonReport.text");
+		for (var component : popup.getComponents())
+			if (component instanceof javax.swing.JMenuItem item && text.equals(item.getText())) return item;
+		return null;
 	}
 
 	/** Exercise the actual split body vs its arrow, then shrink the same ribbon to a command overflow. */
@@ -200,14 +270,20 @@ class RibbonTabGuiAcceptanceTest {
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
-		clickRibbonTab(robot, host, "TaskRibbonTask");
-		AbstractButton body = onEdt(() -> UiComponentWalker.flatten(host).stream()
-			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-			.filter(this::isInsideTestWindow)
-			.filter(button -> button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY) == RibbonControlKind.SPLIT_BUTTON)
-			.filter(button -> button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof AbstractButton a && a.isShowing())
-			.findFirst().orElse(null));
-		assertNotNull(body, "Task tab must expose a direct split button");
+		// Below about 1000 px the Task groups with split buttons collapse; the View tab still shows some directly.
+		String splitTab = onEdt(frame::getWidth) < 1000 ? "ViewRibbonTask" : "TaskRibbonTask";
+		clickRibbonTab(robot, host, splitTab);
+		// The groups are laid out once more after the tab is shown, so wait for the button itself.
+		AbstractButton[] found = new AbstractButton[1];
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				found[0] = onEdt(() -> directSplitButton(host));
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+			return found[0] != null;
+		}, splitTab + " must expose a direct split button");
+		AbstractButton body = found[0];
 		AbstractButton arrow = (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
 		assertNotNull(arrow, "the split button must have a separate disclosure target");
 		JPopupMenu split = (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY);
@@ -724,8 +800,8 @@ class RibbonTabGuiAcceptanceTest {
 		MenuManager manager = MenuManager.getInstance(actions);
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
-		show(host, 320, true);
+		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
+		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -762,38 +838,179 @@ class RibbonTabGuiAcceptanceTest {
 		robot.delay(150);
 		GuiAcceptanceSupport.await(overflow::isFocusOwner, "collapsed group did not receive keyboard focus");
 		captureVisibleRibbon(robot, "ribbon-task-narrow-focused-proxy.png", 0);
-		robot.keyPress(KeyEvent.VK_SPACE);
-		robot.keyRelease(KeyEvent.VK_SPACE);
-		GuiAcceptanceSupport.await(popup::isVisible, "Space did not open the collapsed group menu");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the collapsed group menu");
-		SwingUtilities.invokeAndWait(() -> overflow.requestFocusInWindow());
-		GuiAcceptanceSupport.await(overflow::isFocusOwner, "collapsed group did not regain keyboard focus");
+		checkDisclosure(robot, overflow, overflow, popup);
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(popup::isVisible, "Enter did not open the collapsed group menu");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
-		GuiAcceptanceSupport.await(() -> !popup.isVisible(), "Escape did not close the group menu opened by Enter");
-		SwingUtilities.invokeAndWait(() -> overflow.requestFocusInWindow());
-		Point overflowScreen = overflow.getLocationOnScreen();
-		Rectangle frameBounds = frame.getBounds();
-		assertTrue(new Rectangle(frameBounds.x, frameBounds.y, frameBounds.width, frameBounds.height)
-				.contains(overflowScreen.x + overflow.getWidth() / 2, overflowScreen.y + overflow.getHeight() / 2),
-			"responsive overflow trigger must remain inside the host window");
+		GuiAcceptanceSupport.await(popup::isShowing, "Enter did not open the focused group menu");
+		pressEscape(robot);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing() && overflow.isFocusOwner(), "Escape lost group-popup focus after Enter");
+		AbstractButton tabOverflow = onEdt(() -> UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_PROPERTY)))
+			.filter(this::isInsideTestWindow).findFirst().orElse(null));
+		assertNotNull(tabOverflow, "narrow ribbon must expose a separate tab overflow opener");
 		clickCommand(robot, overflow);
-		GuiAcceptanceSupport.await(popup::isVisible, "overflow popup did not open by mouse click");
+		GuiAcceptanceSupport.await(popup::isShowing, "collapsed group did not reopen");
+		clickCommand(robot, tabOverflow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> !popup.isShowing()
+			&& tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu tabs
+			&& tabs.isShowing() && tabs.getInvoker() == tabOverflow),
+			"one click on tab overflow must replace the open collapsed group");
+		pressEscape(robot);
+		clickCommand(robot, overflow);
+		GuiAcceptanceSupport.await(popup::isShowing, "group did not reopen after closing the tab menu");
 		AbstractButton hiddenCommand = UiComponentWalker.flatten(popup).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> "RibbonPaste".equals(button.getActionCommand()))
 			.findFirst()
 			.orElseThrow(() -> new AssertionError("collapsed band popup did not retain RibbonPaste"));
+		AbstractButton nestedArrow = onEdt(() -> (AbstractButton) hiddenCommand
+			.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY));
+		assertNotNull(nestedArrow, "responsive Paste must retain its split arrow");
+		JPopupMenu nested = onEdt(() -> (JPopupMenu) hiddenCommand
+			.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
 		String actionId = manager.getToolBarFactory().getActionStringFromId(hiddenCommand.getActionCommand());
 		int before = actions.count(actionId);
-		clickCommand(robot, hiddenCommand);
-		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
-			"collapsed RibbonPaste did not dispatch");
+		clickCommand(robot, nestedArrow);
+		GuiAcceptanceSupport.await(nested::isShowing, "nested arrow must open its submenu");
+		clickCommand(robot, nestedArrow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> popup.isShowing() && !nested.isShowing()),
+			"second physical nested split arrow click must close only its submenu");
+		clickCommand(robot, nestedArrow);
+		GuiAcceptanceSupport.await(nested::isShowing, "third nested arrow click must reopen the submenu");
+		clickCommand(robot, nestedArrow);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> popup.isShowing() && !nested.isShowing()));
+		assertEquals(before, onEdt(() -> actions.count(actionId)).intValue(), "nested arrow must not dispatch the split body");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, hiddenCommand);
+		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1 && !popup.isShowing(),
+			"collapsed Paste must dispatch exactly once and close the enclosing popup");
+
+		for (int attempt = 0; attempt < 4; attempt++) {
+			// Put focus on the competing opener through real input. A fast group
+			// click must not let the nested Escape restore that unrelated opener.
+			clickCommand(robot, tabOverflow);
+			GuiAcceptanceSupport.await(() -> tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+				instanceof JPopupMenu tabs && tabs.isShowing(), "tab overflow did not open in the nested Escape control");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(tabOverflow::isFocusOwner, "tab overflow did not own the preceding focus");
+			Point groupCenter = onEdt(overflow::getLocationOnScreen);
+			groupCenter.translate(overflow.getWidth() / 2, overflow.getHeight() / 2);
+			robot.mouseMove(groupCenter.x, groupCenter.y);
+			int delay = robot.getAutoDelay();
+			robot.setAutoDelay(0);
+			try {
+				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			} finally {
+				robot.setAutoDelay(delay);
+			}
+			GuiAcceptanceSupport.await(() -> popup.isShowing() && nestedArrow.isShowing(), "fast group click did not open");
+			clickCommand(robot, nestedArrow);
+			GuiAcceptanceSupport.await(nested::isShowing, "nested Paste menu did not open after fast group click");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !nested.isShowing() && !popup.isShowing() && overflow.isFocusOwner(),
+				"nested Escape did not restore the live group opener");
+			robot.keyPress(KeyEvent.VK_SPACE);
+			robot.keyRelease(KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> popup.isShowing()
+				&& tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+					instanceof JPopupMenu tabs && !tabs.isShowing(), "Space reopened the wrong ribbon menu");
+			assertEquals(before + 1, onEdt(() -> actions.count(actionId)).intValue(),
+				"nested menu opener or Escape/Space dispatched Paste");
+			pressEscape(robot);
+		}
+		for (boolean secondClick : new boolean[] {true, false}) {
+			// A busy UI may queue two real inputs before a native focus transfer is delivered.
+			clickCommand(robot, tabOverflow);
+			GuiAcceptanceSupport.await(() -> tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+				instanceof JPopupMenu tabs && tabs.isShowing(), "previous tab opener did not open");
+			pressEscape(robot);
+			GuiAcceptanceSupport.await(tabOverflow::isFocusOwner, "competing opener did not have focus");
+			Point center = onEdt(() -> {
+				Point p = overflow.getLocationOnScreen();
+				p.translate(overflow.getWidth() / 2, overflow.getHeight() / 2);
+				return p;
+			});
+			robot.mouseMove(center.x, center.y);
+			enqueueGroupGesture(robot, secondClick);
+			// A visible popup canceled by a mouse press may leave Swing focus on the root.
+			// Wait for the old tab to actually lose focus, not for a particular new owner.
+			GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing(),
+				secondClick ? "second click on a pending group opening must close it" : "Escape left a delayed group popup");
+			// A consumed release must not swallow a later separate click.
+			clickCommand(robot, overflow);
+			GuiAcceptanceSupport.await(popup::isShowing, "next distinct click did not reopen the group");
+			pressEscape(robot);
+			assertEquals(before + 1, onEdt(() -> actions.count(actionId)).intValue(), "disclosure dispatched Paste");
+		}
+	}
+
+	/** The Robot still sends native input. Only the EDT is held until both gestures have been sent. */
+	private static void enqueueGroupGesture(Robot robot, boolean secondClick) throws Exception {
+		var held = new java.util.concurrent.CountDownLatch(1);
+		var sent = new java.util.concurrent.CountDownLatch(1);
+		SwingUtilities.invokeLater(() -> {
+			held.countDown();
+			try {
+				if (!sent.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Robot did not send gestures");
+			} catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+		});
+		int delay = robot.getAutoDelay();
+		boolean autoWait = robot.isAutoWaitForIdle();
+		try {
+			assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS), "could not hold EDT for pending gesture");
+			robot.setAutoWaitForIdle(false);
+			robot.setAutoDelay(0);
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			if (secondClick) {
+				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			} else {
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+			}
+			java.awt.Toolkit.getDefaultToolkit().sync();
+		} finally {
+			sent.countDown();
+			robot.setAutoDelay(delay);
+			robot.setAutoWaitForIdle(autoWait);
+		}
+		robot.waitForIdle();
+	}
+
+	/** A native resize that arrives while the pointer is on the way replaces the group button (#2962). */
+	@Test
+	void collapsedGroupOpensWhenALateResizeRebuildsItsButton() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		JPanel host = MenuManager.getInstance(new RecordingActionMap()).createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		show(host, MINIMUM_WIDTH + 20, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		AbstractButton tab = findButton(host, MenuDefinitionSupport.menuBundle(Locale.getDefault())
+			.getString("TaskRibbonTask.title"));
+		click(robot, tab);
+		GuiAcceptanceSupport.await(tab::isSelected, "Task ribbon tab was not selected");
+		AbstractButton before = findCollapsedProxyForCommand(host, "RibbonPaste");
+		assertNotNull(before, "Paste must be in a collapsed group at this width");
+
+		onEdt(() -> {
+			before.addMouseListener(new java.awt.event.MouseAdapter() {
+				@Override
+				public void mouseEntered(java.awt.event.MouseEvent event) {
+					before.removeMouseListener(this);
+					frame.setSize(frame.getWidth() - 20, frame.getHeight());
+				}
+			});
+			return null;
+		});
+		AbstractButton paste = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, host, "RibbonPaste");
+
+		assertTrue(before != findCollapsedProxyForCommand(host, "RibbonPaste"), "the resize must have replaced the group button");
+		assertTrue(paste.isShowing(), "the group must open from the button that is on screen now");
 	}
 
 	@Test
@@ -804,7 +1021,7 @@ class RibbonTabGuiAcceptanceTest {
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
-		show(host, 1200, true);
+		show(host, 1920, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -816,38 +1033,41 @@ class RibbonTabGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> hasPhysicalButtonForCommand(host, "RibbonPaste"),
 			"Task commands did not replace the previous tab after physical selection");
 		AbstractButton widePaste = findAttachedButtonByCommand(host, "RibbonPaste");
+		int initialWindowWidth = frame.getWidth();
 		int initialRibbonWidth = ribbon.getWidth();
 		boolean initialPasteVisible = widePaste != null && widePaste.isShowing();
-		if (frame.getWidth() >= 1200) {
-			assertTrue(initialPasteVisible,
-				"Paste should be directly visible when the fixture has at least 1200 pixels: frame=" + frame.getWidth()
-					+ " ribbon=" + initialRibbonWidth);
-		} else {
-			assertTrue(initialPasteVisible || findCollapsedProxyForCommand(host, "RibbonPaste") != null,
-				"Paste must remain directly visible or reachable through a collapsed group at initial ribbon width "
-					+ initialRibbonWidth);
-		}
+		// Which groups fit depends on the label widths of the language. The Clipboard group gives way
+		// before the groups with the primary task commands (#2690), so it may be direct only while they are.
+		assertTrue(initialPasteVisible || findCollapsedProxyForCommand(host, "RibbonPaste") != null,
+			"Paste must remain directly visible or reachable through a collapsed group at initial ribbon width "
+				+ initialRibbonWidth);
+		for (String primary : List.of("RibbonInsert", "RibbonLink", "RibbonTaskInformation"))
+			assertTrue(!initialPasteVisible || hasAttachedButtonByCommand(host, primary),
+				primary + " left the ribbon before Paste: ribbon=" + initialRibbonWidth);
+		if (frame.getWidth() >= 1200)
+			assertTrue(hasAttachedButtonByCommand(host, "RibbonInsert"),
+				"Insert should be directly visible when the fixture has at least 1200 pixels: ribbon=" + initialRibbonWidth);
 		int wideProxyCount = visibleGroupProxyCount(host);
 		captureVisibleRibbon(robot, "ribbon-task-wide-1200.png", 0);
 
-		resizeWindow(672);
+		resizeWindow(760);
 		GuiAcceptanceSupport.await(() -> ribbon.getWidth() < 1000,
 			"ribbon did not receive the medium window resize");
 		int mediumProxyCount = visibleGroupProxyCount(host);
 		assertTrue(mediumProxyCount >= wideProxyCount,
 			"reducing window width must not expand command groups: wide=" + wideProxyCount
 				+ " medium=" + mediumProxyCount);
-		captureVisibleRibbon(robot, "ribbon-task-medium-672.png", 0);
+		captureVisibleRibbon(robot, "ribbon-task-medium-760.png", 0);
 
-		resizeWindow(320);
-		GuiAcceptanceSupport.await(() -> ribbon.getWidth() < 400,
+		resizeWindow(MINIMUM_WIDTH);
+		GuiAcceptanceSupport.await(() -> ribbon.getWidth() <= MINIMUM_WIDTH,
 			"ribbon did not receive the narrow window resize");
 		int narrowProxyCount = visibleGroupProxyCount(host);
 		assertTrue((initialPasteVisible ? narrowProxyCount > wideProxyCount : narrowProxyCount >= mediumProxyCount)
 				&& narrowProxyCount > 0,
 			"narrowing the window must keep command groups collapsed and reachable: medium=" + mediumProxyCount
 				+ " narrow=" + narrowProxyCount + " initialWidth=" + initialRibbonWidth);
-		captureVisibleRibbon(robot, "ribbon-task-narrow-320.png", 0);
+		captureVisibleRibbon(robot, "ribbon-task-narrow-640.png", 0);
 
 		AbstractButton pasteOverflow = UiComponentWalker.flatten(host).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
@@ -870,6 +1090,33 @@ class RibbonTabGuiAcceptanceTest {
 		clickCommand(robot, paste);
 		GuiAcceptanceSupport.await(() -> actions.count(actionId) == before + 1,
 			"Paste did not dispatch after resizing into the collapsed layout");
+		resizeWindow(initialWindowWidth);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> ribbon.getWidth() == initialRibbonWidth
+				&& visibleGroupProxyCount(host) == wideProxyCount
+				&& hasAttachedButtonByCommand(host, "RibbonPaste") == initialPasteVisible,
+			"restoring the original width must restore the Clipboard group and the original number of collapsed groups");
+		// A narrow physical monitor must not turn the wide assertion into a skip. Give the
+		// actual Task ribbon a deliberately oversized logical canvas; only its left edge
+		// (where Paste lives) needs to be on screen. This is not a desktop DPI threshold.
+		final int referenceWidth = 8192;
+		SwingUtilities.invokeAndWait(() -> {
+			frame.getContentPane().remove(host);
+			JPanel canvas = new JPanel(new BorderLayout());
+			canvas.setPreferredSize(new Dimension(referenceWidth, host.getHeight()));
+			canvas.add(host, BorderLayout.CENTER);
+			JScrollPane viewport = new JScrollPane(canvas);
+			frame.add(viewport, BorderLayout.CENTER);
+			frame.validate();
+		});
+		GuiAcceptanceSupport.await(() -> ribbon.getWidth() >= referenceWidth - 64
+				&& visibleGroupProxyCount(host) == 0 && hasAttachedButtonByCommand(host, "RibbonPaste"),
+			"spacious reference layout must expand every group and expose Paste directly");
+		AbstractButton directPaste = findAttachedButtonByCommand(host, "RibbonPaste");
+		int beforeDirect = actions.count(actionId);
+		clickCommand(robot, directPaste);
+		GuiAcceptanceSupport.await(() -> actions.count(actionId) == beforeDirect + 1,
+			"direct Paste in expanded Clipboard must dispatch once");
 	}
 
 	@Test
@@ -1207,6 +1454,73 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	@Test
+	void largeGanttCaptionSurvivesArrowRolloverAndOpenMenu() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical ribbon painting needs a desktop.");
+		RecordingActionMap actions = new RecordingActionMap();
+		MenuManager manager = MenuManager.getInstance(actions);
+		var factory = manager.getRibbonFactory();
+		var full = factory.createModel(MenuManager.STANDARD_RIBBON);
+		var tab = full.getTabs().stream().filter(t -> "ViewRibbonTask".equals(t.getId())).findFirst().orElseThrow();
+		var band = tab.getBands().stream().filter(b -> "ViewTaskRibbonBand".equals(b.getId())).findFirst().orElseThrow();
+		// Retain the production tab and band while allowing the large presentation to fit the desktop.
+		var fixture = new com.microproject.ribbon.SwingRibbonModel(full.getId(), java.util.List.of(
+			new com.microproject.ribbon.SwingRibbonModel.RibbonTab(tab.getId(), tab.getTitle(), java.util.List.of(band))), java.util.List.of());
+		JPanel host = factory.createPanel(fixture, null);
+		show(host, 1200, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(50);
+		clickRibbonTab(robot, host, "ViewRibbonTask");
+		AbstractButton body = findAttachedButtonByCommand(host, "RibbonGantt");
+		assertNotNull(body, "View must contain a direct Gantt button");
+		assertTrue(onEdt(() -> FlatUiSupport.isLargeRibbonButton(body)), "Gantt must use large split geometry");
+		AbstractButton arrow = onEdt(() -> (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY));
+		assertNotNull(arrow, "Gantt must provide a separate arrow target");
+		JPopupMenu popup = onEdt(() -> (JPopupMenu) body.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
+		Rectangle bodyBounds = safeScreenBounds(body);
+		Rectangle arrowBounds = safeScreenBounds(arrow);
+		assertTrue(bodyBounds.contains(arrowBounds), "arrow must remain inside its parent");
+		// Compare the physical text lane, away from the divider and the right-edge chevron.
+		Rectangle caption = new Rectangle(arrowBounds.x + 4, arrowBounds.y + 2,
+			arrowBounds.width - 24, arrowBounds.height - 4);
+		SwingUtilities.invokeAndWait(() -> body.setSelected(true));
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "Gantt must be selected before checking its caption");
+		robot.mouseMove(Math.max(0, bodyBounds.x - 2), bodyBounds.y + bodyBounds.height + 6);
+		robot.waitForIdle();
+		int initialInk = captionInk(robot, caption);
+		assertTrue(initialInk > 7, "the idle screenshot must contain the caption, not just the arrow");
+		robot.mouseMove(arrowBounds.x + arrowBounds.width / 3, arrowBounds.y + arrowBounds.height / 2);
+		robot.waitForIdle();
+		assertTrue(onEdt(() -> arrow.getModel().isRollover()), "pointer did not reach the arrow");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "arrow hover must preserve selection");
+		robot.waitForIdle();
+		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "arrow hover erased the large Gantt caption");
+		String action = manager.getToolBarFactory().getActionStringFromId("RibbonGantt");
+		int before = actions.count(action);
+		clickCommand(robot, arrow);
+		GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == body, "the arrow did not open its own menu");
+		assertTrue(onEdt(() -> body.getModel().isSelected()), "opening the menu must preserve selection");
+		robot.waitForIdle();
+		assertTrue(captionInk(robot, caption) >= initialInk * 2 / 3, "opening the arrow menu erased the caption");
+		assertEquals(before, actions.count(action), "arrow must not execute primary Gantt");
+		clickCommand(robot, arrow);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "repeat click must still dismiss the arrow menu");
+		com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, body);
+		GuiAcceptanceSupport.await(() -> actions.count(action) == before + 1, "primary area must still dispatch exactly once");
+	}
+
+	private static int captionInk(Robot robot, Rectangle caption) {
+		BufferedImage image = robot.createScreenCapture(caption);
+		int pixels = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				var rgb = new java.awt.Color(image.getRGB(x, y));
+				if (Math.max(rgb.getRed(), Math.max(rgb.getGreen(), rgb.getBlue())) < 135) pixels++;
+			}
+		}
+		return pixels;
+	}
+
+	@Test
 	void viewRibbonKeepsGanttReachableAndDispatchesItOnce() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		RecordingActionMap actions = new RecordingActionMap();
@@ -1298,8 +1612,24 @@ class RibbonTabGuiAcceptanceTest {
 					"the application window did not return to reference width " + width);
 				fixture.activateWindow();
 				assertTrue(fixture.selectTab("TaskRibbonTask"));
-				assertNotNull(findAttachedButtonByCommand(frame, "RibbonTaskViewGantt"),
-					"Task tab must preserve its primary Gantt entry at " + width + "px");
+				// The Task tab keeps its primary task commands direct and gives up the view group first (#2690).
+				assertNotNull(findAttachedButtonByCommand(frame, "RibbonInsert"),
+					"Task tab must preserve its primary Insert entry at " + width + "px");
+				// Select another view first; the final Gantt assertion must establish an actual switch.
+				for (String[] choice : List.of(views[2], views[3])) {
+					assertTrue(fixture.selectTab("TaskRibbonTask"));
+					AbstractButton gallery = fixture.command("RibbonTaskViewGantt");
+					assertNotNull(gallery);
+					JPopupMenu menu = onEdt(() -> (JPopupMenu) gallery.getClientProperty(RibbonControlPopups.POPUP_PROPERTY));
+					assertNotNull(menu);
+					clickCommand(robot, gallery);
+					GuiAcceptanceSupport.await(menu::isShowing, "Task tab's Gantt gallery did not open at " + width);
+					AbstractButton item = onEdt(() -> findPopupCommand(menu, choice[0]));
+					assertNotNull(item, "gallery lost " + choice[0]);
+					clickCommand(robot, item);
+					GuiAcceptanceSupport.await(() -> isActiveView(fixture, choice[1]),
+						"Task tab gallery did not activate " + choice[0] + " at " + width);
+				}
 				assertTrue(fixture.selectTab("ResourceRibbonTask"));
 				assertNotNull(findAttachedButtonByCommand(frame, "RibbonResourceViews"),
 					"Resource tab must preserve its primary view entry at " + width + "px");
@@ -1341,7 +1671,7 @@ class RibbonTabGuiAcceptanceTest {
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
-		show(host, 320, true);
+		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -1410,8 +1740,8 @@ class RibbonTabGuiAcceptanceTest {
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
 		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
-		show(host, 320, true);
+		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
+		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -1447,7 +1777,7 @@ class RibbonTabGuiAcceptanceTest {
 		assertTrue(overflow.getAccessibleContext().getAccessibleDescription() != null
 			&& !overflow.getAccessibleContext().getAccessibleDescription().isBlank(),
 			"tab overflow must explain its purpose to assistive technology");
-		captureVisibleRibbon(robot, "ribbon-tabs-narrow-320.png", 0);
+		captureVisibleRibbon(robot, "ribbon-tabs-narrow-640.png", 0);
 		assertTrue(overflow.isFocusable() && overflow.isFocusPainted(),
 			"tab overflow must support keyboard access with a visible focus indication");
 		String overflowAccessibleName = onEdt(() -> overflow.getAccessibleContext().getAccessibleName());
@@ -1462,7 +1792,7 @@ class RibbonTabGuiAcceptanceTest {
 			.getAccessibleStateSet().contains(AccessibleState.FOCUSED));
 		assertTrue(overflowAccessibleFocused,
 			"tab overflow must expose its focused state to assistive technology");
-		captureVisibleRibbon(robot, "ribbon-tabs-overflow-focused-320.png", 0);
+		captureVisibleRibbon(robot, "ribbon-tabs-overflow-focused-640.png", 0);
 		robot.keyPress(KeyEvent.VK_SPACE);
 		robot.keyRelease(KeyEvent.VK_SPACE);
 		JPopupMenu keyboardPopup = (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
@@ -1482,7 +1812,7 @@ class RibbonTabGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> popupBounds[0] = new Rectangle(keyboardPopup.getLocationOnScreen(), keyboardPopup.getSize()));
 		assertTrue(new Rectangle(frame.getLocationOnScreen(), frame.getSize()).contains(popupBounds[0]),
 			() -> "tab overflow popup escaped the application window: popup=" + popupBounds[0] + " frame=" + frame.getBounds());
-		captureVisibleRibbon(robot, "ribbon-tabs-overflow-popup-320.png", 0);
+		captureVisibleRibbon(robot, "ribbon-tabs-overflow-popup-640.png", 0);
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
 		AbstractButton selectedTab = findTab(host, hiddenTabId);
@@ -1520,19 +1850,24 @@ class RibbonTabGuiAcceptanceTest {
 		robot.keyPress(KeyEvent.VK_SPACE);
 		robot.keyRelease(KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "Space after Escape must reopen without a pointer click");
-		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().anyMatch(component ->
-			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
-			"precondition: contextual Format tab must be present in the open menu");
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of()));
+		String contextualTabInMenu = onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream()
+			.filter(AbstractButton.class::isInstance)
+			.map(item -> ((AbstractButton) item).getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY))
+			.filter(String.class::isInstance).map(String.class::cast)
+			.filter(id -> OVERFLOWING_TABS.contains(id) && !id.equals(mouseHiddenTabId))
+			.findFirst().orElseThrow(() -> new AssertionError("precondition: a contextual tab must be present in the open menu")));
+		Set<String> withoutThatTab = new java.util.HashSet<>(OVERFLOWING_TABS);
+		withoutThatTab.remove(contextualTabInMenu);
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(withoutThatTab));
 		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
 			"hidden contextual tab remained available to the open tab menu");
 		clickCommand(robot, overflow);
 		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "could not reopen the updated tab list");
 		assertTrue(onEdt(() -> UiComponentWalker.flatten(reopenedPopup).stream().noneMatch(component ->
-			component instanceof AbstractButton item && "FormatRibbonTask".equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
+			component instanceof AbstractButton item && contextualTabInMenu.equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)))),
 			"updated menu offered a contextual tab absent from this view");
 		pressEscape(robot);
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(OVERFLOWING_TABS));
 		clickRibbonTab(robot, host, mouseHiddenTabId);
 		AbstractButton mouseRevealedTab = findTab(host, mouseHiddenTabId);
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),
@@ -1581,7 +1916,7 @@ class RibbonTabGuiAcceptanceTest {
 				frame.add(new JPanel(), BorderLayout.CENTER);
 			}
 			Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-			int boundedWidth = Math.min(width, Math.max(320, usable.width - 32));
+			int boundedWidth = Math.min(width, Math.max(MINIMUM_WIDTH, usable.width - 32));
 			int boundedHeight = Math.min(360, usable.height);
 			frame.setPreferredSize(new Dimension(boundedWidth, boundedHeight));
 			frame.pack();
@@ -1792,8 +2127,11 @@ class RibbonTabGuiAcceptanceTest {
 			Point topLeft = button.getLocationOnScreen();
 			// Split/dropdown buttons reserve their right edge for the arrow; the
 			// left third is the command surface used by a normal mouse click.
+			// A large split button has its arrow on the lower half, so aim above it.
+			int commandHeight = button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof Component arrow
+				&& arrow.getY() > 0 ? arrow.getY() : button.getHeight();
 			location[0] = new Point(topLeft.x + Math.max(2, button.getWidth() / 3),
-				topLeft.y + button.getHeight() / 2);
+				topLeft.y + commandHeight / 2);
 		});
 		robot.mouseMove(location[0].x, location[0].y);
 		robot.waitForIdle();
@@ -1801,6 +2139,15 @@ class RibbonTabGuiAcceptanceTest {
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
 		return location[0];
+	}
+
+	private AbstractButton directSplitButton(JPanel host) {
+		return UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(this::isInsideTestWindow)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.CONTROL_KIND_PROPERTY) == RibbonControlKind.SPLIT_BUTTON)
+			.filter(button -> button.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY) instanceof AbstractButton a && a.isShowing())
+			.findFirst().orElse(null);
 	}
 
 	private boolean isInsideTestWindow(AbstractButton button) {

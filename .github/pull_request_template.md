@@ -1,6 +1,7 @@
 ## Summary
 
-<!-- One pull request addresses one issue. Use "Closes #N", or "Refs #N" when part of the issue remains. -->
+<!-- One pull request addresses one issue. Use "Closes #N", or "Refs #N" when part of the issue remains.
+2–4 small issues about the same screen or component may share one (see AGENTS.md): write "Closes #N" for each. -->
 
 - Issue:
 - What changed and why:
@@ -25,7 +26,8 @@ delete the box and explain it under "Risk / remaining work" (and use "Refs #N").
 
 ## Completion criteria
 
-<!-- Copy every line of the issue's 完了条件 verbatim, check it, and add "→ <command and result, or test name>". -->
+<!-- Copy every line of the issue's 完了条件 verbatim, check it, and add "→ <command and result, or test name>".
+With several issues, put the lines of each under its own "### #N" heading. -->
 
 - [ ] <criterion copied from the issue> → <evidence>
 - [ ] PR の `build` と `GUI acceptance` が通る

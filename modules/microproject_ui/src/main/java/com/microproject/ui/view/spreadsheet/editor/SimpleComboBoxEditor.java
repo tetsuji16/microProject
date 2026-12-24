@@ -41,24 +41,24 @@ public class SimpleComboBoxEditor extends DefaultCellEditor  {
 	private static final long serialVersionUID = 6086581691583901057L;
 
 	JTable cachedTable = null;
-	JComboBox component;
+	JComboBox<?> component;
 	String oldValue;
 	Field field;
 	/**
 	 * @param arg0
 	 */
-	public SimpleComboBoxEditor(ComboBoxModel arg0) {
-		this(new JComboBox(arg0));
+	public SimpleComboBoxEditor(ComboBoxModel<?> arg0) {
+		this(new JComboBox<>(arg0));
 	}
 
-	protected SimpleComboBoxEditor(JComboBox comboBox) {
+	protected SimpleComboBoxEditor(JComboBox<?> comboBox) {
 		super(comboBox);
 	}
 	
 	public Component getTableCellEditorComponent(JTable arg0, Object arg1,
 			boolean arg2, int row, int column) {
 		cachedTable = arg0;
-		component=(JComboBox)super.getTableCellEditorComponent(arg0, arg1, arg2, row, column);
+		component=(JComboBox<?>)super.getTableCellEditorComponent(arg0, arg1, arg2, row, column);
 		field = arg0 != null && arg0.getModel() instanceof SpreadSheetModel model ? model.getFieldInViewColumn(column) : null;
 		component.setEditable(field != null && isFreeTextAllowed(field)); // don't allow the user to type a choice if field has fixed values
 		JTextField f = (JTextField) component.getEditor().getEditorComponent();

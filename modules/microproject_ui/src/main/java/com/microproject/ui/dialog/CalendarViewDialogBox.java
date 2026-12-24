@@ -36,6 +36,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -61,9 +62,11 @@ import com.microproject.ui.shell.WindowBoundsSupport;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.HasDependencies;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.Alert;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.DateTime;
@@ -81,10 +84,18 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 	private final javax.swing.JList<String> taskList = new javax.swing.JList<>(taskListModel);
 	private final JScrollPane taskListScroll = new JScrollPane(taskList);
 	private final ZoneId scheduleZone = DateTime.calendarInstance().getTimeZone().toZoneId();
-	private YearMonth month = YearMonth.now(scheduleZone);
+	/** Tells the user's own date; only task dates are read in the schedule zone. */
+	private final Clock clock;
+	private YearMonth month;
 
 	public CalendarViewDialogBox(java.awt.Frame owner, Project project) {
+		this(owner, project, Clock.systemDefaultZone());
+	}
+
+	CalendarViewDialogBox(java.awt.Frame owner, Project project, Clock clock) {
 		super(owner, UsabilityStrings.text("calendar.title"), false);
+		this.clock = clock;
+		month = YearMonth.now(clock);
 		HelpUtil.addDocHelp(getRootPane(), "Calendar_View");
 		getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("calendar.hint"));
 		PopupDialogSupport.bindEscapeToDispose(this);
@@ -97,7 +108,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		JButton today = new JButton(UsabilityStrings.text("common.today"));
 		JButton next = new JButton(UsabilityStrings.text("common.next"));
 		previous.addActionListener(event -> setMonth(month.minusMonths(1)));
-		today.addActionListener(event -> setMonth(YearMonth.now(scheduleZone)));
+		today.addActionListener(event -> setMonth(YearMonth.now(clock)));
 		next.addActionListener(event -> setMonth(month.plusMonths(1)));
 		monthLabel.setFont(monthLabel.getFont().deriveFont(Font.BOLD, 16F));
 		navigation.add(previous); navigation.add(today); navigation.add(next); navigation.add(monthLabel);
@@ -107,12 +118,24 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		taskListScroll.setPreferredSize(new Dimension(220, 100));
 		taskList.getAccessibleContext().setAccessibleName(UsabilityStrings.text("calendar.accessible"));
 		add(taskListScroll, BorderLayout.WEST);
-		JLabel hint = new JLabel(UsabilityStrings.text("calendar.hint"));
+		JLabel hint = FlatUiSupport.hintLabel(UsabilityStrings.text("calendar.hint"));
 		add(hint, BorderLayout.SOUTH);
 		setMonth(month);
 		DialogSizing.applyInitialSize(this, new Dimension(900, 600), new Dimension(1100, 760), owner);
 		FlatUiSupport.styleDialogRoot(getRootPane());
 		FlatUiSupport.styleDialogComponents(getContentPane());
+	}
+
+	/** The colour chosen in Bar Styles, or the theme colour for the task's state. */
+	static Color cardFill(Integer chosenRgb, boolean inactive, boolean manual) {
+		if (chosenRgb != null) return new Color(chosenRgb);
+		if (inactive) return FlatUiSupport.disabledForeground();
+		return manual ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor();
+	}
+
+	/** Tells how many tasks of the day did not fit. */
+	static String moreLabel(int hidden) {
+		return java.text.MessageFormat.format(UsabilityStrings.text("calendar.more"), hidden);
 	}
 
 	/** Creates the same calendar UI for embedding in a document view. */
@@ -232,6 +255,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 
 	private final class CalendarCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
+		private static final int DRAG_ALPHA = 160;
 		private static final int HEADER = 34;
 		private final java.util.Map<Task, Integer> frozenOrder = new java.util.HashMap<>();
 		private static final int DAYS_IN_GRID = 42;
@@ -244,7 +268,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 
 		CalendarCanvas(Project project) {
 			this.project = project;
-			setBackground(FlatUiSupport.dataSurfaceBackground());
+			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
 			updateSize();
 			MouseAdapter mouse = new MouseAdapter() {
 				@Override public void mousePressed(MouseEvent event) {
@@ -343,11 +367,6 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			return base.deriveFont(style.bold() ? Font.BOLD : Font.PLAIN, style.size() > 0 ? (float) style.size() : base.getSize2D());
 		}
 
-		private boolean isLight(int rgb) {
-			Color color = new Color(rgb);
-			return color.getRed() * 0.299 + color.getGreen() * 0.587 + color.getBlue() * 0.114 > 160;
-		}
-
 		@Override protected void paintComponent(Graphics graphics) {
 			super.paintComponent(graphics);
 			Graphics2D g = (Graphics2D) graphics.create();
@@ -365,9 +384,11 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 				for (int index = 0; index < DAYS_IN_GRID; index++) paintDay(g, gridStart.plusDays(index), index, width);
 				if (draggedTask != null && dragPoint != null) {
 					Color accent = FlatUiSupport.accentColor();
-					g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 160));
+					g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), DRAG_ALPHA));
 					g.fillRoundRect(dragPoint.x - 55, dragPoint.y - 10, 110, 20, 8, 8);
-					g.setColor(FlatUiSupport.tableSelectionForeground()); g.drawString(PrivacyDisplayMode.taskName(draggedTask), dragPoint.x - 50, dragPoint.y + 5);
+					// The dragged card is translucent, so judge the colour that results on the surface.
+					g.setColor(ColorLuminance.textOn(ColorLuminance.mix(FlatUiSupport.dataSurfaceBackground(), accent, DRAG_ALPHA / 255F)));
+					g.drawString(PrivacyDisplayMode.taskName(draggedTask), dragPoint.x - 50, dragPoint.y + 5);
 				}
 			} finally { g.dispose(); }
 		}
@@ -378,7 +399,13 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			boolean currentMonth = YearMonth.from(day).equals(month);
 			g.setColor(currentMonth ? FlatUiSupport.dataSurfaceBackground() : FlatUiSupport.panelBackground()); g.fillRect(x, y, width, cellHeight);
 			if (settings.isGridlinesVisible()) { g.setColor(FlatUiSupport.borderColor()); g.drawRect(x, y, width, cellHeight); }
-			if (day.equals(LocalDate.now(zone))) { g.setColor(FlatUiSupport.errorForeground()); g.setStroke(new BasicStroke(2F)); g.drawRect(x + 1, y + 1, width - 2, cellHeight - 2); }
+			if (day.equals(LocalDate.now(clock))) {
+				java.awt.Stroke gridStroke = g.getStroke();
+				g.setColor(FlatUiSupport.errorForeground());
+				g.setStroke(new BasicStroke(2F));
+				g.drawRect(x + 1, y + 1, width - 2, cellHeight - 2);
+				g.setStroke(gridStroke); // the days after today keep the thin grid lines
+			}
 			g.setColor(currentMonth ? FlatUiSupport.tableForeground() : FlatUiSupport.disabledForeground());
 			Font dayFont = g.getFont();
 			g.setFont(styled(dayFont, CalendarViewSettings.TextItem.DAY_NUMBERS));
@@ -404,22 +431,23 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			int visible = Math.min(maxVisibleTasks, onDay.size());
 			for (int i = 0; i < visible; i++) {
 				Task task = onDay.get(i); Rectangle bounds = new Rectangle(x + 5, y + taskCardTop + i * pitch, Math.max(20, width - 10), barHeight);
-				Integer barRgb = settings.getBarColor(CalendarViewSettings.barType(task));
-				g.setColor(barRgb != null ? new Color(barRgb) : task.isInactiveTask() ? FlatUiSupport.disabledForeground() : task.isManuallyScheduled() ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor());
+				Color fill = cardFill(settings.getBarColor(CalendarViewSettings.barType(task)), task.isInactiveTask(), task.isManuallyScheduled());
+				Color text = ColorLuminance.textOn(fill);
+				g.setColor(fill);
 				g.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 7, 7);
-				g.setColor(barRgb != null && isLight(barRgb) ? Color.BLACK : FlatUiSupport.tableSelectionForeground()); String name = PrivacyDisplayMode.taskName(task);
+				g.setColor(text); String name = PrivacyDisplayMode.taskName(task);
 				Font previousFont = g.getFont(); g.setFont(barFont);
 				while (name.length() > 2 && g.getFontMetrics().stringWidth(name) > bounds.width - 8) name = name.substring(0, name.length() - 2) + "…";
 				g.drawString(name, bounds.x + 4, bounds.y + (bounds.height + barMetrics.getAscent() - barMetrics.getDescent()) / 2); cards.add(new Card(task, bounds));
 				g.setFont(previousFont);
 				if (hasDependencies(task)) {
-					g.setColor(FlatUiSupport.ribbonTabHoverColor());
+					g.setColor(text);
 					g.drawString("↗", bounds.x + bounds.width - 15, bounds.y + (bounds.height + barMetrics.getAscent() - barMetrics.getDescent()) / 2);
 					cards.set(cards.size() - 1, new Card(task, bounds,
 						new Rectangle(bounds.x + bounds.width - 22, bounds.y, 22, bounds.height)));
 				}
 			}
-			if (onDay.size() > visible) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString("+" + (onDay.size() - visible) + " more", x + 7, y + cellHeight - 9); }
+			if (onDay.size() > visible) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString(moreLabel(onDay.size() - visible), x + 7, y + cellHeight - 9); }
 		}
 
 		private List<Task> tasksOn(LocalDate day) {

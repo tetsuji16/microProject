@@ -37,7 +37,6 @@ import java.util.Date;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.List;
-import java.util.logging.Logger;
 
 
 
@@ -108,7 +107,6 @@ import com.microproject.util.UiDispatch;
  * @stereotype thing
  */
 public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependencies, Schedule, ScheduleWindow,  Snapshottable, HasTimeDistributedData, HasPriority, CustomFields, BelongsToDocument, BelongsToHierarchy, DataObject, CanBeLeveled,UpdatesFromTimesheet,HasExpenseType,TaskLinkReference {
-	private static final Logger logger = Logger.getLogger(Task.class.getName());
 	static final long serialVersionUID = 786665335611L;
 	protected static final double COMPLETE_THRESHOLD = 0.9999D;
     /**
@@ -1024,7 +1022,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 	private long calcTimeToStartFromNow() {
-		return getStart() - System.currentTimeMillis();
+		return getStart() - com.microproject.util.DateTime.localNow();
 
 	}
 	private static long millisInWeek = 1000L*60L*60L*24L*7L;
@@ -1749,7 +1747,14 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 * @param forward
 	 */
 	public void setForward(boolean forward) {
-		getCurrentSchedule().setForward(forward);
+		// The current schedule holds real dates in both directions. Without its start, the next calculation
+		// could not move the gaps of a split task along with it.
+		TaskSchedule current = getCurrentSchedule();
+		long start = current.getStart();
+		long finish = current.getFinish();
+		current.setForward(forward);
+		current.setStart(start);
+		current.setFinish(finish);
 		restrictToValidConstraintType();
 
 	}

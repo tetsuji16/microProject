@@ -71,7 +71,6 @@ import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
-import javax.swing.table.TableModel;
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
@@ -209,7 +208,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		super.setRowHeight(rowHeight);
 		if (rowHeights != null) rowHeights = rowHeights.withDefaultHeight(rowHeight);
 		if (rowHeader != null) {
-			for (int row = 0; row < rowHeader.getRowCount(); row++) rowHeader.setRowHeight(row, rowHeight);
+			for (int row = 0; row < rowHeader.getRowCount(); row++) rowHeader.setRowHeight(row, getRowHeight(row));
 		}
 	}
 
@@ -414,10 +413,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	@Override
 	protected boolean processKeyBinding(KeyStroke keyStroke, KeyEvent event, int condition, boolean pressed) {
-		if (shouldYieldMultiplyToRootPane(keyStroke, event, condition, pressed)) {
+		if (shouldYieldMultiplyToRootPane(keyStroke, event, condition, pressed)
+				|| shouldYieldDeleteRowToRootPane(keyStroke, event, condition, pressed)) {
 			// NetBeans ETable consumes Ctrl+* in processKeyBinding before Swing reaches
 			// the window-level bindings. When Gantt zoom-out is the active root action,
 			// yield this one chord so the document root pane remains its only owner.
+			// Ctrl+minus / Ctrl+numpad minus (delete row) are the same case: ETable would
+			// resize the columns and drop the row selection instead (#2692).
 			return false;
 		}
 		return super.processKeyBinding(keyStroke, event, condition, pressed);
@@ -432,6 +434,14 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return true;
 		}
 		return false;
+	}
+
+	private boolean shouldYieldDeleteRowToRootPane(KeyStroke keyStroke, KeyEvent event, int condition, boolean pressed) {
+		return pressed && (condition == JComponent.WHEN_FOCUSED
+				|| condition == JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT) && event != null
+				&& (event.getKeyCode() == KeyEvent.VK_SUBTRACT || event.getKeyCode() == KeyEvent.VK_MINUS)
+				&& !isEditing() && event.isControlDown() && !event.isAltDown() && !event.isShiftDown()
+				&& hasEnabledRootPaneBinding(keyStroke);
 	}
 
 	private boolean hasEnabledRootPaneBinding(KeyStroke keyStroke) {
@@ -645,9 +655,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return;
 		clearSelection();
 		setRowHeaderSelectionActive(true);
-		getSelectionModel().setSelectionInterval(rows.getFirst(), rows.getFirst());
-		for (int i = 1; i < rows.size(); i++)
-			getSelectionModel().addSelectionInterval(rows.get(i), rows.get(i));
+		restoreSelectedRows(rows.stream().mapToInt(Integer::intValue).toArray());
 		if (getColumnCount() > 0)
 			getColumnModel().getSelectionModel().setSelectionInterval(0, getColumnCount() - 1);
 		scrollRectToVisible(getCellRect(rows.getFirst(), 0, true));
@@ -697,24 +705,13 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return;
 		clearSelection();
 		setRowHeaderSelectionActive(true);
-		boolean first = true;
-		int firstRow = -1;
-		for (Node node : nodes) {
-			int row = taskNodeToViewRow(node);
-			if (row < 0)
-				continue;
-			if (first) {
-				getSelectionModel().setSelectionInterval(row, row);
-				firstRow = row;
-				first = false;
-			} else {
-				getSelectionModel().addSelectionInterval(row, row);
-			}
-		}
-		if (!first && getColumnCount() > 0)
+		int[] rows = nodes.stream().mapToInt(this::taskNodeToViewRow).filter(row -> row >= 0).toArray();
+		if (rows.length == 0)
+			return;
+		restoreSelectedRows(rows);
+		if (getColumnCount() > 0)
 			getColumnModel().getSelectionModel().setSelectionInterval(0, getColumnCount() - 1);
-		if (firstRow >= 0)
-			scrollRectToVisible(getCellRect(firstRow, 0, true));
+		scrollRectToVisible(getCellRect(rows[0], 0, true));
 	}
 
 	/** Resolves a task's stable node identity through cache/model coordinates into the visible JTable row. */
@@ -726,8 +723,9 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return modelRow < 0 ? -1 : convertRowIndexToView(modelRow);
 	}
 
-	public List<Node> insertTaskRowsAfter(Node anchor, int count) {
-		return ((CommonSpreadSheetModel) getModel()).getCache().newNodesAfter(anchor, count);
+	/** Inserts {@code count} task rows directly above {@code anchor}, as one edit. */
+	public List<Node> insertTaskRowsBefore(Node anchor, int count) {
+		return ((CommonSpreadSheetModel) getModel()).getCache().newNodesBefore(anchor, count);
 	}
 
 	/** Inserts one task row directly above {@code anchor}; null when the anchor cannot take a new row. */
@@ -1056,12 +1054,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			restoreSelectionByProjectionRowKeys(selectedRowKeys);
 		} else if (previousRows.length > 0) {
 			clearSelection();
-			for (int index = 0; index < previousRows.length; index++) {
-				if (index == 0)
-					getSelectionModel().setSelectionInterval(previousRows[index], previousRows[index]);
-				else
-					getSelectionModel().addSelectionInterval(previousRows[index], previousRows[index]);
-			}
+			restoreSelectedRows(previousRows);
 		}
 		return pasted;
 	}
@@ -1094,12 +1087,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 		}
 		clearSelection();
-		for (int i = 0; i < viewRows.size(); i++) {
-			if (i == 0)
-				getSelectionModel().setSelectionInterval(viewRows.getFirst(), viewRows.getFirst());
-			else
-				getSelectionModel().addSelectionInterval(viewRows.get(i), viewRows.get(i));
-		}
+		restoreSelectedRows(viewRows.stream().mapToInt(Integer::intValue).toArray());
 	}
 
 	private boolean isCompatibleResourcePasteBatch(List<Node> pastedNodes) {
@@ -1422,7 +1410,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		var field = model.getFieldInViewColumn(column);
 		var node = model.getNode(row);
 		if (field != null && node != null && node.getNode() != null && (field.isDynamicOptions() || field.hasFilter())) {
-			return new SimpleComboBoxEditor(new DefaultComboBoxModel(field.getOptions(node.getNode().getImpl())));
+			return new SimpleComboBoxEditor(new DefaultComboBoxModel<>(field.getOptions(node.getNode().getImpl())));
 		} else {
 			return super.getCellEditor(row, column);
 		}
@@ -1913,20 +1901,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				addColumn(newColumn);
 			}
 			
-//		TableModel m = getModel();
-//		if (m != null) {
-//			// Remove any current columns
-//			TableColumnModel cm = getColumnModel();
-//			while (cm.getColumnCount() > 0) {
-//				cm.removeColumn(cm.getColumn(0));
-//			}
-//
-//			// Create new columns from the data model info
-//			for (int i = 0; i < m.getColumnCount(); i++) {
-//				TableColumn newColumn = new TableColumn(i);
-//				addColumn(newColumn);
-//			}
-//		}
 	}
 
 	private void makeCustomTableHeader(TableColumnModel columnModel) {
@@ -2296,7 +2270,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				return;
 			var field = model.getFieldInViewColumn(col);
 			if (field != null && field.isNameField()) {
-				// if (col == columnModel.getNameIndex()) {
 				var node = model.getNode(row);
 				if (node != null && isOnIcon(e)) {
 					if (model.getCellProperties(node).isCompositeIcon()) {
@@ -2313,12 +2286,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 						}
 						e.consume(); // prevent dbl click treatment below
 
-						// because editor may have already been
-						// installed we
-						// have to update its collapsed state
-						// updateNameCellEditor(node);
-
-						// editCellAt(row,model.findGraphicNodeRow(node));
 					}
 				}
 			} else if (field != null && field.isHyperlink()) {
@@ -2649,11 +2616,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	private void restoreTaskRowSelection(int[] selectedRows, int activeRow, int activeColumn) {
 		if (selectedRows == null || getSelection() == null)
 			return;
-		getSelectionModel().clearSelection();
-		for (int row : selectedRows) {
-			if (row >= 0 && row < getRowCount())
-				getSelectionModel().addSelectionInterval(row, row);
-		}
+		selectRowsFromAnchor(selectedRows, getSelectionModel().getAnchorSelectionIndex());
 		if (getSelectedRowCount() == 0) {
 			clearSelection();
 			return;
@@ -2671,11 +2634,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			int activeRow, int activeColumn) {
 		if (selectedRows == null || selectedColumns == null || getSelection() == null)
 			return;
-		getSelectionModel().clearSelection();
-		for (int row : selectedRows) {
-			if (row >= 0 && row < getRowCount())
-				getSelectionModel().addSelectionInterval(row, row);
-		}
+		selectRowsFromAnchor(selectedRows, getSelectionModel().getAnchorSelectionIndex());
 		getColumnModel().getSelectionModel().clearSelection();
 		for (int column : selectedColumns) {
 			if (column >= 0 && column < getColumnCount())
@@ -2754,10 +2713,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		getSelection().setActiveCell(row, col);
 	}
 
-//    public void columnSelectionChanged(ListSelectionEvent e) {
-//    	super.columnSelectionChanged(e);
-//    }
-    
 
 	public void doDoubleClick(int row, int col) {
 		GraphicManager manager = GraphicManager.getInstance(this);
@@ -2804,10 +2759,6 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public void doClick(int row, int col) {
 		// override to treat cell clicks
 	}
-	/*
-	 * public SpreadSheetPopupMenu getPopup() { return popup; } public void
-	 * setPopup(SpreadSheetPopupMenu popup) { this.popup = popup; }
-	 */
 
 	public boolean isOnIcon(MouseEvent e) {
 		var p = e.getPoint();
@@ -2832,13 +2783,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	public void updateNameCellEditor(GraphicNode node) {
-		// if (isEditing() && getEditingColumn() == columnModel.getNameIndex()
-		// && editorComp != null) {
 
 		if (isEditing() && editorComp != null && ((SpreadSheetModel) getModel()).getFieldInViewColumn(getEditingColumn()).isNameField()) {
 			var nameCellComponent = (NameCellComponent) editorComp;
 			var model = (SpreadSheetModel) getModel();
-			// GraphicNode node = model.getNode(row);
 			if (model.getCellProperties(node).isCompositeIcon())
 				nameCellComponent.setCollapsed(node.isCollapsed());
 		}
@@ -3240,25 +3188,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 
-//	private static final int[] DEFAULT_POPUP_OPTIONS = new int[] {INDENT,OUTDENT,NEW,DELETE,CUT,COPY,PASTE};
-//	private int[] popupActions = DEFAULT_POPUP_OPTIONS;
-//	public final void setPopupActions(int[] popupActions) {
-//		this.popupActions = popupActions;
-//	}
-	
 
-//	public boolean supportsAction(int option) {
-//		if (popupActions == null)
-//			return false;
-//		for (int i = 0; i<popupActions.length; i++) {
-//			if (popupActions[i] == option)
-//				return true;
-//		}
-//		return false;
-//	}
-//	public boolean hasRowPopup() {
-//		return popupActions != null && popupActions.length > 0;
-//	}
 	public boolean hasRowPopup() {
 		return !actions().isEmpty();
 	}

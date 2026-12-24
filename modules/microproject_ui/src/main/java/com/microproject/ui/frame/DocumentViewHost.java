@@ -5,6 +5,8 @@
 ******************************************************************************/
 package com.microproject.ui.frame;
 
+import java.awt.Component;
+
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -19,21 +21,26 @@ import com.microproject.ui.report.ReportView;
 import com.microproject.ui.view.chart.ChartMode;
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
+import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
 import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.view.views.ChartView;
 import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.PertView;
 import com.microproject.ui.view.views.ProjectView;
+import com.microproject.ui.view.views.ResourceFormView;
 import com.microproject.ui.view.views.ResourceView;
+import com.microproject.ui.view.views.TaskFormView;
 import com.microproject.ui.view.views.TreeView;
 import com.microproject.ui.view.views.UsageDetailView;
 
 /**
  * Creates the views a {@link DocumentFrame} hosts, the first time each one is asked
- * for (#1929). The view fields stay on the frame, which closes and resets them
- * through its hosted-view slots, so the frame's public getters only delegate here
- * and every caller keeps calling the frame.
+ * for, and puts them in the upper and lower panes (#1929). The view fields stay on
+ * the frame, which closes and resets them through its hosted-view slots, so the
+ * frame's public methods only delegate here and every caller keeps calling the frame.
  */
 final class DocumentViewHost implements MenuActionConstants {
 	private final DocumentFrame frame;
@@ -261,5 +268,299 @@ final class DocumentViewHost implements MenuActionConstants {
 	private void syncSelectionButtons() {
 		frame.getGraphicManager().syncGanttViewRibbonState();
 		frame.getGraphicManager().setButtonState(frame.getSelectedImpl(), frame.project);
+	}
+
+	ResourceFormView resourceFormView() {
+		if (frame.resourceFormView == null)
+			frame.resourceFormView = new ResourceFormView(frame.project, frame::getTopSpreadSheet);
+		return frame.resourceFormView;
+	}
+
+	TaskFormView taskFormView() {
+		if (frame.taskFormView == null) {
+			frame.taskFormView = new TaskFormView(frame.project, frame);
+			frame.registerTaskFormListeners();
+		}
+		return frame.taskFormView;
+	}
+
+	TaskFormView taskDetailsFormView() {
+		if (frame.taskDetailsFormView == null) {
+			frame.taskDetailsFormView = new TaskFormView(frame.project, frame, true);
+			frame.registerTaskFormListeners();
+		}
+		return frame.taskDetailsFormView;
+	}
+
+	boolean activateView(String viewName) {
+		if (viewName == null || viewName.length() == 0) {
+			frame.activateGanttView();
+			return true;
+		}
+		BaseView topView = null;
+		BaseView bottomView = null;
+		boolean top = true;
+		if (viewName.equals(ACTION_GANTT)) {
+			frame.activateGanttView();
+			return top;
+		} else if (viewName.equals(ACTION_TRACKING_GANTT)) {
+			frame.activateTrackingGanttView();
+			return top;
+		} else if (viewName.equals(ACTION_TASK_SHEET)) {
+			frame.activateTaskSheetView();
+			return top;
+		} else if (viewName.equals(ACTION_TASK_USAGE_DETAIL))
+			topView = frame.getTaskUsageDetailView();
+		else if (viewName.equals(ACTION_RESOURCE_USAGE_DETAIL))
+			topView = frame.getResourceUsageDetailView();
+		else if (viewName.equals(ACTION_NETWORK))
+			topView = frame.getPertView();
+		else if (viewName.equals(ACTION_CCPM_NETWORK))
+			topView = frame.getCriticalChainNetworkView();
+		else if (viewName.equals(ACTION_WBS))
+			topView = frame.getWBSView();
+		else if (viewName.equals(ACTION_RBS))
+			topView = frame.getRBSView();
+		else if (viewName.equals(ACTION_REPORT)) {
+			topView = frame.getReportView();
+			if (topView == null)
+				topView = frame.getGanttView();
+		}
+		else if (viewName.equals(ACTION_RESOURCES))
+			topView = frame.getResourceView();
+		else if (viewName.equals(ACTION_PROJECTS))
+			topView = frame.getProjectView();
+		else if (viewName.equals(ACTION_TIMELINE))
+			frame.setTimelineVisible(true);
+		else if (viewName.equals(ACTION_CALENDAR_VIEW))
+			topView = frame.getCalendarView();
+		else if (viewName.equals(ACTION_DELEGATE_TASKS))
+			topView = frame.getTeamPlannerView();
+		else if (viewName.equals(ACTION_HISTOGRAM))
+			bottomView = frame.getHistogramView();
+		else if (viewName.equals(ACTION_CHARTS))
+			bottomView = frame.getChartView();
+		else if (viewName.equals(ACTION_TASK_USAGE))
+			bottomView = frame.getTaskUsageView();
+		else if (viewName.equals(ACTION_RESOURCE_USAGE))
+			bottomView = frame.getResourceUsageView();
+		else if (viewName.equals(ACTION_REPORT_DETAIL_GANTT)) {
+			if (!frame.supportsReportDetailGantt()) return false;
+			bottomView = reportDetailGantt();
+		}
+		else if (viewName.equals(ACTION_RESOURCE_FORM)) {
+			if (!frame.supportsResourceForm()) return false;
+			bottomView = resourceFormView();
+		}
+		else if (viewName.equals(ACTION_TASK_FORM)) {
+			if (!frame.supportsTaskForm()) return false;
+			bottomView = taskFormView();
+		}
+		else if (viewName.equals(ACTION_TASK_DETAILS_FORM)) {
+			if (!frame.supportsTaskForm()) return false;
+			bottomView = taskDetailsFormView();
+		}
+		else if (viewName.equals(ACTION_DETAILS)) {
+			if (frame.activeBottomView != null)
+				frame.deactivateBottomView();
+			else {
+				boolean topIsResource = frame.activeTopView != null && frame.activeTopView.showsResources() && !frame.activeTopView.showsTasks();
+				String restoreName = frame.lastBottomViewName;
+				if (restoreName == null || ACTION_NO_SUB_WINDOW.equals(restoreName)
+					|| !isBottomViewNameCompatibleWithTop(restoreName, topIsResource)) {
+					restoreName = topIsResource ? ACTION_RESOURCE_USAGE : ACTION_TASK_USAGE;
+				}
+				frame.activateBottomView(getBottomViewForRestore(restoreName), restoreName);
+			}
+		}
+		else if (viewName.equals(ACTION_NO_SUB_WINDOW))
+			frame.deactivateBottomView();
+
+		if (topView != null) {
+			activateTopView(topView,viewName);
+		}
+
+		if (bottomView != null) {
+			frame.activateBottomView(bottomView,viewName);
+			top = false;
+		}
+		return top;
+	}
+
+	void activateTopView(BaseView view,String viewName) {
+		// Report is the only top workspace allowed to host the canonical Gantt below it.
+		if (ACTION_REPORT_DETAIL_GANTT.equals(frame.lastBottomButton)
+				&& (view != frame.reportView || !ACTION_REPORT.equals(viewName)))
+			frame.deactivateBottomView();
+		frame.showWaitCursor(true);
+		if (frame.findDialog != null)
+			frame.findDialog.setVisible(false);
+		CommonSpreadSheet ss = frame.getTopSpreadSheet();
+		if (ss != null)
+			ss.removeSelectionNodeListener(frame);
+		// A retained toolbar focus may not cause the Gantt interactor's
+		// focus listener to run when a different top view (such as Timeline)
+		// replaces the chart. Do not retire the shared Gantt/Tracking view.
+		if (frame.activeTopView != view && frame.activeTopView instanceof GanttView previous
+				&& previous.getGantt() != null && previous.getGantt().getInteractor() != null)
+			previous.getGantt().getInteractor().cancelSplitMode();
+		frame.deactivateTopView();
+		frame.activeTopView = view;
+		frame.mainView.setTop((Component)view);
+		view.onActivate(true);
+		ss = view.getSpreadSheet();
+		if (view instanceof GanttView && ss != null) frame.bindTaskGuide(ss.getModel());
+		if (ss != null)
+			ss.addSelectionNodeListener(frame);
+		if (frame.activeBottomView instanceof ResourceFormView form) {
+			if (frame.supportsResourceForm())
+				form.onActivate(true);
+			else
+				frame.deactivateBottomView();
+		}
+		if (frame.activeBottomView instanceof TaskFormView) {
+			if (!frame.supportsTaskForm())
+				frame.deactivateBottomView();
+			else
+				frame.refreshTaskFormSelection();
+		}
+
+		frame.toggleMinWidth();
+		frame.lastTopButton = viewName;
+		frame.resourceGraphFocus.reset();
+		frame.timelineFocus.reset();
+		frame.refreshUndoButtons();
+		if (frame.ownsSharedViewControls()) {
+			frame.menuManager.setActionSelected(viewName, true);
+			frame.refreshSharedViewType();
+			frame.getGraphicManager().setEnabledDocumentMenuActions(true);
+			frame.getGraphicManager().updateRibbonContext(frame.getRibbonContextViewId());
+		}
+		frame.showWaitCursor(false);
+//this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
+
+	}
+
+	private GanttView reportDetailGantt() {
+		GanttView view = frame.getGanttView();
+		if (frame.activeTopView == view || frame.mainView.getTopComponent() == view)
+			throw new IllegalStateException("Gantt is already the primary view");
+		// Use the saved Standard presentation; opening a pane must not edit its profile.
+		view.setTracking(false);
+		view.setTaskSheet(false);
+		return view;
+	}
+
+	void activateBottomView(BaseView view,String viewName) {
+		if (view == null || ACTION_NO_SUB_WINDOW.equals(viewName)) {
+			frame.deactivateBottomView();
+			return;
+		}
+
+		boolean sameView = frame.activeBottomView == view
+				&& frame.mainView.getBottomComponent() == view
+				&& viewName.equals(frame.lastBottomButton);
+		if (sameView) {
+			if (frame.ownsSharedViewControls())
+				frame.setBottomActionSelected(viewName);
+			return;
+		}
+
+		if (frame.activeBottomView != null && frame.activeBottomView != view) {
+			frame.detachReportDetailGanttSelection();
+			frame.activeBottomView.onActivate(false);
+		}
+		if (frame.mainView.getBottomComponent() != view) {
+			frame.mainView.removeBottom();
+			frame.mainView.setBottom((Component) view);
+		}
+		frame.activeBottomView = view;
+		view.onActivate(true);
+		frame.lastBottomButton = viewName;
+		frame.lastBottomViewName = viewName;
+		if (frame.ownsSharedViewControls())
+			frame.setBottomActionSelected(viewName);
+		frame.toggleMinWidth();
+		frame.refreshUndoButtons();
+		trackBottomPaneFocus(view instanceof ChartView);
+		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
+			frame.attachReportDetailGanttSelection(view.getSpreadSheet());
+
+		if (view instanceof TaskFormView)
+			frame.refreshTaskFormSelection();
+		else if (view instanceof SelectionNodeListener selectionListener)
+			pushCurrentSelectionToBottomView(selectionListener);
+
+	}
+
+	private void pushCurrentSelectionToBottomView(SelectionNodeListener selectionListener) {
+		if (selectionListener == null)
+			return;
+		CommonSpreadSheet topSpreadSheet = frame.getTopSpreadSheet();
+		if (topSpreadSheet != null) {
+			selectionListener.selectionChanged(new SelectionNodeEvent(
+				topSpreadSheet,
+				SelectionNodeEvent.SELECTION_CHANGED,
+				topSpreadSheet.getSelectedNodes(),
+				topSpreadSheet.getCurrentRowNode(),
+				topSpreadSheet.getSpreadSheetCategory()));
+			return;
+		}
+		if (frame.lastSelectionEvent != null)
+			selectionListener.selectionChanged(frame.lastSelectionEvent);
+	}
+
+	void deactivateBottomView() {
+		frame.detachReportDetailGanttSelection();
+		if (frame.activeBottomView != null)
+			frame.lastBottomViewName = frame.lastBottomButton;
+		if (frame.activeBottomView != null)
+			frame.activeBottomView.onActivate(false);
+		if (frame.mainView.getBottomComponent() != null)
+			frame.mainView.removeBottom();
+		frame.lastBottomButton = ACTION_NO_SUB_WINDOW;
+		frame.activeBottomView = null;
+		if (frame.ownsSharedViewControls())
+			frame.setBottomActionSelected(ACTION_NO_SUB_WINDOW);
+		frame.toggleMinWidth();
+		frame.refreshUndoButtons();
+		trackBottomPaneFocus(false);
+	}
+
+	private void trackBottomPaneFocus(boolean histogramActive) {
+		frame.resourceGraphFocus.track(histogramActive);
+	}
+
+	private BaseView getBottomViewForRestore(String restoreName) {
+		return switch (restoreName) {
+			case ACTION_REPORT_DETAIL_GANTT -> reportDetailGantt();
+			case ACTION_HISTOGRAM -> frame.getHistogramView();
+			case ACTION_CHARTS -> frame.getChartView();
+			case ACTION_RESOURCE_USAGE -> frame.getResourceUsageView();
+			case ACTION_RESOURCE_FORM -> resourceFormView();
+			case ACTION_TASK_FORM -> taskFormView();
+			case ACTION_TASK_DETAILS_FORM -> taskDetailsFormView();
+			default -> frame.getTaskUsageView();
+		};
+	}
+
+	/**
+	 * Details restores the last bottom view only when it matches the kind of the top view, so a resource view
+	 * never shows task usage. Histogram and Charts apply to both kinds; an unknown name falls back to compatible.
+	 */
+	private boolean isBottomViewNameCompatibleWithTop(String bottomViewName, boolean topIsResource) {
+		if (ACTION_REPORT_DETAIL_GANTT.equals(bottomViewName))
+			return frame.supportsReportDetailGantt();
+		if (ACTION_HISTOGRAM.equals(bottomViewName) || ACTION_CHARTS.equals(bottomViewName))
+			return true;
+		if (ACTION_TASK_USAGE.equals(bottomViewName))
+			return !topIsResource;
+		if (ACTION_RESOURCE_USAGE.equals(bottomViewName))
+			return topIsResource;
+		if (ACTION_RESOURCE_FORM.equals(bottomViewName))
+			return frame.supportsResourceForm();
+		if (ACTION_TASK_FORM.equals(bottomViewName) || ACTION_TASK_DETAILS_FORM.equals(bottomViewName))
+			return frame.supportsTaskForm();
+		return true;
 	}
 }

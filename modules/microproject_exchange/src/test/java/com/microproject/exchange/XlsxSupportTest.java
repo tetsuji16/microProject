@@ -275,6 +275,49 @@ public class XlsxSupportTest {
 		assertNotNull(writer);
 	}
 
+	/** #3016: what the application holds after opening a summary-sheets-only workbook with encoded lags. */
+	@Test
+	void oldEncodedLagReachesTheApplicationProjectAsTheSameSpan() throws Exception {
+		var defaults = com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS;
+		int days = com.microproject.datatype.TimeUnit.DAYS;
+		long twoDays = com.microproject.datatype.Duration.getInstance(2, days, defaults);
+		Object[] cells = { (double) twoDays, String.valueOf(twoDays),
+				(double) com.microproject.datatype.Duration.getInstance(-2, days, defaults),
+				(double) com.microproject.datatype.Duration.getInstance(2, com.microproject.datatype.TimeUnit.WEEKS, defaults),
+				(double) com.microproject.datatype.Duration.getInstance(2, com.microproject.datatype.TimeUnit.ELAPSED_DAYS, defaults) };
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+			org.apache.poi.ss.usermodel.Sheet tasks = workbook.createSheet("Tasks");
+			writeRow(tasks, 0, "UID", "ID", "ParentUID", "Name", "Notes");
+			writeRow(tasks, 1, 1.0, 1.0, null, "Pred", null);
+			writeRow(workbook.createSheet("Resources"), 0, "UID", "ID", "Name", "Notes", "Group", "Email", "MaxUnits");
+			writeRow(workbook.createSheet("Assignments"), 0, "TaskUID", "ResourceUID", "Units", "Delay", "LevelingDelay",
+					"WorkContour");
+			org.apache.poi.ss.usermodel.Sheet deps = workbook.createSheet("Dependencies");
+			writeRow(deps, 0, "SuccessorUniqueID", "PredecessorUniqueID", "Type", "Lag");
+			for (int i = 0; i < cells.length; i++) {
+				writeRow(tasks, i + 2, i + 2.0, i + 2.0, null, "Succ" + i, null);
+				writeRow(deps, i + 1, i + 2.0, 1.0, 1.0, cells[i]);
+			}
+			workbook.write(out);
+		}
+
+		var project = new com.microproject.exchange.mpx.MspImporter()
+				.importProject(new ByteArrayInputStream(out.toByteArray()), "xlsx", (progress, label) -> { });
+		Map<String, Long> lags = new java.util.TreeMap<>();
+		for (var task : project.getTaskList()) {
+			for (Object edge : ((com.microproject.model.task.Task) task).getPredecessorList()) {
+				lags.put(((com.microproject.model.task.Task) task).getName(),
+						((com.microproject.model.dependency.Dependency) edge).getLag());
+			}
+		}
+
+		long workingDay = 480L * 60_000L;
+		assertEquals(Map.of("Succ0", 2 * workingDay, "Succ1", 2 * workingDay, "Succ2", -2 * workingDay,
+				"Succ3", 10 * workingDay,
+				"Succ4", com.microproject.datatype.Duration.setAsElapsed(2L * 24L * 60L * 60_000L)), lags);
+	}
+
 	@Test
 	void xlsxDependencyLagRoundTrip() throws Exception {
 		// Issue #162: the Dependencies sheet Lag column was written but never read,
@@ -331,9 +374,7 @@ public class XlsxSupportTest {
 		org.mpxj.Duration encodedTextLag = byName.get("EncodedTextSucc").getPredecessors().get(0).getLag();
 		assertEquals(org.mpxj.TimeUnit.DAYS, encodedTextLag.getUnits());
 		// Same decoding as a numeric cell holding the encoded long: two working days, not about 2^57 ms.
-		assertEquals(com.microproject.datatype.Duration.millis(com.microproject.datatype.Duration.getInstance(2,
-				com.microproject.datatype.TimeUnit.DAYS, com.microproject.datatype.DurationDefaults.PRODUCT_DEFAULTS)) / 60000.0,
-				encodedTextLag.getDuration(), 0.0001);
+		assertEquals(2.0, encodedTextLag.getDuration(), 0.0001);
 		var yearLag = byName.get("ElapsedYearSucc").getPredecessors().get(0).getLag();
 		long yearMillis = com.microproject.datatype.Duration.millis(
 				com.microproject.exchange.normalize.ExternalDuration.toMillis(yearLag, null));

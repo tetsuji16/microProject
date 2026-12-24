@@ -68,13 +68,9 @@ import javax.swing.JComponent;
 import javax.swing.JPopupMenu;
 import javax.swing.MenuElement;
 import javax.swing.JDialog;
-import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JMenu;
-import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JRadioButton;
 import javax.swing.ButtonGroup;
 import javax.swing.JSpinner;
@@ -119,7 +115,6 @@ import com.microproject.ui.dialog.ProjectDialog;
 import com.microproject.ui.dialog.ResourceSortOrderPanel;
 import com.microproject.ui.dialog.TaskSortOptionsPanel;
 import com.microproject.ui.dialog.PreferencesDialogBox;
-import com.microproject.ui.dialog.RenameProjectDialog;
 import com.microproject.ui.dialog.SheetTextStylesDialog;
 import com.microproject.ui.dialog.WelcomeDialog;
 import com.microproject.ui.dialog.UsabilityStrings;
@@ -150,7 +145,6 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.ui.view.IconManager;
-import com.microproject.ui.view.TabbedNavigation;
 import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.frame.workspace.FrameHolder;
@@ -200,7 +194,6 @@ import com.microproject.session.FileHelper;
 import com.microproject.session.SaveOptions;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
-import com.microproject.ui.toolbar.FilterToolBarManager;
 import com.microproject.ui.toolbar.TransformComboBox;
 import com.microproject.ui.toolbar.TransformComboBoxModel;
 import com.microproject.undo.CommandInfo;
@@ -246,7 +239,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return projects;
 	}
 
-	private NamedFrame viewBarFrame;
 	private FrameManager frameManager;
 
 	private MenuManager menuManager;
@@ -263,7 +255,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private Runnable afterSaveNewProject;
 	protected Container container;
 	protected Frame frame;
-	TabbedNavigation topTabs = null;
 
     private static LafManager lafManager;
 	public static boolean badLAF = false;
@@ -275,8 +266,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final Path workspaceRoot;
 
 	protected GlobalPreferences preferences=null;
-	private FilterToolBarManager filterToolBarManager;
-	private JMenu projectListMenu = null;
 
 	private ArrayList<CommandInfo> history=new ArrayList<>();
 
@@ -814,23 +803,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				setTitle(false);
 				return;
 			}
-			if (previousFrame != null && projectListMenu != null&&!Environment.isPlugin()) {
-				previousFrame.getMenuItem().setSelected(false);
-			}
-
 			if (previousFrame != null&&!Environment.isPlugin())
 				previousFrame.refreshViewButtons(false); // disable buttons for old view
-			if (projectListMenu != null&&!Environment.isPlugin()) {
-				frame.getMenuItem().setSelected(true);
-			}
-			if (topTabs != null&&!Environment.isPlugin()) {
-				topTabs.setCurrentFrame(frame);
-			}
 			DocumentSelectedEvent.fire(this,frame);
 			informationDialogCoordinator.documentSelected(new DocumentSelectedEvent(this,frame));
 
 			setTitle(false);
 			frame.refreshViewButtons(true);
+			frame.refreshSharedViewType();
 			updateRibbonContext(frame.getRibbonContextViewId());
 
 			if(!Environment.isPlugin()){
@@ -891,12 +871,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		project.addProjectListener(frame);
 
 
-		if (projectListMenu != null) {
-			JRadioButtonMenuItem mi = new JRadioButtonMenuItem(new SelectDocumentAction(frame));
-			mi.setSelected(true);
-			frame.setMenuItem(mi);
-			projectListMenu.add(mi);
-		}
 		setCurrentFrame(frame);
 		showDocumentRibbon();
 
@@ -1150,9 +1124,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 			if (getCurrentFrame() == frame){
 		    	frame.setVisible(false);
-				JMenuItem mi = frame.getMenuItem();
-				if (mi != null && projectListMenu != null)
-					projectListMenu.remove(mi);
 
 				List<DocumentFrame> openFrames = getOpenDocumentFrames();
 			    if (openFrames.size()<=1) {
@@ -1182,19 +1153,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 
 		}
-		setAllButResourceDisabled(false);
 		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,true); // no matter what, you can open a project after closing, since if you closed resource pool you can open after
 		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,true);
-	}
-	public String doRenameProjectDialog(String name,Set<String> projectNames,boolean saveAs) {
-		finishAnyOperations();
-		RenameProjectDialog renameProjectDialog = RenameProjectDialog.getInstance(getFrame(),null);
-		renameProjectDialog.getForm().setName(name);
-		renameProjectDialog.getForm().setProjectNames(projectNames);
-		renameProjectDialog.getForm().setSaveAs(saveAs);
-		if (renameProjectDialog.doModal())
-			return renameProjectDialog.getForm().getName();
-		return null;
 	}
 
 	public void doWelcomeDialog() {
@@ -1342,7 +1302,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	static void configureMasterProjectForm(ProjectDialog.Form form) {
 		if (form != null) form.setLocal(true);
 	}
-	public boolean doNewProjectNoDialog(HashMap opts) {
+	public boolean doNewProjectNoDialog(HashMap<String, Object> opts) {
 		ProjectDialog.Form form=doNewProjectNoDialog1();
 		if (form==null) return false;
 		if (opts!=null){
@@ -2083,6 +2043,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_PRINT, new PrintAction());
 		actionsMap.addHandler(ACTION_PRINT_PREVIEW, new PrintPreviewAction());
 		actionsMap.addHandler(ACTION_PDF, new PDFAction());
+		actionsMap.addHandler("RibbonReportGanttOutput", new ReportGanttOutputAction());
 		actionsMap.addHandler(ACTION_CLOSE_PROJECT, new CloseProjectAction());
 		actionsMap.addHandler(ACTION_UNDO, new UndoAction());
 		actionsMap.addHandler(ACTION_REDO, new RedoAction());
@@ -2493,10 +2454,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			List<AbstractButton> buttons = getMenuManager().getToolBarFactory().getButtonsFromId("TeamFilter"); //$NON-NLS-1$
 			if (buttons!=null){
 				for (AbstractButton button : buttons) {
-					if (Environment.isNewLook())
-						button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
-					else
-						button.setIcon(IconManager.getIcon(teamOnly?"menu.showTeamResourcesSmall":"menu.showAllResourcesSmall")); //$NON-NLS-1$ //$NON-NLS-2$
+					button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
 				}
 			}
 			menuManager.setActionSelected(ACTION_TEAM_FILTER,teamOnly);
@@ -2738,24 +2696,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	public class SelectDocumentAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		DocumentFrame frame;
-		public SelectDocumentAction(DocumentFrame frame) {
-			this.frame = frame;
-		}
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			GraphicManager.this.setCurrentFrame(frame);
-		}
-		@Override
-		public Object getValue(String key) {
-			if (key == Action.NAME)
-				return frame.getProject().getName();
-			return super.getValue(key);
-		}
-	}
-
 	// Document actions
 	private SpreadSheet currentSearchSheet() {
 		DocumentFrame frame = getCurrentFrame();
@@ -2886,6 +2826,44 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					c.setCursor(cur);
 				}
 			});
+		}
+	}
+	private record ReportGanttPrinters(javax.print.PrintService[] services, javax.print.PrintService defaultService) { }
+
+	public class ReportGanttOutputAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		private long request;
+		@Override public void actionPerformed(ActionEvent event) {
+			setMeAsLastGraphicManager();
+			DocumentFrame target = getCurrentFrame();
+			if (target == null || !target.isActive() || target.getProject() == null) return;
+			Project project = target.getProject();
+			var view = target.getActiveTopView();
+			long currentRequest = ++request;
+			new javax.swing.SwingWorker<ReportGanttPrinters, Void>() {
+				@Override protected ReportGanttPrinters doInBackground() {
+					return new ReportGanttPrinters(
+						com.microproject.ui.print.PrintDocument.lookupRealPrintServices(),
+						com.microproject.ui.print.PrintDocument.lookupDefaultRealPrintService());
+				}
+				@Override protected void done() {
+					if (request != currentRequest || GraphicManager.getInstance() != GraphicManager.this
+							|| getCurrentFrame() != target || !target.isActive() || target.getProject() != project
+							|| target.getActiveTopView() != view || !getContainer().isShowing()) return;
+					ReportGanttPrinters printers;
+					try {
+						printers = get();
+					} catch (InterruptedException interrupted) {
+						Thread.currentThread().interrupt();
+						return;
+					} catch (java.util.concurrent.ExecutionException failure) {
+						printers = new ReportGanttPrinters(new javax.print.PrintService[0], null);
+					}
+					GraphPageable document = PrintDocumentFactory.getInstance()
+						.createGanttPreview(target, printers.services(), printers.defaultService());
+					if (document != null) document.preview();
+				}
+			}.execute();
 		}
 	}
 	public class PDFAction extends MenuActionsMap.DocumentMenuAction {
@@ -4488,7 +4466,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				return;
 			}
 			com.microproject.node.transform.ViewConfiguration view =
-				com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				frame.topTransformConfiguration();
 			if (view == null || view.getTransform() == null) {
 				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-sortable-view"));
 				return;
@@ -4574,7 +4552,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	        if (spreadSheet!=null){
 	            if (spreadSheet.isEditing())
-	            	spreadSheet.getCellEditor().stopCellEditing();//.cancelCellEditing();
+		spreadSheet.getCellEditor().stopCellEditing();
 	            if (type != TransformComboBoxModel.SORTER) spreadSheet.clearSelection();
 	        }
 	        if (e.getSource() instanceof TransformComboBox combo) {
@@ -4597,7 +4575,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private void clearHighlight() {
 		DocumentFrame frame = getCurrentFrame();
 		com.microproject.node.transform.ViewConfiguration view = frame == null || frame.getTopViewId() == null
-			? null : com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+			? null : frame.topTransformConfiguration();
 		if (view == null || view.getTransform() == null)
 			return;
 		setMeAsLastGraphicManager();
@@ -4708,7 +4686,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			// First scope: the task table beside the Gantt chart and the Task Sheet.
 			com.microproject.node.transform.ViewConfiguration view = !ACTION_GANTT.equals(viewId)
 				&& !ACTION_TRACKING_GANTT.equals(viewId) && !ACTION_TASK_SHEET.equals(viewId)
-				? null : com.microproject.node.transform.ViewConfiguration.getView(viewId);
+				? null : frame.topTransformConfiguration();
 			com.microproject.node.transform.TransformList list = com.microproject.node.transform.TransformList.getInstance("user_filters");
 			if (view == null || view.getTransform() == null || list == null)
 				return List.of();
@@ -4721,7 +4699,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private com.microproject.node.transform.ViewTransformer highlightTransformer() {
 			DocumentFrame frame = getCurrentFrame();
 			com.microproject.node.transform.ViewConfiguration view = frame == null || frame.getTopViewId() == null
-				? null : com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId());
+				? null : frame.topTransformConfiguration();
 			return view == null ? null : view.getTransform();
 		}
 
@@ -4936,8 +4914,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
         if (getCurrentFrame() != null && getCurrentFrame().getFilterToolBarManager() != null) {
         	getCurrentFrame().getFilterToolBarManager().setEnabled(enable);
         }
-        if (topTabs != null)
-        	topTabs.setTrackingEnabled(enable && isDocumentWritable());
 		syncGanttViewRibbonState();
 	}
 
@@ -5234,11 +5210,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (frame != null && frame.getProject() == project)
 				project.setFieldArray(getCurrentFieldArray());
 		};
-	}
-
-	private Consumer<Object> getLoadClosure() {
-		return null;
-
 	}
 
 	protected void closeProject(Project project){
@@ -5828,12 +5799,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame == null) return null;
 		if (type == TransformComboBoxModel.FILTER && frame.getNamedFilterChart() != null)
 			return frame.getNamedFilterChart().getFilterConfiguration();
-		String viewId = frame.getTopViewId();
-		// Task Sheet hides the chart pane, but still displays the Gantt filter's task projection.
-		if (type == TransformComboBoxModel.FILTER && ACTION_TASK_SHEET.equals(viewId)
-				&& frame.getActiveTopView() instanceof GanttView gantt)
-			viewId = gantt.getViewName();
-		return com.microproject.node.transform.ViewConfiguration.getView(viewId);
+		return frame.topTransformConfiguration();
 	}
 
 	private void showTransformChooser(int type, Action action, String actionId, List<Node> taskSortSelection) {
@@ -6082,13 +6048,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		JComboBox<String> combo = new JComboBox<>(new String[] { "standard", "Tracking" });
 		combo.setSelectedItem(view.getCurrentBarStyleName());
 		return combo;
-	}
-
-	private void toggleGridlines() {
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
-		ganttView.setSpreadsheetGridVisible(!ganttView.isSpreadsheetGridVisible());
 	}
 
 	private record GanttAnnotationChoice(String fieldId, String label) {
@@ -6473,12 +6432,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	}
 
-	Set getActionSet(){
-		Set actions=null;
+	Set<String> getActionSet(){
+		Set<String> actions=null;
 		DocumentFrame df=getCurrentFrame();
 		if (df!=null){
 			SpreadSheet sp=df.getActiveSpreadSheet();
-			actions=new HashSet();
+			actions=new HashSet<>();
 			if (sp!=null){
 				String[] a=sp.getActionList();
 				if (a!=null){
@@ -6490,7 +6449,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	void setButtonState(Object currentImpl, Project project) {
-		Set actions=getActionSet();
+		Set<String> actions=getActionSet();
 		InformationSelection informationSelection = informationSelectionSnapshot();
 		boolean infoEnabled = informationSelection.targetFor(true, true, true, taskType, resourceType) != null;
 		boolean taskInfoEnabled = resolveTaskInspectorTarget(informationSelection, taskType) != null;
@@ -6979,33 +6938,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
     }
 
 
-    public void setToolBarAndMenus(final Container contentPane) {
+    public void setToolBarAndMenus() {
 		MenuManager documentMenuManager = getMenuManager();
 		installDocumentShortcuts((RootPaneContainer) container);
 		documentMenuManager.setDocumentShortcuts(((RootPaneContainer) container).getRootPane()
 			.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW));
-    	if (Environment.isRibbonUI()){
-			MicroProjectShell.installRibbonShell((MainRibbonFrame) container, documentMenuManager, this::showHelpDialog,
-				autoRecoveryManager);
-    	} else if (Environment.isNewLook()) {
-			MicroProjectShell.ShellHandles handles = MicroProjectShell.installNewLookShell(
-				contentPane,
-				documentMenuManager,
-				getLafManager(),
-				getFrameManager(),
-				Environment.isMac(),
-				menuBar -> ((JFrame) container).setJMenuBar(menuBar));
-			topTabs = handles.getTopTabs();
-			projectListMenu = handles.getProjectListMenu();
-		} else {
-			MicroProjectShell.ShellHandles handles = MicroProjectShell.installClassicShell(
-				contentPane,
-				documentMenuManager,
-				Environment.isMac(),
-				menuBar -> ((JFrame) container).setJMenuBar(menuBar));
-			filterToolBarManager = handles.getFilterToolBarManager();
-			projectListMenu = handles.getProjectListMenu();
-		}
+		MicroProjectShell.installRibbonShell((MainRibbonFrame) container, documentMenuManager, this::showHelpDialog,
+			autoRecoveryManager);
     }
 
 	/** Installs this document manager's shortcuts on one native document window. */
@@ -7023,8 +6962,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
      * all of which already exist elsewhere in the app.
      */
 	private static final String DELETE_ROW_ACTION = "DeleteRow";
-	private static final String GANTT_KEYPAD_ZOOM_IN = "GanttKeypadZoomIn";
-	private static final String GANTT_KEYPAD_ZOOM_OUT = "GanttKeypadZoomOut";
 
 	void applyMicrosoftShortcuts(InputMap inputMap, ActionMap actionMap) {
 		applyMicrosoftShortcuts(inputMap, actionMap, container instanceof MainRibbonFrame mainFrame ? mainFrame : null);
@@ -7084,9 +7021,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		// MS Project-conformant editing shortcuts. These bind the same action constants
 		// MS Project uses for the same keys, so the keyboard behaves like Project.
-		// Ctrl+Shift+F opens the Font dialog (MSP), Ctrl+Shift+P opens Task Information
+		// Ctrl+Shift+F opens Text Styles like the Font command of the ribbon, Ctrl+Shift+P opens Task Information
 		// (MSP; also reachable via Shift+F2).
-		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_F, ACTION_FONT, InputEvent.SHIFT_DOWN_MASK, null);
+		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_F, ACTION_TEXT_STYLES, InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_P, ACTION_INFORMATION, InputEvent.SHIFT_DOWN_MASK, null);
 
 		// Spreadsheet editing / outline / information shortcuts (issue #47).
@@ -7171,6 +7108,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			});
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_ADD, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
+		// Plus is on the ";" key of a Japanese keyboard, where Alt+Shift+= arrives as Alt+Shift+- and collapses.
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
 		// Microsoft Project: select the active column with Ctrl+Space or row with Shift+Space.
@@ -7468,10 +7407,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
     }
 
 
-	private HashMap colorThemes = null;
-	public HashMap getColorThemes() {
+	private HashMap<String, String> colorThemes = null;
+	public HashMap<String, String> getColorThemes() {
 		if (colorThemes == null) {
-			colorThemes = new HashMap();
+			colorThemes = new HashMap<>();
 			colorThemes.put(ACTION_GANTT,"Bloody Moon"); //$NON-NLS-1$
 			colorThemes.put(ACTION_TRACKING_GANTT,"Mahogany"); //$NON-NLS-1$
 			colorThemes.put(ACTION_TASK_SHEET,"Bloody Moon"); //$NON-NLS-1$
@@ -7560,12 +7499,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public static class Workspace implements WorkspaceSetting   {
 		private static final long serialVersionUID = -6606344141026658401L;
-		private HashMap colorThemes;
+		private HashMap<String, String> colorThemes;
 		WorkspaceSetting frames;
-		public HashMap getColorThemes() {
+		public HashMap<String, String> getColorThemes() {
 			return colorThemes;
 		}
-		public void setColorThemes(HashMap colorThemes) {
+		public void setColorThemes(HashMap<String, String> colorThemes) {
 			this.colorThemes = colorThemes;
 		}
 		public WorkspaceSetting getFrames() {
@@ -7602,14 +7541,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (container!=null && container instanceof RootPaneContainer){
 			c=((RootPaneContainer)container).getContentPane();
 		}
-        if (!Environment.isRibbonUI()) c.setLayout(new BorderLayout());
         JPanel panel = new JPanel();
         c.add(panel, "Center"); //$NON-NLS-1$
         setFrameManager(new DefaultFrameManager(container, panel,this));
 
 		initLayout();
 
-		if (!Environment.isPlugin()) setToolBarAndMenus(c);
+		if (!Environment.isPlugin()) setToolBarAndMenus();
 
         setEnabledDocumentMenuActions(false);
         Workspace workspace = decodeWorkspace();
@@ -7674,9 +7612,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 	public ResourceInTeamFilter getAssignmentDialogTransformerInitializationClosure() {
 		return assignmentDialogTransformerInitializationClosure;
-	}
-	public FilterToolBarManager getFilterToolBarManager() {
-		return filterToolBarManager;
 	}
 
 	private volatile boolean initialized=true;
@@ -7777,9 +7712,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame frame=GraphicManager.getDocumentFrameInstance();
 		if (frame==null) return null;
 		return frame.getUndoController();
-	}
-	public void setAllButResourceDisabled(boolean disable) {
-		if (topTabs!=null) topTabs.setAllButResourceDisabled(disable);
 	}
 	public void doFind(Searchable searchable, Field field) {
 		doFind(searchable, field, null);

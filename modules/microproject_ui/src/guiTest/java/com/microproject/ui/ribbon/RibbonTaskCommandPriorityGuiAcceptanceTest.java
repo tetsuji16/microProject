@@ -53,7 +53,7 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 		List<String> record = new ArrayList<>();
 		List<String> failures = new ArrayList<>();
 		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
-			for (int width : WIDTHS) {
+			for (int width : widthsOnThisScreen(fixture)) {
 				resize(fixture, width);
 				assertTrue(fixture.selectTab(TASK_TAB), "the Task tab must be shown at width " + width);
 				fixture.robot.waitForIdle();
@@ -79,7 +79,7 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 					}
 				}
 			}
-			resize(fixture, WIDTHS[0]);
+			resize(fixture, widthsOnThisScreen(fixture)[0]);
 			assertTrue(fixture.selectTab(TASK_TAB));
 			for (String id : PRIMARY) {
 				assertTrue(describe(fixture, id).startsWith("direct"), id + " must return to a direct button when the window widens again");
@@ -122,7 +122,9 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 			// The ribbon commands are reached from the keyboard through the sheet's own Insert key,
 			// which runs the same canonical Insert action once.
 			int rowsBefore = rowCount(fixture);
-			fixture.clickRow(1);
+			// The Insert body above put a blank row above task 2, so task 2 is now row 2. A blank row
+			// would be filled in place rather than add a row.
+			fixture.clickRow(2);
 			fixture.pressKey(KeyEvent.VK_INSERT);
 			GuiAcceptanceSupport.await(() -> rowCount(fixture) == rowsBefore + 1, "the Insert key must insert one row");
 			fixture.robot.waitForIdle();
@@ -155,6 +157,15 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Windows does not make a window wider than the screen, so a wider width is checked at the full
+	 * screen width instead. A 1024x768 display therefore checks 1024 and 800.
+	 */
+	private static int[] widthsOnThisScreen(RibbonCommandGuiFixture fixture) throws Exception {
+		int screen = onEdt(() -> fixture.window.getGraphicsConfiguration().getBounds().width);
+		return java.util.Arrays.stream(WIDTHS).map(width -> Math.min(width, screen)).distinct().toArray();
 	}
 
 	private static void resize(RibbonCommandGuiFixture fixture, int width) throws Exception {

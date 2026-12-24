@@ -11,10 +11,13 @@ import java.awt.Paint;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.TexturePaint;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import com.microproject.model.assignment.TimeDistributedConstants;
 import com.microproject.ui.dialog.CalendarViewSettings.TextStyle;
 import com.microproject.ui.dialog.ViewSettingsState;
 
@@ -32,6 +35,22 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 		/** Resource bundle key of the display name. */
 		public String messageKey() {
 			return "ResourceGraph.type." + name();
+		}
+
+		/** Whether this graph plots the work of the resources, and not only what exceeds the availability. */
+		boolean plotsAllocated() {
+			return this != OVERALLOCATION;
+		}
+
+		boolean plotsOverallocated() {
+			return switch (this) {
+				case PEAK_UNITS, WORK, CUMULATIVE_WORK, OVERALLOCATION, PERCENT_ALLOCATION -> true;
+				default -> false;
+			};
+		}
+
+		boolean plotsAvailabilityLine() {
+			return plotsOverallocated() && this != OVERALLOCATION;
 		}
 	}
 
@@ -105,6 +124,19 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 
 		private final BarStyle defaultStyle;
 
+		/** The chart field whose theme color this item has until the user chooses another. */
+		private Object field() {
+			return switch (this) {
+				case OVERALLOCATED_FILTERED, OVERALLOCATED_RESOURCE -> TimeDistributedConstants.OVERALLOCATED;
+				case ALLOCATED_FILTERED -> TimeDistributedConstants.THIS_PROJECT;
+				case ALLOCATED_RESOURCE -> TimeDistributedConstants.SELECTED;
+			};
+		}
+
+		boolean isOverallocated() {
+			return field() == TimeDistributedConstants.OVERALLOCATED;
+		}
+
 		Item(ShowAs showAs, int rgb) {
 			defaultStyle = new BarStyle(showAs, rgb, Pattern.SOLID);
 		}
@@ -144,6 +176,63 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 
 	public GraphType getGraphType() { return graphType; }
 	public void setGraphType(GraphType type) { graphType = type == null ? GraphType.PEAK_UNITS : type; }
+
+	/** Whether the item still has its default color, which follows the theme. */
+	public boolean isDefaultColor(Item item) {
+		return getStyle(item).rgb() == item.defaultStyle().rgb();
+	}
+
+	/** Color the item is drawn in: the user's choice, or the theme's color for the default. */
+	public Color getDisplayColor(Item item) {
+		return isDefaultColor(item) ? ChartHelper.getColorForField(item.field()) : new Color(getStyle(item).rgb());
+	}
+
+	/** The item that a legend entry stands for, or null for the availability line. */
+	private static Item legendItem(Object entry) {
+		if (entry instanceof Item item)
+			return item;
+		for (Item item : new Item[] { Item.ALLOCATED_FILTERED, Item.ALLOCATED_RESOURCE })
+			if (item.field().equals(entry))
+				return item;
+		return null;
+	}
+
+	/** Color of the item that a legend entry stands for. */
+	Color getDisplayColor(Object entry) {
+		Item item = legendItem(entry);
+		return item == null ? ChartHelper.getColorForField(entry) : getDisplayColor(item);
+	}
+
+	/** Whether the legend entry stands for something drawn as a line. */
+	boolean isLine(Object entry) {
+		Item item = legendItem(entry);
+		return item == null || ResourceGraphChart.isLineOnly(getStyle(item).showAs());
+	}
+
+	/** Whether the legend entry stands for something drawn as a dashed line. */
+	boolean isDashed(Object entry) {
+		Item item = legendItem(entry);
+		return item != null && ResourceGraphChart.isDashed(item, getStyle(item).showAs());
+	}
+
+	/** The legend entries of what the graph draws now: those of the given fields, then the overallocations. */
+	Object[] legendEntries(Object[] fields) {
+		List<Object> entries = new ArrayList<>();
+		for (Object field : fields) {
+			Item item = legendItem(field);
+			if (item == null ? showAvailabilityLine && graphType.plotsAvailabilityLine()
+					: graphType.plotsAllocated() && isShown(item))
+				entries.add(field);
+		}
+		for (Item item : Item.values())
+			if (item.isOverallocated() && graphType.plotsOverallocated() && isShown(item))
+				entries.add(item);
+		return entries.toArray();
+	}
+
+	private boolean isShown(Item item) {
+		return getStyle(item).showAs() != ShowAs.DO_NOT_SHOW;
+	}
 
 	public BarStyle getStyle(Item item) {
 		BarStyle style = styles.get(item);

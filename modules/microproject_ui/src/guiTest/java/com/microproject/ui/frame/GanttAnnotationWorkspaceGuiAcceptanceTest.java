@@ -102,13 +102,6 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 					.filter(w -> w instanceof JDialog jd && w.isShowing() && menuText("RibbonGanttDrawings.text").equals(jd.getTitle()))
 					.map(JDialog.class::cast).findFirst().orElseThrow());
 				WindowAcceptanceAssertions.clickComponent(app.robot(), onEdt(() -> named(dialog, text ? "ganttDrawTextBox" : "ganttDrawRectangle")));
-				if (text) {
-					var field = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
-						.filter(c -> "ganttDrawingText".equals(c.getName())).findFirst().orElseThrow());
-					WindowAcceptanceAssertions.clickComponent(app.robot(), field);
-					app.robot().keyPress(KeyEvent.VK_A); app.robot().keyRelease(KeyEvent.VK_A);
-					app.robot().keyPress(KeyEvent.VK_B); app.robot().keyRelease(KeyEvent.VK_B);
-				}
 				WindowAcceptanceAssertions.clickComponent(app.robot(), GuiAcceptanceSupport.findShowingButtonByText(dialog, UIManager.getString("OptionPane.okButtonText")));
 				GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing() && chart.isFocusOwner()), "chart was not armed");
 				Point a = onEdt(() -> { var p = chart.getLocationOnScreen(); var r = chart.getVisibleRect(); p.translate(r.x + (text ? 155 : 50), r.y + 80); return p; });
@@ -120,6 +113,18 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 				}
 				robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 				robot.waitForIdle();
+				if (text) {
+					GuiAcceptanceSupport.await(() -> onEdt(() -> {
+						var editor = GanttDrawingRibbonGuiAcceptanceTest.textEditor(chart);
+						return editor != null && editor.isFocusOwner();
+					}), "the drawn text box did not take the typing");
+					robot.keyPress(KeyEvent.VK_A); robot.keyRelease(KeyEvent.VK_A);
+					robot.keyPress(KeyEvent.VK_B); robot.keyRelease(KeyEvent.VK_B);
+					robot.mouseMove(a.x + 20, a.y + 60);
+					robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+					GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingRibbonGuiAcceptanceTest.textEditor(chart) == null
+						&& project.getGanttDrawings().size() == 2), "a click elsewhere did not finish the text box");
+				}
 				if (cancel) assertTrue(project.findGanttDrawings() == null || project.findGanttDrawings().isEmpty());
 				else {
 					GuiAcceptanceSupport.await(() -> robot.getPixelColor(a.x + 20, a.y + 9).getRGB() == 0xff80ddd6, "drawn rectangle not painted");

@@ -38,6 +38,7 @@ import javax.swing.table.TableCellRenderer;
 import org.apache.commons.collections4.Transformer;
 
 import com.microproject.configuration.SpreadsheetCategoryIds;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
@@ -180,14 +181,14 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
 				int column) {
 			Component component =  super.prepareRenderer(renderer, row, column);
 			AssignmentEntry entry = getEntryInRow(row);
-			component.setForeground(FlatUiSupport.tableForeground());
+			component.setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
 			
 			if (entry != null) {
 				if (entry.isAssigned()) {
 					if (taskList.size() == entry.getAssignmentCount()) { // if all selected tasks are assigned to this resource, show it green
-							component.setBackground(FlatUiSupport.assignmentCompleteBackground());
+							component.setBackground(ThemeColor.of(FlatUiSupport::assignmentCompleteBackground));
 					} else {
-							component.setBackground(FlatUiSupport.assignmentPartialBackground());
+							component.setBackground(ThemeColor.of(FlatUiSupport::assignmentPartialBackground));
 						if (column!=0)  {
 							Field field = ((SpreadSheetModel)getModel()).getFieldInColumn(column);
 							if (field == Assignment.getRequestDemandTypeField() || field == AssignmentEntry.getRateField()) {
@@ -210,7 +211,7 @@ public class AssignmentEntryPane extends JScrollPane implements HierarchyListene
                     replaceAssignmentDialog.onOk();
         }
 }
-	public class NodeFactoryTransformer implements Transformer{
+	public class NodeFactoryTransformer implements Transformer<Object, Object>{
 		public Object transform(Object impl) {
 		    if (impl instanceof HasAssignments hasAssignments){
 		        return new AssignmentEntry(hasAssignments, null,project);

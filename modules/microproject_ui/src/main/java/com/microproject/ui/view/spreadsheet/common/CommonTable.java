@@ -23,10 +23,12 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
 
+import java.awt.Color;
 import java.util.Date;
 import java.util.Vector;
 
 import javax.swing.ListSelectionModel;
+import javax.swing.plaf.UIResource;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableCellRenderer;
@@ -190,10 +192,25 @@ public class CommonTable extends Outline {
         return new CommonTableHeader(getColumnModel());
     }
 
+    /** The spacing between columns belongs to the column model, so a new model must get it too. */
+    @Override
+    public void setColumnModel(TableColumnModel columnModel) {
+        super.setColumnModel(columnModel);
+        columnModel.setColumnMargin(0);
+    }
+
     @Override
     public void updateUI() {
+        // The gridlines are a setting of the view, so a theme switch must not reset them.
+        boolean horizontal = getShowHorizontalLines();
+        boolean vertical = getShowVerticalLines();
+        Color grid = getGridColor();
         super.updateUI();
         FlatUiSupport.applySpreadsheetTableStyle(this);
+        setShowHorizontalLines(horizontal);
+        setShowVerticalLines(vertical);
+        if (grid != null && !(grid instanceof UIResource))
+            setGridColor(grid);
     }
 
     private static javax.swing.table.DefaultTableModel createDefaultTableModel(Vector<? extends Vector<?>> rowData, Vector<?> columnNames) {
@@ -236,11 +253,11 @@ public class CommonTable extends Outline {
 		
 		editorsRegistered=true;
 	}
-	protected void setAdaptedRenderer(Class columnClass,TableCellRenderer renderer) {
+	protected void setAdaptedRenderer(Class<?> columnClass,TableCellRenderer renderer) {
 		setDefaultRenderer(columnClass,new SpreadSheetCellRendererAdapter(
 				(renderer==null)?getDefaultRenderer(columnClass):renderer));
 	}
-	protected void setAdaptedEditor(Class columnClass,TableCellEditor editor) {
+	protected void setAdaptedEditor(Class<?> columnClass,TableCellEditor editor) {
 		setDefaultEditor(columnClass, new SpreadSheetCellEditorAdapter(
 				(editor==null)?getDefaultEditor(columnClass):editor));
 	}

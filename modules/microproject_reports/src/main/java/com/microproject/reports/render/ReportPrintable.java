@@ -116,7 +116,7 @@ public final class ReportPrintable implements Printable, Pageable {
 					g.setFont(HEADER);
 					g.setColor(Color.BLACK);
 					g.drawString(section.title(), 28, y + 14);
-					y += 20;
+					y += ReportLayout.SECTION_HEADING_HEIGHT;
 				}
 				Field field = model.columns().get(i);
 				Object value = model.rows().isEmpty() ? null : model.rows().get(0).get(i);
@@ -124,7 +124,7 @@ public final class ReportPrintable implements Printable, Pageable {
 				int from = page.hasRowFragment() ? page.firstRowLine() : 0;
 				int to = page.hasRowFragment() ? page.endRowLine() : lines.size();
 				int height = page.hasRowFragment() ? Math.max(29, (to - from) * 12 + 8)
-					: ReportLayout.labelHeight(model, i) - 3;
+					: ReportLayout.labelRowHeight(model, i) - 3;
 				g.setColor(new Color(0xF0, 0xF0, 0xF0));
 				g.fillRect(28, y, 556, height);
 				g.setColor(Color.BLACK);

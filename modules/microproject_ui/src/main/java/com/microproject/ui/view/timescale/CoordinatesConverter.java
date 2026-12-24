@@ -26,8 +26,6 @@ package com.microproject.ui.view.timescale;
 import java.io.Serializable;
 import java.util.Calendar;
 import java.util.EventListener;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import javax.swing.event.EventListenerList;
 
@@ -52,7 +50,6 @@ import com.microproject.workspace.WorkspaceSetting;
  */
 public class CoordinatesConverter implements ScheduleEventListener, Serializable, SavableToWorkspace {
 	private static final long serialVersionUID = 3657308109433257760L;
-	private static final Logger logger = Logger.getLogger(CoordinatesConverter.class.getName());
 	protected TimeScaleManager timescaleManager;
 	protected long origin;
 	protected long end;
@@ -83,16 +80,6 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
     public long getEnd() {
         return end;
     }
-	/*public long getFloorOrigin() {
-		long t=getTimescaleManager().getScale().floor1(origin);
-		logger.log(Level.FINE, "Origin: {0}/{1}", new Object[] { CalendarUtil.toString(t), CalendarUtil.toString(origin) });
-		return t;
-	}
-    public long getCeilEnd() {
-		long t=getTimescaleManager().getScale().ceil1(end);
-		logger.log(Level.FINE, "End: {0}/{1}", new Object[] { CalendarUtil.toString(end), CalendarUtil.toString(t) });
-		return t;
-    }*/
     
 	protected void adaptOrigin(Calendar calendar,boolean event){
 		long tmp = getTimescaleManager().getScale().floor1(calendar.getTimeInMillis());
@@ -128,7 +115,7 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 	
 	private long getProjectStart(){
 		long start=project.getEarliestStartingTaskOrStart();
-		return (start==0)?System.currentTimeMillis():start;
+		return (start==0)?DateTime.localNow():start;
 	}
 	private long getProjectEnd(){
 		return project.getLatestFinishingTask();
@@ -352,7 +339,7 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 			}
 		}
 	}
-    public EventListener[] getListeners(Class listenerType) { 
+	public EventListener[] getListeners(Class<? extends EventListener> listenerType) {
     	return listenerList.getListeners(listenerType); 
        }
 	public void restoreWorkspace(WorkspaceSetting w, int context) {

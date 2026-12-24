@@ -24,6 +24,7 @@
 package com.microproject.ui.view.spreadsheet.time;
 import java.util.function.Function;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.EventListener;
 
 import javax.swing.event.EventListenerList;
@@ -54,6 +55,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	protected ArrayList<Field> selectedFieldArray;
 	//timescale
 	protected CoordinatesConverter coord;
+	private transient UsageTimeScaleSubscription timeScaleSubscription;
 	protected ArrayList<HasStartAndEnd> timeIntervals; // cache: data filled by 
 	//TimeSpreadSheetModel with coord.getProjectTimeIterator()
 	ArrayList<Field> fieldArray;
@@ -74,11 +76,10 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	
 	public void resetSelectedFieldArray(){
-		int oldSize=selectedFieldArray.size();
+		List<Field> previous = List.copyOf(selectedFieldArray);
 		selectedFieldArray.clear();
 		if (fieldArray.size()>0) selectedFieldArray.add(fieldArray.get(0));
-		//only size is used
-		if (oldSize!=selectedFieldArray.size()){
+		if (!previous.equals(selectedFieldArray)){
 			fireFieldArrayChanged(this);
 			fireUpdateAll();
 		}
@@ -92,10 +93,9 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		return selectedFieldArray;
 	}
 	public void setSelectedFieldArray(ArrayList<Field> selectedFieldArray) {
-		int oldSize=this.selectedFieldArray.size();
+		boolean changed = !this.selectedFieldArray.equals(selectedFieldArray);
 		this.selectedFieldArray = selectedFieldArray;
-		//only size is used
-		if (oldSize!=selectedFieldArray.size()){
+		if (changed){
 			fireFieldArrayChanged(this);
 			fireUpdateAll();
 		}
@@ -133,9 +133,9 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	
 	
 	public Object getValueAt(int row, int col) {
-		if (col==0) return getFieldInRow(row).toString();
 		Node node=getNodeInRow(row);
 		if (node.isVoid()) return null;
+		if (col==0) return getFieldInRow(row).toString();
 		getFieldContext().setInterval(timeIntervals.get(col-1));
 
 		 return getFieldInRow(row).getValue(node, getCache().getWalkersModel(), fieldContext);
@@ -167,11 +167,11 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	}
 	
 	
-	public Class getColumnClass(int col) { //for header only
+	public Class<?> getColumnClass(int col) { //for header only
 		if (col==0) return String.class;
 		return null;
 	}
-	public Class getRowClass(int row) {
+	public Class<?> getRowClass(int row) {
 		Field field=getFieldInRow(row);
 		if (field==null) return String.class;
 		else return field.getDisplayType(); 
@@ -182,7 +182,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 	void incrementColumnCount(){columnCount++;}
 	void decrementColumnCount(){columnCount--;}
 	public int getColumnCount() {
-		return columnCount;//((coord==null)?0:coord.countProjectIntervals())+1;
+		return columnCount;
 	}
 
 	@Override
@@ -210,11 +210,22 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
     public CoordinatesConverter getCoord() {
         return coord;
     }
-    public void setCoord(CoordinatesConverter coord) {
-        if (this.coord!=null) this.coord.removeTimeScaleListener(this);
-        this.coord = coord;
-		coord.addTimeScaleListener(this);
-    }
+	public void setCoord(CoordinatesConverter coord) {
+		this.coord = coord;
+		// The built-in data model has no work on zoom; preserve notifications for subclasses.
+		if (coord != null && timeScaleSubscription == null && getClass() != TimeSpreadSheetModel.class) {
+			timeScaleSubscription = new UsageTimeScaleSubscription();
+		}
+		resumeTimeScaleSubscription();
+	}
+
+	final void resumeTimeScaleSubscription() {
+		if (timeScaleSubscription != null) timeScaleSubscription.bind(coord, this);
+	}
+
+	final void detachTimeScaleSubscription() {
+		if (timeScaleSubscription != null) timeScaleSubscription.bind(null, this);
+	}
 	public void timeScaleChanged(TimeScaleEvent e) {
 	}
 
@@ -247,7 +258,7 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
  			}
  		}
  	}
-     public EventListener[] getFieldArrayListeners(Class listenerType) { 
+	 public EventListener[] getFieldArrayListeners(Class<? extends EventListener> listenerType) {
      	return listenerList.getListeners(listenerType); 
       }
 

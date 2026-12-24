@@ -62,7 +62,7 @@ public final class PopupDialogSupport {
 		opener.addActionListener(com.microproject.ui.ribbon.SwingRibbonFactory.createPopupToggle(opener, menu, show));
 	}
 
-	private static boolean dismissOwnedPopup(JDialog dialog) {
+	public static boolean dismissOwnedPopup(JDialog dialog) {
 		javax.swing.MenuSelectionManager menus = javax.swing.MenuSelectionManager.defaultManager();
 		javax.swing.MenuElement[] path = menus.getSelectedPath();
 		for (int index = path.length - 1; index >= 0; index--) {
@@ -79,6 +79,7 @@ public final class PopupDialogSupport {
 
 	public static void bindEscapeToOptionPane(JDialog dialog, JOptionPane optionPane, int escapeResult) {
 		bindRootPaneAction(dialog.getRootPane(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), ESCAPE_ACTION_KEY, event -> {
+			if (dismissOwnedPopup(dialog)) return;
 			optionPane.setValue(Integer.valueOf(escapeResult));
 			dialog.setVisible(false);
 			dialog.dispose();
@@ -103,14 +104,14 @@ public final class PopupDialogSupport {
 		return showOptionDialog(parentComponent, message, title, optionType, messageType, null, null, null, escapeResult);
 	}
 
-	private static Object[] createConfirmationOptions(int optionType) {
+	static Object[] createConfirmationOptions(int optionType) {
 		if (optionType != JOptionPane.YES_NO_OPTION && optionType != JOptionPane.YES_NO_CANCEL_OPTION) {
 			return null;
 		}
-		JButton yes = confirmationButton("dialog.yes", "Yes (Y)", KeyEvent.VK_Y);
-		JButton no = confirmationButton("dialog.no", "No (N)", KeyEvent.VK_N);
+		JButton yes = confirmationButton("dialog.yes", "Yes", KeyEvent.VK_Y);
+		JButton no = confirmationButton("dialog.no", "No", KeyEvent.VK_N);
 		if (optionType == JOptionPane.YES_NO_CANCEL_OPTION) {
-			return new Object[] { yes, no, confirmationButton("dialog.cancel", "Cancel (C)", KeyEvent.VK_C) };
+			return new Object[] { yes, no, confirmationButton("dialog.cancel", "Cancel", KeyEvent.VK_C) };
 		}
 		return new Object[] { yes, no };
 	}
@@ -181,7 +182,7 @@ public final class PopupDialogSupport {
 	 * them here keeps Alt+Y/Alt+N reliable across look-and-feels and custom option
 	 * panes that place the buttons in a nested container. The unmodified key is
 	 * also accepted, matching the traditional Windows/MS Project confirmation
-	 * behavior indicated by labels such as {@code Yes (Y)} and {@code No (N)}.
+	 * behavior shown by the underlined key of {@code Yes} and {@code No}.
 	 */
 	static void bindConfirmationMnemonics(JRootPane rootPane, Object[] options) {
 		if (options == null) return;

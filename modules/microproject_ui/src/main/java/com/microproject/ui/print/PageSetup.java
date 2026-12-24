@@ -72,6 +72,7 @@ import com.microproject.print.PrintSettings;
 import com.microproject.print.ScaleToSettings;
 import com.microproject.print.ScalingSettings;
 import com.microproject.print.ViewSettings;
+import com.microproject.util.MarkupEscape;
 /**
  *
  */
@@ -115,22 +116,22 @@ public class PageSetup{
 
 	protected JTabbedPane tabbedPane;
 
-	protected JComboBox paperSize;
-	protected JComboBox printers;
+	protected JComboBox<Object> paperSize;
+	protected JComboBox<PrintServiceOption> printers;
 	protected JFormattedTextField paperWidth,paperHeight;
 	protected JLabel paperWidthLabel,paperHeightLabel;
 
 	protected JLabel marginLeftLabel,marginRightLabel,marginTopLabel,marginBottomLabel;
 	protected JFormattedTextField marginLeft,marginRight,marginTop,marginBottom;
 
-	protected JComboBox orientation;
+	protected JComboBox<Object> orientation;
 	protected String portrait,landscape,reverseLandscape;
 
 	protected JCheckBox printSpreadSheet,printGantt;
 
 	protected JRadioButton scaleTo,fitTo;
 	protected JSpinner fitToWidth,fitToHeight,scaleToWidth,scaleToHeight;
-	protected JLabel fitToWidthLabel,fitToHeightLabel,scaleToWidthLabel,scaleToHeightLabel,scaleToProportions,scaleToProportions2;
+	protected JLabel fitToWidthLabel,fitToHeightLabel,scaleToWidthLabel,scaleToHeightLabel;
 	protected JCheckBox constrainProportions;
 
 	protected JButton saveSettings;
@@ -202,7 +203,7 @@ public class PageSetup{
 			if (pss[i].equals(ps)) selectedOption=printerList[i];
 			if (pss[i].equals(pdfPrintService)) pdfPrintServiceOption=printerList[i];
 		}
-		printers=new JComboBox(printerList);
+		printers=new JComboBox<>(printerList);
 		printers.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
 				if (isUpdaping()) return;
@@ -230,7 +231,7 @@ public class PageSetup{
 		initFont(printers);
 
 		sizesModel=PageSizes.getInstance().createComboBoxModel(document.getPrintService());
-		paperSize=new JComboBox(sizesModel);
+		paperSize=new JComboBox<>(sizesModel);
 		paperSize.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
 				if (isUpdaping()) return;
@@ -367,7 +368,7 @@ public class PageSetup{
 		portrait=Messages.getString("PageSetupDialog.Orientation.Portrait");
 		landscape=Messages.getString("PageSetupDialog.Orientation.Landscape");
 		reverseLandscape=Messages.getString("PageSetupDialog.Orientation.ReverseLandscape");
-		orientation=new JComboBox(new Object[]{portrait,landscape/*,reverseLandscape*/});
+		orientation=new JComboBox<>(new Object[]{portrait,landscape/*,reverseLandscape*/});
 		orientation.addActionListener(new ActionListener(){
 			public void actionPerformed(ActionEvent e) {
 				if (isUpdaping()) return;
@@ -476,7 +477,7 @@ public class PageSetup{
 		});
 		scaleToHeight.setEnabled(document.isScaleToSelected()&&!document.getScaleToSettings().isConstrainProportions());
 		initFont(scaleToHeight);
-		constrainProportions=new JCheckBox("",document.getScaleToSettings().isConstrainProportions());
+		constrainProportions=new JCheckBox(Messages.getString("PageSetupDialog.Scaling.ConstrainProportions"),document.getScaleToSettings().isConstrainProportions());
 		constrainProportions.addItemListener(new ItemListener(){
 			public void itemStateChanged(ItemEvent e) {
 				boolean selected=constrainProportions.isSelected();
@@ -487,12 +488,6 @@ public class PageSetup{
 		});
 		constrainProportions.setEnabled(document.isScaleToSelected());
 		initFont(constrainProportions);
-		scaleToProportions=new JLabel(Messages.getString("PageSetupDialog.Scaling.ScaleToProportions"));
-		scaleToProportions.setEnabled(document.isScaleToSelected());
-		initFont(scaleToProportions);
-		scaleToProportions2=new JLabel(Messages.getString("PageSetupDialog.Scaling.ScaleToProportions2"));
-		scaleToProportions2.setEnabled(document.isScaleToSelected());
-		initFont(scaleToProportions2);
 
 
 		fitToWidthLabel=new JLabel(Messages.getString("PageSetupDialog.Scaling.FitToWidth"));
@@ -546,8 +541,6 @@ public class PageSetup{
 				scaleToHeight.setEnabled(selected&&!constrain);
 				scaleToHeightLabel.setEnabled(selected&&!constrain);
 				constrainProportions.setEnabled(selected);
-				scaleToProportions.setEnabled(selected);
-				scaleToProportions2.setEnabled(selected);
 				fitToWidth.setEnabled(!selected);
 				fitToWidthLabel.setEnabled(!selected);
 				fitToHeight.setEnabled(!selected&&!isFitHeightAutomatic());
@@ -915,7 +908,6 @@ public class PageSetup{
 				//update margins
 				changed=true;
 			}
-				pageFormat.setPrintableArea(area);
 		if (changed){
 			double[] m=pageFormat.getMargins(true);
 			return new double[]{m[0],m[1],m[2],m[3]};
@@ -1097,7 +1089,7 @@ public class PageSetup{
 
 	private JComponent createScalingPanel(){
 		FormLayout layout = new FormLayout(
-				"8dlu, p, 3dlu, p, 3dlu, p, 3dlu, p, p, p, 8dlu",
+				"8dlu, p, 3dlu, p, 3dlu, p, 3dlu, p, 8dlu",
 				"p, 3dlu,p,10dlu,p,3dlu,p,3dlu");
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
@@ -1106,12 +1098,6 @@ public class PageSetup{
 		builder.add(scaleToWidth,cc.xy(4, 1));
 		builder.add(scaleToWidthLabel,cc.xy(6, 1));
 		builder.add(constrainProportions,cc.xy(8, 1));
-		JLabel l=new JLabel(Messages.format("Format.words",
-				Messages.getString("PageSetupDialog.Scaling.FitToProportions"),
-				Messages.getString("PageSetupDialog.Scaling.FitToProportions2")));
-		initFont(l);
-		builder.add(scaleToProportions,cc.xy(9,1));
-		builder.add(scaleToProportions2,cc.xy(10,1));
 		builder.add(scaleToHeight,cc.xy(4, 3));
 		builder.add(scaleToHeightLabel,cc.xy(6, 3));
 
@@ -1124,27 +1110,41 @@ public class PageSetup{
 		panel.setBorder(new TitledBorder(Messages.getString("PageSetupDialog.Scaling")));
 		return panel;
 	}
+	/** Breaks a long text into lines, because the panel beside the preview is narrow. The spoken name stays plain text. */
+	private JComponent createNarrowProportions(){
+		String text=constrainProportions.getText();
+		constrainProportions.getAccessibleContext().setAccessibleName(text);
+		if (constrainProportions.getFontMetrics(constrainProportions.getFont()).stringWidth(text)>NARROW_TEXT_WIDTH)
+			constrainProportions.setText("<html><div style='width:"+Math.round(NARROW_TEXT_WIDTH/1.3f)+"px'>"+MarkupEscape.escapeHtml(text)+"</div></html>");
+		return constrainProportions;
+	}
+	private static final int NARROW_TEXT_WIDTH=140; // Swing draws an HTML width of 1px as 1.3 pixels
+
 	private JComponent createFlowScalingPanel(){
+		// Same two columns as the margin fields, so numbers and their names line up with them.
 		FormLayout layout = new FormLayout(
-				"1dlu, 5dlu, p, p, 3dlu, p, 1dlu",
-				"p, 3dlu,p,3dlu,p,3dlu,p,p,10dlu,p,3dlu,p,3dlu,p,3dlu");
+				"1dlu, p, 3dlu, p, 1dlu",
+				"p, 3dlu,p,3dlu,p,3dlu,p,10dlu,p,3dlu,p,3dlu,p,3dlu");
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		CellConstraints cc = new CellConstraints();
-		builder.add(scaleTo,cc.xyw(2,1,5));
-		builder.add(scaleToWidth,cc.xyw(3, 3,2));
-		builder.add(scaleToWidthLabel,cc.xy(6, 3));
-		builder.add(scaleToHeight,cc.xyw(3, 5,2));
-		builder.add(scaleToHeightLabel,cc.xy(6, 5));
-		builder.add(constrainProportions,cc.xy(3,7));
-		builder.add(scaleToProportions,cc.xyw(4,7,3));
-		builder.add(scaleToProportions2,cc.xyw(4,8,4));
+		int numberWidth=0;
+		for (JComponent margin : new JComponent[]{marginLeftLabel,marginLeft,marginTopLabel,marginTop})
+			numberWidth=Math.max(numberWidth,margin.getPreferredSize().width);
+		for (JSpinner spinner : new JSpinner[]{scaleToWidth,scaleToHeight,fitToWidth,fitToHeight})
+			spinner.setPreferredSize(new Dimension(numberWidth,spinner.getPreferredSize().height));
+		builder.add(scaleTo,cc.xyw(2,1,3));
+		builder.add(scaleToWidth,cc.xy(2, 3));
+		builder.add(scaleToWidthLabel,cc.xy(4, 3));
+		builder.add(scaleToHeight,cc.xy(2, 5));
+		builder.add(scaleToHeightLabel,cc.xy(4, 5));
+		builder.add(createNarrowProportions(),cc.xyw(2,7,3));
 
-		builder.add(fitTo,cc.xyw(2,10,5));
-		builder.add(fitToWidth,cc.xyw(3, 12,2));
-		builder.add(fitToWidthLabel,cc.xy(6, 12));
-		builder.add(fitToHeight,cc.xyw(3, 14,2));
-		builder.add(fitToHeightLabel,cc.xy(6, 14));
+		builder.add(fitTo,cc.xyw(2,9,3));
+		builder.add(fitToWidth,cc.xy(2, 11));
+		builder.add(fitToWidthLabel,cc.xy(4, 11));
+		builder.add(fitToHeight,cc.xy(2, 13));
+		builder.add(fitToHeightLabel,cc.xy(4, 13));
 		JPanel panel=builder.getPanel();
 		panel.setBorder(new TitledBorder(Messages.getString("PageSetupDialog.Scaling")));
 		return panel;

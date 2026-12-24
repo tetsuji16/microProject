@@ -15,6 +15,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.print.PageFormat;
+import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,10 +27,17 @@ import javax.print.attribute.standard.MediaSize;
 import javax.print.attribute.standard.MediaSizeName;
 
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -43,6 +51,7 @@ import com.microproject.print.PrintSettings;
 import com.microproject.print.ScaleToSettings;
 import com.microproject.print.ScalingSettings;
 import com.microproject.ui.export.svg.GanttSVGRenderer;
+import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
@@ -100,6 +109,58 @@ class PageSetupSettingsTransactionTest {
 			assertTrue(setup.paperSize.getWidth() >= selectorWidth,
 					() -> "Paper selector width " + setup.paperSize.getWidth() + " is less than " + selectorWidth);
 		}));
+	}
+
+	/** Issue #2943: the preview side panel must show the whole value of its scale and page-count spinners. */
+	@Test
+	@ResourceLock(Resources.LOCALE)
+	void previewPanelSpinnersShowTheirLargestValueInLineWithTheMarginFields() throws Exception {
+		Locale original = Locale.getDefault();
+		var originalLookAndFeel = UIManager.getLookAndFeel();
+		try {
+			SwingUtilities.invokeAndWait(() -> withLocalSettings(settings(1, 3, letterLandscape()), () -> {
+				FlatLafSupport.initialize();
+				GraphPageable document = document();
+				for (Locale locale : new Locale[] { Locale.JAPANESE, Locale.ENGLISH }) {
+					Locale.setDefault(locale);
+					Messages.reset();
+					PageSetup setup = PageSetup.getInstance(document);
+					JPanel panel = (JPanel) setup.createContentPanel(true);
+					layoutAtAssignedBounds(panel);
+					for (JSpinner spinner : List.of(setup.scaleToWidth, setup.scaleToHeight, setup.fitToWidth, setup.fitToHeight)) {
+						var field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+						String largest = largestText(spinner, field);
+						int needed = field.getFontMetrics(field.getFont()).stringWidth(largest)
+								+ field.getInsets().left + field.getInsets().right;
+						assertTrue(field.getWidth() >= needed, () -> locale + " clips " + largest
+								+ ": width " + field.getWidth() + " < " + needed);
+						assertEquals(xIn(panel, setup.marginLeft), xIn(panel, spinner), locale + " spinner column");
+						assertEquals(setup.marginLeft.getWidth(), spinner.getWidth(), locale + " spinner width");
+					}
+					for (JLabel label : List.of(setup.scaleToWidthLabel, setup.scaleToHeightLabel,
+							setup.fitToWidthLabel, setup.fitToHeightLabel)) {
+						assertEquals(xIn(panel, setup.marginRight), xIn(panel, label), locale + " label column");
+						assertTrue(label.getWidth() >= label.getPreferredSize().width, locale + " clips " + label.getText());
+					}
+				}
+			}));
+		} finally {
+			Locale.setDefault(original);
+			Messages.reset();
+			UIManager.setLookAndFeel(originalLookAndFeel);
+		}
+	}
+
+	private static String largestText(JSpinner spinner, JFormattedTextField field) {
+		try {
+			return field.getFormatter().valueToString(((SpinnerNumberModel) spinner.getModel()).getMaximum());
+		} catch (ParseException failure) {
+			throw new AssertionError(failure);
+		}
+	}
+
+	private static int xIn(JPanel panel, Component component) {
+		return SwingUtilities.convertPoint(component.getParent(), component.getLocation(), panel).x;
 	}
 
 	@Test

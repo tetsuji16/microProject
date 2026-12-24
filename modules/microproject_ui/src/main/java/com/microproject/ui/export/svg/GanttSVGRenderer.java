@@ -28,7 +28,6 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.util.List;
-import java.util.TreeSet;
 
 import com.microproject.ui.view.gantt.GanttRenderer;
 import com.microproject.ui.view.graph.GraphParams;
@@ -41,6 +40,7 @@ import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
+import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.model.task.Project;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
@@ -56,12 +56,15 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 	protected FooterRenderer footerRenderer;
 	protected Project project;
 	public void init(Project project, NodeModelCache cache,SpreadSheetFieldArray fieldArray,List<Integer> colWidth,int scale,boolean printGantt) {
+		MicroProjectTheme.onPaper(() -> initOnPaper(project, cache, fieldArray, colWidth, scale, printGantt));
+	}
+	private void initOnPaper(Project project, NodeModelCache cache,SpreadSheetFieldArray fieldArray,List<Integer> colWidth,int scale,boolean printGantt) {
 		this.project=project;
 		coord = new CoordinatesConverter(project);
 		if (scale!=-1) coord.getTimescaleManager().setCurrentScaleIndex(scale);
 		params=new SpreadSheetParamsImpl(fieldArray,colWidth,printGantt);
-		int rowHeight=GanttRowHeight.calculate(project, new TreeSet<>());
-		params.setRowHeight(rowHeight);
+		params.setBaselineProject(project);
+		params.setRowHeight(GanttRowHeight.calculate(project, true));
 
 		params.setCache(cache);
 		params.setCoord(coord);
@@ -72,6 +75,12 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		cache.update();
 	}
 
+	/** Follows the live Gantt's baseline switch, which also decides the row height. */
+	public void setBaselineVisible(boolean visible) {
+		params.setBaselineVisible(visible);
+		params.setRowHeight(GanttRowHeight.calculate(project, visible));
+	}
+
 	/** Uses a snapshot of the live Gantt row heights for print and SVG output. */
 	public void setRowHeights(RowHeights rowHeights) {
 		params.setRowHeights(rowHeights == null ? null : rowHeights.copyWithoutAutomaticHeights());
@@ -80,7 +89,7 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 
 
 	public void prepareWrappedGeometry() {
-		spreadSheetRenderer.prepareWrappedGeometry();
+		MicroProjectTheme.onPaper(spreadSheetRenderer::prepareWrappedGeometry);
 	}
 
 	/** View-local geometry of a rendered dependency on this export, for coordinate inspection. */
@@ -99,10 +108,12 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 	public SVGRenderer createSafePrintCopy(){
 		GanttSVGRenderer c=(GanttSVGRenderer)clone();
 		c.params=(SpreadSheetParamsImpl)c.params.createSafePrintCopy();
-		c.ganttRenderer=new GanttRenderer(c.params);
-		c.params.setGridLineColor(c.ganttRenderer.getPalette().getGridLine());
-		c.spreadSheetRenderer=new SpreadSheetRenderer(c.params);
-		c.footerRenderer=new FooterRenderer(c.params);
+		MicroProjectTheme.onPaper(() -> {
+			c.ganttRenderer=new GanttRenderer(c.params);
+			c.params.setGridLineColor(c.ganttRenderer.getPalette().getGridLine());
+			c.spreadSheetRenderer=new SpreadSheetRenderer(c.params);
+			c.footerRenderer=new FooterRenderer(c.params);
+		});
 
 		return c;
 	}
@@ -112,6 +123,9 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		paint(g,-1,-1);
 	}
 	public void paint(Graphics2D g,int prow,int pcol){
+		MicroProjectTheme.onPaper(() -> paintOnPaper(g,prow,pcol));
+	}
+	private void paintOnPaper(Graphics2D g,int prow,int pcol){
 		Rectangle drawingBounds=params.getDrawingBounds();
 		int ganttX=params.getSpreadSheetBounds().width;
 		int ganttY=0;
@@ -162,7 +176,7 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 			int footerY=params.getPrintBounds().height-footerH;
 			int nbCols=params.getPrintCols();
 			if (drawSpreadsheet&&!drawGantt){
-				g.drawRect(0, 0, spreadsheetPrintBounds.width, /*spreadsheetPrintBounds.height+rowH*/printBounds.height);
+				g.drawRect(0, 0, spreadsheetPrintBounds.width, printBounds.height);
 				g.drawLine(0, rowH, spreadsheetPrintBounds.width, rowH);
 				g.drawLine(0, spreadsheetPrintBounds.height+rowH, spreadsheetPrintBounds.width, spreadsheetPrintBounds.height+rowH);
 				g.drawLine(0, footerY, spreadsheetPrintBounds.width, footerY);

@@ -39,7 +39,7 @@ import com.microproject.i18n.Messages;
 /**
  * 
  */
-public class TransformComboBoxModel extends AbstractListModel implements ComboBoxModel {
+public class TransformComboBoxModel extends AbstractListModel<Object> implements ComboBoxModel<Object> {
 	private static final long serialVersionUID = 489786249390749321L;
 
 	public static final int FILTER=1;
@@ -76,27 +76,28 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 	}
 	
 	
+	private boolean documentOwned;
+
 	public void setView(ViewConfiguration view){
+		setView(view, false);
+	}
+
+	void setView(ViewConfiguration view, boolean documentOwned){
+		this.documentOwned = documentOwned;
 		if (view==null) return;
 		int max=getSize()-1;
 		if (max>=0) fireIntervalRemoved(this,0,max);
 		this.view=view;
 		factories=transformList.getFactories(view,stype);
-		selected=viewMap.get(view);
+		selected=documentOwned ? null : viewMap.get(view);
 		if (selected==null){
 			ViewTransformer transformer=view.getTransform();
-			switch (type) {
-			case SORTER:
-				selected=transformList.getFactory(transformer.getUserSorterId());
-				break;
-			case GROUPER:
-				selected=transformList.getFactory(transformer.getUserGrouperId());
-				break;
-			default:
-				selected=transformList.getFactory(transformer.getUserFilterId());
-				break;
-			}
-			viewMap.put(view,selected);
+			selected = switch (type) {
+				case SORTER -> transformList.getFactory(transformer.getUserSorterId());
+				case GROUPER -> transformList.getFactory(transformer.getUserGrouperId());
+				default -> transformList.getFactory(transformer.getUserFilterId());
+			};
+			if (!documentOwned) viewMap.put(view,selected);
 		}
 		int max2=getSize()-1;
 		if (max2>=0) fireIntervalAdded(this,0,max2);
@@ -139,7 +140,7 @@ public class TransformComboBoxModel extends AbstractListModel implements ComboBo
 	public void setSelectedItem(Object obj) {
 		selected=(CommonTransformFactory)obj;
 		if (view != null && selected != null) {
-			viewMap.put(view,selected);
+			if (!documentOwned) viewMap.put(view,selected);
 		}
 	}
 

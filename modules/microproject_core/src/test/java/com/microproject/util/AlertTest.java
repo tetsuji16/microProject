@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -93,11 +92,6 @@ class AlertTest {
 		@Override
 		public boolean okCancel(Object message) {
 			return false;
-		}
-
-		@Override
-		public String renameProject(String name, Set<String> projectNames, boolean saveAs) {
-			return name;
 		}
 
 		@Override

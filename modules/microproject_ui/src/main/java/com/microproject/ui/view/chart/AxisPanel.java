@@ -68,7 +68,7 @@ public class AxisPanel extends JPanel {
 		Dimension d = getSize();
 		int cursor = d.width; // set cursor to full width
 		int footerOffset = (int) Math.round(chartInfo.getFooterHeight());
-		int headerOffset = 0;//(int) Math.round(chartInfo.getHeaderHeight());
+		int headerOffset = 0;
 		Rectangle dataArea = new Rectangle(cursor,headerOffset,d.width,d.height - headerOffset - footerOffset); // draw right justified
 	
 		axis.draw((Graphics2D)graphics,

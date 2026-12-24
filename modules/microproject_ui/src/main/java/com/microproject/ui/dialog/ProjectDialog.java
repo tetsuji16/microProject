@@ -249,15 +249,15 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 	// use property utils to copy to project like struts
 
 	JTextPane notes;
-	ExtDateField startDateChooser;// = ComponentFactory.createDateField();
+	ExtDateField startDateChooser;
 	JTextField manager;
 	JTextField name;
-	JComboBox resourcePool;
+	JComboBox<Object> resourcePool;
 	JCheckBox forward,remote;
 	JLabel dateLabel;
-	JComboBox projectType;
-	JComboBox projectStatus;
-	JComboBox expenseType;
+	JComboBox<Object> projectType;
+	JComboBox<Object> projectStatus;
+	JComboBox<Object> expenseType;
 	JTextField group;
 	JTextField division;
 
@@ -293,7 +293,7 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		ArrayList<Object> choices = new ArrayList<>(resourcePools.size() + 1);
 		choices.add("");
 		choices.addAll(resourcePools);
-		resourcePool = new JComboBox(choices.toArray());
+		resourcePool = new JComboBox<>(choices.toArray());
 		forward = new JCheckBox(Messages.getString("Field.forward")); //$NON-NLS-1$
 		dateLabel = new JLabel();
 		forward.addActionListener(new ActionListener(){
@@ -301,9 +301,9 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		    	setDateLabel();
 		    }});
 		
-		projectType = new JComboBox(Configuration.getFieldFromId("Field.projectType").getOptions(null)); //$NON-NLS-1$
-		projectStatus = new JComboBox(Configuration.getFieldFromId("Field.projectStatus").getOptions(null)); //$NON-NLS-1$
-		expenseType = new JComboBox(Configuration.getFieldFromId("Field.expenseType").getOptions(null)); //$NON-NLS-1$
+		projectType = new JComboBox<>(Configuration.getFieldFromId("Field.projectType").getOptions(null)); //$NON-NLS-1$
+		projectStatus = new JComboBox<>(Configuration.getFieldFromId("Field.projectStatus").getOptions(null)); //$NON-NLS-1$
+		expenseType = new JComboBox<>(Configuration.getFieldFromId("Field.expenseType").getOptions(null)); //$NON-NLS-1$
 		group = new JTextField();
 		division = new JTextField();
 		bind(true);
@@ -344,7 +344,7 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 			}
 			form.setName(name.getText());
 			// make valid start
-			long d = DateTime.gmt((Date) startDateChooser.getValue()); // + startDateChooser.getDate().getTimezoneOffset() * 60000;
+			long d = DateTime.gmt((Date) startDateChooser.getValue());
 			d = form.getCalendarDefaults().applyClock(d, forward.isSelected());
 			form.setStartDate(d);
 			form.setResourcePool(selectedResourcePool(resourcePool.getSelectedItem()));

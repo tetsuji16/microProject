@@ -45,7 +45,6 @@ import com.microproject.util.Environment;
 class ReportChartRibbonGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -57,19 +56,16 @@ class ReportChartRibbonGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
 
 	@Test
 	void chartLegendAndHistogramUseDifferentVisibleData() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		var undo = new DataFactoryUndoController();
 		var pool = ResourcePool.createRourcePool("report chart", undo);
@@ -345,19 +341,17 @@ class ReportChartRibbonGuiAcceptanceTest {
 
 	@Test
 	void chartNamedFilterDismissalAndClearOnlyAffectTheFocusedDocumentPane() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		var project = filterProject("A");
 		showProject(project);
 		var robot = new GuiRobot();
 		robot.setAutoDelay(45);
 		var frame = onEdt(manager::getCurrentFrame);
-		var topFilter = onEdt(() -> com.microproject.node.transform.ViewConfiguration.getView(frame.getTopViewId()).getTransform());
+		var topFilter = onEdt(() -> frame.topTransformConfiguration().getTransform());
 		String original = onEdt(topFilter::getUserFilterId);
 		var originalColumnFilter = onEdt(topFilter::getHiddenFilter);
 		try {
@@ -432,8 +426,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 			SwingUtilities.invokeAndWait(() -> manager.setCurrentFrame(frame));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame && chart.isShowing()),
 				"could not return to document A");
-			// #2839: master loses A's upper filter on A/B/A even without a chart.
-			// Re-arm this independent negative control before testing the F3 command.
+			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId), "A must retain its upper task filter");
 			var columnFilter = new com.microproject.node.transform.filtering.ColumnValueFilter(
 				com.microproject.configuration.FieldDictionary.getInstance().getFieldFromId("Field.name"));
 			columnFilter.setAcceptedValues(List.of("A incomplete", "A completed"), false, false);
@@ -452,7 +445,6 @@ class ReportChartRibbonGuiAcceptanceTest {
 			assertEquals("A incomplete", ((com.microproject.model.task.NormalTask) matchedTask).getName());
 
 			SwingUtilities.invokeAndWait(() -> {
-				topFilter.setUserFilterId("Filter.IncompleteTasks");
 				topFilter.setHiddenFilter(columnFilter);
 			});
 			tree = onEdt(() -> showing(chart, javax.swing.JTree.class));
@@ -482,6 +474,131 @@ class ReportChartRibbonGuiAcceptanceTest {
 				topFilter.setUserFilterId(original);
 			});
 		}
+	}
+
+
+	@Test
+	void ordinaryTaskFiltersAreOwnedByTheirDocumentAcrossWindowSwitches() throws Exception {
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		var a = filterProject("Filter A");
+		showProject(a);
+		var robot = new GuiRobot();
+		robot.setAutoDelay(40);
+		var aFrame = onEdt(manager::getCurrentFrame);
+		var primary = window;
+		var b = filterProject("Filter B");
+		SwingUtilities.invokeAndWait(() -> {
+			var screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+			primary.setBounds(screen.x + 12, screen.y + 12, Math.min(1220, screen.width - 40), Math.min(710, screen.height - 50));
+			primary.toFront();
+			primary.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> primary.isActive() && aFrame.isShowing()), "initial document did not activate");
+		robot.waitForIdle();
+		try {
+			selectRibbonTab(robot, "ViewRibbonTask");
+			chooseRibbonFilter(robot, "Filter.IncompleteTasks");
+			assertFilterRows(aFrame, "Filter A incomplete");
+			var transformA = onEdt(() -> ((com.microproject.ui.view.model.cache.ViewNodeModelCache)
+				aFrame.getTopSpreadSheet().getCache()).getViewTransformer());
+			var sortA = new com.microproject.node.transform.sorting.TaskSortSpec(List.of(
+				new com.microproject.node.transform.sorting.TaskSortSpec.Key("Sorter.Name", false)), true);
+			SwingUtilities.invokeAndWait(() -> {
+				transformA.setTaskSortSpec(sortA);
+				a.setDirty(false);
+			});
+			var groupA = onEdt(transformA::getUserGrouperId);
+			var selectedA = selectFilteredTask(robot, aFrame);
+			boolean aDirty = onEdt(a::needsSaving);
+			var bFrame = onEdt(() -> manager.addProjectFrame(b));
+			var secondary = onEdt(() -> (MainRibbonFrame) SwingUtilities.getWindowAncestor(bFrame));
+			// Distinct visible document windows: moving to a ribbon or a collapsed band must not focus its peer.
+			var screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+			int width = Math.max(MainRibbonFrame.MINIMUM_SIZE.width, (screen.width - 24) / 2);
+			SwingUtilities.invokeAndWait(() -> {
+				// Two windows of the minimum width overlap on a small screen. The left one starts lower, so that
+				// each title bar stays visible while the other window is in front.
+				primary.setBounds(screen.x + 4, screen.y + 56, width, Math.min(720, screen.height - 72));
+				secondary.setBounds(screen.x + screen.width - width - 4, screen.y + 8, width, Math.min(720, screen.height - 24));
+			});
+			window = secondary;
+			selectRibbonTab(robot, "ViewRibbonTask");
+			assertFilterRows(bFrame, "Filter B incomplete", "Filter B completed");
+			chooseRibbonFilter(robot, "Filter.CompletedTasks");
+			assertFilterRows(bFrame, "Filter B completed");
+			var transformB = onEdt(() -> ((com.microproject.ui.view.model.cache.ViewNodeModelCache)
+				bFrame.getTopSpreadSheet().getCache()).getViewTransformer());
+			var sortB = onEdt(transformB::getTaskSortSpec);
+			assertFalse(sortA.equals(sortB), "B inherited the sort of A");
+			var groupB = onEdt(transformB::getUserGrouperId);
+			SwingUtilities.invokeAndWait(() -> b.setDirty(false));
+			var selectedB = selectFilteredTask(robot, bFrame);
+			boolean bDirty = onEdt(b::needsSaving);
+			for (int cycle = 0; cycle < 2; cycle++) {
+				activateFilterWindow(robot, primary, aFrame);
+				assertFilterRows(aFrame, "Filter A incomplete");
+				assertFilterLabel(robot, "Filter.IncompleteTasks");
+				assertEquals(selectedA, onEdt(() -> aFrame.getTopSpreadSheet().getSelectedNodes()));
+				assertEquals(sortA, onEdt(transformA::getTaskSortSpec));
+				assertEquals(groupA, onEdt(transformA::getUserGrouperId));
+				assertEquals(aDirty, onEdt(a::needsSaving));
+				activateFilterWindow(robot, secondary, bFrame);
+				assertFilterRows(bFrame, "Filter B completed");
+				assertFilterLabel(robot, "Filter.CompletedTasks");
+				assertEquals(selectedB, onEdt(() -> bFrame.getTopSpreadSheet().getSelectedNodes()));
+				assertEquals(sortB, onEdt(transformB::getTaskSortSpec));
+				assertEquals(groupB, onEdt(transformB::getUserGrouperId));
+				assertEquals(bDirty, onEdt(b::needsSaving));
+			}
+			activateFilterWindow(robot, primary, aFrame);
+			chooseRibbonFilter(robot, "Filter.None");
+			assertFilterRows(aFrame, "Filter A incomplete", "Filter A completed");
+			activateFilterWindow(robot, secondary, bFrame);
+			assertFilterRows(bFrame, "Filter B completed");
+			assertFilterLabel(robot, "Filter.CompletedTasks");
+			assertEquals(aDirty, onEdt(a::needsSaving));
+			assertEquals(bDirty, onEdt(b::needsSaving));
+		} finally {
+			window = primary;
+		}
+	}
+
+	private List<com.microproject.node.Node> selectFilteredTask(Robot robot, DocumentFrame frame) throws Exception {
+		var sheet = onEdt(frame::getTopSpreadSheet);
+		var task = onEdt(() -> {
+			for (int row = 0; row < sheet.getRowCount(); row++) {
+				var node = sheet.getNodeAtViewRow(row);
+				if (node != null && node.getImpl() instanceof com.microproject.model.task.NormalTask t && !t.isSummary()) return t;
+			}
+			throw new AssertionError("no visible task to select");
+		});
+		click(robot, taskCell(frame, task));
+		var selected = onEdt(() -> List.copyOf(sheet.getSelectedNodes()));
+		assertEquals(List.of(task), selected.stream().map(com.microproject.node.Node::getImpl).toList());
+		return selected;
+	}
+
+	private void activateFilterWindow(Robot robot, MainRibbonFrame host, DocumentFrame frame) throws Exception {
+		var point = onEdt(() -> GuiAcceptanceSupport.captionActivationPoint(host));
+		click(robot, new java.awt.Rectangle(point.x, point.y, 1, 1));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame && host.isActive()),
+			"physical window activation did not select " + frame.getProject().getName());
+		window = host;
+		selectRibbonTab(robot, "ViewRibbonTask");
+	}
+
+	private void assertFilterRows(DocumentFrame owner, String... expected) throws Exception {
+		assertEquals(List.of(expected), onEdt(() -> topTaskNames(owner)),
+			"wrong task rows for " + owner.getProject().getName());
+	}
+
+	private void assertFilterLabel(Robot robot, String id) throws Exception {
+		var button = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonChooseFilter");
+		assertEquals(com.microproject.i18n.Messages.getString(id), onEdt(() -> button.getAccessibleContext().getAccessibleDescription()));
 	}
 
 	private void chooseRibbonFilter(Robot robot, String id) throws Exception {
@@ -583,12 +700,10 @@ class ReportChartRibbonGuiAcceptanceTest {
 
 	@Test
 	void reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		var a = filterProject("Search A");
 		var aFirst = a.createScriptedTask();

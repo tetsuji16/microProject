@@ -1,5 +1,7 @@
+import subprocess
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +44,28 @@ GOOD = """## Summary
 
 - なし
 """
+
+SECOND_ISSUE = """## 完了条件
+
+- [ ] 手順 1 のテストが前と後の両方で通る（PR に両方の結果を書く）
+- [ ] ボタンの高さがそろう
+- [ ] PR の `build` と `GUI acceptance` が通る
+"""
+
+BUNDLE = GOOD.replace("Closes #10", "Closes #10, Closes #11").replace(
+	"## Completion criteria\n", "## Completion criteria\n\n### #10\n").replace(
+	"## Risk / remaining work", """### #11 ボタン
+
+- [x] 手順 1 のテストが前と後の両方で通る → ButtonTest: 前 1 failure、後 0 failures
+- [x] ボタンの高さがそろう → ButtonTest.sameHeight
+- [ ] PR の `build` と `GUI acceptance` が通る
+
+## Risk / remaining work""")
+
+
+def bundle_problems(body):
+	issues = {10: ISSUE, 11: SECOND_ISSUE}
+	return checklist.check_issues(body, {n: checklist.issue_criteria(issues.get(n, ISSUE)) for n in checklist.linked_issues(body)})
 
 
 def problems(body, issue=ISSUE):
@@ -125,6 +149,63 @@ class CheckPrChecklistTest(unittest.TestCase):
 		listed = body.replace("- 自動保存テストが通る: 次の PR で行う。", "- 保存テストが通る: 次の PR で行う。")
 		self.assertEqual([], problems(listed, issue))
 
+	def test_a_bundle_with_evidence_for_every_issue_passes(self):
+		self.assertEqual([], bundle_problems(BUNDLE))
+
+	def test_a_bundle_fails_when_one_issue_misses_a_criterion(self):
+		body = BUNDLE.replace("- [x] ボタンの高さがそろう → ButtonTest.sameHeight\n", "")
+		self.assertTrue(any("ボタンの高さ" in p and "PR にない" in p for p in bundle_problems(body)))
+
+	def test_a_shared_criterion_needs_evidence_under_each_issue(self):
+		body = BUNDLE.replace("- [x] 手順 1 のテストが前と後の両方で通る → ButtonTest: 前 1 failure、後 0 failures\n", "")
+		self.assertEqual(1, len(bundle_problems(body)))
+		self.assertIn("手順 1", bundle_problems(body)[0])
+
+	def test_a_bundle_needs_a_heading_for_each_issue(self):
+		self.assertTrue(any("### #11" in p for p in bundle_problems(BUNDLE.replace("### #11 ボタン\n", ""))))
+
+	def test_a_bundle_takes_four_closed_issues_at_most(self):
+		four = "Closes #10, Closes #11, Closes #12, Closes #13"
+		self.assertEqual([10, 11, 12, 13], checklist.linked_issues(four))
+		self.assertEqual([], checklist.linked_issues(four + ", Closes #14"))
+		self.assertTrue(any("Closes #N" in p for p in bundle_problems(BUNDLE.replace("Closes #11", four[12:] + ", Closes #14"))))
+
+	def test_a_bundle_cannot_leave_an_issue_open(self):
+		body = BUNDLE.replace("Closes #11", "Refs #11")
+		self.assertTrue(any("Closes #N" in p for p in bundle_problems(body)))
+
+
+def completed(returncode, stdout="", stderr=""):
+	return subprocess.CompletedProcess(["gh", "api", "x"], returncode, stdout, stderr)
+
+
+class GhJsonRetryTest(unittest.TestCase):
+	def test_a_failed_first_call_is_retried_and_the_second_result_is_returned(self):
+		calls = [completed(1, stderr="HTTP 502: Bad Gateway"), completed(0, stdout='{"body": "second"}')]
+		waits = []
+		with mock.patch.object(checklist.subprocess, "run", side_effect=calls) as run:
+			self.assertEqual({"body": "second"}, checklist.gh_json("repos/o/r/pulls/1", sleep=waits.append))
+		self.assertEqual(2, run.call_count)
+		self.assertEqual([1], waits)
+
+	def test_three_failed_calls_raise_with_the_last_standard_error(self):
+		calls = [completed(1, stderr="first error"), completed(1, stderr="second error"),
+			completed(1, stderr="HTTP 503: Service Unavailable (https://api.github.com/repos/o/r/pulls/1)")]
+		waits = []
+		with mock.patch.object(checklist.subprocess, "run", side_effect=calls) as run:
+			with self.assertRaises(RuntimeError) as raised:
+				checklist.gh_json("repos/o/r/pulls/1", sleep=waits.append)
+		self.assertEqual(3, run.call_count)
+		self.assertEqual([1, 2], waits)
+		self.assertIn("HTTP 503: Service Unavailable", str(raised.exception))
+		self.assertIn("repos/o/r/pulls/1", str(raised.exception))
+
+	def test_a_successful_first_call_does_not_wait(self):
+		waits = []
+		with mock.patch.object(checklist.subprocess, "run", return_value=completed(0, stdout="[]")) as run:
+			self.assertEqual([], checklist.gh_json("repos/o/r/issues/1/comments", sleep=waits.append))
+		self.assertEqual(1, run.call_count)
+		self.assertEqual([], waits)
 
 if __name__ == "__main__":
 	unittest.main()

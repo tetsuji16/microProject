@@ -25,6 +25,8 @@ package com.microproject.ui.dialog.util;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.text.DateFormat;
 import java.text.ParseException;
@@ -33,24 +35,33 @@ import java.time.ZoneId;
 import java.time.temporal.WeekFields;
 import java.util.Date;
 import java.util.Locale;
+import java.util.function.Consumer;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JFormattedTextField;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.event.MenuKeyEvent;
+import javax.swing.event.MenuKeyListener;
 import javax.swing.text.DateFormatter;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.github.lgooddatepicker.components.CalendarPanel;
 import com.github.lgooddatepicker.components.DatePickerSettings;
 import com.github.lgooddatepicker.optionalusertools.CalendarListener;
 import com.github.lgooddatepicker.zinternaltools.CalendarSelectionEvent;
 import com.github.lgooddatepicker.zinternaltools.YearMonthChangeEvent;
 
+import com.microproject.util.DateTime;
 import com.microproject.options.EditOption;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.util.DateFieldSupport;
 
@@ -59,6 +70,8 @@ import com.microproject.ui.util.DateFieldSupport;
  * surface without depending on NachoCalendar.
  */
 public class MicroProjectDateField extends JPanel {
+	private static final String OPEN_CALENDAR = "microProject.openCalendar";
+	private static final KeyStroke OPEN_CALENDAR_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK);
 	private final DateFormat dateFormat;
 	private final JFormattedTextField textField;
 	private final JButton popupButton;
@@ -83,7 +96,7 @@ public class MicroProjectDateField extends JPanel {
 	}
 
 	public MicroProjectDateField(DateFormat dateFormat) {
-		super(new BorderLayout(4, 0));
+		super(new BorderLayout());
 		this.dateFormat = dateFormat;
 		this.textField = new PhysicalInputFormattedTextField(new DateFormatter(dateFormat));
 		this.popupButton = new JButton("...");
@@ -97,21 +110,39 @@ public class MicroProjectDateField extends JPanel {
 
 	private void initialize() {
 		textField.setColumns(10);
-		textField.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-		textField.setOpaque(true);
 		popupButton.setFocusable(false);
 		popupButton.setMargin(new java.awt.Insets(0, 6, 0, 6));
 		popupButton.addActionListener(e -> showPopup());
+		// The text field draws the frame, the background and the focus ring around the button too, so the date field looks
+		// like the other input fields in every state.
+		textField.putClientProperty(FlatClientProperties.TEXT_FIELD_TRAILING_COMPONENT, popupButton);
 		add(textField, BorderLayout.CENTER);
+		setOpaque(false);
+		textField.getInputMap(JComponent.WHEN_FOCUSED).put(OPEN_CALENDAR_KEY, OPEN_CALENDAR);
+		textField.getActionMap().put(OPEN_CALENDAR, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public void actionPerformed(ActionEvent event) {
+				showPopup();
+			}
+		});
+	}
+
+	/** Shows the field without its own frame, for a table cell that already has one. */
+	protected final void useTableCellStyle() {
+		textField.putClientProperty(FlatClientProperties.TEXT_FIELD_TRAILING_COMPONENT, null);
+		textField.getInputMap(JComponent.WHEN_FOCUSED).remove(OPEN_CALENDAR_KEY);
+		textField.setBorder(BorderFactory.createEmptyBorder());
+		textField.setOpaque(true);
+		((BorderLayout) getLayout()).setHgap(4);
 		add(popupButton, BorderLayout.EAST);
-		// The field must paint a solid background. When transparent the date digits
-		// show whatever is behind the (modal) dialog -- e.g. the spreadsheet/Gantt --
-		// which makes them look "hidden behind other characters". See issue reported
-		// for the Task Information dialog date section.
+		// The cell must paint a solid background, or the digits mix with the cell value behind them.
 		setOpaque(true);
 	}
 
 	private void showPopup() {
+		if (!textField.isEnabled()) return;
 		JPopupMenu popup = new JPopupMenu();
 		JPanel panel = createCalendarPanel(popup);
 		popup.add(panel);
@@ -140,18 +171,15 @@ public class MicroProjectDateField extends JPanel {
 		applyThemeColors(settings);
 		CalendarPanel calendar = new CalendarPanel(settings);
 		calendar.setSelectedDate(selected);
+		boolean[] moving = new boolean[1];
+		popup.addMenuKeyListener(new CalendarKeys(calendar, moving, date -> choose(date, zone, popup)));
 		// Registered after the initial selection: the listener below writes the
 		// field value, and opening the popup must not change it.
 		calendar.addCalendarListener(new CalendarListener() {
 			@Override
 			public void selectedDateChanged(CalendarSelectionEvent event) {
 				LocalDate date = event.getNewDate();
-				if (date == null) {
-					return;
-				}
-				setValue(Date.from(date.atStartOfDay(zone).toInstant()));
-				popup.setVisible(false);
-				SwingUtilities.invokeLater(() -> textField.requestFocusInWindow());
+				if (date != null && !moving[0]) choose(date, zone, popup);
 			}
 
 			@Override
@@ -162,6 +190,52 @@ public class MicroProjectDateField extends JPanel {
 		JPanel panel = new JPanel(new BorderLayout());
 		panel.add(calendar, BorderLayout.CENTER);
 		return panel;
+	}
+
+	private void choose(LocalDate date, ZoneId zone, JPopupMenu popup) {
+		setValue(Date.from(date.atStartOfDay(zone).toInstant()));
+		popup.setVisible(false);
+		SwingUtilities.invokeLater(() -> textField.requestFocusInWindow());
+	}
+
+	/** Moves the marked day of an open calendar with the arrow keys and Page Up/Down; Enter chooses it. */
+	private record CalendarKeys(CalendarPanel calendar, boolean[] moving, Consumer<LocalDate> choose)
+			implements MenuKeyListener {
+		@Override
+		public void menuKeyPressed(MenuKeyEvent event) {
+			LocalDate day = calendar.getSelectedDate();
+			if (day == null || event.getModifiersEx() != 0) return;
+			LocalDate target = switch (event.getKeyCode()) {
+				case KeyEvent.VK_LEFT -> day.minusDays(1);
+				case KeyEvent.VK_RIGHT -> day.plusDays(1);
+				case KeyEvent.VK_UP -> day.minusWeeks(1);
+				case KeyEvent.VK_DOWN -> day.plusWeeks(1);
+				case KeyEvent.VK_PAGE_UP -> day.minusMonths(1);
+				case KeyEvent.VK_PAGE_DOWN -> day.plusMonths(1);
+				case KeyEvent.VK_ENTER -> day;
+				default -> null;
+			};
+			if (target == null) return;
+			event.consume();
+			if (event.getKeyCode() == KeyEvent.VK_ENTER) {
+				choose.accept(day);
+				return;
+			}
+			moving[0] = true;
+			try {
+				calendar.setSelectedDate(target);
+			} finally {
+				moving[0] = false;
+			}
+		}
+
+		@Override
+		public void menuKeyReleased(MenuKeyEvent event) {
+		}
+
+		@Override
+		public void menuKeyTyped(MenuKeyEvent event) {
+		}
 	}
 
 	/** Keeps physical printable input from being lost during editor focus transitions. */
@@ -194,32 +268,28 @@ public class MicroProjectDateField extends JPanel {
 	 * foreground color on an unchanged light selection fill.
 	 */
 	private static void applyThemeColors(DatePickerSettings settings) {
-		Color background = UIManager.getColor("Panel.background");
-		Color foreground = UIManager.getColor("Label.foreground");
-		if (background != null) {
-			settings.setColor(DatePickerSettings.DateArea.BackgroundOverallCalendarPanel, background);
-			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates, background);
-			settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearMenuLabels, background);
-			settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearNavigationButtons, background);
-			settings.setColor(DatePickerSettings.DateArea.BackgroundTopLeftLabelAboveWeekNumbers, background);
-		}
-		if (foreground != null) {
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextNormalDates, foreground);
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekdays, foreground);
-			settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers, foreground);
-			settings.setColor(DatePickerSettings.DateArea.TextMonthAndYearMenuLabels, foreground);
-		}
-		Color selectionBackground = UIManager.getColor("List.selectionBackground");
-		if (selectionBackground != null && background != null && isDark(background)) {
-			settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate, selectionBackground);
-		}
-		if (background != null && isDark(background)) {
-			// The weekday and week-number headers are not part of DateArea: the
-			// library keeps its light blue fill for them, so the themed light text
-			// would otherwise sit unreadable on that fill (issue #2038).
-			settings.setColorBackgroundWeekdayLabels(background, true);
-			settings.setColorBackgroundWeekNumberLabels(background, true);
-		}
+		Color background = ThemeColor.of(() -> UIManager.getColor("Panel.background"));
+		Color foreground = ThemeColor.of(() -> UIManager.getColor("Label.foreground"));
+		settings.setColor(DatePickerSettings.DateArea.BackgroundOverallCalendarPanel, background);
+		settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundNormalDates, background);
+		settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearMenuLabels, background);
+		settings.setColor(DatePickerSettings.DateArea.BackgroundMonthAndYearNavigationButtons, background);
+		settings.setColor(DatePickerSettings.DateArea.BackgroundTopLeftLabelAboveWeekNumbers, background);
+		settings.setColor(DatePickerSettings.DateArea.CalendarTextNormalDates, foreground);
+		settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekdays, foreground);
+		settings.setColor(DatePickerSettings.DateArea.CalendarTextWeekNumbers, foreground);
+		settings.setColor(DatePickerSettings.DateArea.TextMonthAndYearMenuLabels, foreground);
+		// The light theme keeps the library's own fills.
+		Color lightSelection = settings.getColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate);
+		settings.setColor(DatePickerSettings.DateArea.CalendarBackgroundSelectedDate,
+			ThemeColor.of(() -> isDark(background) ? UIManager.getColor("List.selectionBackground") : lightSelection));
+		// The weekday and week-number headers are not part of DateArea: the
+		// library keeps its light blue fill for them, so the themed light text
+		// would otherwise sit unreadable on that fill (issue #2038).
+		Color lightWeekdays = settings.getColorBackgroundWeekdayLabels();
+		settings.setColorBackgroundWeekdayLabels(ThemeColor.of(() -> isDark(background) ? background : lightWeekdays), true);
+		Color lightWeekNumbers = settings.getColorBackgroundWeekNumberLabels();
+		settings.setColorBackgroundWeekNumberLabels(ThemeColor.of(() -> isDark(background) ? background : lightWeekNumbers), true);
 	}
 
 	private static boolean isDark(Color color) {
@@ -243,7 +313,7 @@ public class MicroProjectDateField extends JPanel {
 				// Fall through to "today".
 			}
 		}
-		return new Date();
+		return new Date(DateTime.midnightToday());
 	}
 
 	public JFormattedTextField getFormattedTextField() {

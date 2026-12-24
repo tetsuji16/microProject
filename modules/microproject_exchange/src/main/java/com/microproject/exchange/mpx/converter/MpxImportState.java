@@ -58,6 +58,16 @@ public class MpxImportState {
 	protected boolean mspdi;
 	private boolean nativeMpoSnapshot;
 	private boolean aggregateSnapshot;
+	private final java.util.List<String> importWarnings = new java.util.ArrayList<>();
+
+	/** Records a value of the file that this import could not keep. */
+	public void addImportWarning(String warning) { importWarnings.add(warning); }
+	public java.util.List<String> drainImportWarnings() {
+		var result = java.util.List.copyOf(importWarnings);
+		importWarnings.clear();
+		return result;
+	}
+
 	public boolean isAggregateSnapshot() { return aggregateSnapshot; }
 	public void setAggregateSnapshot(boolean value) { aggregateSnapshot = value; }
 	protected ProjectFile mpxProjectFile;
@@ -68,10 +78,13 @@ public class MpxImportState {
 	private Map<Long, Map<Integer, RawMspdiAssignmentBaseline>> rawMspdiAssignmentBaselines = Map.of();
 	private Map<Long, Map<Integer, RawMspdiTaskBaseline>> rawMspdiTaskBaselines = Map.of();
 	private Map<Long, RawMspdiResourceRates> rawMspdiResourceRates = Map.of();
+	private Map<Long, Map<RateRowKey, RawMspdiRateRow>> rawMspdiRateRows = Map.of();
 	private Map<Long, List<RawMpoMaterialRate>> rawMpoMaterialRates = Map.of();
 	private Map<Long, RawMpoMaterialAssignment> rawMpoMaterialAssignments = Map.of();
 
-	public record RawMspdiWorkInterval(int type, long start, long finish, long work) { }
+	public record RawMspdiWorkInterval(int type, long start, long finish, long work, boolean omitted) {
+		public RawMspdiWorkInterval(int type, long start, long finish, long work) { this(type, start, finish, work, false); }
+	}
 	public record RawMspdiCostInterval(int type, long start, long finish, double cost) { }
 	public record RawMspdiAssignmentBaseline(Long start, Long finish, Long work) { }
 	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost) { }
@@ -81,6 +94,12 @@ public class MpxImportState {
 
 	public record RawMspdiResourceRates(com.microproject.datatype.Rate standardRate,
 		com.microproject.datatype.Rate overtimeRate, Double costPerUse) { }
+
+	/** A resource's dated rate row: the table (A-E as 0-4) and the start, null before any date. */
+	public record RateRowKey(int table, Long effectiveStart) { }
+
+	public record RawMspdiRateRow(com.microproject.datatype.Rate standardRate,
+		com.microproject.datatype.Rate overtimeRate) { }
 
 	/** MSPDI assignment baseline work Type values: 4, then 16 + 6 per slot. */
 	public static int assignmentBaselineWorkType(int slot) {
@@ -93,7 +112,11 @@ public class MpxImportState {
 		return assignmentBaselineWorkType(slot) + 1;
 	}
 	public record RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,
-		Long remainingWork, List<RawMspdiWorkInterval> intervals) {
+		Long remainingWork, List<RawMspdiWorkInterval> intervals, boolean explicitUnassignedResource) {
+		public RawMspdiAssignmentWork(Long start, Long finish, Long stop, Long work, Long actualWork,
+			Long remainingWork, List<RawMspdiWorkInterval> intervals) {
+			this(start, finish, stop, work, actualWork, remainingWork, intervals, false);
+		}
 		public RawMspdiAssignmentWork {
 			intervals = List.copyOf(intervals);
 		}
@@ -158,6 +181,14 @@ public class MpxImportState {
 		Map<Integer, RawMspdiTaskBaseline> baselines = uid == null ? null : rawMspdiTaskBaselines.get(uid);
 		return baselines == null ? null : baselines.get(Integer.valueOf(slot));
 	}
+	public void setRawMspdiRateRows(Map<Long, Map<RateRowKey, RawMspdiRateRow>> values) {
+		rawMspdiRateRows = Map.copyOf(values);
+	}
+	public RawMspdiRateRow getRawMspdiRateRow(Long uid, int table, Long effectiveStart) {
+		Map<RateRowKey, RawMspdiRateRow> rows = uid == null ? null : rawMspdiRateRows.get(uid);
+		return rows == null ? null : rows.get(new RateRowKey(table, effectiveStart));
+	}
+
 	public void setRawMspdiResourceRates(Map<Long, RawMspdiResourceRates> values) {
 		rawMspdiResourceRates = Map.copyOf(values);
 	}

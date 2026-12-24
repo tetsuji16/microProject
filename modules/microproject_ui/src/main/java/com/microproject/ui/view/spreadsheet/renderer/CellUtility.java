@@ -32,6 +32,7 @@ import javax.swing.JComponent;
 import javax.swing.JTable;
 import javax.swing.border.AbstractBorder;
 import javax.swing.border.Border;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
@@ -86,10 +87,10 @@ public class CellUtility {
 			baseBorder = resolveCellBorder(false, false, false);
 			int modelColumn = table.convertColumnIndexToModel(column);
 			if (modelColumn >= 0 && !model.isCellEditable(row, modelColumn)){
-				component.setForeground(FlatUiSupport.spreadsheetReadOnlyForeground());
+				component.setForeground(ThemeColor.of(FlatUiSupport::spreadsheetReadOnlyForeground));
 			}
 		}
-		// Issue #349: the row grid must survive opaque special renderers (icons,
+		// Issues #349 and #2805: the row and column grid must survive opaque special renderers (icons,
 		// name cells), whose own surface hides the table's native grid line.
 		// Applying the overlay here — after any renderer-internal border — is the
 		// single canonical place; do not re-wrap in individual renderers.
@@ -193,9 +194,10 @@ public class CellUtility {
 	}
 
 	static Border withRowGridOverlay(JTable table, Border baseBorder) {
-		if (table == null || !table.getShowHorizontalLines())
+		if (table == null)
 			return baseBorder;
-		return FlatUiSupport.withRowGridOverlay(baseBorder, table.getGridColor());
+		return FlatUiSupport.withGridOverlay(baseBorder, table.getGridColor(),
+			table.getShowHorizontalLines(), table.getShowVerticalLines());
 	}
 
 	static boolean isActiveCell(JTable table, int row, int column, boolean hasFocus) {

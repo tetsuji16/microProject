@@ -58,21 +58,66 @@ public class PrintDocumentFactory {
 	/** Builds the document from printers the caller already resolved off the event thread. */
 	public GraphPageable createDocument(DocumentFrame frame,boolean printOnly,boolean pdfAsDefault,
 			PrintService[] resolvedServices,PrintService resolvedDefaultService){
-		BaseView view=frame.getActiveTopView();
+		return createDocumentForView(frame,frame.getActiveTopView(),printOnly,pdfAsDefault,
+				resolvedServices,resolvedDefaultService);
+	}
+
+	public GraphPageable createGanttPreview(DocumentFrame frame,PrintService[] services,PrintService defaultService){
+		return ganttDocument(frame, frame.getGanttViewIfInitialized(), false, false, services, defaultService);
+	}
+
+	/** A pageable owns its projection. Never mutate the registered OfflineGantt template. */
+	private GraphPageable ganttDocument(DocumentFrame frame, GanttView source, boolean printOnly,
+			boolean pdfAsDefault, PrintService[] services, PrintService defaultService) {
+		var cache = new com.microproject.ui.view.model.cache.ViewNodeModelCache(frame.getReferenceCache(true),
+			"OfflineGantt", null, com.microproject.node.transform.ViewConfiguration.createLocalView("OfflineGantt"));
+		try {
+			var renderer = new GanttSVGRenderer();
+			if (source != null) copyProjection(source.getCache(), cache);
+			renderer.init(frame.getProject(), cache,
+				source == null ? frame.getProject().getFieldArray() : source.getSpreadSheet().getFieldArrayWithWidths(null),
+				null, source == null ? -1 : source.getScale(), true);
+			renderer.getParams().setSupportLeftAndRightParts(true);
+			if (source != null && source.getGantt() != null) {
+				renderer.setBaselineVisible(source.isBaselineVisible());
+				renderer.setRowHeights(source.getGantt().getRowHeights());
+			}
+			renderer.prepareWrappedGeometry();
+			return new GraphPageable(renderer, printOnly, pdfAsDefault, services, defaultService) {
+				@Override protected void releaseResources() {
+					try { super.releaseResources(); } finally { releasePreviewCache(cache); }
+				}
+			};
+		} catch (RuntimeException | Error failure) {
+			releasePreviewCache(cache);
+			throw failure;
+		}
+	}
+
+	private static void releasePreviewCache(NodeModelCache cache) {
+		// The projection is private, but its document reference's view/listener lists belong to the EDT.
+		if (javax.swing.SwingUtilities.isEventDispatchThread()) cache.close();
+		else javax.swing.SwingUtilities.invokeLater(cache::close);
+	}
+
+	private static void copyProjection(NodeModelCache source, NodeModelCache target) {
+		ViewTransformer from = ((NodeCacheTransformer) source.getVisibleNodes().getTransformer()).getTransformer();
+		ViewTransformer to = ((NodeCacheTransformer) target.getVisibleNodes().getTransformer()).getTransformer();
+		to.setUserFilterId(from.getUserFilterId());
+		to.setTaskSortSpec(from.getTaskSortSpec());
+		to.setUserGrouperId(from.getUserGrouperId());
+	}
+
+	private GraphPageable createDocumentForView(DocumentFrame frame,BaseView view,boolean printOnly,
+			boolean pdfAsDefault,PrintService[] resolvedServices,PrintService resolvedDefaultService){
 		GraphPageable specializedDocument = view.createPrintDocument(printOnly, pdfAsDefault,
 				resolvedServices,resolvedDefaultService);
 		if (specializedDocument != null) return specializedDocument;
 		SVGRenderer renderer;
 		NodeModelCache cache;
-		if (view instanceof GanttView){
-			renderer=new GanttSVGRenderer();
-			SpreadSheet sp=frame.getActiveSpreadSheet();
-			SpreadSheetFieldArray fieldArray=sp.getFieldArrayWithWidths(null);
-			List<Integer> colWidth=null;
-			cache=NodeModelCacheFactory.getInstance().createFilteredCache(frame.getReferenceCache(true),"OfflineGantt",null);
-			((GanttSVGRenderer)renderer).init(frame.getProject(),cache,fieldArray,colWidth,frame.getScale(),true);
-			renderer.getParams().setSupportLeftAndRightParts(true);
-		}else if (view instanceof ResourceView){
+		if (view instanceof GanttView ganttView)
+			return ganttDocument(frame, ganttView, printOnly, pdfAsDefault, resolvedServices, resolvedDefaultService);
+		if (view instanceof ResourceView){
 			renderer=new GanttSVGRenderer();
 			SpreadSheet sp=frame.getActiveSpreadSheet();
 			SpreadSheetFieldArray fieldArray=sp.getFieldArrayWithWidths(null);
@@ -101,16 +146,8 @@ public class PrintDocumentFactory {
 				((NetworkSVGRenderer)renderer).init(frame.getProject(),cache,NetworkSVGRenderer.RBS,frame.getScale());
 			}
 		}else return null;
-		NodeModelCache srcCache=view.getCache();
-		ViewTransformer transformer=((NodeCacheTransformer)cache.getVisibleNodes().getTransformer()).getTransformer();
-		ViewTransformer srcTransformer=((NodeCacheTransformer)srcCache.getVisibleNodes().getTransformer()).getTransformer();
-		transformer.setUserFilterId(srcTransformer.getUserFilterId()); //this is valid just because the views have the same transformers
-		transformer.setTaskSortSpec(srcTransformer.getTaskSortSpec());
-		transformer.setUserGrouperId(srcTransformer.getUserGrouperId()); //this is valid just because the views have the same transformers
+		copyProjection(view.getCache(), cache);
 		cache.update();
-		if (view instanceof GanttView ganttView && ganttView.getGantt() != null) {
-			((GanttSVGRenderer) renderer).setRowHeights(ganttView.getGantt().getRowHeights());
-		}
 		if (renderer instanceof GanttSVGRenderer sheetRenderer) sheetRenderer.prepareWrappedGeometry();
 		GraphPageable document=new GraphPageable(renderer, printOnly, pdfAsDefault,
 				resolvedServices,resolvedDefaultService);

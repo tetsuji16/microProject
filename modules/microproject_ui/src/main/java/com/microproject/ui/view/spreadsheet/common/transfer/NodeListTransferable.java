@@ -74,9 +74,6 @@ import com.microproject.undo.UndoController;
  */
 public class NodeListTransferable implements Transferable {
     private static final Logger logger = Logger.getLogger(NodeListTransferable.class.getName());
-    private static final int NODE_LIST = 0;
-    private static final int STRING = 1;
-    private static final int PLAIN_TEXT = 2;
     
     public static final String NODE_LIST_MIME_TYPE=DataFlavor.javaJVMLocalObjectMimeType+";class=java.util.Vector";
     

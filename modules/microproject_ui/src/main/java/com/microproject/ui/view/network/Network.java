@@ -34,10 +34,13 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.io.Serializable;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -45,6 +48,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.graph.Graph;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.LinkRouting;
@@ -55,6 +59,7 @@ import com.microproject.ui.view.link_routing.DefaultNetworkLinkRouting;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.undo.UndoController;
@@ -81,13 +86,17 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 	}
 	protected Network(NetworkModel model, Project project) {
 		super(model,project);
-		setForeground(FlatUiSupport.tableForeground());
+		setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
 		if (supportsBoxSelection()) {
 			setFocusable(true);
 			bindNavigation(KeyEvent.VK_LEFT, NetworkBoxSelection.Direction.LEFT);
 			bindNavigation(KeyEvent.VK_RIGHT, NetworkBoxSelection.Direction.RIGHT);
 			bindNavigation(KeyEvent.VK_UP, NetworkBoxSelection.Direction.UP);
 			bindNavigation(KeyEvent.VK_DOWN, NetworkBoxSelection.Direction.DOWN);
+			bindEdge(KeyEvent.VK_HOME, InputEvent.CTRL_DOWN_MASK, NetworkBoxSelection.Edge.TOP);
+			bindEdge(KeyEvent.VK_END, InputEvent.CTRL_DOWN_MASK, NetworkBoxSelection.Edge.BOTTOM);
+			bindEdge(KeyEvent.VK_HOME, 0, NetworkBoxSelection.Edge.LEFT);
+			bindEdge(KeyEvent.VK_END, 0, NetworkBoxSelection.Edge.RIGHT);
 			bindNudge(KeyEvent.VK_LEFT, -NUDGE_STEP, 0);
 			bindNudge(KeyEvent.VK_RIGHT, NUDGE_STEP, 0);
 			bindNudge(KeyEvent.VK_UP, 0, -NUDGE_STEP);
@@ -147,18 +156,32 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 	}
 
 	private void bindNavigation(int key, NetworkBoxSelection.Direction direction, boolean extend) {
-		String action = "network.navigate." + direction + (extend ? ".extend" : "");
-		getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, extend ? InputEvent.SHIFT_DOWN_MASK : 0), action);
+		bindSelectionMove("network.navigate." + direction + (extend ? ".extend" : ""),
+			KeyStroke.getKeyStroke(key, extend ? InputEvent.SHIFT_DOWN_MASK : 0),
+			bounds -> boxSelection().move(bounds, direction, extend), false);
+	}
+
+	/** Home/End jump to the outermost box; with Shift the box is added to the selection. */
+	private void bindEdge(int key, int modifiers, NetworkBoxSelection.Edge edge) {
+		for (boolean extend : new boolean[] { false, true }) {
+			bindSelectionMove("network.edge." + edge + (extend ? ".extend" : ""),
+				KeyStroke.getKeyStroke(key, modifiers | (extend ? InputEvent.SHIFT_DOWN_MASK : 0)),
+				bounds -> boxSelection().jump(bounds, edge, extend), true);
+		}
+	}
+
+	private void bindSelectionMove(String action, KeyStroke stroke, Predicate<Map<Long, Rectangle2D>> move,
+			boolean alwaysScroll) {
+		getInputMap(WHEN_FOCUSED).put(stroke, action);
 		getActionMap().put(action, new AbstractAction() {
 			@Override public void actionPerformed(ActionEvent event) {
 				if (!isEnabled()) return;
 				Map<Long, Rectangle2D> bounds = new LinkedHashMap<>();
 				visibleBoxes().forEach((id, node) -> bounds.put(id, node.getPertShape().getBounds2D()));
-				if (boxSelection().move(bounds, direction, extend)) {
-					Long focused = boxSelection().focus();
-					if (focused != null) scrollRectToVisible(scale(bounds.get(focused).getBounds()));
-					selectionChanged();
-				}
+				boolean changed = move.test(bounds);
+				Long focused = boxSelection().focus();
+				if ((changed || alwaysScroll) && focused != null) scrollRectToVisible(scale(bounds.get(focused).getBounds()));
+				if (changed) selectionChanged();
 			}
 		});
 	}
@@ -222,6 +245,63 @@ public class Network extends Graph implements NetworkLayoutListener, NetworkPara
 		Project project = getProject();
 		NetworkBoxPlacement.apply(project, next);
 		project.getUndoController().getEditSupport().postEdit(new NetworkBoxAlignmentEdit(project, previous, next));
+		return true;
+	}
+
+	/** Makes the box the focused one for a context menu, keeping a selection that already contains it. */
+	void focusBox(GraphicNode node) {
+		Long id = boxId(node);
+		if (!supportsBoxSelection() || !isEnabled() || id == null) return;
+		if (boxSelection().contains(id) ? boxSelection().focus(id) : boxSelection().select(id)) selectionChanged();
+	}
+
+	/** Manually placed boxes of the focused task's direct successors and its subtasks at every level. */
+	private Set<Long> relatedManualBoxes() {
+		if (!supportsBoxSelection() || !isEnabled() || getCache() == null || getProject().isReadOnly() || getModel().isReadOnly()) return Set.of();
+		Long focused = boxSelection().focus();
+		GraphicNode node = focused == null ? null : visibleBoxes().get(focused);
+		if (node == null || !(node.getNode().getImpl() instanceof Task task)) return Set.of();
+		Set<Long> related = new LinkedHashSet<>();
+		for (Object successor : task.getSuccessorList()) {
+			if (((Dependency) successor).getSuccessor() instanceof Task next) related.add(next.getUniqueId());
+		}
+		addSubtasks(task, related);
+		related.remove(focused);
+		related.retainAll(getManualPositions().keySet());
+		return related;
+	}
+
+	private static void addSubtasks(Task task, Set<Long> ids) {
+		if (task.getWbsChildrenNodes() == null) return;
+		for (var child : task.getWbsChildrenNodes()) {
+			if (child.getImpl() instanceof Task subtask) {
+				ids.add(subtask.getUniqueId());
+				addSubtasks(subtask, ids);
+			}
+		}
+	}
+
+	public boolean canLayoutRelatedTasks() {
+		return !relatedManualBoxes().isEmpty();
+	}
+
+	/** Layout Related Tasks Now: the focused box and unrelated boxes keep their manual positions. */
+	public boolean layoutRelatedTasks() {
+		return returnToAutomaticLayout(relatedManualBoxes(), "Layout Related Tasks Now");
+	}
+
+	/** Drops the manual positions of these tasks as one undoable view-state edit; false when none of them has one. */
+	public boolean returnToAutomaticLayout(Collection<Long> taskIds, String presentationName) {
+		Map<Long, PertManualPositions.Position> existing = getManualPositions();
+		Map<Long, PertManualPositions.Position> removed = new LinkedHashMap<>();
+		for (Long id : taskIds) {
+			if (existing.containsKey(id)) removed.put(id, existing.get(id));
+		}
+		if (removed.isEmpty()) return false;
+		NetworkLayoutNowEdit edit = new NetworkLayoutNowEdit(this, removed, presentationName);
+		edit.apply();
+		UndoController undo = getProject().getUndoController();
+		if (undo != null && undo.getEditSupport() != null) undo.getEditSupport().postEdit(edit);
 		return true;
 	}
 

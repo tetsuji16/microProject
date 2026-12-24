@@ -33,8 +33,11 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.List;
 import java.util.ListIterator;
 
 import javax.swing.CellRendererPane;
@@ -46,6 +49,7 @@ import com.microproject.ui.view.graph.GraphRenderer;
 import com.microproject.ui.view.graph.LinkRouting;
 import com.microproject.ui.view.model.cache.GraphicDependency;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.link_routing.NetworkLinkRouting;
 import com.microproject.ui.view.network.rendering.NetworkCellEditor;
 import com.microproject.ui.view.network.rendering.NetworkCellRenderer;
@@ -312,6 +316,19 @@ public abstract class NetworkRenderer extends GraphRenderer{
     	paint(g,null);
     }
     public void paint(Graphics g,Rectangle visibleBounds) {
+		paint(g,visibleBounds,bounds->true);
+    }
+    /** Bounds of every box, in the coordinates of the drawing. */
+    public List<Rectangle> getNodeBounds() {
+		List<Rectangle> result=new ArrayList<>();
+		for (ListIterator<GraphicNode> i = graphInfo.getCache().getIterator(); i.hasNext();) {
+			Rectangle bounds=getBounds(i.next());
+			if (bounds!=null) result.add(bounds);
+		}
+		return result;
+    }
+    /** Paints the links and the boxes whose bounds are accepted. */
+    public void paint(Graphics g,Rectangle visibleBounds,Predicate<Rectangle> accepted) {
 	    	Graphics2D g2=(Graphics2D)g;
 
 			Rectangle clipBounds = g2.getClipBounds();
@@ -336,7 +353,7 @@ public abstract class NetworkRenderer extends GraphRenderer{
 				node = i.next();
 				bounds=getBounds(node);
 				if (bounds==null) continue;
-				if (clipBounds.intersects(bounds))
+				if (clipBounds.intersects(bounds)&&accepted.test(bounds))
 					paintNode(g2,node);
 			}
 			
@@ -375,14 +392,14 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			Object impl=node.getNode().getImpl();
 			String id=impl instanceof com.microproject.model.task.Task task?Long.toString(task.getId()):"";
 			Color oldColor=g.getColor();
-			g.setColor(javax.swing.UIManager.getColor("Table.background")==null?Color.WHITE:javax.swing.UIManager.getColor("Table.background"));
+			g.setColor(FlatUiSupport.color("Table.background", FlatUiSupport.spreadsheetBodyBackground()));
 			NetworkDisplayOptions.BoxStyle style=((NetworkParams)graphInfo).getDisplayOptions().getStyle(NetworkDisplayOptions.boxType(impl));
 			java.awt.Shape outline=NetworkDisplayOptions.outline(style.shape(),new java.awt.geom.Rectangle2D.Double(bounds.x,bounds.y,bounds.width-1,bounds.height-1));
 			g.fill(outline);
-			Color border=style.color()!=null?style.color():javax.swing.UIManager.getColor("Table.foreground")==null?Color.DARK_GRAY:javax.swing.UIManager.getColor("Table.foreground");
+			Color border=style.color()!=null?style.color():FlatUiSupport.tableForeground();
 			g.setColor(border);
 			g.draw(outline);
-			g.setColor(javax.swing.UIManager.getColor("Table.foreground")==null?Color.DARK_GRAY:javax.swing.UIManager.getColor("Table.foreground"));
+			g.setColor(FlatUiSupport.tableForeground());
 			java.awt.FontMetrics metrics=g.getFontMetrics();
 			g.drawString(id,bounds.x+(bounds.width-metrics.stringWidth(id))/2,bounds.y+(bounds.height+metrics.getAscent()-metrics.getDescent())/2);
 			g.setColor(oldColor);
@@ -397,7 +414,7 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			if (options.isProgressMarks()&&impl instanceof com.microproject.model.task.Task task){
 				NetworkDisplayOptions.ProgressMark mark=NetworkDisplayOptions.progressMark(task.getPercentComplete());
 				if (mark!=NetworkDisplayOptions.ProgressMark.NONE){
-					g.setColor(javax.swing.UIManager.getColor("Table.foreground")==null?Color.DARK_GRAY:javax.swing.UIManager.getColor("Table.foreground"));
+					g.setColor(FlatUiSupport.tableForeground());
 					g.setStroke(new java.awt.BasicStroke(1.5f));
 					g.drawLine(bounds.x,bounds.y+bounds.height,bounds.x+bounds.width,bounds.y);
 					if (mark==NetworkDisplayOptions.ProgressMark.CROSS)

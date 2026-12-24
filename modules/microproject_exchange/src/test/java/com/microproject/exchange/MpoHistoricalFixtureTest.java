@@ -216,6 +216,31 @@ class MpoHistoricalFixtureTest {
 			"historical MPO tasks without a duration pin field must default to false");
 	}
 
+	/** #3148: the earlier version leveled Task 7 and Task 8 to a Saturday; opening the file must not move them. */
+	@Test
+	void openingAFileKeepsTheDatesThatTheEarlierCalendarCalculationSaved() throws Exception {
+		Path fixture = Path.of("modules", "microproject_exchange", "testdata", "mpo", "friday-leveling-previous-writer.mpo");
+		if (!Files.isRegularFile(fixture)) fixture = Path.of("testdata", "mpo", "friday-leveling-previous-writer.mpo");
+		Map<String, String> expected = new LinkedHashMap<>();
+		String[][] saved = {{"2026-12-25", "2026-12-25"}, {"2026-12-28", "2026-12-28"}, {"2026-12-29", "2026-12-29"},
+			{"2026-12-30", "2026-12-30"}, {"2026-12-31", "2026-12-31"}, {"2027-01-01", "2027-01-01"},
+			{"2027-01-02", "2027-01-04"}, {"2027-01-02", "2027-01-04"}};
+		for (int index = 0; index < saved.length; index++)
+			expected.put("Task " + (index + 1), modelTime(saved[index][0] + "T08:00:00") + " to " + modelTime(saved[index][1] + "T17:00:00"));
+
+		Project opened = load(Files.readAllBytes(fixture));
+		assertEquals(expected, datesByName(opened));
+		ByteArrayOutputStream again = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(opened, again));
+		assertEquals(expected, datesByName(load(again.toByteArray())));
+	}
+
+	private static Map<String, String> datesByName(Project project) {
+		Map<String, String> dates = new LinkedHashMap<>();
+		for (Task task : project.getTaskList()) dates.put(task.getName(), task.getStart() + " to " + task.getEnd());
+		return dates;
+	}
+
 	private static Project load(byte[] bytes) throws Exception {
 		MpoFileImporter importer = new MpoFileImporter();
 		importer.setProjectFactory(ProjectFactory.getInstance());

@@ -53,7 +53,6 @@ class BaselineDialogGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
 	private Font originalDefaultFont;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private RibbonDisplayMode previousRibbonDisplayMode;
@@ -68,7 +67,6 @@ class BaselineDialogGuiAcceptanceTest {
 			MicroProjectTheme.installLight();
 			if (originalDefaultFont != null) UIManager.put("defaultFont", originalDefaultFont);
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
@@ -79,13 +77,11 @@ class BaselineDialogGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for baseline dialog layout acceptance coverage.");
 		originalDefaultFont = UIManager.getFont("defaultFont");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.TABS_ONLY);
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — Clear Baseline layout acceptance", null);

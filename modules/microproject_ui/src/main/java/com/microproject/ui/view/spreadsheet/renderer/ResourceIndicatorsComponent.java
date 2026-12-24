@@ -69,18 +69,12 @@ public class ResourceIndicatorsComponent extends IndicatorsComponent{
 		}
 		if (indicators.isUser()) {
 			int license=indicators.getLicense();
-			JLabel l;
-			switch (license) {
-			case ApplicationUser.POWER_USER: l=indicators.isAdministrator()?userAdmin:(indicators.isExternal()?userPowerUserExternal:userPowerUser);
-				break;
-			case ApplicationUser.LITE_USER: l=indicators.isExternal()?userLiteUserExternal:userLiteUser;
-				break;
-			case ApplicationUser.INACTIVE: l=userInactive;
-			break;
-			default:
-				l=null;
-				break;
-			}
+			JLabel l = switch (license) {
+				case ApplicationUser.POWER_USER -> indicators.isAdministrator()?userAdmin:(indicators.isExternal()?userPowerUserExternal:userPowerUser);
+				case ApplicationUser.LITE_USER -> indicators.isExternal()?userLiteUserExternal:userLiteUser;
+				case ApplicationUser.INACTIVE -> userInactive;
+				default -> null;
+			};
 			if (l!=null){
 				label.add(l);
 				setLook(l,isSelected,hasFocus);

@@ -93,8 +93,6 @@ class WindowSizeContractSweepGuiAcceptanceTest {
 			new WindowCase("project-information", Contract.RESIZABLE,
 				() -> ProjectInformationDialog.getInstance(owner, project)),
 			new WindowCase("status-date", Contract.FIXED_FORM, () -> StatusDateDialog.getInstance(owner, project)),
-			new WindowCase("rename-project", Contract.FIXED_FORM,
-				() -> RenameProjectDialog.getInstance(owner, renameProjectForm())),
 			new WindowCase("baseline", Contract.FIXED_FORM,
 				() -> BaselineDialog.getInstance(owner, new BaselineDialog.Form(), false, true)),
 			new WindowCase("update-project", Contract.FIXED_FORM, () -> UpdateProjectDialogBox.getInstance(owner,
@@ -102,8 +100,6 @@ class WindowSizeContractSweepGuiAcceptanceTest {
 			new WindowCase("recurring-task", Contract.FIXED_FORM,
 				() -> RecurringTaskDialog.getInstance(owner, project)),
 			new WindowCase("update-task", Contract.FIXED_FORM, () -> UpdateTaskDialog.getInstance(owner, taskNodes)),
-			new WindowCase("delegate-task", Contract.FIXED_FORM,
-				() -> DelegateTaskDialog.getInstance(owner, taskNodes)),
 			new WindowCase("task-information", Contract.RESIZABLE,
 				() -> TaskInformationDialog.getInstance(owner, task, false)),
 			new WindowCase("resource-information", Contract.RESIZABLE,
@@ -291,13 +287,5 @@ class WindowSizeContractSweepGuiAcceptanceTest {
 	private enum Contract {
 		FIXED_FORM,
 		RESIZABLE
-	}
-
-	/** The rename form refuses to bind until it knows the project name and the taken names. */
-	private static RenameProjectDialog.Form renameProjectForm() {
-		RenameProjectDialog.Form form = new RenameProjectDialog.Form();
-		form.setName("Window size contract");
-		form.setProjectNames(java.util.Set.of());
-		return form;
 	}
 }

@@ -58,7 +58,6 @@ import com.microproject.ui.util.SwingUiDispatcher;
 class ResourcePoolInitialViewGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private boolean previousBatchMode;
@@ -83,7 +82,6 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 		});
 		if (previousJobQueue != null || manager != null)
 			SessionFactory.getInstance().setJobQueue(previousJobQueue);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		Environment.setBatchMode(previousBatchMode);
@@ -108,9 +106,7 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 	void masterResourcePoolOpensOnResourceSheetInsteadOfGantt() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 				"A desktop session is required for GUI acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("issue-461-resource-pool", undo);
@@ -143,7 +139,6 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 	void physicalCreateResourcePoolCommandOpensUsableResourceView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 				"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousBatchMode = Environment.isBatchMode();
@@ -175,7 +170,6 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 		diagnosticsLogger.addHandler(diagnosticsHandler);
 		projectFactoryLogger.addHandler(diagnosticsHandler);
 		alertLogger.addHandler(diagnosticsHandler);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool starterPool = ResourcePool.createRourcePool("issue-461-starter", undo);
@@ -249,9 +243,7 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 	void physicalMultipleProjectAndResourcePoolWindowsSwitchCommandAndCloseCleanly() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 				"A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project first = namedProject("phase4-window-first", false);
 		Project second = namedProject("phase4-window-second", false);
@@ -384,8 +376,8 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 
 	private void positionNativeWindows(java.util.List<MainRibbonFrame> windows) throws Exception {
 		java.awt.Dimension screen = java.awt.Toolkit.getDefaultToolkit().getScreenSize();
-		int width = Math.max(480, (screen.width - 30) / 2);
-		int height = Math.max(320, Math.min(650, (screen.height - 30) / 2));
+		int width = Math.max(MainRibbonFrame.MINIMUM_SIZE.width, (screen.width - 30) / 2);
+		int height = Math.max(MainRibbonFrame.MINIMUM_SIZE.height, Math.min(650, (screen.height - 30) / 2));
 		MainRibbonFrame firstWindow = findNamedWindow(windows, "phase4-window-first");
 		MainRibbonFrame secondWindow = findNamedWindow(windows, "phase4-window-second");
 		MainRibbonFrame poolWindow = findNamedWindow(windows, "phase4-window-resource-pool");
@@ -394,7 +386,7 @@ class ResourcePoolInitialViewGuiAcceptanceTest {
 			secondWindow.setAlwaysOnTop(false);
 			poolWindow.setAlwaysOnTop(false);
 			firstWindow.setBounds(10, 10, width, height);
-			secondWindow.setBounds(width + 20, 10, width, height);
+			secondWindow.setBounds(Math.min(width + 20, screen.width - width - 10), 10, width, height);
 			poolWindow.setBounds(10, height + 20, width, height);
 		});
 	}

@@ -25,7 +25,6 @@ package com.microproject.ui.view.chart;
 
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Paint;
 import java.awt.Rectangle;
 import java.text.FieldPosition;
 import java.text.Format;
@@ -99,6 +98,38 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 
 	private void updateChartTheme() {
 		applyChartTheme(getChart());
+		// the look and feel is installed from the superclass constructor, before there is a chart to color
+		if (chartInfo != null && getChart() != null)
+			applySeriesColors(getChart());
+	}
+
+	private boolean isResourceGraphChart() {
+		return chartInfo.isResourceGraph() && chartInfo.getModel().getResourceGraph() != null;
+	}
+
+	private void applySeriesColors(JFreeChart chart) {
+		XYPlot plot = chart.getXYPlot();
+		if (isResourceGraphChart()) {
+			ResourceGraphChart.applySeriesColors(plot, chartInfo.getResourceGraphSettings());
+			return;
+		}
+		Object[] traces = chartInfo.getTraces();
+		int series = 0;
+		for (int i = 0; traces != null && i < traces.length; i++) {
+			Color color = ChartHelper.getColorForField(traces[i]);
+			if (traces[i] == HasTimeDistributedData.AVAILABILITY) {
+				if (plot.getRenderer(1) != null)
+					plot.getRenderer(1).setSeriesPaint(0, color);
+			} else {
+				plot.getRenderer().setSeriesPaint(series++, color); // excludes availability from count
+			}
+		}
+		if (hasOverallocatedSeries(plot))
+			plot.getRenderer(1).setSeriesPaint(1, ChartHelper.getColorForField(HasTimeDistributedData.OVERALLOCATED));
+	}
+
+	private boolean hasOverallocatedSeries(XYPlot plot) {
+		return chartInfo.isResourceGraph() && plot.getDataset(1) != null && plot.getDataset(1).getSeriesCount() > 1;
 	}
 
 	private static void applyChartTheme(JFreeChart chart) {
@@ -215,26 +246,19 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 		JFreeChart chart = chartInfo.getChart();
 		final Object[] traces = chartInfo.getTraces();
 		setChart(chart);
-		if (chartInfo.isResourceGraph() && chartInfo.getModel().getResourceGraph() != null) {
+		if (isResourceGraphChart()) {
 			// series colours, strokes and labels were set when the Resource Graph was built
 			chart.getXYPlot().getDomainAxis().setLowerBound(chartInfo.getCoord().getOrigin());
 			chart.getXYPlot().getDomainAxis().setUpperBound(Math.max(chartInfo.getCoord().getEnd(), chartInfo.getCoord().toTime(viewport.getWidth())));
 			return;
 		}
 
-		Color color;
-		Paint paint;
-		int series = 0;
+		applySeriesColors(chart);
 		for (int i = 0; i < traces.length; i++) {
-			color = ChartHelper.getColorForField(traces[i]);
-
 			if (traces[i] == HasTimeDistributedData.AVAILABILITY) {
-				chart.getXYPlot().getRenderer(1).setSeriesPaint(0, color);
 				chart.getXYPlot().getRenderer(1).setSeriesStroke(0, PredefinedStroke.LARGE_FRAMED);
-				continue; // do not increment series
+				continue;
 			}
-
-			chart.getXYPlot().getRenderer().setSeriesPaint(series, color);
 
 			chart.getXYPlot().getRenderer().setDefaultToolTipGenerator(new CustomXYToolTipGenerator() {
 				public String generateToolTip(XYDataset data, int series, int item) {
@@ -242,16 +266,11 @@ public class TimeChartPanel extends ChartPanel implements Scrollable, ScaledComp
 				}
 
 			});
-			series++; // excludes availability from count
 		}
 		// Resource Graph overlays availability and an explicit red over-allocation
 		// series. The latter is empty when all selected resources are within capacity.
-		if (chartInfo.isResourceGraph() && chart.getXYPlot().getDataset(1) != null
-				&& chart.getXYPlot().getDataset(1).getSeriesCount() > 1) {
-			chart.getXYPlot().getRenderer(1).setSeriesPaint(1,
-				ChartHelper.getColorForField(HasTimeDistributedData.OVERALLOCATED));
-			chart.getXYPlot().getRenderer(1).setSeriesStroke(1, PredefinedStroke.LARGE_FRAMED);
-		}
+		if (hasOverallocatedSeries(chart.getXYPlot()))
+			chart.getXYPlot().getRenderer(1).setSeriesStroke(1, ResourceGraphChart.OVERALLOCATED_STROKE);
 
 		chart.getXYPlot().getDomainAxis().setLowerBound(chartInfo.getCoord().getOrigin());
 		chart.getXYPlot().getDomainAxis().setUpperBound(Math.max(chartInfo.getCoord().getEnd(), chartInfo.getCoord().toTime(viewport.getWidth())));

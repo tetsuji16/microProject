@@ -27,13 +27,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.ResourceBundle;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
@@ -44,13 +55,130 @@ import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.formdev.flatlaf.FlatLaf;
+import com.microproject.i18n.Messages;
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.i18n.UsabilityText;
 import com.microproject.ui.theme.MicroProjectThemeTokens;
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.util.Environment;
 
 class FlatLafSupportTest {
+	@Test
+	void japaneseOptionPaneButtonsMatchConfirmationDialogs() throws Exception {
+		assertStandardButtonsMatchConfirmationDialogs(Locale.JAPAN);
+	}
+
+	@Test
+	void englishOptionPaneButtonsMatchConfirmationDialogsWithoutShortcutSuffix() throws Exception {
+		assertStandardButtonsMatchConfirmationDialogs(Locale.US);
+		withLocale(Locale.US, () -> assertEquals(List.of("Yes", "No", "Cancel"),
+				texts(PopupDialogSupport.createConfirmationOptions(JOptionPane.YES_NO_CANCEL_OPTION))));
+	}
+
+	@Test
+	void standardButtonTextsSurviveThemeSwitchAndFollowTheLanguage() throws Exception {
+		withLocale(Locale.JAPAN, () -> {
+			for (boolean dark : new boolean[] { true, false }) {
+				FlatLafSupport.reapplyLookAndFeel(dark);
+				assertEquals("はい(Y)", UIManager.getString("OptionPane.yesButtonText"));
+				assertEquals("キャンセル(C)", UIManager.getString("OptionPane.cancelButtonText"));
+				assertEquals("キャンセル", UIManager.getString("ColorChooser.cancelText"));
+			}
+			Locale.setDefault(Locale.US);
+			Messages.reset(); // as when the application rebuilds the desktop in another language
+			assertEquals("Yes", UIManager.getString("OptionPane.yesButtonText"));
+			assertEquals("Cancel", UIManager.getString("ColorChooser.cancelText"));
+		});
+	}
+
+	@Test
+	void languagesWithoutApplicationWordingKeepTheJdkButtonTexts() throws Exception {
+		withLocale(Locale.GERMANY, () -> {
+			FlatLafSupport.reapplyLookAndFeel(false);
+			assertEquals("Ja", UIManager.getString("OptionPane.yesButtonText", Locale.GERMANY));
+			assertEquals("Abbrechen", UIManager.getString("OptionPane.cancelButtonText", Locale.GERMANY));
+		});
+	}
+
+	@Test
+	void japaneseCancelButtonsUseOneWord() throws Exception {
+		List<String> texts = new ArrayList<>();
+		withLocale(Locale.JAPAN, () -> {
+			FlatLafSupport.reapplyLookAndFeel(false);
+			ResourceBundle client = ResourceBundle.getBundle("com.microproject.i18n.client");
+			texts.add(client.getString("ButtonText.Cancel"));
+			texts.add(client.getString("Text.Cancel"));
+			texts.add(UsabilityText.text("dialog.cancel", "missing"));
+			texts.add(UsabilityText.text("recovery.discard.cancel", "missing"));
+			texts.add(UIManager.getString("OptionPane.cancelButtonText"));
+			texts.add(UIManager.getString("ColorChooser.cancelText"));
+		});
+		Properties copy = new Properties();
+		try (Reader reader = new InputStreamReader(FlatLafSupportTest.class.getResourceAsStream(
+				"/com/microproject/i18n/nativeCodePage/client_ja.properties"), StandardCharsets.UTF_8)) {
+			copy.load(reader);
+		}
+		texts.add(copy.getProperty("ButtonText.Cancel"));
+		texts.add(copy.getProperty("Text.Cancel"));
+		for (String text : texts)
+			assertTrue(text.equals("キャンセル") || text.equals("キャンセル(C)"), texts.toString());
+	}
+
+	private static void assertStandardButtonsMatchConfirmationDialogs(Locale locale) throws Exception {
+		withLocale(locale, () -> {
+			FlatLafSupport.reapplyLookAndFeel(false);
+			List<JButton> confirmation = buttons(
+					PopupDialogSupport.createConfirmationOptions(JOptionPane.YES_NO_CANCEL_OPTION));
+			List<JButton> standard = optionPaneButtons(JOptionPane.YES_NO_CANCEL_OPTION);
+			assertEquals(texts(confirmation.toArray()), texts(standard.toArray()));
+			assertEquals(confirmation.stream().map(JButton::getMnemonic).toList(),
+					standard.stream().map(JButton::getMnemonic).toList());
+			assertEquals(texts(PopupDialogSupport.createConfirmationOptions(JOptionPane.YES_NO_OPTION)),
+					texts(optionPaneButtons(JOptionPane.YES_NO_OPTION).toArray()));
+			assertEquals(List.of(UsabilityText.text("dialog.ok", "missing"), confirmation.get(2).getText()),
+					texts(optionPaneButtons(JOptionPane.OK_CANCEL_OPTION).toArray()));
+		});
+	}
+
+	private static List<JButton> buttons(Object[] options) {
+		return Arrays.stream(options).map(JButton.class::cast).toList();
+	}
+
+	private static List<String> texts(Object[] options) {
+		return buttons(options).stream().map(JButton::getText).toList();
+	}
+
+	private static List<JButton> optionPaneButtons(int optionType) {
+		List<JButton> result = new ArrayList<>();
+		collectButtons(new JOptionPane("message", JOptionPane.QUESTION_MESSAGE, optionType), result);
+		return result;
+	}
+
+	private static void collectButtons(java.awt.Container container, List<JButton> result) {
+		for (java.awt.Component child : container.getComponents()) {
+			if (child instanceof JButton button)
+				result.add(button);
+			else if (child instanceof java.awt.Container nested)
+				collectButtons(nested, result);
+		}
+	}
+
+	private static void withLocale(Locale locale, Runnable body) throws Exception {
+		Locale previous = Locale.getDefault();
+		try {
+			Locale.setDefault(locale);
+			Messages.reset();
+			SwingUtilities.invokeAndWait(body);
+		} finally {
+			Locale.setDefault(previous);
+			Messages.reset();
+		}
+	}
+
 	@Test
 	void initializeUsesNeutralOfficeTitleBarAndProjectGreenRibbonAccent() {
 		FlatLafSupport.initialize();
@@ -198,4 +326,61 @@ class FlatLafSupportTest {
 		}
 	}
 
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void toolTipsStandOutFromTheRibbonAndStayLongEnoughToRead(boolean dark) {
+		FlatLafSupport.initialize();
+		boolean original = ThemeManager.isDark();
+		try {
+			ThemeManager.applyTheme(dark);
+			javax.swing.JToolTip tip = new javax.swing.JToolTip();
+			assertReadable("ToolTip.foreground", "ToolTip.background");
+			assertEquals(UIManager.getColor("ToolTip.background"), tip.getBackground());
+			assertEquals(new java.awt.Insets(5, 9, 5, 9), tip.getInsets());
+			javax.swing.ToolTipManager manager = javax.swing.ToolTipManager.sharedInstance();
+			assertEquals(List.of(500, 100, 12_000),
+				List.of(manager.getInitialDelay(), manager.getReshowDelay(), manager.getDismissDelay()));
+		} finally {
+			ThemeManager.applyTheme(original);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void lookAndFeelAccentsFollowTheThemeInsteadOfFlatLafBlue(boolean dark) {
+		FlatLafSupport.initialize();
+		boolean original = ThemeManager.isDark();
+		try {
+			ThemeManager.applyTheme(dark);
+			for (String key : List.of("Button.default.borderColor", "Button.default.focusedBorderColor",
+					"Button.default.hoverBorderColor", "Button.focusedBorderColor", "Button.hoverBorderColor",
+					"CheckBox.icon.focusedBorderColor", "CheckBox.icon.hoverBorderColor", "CheckBoxMenuItem.selectionBackground",
+					"ComboBox.selectionBackground", "Component.accentColor", "Component.focusedBorderColor", "Component.linkColor",
+					"HelpButton.focusedBorderColor", "List.cellFocusColor", "Menu.selectionBackground", "MenuItem.selectionBackground",
+					"MenuItem.underlineSelectionColor", "PasswordField.selectionBackground", "RadioButtonMenuItem.selectionBackground",
+					"Slider.focusedColor", "TabbedPane.underlineColor", "TabbedPane.inactiveUnderlineColor", "Table.cellFocusColor",
+					"TextArea.selectionBackground", "TextField.selectionBackground", "ToggleButton.tab.underlineColor",
+					"Tree.selectionBorderColor")) {
+				Color color = UIManager.getColor(key);
+				float[] hsb = Color.RGBtoHSB(color.getRed(), color.getGreen(), color.getBlue(), null);
+				assertTrue(hsb[0] * 360 >= 160 && hsb[0] * 360 <= 190, key + " is not the theme's teal: " + color);
+			}
+			if (dark)
+				assertEquals(UIManager.getColor("List.selectionInactiveBackground").getRGB(),
+					UIManager.getColor("Table.selectionInactiveBackground").getRGB());
+			assertReadable("Button.default.foreground", "Button.default.background");
+			for (String component : List.of("TextField", "TextArea", "ComboBox", "Menu", "MenuItem"))
+				assertReadable(component + ".selectionForeground", component + ".selectionBackground");
+		} finally {
+			ThemeManager.applyTheme(original);
+		}
+	}
+
+	private static void assertReadable(String foreground, String background) {
+		double first = ColorLuminance.relativeLuminance(UIManager.getColor(foreground));
+		double second = ColorLuminance.relativeLuminance(UIManager.getColor(background));
+		double contrast = (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+		assertTrue(contrast >= 4.5, foreground + " on " + background + ": " + contrast);
+	}
 }

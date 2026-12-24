@@ -47,8 +47,15 @@ public final class GuiAcceptanceSupport {
 	 * double-click, which opens Task Information (MSP behavior).
 	 */
 	public static void awaitMultiClickIntervalElapsed(Robot robot) {
+		awaitMultiClickIntervalSince(robot, System.nanoTime());
+	}
+
+	/** Waits only for the part of the double-click interval that has not passed since {@code lastClickNanos}. */
+	public static void awaitMultiClickIntervalSince(Robot robot, long lastClickNanos) {
 		Object interval = Toolkit.getDefaultToolkit().getDesktopProperty("awt.multiClickInterval");
-		robot.delay((interval instanceof Integer millis ? millis.intValue() : 500) + 100);
+		long millis = (interval instanceof Integer value ? value : 500) + 100L;
+		long remaining = millis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastClickNanos);
+		if (remaining > 0) robot.delay((int) remaining);
 	}
 
 	public static void await(BooleanSupplier condition, String message) throws Exception {
@@ -192,14 +199,29 @@ public final class GuiAcceptanceSupport {
 		robot.keyPress(KeyEvent.VK_ALT);
 		robot.keyRelease(KeyEvent.VK_ALT);
 		robot.mouseMove(activationPoint.x, activationPoint.y);
+		// Two activations in a row must not become one double click. Windows answers a double click on
+		// the top edge of a window by stretching it to the height of the screen (#3070).
+		awaitMultiClickIntervalSince(robot, lastActivationClick);
+		java.awt.Rectangle boundsBeforeClick = window.getBounds();
+		long sincePreviousClick = System.nanoTime() - lastActivationClick;
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		lastActivationClick = System.nanoTime();
 		if (System.nanoTime() >= deadline)
 			throw new AssertionError(description + " physical activation exceeded its existing deadline");
-		awaitRenderedWindow(window, visibleContent, robot, description, deadline);
+		try {
+			awaitRenderedWindow(window, visibleContent, robot, description, deadline);
+		} catch (AssertionError notReady) {
+			throw new AssertionError(notReady.getMessage() + "; activation click at " + activationPoint + ", "
+				+ TimeUnit.NANOSECONDS.toMillis(sincePreviousClick) + " ms after the previous one, window bounds "
+				+ boundsBeforeClick + " -> " + window.getBounds(), notReady);
+		}
 	}
 
-	private static Point captionActivationPoint(Window window) {
+	private static long lastActivationClick = System.nanoTime() - TimeUnit.MINUTES.toNanos(1);
+
+	/** A point on the title bar that only activates the window: no button or field is there. Call it on the EDT. */
+	public static Point captionActivationPoint(Window window) {
 		List<JComponent> captionTargets = new ArrayList<>();
 		collectCaptionTargets(window, captionTargets);
 		JComponent target = captionTargets.stream()

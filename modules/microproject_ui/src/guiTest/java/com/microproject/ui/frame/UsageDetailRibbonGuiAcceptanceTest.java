@@ -10,6 +10,7 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBou
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
@@ -18,12 +19,14 @@ import java.awt.Rectangle;
 import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
 
+import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
 import javax.swing.JCheckBox;
 import javax.swing.JCheckBoxMenuItem;
@@ -40,6 +43,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.exchange.MicrosoftImporter;
 import com.microproject.field.Field;
+import com.microproject.ui.theme.ThemeManager;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourcePool;
@@ -63,7 +68,6 @@ import com.microproject.util.UiServices;
 class UsageDetailRibbonGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private RibbonDisplayMode previousRibbonDisplayMode;
 
@@ -75,19 +79,16 @@ class UsageDetailRibbonGuiAcceptanceTest {
 			if (manager != null) manager.cleanUp();
 			if (window != null) window.dispose();
 		});
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		if (previousRibbonDisplayMode != null) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 	}
 
 	@Test
 	void costToggleLastRowGuardAndAddDetailsDialogWorkOnTaskUsage() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for usage ribbon coverage.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		showProject(project());
 		Robot robot = new GuiRobot();
@@ -142,13 +143,75 @@ class UsageDetailRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void selectedSplitButtonIsHighlightedAsOneControlInBothThemes() throws Exception {
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for ribbon coverage.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		boolean wasDark = ThemeManager.isDark();
+		try {
+			ThemeManager.applyTheme(false);
+			showProject(project());
+			Robot robot = new GuiRobot();
+			robot.setAutoDelay(45);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
+				"project window did not become visible");
+			AbstractButton viewTab = GuiAcceptanceSupport.findShowingButtonByText(window,
+				ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+			click(robot, screenBounds(viewTab));
+			GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab click did not select the View ribbon");
+			clickCommand(robot, "RibbonTaskUsageDetail");
+			for (boolean dark : new boolean[] { false, true }) {
+				ThemeManager.applyTheme(dark);
+				String theme = dark ? "dark" : "light";
+				AbstractButton usage = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTaskUsageDetail");
+				GuiAcceptanceSupport.await(() -> onEdt(usage::isSelected), "Task Usage is not shown as selected");
+				Rectangle bounds = screenBounds(usage);
+				Rectangle arrow = onEdt(() -> FlatUiSupport.ribbonSplitArrowBounds(usage));
+				Point arrowEnd = new Point(bounds.x + arrow.x + arrow.width - 4, bounds.y + arrow.y + arrow.height - 5);
+				Color selected = onEdt(() -> FlatUiSupport.commandButtonSelectedBackground(usage));
+				robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + 300);
+				robot.waitForIdle();
+				GuiAcceptanceSupport.await(() -> selected.equals(robot.getPixelColor(arrowEnd.x, arrowEnd.y))
+					&& selected.equals(robot.getPixelColor(bounds.x + 4, bounds.y + 4)),
+					"the selected color must cover the body and the arrow side: " + theme);
+				captureRibbon(robot, theme + "-selected");
+				robot.mouseMove(bounds.x + bounds.width / 3, bounds.y + bounds.height / 2);
+				robot.waitForIdle();
+				captureRibbon(robot, theme + "-body-hovered");
+				robot.mouseMove(arrowEnd.x, arrowEnd.y);
+				robot.waitForIdle();
+				captureRibbon(robot, theme + "-arrow-hovered");
+				robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+				robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+				GuiAcceptanceSupport.await(() -> onEdt(() -> Boolean.TRUE.equals(
+					usage.getClientProperty(FlatUiSupport.POPUP_OPEN_PROPERTY))), "the arrow did not open its menu");
+				captureRibbon(robot, theme + "-menu-open");
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+				GuiAcceptanceSupport.await(() -> onEdt(() -> !Boolean.TRUE.equals(
+					usage.getClientProperty(FlatUiSupport.POPUP_OPEN_PROPERTY))), "Escape did not close the menu");
+			}
+		} finally {
+			ThemeManager.applyTheme(wasDark);
+		}
+	}
+
+	private void captureRibbon(Robot robot, String name) throws Exception {
+		Rectangle bounds = onEdt(() -> window.getBounds());
+		Path directory = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts"));
+		Files.createDirectories(directory);
+		ImageIO.write(robot.createScreenCapture(new Rectangle(bounds.x + 8, bounds.y, bounds.width - 16, 260)), "png",
+			directory.resolve("split-button-" + name + ".png").toFile());
+	}
+
+	@Test
 	void robotTogglesUsageGridlinesOnTopAndSplitWithoutChangingTheOtherPane() throws Exception {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for usage gridlines.");
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Project project = project();
 		var resource = project.getResourcePool().createScriptedResource();
@@ -172,7 +235,6 @@ class UsageDetailRibbonGuiAcceptanceTest {
 	@Test
 	void firstNativeSaveAsPersistsUsageGridlinesForNewAndImportedDocuments(@TempDir Path temp) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Save As.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		for (boolean imported : new boolean[] { false, true }) {
 			Project project = imported ? importedUsageProject(temp) : project();

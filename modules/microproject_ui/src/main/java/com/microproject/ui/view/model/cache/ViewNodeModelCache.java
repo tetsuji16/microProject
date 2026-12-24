@@ -319,13 +319,13 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	}
 
 	@Override
-	public List<Node> newNodesAfter(Node node, int count) {
+	public List<Node> newNodesBefore(Node node, int count) {
 		if (node == null || count < 1 || !isNodeEligibleForNew(node) || !isAllowedAction(node, false))
 			return List.of();
 		Node parent = getModel().getParent(node);
 		if (parent == null)
 			return List.of();
-		return getModel().newNodes(parent, parent.getIndex(node) + 1, count, NodeModel.NORMAL);
+		return getModel().newNodes(parent, parent.getIndex(node), count, NodeModel.NORMAL);
 	}
 
 	public void newNode(List<?> nodes) {
@@ -497,15 +497,6 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 		if (!isAllowedAction(nodes,false)) return;
 		List<Node> validNodes=validBaseNodes(nodes);
 		if (validNodes.size()>0) getModel().indent(validNodes,-1,NodeModel.NORMAL);
-	}
-
-	private int getLastNormalRow(){
-        for (int i=visibleNodes.getSize()-1;i>=0;i--){
-        	GraphicNode current=visibleNodes.getElementAt(i);
-	        if (!current.isVoid())
-	            return i;
-	    }
-        return -1;
 	}
 
 	public int getLevel(GraphicNode node){

@@ -34,7 +34,7 @@ import com.microproject.algorithm.DoubleValue;
  */
 public abstract class AbstractContourBucket
 		implements Comparator<AbstractContourBucket>, DoubleValue, Cloneable, Serializable {
-	static final long serialVersionUID = -961372350672424649L;//-1664394457689132915L;
+	static final long serialVersionUID = -961372350672424649L;
 	public abstract long getBucketDuration(long assignmentDuration);
 	public abstract double weightedSum();
 	protected double units = 1.0;

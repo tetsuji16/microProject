@@ -663,22 +663,6 @@ public class CriticalPath implements SchedulingAlgorithm {
 		(project).fireScheduleChanged(this, ScheduleEvent.SCHEDULE);
 	}
 
-	private boolean updating = false;
-	private synchronized CriticalPathFields getOrClearUpdater(boolean get) {
-		if (get) {
-			if (updating){
-				logger.fine("interrupting update thread");
-				fieldUpdater.interrupt(); // interrupt existing thread
-				fieldUpdater = CriticalPathFields.getInstance(this,project); // make new one
-			}
-			updating = true;
-			return fieldUpdater;
-		} else {
-			updating = false;
-			return null;
-
-		}
-	}
 	
 	/**
 	 * Respond to object create/delete events

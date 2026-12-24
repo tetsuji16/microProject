@@ -18,7 +18,6 @@ dependencies {
 	// through the core module.
 	implementation(libs.commons.lang3)
 	implementation(libs.commons.text)
-	implementation(libs.forms)
 	implementation(libs.flatlaf)
 	implementation(libs.flatlaf.extras)
 	// Approved exception to the dependency policy (issue #1978): the date
@@ -31,7 +30,7 @@ dependencies {
 	implementation(libs.poi)
 	implementation(libs.poi.ooxml)
 	implementation(libs.slf4j.api)
-	implementation(libs.slf4j.simple)
+	implementation(libs.slf4j.jdk14)
     testImplementation(platform(libs.junit.bom))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation(project(mapOf("path" to ":microproject_core", "configuration" to "testSupportElements")))
@@ -47,29 +46,14 @@ application {
 
 tasks.named<CreateStartScripts>("startScripts") {
     doLast {
-        val scriptDir = requireNotNull(outputDir) { "startScripts outputDir must be configured" }
-        val scriptName = requireNotNull(applicationName) { "startScripts applicationName must be configured" }
-        val candidates = listOf(scriptName, "$scriptName.bat")
-        for (candidate in candidates) {
-            val scriptFile = scriptDir.resolve(candidate)
-            if (!scriptFile.isFile) continue
-            val original = scriptFile.readText(Charsets.UTF_8)
-            val isWindows = candidate.endsWith(".bat")
-            val prefix = if (isWindows) "%APP_HOME%\\lib\\" else "\$APP_HOME/lib/"
-            // microproject_ui.jar contains the compatibility DefaultFormBuilder.
-            // It must precede the bundled JGoodies jars, which expose an older
-            // binary-incompatible implementation of the same class.
-            val separator = if (isWindows) ";" else ":"
-            val classpathValue = "${prefix}microproject_ui.jar${separator}${prefix}jgoodies-forms-1.9.0.jar${separator}${prefix}*"
-            val updated = original.replace(Regex("""(?m)^set CLASSPATH=.*$""")) {
-                "set CLASSPATH=$classpathValue"
-            }.replace(Regex("""(?m)^CLASSPATH=.*$""")) {
-                "CLASSPATH=$classpathValue"
-            }
-            if (updated != original) {
-                scriptFile.writeText(updated, Charsets.UTF_8)
-            }
-        }
+        // cmd.exe stops at a command line of 8191 characters. Naming every jar passes that
+        // limit once the install folder's path is about 110 characters long, so the Windows
+        // script uses the wildcard. The Unix script keeps the list that Gradle writes.
+        val script = windowsScript
+        val original = script.readText(Charsets.UTF_8)
+        val classpathLine = Regex("""(?m)^set CLASSPATH=.*$""")
+        check(classpathLine.containsMatchIn(original)) { "No CLASSPATH line in $script" }
+        script.writeText(original.replace(classpathLine) { "set CLASSPATH=%APP_HOME%\\lib\\*" }, Charsets.UTF_8)
     }
 }
 
@@ -91,15 +75,13 @@ tasks.test {
     enabled = true
     useJUnitPlatform()
     // The full UI unit suite has exhausted Gradle's default test-worker heap on
-    // hosted Linux (#2201), macOS (#2227) and Windows (#2353). Keep application, daemon and GUI workers unchanged.
+    // hosted Linux (#2201), macOS (#2227) and Windows (#2353), and on local machines.
+    // Keep application, daemon and GUI workers unchanged.
+    maxHeapSize = "768m"
     val ciRunnerOs = providers.environmentVariable("RUNNER_OS").orNull
-    if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
-        && (ciRunnerOs == "Linux" || ciRunnerOs == "macOS" || ciRunnerOs == "Windows")) {
-        maxHeapSize = "768m"
-        doFirst {
-            logger.lifecycle("$ciRunnerOs CI UI unit-test worker max heap: $maxHeapSize")
-        }
-    }
+    val runEnvironment = if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" && ciRunnerOs != null) "$ciRunnerOs CI" else "local"
+    val heapMessage = "$runEnvironment UI unit-test worker max heap: $maxHeapSize"
+    doFirst { logger.lifecycle(heapMessage) }
     systemProperty("java.awt.headless", "true")
     systemProperty("java.util.prefs.PreferencesFactory", "com.microproject.ui.testsupport.InMemoryPreferencesFactory")
     // UiInputArchitectureTest reads the input-route inventory, so an edit to the
@@ -168,10 +150,7 @@ fun Test.configureGuiRun(onlyClass: String?) {
     enabled = true
     dependsOn(tasks.installDist)
     testClassesDirs = guiTestSourceSet.output.classesDirs
-	// The installed desktop launcher intentionally puts microproject_ui.jar before
-	// jgoodies-forms so the bundled DefaultFormBuilder compatibility shim wins.
-	// Keep the GUI acceptance runtime in that same order; otherwise dialog tests
-	// exercise the incompatible library class rather than the shipped application.
+	// Run GUI acceptance against the packaged jar, as the installed launcher does.
 	classpath = files(tasks.jar).plus(guiTestSourceSet.runtimeClasspath)
 	useJUnitPlatform()
 	val guiTestSuite = providers.gradleProperty("guiTestSuite").orElse("full").get()
@@ -328,7 +307,10 @@ fun Test.configureGuiRun(onlyClass: String?) {
     inputs.property("guiScenarioDir", guiScenarioDir ?: "default")
     if (guiScenarioDir != null)
         systemProperty("microproject.gui.scenarioDir", rootProject.file(guiScenarioDir).absolutePath)
-    mustRunAfter(tasks.test)
+    // GUI tests need the desktop and its timing to themselves, so no module's unit tests may overlap them.
+    mustRunAfter(rootProject.subprojects.map { "${it.path}:test" })
+    // The invocation id and contention marker above must be new for every run.
+    notCompatibleWithConfigurationCache("computes a per-invocation id while it is configured")
 }
 
 tasks.register<Test>("guiTest") {
@@ -339,6 +321,7 @@ tasks.register<Test>("guiTest") {
 
 tasks.register("guiTestShardPlan") {
 	group = "verification"
+	notCompatibleWithConfigurationCache("calls script functions at execution time")
 	description = "Prints how -PguiTestShard=k/N splits the full GUI suite (-PguiTestShardCount=N, default 4)."
 	val shardCount = providers.gradleProperty("guiTestShardCount").orElse("4").get().toInt()
 	val excludeSoak = providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false").get().toBooleanStrict()
@@ -387,4 +370,5 @@ tasks.register<JavaExec>("guiRunReport") {
     mainClass.set("com.microproject.ui.testsupport.GuiRunReport")
     argumentProviders.add(CommandLineArgumentProvider { listOf(guiTestArtifactsDirectory.get()) })
     dependsOn(guiTestSourceSet.classesTaskName)
+    notCompatibleWithConfigurationCache("reads script properties at execution time")
 }

@@ -212,6 +212,13 @@ successful export as a native save. MPO continues to carry native data.
   365/Project 2024 editions, other builds, calendar exceptions, and other
   constructs not represented in the fixtures remain unverified; these are
   not broad MSP parity claims.
+- MPP read, tasks without resources: Project stores a placeholder assignment
+  whose Work is duration-based (8 hours per day) and a task Work of 0 hours. An
+  unsplit leaf task now opens with the task Work from the file, as the MSPDI path
+  already did (#2900); `MpxExportTrackingTest.mppTasksWithoutResourcesOpenWithTheTaskWorkMicrosoftProjectStored`
+  checks the Project 2019 MPP against Project 2019's own MSPDI save and the MPP9
+  `splits9a.mpp` Task 1. Split tasks without resources still take the
+  placeholder's work ([#2901](https://github.com/tetsuji16/microProject/issues/2901)).
 - MPP write is experimental. Desktop round-trip evidence remains open. MPO is native;
   MPP read/import is a separate direction.
 - XML: import/export supports task baselines 0–10 for start, finish, duration,

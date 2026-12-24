@@ -40,7 +40,6 @@ import java.time.ZoneOffset;
 import java.util.Locale;
 
 import javax.swing.JPanel;
-import javax.swing.UIManager;
 
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.gantt.GanttParams;
@@ -75,7 +74,6 @@ public class TimeScaleComponent extends JPanel {
 
 		setPreferredSize(new Dimension(0,h));
 		FlatUiSupport.applyTableHeaderStyle(this);
-		setBorder(UIManager.getBorder ("TableHeader.cellBorder"));
 	}
 
 
@@ -102,7 +100,7 @@ public class TimeScaleComponent extends JPanel {
 		double x0,w;
 		if (clipping){
 			x0=clipBounds.getX();
-			w=clipBounds.getWidth();//getWidth();
+			w=clipBounds.getWidth();
 			GraphicManager manager = GraphicManager.getInstance();
 			if (manager != null) {
 				manager.getLafManager().paintTimeScale(g2, clipBounds.x, 0,clipBounds.width,d.height, new Shape[]{
@@ -123,7 +121,7 @@ public class TimeScaleComponent extends JPanel {
 
 
 		TimeIterator i=coord.getTimeIterator(x0,x0+w);
-		g2.setFont(/*UIManager.getFont("TableHeader.cellFont")*/font);
+		g2.setFont(font);
 		FontRenderContext context = g2.getFontRenderContext();
 
 		long start=-1;
@@ -146,14 +144,14 @@ public class TimeScaleComponent extends JPanel {
 			LineMetrics metrics=font.getLineMetrics(text,context);
 			double bottomLabelX = x1 + 2;
 			double bottomLabelWidth = font.getStringBounds(text, context).getWidth();
-			if (canPaintLabel(bottomLabelX, bottomLabelWidth, lastBottomLabelEnd)) {
+			if (canPaintLabel(bottomLabelX, bottomLabelWidth, x2, lastBottomLabelEnd)) {
 				g2.setColor(textColor);
 				g2.drawString(text,(int)bottomLabelX,((int)h)-metrics.getDescent()-metrics.getLeading());
 				lastBottomLabelEnd = bottomLabelX + bottomLabelWidth;
 			}
 
 			if (interval.getText2()!=null){
-				double X1=/*Math.round(*/coord.toX(interval.getStart2())/*)*/; //round for TimeSpreadSheet
+				double X1=coord.toX(interval.getStart2()); //round for TimeSpreadSheet
 				double X2=coord.toX(interval.getEnd2());
 
 				g2.setColor(lineColor);
@@ -163,7 +161,7 @@ public class TimeScaleComponent extends JPanel {
 				metrics=font.getLineMetrics(text,context);
 				double topLabelX = X1 + 2;
 				double topLabelWidth = font.getStringBounds(text, context).getWidth();
-				if ((clipping||((int)X1+2>=x0)) && canPaintLabel(topLabelX, topLabelWidth, lastTopLabelEnd)){
+				if ((clipping||((int)X1+2>=x0)) && canPaintLabel(topLabelX, topLabelWidth, X2, lastTopLabelEnd)){
 					g2.setColor(textColor);
 					g2.drawString(text,(int)topLabelX,((int)h)/2-metrics.getDescent()-metrics.getLeading());
 					lastTopLabelEnd = topLabelX + topLabelWidth;
@@ -176,9 +174,15 @@ public class TimeScaleComponent extends JPanel {
 
 	}
 
-	/** Returns whether a timescale label can be painted without colliding with its predecessor. */
-	static boolean canPaintLabel(double x, double width, double previousEnd) {
-		return width > 0.0d && x >= previousEnd + 4.0d;
+	/**
+	 * Returns whether a timescale label can be painted without colliding with its predecessor.
+	 * A label that fits its own cell needs no extra gap: the grid line separates it from the
+	 * next one, and asking for a gap would leave out every second weekday.
+	 */
+	static boolean canPaintLabel(double x, double width, double cellEnd, double previousEnd) {
+		if (width <= 0.0d)
+			return false;
+		return x >= previousEnd + (x + width <= cellEnd ? 0.0d : 4.0d);
 	}
 
 	public static String formatCalendarLabel(String label, long start, long end, boolean upper) {

@@ -33,7 +33,7 @@ package com.microproject.node.summaries;
  * {@link ClassCastException} as before, and a tie keeps the value summarized first.
  */
 public abstract class ComparableSummaryVisitor extends SummaryVisitor {
-	protected Comparable summary;
+	protected Comparable<?> summary;
 
 	public ComparableSummaryVisitor() {
 		super();

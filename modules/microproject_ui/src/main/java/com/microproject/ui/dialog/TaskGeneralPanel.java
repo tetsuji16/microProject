@@ -35,6 +35,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSeparator;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.dialog.util.ComponentFactory;
 import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat;
@@ -50,12 +51,18 @@ final class TaskGeneralPanel {
 	private final BarColorEditorPanel barColorEditor;
 	private final JCheckBox inactiveTask;
 
-	TaskGeneralPanel(Component owner, FieldComponentMap fields, Task task, BarFormat barFormat,
+	TaskGeneralPanel(Component owner, FieldComponentMap fields, JComponent nameField, Task task, BarFormat barFormat,
 			GanttRenderer.DisplayedBarColors displayedColors, Consumer<Boolean> inactiveTaskChange) {
 		component = new JPanel(new GridBagLayout());
-		component.setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 12, 10, 12));
+		component.setBorder(javax.swing.BorderFactory.createEmptyBorder(9, 9, 9, 9));
 		int row = 0;
-		addField(fields, "Field.name", 0, row++, 0, 4);
+		// The other tabs show the same panel at the same place, so the name does not move when the tab changes.
+		GridBagConstraints name = constraints(0, row++);
+		name.gridwidth = 4;
+		name.anchor = GridBagConstraints.NORTHWEST;
+		name.insets = new Insets(0, 0, 6, 0);
+		name.ipady = 0;
+		component.add(nameField, name);
 		addField(fields, "Field.duration", ComponentFactory.SOMETIMES_READ_ONLY, row, 0, 2);
 		addField(fields, "Field.estimated", 0, row++, 2, 2);
 		addField(fields, "Field.percentComplete", ComponentFactory.SOMETIMES_READ_ONLY, row, 0, 2);
@@ -81,6 +88,8 @@ final class TaskGeneralPanel {
 		addSection(Messages.getString("TaskInformationDialog.BarColor"), row++);
 		barColorEditor = new BarColorEditorPanel(owner, barFormat, displayedColors,
 				task.isMilestone(), task.isSummary(), null);
+		// The section line and the panel border already separate the editor above and below.
+		barColorEditor.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 0, 0));
 		GridBagConstraints constraints = constraints(0, row);
 		constraints.gridwidth = 4;
 		constraints.weightx = 1.0;
@@ -131,8 +140,8 @@ final class TaskGeneralPanel {
 			return;
 		}
 		GridBagConstraints label = constraints(column, row);
-		label.anchor = GridBagConstraints.EAST;
-		component.add(new JLabel(fields.getLabel(fieldId) + ":"), label);
+		label.anchor = GridBagConstraints.WEST;
+		component.add(new JLabel(FlatUiSupport.fieldLabel(fields.getLabel(fieldId))), label);
 		GridBagConstraints value = constraints(column + 1, row);
 		value.gridwidth = Math.max(1, width - 1);
 		value.weightx = 1.0;
@@ -157,7 +166,7 @@ final class TaskGeneralPanel {
 		constraints.gridx = x;
 		constraints.gridy = y;
 		// Preserve vertical breathing room so Japanese glyphs do not touch adjacent rows.
-		constraints.insets = new Insets(6, 4, 6, 8);
+		constraints.insets = new Insets(6, x == 0 ? 0 : 4, 6, 8);
 		constraints.ipady = 2;
 		return constraints;
 	}

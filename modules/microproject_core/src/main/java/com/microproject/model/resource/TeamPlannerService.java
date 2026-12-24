@@ -35,6 +35,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.microproject.collaboration.CollaborationLockUnavailableException;
+import com.microproject.i18n.Messages;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.availability.DatedResourceCapacity;
@@ -408,11 +409,20 @@ public final class TeamPlannerService {
 		}, true, calendar);
 	}
 
-	    public static String displayName(Resource resource) {
+	/**
+	 * Whether a pool resource is only the saved copy of the unassigned placeholder, which earlier versions wrote
+	 * into the resource list. It stands for the same work as the unassigned row.
+	 */
+	public static boolean isUnassignedPlaceholder(Resource resource) {
+		return resource == ResourceImpl.getUnassignedInstance() || resource.getAssignments().isEmpty()
+			&& Messages.getString("Text.Unassigned").equals(resource.getName());
+	}
+
+	public static String displayName(Resource resource) {
 		if (resource == null || resource == ResourceImpl.getUnassignedInstance()) {
-			return "Unassigned";
+			return Messages.getString("Text.Unassigned");
 		}
 		String name = resource.getName();
-		return name == null || name.isBlank() ? "Unnamed resource" : name;
+		return name == null || name.isBlank() ? Messages.getString("Text.UnnamedResource") : name;
 	}
 }

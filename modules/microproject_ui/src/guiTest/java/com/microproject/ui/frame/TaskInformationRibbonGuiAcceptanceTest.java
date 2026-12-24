@@ -194,6 +194,7 @@ import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatLafSupport;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
 import com.microproject.util.UiServices;
@@ -211,7 +212,6 @@ import com.microproject.ui.util.SwingAlertPresenter;
 class TaskInformationRibbonGuiAcceptanceTest {
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private boolean previousBatchMode;
@@ -328,7 +328,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			timesheetFieldLogger.removeHandler(timesheetFieldHandler);
 		if (timesheetFieldLogger != null)
 			timesheetFieldLogger.setLevel(previousTimesheetFieldLoggerLevel);
-		Environment.setRibbonUI(previousRibbonUi);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClientSide);
 		Environment.setBatchMode(previousBatchMode);
@@ -358,6 +357,367 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return total;
 	}
 
+	@Test
+	void fontMenusPreserveTaskSelectionThroughCancelAndUndo() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Font selection", undo), undo);
+		project.initialize(false, false);
+		var first = project.createScriptedTask();
+		first.setName("Font first");
+		first.setFontSize(14);
+		var second = project.createScriptedTask();
+		second.setName("Font second");
+		second.setFontSize(14);
+		var control = project.createScriptedTask();
+		control.setName("Font untouched");
+		control.setFontSize(10);
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int column = nameColumn(sheet);
+		int firstRow = rowForTask(sheet, first);
+		int secondRow = rowForTask(sheet, second);
+		int controlRow = rowForTask(sheet, control);
+		clickUntilSelected(robot, window, sheet, firstRow, column);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, secondRow, column));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		var before = fontSelectionState(sheet, firstRow, secondRow, controlRow, column);
+		var popup = openTestFontSize(robot);
+		assertEquals(before, fontSelectionState(sheet, firstRow, secondRow, controlRow, column),
+			"opening the font menu must preserve selection and active cell");
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "Esc must close the font menu");
+		assertEquals(before, fontSelectionState(sheet, firstRow, secondRow, controlRow, column),
+			"Esc must preserve selection and active cell without reselecting");
+		assertFalse(undo.canUndo(), "dismissing the menu must not edit the document");
+		var shown = openTestFontSize(robot);
+		var size = new java.util.concurrent.atomic.AtomicReference<AbstractButton>();
+		SwingUtilities.invokeAndWait(() -> size.set(java.util.Arrays.stream(shown.getComponents())
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> "20".equals(button.getText()) && button.isShowing()).findFirst().orElseThrow()));
+		click(robot, size.get());
+		assertFontSizes(first, second, control, 20);
+		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
+		assertFontSizes(first, second, control, 14);
+		assertFalse(undo.canUndo(), "one Undo must restore both targets without touching the third");
+	}
+
+	@Test
+	void consecutiveFontChangesKeepTheSelection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Consecutive fonts", undo), undo);
+		project.initialize(false, false);
+		var first = project.createScriptedTask();
+		first.setName("Font first");
+		first.setFontSize(14);
+		var second = project.createScriptedTask();
+		second.setName("Font second");
+		second.setFontSize(14);
+		var control = project.createScriptedTask();
+		control.setName("Font untouched");
+		control.setFontSize(10);
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int column = nameColumn(sheet);
+		int firstRow = rowForTask(sheet, first);
+		int secondRow = rowForTask(sheet, second);
+
+		// One cell. The table is clicked once; every later change must reach the same cell.
+		clickUntilSelected(robot, window, sheet, firstRow, column);
+		var oneCell = selectionState(sheet);
+		chooseFontMenuItem(robot, "RibbonFontSize", "20");
+		assertEquals(List.of(20, 14, 10), fontSizes(first, second, control));
+		assertEquals(oneCell, selectionState(sheet), "the first size change must keep the selected cell");
+		chooseFontMenuItem(robot, "RibbonFontSize", "24");
+		assertEquals(List.of(24, 14, 10), fontSizes(first, second, control));
+		assertEquals(oneCell, selectionState(sheet), "the second size change must keep the selected cell");
+		String family = chooseFontMenuItem(robot, "RibbonFontName", null);
+		assertEquals(family, first.getFontFamily());
+		assertEquals(oneCell, selectionState(sheet), "the font name change must keep the selected cell");
+		chooseFontMenuItem(robot, "RibbonFontSize", "14");
+		assertEquals(List.of(14, 14, 10), fontSizes(first, second, control));
+		assertEquals(oneCell, selectionState(sheet), "a size change after a font name change must keep the selected cell");
+
+		// Two rows.
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, secondRow, column));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		var twoRows = selectionState(sheet);
+		chooseFontMenuItem(robot, "RibbonFontSize", "20");
+		assertEquals(List.of(20, 20, 10), fontSizes(first, second, control));
+		assertEquals(twoRows, selectionState(sheet), "the first size change must keep both rows");
+		chooseFontMenuItem(robot, "RibbonFontSize", "24");
+		assertEquals(List.of(24, 24, 10), fontSizes(first, second, control));
+		assertEquals(twoRows, selectionState(sheet), "the second size change must keep both rows");
+	}
+
+	/** The selected rows must stay highlighted on the screen after a font change, not only in the selection model. */
+	@Test
+	void fontChangesKeepTheSelectionVisibleOnTheScreen() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Visible selection", undo), undo);
+		project.initialize(false, false);
+		var first = project.createScriptedTask();
+		first.setName("設計");
+		var second = project.createScriptedTask();
+		second.setName("レビュー");
+		project.createScriptedTask().setName("対象外");
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int column = nameColumn(sheet);
+		int firstRow = rowForTask(sheet, first);
+		int secondRow = rowForTask(sheet, second);
+		clickUntilSelected(robot, window, sheet, firstRow, column);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, secondRow, column));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		List<String> problems = new ArrayList<>();
+		checkHighlight(robot, sheet, firstRow, secondRow, column, "0-selected", problems);
+		int step = 1;
+		for (String[] change : new String[][] { { "RibbonFontSize", "14" }, { "RibbonFontName", null }, { "RibbonFontSize", "20" } }) {
+			chooseFontMenuItem(robot, change[0], change[1]);
+			checkHighlight(robot, sheet, firstRow, secondRow, column, step++ + "-" + change[0], problems);
+		}
+		SwingUtilities.invokeAndWait(() -> {
+			java.awt.Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (owner != sheet) problems.add("focus is on " + (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
+		});
+		press(robot, KeyEvent.VK_DOWN);
+		robot.waitForIdle();
+		robot.delay(300);
+		SwingUtilities.invokeAndWait(() -> {
+			if (sheet.getSelection().getActiveRow() != secondRow + 1)
+				problems.add("Down moved the active cell to row " + sheet.getSelection().getActiveRow() + " instead of " + (secondRow + 1));
+		});
+		assertEquals(List.of(), problems);
+	}
+
+	/** Buttons, galleries and dialogs opened with the mouse end with the focus in the table; the keyboard route stays in the ribbon. */
+	@Test
+	void ribbonCommandsReturnTheFocusToTheTable() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Ribbon gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Focus return", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		task.setName("Focus task");
+		project.createScriptedTask().setName("Next task");
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
+		List<String> problems = new ArrayList<>();
+		AbstractButton tab = UiComponentWalker.flatten(window).stream()
+			.filter(javax.swing.JToggleButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> button.isShowing() && button.isSelected() && button.getName() != null
+				&& button.getName().startsWith("microProjectRibbonTab-")).findFirst().orElseThrow();
+		click(robot, tab);
+		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
+		// On a wide window Bold is on the ribbon itself; the menu of a collapsed group stays open after a toggle.
+		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.MAXIMIZED_BOTH));
+		robot.waitForIdle();
+		robot.delay(500);
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonBold"));
+		assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length, "this screen is too narrow to show Bold on the ribbon");
+		checkFocus(robot, sheet, "Bold", problems);
+		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.NORMAL));
+		robot.waitForIdle();
+		robot.delay(500);
+		applyPhysicalMoreColors(robot, "RibbonFontColor", 0x336699);
+		checkFocus(robot, sheet, "More Colors", problems);
+
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInformation"));
+		GuiAcceptanceSupport.await(() -> showingDialog() != null, "Task Information did not open");
+		Dialog dialog = showingDialog();
+		robot.waitForIdle();
+		robot.delay(300);
+		SwingUtilities.invokeAndWait(() -> {
+			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (owner == null || SwingUtilities.getWindowAncestor(owner) != dialog)
+				problems.add("Task Information is open, but the focus is on " + owner);
+		});
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Esc did not close Task Information");
+		checkFocus(robot, sheet, "Task Information", problems);
+
+		AbstractButton group = UiComponentWalker.flatten(window).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> button.isShowing() && Boolean.TRUE.equals(button.getClientProperty(
+				com.microproject.ui.ribbon.ModernRibbonPanel.BAND_PROXY_PROPERTY)))
+			.findFirst().orElseThrow(() -> new AssertionError("this window width shows no collapsed ribbon group"));
+		assertTrue(requestFocus(group), "a collapsed group must take the keyboard focus");
+		GuiAcceptanceSupport.await(group::isFocusOwner, "the collapsed group did not get the focus");
+		press(robot, KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length > 0,
+			"Space did not open the collapsed group");
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"Esc did not close the collapsed group");
+		checkFocus(robot, group, "Collapsed group with the keyboard", problems);
+		assertEquals(List.of(), problems);
+	}
+
+	private static Dialog showingDialog() {
+		return java.util.Arrays.stream(Window.getWindows()).filter(Dialog.class::isInstance).map(Dialog.class::cast)
+			.filter(Dialog::isShowing).findFirst().orElse(null);
+	}
+
+	private static void checkFocus(Robot robot, Component expected, String step, List<String> problems) throws Exception {
+		robot.waitForIdle();
+		robot.delay(300);
+		SwingUtilities.invokeAndWait(() -> {
+			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (owner != expected) problems.add(step + ": the focus is on "
+				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
+		});
+	}
+
+	private void checkHighlight(Robot robot, SpreadSheet sheet, int firstRow, int secondRow, int column, String step,
+			List<String> problems) throws Exception {
+		robot.waitForIdle();
+		robot.delay(300);
+		com.microproject.ui.testsupport.DialogScreenshotArtifacts.captureScreen(window.getBounds(), "font-selection-" + step);
+		for (int row : new int[] { firstRow, secondRow }) {
+			var spot = new java.util.concurrent.atomic.AtomicReference<java.awt.Point>();
+			var expected = new java.util.concurrent.atomic.AtomicReference<java.awt.Color>();
+			SwingUtilities.invokeAndWait(() -> {
+				java.awt.Rectangle cell = sheet.getCellRect(row, column, false);
+				java.awt.Point point = new java.awt.Point(cell.x + cell.width - 6, cell.y + cell.height / 2);
+				SwingUtilities.convertPointToScreen(point, sheet);
+				spot.set(point);
+				expected.set(com.microproject.ui.util.FlatUiSupport.spreadsheetRangeSelectionBackground());
+			});
+			java.awt.Color shown = robot.getPixelColor(spot.get().x, spot.get().y);
+			if ((shown.getRGB() & 0xFFFFFF) != (expected.get().getRGB() & 0xFFFFFF))
+				problems.add(step + " row " + row + " shows " + shown + " instead of " + expected.get());
+		}
+	}
+
+	/** Clicks the font menu item with this text, or the first one when the text is null, and returns its text. */
+	private String chooseFontMenuItem(Robot robot, String commandId, String text) throws Exception {
+		click(robot, findVisibleOrOverflowButton(robot, commandId));
+		var item = new java.util.concurrent.atomic.AtomicReference<AbstractButton>();
+		GuiAcceptanceSupport.await(() -> {
+			for (var element : MenuSelectionManager.defaultManager().getSelectedPath())
+				if (element instanceof JPopupMenu popup && popup.isShowing()
+						&& ("microproject.ribbon.controlMenu." + commandId).equals(popup.getName()))
+					UiComponentWalker.flatten(popup).stream()
+						.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+						.filter(button -> button.isShowing() && button.getText() != null && !button.getText().isBlank()
+							&& (text == null || text.equals(button.getText())))
+						.findFirst().ifPresent(item::set);
+			return item.get() != null;
+		}, commandId + " menu did not show " + text);
+		String chosen = item.get().getText();
+		click(robot, item.get());
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			commandId + " menu did not close");
+		robot.waitForIdle();
+		return chosen;
+	}
+
+	private static List<Integer> fontSizes(NormalTask... tasks) throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<List<Integer>>();
+		SwingUtilities.invokeAndWait(() -> result.set(java.util.Arrays.stream(tasks).map(NormalTask::getFontSize).toList()));
+		return result.get();
+	}
+
+	private static String selectionState(SpreadSheet sheet) throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<String>();
+		SwingUtilities.invokeAndWait(() -> {
+			var rows = sheet.getSelectionModel();
+			result.set("rows=" + java.util.Arrays.toString(sheet.getSelectedRows())
+				+ " columns=" + java.util.Arrays.toString(sheet.getSelectedColumns())
+				+ " anchor=" + rows.getAnchorSelectionIndex() + " lead=" + rows.getLeadSelectionIndex()
+				+ " active=" + sheet.getSelection().getActiveRow() + "," + sheet.getSelection().getActiveColumn());
+		});
+		return result.get();
+	}
+
+	private JPopupMenu openTestFontSize(Robot robot) throws Exception {
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonFontSize"));
+		var result = new java.util.concurrent.atomic.AtomicReference<JPopupMenu>();
+		GuiAcceptanceSupport.await(() -> {
+			for (var element : MenuSelectionManager.defaultManager().getSelectedPath())
+				if (element instanceof JPopupMenu popup && popup.isShowing()
+						&& "microproject.ribbon.controlMenu.RibbonFontSize".equals(popup.getName())) {
+					result.set(popup);
+					return true;
+				}
+			return false;
+		}, "actual font size menu did not open");
+		return result.get();
+	}
+
+	private static List<Integer> fontSelectionState(SpreadSheet sheet, int first, int second, int control, int col)
+		throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<List<Integer>>();
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(sheet.isCellSelected(first, col) && sheet.isCellSelected(second, col) && !sheet.isCellSelected(control, col));
+			var rows = sheet.getSelectionModel();
+			var cols = sheet.getColumnModel().getSelectionModel();
+			result.set(List.of(rows.getAnchorSelectionIndex(), rows.getLeadSelectionIndex(),
+				cols.getAnchorSelectionIndex(), cols.getLeadSelectionIndex(),
+				sheet.getSelection().getActiveRow(), sheet.getSelection().getActiveColumn()));
+		});
+		return result.get();
+	}
+
+	private static void assertFontSizes(NormalTask first, NormalTask second, NormalTask control, int size) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(Integer.valueOf(size), first.getFontSize());
+			assertEquals(Integer.valueOf(size), second.getFontSize());
+			assertEquals(Integer.valueOf(10), control.getFontSize());
+		});
+	}
+
 	// Project's Current Channel control inventory specifies both color controls as galleries.
 	// Microsoft documents the Background Color gallery for selected sheet cells; this app retains
 	// its persisted selected-task text-style contract and routes each chosen value through the
@@ -365,9 +725,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskColorGalleriesApplySelectedTasksWithUndoRedoAndMpoReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for color-gallery Robot acceptance.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-color-gallery-acceptance", undo), undo);
@@ -654,8 +1012,19 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			commandId + " outer popup dismissal must restore the menu item's original Escape binding");
 	}
 
+	private boolean showingRibbonCommand(String commandId) throws Exception {
+		boolean[] showing = new boolean[1];
+		SwingUtilities.invokeAndWait(() -> showing[0] = UiComponentWalker.flatten(window).stream()
+			.anyMatch(component -> component instanceof AbstractButton button && button.isShowing()
+				&& commandId.equals(RibbonGuiSupport.buttonId(button))));
+		return showing[0];
+	}
+
 	private void selectColorTasks(Robot robot, SpreadSheet sheet, NormalTask first, NormalTask second) throws Exception {
-		clickUntilSelected(robot, window, sheet, rowForTask(sheet, first), nameColumn(sheet));
+		// Both rows may still be selected. Shift-click extends from the last plain click, so always make it.
+		click(robot, cellOnScreen(sheet, rowForTask(sheet, first), nameColumn(sheet)));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).equals(List.of(first)),
+			"physical click did not select only the first color-format task");
 		robot.keyPress(KeyEvent.VK_SHIFT);
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, second), nameColumn(sheet)));
 		robot.keyRelease(KeyEvent.VK_SHIFT);
@@ -667,9 +1036,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskColorGalleryEscapeFromDirectRibbonButton() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for direct color-gallery Escape acceptance.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-color-gallery-direct-escape", undo), undo);
@@ -807,11 +1174,169 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("gantt-output-acceptance", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		task.setName("A-first");
+		project.setName("A-project");
+		project.setFileName("A-project.mpo");
+		for (int n = 1; n <= 90; n++) {
+			var row = project.createScriptedTask();
+			row.setName(n == 90 ? "A-last" : "Line " + n);
+			row.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		}
+		task.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		var completed = project.createScriptedTask();
+		completed.setName("A-hidden");
+		completed.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		project.recalculate();
+		task.setPercentComplete(0.5);
+		completed.setPercentComplete(1.0);
+		assertEquals(0.5, task.getPercentComplete(), 0.0001, "Gantt must have a partially complete row");
+		assertEquals(1.0, completed.getPercentComplete(), 0.0001, "excluded row must genuinely be complete");
+		showProject(project);
+		var activeFrame = manager.getCurrentFrame();
+		SwingUtilities.invokeAndWait(() -> window.setAlwaysOnTop(false));
+		NormalTask foreign = createTask();
+		foreign.setName("B-foreign");
+		Project second = foreign.getOwningProject();
+		second.setName("B-project");
+		second.setFileName("B-project.mpo");
+		second.setUniqueId(project.getUniqueId() + 1);
+		var bComplete = second.createScriptedTask();
+		bComplete.setName("B-complete");
+		bComplete.setDuration(CalendarOption.getInstance().getMillisPerDay());
+		second.recalculate();
+		bComplete.setPercentComplete(1.0);
+		assertEquals(1.0, bComplete.getPercentComplete(), 0.0001);
+		// A restored Report workspace doesn't visit Gantt during frame initialization.
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(second));
+		SwingUtilities.invokeAndWait(() -> { });
+		var previousWorkspace = WorkspaceTransferStore.restore();
+		var other = new java.util.concurrent.atomic.AtomicReference<DocumentFrame>();
+		var bReference = new com.microproject.ui.export.GanttPreviewGuiEvidence.PreviewReference(second);
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				WorkspaceTransferStore.capture(new GraphicManager.Workspace());
+				other.set(new DocumentFrame(manager, second, "b-report-restore-before-first-gantt") {
+					@Override public com.microproject.ui.view.model.cache.ReferenceNodeModelCache getReferenceCache(boolean task) {
+						return task ? bReference : super.getReferenceCache(false);
+					}
+				});
+				other.get().activateView(MenuActionConstants.ACTION_REPORT);
+			});
+			SwingUtilities.invokeAndWait(() -> { }); // let deferred initial-view selection finish
+		} finally {
+			if (previousWorkspace == null) WorkspaceTransferStore.clear();
+			else WorkspaceTransferStore.capture(previousWorkspace);
+		}
+		assertNull(other.get().getGanttViewIfInitialized(), "B started directly in its Report workspace");
+		assertTrue(manager.getFrameManager().getAllFrames().size() >= 2, "both projects must be open");
+		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(Window.getWindows())
+			.anyMatch(w -> w instanceof MainRibbonFrame && w != window && w.isShowing()),
+			"the foreign project window did not open");
+		// Keep the first ribbon physically exposed on 1024-wide CI displays.
+		SwingUtilities.invokeAndWait(() -> {
+			for (Window w : Window.getWindows()) {
+				if (w instanceof MainRibbonFrame && w != window && w.isShowing()) {
+					Rectangle screen = w.getGraphicsConfiguration().getBounds();
+					w.setLocation(screen.x + screen.width - 160, screen.y + 80);
+				}
+			}
+			window.setLocation(0, 0);
+			window.toFront();
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		activateWindow(robot, window);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() == activeFrame && activeFrame.isActive(),
+			"the first document did not regain ownership after opening the second");
+		var existingGantt = activeFrame.getGanttViewIfInitialized();
+		assertNotNull(existingGantt, "the opened Gantt must already exist");
+		var ganttFilter = ((com.microproject.ui.view.model.transform.NodeCacheTransformer)
+			existingGantt.getCache().getVisibleNodes().getTransformer()).getTransformer();
+		SwingUtilities.invokeAndWait(() -> ganttFilter.setUserFilterId("Filter.IncompleteTasks"));
+		GuiAcceptanceSupport.await(() -> existingGantt.getCache().getVisibleNodes().getElements().stream()
+			.noneMatch(n -> n instanceof com.microproject.ui.view.model.cache.GraphicNode g
+				&& g.getNode().getImpl() == completed), "source Gantt must exclude the complete task before report output");
+		SwingUtilities.invokeAndWait(() -> manager.showReportView());
+		var frame = manager.getCurrentFrame();
+		var report = frame.getActiveTopView();
+		assertTrue(report instanceof ReportView);
+		var hostedGantt = frame.getGanttViewIfInitialized();
+		boolean wasDirty = project.isDirty();
+		SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+		activateWindow(robot, window);
+		AbstractButton reportTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
+			.getString("ReportRibbonTask.title"));
+		clickAndAwaitSelected(robot, reportTab, "Report ribbon did not open");
+		click(robot, findShowingButtonByCommand("RibbonReportGanttOutput"));
+		var preview = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.print.PrintPreviewFrame>();
+		GuiAcceptanceSupport.await(() -> {
+			for (Window candidate : Window.getWindows()) {
+				if (candidate instanceof com.microproject.ui.print.PrintPreviewFrame pdf && pdf.isShowing()) {
+					preview.set(pdf);
+					return true;
+				}
+			}
+			return false;
+		}, "Gantt print preview did not open");
+		var aCache = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.view.model.cache.NodeModelCache>();
+		try {
+			var documentField = com.microproject.ui.print.PrintPreviewFrame.class.getDeclaredField("document");
+			documentField.setAccessible(true);
+			var document = (GraphPageable) documentField.get(preview.get());
+			var renderer = (com.microproject.ui.export.svg.GanttSVGRenderer) document.getRenderer();
+			aCache.set(renderer.getParams().getCache());
+			org.junit.jupiter.api.Assertions.assertSame(project, renderer.getProject());
+			assertTrue(document.getNumberOfPages() >= 2, "fixture must paginate rather than fitting on one page");
+			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
+			org.junit.jupiter.api.Assertions.assertSame(hostedGantt, frame.getGanttViewIfInitialized(), "preview must not initialize a Gantt view");
+			com.microproject.ui.export.GanttPreviewGuiEvidence.cancelThenSave(robot, preview.get(), folder,
+				"A-first", "A-last", "A-hidden", "B-foreign");
+			org.junit.jupiter.api.Assertions.assertSame(report, frame.getActiveTopView());
+			org.junit.jupiter.api.Assertions.assertEquals(wasDirty, project.isDirty(), "output must not edit the document");
+			org.junit.jupiter.api.Assertions.assertEquals("Filter.IncompleteTasks", ganttFilter.getUserFilterId());
+			var bPreview = new java.util.concurrent.atomic.AtomicReference<GraphPageable>();
+			SwingUtilities.invokeAndWait(() -> {
+				bPreview.set(com.microproject.ui.print.PrintDocumentFactory.getInstance().createGanttPreview(other.get(), null, null));
+				bPreview.get().preview();
+			});
+			try {
+				assertNull(other.get().getGanttViewIfInitialized());
+				assertTrue(other.get().getActiveTopView() instanceof ReportView);
+				var output = com.microproject.ui.export.GanttPreviewGuiEvidence.saveThenCloseBeforeWriting(
+					robot, bPreview.get(), bReference, folder.resolve("b.pdf"));
+				assertTrue(output.contains("B-complete"), "B inherited A's incomplete-only filter");
+				assertTrue(output.contains("B-foreign"));
+				assertFalse(output.contains("A-first"));
+			} finally {
+				SwingUtilities.invokeAndWait(bPreview.get().getPrintPreviewFrame()::dispose);
+			}
+			var bCache = bPreview.get().getRenderer().getParams().getCache();
+			GuiAcceptanceSupport.await(() -> !java.util.Arrays.asList(bCache.getNodeModelListeners()).contains(bCache),
+				"disposed B preview is still registered");
+			assertTrue(java.util.Arrays.asList(aCache.get().getNodeModelListeners()).contains(aCache.get()), "closing B removed A's preview cache");
+			String again = com.microproject.ui.export.GanttPreviewGuiEvidence.saveOnce(robot, preview.get(), folder.resolve("a-again.pdf"));
+			assertTrue(again.contains("A-first") && again.contains("A-last"));
+			assertFalse(again.contains("A-hidden") || again.contains("B-complete"), "opening and closing B must leave A's projection intact");
+		} finally {
+			SwingUtilities.invokeAndWait(preview.get()::dispose);
+			SwingUtilities.invokeAndWait(other.get()::cleanUp);
+			SwingUtilities.invokeAndWait(bReference::close);
+		}
+		GuiAcceptanceSupport.await(() -> !java.util.Arrays.asList(aCache.get().getNodeModelListeners()).contains(aCache.get()),
+			"disposed initialized-Gantt preview is still registered");
+	}
+
+	@Test
 	void physicalReportPrintPreviewShowsEveryPageThroughTheSharedGraphPageableRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report preview coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("report-preview-acceptance", undo), undo);
@@ -860,8 +1385,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		}
 		assertTrue(taskReportIndex >= 0, "the rendered report selector must expose Task Information");
-		String taskReportName = ((ReportDefinition)reportSelector.getItemAt(taskReportIndex)).getName();
-		String alternateReport = ((ReportDefinition)reportSelector.getItemAt(reportSelector.getItemCount() - 1)).getName();
+		String taskReportName = ((ReportDefinition)reportSelector.getItemAt(taskReportIndex)).getDisplayName();
+		String alternateReport = ((ReportDefinition)reportSelector.getItemAt(reportSelector.getItemCount() - 1)).getDisplayName();
 		click(robot, reportSelector);
 		robot.keyPress(KeyEvent.VK_END);
 		robot.keyRelease(KeyEvent.VK_END);
@@ -953,7 +1478,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		try {
 			long pageLabels = UiComponentWalker.flatten(previewFrame[0]).stream()
 				.filter(JLabel.class::isInstance).map(JLabel.class::cast)
-				.filter(label -> label.getText() != null && label.getText().matches("Page \\d+"))
+				.filter(label -> java.util.stream.IntStream.rangeClosed(1, pageable.getNumberOfPages())
+					.anyMatch(page -> com.microproject.i18n.Messages.format("ReportPreview.Page", page).equals(label.getText())))
 				.count();
 			assertEquals(pageable.getNumberOfPages(), pageLabels,
 				"the visible report preview must include one labeled panel for every printable page");
@@ -976,9 +1502,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalProjectDetailsReportShowsProjectWorkAndCostAndExportsTheSameValues() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("project-details-acceptance", undo), undo);
@@ -1027,7 +1551,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals("Project Details"),
+		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals(Messages.getString("Report.name.ProjectDetails")),
 			"physical report selection did not render Project Details");
 		var model = reportView.getPrintable().model();
 		int workColumn = reportColumn(model, "Field.work");
@@ -1077,9 +1601,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalWhoDoesWhatReportShowsResourceGroupsTasksAndWorkTotalsWithoutMutatingProject() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot report coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("who-does-what-acceptance", undo), undo);
@@ -1163,7 +1685,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals("Who Does What"),
+		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals(Messages.getString("Report.name.WhoDoesWhat")),
 			"physical report selection did not render Who Does What");
 		var model = reportView.getPrintable().model();
 		assertEquals(projectTaskIds, project.getTasks().stream().map(Task::getId).toList(),
@@ -1320,10 +1842,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotSaveShowsMpoRecoveryCopyAfterLockFailure() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -1481,7 +2001,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotOpensIssue590DialogsWithoutClippedText() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousUiDebug = System.getProperty("microproject.ui.debug");
 		System.setProperty("microproject.ui.debug", "true");
@@ -1494,7 +2013,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			@Override public void close() { }
 		};
 		diagnosticsLogger.addHandler(diagnosticsHandler);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		NormalTask task = createTask();
@@ -1674,9 +2192,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void taskInformationResourcesTabFillsTheSharedTabHeightWithoutResizingTheDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Resource assignmentResource = task.getProject().getResourcePool().createScriptedResource();
@@ -1743,10 +2259,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotClickOnTaskPropertiesInformationOpensTaskInformation() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		beginCommandDiagnosticCapture();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		NormalTask task = createTask();
@@ -1803,10 +2317,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void advancedConstraintTypePhysicalRouteUndoRedoAndMpoRecomputesFsSuccessor() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		beginCommandDiagnosticCapture();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 
 		NormalTask task = createTask();
@@ -1943,9 +2455,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void advancedConstraintDatePhysicalRouteRejectsInvalidTextAndPersistsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -2376,9 +2886,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void usageDetailViewRouteConstructsWithoutRuntimeFailure() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTaskWithProgress(0.0d);
 		Resource assignmentResource = task.getOwningProject().getResourcePool().getResourceList().get(0);
@@ -2436,9 +2944,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void timescaleRibbonChooserPhysicallyShowsConfiguredHierarchyLabels() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot timescale chooser coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -2524,9 +3030,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalSelectedTasksZoomFitsBothSeparatedGanttTasksWithoutChangingModelOrUndo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -2948,9 +3452,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotBottomViewSelectionRemainsVisibleUntilExplicitNoSubWindow() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -2968,7 +3470,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		boolean wasDark = ThemeManager.isDark();
 		Resource resource = task.getOwningProject().getResourcePool().createScriptedResource();
 		resource.setName("Issue 1777 chart resource");
-		AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(task, resource, 2D, 0L, this); // twice what the resource can do
 		task.getOwningProject().recalculate();
 		ThemeManager.applyTheme(true);
 		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM));
@@ -2994,17 +3496,17 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		int selectedResourceRow = resourceRow;
 		SwingUtilities.invokeAndWait(() -> resourceTree.setSelectionRow(selectedResourceRow));
 		assertTrue(resourceTree.isRowSelected(resourceRow), "assigned resource could not be selected in the legend");
-		java.awt.Paint seriesPaint = chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0);
+		java.awt.Paint darkSeriesPaint = chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0);
 		assertResourceGraphTheme(chart);
 		ThemeManager.applyTheme(false);
 		assertResourceGraphTheme(chart);
 		assertTrue(resourceTree.isRowSelected(resourceRow), "theme switch changed resource selection");
-		assertEquals(seriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
-			"theme switch changed the selected resource's series styling");
+		assertNotEquals(darkSeriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
+			"the default series color must follow the theme (#2987)");
 		ThemeManager.applyTheme(true);
 		assertResourceGraphTheme(chart);
 		assertTrue(resourceTree.isRowSelected(resourceRow), "returning to dark theme changed resource selection");
-		assertEquals(seriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
+		assertEquals(darkSeriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
 			"returning to dark theme changed the selected resource's series styling");
 		awaitResourceGraphPixels(robot, chart, FlatUiSupport.dataSurfaceBackground());
 		captureResourceGraph(robot, chart, "issue-1777-resource-graph-dark-open.png");
@@ -3041,6 +3543,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.filter(TimeChartPanel.class::isInstance).map(TimeChartPanel.class::cast).findFirst().orElseThrow();
 		assertResourceGraphTheme(switchedReopenedChart);
 		awaitResourceGraphPixels(robot, switchedReopenedChart, FlatUiSupport.dataSurfaceBackground());
+		Rectangle reopenedWindow = SwingUtilities.getWindowAncestor(switchedReopenedChart).getBounds();
+		Path reopenedEvidence = Path.of("build", "issue-2990-evidence", "bottom-pane-light-reopened.png");
+		Files.createDirectories(reopenedEvidence.getParent());
+		ImageIO.write(robot.createScreenCapture(reopenedWindow), "png", reopenedEvidence.toFile());
+		for (Component part : UiComponentWalker.flatten(manager.getCurrentFrame().getHistogramView()))
+			if (part instanceof javax.swing.JTree || part instanceof javax.swing.JPanel && part.getBackground() instanceof javax.swing.plaf.UIResource)
+				assertFalse(ColorLuminance.isDark(part.getBackground()),
+					"the reopened pane kept the dark theme: " + part.getClass().getName() + " " + part.getBackground());
+		awaitResourceGraphPixels(robot, switchedReopenedChart, FlatUiSupport.dataSurfaceBackground());
 		assertEquals(selectedAfterSameThemeReopen, isResourceSelected(manager.getCurrentFrame().getHistogramView(), resource),
 			"switching themes while the chart was closed changed resource selection across reopen");
 		captureResourceGraph(robot, switchedReopenedChart, "issue-1777-resource-graph-light-reopened.png");
@@ -3070,34 +3581,55 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(expectedGrid, chart.getChart().getXYPlot().getDomainGridlinePaint(), "domain grid did not follow theme");
 	}
 
+	/** The theme background must be the most common color of the chart as shown on the screen. */
 	private static void awaitResourceGraphPixels(Robot robot, TimeChartPanel chart, Color expected) throws Exception {
-		GuiAcceptanceSupport.await(() -> {
-			try {
-				Rectangle visible = chart.getVisibleRect();
-				Point location = chart.getLocationOnScreen();
-				Rectangle screenBounds = new Rectangle(location.x + visible.x, location.y + visible.y,
-					visible.width, visible.height);
-				BufferedImage image = robot.createScreenCapture(screenBounds);
-				int matches = 0;
-				for (double x : new double[] { 0.35, 0.55, 0.75 }) {
-					for (double y : new double[] { 0.25, 0.5, 0.75 }) {
-						if (expected.equals(new Color(image.getRGB((int) (image.getWidth() * x),
-							(int) (image.getHeight() * y)))))
-							matches++;
-					}
+		var found = new java.util.concurrent.atomic.AtomicReference<>("nothing");
+		try {
+			GuiAcceptanceSupport.await(() -> {
+				try {
+					Rectangle visible = chart.getVisibleRect();
+					Point location = chart.getLocationOnScreen();
+					Rectangle screenBounds = new Rectangle(location.x + visible.x, location.y + visible.y,
+						visible.width, visible.height);
+					BufferedImage image = robot.createScreenCapture(screenBounds);
+					// Single points can fall on a grid or series line when a small screen leaves little of the chart.
+					java.util.Map<Integer, Integer> pixels = new java.util.HashMap<>();
+					for (int y = 0; y < image.getHeight(); y++)
+						for (int x = 0; x < image.getWidth(); x++)
+							pixels.merge(image.getRGB(x, y), 1, Integer::sum);
+					var mostCommon = java.util.Collections.max(pixels.entrySet(), java.util.Map.Entry.comparingByValue());
+					found.set(String.format("#%06x on %d%% of %dx%d", mostCommon.getKey() & 0xffffff,
+						100 * mostCommon.getValue() / (image.getWidth() * image.getHeight()), image.getWidth(), image.getHeight()));
+					return mostCommon.getKey() == expected.getRGB();
+				} catch (RuntimeException exception) {
+					return false;
 				}
-				return matches >= 6;
-			} catch (RuntimeException exception) {
-				return false;
-			}
-		}, "Resource Graph screen pixels did not render the expected theme background " + expected);
+			}, "Resource Graph screen pixels did not render the expected theme background " + expected);
+		} catch (AssertionError wrong) {
+			throw new AssertionError(wrong.getMessage() + "; most common color: " + found.get(), wrong);
+		}
+	}
+
+	/** The legend must name every series, the overallocation line included, without cutting off a row (#3068). */
+	private static void assertResourceGraphLegendFullyVisible(TimeChartPanel chart) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			ChartView graph = (ChartView) SwingUtilities.getAncestorOfClass(ChartView.class, chart);
+			javax.swing.JList<?> legend = UiComponentWalker.flatten(graph == null ? SwingUtilities.getWindowAncestor(chart) : graph)
+				.stream().filter(javax.swing.JList.class::isInstance).map(javax.swing.JList.class::cast)
+				.filter(list -> java.util.stream.IntStream.range(0, list.getModel().getSize())
+					.anyMatch(row -> list.getModel().getElementAt(row) == Item.OVERALLOCATED_FILTERED))
+				.findFirst().orElseThrow(() -> new AssertionError("the legend has no entry for the overallocation line"));
+			assertTrue(legend.isShowing(), "the legend is not showing");
+			Rectangle rows = legend.getCellBounds(0, legend.getModel().getSize() - 1);
+			assertTrue(legend.getVisibleRect().contains(rows),
+				"the legend cuts off a row: rows=" + rows + " visible=" + legend.getVisibleRect());
+		});
 	}
 
 	private static void captureResourceGraph(Robot robot, TimeChartPanel chart, String name) throws Exception {
-		Rectangle visible = chart.getVisibleRect();
-		Point location = chart.getLocationOnScreen();
-		Rectangle screenBounds = new Rectangle(location.x + visible.x, location.y + visible.y,
-			visible.width, visible.height);
+		assertResourceGraphLegendFullyVisible(chart);
+		// The legend beside the graph uses the same colors, so take the whole application window.
+		Rectangle screenBounds = SwingUtilities.getWindowAncestor(chart).getBounds();
 		BufferedImage image = robot.createScreenCapture(screenBounds);
 		Path output = Path.of("build", "issue-1777-evidence", name);
 		Files.createDirectories(output.getParent());
@@ -3107,9 +3639,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotDetailsOpensResourceUsageForAResourceView() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3143,9 +3673,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotTaskFormReadsCurrentSelectionWithoutReplacingOtherDetailsPanes() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -3287,9 +3815,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotTaskDetailsFormEditsPercentCompleteAsOneUndoStep() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -3339,9 +3865,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotCalendarOptionsRibbonRouteOpensUsableDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3375,9 +3899,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotChangeWorkingTimeProjectRibbonRouteOpensAndCancels() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3416,9 +3938,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot visual coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -3473,9 +3993,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotChangeWorkingTimeCommandResolvesSelectedResourceCalendar() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -3565,9 +4083,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
 		previousFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
 		Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ja-JP-u-ca-japanese"));
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -3633,9 +4149,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		boolean wasDark = !originalTheme.appBackground().equals(MicroProjectThemeTokens.light().appBackground());
 		LookAndFeel originalLookAndFeel = UIManager.getLookAndFeel();
 		try {
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		FlatLafSupport.ensureInitialized();
 		FlatDarkLaf.setup();
@@ -3998,9 +4512,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void calendarDependencyMarkerOpensTheLinkDialogAndCanRemoveTheLink() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("calendar-link-acceptance", undo), undo);
@@ -4104,9 +4616,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void timesheetRouteConstructsItsDedicatedSpreadsheet() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Resource resource = task.getOwningProject().getResourcePool().getResourceList().get(0);
@@ -4203,9 +4713,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void robotHideActualOutlineSummaryAndDescendantsPersistsAndRoundTripsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task ribbon Robot coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("outline-summary-hide-issue-60");
 		Project project = fixture.project();
@@ -4296,9 +4804,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotHideSelectedGroupedSummaryAndMembersPersistsAndRoundTripsUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task ribbon Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("group-hide-issue-60");
 		Project project = fixture.project();
@@ -4625,9 +5131,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void updateProjectRibbonRouteOpensAndConfirmsDialogPhysically() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Update Project Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -4675,8 +5179,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void updateProjectMenuRouteUsesDeferredDialogFixture() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Update Project menu coverage.");
-		previousRibbonUi = Environment.isRibbonUI(); previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true); Environment.setNewLook(true);
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		task.setDuration(CalendarOption.getInstance().getMillisPerDay() * 4L);
 		Project project = task.getOwningProject();
@@ -4931,9 +5435,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void baselineRibbonRouteRegistersCoreChangeInSwingUndoHistory() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -5185,9 +5687,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void recaptureBaselineOneEntireProjectPreservesBaselineZeroAndCurrentValuesAcrossUndoRedoAndMpo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -5401,9 +5901,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	 */
 	private void runSelectedTasksBaselineJourney(Integer slot, boolean clear, boolean occupied) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask selected = createTask();
 		Project project = selected.getOwningProject();
@@ -5558,9 +6056,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void clearBaselineRibbonRouteUndoRedoAndMpoRoundTripPreserveCurrentValues() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Clear Baseline Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		Project project = task.getOwningProject();
@@ -5670,9 +6166,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			java.util.function.BooleanSupplier after, java.util.function.BooleanSupplier viewAfter,
 			java.util.function.BooleanSupplier before, String commandId, boolean selectTask) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for progress Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		progressTask = createTask();
 		progressProject = progressTask.getOwningProject();
@@ -5754,9 +6248,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private void runTaskModePhysicalRoute(String routeName, boolean manual, TaskModeRoute route) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Task Mode Robot coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		task.setManuallyScheduled(!manual);
@@ -5789,9 +6281,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void copyCutPasteThroughRibbonUseTheSharedEditPipeline() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask source = createTask();
 		Project project = source.getOwningProject();
@@ -5955,9 +6445,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void mutationCommandsAreDisabledWithoutTaskSelection() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
@@ -6005,9 +6493,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void collapseAndExpandSelectedSummaryChangesVisibleRows() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("ribbon-outline-acceptance");
 		DataFactoryUndoController undo = fixture.undo();
@@ -6133,9 +6619,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotRightClickTaskPopupIndentUsesSharedRouteAndRoundTripsPersistence() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("popup-indent-acceptance");
 		Project project = fixture.project();
@@ -6226,11 +6710,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	@GuiJourney(InputMechanism.CONTEXT_MENU)
-	void robotTaskPopupInsertAddsSelectedRowCountBelowSelectionAndOneUndoRevertsBatch() throws Exception {
+	void robotTaskPopupInsertAddsSelectedRowCountAboveSelectionAndOneUndoRevertsBatch() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		Project project = first.getOwningProject();
@@ -6262,9 +6744,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Object root = project.getTaskModel().getRoot();
 		int beforeChildren = project.getTaskModel().getChildCount(root);
 		int beforeRows = sheet.getRowCount();
-		int secondIndex = project.getTaskModel().getIndexOfChild(root, secondNode);
-		int thirdRowBefore = rowForTask(sheet, third);
+		int firstIndex = project.getTaskModel().getIndexOfChild(root, project.getTaskModel().search(first));
+		int firstRowBefore = rowForTask(sheet, first);
 		int secondRowBefore = rowForTask(sheet, second);
+		int thirdRowBefore = rowForTask(sheet, third);
 		List<Object> beforeOrder = new ArrayList<>();
 		for (int index = 0; index < beforeChildren; index++) beforeOrder.add(project.getTaskModel().getChild(root, index));
 		project.getUndoController().clear();
@@ -6279,30 +6762,31 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"popup Insert did not add two contiguous model rows");
 		GuiAcceptanceSupport.await(() -> sheet.getRowCount() == beforeRows + 2,
 			"the task table did not render both inserted rows");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 3,
-			"the rendered blank rows are not located directly below the selected range");
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore + 2
+				&& rowForTask(sheet, second) == secondRowBefore + 2 && rowForTask(sheet, third) == thirdRowBefore + 2,
+			"the rendered blank rows are not located directly above the selected range");
 		assertEquals(1, thirdRowBefore - secondRowBefore,
 			"the fixture tasks must be adjacent before insertion");
 		List<Object> afterOrder = new ArrayList<>();
 		for (int index = 0; index < project.getTaskModel().getChildCount(root); index++) afterOrder.add(project.getTaskModel().getChild(root, index));
-		assertEquals(beforeOrder.subList(0, secondIndex + 1), afterOrder.subList(0, secondIndex + 1));
-		assertEquals(beforeOrder.subList(secondIndex + 1, beforeOrder.size()),
-			afterOrder.subList(secondIndex + 3, afterOrder.size()),
-			"popup Insert must place the complete batch directly below the selected range");
+		assertEquals(beforeOrder.subList(0, firstIndex), afterOrder.subList(0, firstIndex));
+		assertEquals(beforeOrder.subList(firstIndex, beforeOrder.size()),
+			afterOrder.subList(firstIndex + 2, afterOrder.size()),
+			"popup Insert must place the complete batch directly above the selected range");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> project.getTaskModel().getChildCount(root) == beforeChildren,
 			"one Ctrl+Z did not remove the complete two-row insertion");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 1,
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore && rowForTask(sheet, third) == thirdRowBefore,
 			"the task table did not restore its original row positions after Undo");
 		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> project.getTaskModel().getChildCount(root) == beforeChildren + 2,
 			"one Ctrl+Y did not restore the complete two-row insertion");
-		GuiAcceptanceSupport.await(() -> rowForTask(sheet, third) - rowForTask(sheet, second) == 3,
+		GuiAcceptanceSupport.await(() -> rowForTask(sheet, first) == firstRowBefore + 2,
 			"the task table did not restore the inserted row positions after Redo");
-		Node insertedNode = (Node) project.getTaskModel().getChild(root, secondIndex + 1);
-		int insertedRow = rowForTask(sheet, second) + 1;
+		Node insertedNode = (Node) project.getTaskModel().getChild(root, firstIndex);
+		int insertedRow = rowForTask(sheet, first) - 2;
 		assertSame(insertedNode, sheet.getNodeAtRow(insertedRow),
-			"the visible row immediately after the selected range must be the inserted placeholder Node");
+			"the visible row immediately above the selected range must be the inserted placeholder Node");
 		assertTrue(insertedNode.getImpl() instanceof com.microproject.node.VoidNodeImpl,
 			"the first newly inserted task row must start blank");
 		click(robot, cellOnScreen(sheet, insertedRow, nameColumn(sheet)));
@@ -6348,10 +6832,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotRightClickTaskPopupHideAndShowUseTheSharedVisibilityRoute() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -6455,9 +6937,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotMoveTaskShortcutRequiresAndUsesWholeRowSelectionWithUndoRedo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("robot-move-shortcut-acceptance", undo), undo);
@@ -6568,9 +7048,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void physicalTaskRowHeaderDragReordersStableTasksAndSurvivesUndoAndReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -6727,9 +7205,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotRightClickTaskPopupDeleteUsesSharedRouteAndRoundTripsPersistence() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask target = createTask();
 		Project project = target.getOwningProject();
@@ -6775,9 +7251,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void robotNameCellIndentShortcutsRoundTripModelAndPersistence() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("robot-shortcut-acceptance");
 		Project project = fixture.project();
@@ -6943,9 +7417,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotResourceGraphBarOverlapRendersAndSurvivesWorkspaceReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -7118,9 +7590,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		OutlineFixture fixture = createOutlineFixture("ribbon-link-acceptance");
 		DataFactoryUndoController undo = fixture.undo();
@@ -7150,6 +7620,13 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickAndAwaitSelected(robot, taskTab, "Robot click did not select the Task ribbon tab");
 		assertFalse(RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonTaskInformation").isEnabled(),
 			"Task Information must not stay enabled for a multi-task selection");
+		// The width at which the group of Link collapses depends on the label widths of the language (#2950).
+		for (int width = 900; width - 50 >= MainRibbonFrame.MINIMUM_SIZE.width && showingRibbonCommand("RibbonLink"); width -= 50) {
+			int narrower = width - 50;
+			SwingUtilities.invokeAndWait(() -> window.setSize(narrower, 700));
+			GuiAcceptanceSupport.await(() -> window.getWidth() == narrower, "the window did not narrow to " + narrower);
+			robot.waitForIdle();
+		}
 		AbstractButton link = findVisibleOrOverflowButton(robot, "RibbonLink");
 		GuiAcceptanceSupport.await(link::isEnabled, "Link remained disabled for two selected tasks");
 		JPopupMenu[] linkOverflow = new JPopupMenu[1];
@@ -7666,11 +8143,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	void ribbonLinkRejectsCycleWithoutChangingExistingDependenciesOrSchedules() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousBatchMode = Environment.isBatchMode();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
@@ -7746,7 +8221,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		// Link orders its endpoints by visible row order, not by Ctrl-click order.
 		// Put C before A in the active projection so the physical ribbon command
 		// actually attempts C→A and exercises the cycle guard.
-		taskSortViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
 		SwingUtilities.invokeAndWait(() -> taskSortViewToRestore.getTransform().setTaskSortSpec(new TaskSortSpec(
 			List.of(new TaskSortSpec.Key("Sorter.Name", false)), false)));
@@ -7880,9 +8355,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void clearLevelingRibbonScopesPreserveManualSplitsAndRoundTripUndoMpo() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("ribbon-clear-leveling", undo), undo);
@@ -8004,9 +8477,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalTaskInspectorDiagnosticsAreAvailableWithoutATask() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Desktop session required");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		var undo = new com.microproject.undo.DataFactoryUndoController();
 		Project empty = Project.createProject(com.microproject.model.resource.ResourcePool.createRourcePool("Empty inspection", undo), undo);
@@ -8075,9 +8546,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@GuiJourney(InputMechanism.TASK_ROW_CLICK)
 	void physicalTaskInspectorFollowsSelectionAndNavigatesOnlyVisiblePredecessors() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask successor = createTask();
 		Project project = successor.getOwningProject();
@@ -8513,9 +8982,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalDateRangeFilterOpensTheFixedSizeParameterDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-range-filter", undo), undo);
@@ -8531,7 +8998,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(45);
 		activateWindow(robot, window);
-		taskFilterViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskFilterViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskFilterId = taskFilterViewToRestore.getTransform().getUserFilterId();
 		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("ViewRibbonTask.title"));
@@ -8571,9 +9038,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void physicalIncompleteTaskFilterPreservesDomainAndSelectsVisibleTaskByStableId() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for physical filter coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-filter-acceptance", undo), undo);
@@ -8606,7 +9071,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
 		GanttView ganttView = manager.getCurrentFrame().getGanttView();
 		assertSame(sheet.getCache(), ganttView.getCache(), "task table and Gantt must share the live filter projection");
-		taskFilterViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskFilterViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskFilterId = taskFilterViewToRestore.getTransform().getUserFilterId();
 		boolean dirtyBeforeFilter = project.needsSaving();
 		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
@@ -8626,7 +9091,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertNotNull(chooser, "the generic task Filter chooser must remain open after selecting Incomplete Tasks");
 		click(robot, findShowingButtonByText(chooser, javax.swing.UIManager.getString("OptionPane.okButtonText")));
 		GuiAcceptanceSupport.await(() -> "Filter.IncompleteTasks".equals(
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserFilterId()),
+			manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserFilterId()),
 			"the physical View > Filter route did not retain Incomplete Tasks");
 		GuiAcceptanceSupport.await(() -> visibleTaskOrder(sheet).equals(List.of(alpha.getName(), zulu.getName())),
 			"the incomplete-task filter did not hide the completed task from the table: " + visibleTaskOrder(sheet));
@@ -8657,11 +9122,76 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void taskSheetSortsTheVisibleGanttProjection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("task-sheet-sorting", undo), undo);
+		project.initialize(false, false);
+		project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.JANUARY, 5).getTimeInMillis());
+		NormalTask later = project.createScriptedTask();
+		later.setName("Later");
+		NormalTask earlier = project.createScriptedTask();
+		earlier.setName("Earlier");
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long start = project.getStart();
+		later.setStart(start + 2 * day);
+		earlier.setStart(start + day);
+		project.recalculate();
+		List<String> outline = List.of("Later", "Earlier");
+		List<String> byStart = List.of("Earlier", "Later");
+		assertEquals(outline, taskOrder(project));
+		assertTrue(earlier.getStart() < later.getStart());
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1120, 700));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "project not ready");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
+		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
+		AbstractButton viewTab = findShowingButtonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		clickAndAwaitSelected(robot, viewTab, "View tab not selected");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonTaskSheet"));
+		GuiAcceptanceSupport.await(() -> "TaskSheet".equals(manager.getTopViewId())
+			&& activeSheetShows(outline), "visible Task Sheet did not open in outline order");
+		boolean dirtyBefore = project.needsSaving();
+		chooseSortGalleryItem(robot, "RibbonSortStartDate");
+		GuiAcceptanceSupport.await(() -> activeSheetShows(byStart), "Start Date did not sort the visible Task Sheet");
+		chooseSortGalleryItem(robot, "RibbonSortId");
+		GuiAcceptanceSupport.await(() -> activeSheetShows(outline), "ID did not restore the visible Task Sheet order");
+		openSortBy(robot);
+		JComboBox<?> choice = findShowingTransformCombo("Sorter.StartDate");
+		int startIndex = -1;
+		for (int i = 0; i < choice.getItemCount(); i++) {
+			if (choice.getItemAt(i) instanceof CommonTransformFactory factory && "Sorter.StartDate".equals(factory.getId())) {
+				startIndex = i;
+				break;
+			}
+		}
+		assertTrue(startIndex >= 0, "Start Date must be offered in Sort By");
+		GuiAcceptanceSupport.selectComboBoxItem(robot, choice, startIndex);
+		Dialog dialog = (Dialog) java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+		click(robot, findShowingButtonByText(dialog, javax.swing.UIManager.getString("OptionPane.okButtonText")));
+		GuiAcceptanceSupport.await(() -> activeSheetShows(byStart), "Sort By did not reorder the visible Task Sheet");
+		RibbonGuiSupport.clickSplitPrimary(robot, findShowingButtonByCommand("RibbonGantt"));
+		GuiAcceptanceSupport.await(() -> MenuActionConstants.ACTION_GANTT.equals(manager.getTopViewId())
+			&& activeSheetShows(byStart), "returning to Gantt lost the sorted rows");
+		assertEquals(outline, taskOrder(project), "sorting the view must not reorder the project");
+		assertEquals(dirtyBefore, project.needsSaving(), "sorting the view must not dirty the project");
+	}
+
+	private boolean activeSheetShows(List<String> expected) {
+		SpreadSheet active = manager.getCurrentFrame().getActiveSpreadSheet();
+		return active != null && active.isShowing() && expected.equals(visibleTaskOrder(active));
+	}
+
+	@Test
 	void physicalTaskSortSupportsAscendingStartAndDescendingFinishForViewAndOutline() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("task-date-sort-acceptance", undo), undo);
@@ -8709,7 +9239,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		activateWindow(robot, window);
 		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
 		GanttView ganttView = manager.getCurrentFrame().getGanttView();
-		taskSortViewToRestore = ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId());
+		taskSortViewToRestore = manager.getCurrentFrame().topTransformConfiguration();
 		previousTaskSortSpec = taskSortViewToRestore.getTransform().getTaskSortSpec();
 		assertSame(ganttView.getSpreadSheet(), sheet);
 		assertSame(sheet.getCache(), ganttView.getCache(), "task table and Gantt must share the live projection");
@@ -8743,9 +9273,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			List.of("Date sort earlier", "Date sort tied earlier", "Date sort later", "Date sort empty")),
 			"the physical View > Sort route did not apply the Start Date ordering stably; rows="
 				+ visibleTaskOrder(sheet) + ", selectedSorter="
-				+ ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId());
+				+ manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserSorterId());
 		GuiAcceptanceSupport.await(() -> "Sorter.StartDate".equals(
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId()),
+			manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserSorterId()),
 			"the active task-view configuration did not retain Start Date as its selected sorter");
 		assertEquals(originalOutline, taskOrder(project), "date sorting must remain view-only");
 		assertArrayEquals(originalStarts, new long[] { later.getStart(), earlier.getStart(), tiedEarlier.getStart(), emptyDate.getStart() },
@@ -8999,7 +9529,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(earlier.getId() < later.getId() && later.getId() < tiedEarlier.getId() && tiedEarlier.getId() < emptyDate.getId(),
 			"permanent descending task sort must renumber IDs in outline order");
 		assertEquals(ViewTransformer.SORTER_NONE_ID,
-			ViewConfiguration.getView(manager.getCurrentFrame().getTopViewId()).getTransform().getUserSorterId(),
+			manager.getCurrentFrame().topTransformConfiguration().getTransform().getUserSorterId(),
 			"permanent ordering must clear the view-only sorter after applying it to the model");
 		for (NormalTask task : List.of(earlier, tiedEarlier, later, emptyDate)) {
 			int sheetRow = rowForTask(sheet, task);
@@ -9031,9 +9561,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void nextOverallocationSelectsNextVisibleTaskAndWrapsWithoutMutatingSchedule() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ribbon-next-overallocation", undo);
@@ -9103,9 +9631,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ribbon-dated-overallocation", undo);
@@ -9221,9 +9747,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void unlinkingOneTaskWithMultipleLinksPromptsAndRemovesOnlyTheChosenLink() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("ribbon-unlink-choice", undo), undo);
@@ -9343,9 +9867,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void secondaryDocumentWindowUsesTheSameRibbonShell() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for window coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		NormalTask first = createTask();
 		NormalTask second = createTask();
@@ -9581,9 +10103,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	// Source: https://support.microsoft.com/en-us/word/use-the-format-painter
 	void formatPainterCopiesTaskTextStyleOnceOrContinuouslyWithUndoAndMpoReload() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("format-painter-acceptance", undo), undo);
@@ -9730,7 +10250,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"a physical source-row click did not collapse the painted multi-row selection");
 		// An actual double-click in a collapsed group must reach the same button twice.
 		// Looking it up again between clicks can silently reopen a wrongly dismissed popup.
-		SwingUtilities.invokeAndWait(() -> window.setSize(550, 700));
+		SwingUtilities.invokeAndWait(() -> window.setSize(MainRibbonFrame.MINIMUM_SIZE.width, 700));
 		robot.waitForIdle();
 		painter = findShowingButtonByCommand("RibbonFormatPainter");
 		assertTrue(SwingUtilities.getAncestorOfClass(JPopupMenu.class, painter) instanceof JPopupMenu menu
@@ -9892,10 +10412,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	/** Opens the View > Sort gallery and picks its Sort By item, which opens the generic Sort dialog. */
 	private void openSortBy(Robot robot) throws Exception {
+		chooseSortGalleryItem(robot, "RibbonSortBy");
+	}
+
+	private void chooseSortGalleryItem(Robot robot, String command) throws Exception {
 		click(robot, findShowingButtonByCommand("RibbonChooseSort"));
-		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow("RibbonSortBy") != null,
-			"the Sort gallery did not open its popup with the Sort By item");
-		click(robot, showingButtonInAnyWindow("RibbonSortBy"));
+		GuiAcceptanceSupport.await(() -> showingButtonInAnyWindow(command) != null,
+			"the Sort gallery did not expose " + command);
+		click(robot, showingButtonInAnyWindow(command));
 	}
 
 	private static AbstractButton showingButtonInAnyWindow(String command) {

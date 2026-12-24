@@ -42,19 +42,13 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
 	private static final long serialVersionUID = -5800780113535906097L;
 
 	protected CoordinatesConverter coord;
+	private transient UsageTimeScaleSubscription timeScaleSubscription;
 	protected TimeSpreadSheet spreadSheet;
 
 	public TimeSpreadSheetColumnModel(TimeSpreadSheet spreadSheet) {
 		super();
 		this.spreadSheet=spreadSheet;
 	}
-	
-	/*public void addColumn(TableColumn tc){
-		super.addColumn(tc);
-	}
-	public void removeColumn(TableColumn tc){
-		super.removeColumn(tc);
-	}*/
 	
 	
 	
@@ -89,11 +83,21 @@ public class TimeSpreadSheetColumnModel extends DefaultTableColumnModel implemen
     public CoordinatesConverter getCoord() {
         return coord;
     }
-    public void setCoord(CoordinatesConverter coord) {
-        if (this.coord!=null) this.coord.removeTimeScaleListener(this);
-        this.coord = coord;
-		coord.addTimeScaleListener(this);
-    }
+	public void setCoord(CoordinatesConverter coord) {
+		this.coord = coord;
+		if (coord != null && timeScaleSubscription == null) {
+			timeScaleSubscription = new UsageTimeScaleSubscription();
+		}
+		resumeTimeScaleSubscription();
+	}
+
+	final void resumeTimeScaleSubscription() {
+		if (timeScaleSubscription != null) timeScaleSubscription.bind(coord, this);
+	}
+
+	final void detachTimeScaleSubscription() {
+		if (timeScaleSubscription != null) timeScaleSubscription.bind(null, this);
+	}
 
     
 

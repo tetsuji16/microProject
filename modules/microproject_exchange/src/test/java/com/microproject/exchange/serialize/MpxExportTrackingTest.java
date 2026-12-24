@@ -1027,6 +1027,224 @@ class MpxExportTrackingTest {
 		assertMpp9ContourManifest(reopened);
 	}
 
+	/**
+	 * Microsoft Project MPP9 file with tasks split once and twice at 0-100% progress (#1168). The expected
+	 * ranges are the literal values of MPXJ's TimephasedSplitWorkTest.testSplits1; see testdata/mpxj/README.md.
+	 */
+	@Test
+	void mpp9SplitTasksMatchIndependentRangesThroughMspdiAndMpoRoundTrips() throws Exception {
+		Path sample = Path.of("modules", "microproject_exchange", "testdata", "mpxj", "splits9a.mpp");
+		if (!Files.isRegularFile(sample))
+			sample = Path.of("testdata", "mpxj", "splits9a.mpp");
+		Project imported = importMppFixture(sample);
+		assertMpp9SplitManifest(imported, "MPP import");
+
+		Project current = imported;
+		for (int pass = 1; pass <= 2; pass++) {
+			ByteArrayOutputStream xml = new ByteArrayOutputStream();
+			MicrosoftImporter exporter = new MicrosoftImporter();
+			exporter.setFileName("splits9a.xml");
+			assertTrue(exporter.saveProject(current, xml), "MSPDI save " + pass);
+			current = importMspdi(xml.toString(java.nio.charset.StandardCharsets.UTF_8));
+			assertMpp9SplitManifest(current, "MSPDI round trip " + pass);
+		}
+		assertMpp9SplitManifest(roundTripMpo(imported), "MPO reload");
+	}
+
+	@Test
+	void recalculatingImportedSplitTasksKeepsActualBoundariesAndRemainingSegments() throws Exception {
+		Path sample = Path.of("testdata", "mpxj", "splits9a.mpp");
+		if (!Files.isRegularFile(sample)) sample = Path.of("modules", "microproject_exchange").resolve(sample);
+		for (boolean firstReopen : List.of(false, true)) {
+			Project original = importMppFixture(sample);
+			Project project = firstReopen ? roundTripMpo(original) : original;
+			var ids = List.of(2, 6, 10, 13);
+			var before = ids.stream().map(id -> splitState((NormalTask) project.findByUniqueId(id))).toList();
+			for (int i = 0; i < ids.size(); i++) {
+				int id = ids.get(i);
+				assertEquals(id <= 6 ? "20/01/2006 17:00" : "27/01/2006 17:00",
+					splitDate(before.get(i).finish()), "source finish UID " + id);
+				if (id == 6 || id == 13) assertEquals(before.get(i).finish(), before.get(i).actualFinish());
+				if (id == 10) assertEquals("16/01/2006 17:00", splitDate(before.get(i).stop()));
+			}
+			project.recalculate();
+			for (int i = 0; i < ids.size(); i++)
+				assertEquals(before.get(i), splitState((NormalTask) project.findByUniqueId(ids.get(i))),
+					"no-edit recalculate UID " + ids.get(i));
+
+			// An FS predecessor ending January 19 must still delay the seven
+			// remaining working days of UID 10, but cannot shift its actual prefix.
+			NormalTask predecessor = (NormalTask) project.findByUniqueId(1);
+			NormalTask partial = (NormalTask) project.findByUniqueId(10);
+			com.microproject.model.dependency.DependencyService.getInstance().newDependency(predecessor, partial,
+				com.microproject.model.dependency.DependencyType.FS, 0L, this);
+			project.recalculate();
+			assertEquals("01/02/2006 17:00", splitDate(partial.getEnd()), "FS delays remaining work only");
+			assertEquals(before.get(2).actualStart(), partial.getActualStart());
+			assertEquals(before.get(2).stop(), partial.getStop());
+			for (boolean reopen : List.of(false, true)) {
+				var instance = reopen ? roundTripMpo(project) : project;
+				var visible = (NormalTask) instance.findByUniqueId(10);
+				assertEquals(List.of("06/01/2006 08:00-09/01/2006 17:00", "16/01/2006 08:00-16/01/2006 17:00",
+					"20/01/2006 08:00-20/01/2006 17:00", "25/01/2006 08:00-01/02/2006 17:00"),
+					workRanges(visible), (instance == project ? "live" : "MPO reopen") + " dependency idle interval");
+				long[] hours = new long[2];
+				visible.consumeIntervals(span -> {
+					var cal = visible.getEffectiveWorkCalendar();
+					hours[0] += cal.compare(span.getEnd(), span.getStart(), false);
+					if (span.getEnd() > visible.getStop())
+						hours[1] += cal.compare(span.getEnd(), Math.max(span.getStart(), visible.getStop()), false);
+				});
+				assertEquals(80L * 3600000L, hours[0], "all visible work");
+				assertEquals(56L * 3600000L, hours[1], "remaining visible work");
+			}
+		}
+	}
+
+	private record SplitState(long start, long finish, long actualStart, long actualFinish, long stop,
+			long duration, double progress, List<String> segments, long work, long actualWork, long remainingWork) { }
+
+	private static SplitState splitState(NormalTask t) {
+		return new SplitState(t.getStart(), t.getEnd(), t.getActualStart(), t.getActualFinish(), t.getStop(),
+			t.getDurationMillis(), t.getPercentComplete(), workRanges(t),
+			t.getWork(null), t.getActualWork(null), t.getRemainingWork());
+	}
+
+	private void assertMpp9SplitManifest(Project project, String stage) {
+		String[] oneGap = {"06/01/2006 08:00-11/01/2006 17:00", "13/01/2006 08:00-20/01/2006 17:00"};
+		String[] twoGaps = {"06/01/2006 08:00-09/01/2006 17:00", "16/01/2006 08:00-20/01/2006 17:00",
+			"25/01/2006 08:00-27/01/2006 17:00"};
+		// The MPP stores 80 hours on a placeholder assignment, but these tasks have no resource, so
+		// Project shows Task Work 0 (#2901). The placeholder hours are the completed duration.
+		long[] actualHours = {0, 8, 32, 40, 80, 0, 8, 16, 24, 56, 64, 80};
+		long hour = 60L * 60L * 1000L;
+		NormalTask unsplit = taskNamed(project, "Task 1");
+		assertEquals(List.of("06/01/2006 08:00-19/01/2006 17:00"), workRanges(unsplit), stage + " Task 1");
+		assertTrue(unsplit.getTaskSplitIntervals().isEmpty(), stage + " Task 1 has no gap");
+		for (int uid = 2; uid <= 13; uid++) {
+			NormalTask task = taskNamed(project, "Task " + uid);
+			String[] expected = uid <= 6 ? oneGap : twoGaps;
+			String label = stage + " Task " + uid;
+			assertEquals(List.of(expected), workRanges(task), label + " work ranges");
+			assertEquals(expected.length - 1, task.getImportedTaskSplitIntervals().size(), label + " imported gaps");
+			assertTrue(task.getManualTaskSplitIntervals().isEmpty(), label + " gaps keep import provenance");
+			assertEquals(0L, task.getWork(null), label + " work");
+			assertEquals(0L, task.getActualWork(null), label + " actual work");
+			assertEquals(0L, task.getRemainingWork(), label + " remaining work");
+			assertEquals(80L * hour, task.getDurationMillis(), label + " duration");
+			assertEquals(actualHours[uid - 2] / 80D, task.getPercentComplete(), 0.005D, label + " progress");
+			long[] completed = new long[1];
+			long stop = task.getStop();
+			task.consumeIntervals(span -> {
+				if (span.getStart() < stop) completed[0] += task.getEffectiveWorkCalendar()
+					.compare(Math.min(span.getEnd(), stop), span.getStart(), false);
+			});
+			assertEquals(actualHours[uid - 2] * hour, completed[0], label + " working time before the stop");
+			if (actualHours[uid - 2] == 80) assertEquals(task.getEnd(), stop, label + " completed stop");
+			assertEquals(uid <= 6 ? "20/01/2006 17:00" : "27/01/2006 17:00", splitDate(task.getEnd()), label + " finish");
+		}
+	}
+
+	private static List<String> workRanges(NormalTask task) {
+		List<String> ranges = new java.util.ArrayList<>();
+		var calendar = task.getEffectiveWorkCalendar();
+		task.consumeIntervals(interval -> {
+			long start = calendar.adjustInsideCalendar(interval.getStart(), false);
+			long end = calendar.adjustInsideCalendar(interval.getEnd(), true);
+			if (calendar.compare(end, start, false) > 0L) ranges.add(splitDate(start) + "-" + splitDate(end));
+		});
+		return ranges;
+	}
+
+	/** Model times are GMT-read wall-clock milliseconds (ADR-0003). */
+	private static String splitDate(long modelTime) {
+		return java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+			.format(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(modelTime), java.time.ZoneOffset.UTC));
+	}
+
+	/**
+	 * A task without resources has no work in Microsoft Project, although MPP keeps a placeholder
+	 * assignment with duration-based Work (#2900). Project 2019's own MSPDI save of the same
+	 * project records Task Work 0 for every task, so the MPP import must open them with 0 hours.
+	 */
+	@Test
+	void mppTasksWithoutResourcesOpenWithTheTaskWorkMicrosoftProjectStored() throws Exception {
+		Path mpxj = Path.of("modules", "microproject_exchange", "testdata", "mpxj");
+		if (!Files.isDirectory(mpxj))
+			mpxj = Path.of("testdata", "mpxj");
+		Path linksMpp = mpxj.resolve("project2019").resolve("task-links-project2019-mpp14.mpp");
+		Path linksMspdi = mpxj.resolve("project2019").resolve("task-links-project2019-mspdi.xml");
+		org.mpxj.ProjectFile saved = new org.mpxj.mspdi.MSPDIReader().read(linksMspdi.toFile());
+		List<org.mpxj.Task> savedTasks = new java.util.ArrayList<>();
+		for (org.mpxj.Task source : saved.getTasks()) {
+			if (source.getUniqueID() == 0) continue;
+			assertEquals(0.0d, source.getWork().getDuration(), "Project 2019 stored Task Work for UID " + source.getUniqueID());
+			assertEquals(8.0d, source.getResourceAssignments().getFirst().getWork().getDuration(),
+				"placeholder assignment Work for UID " + source.getUniqueID());
+			savedTasks.add(source);
+		}
+		assertEquals(16, savedTasks.size(), "Project 2019 saved 16 tasks");
+
+		Project fromMpp = importMppFixture(linksMpp);
+		Project fromMspdi = importMspdi(Files.readString(linksMspdi));
+		assertProject2019TasksHaveNoWork(fromMpp, savedTasks, "MPP import");
+		assertProject2019TasksHaveNoWork(fromMspdi, savedTasks, "MSPDI import of Project 2019's save");
+		assertProject2019TasksHaveNoWork(roundTripMpo(fromMpp), savedTasks, "MPO reload");
+		ByteArrayOutputStream xml = new ByteArrayOutputStream();
+		MicrosoftImporter exporter = new MicrosoftImporter();
+		exporter.setFileName("task-links.xml");
+		assertTrue(exporter.saveProject(fromMpp, xml));
+		assertProject2019TasksHaveNoWork(importMspdi(xml.toString(java.nio.charset.StandardCharsets.UTF_8)), savedTasks,
+			"MSPDI save and reopen");
+
+		// splits9a.mpp: Task 1 is ten unsplit days without resources (Task Work 0 in the file).
+		Project splits = importMppFixture(mpxj.resolve("splits9a.mpp"));
+		assertSplits9aTaskOneHasNoWork(splits, "MPP import");
+		assertSplits9aTaskOneHasNoWork(roundTripMpo(splits), "MPO reload");
+		ByteArrayOutputStream splitsXml = new ByteArrayOutputStream();
+		MicrosoftImporter splitsExporter = new MicrosoftImporter();
+		splitsExporter.setFileName("splits9a.xml");
+		assertTrue(splitsExporter.saveProject(splits, splitsXml));
+		assertSplits9aTaskOneHasNoWork(importMspdi(splitsXml.toString(java.nio.charset.StandardCharsets.UTF_8)),
+			"MSPDI save and reopen");
+	}
+
+	/** Pairs the imported leaf tasks with Project 2019's saved tasks in ID order. */
+	private static void assertProject2019TasksHaveNoWork(Project project, List<org.mpxj.Task> saved, String stage) {
+		List<NormalTask> tasks = new java.util.ArrayList<>();
+		for (Object item : project.getTaskList())
+			if (item instanceof NormalTask task && !task.isWbsParent()) tasks.add(task);
+		assertEquals(saved.size(), tasks.size(), stage + " task count");
+		for (int i = 0; i < tasks.size(); i++) {
+			NormalTask task = tasks.get(i);
+			org.mpxj.Task source = saved.get(i);
+			String label = stage + " UID " + source.getUniqueID() + " " + task.getName();
+			assertEquals(source.getName(), task.getName(), label + " name");
+			assertFalse(task.hasRealAssignments(), label + " has no resource");
+			assertEquals(0L, task.getWork(null), label + " work");
+			assertEquals(8L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(task.getDuration()),
+				label + " one-day duration");
+			assertEquals(splitDate(toModelTime(source.getStart())), splitDate(task.getStart()), label + " start");
+			assertEquals(splitDate(toModelTime(source.getFinish())), splitDate(task.getEnd()), label + " finish");
+		}
+	}
+
+	private void assertSplits9aTaskOneHasNoWork(Project project, String stage) {
+		NormalTask task = taskNamed(project, "Task 1");
+		assertFalse(task.hasRealAssignments(), stage + " Task 1 has no resource");
+		assertEquals(0L, task.getWork(null), stage + " Task 1 work");
+		assertEquals(80L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(task.getDuration()),
+			stage + " Task 1 ten-day duration");
+		assertEquals("06/01/2006 08:00", splitDate(task.getStart()), stage + " Task 1 start");
+		assertEquals("19/01/2006 17:00", splitDate(task.getEnd()), stage + " Task 1 finish");
+		assertTrue(task.getTaskSplitIntervals().isEmpty(), stage + " Task 1 has no gap");
+	}
+
+	/** MPXJ dates are wall-clock values; model times are GMT-read milliseconds (ADR-0003). */
+	private static long toModelTime(java.time.LocalDateTime value) {
+		return value.toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+	}
+
 	@Test
 	void project2019Mpp14FixturesMatchIndependentManifestAndMpoReload() throws Exception {
 		Path fixtureDirectory = Path.of("modules", "microproject_exchange", "testdata", "mpxj", "project2019");

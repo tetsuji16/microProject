@@ -29,7 +29,7 @@ import org.xml.sax.Attributes;
 /**
  * Creates the configured FieldDictionary for Digester, reusing the existing singleton when present.
  */
-public class FieldDictionaryFactory extends AbstractObjectCreationFactory {
+public class FieldDictionaryFactory extends AbstractObjectCreationFactory<Object> {
 	/**
 	 * Returns the configured dictionary, or creates one when configuration has none yet.
 	 *

@@ -254,7 +254,7 @@ public class TaskInformationDialog extends InformationDialog {
 		Gantt gantt = getGantt();
 		GanttRenderer.DisplayedBarColors displayed = gantt == null
 				? new GanttRenderer.DisplayedBarColors(null, null, null) : gantt.getDisplayedBarColors(task);
-		generalPanel = new TaskGeneralPanel(this, map, task, currentBarFormat(task), displayed,
+		generalPanel = new TaskGeneralPanel(this, map, createHeaderFieldsPanel(map), task, currentBarFormat(task), displayed,
 			this::setInactiveTaskFromGeneralTab);
 		return generalPanel.component();
 	}

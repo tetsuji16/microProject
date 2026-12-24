@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -1688,6 +1689,33 @@ class ResourceLevelingServiceTest {
 		new ResourceLevelingService().clear(fixture.project);
 		assertEquals(userStart, target.getStart(), "Clear must retain the user's assignment start edit");
 		assertTrue(com.microproject.datatype.Duration.millis(target.getDelay()) > 0L);
+	}
+
+	/** #3148: from the seventh task on, all tasks were put on the same Saturday when the project started on a Friday. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {25, 26, 27, 28})
+	void twelveOneDayTasksOfOneResourceAreLeveledToOneTaskPerWorkingDay(int startDay) {
+		Fixture fixture = fixture();
+		fixture.project.setStartDate(com.microproject.util.DateTime.calendarInstance(2026, java.util.Calendar.DECEMBER, startDay)
+			.getTimeInMillis());
+		List<NormalTask> tasks = new ArrayList<>();
+		for (int index = 0; index < 12; index++) {
+			NormalTask task = task(fixture.project, "Task " + index, 1L);
+			AssignmentService.getInstance().newAssignment(task, fixture.resource, 1D, 0L, this);
+			tasks.add(task);
+		}
+		fixture.project.recalculate();
+		ResourceLevelingService service = new ResourceLevelingService();
+		ResourceLevelingService.Plan plan = service.preview(fixture.project, List.of(fixture.resource), wholeTaskOptions());
+		assertTrue(plan.isComplete());
+		plan.apply();
+
+		java.time.LocalDate day = java.time.LocalDate.of(2026, 12, startDay);
+		List<java.time.LocalDate> expected = new ArrayList<>();
+		for (; expected.size() < 12; day = day.plusDays(1))
+			if (day.getDayOfWeek().getValue() < 6) expected.add(day);
+		assertEquals(expected, tasks.stream().map(task -> java.time.Instant.ofEpochMilli(task.getStart())
+			.atZone(java.time.ZoneOffset.UTC).toLocalDate()).sorted().toList());
 	}
 
 	private Fixture fixture() {

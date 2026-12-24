@@ -324,6 +324,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	public void armDrawingGesture(java.util.function.Consumer<Rectangle> completion) {
+		finishDrawingText();
 		drawingGesture = java.util.Objects.requireNonNull(completion);
 		drawingLine = false;
 		drawingStart = drawingPointer = null;
@@ -331,6 +332,45 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		// owner. A focus loss before the chart ever held the focus must not disarm the tool silently.
 		drawingFocusOwned = isFocusOwner();
 		requestFocusInWindow();
+	}
+
+	/** Text box being typed into on the chart, and what to do with its text; null while none is open. */
+	private DrawingTextEditor drawingText;
+
+	/**
+	 * Lets the user type the text of a text box on the spot where it was dragged. Esc drops the text; a click elsewhere,
+	 * another command or leaving the chart hands it to {@code completion}, once.
+	 */
+	public void editDrawingText(Rectangle bounds, int lineColor, int fillColor, String accessibleName,
+			java.util.function.Consumer<String> completion) {
+		finishDrawingText();
+		drawingText = new DrawingTextEditor(this, bounds, lineColor, fillColor, completion);
+		drawingText.getAccessibleContext().setAccessibleName(accessibleName);
+		add(drawingText);
+		drawingText.fitText();
+		drawingText.requestFocusInWindow();
+	}
+
+	/** Commits the text box that is being typed into, if there is one. */
+	public void finishDrawingText() {
+		var editor = drawingText;
+		if (editor == null) return;
+		String text = editor.finishedText();
+		closeDrawingText();
+		editor.completion().accept(text);
+	}
+
+	void cancelDrawingText() {
+		if (drawingText != null) closeDrawingText();
+	}
+
+	private void closeDrawingText() {
+		var editor = drawingText;
+		// Removing the editor takes its focus away; the field is cleared first so that this does not commit it again.
+		drawingText = null;
+		if (editor.isFocusOwner()) requestFocusInWindow();
+		remove(editor);
+		repaint();
 	}
 
 	/** True while a drawing tool waits for (or tracks) the drag that creates a shape. */
@@ -439,6 +479,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		switch (e.getID()) {
 		case java.awt.event.MouseEvent.MOUSE_PRESSED:
 			suppressDrawingRelease = false;
+			finishDrawingText();
 			if (drawingGesture != null && javax.swing.SwingUtilities.isLeftMouseButton(e) && !e.isPopupTrigger()) {
 				drawingStart = drawingPointer = e.getPoint();
 				suppressDrawingRelease = true;
@@ -511,13 +552,18 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		return new Rectangle(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 	}
 
+	/** Outline of the drawing being made or selected. */
+	static Color drawingOutlineColor() {
+		return GanttRendererSupport.forChart(new Color(0x005A57), FlatUiSupport.accentColor());
+	}
+
 	@Override protected void paintComponent(Graphics graphics) {
 		super.paintComponent(graphics);
 		if (!isPaintingForPrint() && drawingStart != null && drawingPointer != null) {
 			var rect = drawingBounds(drawingStart, drawingPointer);
 			var preview = graphics.create();
 			try {
-				preview.setColor(new Color(0xff005a57));
+				preview.setColor(drawingOutlineColor());
 				preview.drawRect(rect.x, rect.y, rect.width, rect.height);
 			} finally { preview.dispose(); }
 		}
@@ -531,7 +577,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				var outline = graphics.create();
 				try {
 					int dx = moveDelta == null ? 0 : moveDelta.x, dy = moveDelta == null ? 0 : moveDelta.y;
-					outline.setColor(new Color(0xff005a57));
+					outline.setColor(drawingOutlineColor());
 					((java.awt.Graphics2D) outline).setStroke(new java.awt.BasicStroke(1f, java.awt.BasicStroke.CAP_BUTT,
 							java.awt.BasicStroke.JOIN_MITER, 10f, new float[] {3f, 3f}, 0f));
 					outline.drawRect((int) Math.round(box.getX()) + dx - 2, (int) Math.round(box.getY()) + dy - 2,
@@ -603,6 +649,8 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	public void timeScaleChanged(TimeScaleEvent e) {
+		// The editor would stay at its old pixels while the chart moves under it.
+		if (drawingText != null) javax.swing.SwingUtilities.invokeLater(this::finishDrawingText);
 		updateSize();
 	}
 
@@ -665,6 +713,12 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	@Override
+	public Project getBaselineProject() {
+		return getProject();
+	}
+
+	@Override
 	public boolean isBaselineVisible() {
 		return baselineVisible;
 	}

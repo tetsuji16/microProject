@@ -34,8 +34,6 @@ import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.SortedSet;
-import java.util.TreeSet;
 
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
@@ -47,19 +45,19 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.TableColumnModelEvent;
 import javax.swing.event.TableColumnModelListener;
 
+import com.microproject.util.DateTime;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.gantt.Gantt;
-import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.gantt.GanttBarColorScheme;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
-import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.node.transform.ViewConfiguration;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
@@ -99,7 +97,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private String currentBarStyleName = DEFAULT_GANTT_BAR_STYLE;
 	protected SpreadSheet spreadSheet;
 	protected Gantt gantt;
-    protected SortedSet<Integer> baseLines = new TreeSet<>();
 
     protected ScaledScrollPane ganttScrollPane;
 	protected NodeModel model;
@@ -156,27 +153,23 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		HelpUtil.addDocHelp(this,"Gantt_Chart");
 		GanttTimescaleKeys.install(this, this::cancelInitialProjectFit);
 		setNeedVoidBar(true);
-		//setScaled(true);
 	}
+	private ViewConfiguration viewConfiguration;
+
+	/** Workbook-local projection shared by this document's table and Gantt, not by every open window. */
+	public ViewConfiguration getViewConfiguration() {
+		return viewConfiguration;
+	}
+
 	public void init(ReferenceNodeModelCache cache, NodeModel model,CoordinatesConverter coord){
 		this.coord = coord;
-		this.cache = NodeModelCacheFactory.getInstance().createFilteredCache(cache, getViewName(), null);
+		viewConfiguration = ViewConfiguration.createLocalView(getViewName());
+		this.cache = new ViewNodeModelCache(cache, getViewName(), null, viewConfiguration);
 
 		fieldContext = new FieldContext();
 		fieldContext.setDurationDefaultsResolver(project::getDurationDefaults);
 		fieldContext.setLeftAssociation(true);
 		fieldContext.setTaskSheetUpdate(true);
-		/*cellStyle=new CellStyle(){
-			CellFormat cellProperties=new CellFormat();
-			public CellFormat getCellProperties(GraphicNode node){
-				cellProperties.setBold(node.isSummary());
-				cellProperties.setItalic(node.isAssignment());
-				//cellProperties.setBackground((node.isAssignment())?"NORMAL_LIGHT_YELLOW":"NORMAL_YELLOW");
-				cellProperties.setCompositeIcon(node.isComposite());
-				return cellProperties;
-			}
-
-		};*/
 		super.init();
 		setSpreadsheetGridVisible(spreadsheetGridVisible);
 		var savedSummary = ProjectSummaryVisibility.snapshot(project);
@@ -194,7 +187,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		requestResponsiveDividerLayout();
 
 		//Call this last to be sure everything is initialized
-		//gantt.insertCacheData(); //useless?
 
 	}
 	/**
@@ -236,7 +228,6 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		super.cleanUp();
 		spreadSheet=null;
 		gantt=null;
-	    baseLines=null;
 	    ganttScrollPane=null;
 		model=null;
 		cache=null;
@@ -463,39 +454,11 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 
 
-	public void updateHeight(Integer snapshotId, boolean add){
-		if (snapshotId == null || baseLines == null) {
-			return;
-		}
-		if (add) {
-			baseLines.add(snapshotId);
-		} else {
-			baseLines.remove(snapshotId);
-		}
-		applyRowHeight(TaskGanttSyncSupport.calculateRowHeight(baseLines,
-				GraphicConfiguration.getInstance().getRowHeight(),
-				GraphicConfiguration.getInstance().getBaselineHeight()));
-	}
-
 	public void updateHeight(Project project){
-		if (project == null || baseLines == null) {
+		if (project == null) {
 			return;
 		}
-	    baseLines.clear();
-	    int rowHeight = GanttRowHeight.calculate(project, baseLines);
-//        for (Iterator i=project.getTaskOutlineIterator();i.hasNext();){
-//            Task task=(Task)i.next();
-//            int current=Snapshottable.CURRENT.intValue();
-//            for (int s=0;s<Settings.numGanttBaselines();s++){
-//                if (s==current) continue;
-//                TaskSnapshot snapshot=(TaskSnapshot)task.getSnapshot(new Integer(s));
-//                if (snapshot!=null) baseLines.add(new Integer(s));
-//            }
-//        }
-//		int num=(baseLines.size()==0)?0:(((Integer)baseLines.last()).intValue()+1);
-//		int rowHeight=GraphicConfiguration.getInstance().getRowHeight()
-//				+num*GraphicConfiguration.getInstance().getBaselineHeight();
-		applyRowHeight(rowHeight);
+		applyRowHeight(GanttRowHeight.calculate(project, isBaselineVisible()));
 	}
 
 	public void scheduleChanged(ScheduleEvent evt) {
@@ -513,7 +476,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			return;
 		}
 		if (eventType == ScheduleEvent.BASELINE) {
-			updateHeight(evt.getSnapshot(), evt.isSaveSnapshot());
+			updateHeight(project);
 			//Warning: listeners order is important.
 			//This one must be before GanttModel one which calls updateAll after the height is setted
 		}
@@ -578,8 +541,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		return gantt == null || gantt.isBaselineVisible();
 	}
 	public void setBaselineVisible(boolean visible) {
-		if (gantt != null)
+		if (gantt != null) {
 			gantt.setBaselineVisible(visible);
+			updateHeight(project);
+		}
 	}
 	public boolean isSlippageVisible() {
 		return gantt != null && gantt.isSlippageVisible();
@@ -851,6 +816,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			? documentFrame.getGraphicManager().getPreferences().getDefaultGanttBarText() : ws.annotationFieldId;
 		updateAnnotationFieldId(annotationFieldId(project.getGanttAnnotationState().current(), workspaceAnnotation));
 		applyBarFormat(gantt, ws);
+		updateHeight(project);
 		setOutlineNumbersVisible(ws.outlineNumbersVisible != null && ws.outlineNumbersVisible.booleanValue());
 		setSummaryTasksVisible(ws.summaryTasksVisible == null || ws.summaryTasksVisible.booleanValue());
 		// Workspace values are the local session fallback; an explicitly saved document flag wins.
@@ -1006,7 +972,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	public boolean scrollToToday() {
 		if (!canScrollChart()) return false;
 		cancelInitialProjectFit();
-		return gantt != null && gantt.scrollToDate(System.currentTimeMillis());
+		return gantt != null && gantt.scrollToDate(DateTime.localNow());
 	}
 
 	/** Task Sheet reuses this view but hides the chart and its time axis. */
@@ -1103,17 +1069,15 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		}
 	}
 
+	/** Changes only the default height, so per-row and wrapped heights stay as they are. */
 	private void applyRowHeight(int rowHeight) {
-		applyRowHeight(new RowHeights(rowHeight));
-	}
-
-	private void applyRowHeight(RowHeights rowHeights) {
 		if (synchronizingRowGeometry) {
 			return;
 		}
 		synchronizingRowGeometry = true;
 		try {
-			TaskGanttSyncSupport.applyRowHeight(spreadSheet, gantt, rowHeights);
+			if (spreadSheet != null) spreadSheet.setRowHeight(rowHeight);
+			if (gantt != null) gantt.setRowHeight(rowHeight);
 			if (leftScrollPane != null) {
 				synchronizeGanttHeightWithSpreadsheet(leftScrollPane.getViewport().getViewSize());
 			}

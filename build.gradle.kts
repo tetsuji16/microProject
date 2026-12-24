@@ -181,6 +181,43 @@ fun javaCodeOnly(text: String): String {
     return out.toString()
 }
 
+private val colorKeeper = Regex("""\b(?:set(?:Background|Foreground|GridColor|SelectionBackground|SelectionForeground|SelectedTextColor|SelectionColor)|createLineBorder|createMatteBorder|LineBorder|MatteBorder|FlatLineBorder)\s*\(""")
+private val roleColor = Regex("""\bThemeColor\s*\.\s*of\s*\(""")
+
+fun closingParenthesis(code: String, start: Int): Int {
+    var depth = 1
+    for (index in start until code.length) {
+        if (code[index] == '(') depth++
+        if (code[index] == ')' && --depth == 0) return index
+    }
+    return code.length
+}
+
+/** Theme colors handed by value to something that keeps them; `ThemeColor.of` keeps the role instead. */
+fun keptThemeColorViolations(sourceFile: File, colorGetters: Set<String>): List<String> {
+    val code = javaCodeOnly(sourceFile.readText())
+    val getters = colorGetters.joinToString("|")
+    val owner = if (sourceFile.name == "FlatUiSupport.java") """(?<![\w.])""" else """\bFlatUiSupport\s*\.\s*"""
+    val themeRead = Regex("""\bUIManager\s*\.\s*getColor\b|\btokens\s*(?:\(\s*\)|\.\s*\w+\s*\()|$owner(?:$getters)\s*\(""")
+    fun withoutRoles(expression: String): String {
+        val role = roleColor.find(expression) ?: return expression
+        return withoutRoles(expression.removeRange(role.range.first, minOf(closingParenthesis(expression, role.range.last + 1) + 1, expression.length)))
+    }
+    val copies = Regex("""\bColor\s+(\w+)\s*=\s*([^;]*);""").findAll(code)
+        .filter { themeRead.containsMatchIn(withoutRoles(it.groupValues[2])) }
+        .map { it.groupValues[1] }.toSet()
+    return colorKeeper.findAll(code).filter { call ->
+        val kept = withoutRoles(code.substring(call.range.last + 1, closingParenthesis(code, call.range.last + 1)))
+        themeRead.containsMatchIn(kept) || copies.any { Regex("\\b$it\\b").containsMatchIn(kept) }
+    }.map { call ->
+        val line = code.substring(0, call.range.first).count { it == '\n' } + 1
+        "${sourceFile.path.replace('\\', '/')}:$line: ${call.value.trim()}...) keeps a theme color by value; use ThemeColor.of"
+    }.toList()
+}
+
+fun themeColorGetters(flatUiSupport: String): Set<String> =
+    Regex("""\bstatic\s+Color\s+(\w+)\s*\(""").findAll(flatUiSupport).map { it.groupValues[1] }.toSet() - setOf("blend", "color")
+
 // Leaf packages must not refer to higher-level packages in code (imports or
 // fully qualified names). Literals are ignored: resource bundle base names
 // such as "com.microproject.configuration.meta" are data, not type references.
@@ -288,14 +325,12 @@ val activeToolchainVersion =maxOf(minimumJavaRelease, JavaVersion.current().majo
 subprojects {
 	apply(plugin = "java-library")
 
-	// Keep the obsolete com.jgoodies:forms artifact out; jgoodies-forms 1.9.0 is the only provider.
 	configurations.configureEach {
-		exclude(group = "com.jgoodies", module = "forms")
 		// Exclude log4j2 core and logback: commons-logging 1.3.x auto-discovers them and
 		// recurses via StackWalker on modern JDKs (StackOverflowError in
 		// Configuration.getInstance / Digester config parse), which breaks .pod loading.
 		// log4j-api is kept (POI needs it); jcl-over-slf4j replaces commons-logging and
-		// routes to slf4j-simple (issue #154).
+		// routes to slf4j-jdk14 (issue #154).
 		exclude(group = "org.apache.logging.log4j", module = "log4j-core")
 		exclude(group = "ch.qos.logback", module = "logback-classic")
 		exclude(group = "commons-logging", module = "commons-logging")
@@ -343,8 +378,29 @@ subprojects {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
 
+    // Root tasks that inspect every module's runtime classpath read these files: with parallel
+    // execution a task may resolve only the configurations of its own project.
+    // Each line is "<group>:<module><tab><file>"; the first column is empty for a project's own output.
+    tasks.register("reportRuntimeClasspath") {
+        val runtimeClasspath = configurations.named("runtimeClasspath")
+        inputs.files(runtimeClasspath)
+        val lines = runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }.map { artifacts ->
+            artifacts.map { artifact ->
+                val id = artifact.id.componentIdentifier
+                val module = if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) "${id.group}:${id.module}" else ""
+                "$module\t${artifact.file.absolutePath}"
+            }
+        }
+        val report = layout.buildDirectory.file("reports/runtime-classpath.tsv")
+        outputs.file(report)
+        doLast { report.get().asFile.writeText(lines.get().joinToString("\n")) }
+    }
+
     tasks.withType<Test>().configureEach {
         enabled = false
+        // Some tests read repository files that are not declared as inputs, so a cached
+        // result could report a pass for a run that never happened.
+        outputs.cacheIf("test results always come from a real run") { false }
     }
 
     // Unit tests assert English display text; pin the JVM locale so a Japanese
@@ -400,13 +456,20 @@ subprojects {
 
 }
 
+/** The `group:module` (empty for a project) and file of each runtime artifact, from `reportRuntimeClasspath`. */
+fun runtimeClasspathOf(module: Project): List<Pair<String, String>> =
+    module.layout.buildDirectory.file("reports/runtime-classpath.tsv").get().asFile.readLines()
+        .filter { it.isNotEmpty() }
+        .map { it.substringBefore('\t') to it.substringAfter('\t') }
+
 tasks.register("writeSerialPinClasspath") {
     group = "verification"
     description = "Writes the union of module runtime classpaths for scripts/PinSerialVersionUid.java."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
     doLast {
         val entries = linkedSetOf<String>()
         subprojects.forEach { module ->
-            module.configurations.findByName("runtimeClasspath")?.files?.forEach { entries.add(it.absolutePath) }
+            runtimeClasspathOf(module).forEach { (_, file) -> entries.add(file) }
         }
         val out = layout.buildDirectory.file("serial-pin-classpath.txt").get().asFile
         out.parentFile.mkdirs()
@@ -456,6 +519,12 @@ tasks.register("verifyArchitectureBoundaries") {
                 logger.lifecycle("Architecture allowlist for $module can shrink: no longer uses ${removable.sorted()}")
             }
         }
+
+        val uiSources = layout.projectDirectory.dir("modules/microproject_ui/src/main/java").asFile
+        val themeGetters = themeColorGetters(uiSources.resolve("com/microproject/ui/util/FlatUiSupport.java").readText())
+        val keptColors = uiSources.walkTopDown().filter { it.isFile && it.extension == "java" }
+            .flatMap { keptThemeColorViolations(it, themeGetters) }.toList()
+        require(keptColors.isEmpty()) { "Components must not keep theme colors by value:\n" + keptColors.joinToString("\n") }
 
         val moduleDocDrift = moduleDocumentationDrift(
             configuredModules,
@@ -604,16 +673,34 @@ tasks.register("verifyArchitectureBoundaries") {
     }
 }
 
+// CI runs this first so that a temporary repository failure is retried on its own (#3004). It only downloads:
+// resolving the external modules of each classpath compiles nothing.
+allprojects {
+    tasks.register("resolveDependencies") {
+        group = "build setup"
+        description = "Downloads the external dependencies of every classpath without building anything."
+        notCompatibleWithConfigurationCache("Resolves the project's configurations while the task runs.")
+        doLast {
+            configurations.filter { it.isCanBeResolved }.forEach { configuration ->
+                configuration.incoming.artifactView {
+                    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.files
+            }
+        }
+    }
+}
+
 tasks.register("verifyDependencyAllowlist") {
     group = "verification"
     description = "Checks the approved external dependency and single logging-backend policy."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
     doLast {
         // This is intentionally a group-level allowlist: versions are managed
         // centrally in libs.versions.toml, while this gate prevents a module
         // from quietly introducing an unrelated public/runtime dependency.
         val allowedGroups = setOf(
                     "com.fasterxml.jackson.core", "com.fasterxml.jackson.dataformat",
-                    "com.formdev", "com.jgoodies",
+                    "com.formdev",
                     "commons-codec",
                     "commons-io", "commons-logging", "org.apache.commons",
                     "io.reactivex.rxjava3", "jakarta.xml.bind", "jakarta.activation",
@@ -635,12 +722,12 @@ tasks.register("verifyDependencyAllowlist") {
             }
         }
 
-        val forbiddenBackends = setOf("ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core")
+        // slf4j-jdk14 is the only SLF4J backend; a second one would split the log (#1970).
+        val forbiddenBackends = setOf(
+            "ch.qos.logback:logback-classic", "org.apache.logging.log4j:log4j-core", "org.slf4j:slf4j-simple"
+        )
         subprojects.forEach { module ->
-            val runtime = module.configurations.findByName("runtimeClasspath") ?: return@forEach
-            val resolved = runtime.resolvedConfiguration.resolvedArtifacts.map {
-                "${it.moduleVersion.id.group}:${it.name}"
-            }.toSet()
+            val resolved = runtimeClasspathOf(module).map { (id, _) -> id }.filter { it.isNotEmpty() }.toSet()
             require(resolved.intersect(forbiddenBackends).isEmpty()) {
                 "Forbidden logging backend resolved for ${module.name}: ${resolved.intersect(forbiddenBackends)}"
             }
@@ -651,8 +738,28 @@ tasks.register("verifyDependencyAllowlist") {
             require(forbiddenReportEngines.isEmpty()) {
                 "Removed Jasper report engine resolved for ${module.name}: $forbiddenReportEngines"
             }
-            val simpleBackends = resolved.filter { it == "org.slf4j:slf4j-simple" }
-            require(simpleBackends.size <= 1) { "Duplicate slf4j-simple backend in ${module.name}" }
+            val jdkBackends = resolved.filter { it == "org.slf4j:slf4j-jdk14" }
+            require(jdkBackends.size <= 1) { "Duplicate slf4j-jdk14 backend in ${module.name}" }
+        }
+    }
+}
+
+tasks.register("verifyThirdPartyNotices") {
+    group = "verification"
+    description = "Checks that the third-party notices list exactly the modules and versions that ship."
+    dependsOn(subprojects.map { "${it.path}:reportRuntimeClasspath" })
+    doLast {
+        val shipped = subprojects.flatMap { runtimeClasspathOf(it) }.filter { (id, _) -> id.isNotEmpty() }
+            .map { (id, file) ->
+                val name = id.substringAfter(':')
+                "$name ${File(file).name.removeSuffix(".jar").removePrefix("$name-")}"
+            }.toSortedSet()
+        val notices = file("packaging/licenses/third-party/index.html").readText()
+        val listed = Regex("<td class=\"modules\"[^>]*>(.*?)</td>").findAll(notices)
+            .flatMap { it.groupValues[1].split(", ") }.map { it.replace("&nbsp;", " ") }.toSortedSet()
+        require(shipped == listed) {
+            "packaging/licenses/third-party/index.html does not match the runtime classpath. " +
+                "Missing: ${shipped - listed}. Not shipped: ${listed - shipped}"
         }
     }
 }
@@ -675,6 +782,30 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             val detected = architectureSourceBoundaryViolations(fixture, listOf("com.microproject.exchange"))
             require(detected.size == 2) {
                 "Architecture boundary fixture must reject both direct and reflective FQNs; detected=$detected"
+            }
+
+            val colorFixture = fixtureRoot.resolve("KeptThemeColor.java")
+            colorFixture.writeText(
+                "class KeptThemeColor {\n" +
+                    "  void style(JComponent c) {\n" +
+                    "    c.setBackground(FlatUiSupport.panelBackground());\n" +
+                    "    c.setBorder(BorderFactory.createLineBorder(\n      MicroProjectTheme.tokens().borderColor()));\n" +
+                    "    Color copy = UIManager.getColor(\"Label.foreground\");\n" +
+                    "    c.setForeground(copy);\n" +
+                    "    c.setBackground(ThemeColor.of(FlatUiSupport::panelBackground));\n" +
+                    "    c.setForeground(ThemeColor.of(() -> mix(FlatUiSupport.panelBackground(), Color.RED)));\n" +
+                    "    // c.setBackground(FlatUiSupport.panelBackground());\n" +
+                    "    g.setColor(FlatUiSupport.panelBackground());\n" +
+                    "    c.setBackground(Color.RED);\n" +
+                    "    c.setBackground(tokens.appBackground());\n" +
+                    "  }\n" +
+                    "}\n"
+            )
+            val keptDetected = keptThemeColorViolations(colorFixture, setOf("panelBackground"))
+            require(keptDetected.size == 4 && listOf(3, 4, 7, 13).withIndex().all { (index, line) ->
+                keptDetected[index].contains("KeptThemeColor.java:$line:") }) {
+                "Kept theme color fixture must reject a direct copy, a border, a copied variable and a token, " +
+                    "and accept roles, comments, painting and fixed colors; detected=$keptDetected"
             }
 
             val leafFixture = fixtureRoot.resolve("LeafReachesUp.java")
@@ -1092,7 +1223,7 @@ tasks.register("verifyTestTasksEnabled") {
 }
 
 tasks.named("check") {
-    dependsOn("verifyArchitectureBoundaries", "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled")
+    dependsOn("verifyArchitectureBoundaries", "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled", "verifyThirdPartyNotices")
 }
 
 tasks.register<Delete>("cleanLegacyPackagingArtifacts") {
@@ -1138,6 +1269,7 @@ val windowsRuntimeModules = listOf(
     "java.xml",
     "java.xml.crypto",
     "jdk.charsets",
+    "jdk.localedata",
     "jdk.unsupported"
 )
 
@@ -1150,15 +1282,7 @@ tasks.register<Sync>("prepareWindowsReleaseInput") {
     val iconFile = layout.projectDirectory.file("packaging/windows/icons/microproject.ico")
     val licenseFile = layout.projectDirectory.file("packaging/licenses/license.txt")
 
-    from(installLibDir) {
-        // jpackage writes input JARs to microProject.cfg in filename order.
-        // microproject_ui.jar contains the compatibility DefaultFormBuilder
-        // that must shadow the older class with the same name in this JGoodies
-        // dependency. Keep that dependency after the UI JAR in packaged builds.
-        rename { fileName ->
-            if (fileName == "jgoodies-forms-1.9.0.jar") "zz-jgoodies-forms-1.9.0.jar" else fileName
-        }
-    }
+    from(installLibDir)
     from(iconFile) {
         rename { "microproject.ico" }
     }
@@ -1210,6 +1334,10 @@ tasks.register<Exec>("packageWindowsAppImage") {
     }
 
     doLast {
+        val runtimeRelease = windowsAppImageDir.get().file("microProject/runtime/release").asFile
+        val packagedModules = runtimeRelease.readLines().single { it.startsWith("MODULES=") }
+            .substringAfter('=').trim('"').split(' ')
+        check("jdk.localedata" in packagedModules) { "Packaged runtime lacks localized date names: $runtimeRelease" }
         val launcherConfig = windowsAppImageDir.get()
             .file("microProject/app/microProject.cfg").asFile
         check(launcherConfig.isFile) {
@@ -1217,26 +1345,8 @@ tasks.register<Exec>("packageWindowsAppImage") {
         }
         val classpathEntries = launcherConfig.readLines(Charsets.UTF_8)
             .filter { it.startsWith("app.classpath=") }
-        val uiJarIndex = classpathEntries.indexOfFirst { it.endsWith("\\microproject_ui.jar") }
-        val formsJarIndex = classpathEntries.indexOfFirst {
-            it.endsWith("\\zz-jgoodies-forms-1.9.0.jar")
-        }
-        check(uiJarIndex >= 0 && formsJarIndex > uiJarIndex) {
-            "Packaged classpath must load microproject_ui.jar before JGoodies Forms; " +
-                "inspect $launcherConfig"
-        }
-
-        val appDir = launcherConfig.parentFile.toPath()
-        val classpathUrls = classpathEntries.map { entry ->
-            val relativeJar = entry.substringAfter("=").replace("\$APPDIR\\", "")
-            appDir.resolve(relativeJar).toUri().toURL()
-        }.toTypedArray()
-        java.net.URLClassLoader(classpathUrls, null).use { loader ->
-            val compatibilityClass = loader.getResource(
-                "com/jgoodies/forms/builder/DefaultFormBuilder.class")
-            check(compatibilityClass?.toExternalForm()?.contains("/microproject_ui.jar!") == true) {
-                "Packaged DefaultFormBuilder must resolve from microproject_ui.jar, got $compatibilityClass"
-            }
+        check(classpathEntries.any { it.endsWith("\\microproject_ui.jar") }) {
+            "Packaged classpath must contain microproject_ui.jar; inspect $launcherConfig"
         }
     }
 }
@@ -1322,24 +1432,26 @@ tasks.register<Exec>("packageWindowsExe") {
     }
 }
 
-tasks.register<JavaExec>("verifyPackagedFileImports") {
-    group = "verification"
-    description = "Loads sample MPP and POD files with the same limited modules as the packaged app."
-    dependsOn(":microproject_ui:installDist", ":microproject_ui:compileTestJava")
+// Registered in the UI module, whose test classpath it resolves: with parallel execution a task may
+// resolve only the configurations of its own project. `gradlew verifyPackagedFileImports` still finds it.
+project(":microproject_ui") {
+    val uiTest = extensions.getByType<SourceSetContainer>().named("test")
+    tasks.register<JavaExec>("verifyPackagedFileImports") {
+        group = "verification"
+        description = "Loads sample MPP and POD files with the same limited modules as the packaged app."
+        dependsOn("installDist", "compileTestJava")
 
-    val uiSourceSets = project(":microproject_ui").extensions.getByType<SourceSetContainer>()
-    val uiTestOutput = uiSourceSets.named("test").map { it.output }
-    val uiTestRuntimeClasspath = uiSourceSets.named("test").map { it.runtimeClasspath }
-
-    classpath = files(uiTestOutput, uiTestRuntimeClasspath)
-    mainClass.set("com.microproject.ui.app.PackagedImportSmokeMain")
-    args(
-        "--windows-script",
-        file("modules/microproject_ui/build/install/microproject_ui/bin/microproject_ui.bat").absolutePath,
-        file("samples/Commercial construction project plan.mpp").absolutePath,
-        file("samples/Commercial construction project plan.pod").absolutePath
-    )
-    jvmArgs("--limit-modules", windowsRuntimeModules.joinToString(","))
+        classpath = files(uiTest.map { it.output }, uiTest.map { it.runtimeClasspath })
+        mainClass.set("com.microproject.ui.app.PackagedImportSmokeMain")
+        workingDir = rootProject.projectDir
+        args(
+            "--windows-script",
+            file("build/install/microproject_ui/bin/microproject_ui.bat").absolutePath,
+            rootProject.file("samples/Commercial construction project plan.mpp").absolutePath,
+            rootProject.file("samples/Commercial construction project plan.pod").absolutePath
+        )
+        jvmArgs("--limit-modules", windowsRuntimeModules.joinToString(","))
+    }
 }
 
 tasks.register<Zip>("packageWindowsZip") {
@@ -1451,4 +1563,15 @@ tasks.register("publishReleaseToDocs") {
     group = "distribution"
     description = "Builds the Windows self-contained EXE and publishes split download parts into docs/downloads."
     dependsOn("publishSplitExeToDocs")
+}
+
+// These tasks read the project model or script functions while they run. An invocation that includes
+// one of them is configured afresh; compile and unit-test invocations use the configuration cache.
+listOf(
+    "writeSerialPinClasspath", "verifyArchitectureBoundaries", "verifyDependencyAllowlist", "verifyThirdPartyNotices",
+    "verifyArchitectureBoundaryFixtures", "verifyNamingConventions", "verifyTestTasksEnabled",
+    "prepareWindowsReleaseInput", "packageWindowsAppImage", "packageWindowsMsi", "packageWindowsExe",
+    "packageWindowsZip", "publishWindowsMsiToDocs", "publishSplitExeToDocs"
+).forEach { name ->
+    tasks.named(name) { notCompatibleWithConfigurationCache("reads the project model at execution time") }
 }

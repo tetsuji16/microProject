@@ -203,7 +203,8 @@ final class RibbonBandFactory {
 	private JButton createDialogLauncher(SwingRibbonModel.RibbonBand band) {
 		String commandId = band.getDialogLauncherId();
 		String label = strings.apply(commandId + ".text");
-		String tip = label == null ? commandId : label;
+		String name = label == null ? commandId : label;
+		String tip = com.microproject.ui.menu.ShortcutHints.commandTip(strings, commandId, commandSource.getShortcut(commandId));
 		// The command Action fires a ShortDescription change (null) once it is bound, which makes the button
 		// clear its tooltip; the launcher keeps its label-derived tip independent of the Action.
 		JButton launcher = new JButton(commandSource.createAction(commandId)) {
@@ -221,8 +222,9 @@ final class RibbonBandFactory {
 		launcher.setName(ModernRibbonPanel.DIALOG_LAUNCHER_NAME_PREFIX + band.getId());
 		launcher.setToolTipText(tip);
 		javax.swing.ToolTipManager.sharedInstance().registerComponent(launcher); // stays registered when the Action clears the tip
-		launcher.getAccessibleContext().setAccessibleName(tip);
+		launcher.getAccessibleContext().setAccessibleName(name);
 		launcher.setActionCommand(commandId);
+		DocumentFocusReturn.watch(launcher);
 		launcher.setBorderPainted(false);
 		launcher.setContentAreaFilled(false);
 		launcher.setFocusPainted(false);
@@ -336,7 +338,8 @@ final class RibbonBandFactory {
 		}
 		trigger.putClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY, popup);
 		trigger.putClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY, Boolean.TRUE);
-		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup));
+		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup,
+			new CollapsedGroupPopupOpen(trigger, popup)));
 		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		content.setOpaque(false);
 		content.add(trigger);
@@ -549,16 +552,16 @@ final class RibbonBandFactory {
 			button.putClientProperty("MicroProject.ribbonSplit", Boolean.TRUE);
 		}
 		RibbonControlPopups.install(button, specification, commandSource, strings, dropDownSource);
-		String description = strings.apply(buttonId + ".tooltip");
-		if (text != null || description != null) {
+		if (text != null || strings.apply(buttonId + ".tooltip") != null) {
 			// The key shown is the one registered for the command, never a separately
 			// maintained string, so the screen tip cannot disagree with the binding.
-			button.setToolTipText(com.microproject.ui.menu.ShortcutHints.screenTip(text,
-				commandSource.getShortcut(buttonId), description));
+			button.setToolTipText(com.microproject.ui.menu.ShortcutHints.commandTip(strings, buttonId,
+				commandSource.getShortcut(buttonId)));
 		}
 		button.setAlignmentY(Component.TOP_ALIGNMENT);
 		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
 		button.setActionCommand(buttonId);
+		DocumentFocusReturn.watch(button);
 		ReportChartPaneToggle.mark(button, buttonId);
 		if (specification.getIconKey() != null) {
 			button.putClientProperty(RibbonButtonStyler.ICON_KEY_PROPERTY, specification.getIconKey());

@@ -75,6 +75,7 @@ import javax.swing.text.Utilities;
 
 
 import com.microproject.configuration.SpreadsheetCategoryIds;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -152,7 +153,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super();
 		getAccessibleContext().setAccessibleName(Messages.getString("SpreadSheet.accessibleName"));
 		getAccessibleContext().setAccessibleDescription(Messages.getString("SpreadSheet.accessibleDescription"));
-		setGridColor(FlatUiSupport.tableGridColor());
+		setGridColor(ThemeColor.of(FlatUiSupport::tableGridColor));
 		FlatUiSupport.applyDataSurface(this);
 		putClientProperty("JTable.autoStartsEdit", Boolean.FALSE);
 		putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
@@ -349,6 +350,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	/** View rows selected when last seen, and what each showed, so an update can find them again. */
 	private int[] rememberedRows = new int[0];
 	private Object[] rememberedIdentities = new Object[0];
+	/** What the row that Shift+click extends from showed, or null when that row was not selected. */
+	private Object rememberedAnchor;
 
 	private void rememberSelectedRowIdentities() {
 		int[] rows = getSelectedRows();
@@ -359,6 +362,45 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			identities[i] = rowIdentity(rows[i]);
 		rememberedRows = rows;
 		rememberedIdentities = identities;
+		int anchor = java.util.Arrays.binarySearch(rows, getSelectionModel().getAnchorSelectionIndex());
+		rememberedAnchor = anchor < 0 ? null : identities[anchor];
+	}
+
+	/**
+	 * Selects exactly these view rows again after an update, a command or a reload. Shift+click keeps extending
+	 * from the item the user started with, wherever it is now; without it, from the first row.
+	 */
+	public final void restoreSelectedRows(int[] viewRows) {
+		int anchor = -1;
+		if (rememberedAnchor != null)
+			for (int row : viewRows)
+				if (row >= 0 && row < getRowCount() && rowIdentity(row) == rememberedAnchor) {
+					anchor = row;
+					break;
+				}
+		selectRowsFromAnchor(viewRows, anchor);
+	}
+
+	/**
+	 * Selects exactly these view rows, ignoring rows outside the table. Adding rows one by one leaves the last
+	 * one as the anchor, so the anchor is always set afterwards: to {@code anchorRow}, or to the first selected
+	 * row when {@code anchorRow} is not among them.
+	 */
+	protected final void selectRowsFromAnchor(int[] viewRows, int anchorRow) {
+		var rowModel = getSelectionModel();
+		boolean adjusting = rowModel.getValueIsAdjusting();
+		rowModel.setValueIsAdjusting(true);
+		try {
+			rowModel.clearSelection();
+			for (int row : viewRows)
+				if (row >= 0 && row < getRowCount())
+					rowModel.addSelectionInterval(row, row);
+			if (!rowModel.isSelectionEmpty())
+				rowModel.setAnchorSelectionIndex(anchorRow >= 0 && rowModel.isSelectedIndex(anchorRow)
+						? anchorRow : rowModel.getMinSelectionIndex());
+		} finally {
+			rowModel.setValueIsAdjusting(adjusting);
+		}
 	}
 
 	/**
@@ -1508,7 +1550,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			CellEditor editor=getCellEditor();
 			if (editor!=null){
 				rows=getSelectedRows();
-				editor.stopCellEditing();//editor.cancelCellEditing();
+				editor.stopCellEditing();
 
 			}
 		}
@@ -1547,7 +1589,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 
-    public EventListener[] getSelectionNodeListeners(Class listenerType) {
+    public EventListener[] getSelectionNodeListeners(Class<? extends EventListener> listenerType) {
     	return selectionNodeListenerList.getListeners(listenerType);
     }
 
@@ -1984,17 +2026,15 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			Object identity = rowIdentity(row);
 			if (identity != null) viewRows.putIfAbsent(identity, row);
 		}
-		var rowModel = getSelectionModel();
 		var columnModel = getColumnModel().getSelectionModel();
 		int restoredActive = -1;
-		rowModel.setValueIsAdjusting(true);
-		for (Object identity : identities) {
-			Integer row = viewRows.get(identity);
-			if (row == null) continue;
-			rowModel.addSelectionInterval(row, row);
-			if (identity == activeIdentity) restoredActive = row;
+		int[] restored = new int[identities.length];
+		for (int i = 0; i < identities.length; i++) {
+			Integer row = viewRows.get(identities[i]);
+			restored[i] = row == null ? -1 : row;
+			if (row != null && identities[i] == activeIdentity) restoredActive = row;
 		}
-		rowModel.setValueIsAdjusting(false);
+		restoreSelectedRows(restored);
 		if (getSelectedRowCount() == 0)
 			return;
 		for (int column : columns)
@@ -2118,6 +2158,29 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	/**
+	 * Whether the header of a view column shows as selected. A plain click selects the complete
+	 * row internally but highlights only the clicked column; a range of cells highlights every
+	 * column it covers, as the row numbers do.
+	 */
+	public boolean isHeaderColumnHighlighted(int column) {
+		if (getActiveHeaderColumn() == column)
+			return true;
+		return !headerColumnSelectionActive && !rowHeaderSelectionActive && hasSelectionModel()
+			&& (getSelection().hasExplicitCellRange() || getSelectedColumnCount() < getColumnCount())
+			&& isColumnSelected(column);
+	}
+
+	/** The view row whose number carries the outline: the active cell's row, or else the first selected row. */
+	public int getActiveHeaderRow() {
+		if (!headerColumnSelectionActive && !rowHeaderSelectionActive && hasSelectionModel()) {
+			int activeRow = getSelection().getActiveRow();
+			if (activeRow >= 0 && activeRow < getRowCount())
+				return activeRow;
+		}
+		return getSelectedRow();
+	}
+
+	/**
 	 * Resolves the view column belonging to the current cell.  A task-cell
 	 * click selects the complete row, so JTable's selected-column lead is not a
 	 * reliable current-cell coordinate in that state.  The active cell is the
@@ -2179,7 +2242,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	@SuppressWarnings("unchecked")
 	public List<Field> getAvailableFields() {
-		return (List<Field>) SpreadSheetUtils.getFieldsForCategory(getSpreadSheetCategory());
+		return SpreadSheetUtils.getFieldsForCategory(getSpreadSheetCategory());
 	}
 
 	protected void configureScrollPaneHeaders(JScrollPane scrollPane){
@@ -2372,7 +2435,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		if (row >= currentCache.getSize())
 			row = currentCache.getSize() -1;
 
-		ListIterator i = currentCache.getIterator(row);
+		ListIterator<?> i = currentCache.getIterator(row);
 		if (ctx.getRow() != -1) { // after the first search, need to move ahead or back
 			if (ctx.isForward())
 				if (i.hasNext())
@@ -2544,16 +2607,9 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	private void restoreLegacyRowSelection(int[] rows) {
-		if (rows == null)
-			return;
-		for (int row : rows) {
-			try {
-				addRowSelectionInterval(row, row);
-				rowHeader.addRowSelectionInterval(row, row);
-			} catch (RuntimeException e) {
-				// Legacy workspaces may contain row numbers outside the current projection.
-			}
-		}
+		// Legacy workspaces may contain row numbers outside the current projection; those are ignored.
+		if (rows != null)
+			restoreSelectedRows(rows);
 	}
 
 	private boolean restoreStableTaskSelection(Workspace ws) {
@@ -2572,10 +2628,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			if (viewRows[index] < 0)
 				return true;
 		}
-		for (int viewRow : viewRows) {
-			addRowSelectionInterval(viewRow, viewRow);
-			rowHeader.addRowSelectionInterval(viewRow, viewRow);
-		}
+		restoreSelectedRows(viewRows);
 		setHeaderColumnSelectionActive(ws.headerColumnSelectionActive);
 		setRowHeaderSelectionActive(ws.rowHeaderSelectionActive);
 		return true;
@@ -2596,10 +2649,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			if (viewRows[index] < 0)
 				return true;
 		}
-		for (int viewRow : viewRows) {
-			addRowSelectionInterval(viewRow, viewRow);
-			rowHeader.addRowSelectionInterval(viewRow, viewRow);
-		}
+		restoreSelectedRows(viewRows);
 		setHeaderColumnSelectionActive(ws.headerColumnSelectionActive);
 		setRowHeaderSelectionActive(ws.rowHeaderSelectionActive);
 		return true;

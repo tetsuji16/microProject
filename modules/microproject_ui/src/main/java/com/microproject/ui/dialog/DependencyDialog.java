@@ -59,8 +59,9 @@ import com.microproject.util.Alert;
  */
 public class DependencyDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1L;
+	static final int NAME_WIDTH = 270;
 	protected JLabel preLabel, sucLabel;
-	protected JComboBox typeCombo;
+	protected JComboBox<Object> typeCombo;
 	protected JTextField lagTextField;
 	protected JButton removeButton = new JButton();
 
@@ -140,7 +141,7 @@ public class DependencyDialog extends AbstractDialog {
 		preLabel = new JLabel();
 		sucLabel = new JLabel();
 		Object[] options = dependencyTypeField.getOptions(null);
-		typeCombo = new JComboBox(options);
+		typeCombo = new JComboBox<>(options);
 		lagTextField = new JTextField();
 		bind(true);
 	}
@@ -167,7 +168,7 @@ public class DependencyDialog extends AbstractDialog {
 		// from the layout code makes both parts easier to read.
 		initControls();
 		FormLayout layout = new FormLayout(
-			"50dlu,3dlu,50dlu,3dlu,50dlu,3dlu,50dlu,3dlu,50dlu", // cols; the lag field is placed in the ninth column
+			"pref,3dlu,90dlu,12dlu,pref,3dlu,60dlu", // cols; type and lag share a row, the names span both
 				FlatUiSupport.preferredFormRows(8)); // rows
 
 		// Create a builder that assists in adding components to the container.
@@ -175,20 +176,18 @@ public class DependencyDialog extends AbstractDialog {
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
-		builder.append(Messages.format("Format.label", Messages.getString("Text.From")));
+		builder.append(Messages.format("Format.label", Messages.getString("Text.DependencyPredecessor")));
 		builder.add(preLabel,cc.xyw(builder.getColumn(), builder
 				.getRow(), 5)); 
 		builder.nextLine(2);
-		builder.append(Messages.format("Format.label", Messages.getString("Text.To")));
+		builder.append(Messages.format("Format.label", Messages.getString("Text.DependencySuccessor")));
 		builder.add(sucLabel,cc.xyw(builder.getColumn(), builder
 				.getRow(), 5)); 
 		
 		builder.nextLine(2);
 		builder.append(Messages.format("Format.label", Messages.getString("Text.Type")), typeCombo);
 
-		builder.addLabel(Messages.format("Format.label", Messages.getString("Text.Lag")));
-		builder.nextColumn(2);
-		builder.add(lagTextField);
+		builder.append(Messages.format("Format.label", Messages.getString("Text.Lag")), lagTextField);
 
 		return builder.getPanel();
 	}
@@ -207,8 +206,8 @@ public class DependencyDialog extends AbstractDialog {
 		if (get) {
 			loadedProject = commandProject == null ? ((Task) dependency.getPredecessor()).getProject() : commandProject;
 			crossDocumentTarget = TaskCommandGateway.captureCrossDocumentDependency(loadedProject, dependency);
-			preLabel.setText(crossDocumentTarget == null ? dependency.getQualifiedPredecessorName() : crossDocumentTarget.predecessorLabel());
-			sucLabel.setText(crossDocumentTarget == null ? dependency.getQualifiedSuccessorName() : crossDocumentTarget.successorLabel());
+			FlatUiSupport.setWrappedText(preLabel, crossDocumentTarget == null ? dependency.getQualifiedPredecessorName() : crossDocumentTarget.predecessorLabel(), NAME_WIDTH);
+			FlatUiSupport.setWrappedText(sucLabel, crossDocumentTarget == null ? dependency.getQualifiedSuccessorName() : crossDocumentTarget.successorLabel(), NAME_WIDTH);
 			boolean localAtOpen = crossDocumentTarget == null && !dependency.isExternal() && TaskCommandGateway.hasLocalDependencyOwner(loadedProject,
 				(Task) dependency.getPredecessor(), (Task) dependency.getSuccessor());
 			localTarget = localAtOpen ? TaskCommandGateway.DependencyEditTarget.capture(dependency) : null;

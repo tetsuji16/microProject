@@ -47,6 +47,7 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormBorders;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.ChangeAwareTextField;
 import com.microproject.configuration.Configuration;
@@ -86,8 +87,8 @@ public class FormComponent extends JPanel{
 		this.editor=editor;
 		this.zoom=zoom;
 		this.texture=texture;
-		setForeground(editor ? FlatUiSupport.tableForeground() : barTextForeground(selectedFormats));
-		setBackground(FlatUiSupport.panelBackground());
+		setForeground(ThemeColor.of(() -> this.editor ? FlatUiSupport.tableForeground() : barTextForeground(this.selectedFormats)));
+		setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 		BarFormat format;
 		if (selectedFormats==null||selectedFormats.size()==0) format=null;
 		else format=selectedFormats.get(0);
@@ -133,7 +134,7 @@ public class FormComponent extends JPanel{
 				
 				fieldComponents.put(box.getFieldId(),component);
 			}
-			component.setForeground(component instanceof JTextField ? FlatUiSupport.tableForeground() : getForeground());
+			component.setForeground(component instanceof JTextField ? ThemeColor.of(FlatUiSupport::tableForeground) : getForeground());
 			Font font = NetworkFormFontResolver.resolve(formBoxLayout, box.getFont());
 			if (font!=null) component.setFont(font);
 			builder.add(component,(box.getAlignment()==null)?
@@ -399,13 +400,8 @@ public class FormComponent extends JPanel{
 	
 	
 	public void paint(Graphics g) {
-		/*CommonGraphCell cell=(CommonGraphCell)view.getCell();
-		if (cell.getNode().isVoid()) return;*/
 		
 		Graphics2D g2=(Graphics2D)g;
-		Color textForeground = editor ? FlatUiSupport.tableForeground() : barTextForeground(selectedFormats);
-		setForeground(textForeground);
-		for (Component component : getComponents()) component.setForeground(textForeground);
 		Dimension d=getSize();
 		double w=d.getWidth();
 		double h=d.getHeight();
@@ -432,19 +428,6 @@ public class FormComponent extends JPanel{
 	/**
 	 * Provided for subclassers to paint a selection border.
 	 */
-	/*protected void paintSelectionBorder(Graphics g) {
-		((Graphics2D) g).setStroke(GraphConstants.SELECTION_STROKE);
-		if (childrenSelected)
-			g.setColor(graph.getGridColor());
-		else if (hasFocus && selected)
-			g.setColor(graph.getLockedHandleColor());
-		else if (selected)
-			g.setColor(graph.getHighlightColor());
-		if (childrenSelected || selected) {
-			Dimension d = getSize();
-			g.drawRect(0, 0, d.width - 1, d.height - 1);
-		}
-	}*/
 	/**
 	 * Overridden for performance reasons.
 	 * See the <a href="#override">Implementation Note</a>

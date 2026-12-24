@@ -27,6 +27,7 @@ import java.awt.Component;
 
 import javax.swing.JComponent;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.FieldComponentMap;
@@ -41,7 +42,7 @@ final class TaskTextStylePanel {
 
 	TaskTextStylePanel(Component owner, FieldComponentMap fields, Task task) {
 		FormLayout layout = new FormLayout("p,3dlu,130dlu,12dlu,p,3dlu,80dlu",
-				"max(30dlu;pref),max(30dlu;pref),max(30dlu;pref),max(30dlu;pref),max(30dlu;pref),max(30dlu;pref),max(30dlu;pref),max(30dlu;pref),max(30dlu;pref)");
+				FlatUiSupport.preferredFormRows(5));
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		builder.addSeparator(Messages.getString("TaskInformationDialog.TextStyle"));

@@ -37,7 +37,7 @@ import com.microproject.model.time.HasStartAndEnd;
 /**
  * This class applies an action visitor closure over an interval and select clauses
  */
-public class Query implements Factory, HasStartAndEnd {
+public class Query implements Factory<Object>, HasStartAndEnd {
 	long start;
 	long end;
 	boolean hasGroupBy = false;

@@ -23,27 +23,24 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
+import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.Locale;
-import java.awt.RenderingHints;
-import java.util.function.Consumer;
 
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JColorChooser;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import com.microproject.i18n.Messages;
+import com.microproject.ui.util.ColorChoiceButton;
+import com.microproject.ui.util.ColorPalette;
 
 /**
  * A control that selects a bar color (start, middle, or end), matching the
@@ -62,7 +59,7 @@ public final class BarColorField extends JPanel {
 		0x5B9BD5, 0x4472C4, 0x7030A0
 	};
 
-	private final ColorSwatchButton swatch;
+	private final ColorChoiceButton swatch;
 	private final JLabel label;
 	private final JCheckBox automatic;
 	private final String colorRole;
@@ -82,11 +79,12 @@ public final class BarColorField extends JPanel {
 
 	public BarColorField(Component parent, Integer rgb, Integer automaticRgb, String colorRoleKey,
 			Runnable changeListener) {
-		super(new BorderLayout(4, 0));
+		super(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		this.changeListener = changeListener;
 		this.automaticRgb = automaticRgb == null ? DEFAULT_BAR_RGB : automaticRgb & 0x00FFFFFF;
 		colorRole = Messages.getString(colorRoleKey);
-		swatch = new ColorSwatchButton(parent, this::onColorChosen);
+		swatch = new ColorChoiceButton("barColor." + colorRoleKey, null,
+				Messages.getString("Gantt.FormatBar.chooseColor"), parent, true, this::onColorChosen); //$NON-NLS-1$
 		swatch.setToolTipText(colorChooserDescription());
 		swatch.getAccessibleContext().setAccessibleName(colorChooserDescription());
 		swatch.getAccessibleContext().setAccessibleDescription(colorChooserDescription());
@@ -97,16 +95,21 @@ public final class BarColorField extends JPanel {
 		automatic.getAccessibleContext().setAccessibleName(automaticDescription());
 		automatic.getAccessibleContext().setAccessibleDescription(automaticDescription());
 		automatic.addActionListener(e -> automaticToggled());
-		add(swatch, BorderLayout.WEST);
-		add(label, BorderLayout.CENTER);
-		add(automatic, BorderLayout.EAST);
+		// Automatic stays right next to the swatch it belongs to; the code of a chosen color comes after them.
+		add(swatch);
+		add(Box.createHorizontalStrut(6));
+		add(automatic);
+		add(Box.createHorizontalStrut(6));
+		add(label);
 		setOpaque(false);
 		setRgb(rgb);
 		initialized = true;
 	}
 
 	private void onColorChosen(Color color) {
-		if (color != null) {
+		if (color == null) {
+			setRgb(null);
+		} else {
 			setRgb(color.getRGB() & 0x00FFFFFF);
 			automatic.setSelected(false);
 		}
@@ -124,7 +127,7 @@ public final class BarColorField extends JPanel {
 	public void setRgb(Integer rgb) {
 		this.rgb = rgb == null ? null : rgb & 0x00FFFFFF;
 		adjusting = true;
-		swatch.setColor(getDisplayRgb());
+		swatch.showColor(this.rgb == null ? null : new Color(this.rgb), new Color(getDisplayRgb()));
 		label.setText(colorLabel(this.rgb));
 		automatic.setSelected(this.rgb == null);
 		adjusting = false;
@@ -178,7 +181,7 @@ public final class BarColorField extends JPanel {
 
 	static Color chooseColor(Component parent, Integer currentRgb) {
 		Color initial = currentRgb == null ? new Color(DEFAULT_BAR_RGB) : new Color(currentRgb);
-		return JColorChooser.showDialog(parent, Messages.getString("Gantt.FormatBar.chooseColor"), initial);
+		return ColorPalette.chooseColor(parent, Messages.getString("Gantt.FormatBar.chooseColor"), initial);
 	}
 
 	static String colorLabel(Integer rgb) {
@@ -190,7 +193,7 @@ public final class BarColorField extends JPanel {
 	/**
 	 * Builds the three-column grid (start / middle / end) used to display the bar
 	 * colors. This mirrors the proven {@code GanttBarFormatDialog.FormatPanel}
-	 * layout (centered column headers over each color field), so the Task
+	 * layout (each column header starts above its color swatch), so the Task
 	 * Information dialog and the Format Bar dialog render identically. Returns a
 	 * panel whose three color fields are laid out in a single nested grid.
 	 */
@@ -208,12 +211,8 @@ public final class BarColorField extends JPanel {
 		return panel;
 	}
 
-	private static JLabel centeredLabel(String key) {
-		return new JLabel(Messages.getString(key), JLabel.CENTER);
-	}
-
 	private static JLabel labeledHeader(String key, BarColorField field) {
-		JLabel header = centeredLabel(key);
+		JLabel header = new JLabel(Messages.getString(key));
 		header.setLabelFor(field.getSwatchButton());
 		return header;
 	}
@@ -229,50 +228,7 @@ public final class BarColorField extends JPanel {
 		constraints.weightx = weightX;
 		constraints.fill = GridBagConstraints.HORIZONTAL;
 		constraints.anchor = GridBagConstraints.WEST;
-		constraints.insets = new Insets(4, x == 0 ? 0 : 6, 4, 0);
+		constraints.insets = new Insets(4, x == 0 ? 0 : x == 1 ? 8 : 24, 4, 0);
 		return constraints;
-	}
-
-	/** A button that paints its current color as a swatch and opens a color chooser on click. */
-	private static final class ColorSwatchButton extends JButton {
-		private static final long serialVersionUID = 1L;
-		private Integer rgb;
-		private final Component parent;
-		private final Consumer<Color> onChosen;
-
-		ColorSwatchButton(Component parent, Consumer<Color> onChosen) {
-			super();
-			this.parent = parent;
-			this.onChosen = onChosen;
-			setPreferredSize(new Dimension(42, 22));
-			addActionListener(e -> {
-				Color initial = this.rgb == null ? new Color(DEFAULT_BAR_RGB) : new Color(this.rgb);
-				Color chosen = JColorChooser.showDialog(parent, Messages.getString("Gantt.FormatBar.chooseColor"), initial);
-				if (chosen != null)
-					onChosen.accept(chosen);
-			});
-		}
-
-		void setColor(Integer rgb) {
-			this.rgb = rgb;
-			repaint();
-		}
-
-		@Override
-		protected void paintComponent(Graphics graphics) {
-			super.paintComponent(graphics);
-			Graphics2D g2 = (Graphics2D) graphics.create();
-			try {
-				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				int x = 4, y = 4, w = getWidth() - 8, h = getHeight() - 8;
-				Color fill = this.rgb == null ? new Color(DEFAULT_BAR_RGB) : new Color(this.rgb);
-				g2.setColor(fill);
-				g2.fillRect(x, y, w, h);
-				g2.setColor(Color.DARK_GRAY);
-				g2.drawRect(x, y, w, h);
-			} finally {
-				g2.dispose();
-			}
-		}
 	}
 }

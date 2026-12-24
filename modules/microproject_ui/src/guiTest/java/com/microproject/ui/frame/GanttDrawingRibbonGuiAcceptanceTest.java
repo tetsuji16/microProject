@@ -57,9 +57,7 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 			var frame = app.manager().getCurrentFrame();
 			var chart = frame.getGanttView().getGantt();
 			selectTask(app, frame, chart, task);
-			AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(app.window(), menuText("GanttChartFormat.contextualTitle"));
-			WindowAcceptanceAssertions.clickComponent(app.robot(), tab);
-			GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Gantt Chart Format tab did not activate");
+			openFormatTab(app);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingCommand.available(app.manager())), "task not selected");
 			for (String id : new String[] { "RibbonDrawRectangle", "RibbonDrawLine", "RibbonDrawTextBox" })
 				assertTrue(onEdt(() -> command(app, id).isEnabled()), id + " is enabled once a task is selected");
@@ -137,35 +135,110 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 			ctrl(app.robot(), KeyEvent.VK_Z);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 1), "second Undo did not restore the shape");
 
-			// Line and text box from the ribbon.
-			int lx = x0 + 120, tx = x0 + 200;
+			// Line and text box from the ribbon, inside the free space that area() verified (at least 95 px wide).
+			// A shape that leaves the visible chart is refused, so fixed offsets beyond that space fail on small screens.
+			int right = origin.x + region.x + region.width;
+			int lx = x0 + 4, tx = right - 44;
 			clickRibbon(app, "RibbonDrawLine");
 			GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "line tool was not armed");
-			drag(app.robot(), lx, y0, lx + 40, y1, null);
+			drag(app.robot(), lx, y0, lx + 36, y1, null);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 2), "line was not added");
 			assertEquals(GanttDrawing.Kind.LINE, project.getGanttDrawings().getDrawings().get(1).kind());
-			clickRibbon(app, "RibbonDrawTextBox");
-			java.util.function.Supplier<javax.swing.JDialog> prompt = () -> onEdt(() -> java.util.Arrays.stream(java.awt.Window.getWindows())
-				.filter(w -> w instanceof javax.swing.JDialog jd && w.isShowing() && menuText("RibbonDrawTextBox.text").equals(jd.getTitle()))
-				.map(javax.swing.JDialog.class::cast).findFirst().orElse(null));
-			GuiAcceptanceSupport.await(() -> prompt.get() != null, "text box prompt did not open");
-			var dialog = prompt.get();
-			Component field = onEdt(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
-				.filter(c -> "ganttDrawingText".equals(c.getName())).findFirst().orElseThrow());
-			WindowAcceptanceAssertions.clickComponent(app.robot(), field);
+			// The text box opens no dialog: it is dragged first and typed into on the chart (#3053).
+			Point outside = onEdt(() -> { var r = chart.getVisibleRect(); return new Point(origin.x + r.x + r.width / 2, origin.y + r.y + r.height - 12); });
+			long revision = onEdt(() -> project.getMutationState().revision());
+			var cancelled = drawTextBox(app, chart, tx, y0, y1);
+			key(app.robot(), KeyEvent.VK_H);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "h".equals(cancelled.getText())), "typing did not reach the text box");
+			key(app.robot(), KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !cancelled.isShowing()), "Esc did not close the text box");
+			click(app.robot(), outside.x, outside.y);
+			app.robot().waitForIdle();
+			assertEquals(2, onEdt(() -> project.getGanttDrawings().size()), "Esc adds no text box");
+			assertEquals(revision, onEdt(() -> project.getMutationState().revision()), "Esc changes nothing in the project");
+
+			// The click on the empty chart also cleared the task selection.
+			selectTask(app, frame, chart, task);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> command(app, "RibbonDrawTextBox").isEnabled()), "text box tool not enabled again");
+			var editor = drawTextBox(app, chart, tx, y0, y1);
 			key(app.robot(), KeyEvent.VK_H);
 			key(app.robot(), KeyEvent.VK_I);
-			WindowAcceptanceAssertions.clickComponent(app.robot(),
-				GuiAcceptanceSupport.findShowingButtonByText(dialog, javax.swing.UIManager.getString("OptionPane.okButtonText")));
-			GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "text box prompt did not close");
-			GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "text box tool was not armed");
-			drag(app.robot(), tx, y0, tx + 56, y1, null);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "hi".equals(editor.getText())), "typing did not reach the text box");
+			key(app.robot(), KeyEvent.VK_X);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "hix".equals(editor.getText())), "typing did not reach the text box");
+			ctrl(app.robot(), KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "hi".equals(editor.getText())), "Ctrl+Z did not undo the typing");
+			assertEquals(2, onEdt(() -> project.getGanttDrawings().size()), "Ctrl+Z while typing leaves the project alone");
+			// Text committed by an input method arrives as an input method event, not as key events.
+			onEdt(() -> {
+				editor.dispatchEvent(new java.awt.event.InputMethodEvent(editor, java.awt.event.InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+					new java.text.AttributedString("\u5de5\u7a0b").getIterator(), 2, null, null));
+				return null;
+			});
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "hi\u5de5\u7a0b".equals(editor.getText())), "input method text did not reach the text box");
+			shot(app, "5-typing");
+			assertEquals(revision, onEdt(() -> project.getMutationState().revision()), "no edit before the text is finished");
+			click(app.robot(), outside.x, outside.y);
 			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 3), "text box was not added");
+			assertFalse(onEdt(editor::isShowing), "the finished text box is still open");
 			var box = project.getGanttDrawings().getDrawings().get(2);
 			assertEquals(GanttDrawing.Kind.TEXT_BOX, box.kind());
-			assertEquals("hi", box.text());
-			shot(app, "5-line-and-text-box");
+			assertEquals("hi\u5de5\u7a0b", box.text());
+			assertEquals(40d, box.width());
+			assertEquals(task.getUniqueId(), box.anchorTaskUniqueId());
+			ctrl(app.robot(), KeyEvent.VK_Z);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 2), "one Undo did not remove the text box");
+			ctrl(app.robot(), KeyEvent.VK_Y);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 3), "Redo did not restore the text box");
+			assertEquals("hi\u5de5\u7a0b", project.getGanttDrawings().getDrawings().get(2).text());
+			shot(app, "6-line-and-text-box");
+
+			// Leaving the chart or changing its scale finishes the text instead of losing or moving it.
+			selectTask(app, frame, chart, task);
+			drawTextBox(app, chart, tx, y0, y1);
+			key(app.robot(), KeyEvent.VK_A);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "a".equals(textEditor(chart).getText())), "typing did not reach the text box");
+			onEdt(() -> { frame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_USAGE_DETAIL); return null; });
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 4), "switching the view lost the text box");
+			assertEquals("a", project.getGanttDrawings().getDrawings().get(3).text());
+			onEdt(() -> { frame.activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT); return null; });
+			GuiAcceptanceSupport.await(() -> onEdt(chart::isShowing), "the Gantt chart did not return");
+			selectTask(app, frame, chart, task);
+			// The contextual tab went away with the chart.
+			openFormatTab(app);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> command(app, "RibbonDrawTextBox").isEnabled()), "text box tool not enabled in the returned chart");
+			drawTextBox(app, chart, tx, y0, y1);
+			double offset = onEdt(() -> textEditor(chart).getX() - chart.getCoord().toX(task.getStart()));
+			key(app.robot(), KeyEvent.VK_B);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "b".equals(textEditor(chart).getText())), "typing did not reach the text box");
+			onEdt(() -> { frame.getGanttView().zoomOut(); return null; });
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.getGanttDrawings().size() == 5), "zooming lost the text box");
+			assertEquals("b", project.getGanttDrawings().getDrawings().get(4).text());
+			assertEquals(offset, project.getGanttDrawings().getDrawings().get(4).x(), 1d, "zooming moved the text box away from its task");
 		}
+	}
+
+	private static javax.swing.JTextArea drawTextBox(GuiProjectWindow app, Gantt chart, int x, int y0, int y1) throws Exception {
+		clickRibbon(app, "RibbonDrawTextBox");
+		GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "text box tool was not armed at once");
+		drag(app.robot(), x, y0, x + 40, y1, null);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> textEditor(chart) != null && textEditor(chart).isFocusOwner()), "the drawn text box did not take the typing");
+		return onEdt(() -> textEditor(chart));
+	}
+
+	static javax.swing.JTextArea textEditor(Gantt chart) {
+		for (Component child : chart.getComponents())
+			if (child instanceof javax.swing.JTextArea text && "ganttDrawingText".equals(text.getName())) return text;
+		return null;
+	}
+
+	private static void openFormatTab(GuiProjectWindow app) throws Exception {
+		String title = menuText("GanttChartFormat.contextualTitle");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(app.window()).stream()
+			.anyMatch(c -> c instanceof AbstractButton button && button.isShowing() && title.equals(button.getText()))), "Gantt Chart Format tab is not offered");
+		AbstractButton tab = GuiAcceptanceSupport.findShowingButtonByText(app.window(), title);
+		WindowAcceptanceAssertions.clickComponent(app.robot(), tab);
+		GuiAcceptanceSupport.await(() -> onEdt(tab::isSelected), "Gantt Chart Format tab did not activate");
 	}
 
 	private static AbstractButton command(GuiProjectWindow app, String id) {

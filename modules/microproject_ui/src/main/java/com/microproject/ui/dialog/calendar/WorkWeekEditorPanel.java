@@ -164,7 +164,7 @@ final class WorkWeekEditorPanel extends JPanel {
 		private final JTextField[][] to = new JTextField[7][WorkingHours.getDefault().getIntervals().size()];
 
 		PeriodEditor(WorkWeekPeriod source) {
-			Date first = source == null ? new Date() : new Date(source.getStart());
+			Date first = source == null ? new Date(DateTime.midnightToday()) : new Date(source.getStart());
 			Date last = source == null ? first : new Date(source.getEnd());
 			start = dateSpinner(first);
 			end = dateSpinner(last);

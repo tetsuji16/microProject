@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.menu;
 
-import java.awt.Color;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 
@@ -46,7 +45,6 @@ public class ExtButtonFactory extends ButtonFactory {
 	private final static String SELECTED_SUFFIX = ".selected";
 	public final static String VISIBLE_SUFFIX = ".visible";
 	public final static String DOC_SUFFIX = ".doc";
-	public static Color BACKGROUND_COLOR = null;
 	public AbstractButton createJToolbarButton(String name) throws MissingResourceException, ResourceFormatException, MissingListenerException {
 		String type = null;
 		AbstractButton result = null;
@@ -56,8 +54,6 @@ public class ExtButtonFactory extends ButtonFactory {
 		}
 		if (type != null && type.equals("TOGGLE")) {
 			result = new JToggleButton();
-			if (BACKGROUND_COLOR == null)
-				BACKGROUND_COLOR = result.getBackground();
 			initializeButton(result, name);
 
 			// is the button selected?
@@ -88,7 +84,7 @@ public class ExtButtonFactory extends ButtonFactory {
 	public JComponent createJComboBox(String name)
 			throws MissingResourceException, ResourceFormatException,
 			MissingListenerException {
-		JComboBox result = new JComboBox();
+		JComboBox<Object> result = new JComboBox<>();
 		return result;
 	}
 

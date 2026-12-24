@@ -22,7 +22,6 @@
  * SOFTWARE.
  *******************************************************************************/
 package com.microproject.configuration;
-import java.util.logging.Logger;
 
 import com.microproject.field.FieldConverter;
 /**
@@ -30,7 +29,6 @@ import com.microproject.field.FieldConverter;
  * Window - Preferences - Java - Code Generation - Code and Comments
  */
 public class Init {
-	private static final Logger logger = Logger.getLogger(Init.class.getName());
 	private static Init instance = null;
 	private final boolean configurationLoaded;
 

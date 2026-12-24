@@ -106,9 +106,9 @@ final class RibbonControlPopups {
 	/** Client property (an {@link Integer}) of a gallery's button naming the grid's column count. */
 	static final String GALLERY_COLUMNS_PROPERTY = "MicroProject.ribbon.galleryColumns";
 	/** Client property of a gallery popup holding the id of the selected item, or absent. */
-	static final String GALLERY_SELECTION_PROPERTY = "MicroProject.ribbon.gallerySelection";
+	static final String GALLERY_SELECTION_PROPERTY = com.microproject.ui.util.ColorPalette.SELECTION_PROPERTY;
 	/** Client property of a gallery popup holding its item grid. */
-	static final String GALLERY_GRID_PROPERTY = "MicroProject.ribbon.galleryGrid";
+	static final String GALLERY_GRID_PROPERTY = com.microproject.ui.util.ColorPalette.GRID_PROPERTY;
 	static final int DEFAULT_GALLERY_COLUMNS = 4;
 	static final String INPUT_NAME_PREFIX = "microproject.ribbon.input.";
 	static final String POPUP_NAME_PREFIX = "microproject.ribbon.controlMenu.";
@@ -190,7 +190,13 @@ final class RibbonControlPopups {
 			arrow.removeActionListener(listener);
 		}
 		arrow.addActionListener(event -> {
-			if (arrow.isShowing() && arrow.isEnabled() && prepareForShow(popup)) {
+			if (!arrow.isShowing() || !arrow.isEnabled()) {
+				return;
+			}
+			if (popup.isVisible() && menu.getParent() instanceof JPopupMenu outerPopup) {
+				// Keep the responsive group open; only the nested arrow's menu closes.
+				selectionManager.setSelectedPath(new MenuElement[] { outerPopup });
+			} else if (prepareForShow(popup)) {
 				selectNestedPopupPath(menu, popup, selectionManager);
 			}
 		});
@@ -463,7 +469,8 @@ final class RibbonControlPopups {
 			} else {
 				cell.setText(itemText == null ? itemId : itemText);
 			}
-			cell.setToolTipText(itemText == null ? itemId : itemText);
+			cell.setToolTipText(com.microproject.ui.menu.ShortcutHints.screenTip(itemText == null ? itemId : itemText,
+				commandSource.getShortcut(itemId), null));
 			cell.setFont(controlFont());
 			cell.setFocusable(false);
 			cell.addActionListener(event -> {
@@ -549,9 +556,9 @@ final class RibbonControlPopups {
 				? new javax.swing.JCheckBoxMenuItem(action) : new JMenuItem(action);
 			String itemText = text.apply(itemId + ".text");
 			item.setText(itemText == null ? itemId : itemText);
-			String tooltip = text.apply(itemId + ".tooltip");
-			if (tooltip != null) {
-				item.setToolTipText(tooltip);
+			javax.swing.KeyStroke shortcut = commandSource.getShortcut(itemId);
+			if (text.apply(itemId + ".tooltip") != null || shortcut != null) {
+				item.setToolTipText(com.microproject.ui.menu.ShortcutHints.commandTip(text, itemId, shortcut));
 			}
 			item.setActionCommand(itemId);
 			item.setName(popup.getName() + "." + itemId);
@@ -772,6 +779,7 @@ final class RibbonControlPopups {
 
 			@Override
 			public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+				DocumentFocusReturn.menuClosing(trigger);
 			}
 
 			@Override
@@ -791,6 +799,7 @@ final class RibbonControlPopups {
 				}
 			}
 		}
+		DocumentFocusReturn.install();
 		Toggle toggle = new Toggle();
 		popup.addPopupMenuListener(toggle);
 		trigger.addMouseListener(new java.awt.event.MouseAdapter() {

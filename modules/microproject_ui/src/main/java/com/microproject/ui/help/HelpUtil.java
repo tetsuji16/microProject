@@ -38,12 +38,12 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.table.JTableHeader;
 
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.field.Field;
 import com.microproject.util.BrowserControl;
 import com.microproject.ui.util.UiLinkTargets;
+import com.microproject.ui.i18n.UsabilityText;
 
 public class HelpUtil implements KeyEventDispatcher {
 	private  HashMap<Component,String> map = new HashMap<>();
@@ -67,15 +67,14 @@ public class HelpUtil implements KeyEventDispatcher {
 		manager.addPropertyChangeListener("focusOwner", event -> gesture.cancel());
 				
 	}
-	public static String helpTipImg = "<img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
-	+ "\"> F1";
-	// a tooltip with a help icon and F1
-	public static String helpTipHtml = "<html><img src=\"" + IconManager.class.getResource("/toolbarButtonGraphics/general/Information16.gif")
-	+ "\"> F1</html>";
+	/** The text of the line that names the help of a control: the word for help and its key. */
+	public static String helpTipLabel() {
+		return UsabilityText.text("chrome.help", "Help") + " (F1)";
+	}
 	public static void addHelp(Component c, String address) {
 		if (getInstance().noHelp) return;
 		if (c instanceof JComponent && ((JComponent)c).getToolTipText() == null)
-			((JComponent)c).setToolTipText(helpTipHtml);
+			((JComponent)c).setToolTipText(helpTipLabel());
 		getInstance().map.put(c,address);
 	}
 	public static String getHelpURL(String address) {

@@ -22,9 +22,6 @@ Refresh.text   = ��������
 Refresh.icon        = menu24.refresh
 Refresh.action      = RefreshAction
 
-StandardMenuBar =  MicroProject File Edit View Insert Tools Project Help
-ServerStandardMenuBar = ServerFile Edit View ServerInsert ServerTools Project Help
-SFMenuBar = SFTracking
 
 # File menu ################
 File = NewProject OpenProject CloseProject - SaveProject SaveProjectAs - Print PrintPreview - Exit
@@ -390,13 +387,6 @@ LevelResources.mnemonic    = L
 LevelResources.action      = LevelResourcesAction
 
 #Tracking submenu ################
-SFTracking = UpdateTasks UpdateProject - SaveBaseline ClearBaseline
-SFTracking.type = MENU
-SFTracking.text         = <html><b>�������� </b>&#8711;</html>
-SFTracking.Mnemonic = K
-#SFTracking.help=http://www.projectlibre.com/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%204.htm#baselineproject
-SFTracking.demo=http://www.projectlibre.com/docs/tutorial_video/POD_Tracking/POD_Tracking.html
-SFTracking.tooltip=Update Progress, Manage Baselines
 
 Tracking = UpdateTasks UpdateProject - SaveBaseline ClearBaseline
 Tracking.type = MENU
@@ -682,18 +672,7 @@ MicroProjectDocumentation.icon=menu.Help
 #        ToolCut ToolCopy ToolPaste - \
 #       ToolUndo ToolRedo - \
 
-StandardToolBar = ToolNewProject ToolOpenProject ToolSaveProject - \
-		   ToolPrint ToolPrintPreview - \
-		   ToolCut ToolCopy ToolPaste - \
-          ToolUndo ToolRedo - \
-          ToolLink ToolUnlink - \
-          ToolInformation ToolNotes ToolAssignResources ToolChangeWorkingTime - \
-          ToolZoomIn ToolZoomOut ToolScrollToTask - \
-          ToolOutdent ToolIndent
           
-FileToolBar = ToolNewProject ToolOpenProject ToolSaveProject - \
-		   ToolImportMSProject ToolExportMSProject - \
-		   ToolPrint ToolPrintPreview 
 
 ToolNewProject.icon      = menu.new
 ToolNewProject.action    = NewProjectAction
@@ -766,7 +745,6 @@ ToolNotes.tooltip =�������
 ToolAssignResources.icon =menu.assignResources
 ToolAssignResources.action =AssignResourcesAction
 ToolAssignResources.tooltip=��������� �������
-ToolAssignResources.demo=http://www.projectlibre.com/docs/tutorial_video/POD_AssignResources/POD_AssignResources.html
 
 ToolChangeWorkingTime.icon =menu.changeWorkingTime
 ToolChangeWorkingTime.action =ChangeWorkingTimeAction
@@ -791,7 +769,6 @@ ToolCollapse.tooltip	=��������
 ToolTeamFilter.icon		=menu.showAllResourcesSmall
 ToolTeamFilter.action	=TeamFilterAction
 ToolTeamFilter.tooltip	=<font face="Dialog" size="2"><b>������������ ����� ������� ���� ��������, � ������ ���, ������� ���� � ������� ������� (��. ��� ��������, ���� �������)<br>��� ������ �� ����: RBS, ������������� ��������, ������, ����������� � �������, � ����� ���� "��������� ������"</font></b>
-ToolTeamFilter.help=http://www.projectlibre.com/webapp/licensesAndRoles.html
 
 //These are view specific toolbars
 GanttToolBar = Tool24Indent Tool24Outdent - Tool24Link Tool24Unlink - Tool24AssignResources Tool24DelegateTasks - Tool24TaskInformation Tool24Notes - Tool24ChangeWorkingTime - Tool24InsertTask Tool24InsertProject
@@ -804,15 +781,6 @@ ResourceUsageDetailToolBar = Tool24Indent Tool24Outdent - Tool24ResourceInformat
 ResourceToolBar = Tool24Indent Tool24Outdent - Tool24ResourceInformation Tool24Notes - Tool24ChangeWorkingTime - Tool24InsertResource
 ReportToolBar =
 
-BigToolBar = Tool24NewProject Tool24OpenProject Tool24SaveProject Tool24SaveProjectAs Tool24CloseProject - \
-			Tool24ImportMSProject Tool24ExportMSProject - \
-		   Tool24Print Tool24PrintPreview - \
-		   Tool24Cut Tool24Copy Tool24Paste Tool24Delete - \
-          Tool24Undo Tool24Redo - \
-          Tool24ZoomIn Tool24ZoomOut Tool24ScrollToTask - \
-          Tool24ProjectInformation - \
-          Tool24TeamFilter - \
-          Tool24Help | Tool24FullScreen
 
 Tool24NewProject.icon      = menu24.new
 Tool24NewProject.action    = NewProjectAction
@@ -982,21 +950,16 @@ TransformChooseBar = ChooseFilter ChooseSort ChooseGroup
 ChooseFilter.action = ChooseFilter
 ChooseFilter.tooltip   = �����������
 #ChooseFilter.help=http://hosted/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%204.htm#filters
-ChooseFilter.demo=http://www.projectlibre.com/docs/tutorial_video/POD_FilterSort/POD_FilterSort.html
 
 ChooseSort.action = ChooseSort
 ChooseSort.tooltip   = �����������
 #ChooseSort.help=http://hosted/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%204.htm#sorting
-ChooseSort.demo=http://www.projectlibre.com/docs/tutorial_video/POD_FilterSort/POD_FilterSort.html
 
 ChooseGroup.action = ChooseGroup
 ChooseGroup.tooltip   = ������������
 #ChooseGroup.help=http://hosted/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%204.htm#grouping
-ChooseGroup.demo=http://www.projectlibre.com/docs/tutorial_video/POD_FilterSort/POD_FilterSort.html
 
-ViewToolBarNoSubView = ToolGantt ToolTrackingGantt ToolNetwork ToolResources ToolProjects ToolWBS ToolRBS ToolReport ToolTaskUsageDetail ToolResourceUsageDetail - ToolNoSubWindow ToolHistogram ToolCharts ToolTaskUsage ToolResourceUsage 
 
-ViewToolBar = ToolGantt ToolTrackingGantt ToolNetwork ToolResources ToolProjects ToolWBS ToolRBS ToolReport ToolTaskUsageDetail ToolResourceUsageDetail - ToolHistogram ToolCharts ToolTaskUsage ToolResourceUsage 
 
 ToolGantt.icon =view.gantt
 ToolGantt.action =GanttAction
@@ -1131,4 +1094,3 @@ PrintPreviewPrint.tip   = ������
 
 manageResources.tooltip   = ��� ���������� ���������
 #manageResources.help=http://www.projectlibre.com/docs/tutorial/Project-ON-Demand%20Tutorial%20Chapter%203.htm
-manageResources.demo=http://www.projectlibre.com/docs/tutorial_video/POD_ResourcePool/POD_ResourcePool.html

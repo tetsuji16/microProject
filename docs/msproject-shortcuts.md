@@ -55,7 +55,7 @@ were removed so each key resolves to exactly one action.
 | `Alt+Shift+Up` | Move task up (entire task row selected) | `ACTION_MOVE_TASK_UP` | Already on spreadsheet + row header; reject a partial-cell selection. |
 | `Alt+Shift+Down` | Move task down (entire task row selected) | `ACTION_MOVE_TASK_DOWN` | Already on spreadsheet + row header; reject a partial-cell selection. |
 | `Alt+Shift+-` | Hide subtasks | `ACTION_COLLAPSE` | New MS-conformant binding (app also keeps `Ctrl+-` for row delete). |
-| `Alt+Shift+=` | Show subtasks | `ACTION_EXPAND` | New MS-conformant binding (app also keeps `Ctrl++`/`Ctrl+=). |
+| `Alt+Shift+=` | Show subtasks | `ACTION_EXPAND` | New MS-conformant binding (app also keeps `Ctrl++`/`Ctrl+=). On a Japanese keyboard, where "+" is Shift+";", `Alt+Shift+;` is bound too. |
 | `Ctrl+Space` | Select the row | `SelectRow` on active spreadsheet | New MS-conformant binding. |
 | `Shift+Space` | Select the column | `SelectColumn` on active spreadsheet | New MS-conformant binding. |
 | `Ctrl+Shift+Space` | Select the entire sheet | `SelectAll` on active spreadsheet | New MS-conformant binding. |

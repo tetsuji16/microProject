@@ -151,8 +151,9 @@ public class MpoFileImporter extends FileImporter {
 		/** Gantt drawings anchored to task bars; MSPDI has no equivalent. */
 		static final String GANTT_DRAWINGS_ENTRY = "microproject/gantt-drawings.json";
 
-static final String MPP_VIEWS_ENTRY = "microproject/mpp-views-v1.bin";
-	static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.json";
+		/** View tables of an imported MPP, kept for a later MPP export. */
+		static final String MPP_VIEWS_ENTRY = "microproject/mpp-views-v1.bin";
+static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.json";
 		/** MPOF v2.0 container layout (ODF conventions). */
 	static final String FORMAT_ID = "mpof";
 	/** Container version this build writes; every save rewrites the file at this version. */

@@ -56,12 +56,15 @@ import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.menu.ShortcutHints;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatLafSupport;
+import com.microproject.ui.util.WorkspaceRibbonShortcut;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -85,9 +88,9 @@ final class OfficeChromePanel extends JPanel {
 	static final String WINDOW_BUTTONS_PLACEHOLDER_NAME = "officeChromeWindowButtonsPlaceholder";
 	static final String BRAND_ICON_NAME = "officeChromeBrandIcon";
 
-	private static Color chromeBackground() { return FlatUiSupport.officeTitleBarBackground(); }
+	private static Color chromeBackground() { return ThemeColor.of(FlatUiSupport::officeTitleBarBackground); }
 	private static Color borderColor() { return FlatUiSupport.ribbonSurfaceBorderColor(); }
-	private static Color textColor() { return FlatUiSupport.officeTitleBarForeground(); }
+	private static Color textColor() { return ThemeColor.of(FlatUiSupport::officeTitleBarForeground); }
 	private static Color accentColor() { return FlatUiSupport.accentColor(); }
 	private static final Dimension ICON_BUTTON_SIZE = new Dimension(
 		FlatUiSupport.ribbonQuickAccessButtonSize(),
@@ -110,7 +113,6 @@ final class OfficeChromePanel extends JPanel {
 	private final OfficeChromeTitleBinding titleBinding;
 	private final RibbonController ribbonController;
 	private final JComponent header;
-	private final java.util.List<JLabel> themedLabels = new java.util.ArrayList<>();
 	private final JPanel quickAccessCommands;
 	private final JPanel ribbonOptionsRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
 	private AbstractButton autoHideOptionsButton;
@@ -162,13 +164,8 @@ final class OfficeChromePanel extends JPanel {
 		com.microproject.ui.theme.ThemeManager.bindToComponent(this, this::refreshTheme);
 	}
 
-	/** Re-reads the theme-dependent colors and tinted icons after a live theme switch. */
+	/** Re-reads the tinted icons after a live theme switch. */
 	void refreshTheme() {
-		setBackground(chromeBackground());
-		header.setBackground(chromeBackground());
-		header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, FlatUiSupport.ribbonTopLineColor()));
-		for (JLabel label : themedLabels)
-			label.setForeground(textColor());
 		refreshQuickAccessCommands();
 		revalidate();
 		repaint();
@@ -211,7 +208,7 @@ final class OfficeChromePanel extends JPanel {
 		header.setOpaque(true);
 		header.setBackground(chromeBackground());
 		header.setPreferredSize(new Dimension(0, FlatUiSupport.ribbonChromeHeight()));
-		header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, FlatUiSupport.ribbonTopLineColor()));
+		header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColor.of(FlatUiSupport::ribbonTopLineColor)));
 		JComponent content = buildHeaderContent();
 		// FlatLaf owns caption dragging. Child controls continue to receive their
 		// normal mouse events; only the unhandled header surface is draggable.
@@ -234,6 +231,12 @@ final class OfficeChromePanel extends JPanel {
 				// yields first on compact desktop work areas.
 				if (!headerClustersFit(this)) center.setVisible(false);
 				if (!headerClustersFit(this)) documentTitleLabel.setVisible(false);
+				// The search column takes the spare width. GridBagLayout ignores a hidden component and
+				// would center the remaining clusters, so the left cluster takes over while it is hidden.
+				GridBagLayout layout = (GridBagLayout) getLayout();
+				GridBagConstraints left = layout.getConstraints(getComponent(0));
+				left.weightx = center.isVisible() ? 0.0 : 1.0;
+				layout.setConstraints(getComponent(0), left);
 				super.doLayout();
 			}
 		};
@@ -382,7 +385,8 @@ final class OfficeChromePanel extends JPanel {
 		button.setFocusPainted(true);
 		button.setRequestFocusEnabled(false); // pointer operation must not take focus from the document
 		button.putClientProperty(RibbonController.AUTO_HIDE_REVEAL_CONTROL_PROPERTY, Boolean.TRUE);
-		button.setToolTipText(UsabilityStrings.text("chrome.ribbonDisplayOptions"));
+		button.setToolTipText(chromeScreenTip(UsabilityStrings.text("chrome.ribbonDisplayOptions"),
+			WorkspaceRibbonShortcut.ACTION_ID));
 		JPopupMenu popup = new JPopupMenu();
 		popup.setName(RIBBON_DISPLAY_OPTIONS_POPUP_NAME);
 		var toggle = SwingRibbonFactory.createPopupToggle(button, popup, () -> showRibbonDisplayOptions(button, popup));
@@ -605,7 +609,6 @@ final class OfficeChromePanel extends JPanel {
 	private JLabel createLabel(String text, Color color) {
 		JLabel label = new JLabel(text);
 		label.setForeground(color);
-		themedLabels.add(label);
 		label.setFont(FlatUiSupport.ribbonChromeLabelFont());
 		label.setBorder(new EmptyBorder(0, 0, 0, 0));
 		return label;
@@ -678,7 +681,7 @@ final class OfficeChromePanel extends JPanel {
 		OfficeIconButton button = new OfficeIconButton(resolveActionIcon(
 			"RibbonMicroProjectDocumentation", QUICK_ACCESS_ICON_SIZE, ActionIconPresentation.PRESERVE_SOURCE_COLORS), help, false);
 		button.setName(HELP_BUTTON_NAME);
-		button.setToolTipText(help);
+		button.setToolTipText(chromeScreenTip(help, "RibbonMicroProjectDocumentation"));
 		button.addActionListener(event -> {
 			if (helpAction != null) {
 				helpAction.run();
@@ -723,8 +726,12 @@ final class OfficeChromePanel extends JPanel {
 		if (menuManager == null) {
 			return actionId;
 		}
-		String tooltip = menuManager.getFullTipText(actionId);
-		return tooltip == null ? actionId : tooltip;
+		return ShortcutHints.commandTip(menuManager::getStringOrNull, actionId, menuManager.getShortcut(actionId));
+	}
+
+	/** The screen tip of a title bar button that has its own caption but shares a command's shortcut. */
+	private String chromeScreenTip(String name, String commandId) {
+		return ShortcutHints.screenTip(name, menuManager == null ? null : menuManager.getShortcut(commandId), null);
 	}
 
 	private final class SearchBoxPanel extends JPanel {

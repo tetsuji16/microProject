@@ -20,13 +20,15 @@ class Mpp14UnassignedTest {
 		var model = new com.microproject.exchange.mpx.MspImporter()
 			.importProject(file.toAbsolutePath().toString(), (v, label) -> {});
 		var task = (com.microproject.model.task.NormalTask) model.findByUniqueId(1);
-		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
-		assignment.setWork(16L * 3600000L, null);
+		// The Work field of the task sheet: a task without resources opens with 0 hours (#2900).
+		com.microproject.configuration.Configuration.getFieldFromId("Field.work").setText(task, "16h", null);
 		var output = new java.io.ByteArrayOutputStream();
 		new Mpp14Writer().write(Mpp14Export.snapshot(model), output);
 		var result = new MPPReader().read(new java.io.ByteArrayInputStream(output.toByteArray()));
-		assertEquals(16.0, result.getTaskByUniqueID(0).getWork().getDuration(), 0.001);
-		assertEquals(16.0, result.getTaskByUniqueID(1).getWork().getDuration(), 0.001);
+		assertEquals(16.0, result.getTaskByUniqueID(0).getWork()
+			.convertUnits(org.mpxj.TimeUnit.HOURS, result.getProjectProperties()).getDuration(), 0.001);
+		assertEquals(16.0, result.getTaskByUniqueID(1).getWork()
+			.convertUnits(org.mpxj.TimeUnit.HOURS, result.getProjectProperties()).getDuration(), 0.001);
 	}
 
 	@Test

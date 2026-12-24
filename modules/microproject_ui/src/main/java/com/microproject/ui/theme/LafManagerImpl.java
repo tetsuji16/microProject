@@ -43,7 +43,6 @@ import java.util.logging.Logger;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
-import javax.swing.JTabbedPane;
 import javax.swing.LookAndFeel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIDefaults;
@@ -80,7 +79,7 @@ public class LafManagerImpl implements LafManager {
 	    	JPanel target = new JPanel();
 	    	ClassLoader uiClassLoader =
 	    		(cl != null) ? (ClassLoader)cl : target.getClass().getClassLoader();
-	    	Class uiClass = d.getUIClass(target.getUIClassID(), uiClassLoader);
+			Class<?> uiClass = d.getUIClass(target.getUIClassID(), uiClassLoader);
 	    	lafOK = (uiClass != null);
     	}
     	return lafOK;
@@ -221,10 +220,6 @@ public class LafManagerImpl implements LafManager {
 		}
 	}
 
-	public void setUI(JTabbedPane component){
-		FlatUiSupport.styleTabbedPane(component);
-	}
-
 	public void setColorScheme(JComponent component){
 	}
 
@@ -266,7 +261,7 @@ public class LafManagerImpl implements LafManager {
 	public static void outputSwingDefs() {
 		String lineSep = System.getProperty("line.separator");
 		javax.swing.UIDefaults uid = javax.swing.UIManager.getDefaults();
-		java.util.Enumeration uidKeys = uid.keys();
+		java.util.Enumeration<?> uidKeys = uid.keys();
 
 		while (uidKeys.hasMoreElements()) {
 			Object aKey = uidKeys.nextElement();
@@ -280,8 +275,4 @@ public class LafManagerImpl implements LafManager {
 		return UIManager.getLookAndFeel() != null
 			&& "com.sun.java.swing.plaf.windows.WindowsLookAndFeel".equals(UIManager.getLookAndFeel().getClass().getName());
 	}
-	public boolean isToolbarOpaque() {
-		return Environment.isNewLaf() || FlatLafSupport.isFlatLafLookAndFeel() || isWindowsLAF();
-	}
-
 }

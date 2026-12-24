@@ -27,6 +27,10 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -42,6 +46,38 @@ import com.microproject.ui.view.views.CriticalChainGraphScene;
 import com.microproject.undo.DataFactoryUndoController;
 
 class CriticalChainStatusContentTest {
+	@Test
+	void exportFreezesTheDisplayedBufferBeforeChoosingAFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		var file = dir.resolve("report.html");
+		var future = new java.util.concurrent.FutureTask<Void>(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("export", undo), undo);
+			project.initialize(false, false);
+			var pane = new CriticalChainStatusContent();
+			var result = analysis(new Buffer(60_000L, 0L, 60_000L, 0D, BufferStatus.GREEN));
+			pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
+			CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> {
+				pane.begin(true); // refresh while the chooser is open
+				return file.toString();
+			});
+			var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+			assertEquals(UsabilityStrings.text("ccpm.reportLanguage"), doc.getDocumentElement().getAttribute("lang"));
+			assertEquals(UsabilityStrings.text("ccpm.reportHistoryHeading"), doc.getElementsByTagName("h2").item(1).getTextContent());
+			assertEquals(UsabilityStrings.text("ccpm.reportBufferKindProject"), doc.getElementsByTagName("td").item(0).getTextContent());
+			assertEquals(UsabilityStrings.ccpmDuration(60_000L), doc.getElementsByTagName("td").item(1).getTextContent());
+			CriticalChainStatusDialogBox.exportDisplayedReport(project, pane, true, () -> {
+				pane.display(pane.begin(true), Surface.BUFFER_STATUS, result, new JPanel());
+				return file.toString();
+			});
+			var loading = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+			assertEquals(0, loading.getElementsByTagName("td").getLength());
+			assertEquals(UsabilityStrings.text("ccpm.reportNoAnalysis"), loading.getElementsByTagName("p").item(0).getTextContent());
+			return null;
+		});
+		SwingUtilities.invokeAndWait(future);
+		future.get();
+	}
+
 	@Test
 	void impactReportsMeasuredDelaysNotPercentageSharesAndHandlesMissingRows() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
@@ -92,7 +128,8 @@ class CriticalChainStatusContentTest {
 		String planned = "30" + UsabilityStrings.text("ccpm.summary.minute");
 		String remaining = MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25);
 		assertEquals(MessageFormat.format(UsabilityStrings.text("ccpm.status"), 2, recommendation) + " "
-			+ MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"), remaining, planned, BufferStatus.RED),
+			+ MessageFormat.format(UsabilityStrings.text("ccpm.bufferStatus"), remaining, planned,
+				UsabilityStrings.text("ccpm.bufferChartRed")),
 			ResourceLevelingDialogBox.ccpmPreviewText(result));
 	}
 
@@ -108,10 +145,13 @@ class CriticalChainStatusContentTest {
 			var scene = CriticalChainGraphScene.from(null, result);
 			var graph = new CriticalChainGraphPanel(null);
 			graph.setAnalysis(result);
-			assertDetail(graph, scene.node("project-buffer"), "8" + UsabilityStrings.text("ccpm.summary.hour") + " GREEN");
-			assertDetail(graph, scene.node("feeding-buffer:1"), "30" + UsabilityStrings.text("ccpm.summary.minute") + " AMBER");
+			assertDetail(graph, scene.node("project-buffer"), "8" + UsabilityStrings.text("ccpm.summary.hour") + " "
+				+ UsabilityStrings.text("ccpm.bufferChartGreen"));
+			assertDetail(graph, scene.node("feeding-buffer:1"), "30" + UsabilityStrings.text("ccpm.summary.minute") + " "
+				+ UsabilityStrings.text("ccpm.bufferChartAmber"));
 			assertDetail(graph, scene.node("resource-buffer:2"),
-				MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25) + " RED");
+				MessageFormat.format(UsabilityStrings.text("ccpm.summary.seconds"), 1.25) + " "
+				+ UsabilityStrings.text("ccpm.bufferChartRed"));
 		});
 	}
 
@@ -120,6 +160,35 @@ class CriticalChainStatusContentTest {
 		var hover = new MouseEvent(graph, MouseEvent.MOUSE_MOVED, 0, 0,
 			node.bounds().x() + 5, node.bounds().y() + 5, 0, false);
 		assertEquals(node.title() + " (" + expected + ")", graph.getToolTipText(hover));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "en,Safe,Attention,Action required", "ja,安全,注意,対策が必要" })
+	@ResourceLock(Resources.LOCALE)
+	void previewAndNetworkShowTheBufferStatusInTheUiLanguage(String language, String green, String amber, String red)
+			throws Exception {
+		var previous = Locale.getDefault();
+		try {
+			Locale.setDefault(Locale.forLanguageTag(language));
+			SwingUtilities.invokeAndWait(() -> {
+				var words = Map.of(BufferStatus.GREEN, green, BufferStatus.AMBER, amber, BufferStatus.RED, red);
+				for (BufferStatus status : BufferStatus.values()) {
+					var result = analysis(new Buffer(60_000L, 30_000L, 30_000L, .5, status));
+					var graph = new CriticalChainGraphPanel(null);
+					graph.setAnalysis(result);
+					var node = CriticalChainGraphScene.from(null, result).node("project-buffer");
+					var hover = new MouseEvent(graph, MouseEvent.MOUSE_MOVED, 0, 0,
+						node.bounds().x() + 5, node.bounds().y() + 5, 0, false);
+					for (String shown : List.of(ResourceLevelingDialogBox.ccpmPreviewText(result), node.detail(),
+							graph.getToolTipText(hover))) {
+						assertTrue(shown.contains(words.get(status)), shown);
+						for (BufferStatus raw : BufferStatus.values()) assertFalse(shown.contains(raw.name()), shown);
+					}
+				}
+			});
+		} finally {
+			Locale.setDefault(previous);
+		}
 	}
 
 	@Test
@@ -135,11 +204,14 @@ class CriticalChainStatusContentTest {
 			pane.display(current, Surface.NETWORK, result, view);
 			pane.message(old, "ccpm.analysisFailed");
 			pane.display(old, Surface.BUFFER_STATUS, result, new JPanel());
+			assertSame(result, pane.displayedAnalysis());
 			assertSame(view, part(pane, BorderLayout.CENTER));
 			for (String key : List.of("ccpm.analysisStale", "ccpm.analysisFailed", "ccpm.duplicateTaskId")) {
 				long next = pane.begin(true);
 				assertNull(part(pane, BorderLayout.NORTH));
+				assertNull(pane.displayedAnalysis());
 				pane.message(next, key);
+				assertNull(pane.displayedAnalysis());
 				assertEquals(1, pane.getComponentCount());
 				assertEquals(UsabilityStrings.text(key), line(pane, 0));
 			}
@@ -148,6 +220,7 @@ class CriticalChainStatusContentTest {
 			pane.display(last, Surface.NETWORK, result, view);
 			assertNull(part(pane, BorderLayout.NORTH));
 			pane.begin(false);
+			assertNull(pane.displayedAnalysis());
 			pane.message(last, "ccpm.analysisFailed");
 			assertEquals(UsabilityStrings.text("ccpm.noAppliedPlan"), line(pane, 0));
 		});
@@ -176,7 +249,8 @@ class CriticalChainStatusContentTest {
 				assertEquals(help, heading.getAccessibleContext().getAccessibleDescription());
 				assertEquals(help, ((JLabel)heading.getComponent(2)).getToolTipText());
 				assertTrue(heading.getMinimumSize().width <= 40, "labels must not force a wide dock");
-				assertSame(view, part(pane, BorderLayout.CENTER));
+				assertSame(result, pane.displayedAnalysis());
+			assertSame(view, part(pane, BorderLayout.CENTER));
 			}
 		});
 	}

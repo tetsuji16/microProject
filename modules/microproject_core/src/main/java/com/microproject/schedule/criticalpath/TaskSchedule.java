@@ -249,9 +249,6 @@ public final class TaskSchedule implements Cloneable {
 		
 	}
 		
-	private final boolean isLate() {
-		return type == Kind.LATE;
-	}
 	public final long getDependencyDate() {
 		return dependencyDate;
 	}
@@ -790,12 +787,12 @@ public final class TaskSchedule implements Cloneable {
 	}
 
 	private void assignToCurrentSchedule(TaskSchedule currentSchedule, long newBegin, long newEnd) {
+		if (task instanceof NormalTask normal) normal.relocateSplitGaps(newBegin < 0 ? -newEnd : newBegin);
 		if (newBegin < 0) {
 			currentSchedule.setStart(-newEnd);
 			currentSchedule.setFinish(-newBegin);
 			currentSchedule.setRemainingDependencyDate(-remainingDependencyDate);
 		} else {
-			if (task instanceof NormalTask normal) normal.relocateUnassignedSplitGaps(newBegin);
 			currentSchedule.setStart(newBegin);
 			currentSchedule.setFinish(newEnd);
 			currentSchedule.setRemainingDependencyDate(remainingDependencyDate);

@@ -134,10 +134,13 @@ def old_candidates(current: str) -> list[str]:
 
 def tree_hashes(ref: str) -> dict[str, str]:
     result: dict[str, str] = {}
-    for line in git("ls-tree", "-r", ref).splitlines():
-        match = re.match(r"\d+ blob ([0-9a-f]+)\t(.+)$", line)
-        if match:
-            result[match.group(2)] = match.group(1)
+    for entry in git_bytes("ls-tree", "-r", "-z", ref).split(b"\0"):
+        if not entry:
+            continue
+        metadata, path = entry.split(b"\t", 1)
+        _, kind, oid = metadata.split()
+        if kind == b"blob":
+            result[path.decode("utf-8")] = oid.decode("ascii")
     return result
 
 
@@ -162,10 +165,14 @@ def blobs(hashes: set[str]) -> dict[str, bytes]:
     return result
 
 
+def audited_paths(tree: dict[str, str]) -> list[str]:
+    return [path for path in tree if path.startswith("modules/") or path.startswith("packaging/")]
+
+
 def build_rows() -> list[dict[str, str]]:
     current_tree = tree_hashes(CURRENT_REF)
     old_tree = tree_hashes(OPENPROJ_COMMIT)
-    selected = [path for path in current_tree if path.startswith("modules/") or path.startswith("packaging/")]
+    selected = audited_paths(current_tree)
     current_blobs = blobs({current_tree[path] for path in selected})
     old_blobs = blobs(set(old_tree.values()))
     rows: list[dict[str, str]] = []
@@ -218,13 +225,55 @@ def build_rows() -> list[dict[str, str]]:
     return rows
 
 
-def write_outputs(rows: list[dict[str, str]], output: Path, summary: Path) -> None:
+def read_ledger(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def keep_reviewed_rows(rows: list[dict[str, str]], recorded: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep what a person recorded about a file; only the facts read from the tree are refreshed."""
+    reviewed = {
+        row["current_path"]: row
+        for row in recorded
+        if row["reviewer"] or row["first_commit"] != "REVIEW_REQUIRED" or row["introduced_by"] != "REVIEW_REQUIRED"
+    }
+    generated = ("current_path", "module", "kind", "current_ref", "current_sha256")
+    return [
+        {**reviewed[row["current_path"]], **{field: row[field] for field in generated}}
+        if row["current_path"] in reviewed else row
+        for row in rows
+    ]
+
+
+def path_differences(tracked: set[str], recorded: list[dict[str, str]]) -> list[str]:
+    listed = {row["current_path"] for row in recorded}
+    return [f"not listed: {path}" for path in sorted(tracked - listed)] + [
+        f"no longer tracked: {path}" for path in sorted(listed - tracked)
+    ]
+
+
+def update_paths(rows: list[dict[str, str]], recorded: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Add the files that are not listed and drop those that are gone; every other row stays as it is.
+
+    A pull request changes only its own lines this way, so that two of them do not conflict.
+    """
+    kept = {row["current_path"]: row for row in recorded}
+    return [kept.get(row["current_path"], row) for row in rows]
+
+
+def write_ledger(rows: list[dict[str, str]], output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     fields = list(rows[0]) if rows else []
     with output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_outputs(rows: list[dict[str, str]], output: Path, summary: Path) -> None:
+    write_ledger(rows, output)
     by_module: dict[str, Counter[str]] = defaultdict(Counter)
     for row in rows:
         by_module[row["module"]][row["disposition"]] += 1
@@ -263,8 +312,24 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=REPO_ROOT / "docs" / "legal" / "license-provenance.csv")
     parser.add_argument("--summary", type=Path, default=REPO_ROOT / "docs" / "legal" / "license-provenance-summary.md")
+    parser.add_argument("--check", action="store_true",
+        help="write nothing; fail when the ledger does not list exactly the tracked files")
+    parser.add_argument("--update-paths", action="store_true",
+        help="add the committed files that are not listed and drop those that are gone; change no other row")
     args = parser.parse_args()
-    rows = build_rows()
+    recorded = read_ledger(args.output)
+    if args.check:
+        differences = path_differences(set(audited_paths(tree_hashes(CURRENT_REF))), recorded)
+        print("\n".join(differences) if differences else f"{args.output} lists every tracked file")
+        if differences:
+            print("Commit the files, run `python scripts/license_audit.py --update-paths`, and commit the ledger.")
+        return 1 if differences else 0
+    if args.update_paths:
+        rows = update_paths(build_rows(), recorded)
+        write_ledger(rows, args.output)
+        print(f"wrote {len(rows)} rows to {args.output}")
+        return 0
+    rows = keep_reviewed_rows(build_rows(), recorded)
     write_outputs(rows, args.output, args.summary)
     print(f"wrote {len(rows)} rows to {args.output}")
     print(f"wrote summary to {args.summary}")

@@ -12,6 +12,11 @@ import java.util.function.Consumer;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
+import com.microproject.datatype.Duration;
+import com.microproject.datatype.TimeUnit;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -142,5 +147,134 @@ class TaskDetailsFormTest {
 			f.undo().redo();
 			assertEquals(after, f.task().getConstraintType());
 		});
+	}
+
+	@Test void successorListFollowsLinkUnlinkUndoAndRedo() throws Exception {
+		run(f -> {
+			var next = f.project().createScriptedTask();
+			next.setName("After");
+			var table = dependencyTable(f.form(), "TaskForm.successorDependencies");
+			var node = f.project().getTaskModel().search(f.task());
+			assertEquals(0, table.getRowCount(), "empty state");
+			f.undo().discardAllEdits();
+			Dependency link;
+			try {
+				link = DependencyService.getInstance().newDependency(f.task(), next, DependencyType.FS,
+					Duration.getInstance(2, TimeUnit.DAYS), this);
+			} catch (Exception e) {
+				throw new AssertionError(e);
+			}
+			f.form().showSelection(node);
+			assertRow(table, next.getId() + "  After", DependencyType.mapValueToString(DependencyType.FS), "+2");
+			f.undo().undo();
+			f.form().showSelection(node);
+			assertEquals(0, table.getRowCount(), "undo of link");
+			f.undo().redo();
+			f.form().showSelection(node);
+			assertEquals(1, table.getRowCount(), "redo of link");
+			DependencyService.getInstance().remove((Dependency) f.task().getSuccessorList().get(0), this, true);
+			f.form().showSelection(node);
+			assertEquals(0, table.getRowCount(), "unlink");
+			f.undo().undo();
+			f.form().showSelection(node);
+			assertEquals(1, table.getRowCount(), "undo of unlink");
+			assertNotNull(link);
+		});
+	}
+
+	@Test void successorRowsUseModelOrderAndViewingChangesNothing() throws Exception {
+		run(f -> {
+			var second = f.project().createScriptedTask();
+			second.setName("Second");
+			var first = f.project().createScriptedTask();
+			first.setName("First");
+			try {
+				DependencyService.getInstance().newDependency(f.task(), first, DependencyType.SS, 0L, this);
+				DependencyService.getInstance().newDependency(f.task(), second, DependencyType.FS, 0L, this);
+			} catch (Exception e) {
+				throw new AssertionError(e);
+			}
+			f.undo().discardAllEdits();
+			long revision = f.project().getMutationState().revision();
+			f.form().showSelection(f.project().getTaskModel().search(f.task()));
+			var table = dependencyTable(f.form(), "TaskForm.successorDependencies");
+			assertEquals(2, table.getRowCount());
+			assertEquals(first.getId() + "  First", table.getValueAt(0, 0));
+			assertEquals(second.getId() + "  Second", table.getValueAt(1, 0));
+			assertFalse(table.isCellEditable(0, 0));
+			assertFalse(table.isCellEditable(0, 1));
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertFalse(f.undo().canUndo());
+		});
+	}
+
+	@Test void readOnlyDocumentStillListsSuccessorsAndBlankSelectionClearsThem() throws Exception {
+		run(f -> {
+			var next = f.project().createScriptedTask();
+			next.setName("After");
+			try {
+				DependencyService.getInstance().newDependency(f.task(), next, DependencyType.FS, 0L, this);
+			} catch (Exception e) {
+				throw new AssertionError(e);
+			}
+			f.project().setReadOnly(true);
+			f.form().showSelection(f.project().getTaskModel().search(f.task()));
+			var table = dependencyTable(f.form(), "TaskForm.successorDependencies");
+			assertEquals(1, table.getRowCount());
+			assertFalse(f.field("Field.name").isEnabled());
+			f.form().showSelection(null);
+			assertEquals(0, table.getRowCount());
+		});
+	}
+
+	@Test void theLowerPaneOpensTallEnoughForTheTables() throws Exception {
+		run(f -> {
+			var view = new MainView();
+			view.setSize(1160, 560);
+			view.setTop(new javax.swing.JPanel());
+			view.setBottom(f.form());
+			layOut(view);
+			for (String name : new String[] { "TaskForm.assignments", "TaskForm.dependencies", "TaskForm.successorDependencies" }) {
+				var table = dependencyTable(f.form(), name);
+				assertTrue(table.getParent().getHeight() >= 3 * table.getRowHeight(), name + " " + table.getParent().getHeight());
+			}
+			assertTrue(view.getTopComponent().getHeight() >= view.getHeight() / 2 - view.getDividerSize());
+		});
+	}
+
+	private static void layOut(java.awt.Container container) {
+		container.doLayout();
+		for (var child : container.getComponents())
+			if (child instanceof java.awt.Container nested) layOut(nested);
+	}
+
+	@Test void onlyTheDetailsFormHasASuccessorList() throws Exception {
+		run(f -> {
+			assertNotNull(dependencyTable(f.form(), "TaskForm.successorDependencies"));
+			assertNull(dependencyTable(new TaskFormView(f.project(), null), "TaskForm.successorDependencies"));
+		});
+	}
+
+	@Test void lowerViewPickerListsBothFormsUnderDistinctNames() throws Exception {
+		var internal = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menuInternal");
+		var items = java.util.List.of(internal.getString("RibbonDetailsViewPicker.items").split(" "));
+		assertTrue(items.contains("RibbonTaskForm"));
+		assertTrue(items.contains("RibbonTaskDetailsForm"));
+		for (var locale : new java.util.Locale[] { java.util.Locale.ENGLISH, java.util.Locale.JAPANESE }) {
+			var labels = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu", locale);
+			assertNotEquals(labels.getString("RibbonTaskForm.text"), labels.getString("RibbonTaskDetailsForm.text"));
+			assertFalse(labels.getString("TaskForm.successors").isBlank());
+		}
+	}
+
+	private static javax.swing.JTable dependencyTable(TaskFormView form, String name) {
+		return TaskFormDraftTest.find(form, javax.swing.JTable.class, name);
+	}
+
+	private static void assertRow(javax.swing.JTable table, String task, String type, String lagPrefix) {
+		assertEquals(1, table.getRowCount());
+		assertEquals(task, table.getValueAt(0, 0));
+		assertEquals(type, table.getValueAt(0, 1));
+		assertTrue(String.valueOf(table.getValueAt(0, 2)).startsWith(lagPrefix), "lag " + table.getValueAt(0, 2));
 	}
 }

@@ -89,9 +89,7 @@ import java.util.logging.Level;
  */
 public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder, Comparator<Object> {
 	private static final Logger logger = Logger.getLogger(Field.class.getName());
-	private static final String EMPTY_STRING = "";
 	private static final String PASSWORD_MASK = "********";
-	private static final String NON_IMPLEMENTED = "<not implemented>";
 	public static final String NOT_APPLICABLE = "<N/A>";
 	public static final String NO_CHOICE = "";
 	public static final String MULTIPLE_VALUES = Symbols.MULTIPLE_VALUES;
@@ -2361,19 +2359,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		int summary = getGroupSummary();
 		if (summary == SummaryNames.NONE)
 			summary = getSummary();
-		switch (summary) {
-		case SummaryNames.SUM:
-			return "sum";
-		case SummaryNames.COUNT_ALL:
-		case SummaryNames.COUNT_FIRST_SUBLEVEL:
-		case SummaryNames.COUNT_NONSUMMARIES:
-			return "count";
-		case SummaryNames.AVERAGE:
-		case SummaryNames.AVERAGE_FIRST_SUBLEVEL:
-			return "average";
-
-		}
-		return null;
+		return switch (summary) {
+			case SummaryNames.SUM -> "sum";
+			case SummaryNames.COUNT_ALL, SummaryNames.COUNT_FIRST_SUBLEVEL, SummaryNames.COUNT_NONSUMMARIES -> "count";
+			case SummaryNames.AVERAGE, SummaryNames.AVERAGE_FIRST_SUBLEVEL -> "average";
+			default -> null;
+		};
 	}
 
 

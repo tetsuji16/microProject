@@ -103,6 +103,7 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.dialog.PageSetupDialog;
 import com.microproject.ui.dialog.UpdateChecker;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.Alert;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PDFPrintService;
@@ -240,10 +241,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		this.dropDownSource = Objects.requireNonNull(source);
 	}
 
-	/**
-	 * Re-reads the theme colours when the look and feel changes.  The colours set at
-	 * build time are plain values, so nothing else would replace them.
-	 */
+	/** Rebuilds the parts that hold icons and styles of the earlier theme when the look and feel changes. */
 	@Override
 	public void updateUI() {
 		super.updateUI();
@@ -252,11 +250,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	private void applyThemeColors() {
-		setBackground(theme.chromeBackground());
-		cards.setBackground(theme.chromeBackground());
-		setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, theme.topLineColor()));
 		if (tabRow == null) return;
-		tabRow.setBackground(theme.chromeBackground());
 		for (JToggleButton button : tabButtons.values()) {
 			updateTabButtonAppearance(button, button.isSelected());
 		}
@@ -599,18 +593,20 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		if (backstageView != null) return backstageView;
 		backstageView = new JPanel(new BorderLayout());
 		backstageView.setName("officeBackstageView");
+		// The view covers the ribbon, so Tab must not reach the controls behind it.
+		backstageView.setFocusCycleRoot(true);
 		backstageView.setOpaque(true);
 		backstageView.setBackground(theme.surfaceColor());
-		MicroProjectThemeTokens tokens = MicroProjectTheme.tokens();
-		Color navigationBackground = tokens.backstageNavigationBackground();
-		Color navigationForeground = tokens.backstageNavigationForeground();
+		Color navigationBackground = ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationBackground());
+		Color navigationForeground = ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationForeground());
 		JPanel navigation = new JPanel(new BorderLayout());
 		navigation.setName("officeBackstageNavigation");
 		navigation.setOpaque(true);
 		navigation.setBackground(navigationBackground);
 		navigation.setPreferredSize(new Dimension(220, 0));
 		String backLabel = localized("FileBackstage.back");
-		JButton back = new JButton(new BackstageBackIcon(navigationForeground, tokens.backstageNavigationHoverBackground()));
+		JButton back = new JButton(new BackstageBackIcon(navigationForeground,
+			ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationHoverBackground())));
 		back.setName("officeBackstageBack");
 		back.getAccessibleContext().setAccessibleName(backLabel);
 		back.setToolTipText(backLabel);
@@ -661,7 +657,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			ColorLuminance.mix(navigationForeground, navigationBackground, 0.45f).getRGB() & 0xFFFFFF);
 		for (BackstagePage page : pages) {
 			boolean pinnedPage = page.id().equals(layout.pinnedPage());
-			BackstageNavigationButton nav = new BackstageNavigationButton(localized(page.labelKey()), tokens);
+			BackstageNavigationButton nav = new BackstageNavigationButton(localized(page.labelKey()));
 			nav.setName("officeBackstageNav-" + page.id());
 			nav.putClientProperty(FlatClientProperties.STYLE, "disabledText: " + disabledText);
 			if (page.immediateCommand() != null) {
@@ -697,7 +693,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private static JComponent backstageNavigationSeparator(Color foreground) {
 		JPanel line = new JPanel();
 		line.setOpaque(true);
-		line.setBackground(ColorLuminance.mix(foreground, MicroProjectTheme.tokens().backstageNavigationBackground(), 0.65f));
+		line.setBackground(ThemeColor.of(() -> ColorLuminance.mix(foreground,
+			MicroProjectTheme.tokens().backstageNavigationBackground(), 0.65f)));
 		JPanel holder = new JPanel(new BorderLayout());
 		holder.setOpaque(false);
 		holder.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 16));
@@ -729,6 +726,59 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		}
 	}
 
+	/**
+	 * Lets Tab reach a command on a Backstage page. Ribbon buttons never take the focus, so that the
+	 * sheet keeps it, but the File view covers the sheet and has no other keyboard route to them.
+	 */
+	private static void installBackstageCommandKeys(AbstractButton button) {
+		button.setFocusable(true);
+		bindBackstageKey(button, KeyEvent.VK_ENTER, "backstageActivate", () -> button.doClick(0));
+		button.addFocusListener(new FocusAdapter() {
+			@Override public void focusGained(FocusEvent event) {
+				if (!(button.getBorder() instanceof BackstageFocusBorder))
+					button.setBorder(new BackstageFocusBorder(button.getBorder()));
+				button.scrollRectToVisible(new java.awt.Rectangle(0, 0, button.getWidth(), button.getHeight()));
+			}
+
+			@Override public void focusLost(FocusEvent event) {
+				if (button.getBorder() instanceof BackstageFocusBorder focused) button.setBorder(focused.original);
+			}
+		});
+	}
+
+	/** The button's own border with a focus ring over it; the insets stay the same, so nothing moves. */
+	private static final class BackstageFocusBorder implements javax.swing.border.Border {
+		private final javax.swing.border.Border original;
+
+		BackstageFocusBorder(javax.swing.border.Border original) {
+			this.original = original;
+		}
+
+		@Override
+		public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+			if (original != null) original.paintBorder(component, graphics, x, y, width, height);
+			Graphics2D ring = (Graphics2D) graphics.create();
+			try {
+				ring.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				ring.setColor(FlatUiSupport.accentColor());
+				ring.setStroke(new java.awt.BasicStroke(2f));
+				ring.drawRoundRect(x + 1, y + 1, width - 3, height - 3, 8, 8);
+			} finally {
+				ring.dispose();
+			}
+		}
+
+		@Override
+		public Insets getBorderInsets(Component component) {
+			return original == null ? new Insets(0, 0, 0, 0) : original.getBorderInsets(component);
+		}
+
+		@Override
+		public boolean isBorderOpaque() {
+			return false;
+		}
+	}
+
 	private static void bindBackstageKey(AbstractButton button, int keyCode, String name, Runnable action) {
 		button.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(keyCode, 0), name);
 		button.getActionMap().put(name, new AbstractAction() {
@@ -748,11 +798,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 
 	/** A Backstage destination: accent-coloured, lighter under the pointer, marked when selected. */
 	private static final class BackstageNavigationButton extends JToggleButton {
-		private final MicroProjectThemeTokens tokens;
-
-		BackstageNavigationButton(String text, MicroProjectThemeTokens tokens) {
+		BackstageNavigationButton(String text) {
 			super(text);
-			this.tokens = tokens;
 			setHorizontalAlignment(SwingConstants.LEFT);
 			setAlignmentX(Component.LEFT_ALIGNMENT);
 			setFocusable(true);
@@ -760,15 +807,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			setContentAreaFilled(false);
 			setOpaque(false);
 			setBorder(BorderFactory.createEmptyBorder(9, 20, 9, 12));
-			setForeground(tokens.backstageNavigationForeground());
-			setBackground(tokens.backstageNavigationBackground());
-			getModel().addChangeListener(event -> {
-				setBackground(stateBackground());
-				repaint();
-			});
+			setForeground(ThemeColor.of(() -> MicroProjectTheme.tokens().backstageNavigationForeground()));
+			setBackground(ThemeColor.of(this::stateBackground));
+			getModel().addChangeListener(event -> repaint());
 		}
 
 		private Color stateBackground() {
+			MicroProjectThemeTokens tokens = MicroProjectTheme.tokens();
 			if (isSelected()) return tokens.backstageNavigationSelectedBackground();
 			if (isEnabled() && (getModel().isRollover() || getModel().isArmed()))
 				return tokens.backstageNavigationHoverBackground();
@@ -784,7 +829,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		protected void paintComponent(Graphics graphics) {
 			graphics.setColor(getBackground());
 			graphics.fillRect(0, 0, getWidth(), getHeight());
-			graphics.setColor(tokens.backstageNavigationForeground());
+			graphics.setColor(getForeground());
 			if (isSelected()) graphics.fillRect(0, 4, 4, Math.max(0, getHeight() - 8));
 			if (isFocusOwner()) graphics.drawRect(6, 2, getWidth() - 10, getHeight() - 5);
 			super.paintComponent(graphics);
@@ -972,6 +1017,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setText(localized("FileBackstage.open.recentItems"));
 		button.getAccessibleContext().setAccessibleName(button.getText());
 		commandSource.registerCommandControl("RibbonRecentProjects", button);
+		installBackstageCommandKeys(button);
 		return button;
 	}
 
@@ -1081,6 +1127,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 					new Insets(8, 12, 8, 12), theme.surfaceBorderColor(), 1f, 8));
 			button.setPreferredSize(new Dimension(280, 38));
 			closeBackstageBeforeCommand(button);
+			installBackstageCommandKeys(button);
 			commands.put(specification.getId(), button);
 		}
 		return commands;
@@ -1129,8 +1176,11 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 				List.of(portrait, landscape), portrait, paperSizes, paperSizes.getFirst());
 
 		Map<String, AbstractButton> commands = new LinkedHashMap<>();
-		for (SwingRibbonModel.RibbonButton specification : page.commands())
-			commands.put(specification.getId(), bandFactory.createButton(specification, true));
+		for (SwingRibbonModel.RibbonButton specification : page.commands()) {
+			AbstractButton button = bandFactory.createButton(specification, true);
+			installBackstageCommandKeys(button);
+			commands.put(specification.getId(), button);
+		}
 		AbstractButton printButton = commands.get("RibbonPrint");
 		if (printButton == null) throw new IllegalStateException("Print page is missing RibbonPrint command");
 		printButton.setName("officeBackstageCommand-RibbonPrint");
@@ -1360,15 +1410,14 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setFont(theme.buttonFont().deriveFont(14f));
 		button.setOpaque(true);
 		button.setContentAreaFilled(true);
-		button.setBackground(theme.chromeBackground());
+		// The page's own color: the shared ribbon state painting leaves the button unfilled after a hover.
+		button.setBackground(theme.surfaceColor());
 		button.setBorder(new com.formdev.flatlaf.ui.FlatLineBorder(
 			new Insets(12, 12, 12, 12), theme.surfaceBorderColor(), 1f, 8));
 		button.setPreferredSize(new Dimension(220, 132));
 		button.setMinimumSize(new Dimension(220, 132));
-		button.putClientProperty(FlatClientProperties.STYLE,
-			"arc: 8; borderWidth: 1; borderColor: " + colorHex(theme.surfaceBorderColor())
-				+ "; background: " + colorHex(theme.surfaceColor()) + "; hoverBackground: " + colorHex(theme.chromeBackground()));
 		closeBackstageBeforeCommand(button);
+		installBackstageCommandKeys(button);
 		return button;
 	}
 
@@ -1454,6 +1503,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setName("officeBackstageCommand-" + commandId);
 		button.setText(localized(textKey));
 		closeBackstageBeforeCommand(button);
+		installBackstageCommandKeys(button);
 		return button;
 	}
 
@@ -1484,10 +1534,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			catch (MissingResourceException ignored) { }
 		}
 		return key;
-	}
-
-	private static String colorHex(java.awt.Color color) {
-		return String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
 	}
 
 	private List<String> resolveList(String key) {

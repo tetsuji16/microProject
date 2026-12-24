@@ -144,12 +144,6 @@ public class AssignmentEntry implements HasRequestDemandType, BelongsToDocument,
 		return assignments.size();
 	}
 	
-	private void addAssignment(Assignment assignment) {
-		if (assignments == null)
-			assignments = new ArrayList<>();
-		assignments.add(assignment);
-	}
-	
 	/**
 	 * Given a list of tasks, the assignments list will be filled to contain those assignments which
 	 * refer to a task in the taskList

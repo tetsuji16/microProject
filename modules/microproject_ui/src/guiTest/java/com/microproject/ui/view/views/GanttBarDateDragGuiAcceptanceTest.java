@@ -99,7 +99,6 @@ class GanttBarDateDragGuiAcceptanceTest {
 	private Gantt gantt;
 	private MainRibbonFrame projectWindow;
 	private GraphicManager projectManager;
-	private boolean previousRibbonUi;
 	private boolean previousNewLook;
 	private boolean environmentCaptured;
 	private RibbonDisplayMode previousRibbonDisplayMode;
@@ -124,7 +123,6 @@ class GanttBarDateDragGuiAcceptanceTest {
 		if (projectWindow != null) SwingUtilities.invokeAndWait(() -> projectWindow.dispose());
 		if (ribbonDisplayModeCaptured) RibbonDisplayPreferences.save(previousRibbonDisplayMode);
 		if (environmentCaptured) {
-			Environment.setRibbonUI(previousRibbonUi);
 			Environment.setNewLook(previousNewLook);
 		}
 	}
@@ -132,10 +130,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 	@Test
 	void robotReadOnlyProjectDisablesTaskSplitCommand() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		environmentCaptured = true;
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		fixture.project.setReadOnly(true);
@@ -170,10 +166,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 	void robotSplitCursorEndsWithEveryExitThatDoesNotSplit() throws Exception {
 		// #1544: the split cursor must not stay on the chart after Split mode ends.
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		environmentCaptured = true;
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
@@ -307,10 +301,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 	@Test
 	void robotCtrlNumpadDivideAndMultiplyZoomActiveGanttFromGanttAndSpreadsheetFocus() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		environmentCaptured = true;
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame[] document = new DocumentFrame[1];
@@ -574,10 +566,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 	@Test
 	void robotWheelModifiersHaveOneOwnerFromGanttAndTaskTable() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		environmentCaptured = true;
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		for (int index = 0; index < 40; index++) task(fixture.project, "Wheel task " + index, 1L);
@@ -705,10 +695,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 	@Test
 	void robotCtrlNumpadZoomIsNoOpWhenResourceViewIsActive() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		previousRibbonUi = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		environmentCaptured = true;
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame[] document = new DocumentFrame[1];

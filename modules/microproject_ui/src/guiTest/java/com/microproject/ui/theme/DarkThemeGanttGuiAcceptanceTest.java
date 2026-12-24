@@ -5,6 +5,15 @@
  ******************************************************************************/
 package com.microproject.ui.theme;
 
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_CALENDAR_VIEW;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_NETWORK;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_SHEET;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_USAGE_DETAIL;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_TRACKING_GANTT;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_WBS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -20,7 +29,9 @@ import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import javax.imageio.ImageIO;
@@ -159,6 +170,83 @@ class DarkThemeGanttGuiAcceptanceTest {
 			StandardCharsets.UTF_8);
 	}
 
+	/** Views that are not shown during the switch are kept, and must have the current theme when they come back (#2995). */
+	@Test
+	void everyMainViewFollowsTheThemeAndReturnsToItsFirstColors() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required to show the views.");
+		FlatLafSupport.ensureInitialized();
+		originalDark = FlatUiSupport.isDarkTheme();
+		ThemeManager.applyTheme(false);
+		Project project = project();
+		DocumentFrame[] document = new DocumentFrame[1];
+		SwingUtilities.invokeAndWait(() -> {
+			MainRibbonFrame mainWindow = new MainRibbonFrame("Theme round trip", null);
+			frame = mainWindow;
+			graphicManager = new GraphicManager(mainWindow);
+			mainWindow.setGraphicManager(graphicManager);
+			graphicManager.initView();
+			document[0] = graphicManager.addProjectFrame(project);
+			mainWindow.setBounds(40, 40, 1180, 720);
+			mainWindow.setAlwaysOnTop(true);
+			mainWindow.setVisible(true);
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, frame.getContentPane(), robot, true, "theme round trip");
+
+		visit(document[0], robot, "warm-up"); // the first visit lays the views out
+		Map<String, BufferedImage> light = visit(document[0], robot, "light");
+		List<String> plain = new ArrayList<>();
+		ThemeManager.applyTheme(true);
+		Map<String, BufferedImage> dark = visit(document[0], robot, "dark");
+		SwingUtilities.invokeAndWait(() -> collectPlainColors(frame, plain));
+		ThemeManager.applyTheme(false);
+		Map<String, BufferedImage> restored = visit(document[0], robot, "restored");
+
+		assertEquals(List.of(), plain, "components that keep a color by value");
+		for (String view : VIEWS) {
+			assertTrue(luminance(dominant(light.get(view))) > 0.8d, view + " is not light");
+			assertTrue(luminance(dominant(dark.get(view))) < 0.3d, view + " kept the light theme");
+			assertEquals(0, differentPixels(light.get(view), restored.get(view)), view + " did not return to its first colors");
+		}
+	}
+
+	private static final List<String> VIEWS = List.of(ACTION_GANTT, ACTION_TRACKING_GANTT, ACTION_TASK_SHEET, ACTION_NETWORK,
+		ACTION_WBS, ACTION_RESOURCES, ACTION_TASK_USAGE_DETAIL, ACTION_RESOURCE_USAGE_DETAIL, ACTION_CALENDAR_VIEW);
+
+	private Map<String, BufferedImage> visit(DocumentFrame document, Robot robot, String theme) throws Exception {
+		Map<String, BufferedImage> images = new HashMap<>();
+		for (String view : VIEWS) {
+			SwingUtilities.invokeAndWait(() -> document.activateView(view));
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, view + " in " + theme);
+			SwingUtilities.invokeAndWait(() -> images.put(view, painted((JComponent) frame.getContentPane())));
+			if (!theme.equals("warm-up"))
+				capture(robot, "theme-" + view + "-" + theme + ".png");
+		}
+		return images;
+	}
+
+	private static void collectPlainColors(java.awt.Component component, List<String> found) {
+		// FlatLaf colors the parts of its own title pane and scroll bars again by itself.
+		if (component instanceof JComponent && !component.getClass().getName().startsWith("com.formdev.flatlaf.")) {
+			for (Color color : new Color[] { component.isBackgroundSet() ? component.getBackground() : null,
+				component.isForegroundSet() ? component.getForeground() : null })
+				if (color != null && !(color instanceof ThemeColor) && !(color instanceof javax.swing.plaf.UIResource))
+					found.add(component.getClass().getName() + " " + component.getName() + " " + hex(color));
+		}
+		if (component instanceof java.awt.Container container)
+			for (java.awt.Component child : container.getComponents())
+				collectPlainColors(child, found);
+	}
+
+	private static int differentPixels(BufferedImage first, BufferedImage second) {
+		int different = 0;
+		for (int y = 0; y < first.getHeight(); y++)
+			for (int x = 0; x < first.getWidth(); x++)
+				if (first.getRGB(x, y) != second.getRGB(x, y))
+					different++;
+		return different;
+	}
+
 	private static JComponent timeScaleView(GanttView view) {
 		ScaledScrollPane pane = (ScaledScrollPane) SwingUtilities.getAncestorOfClass(ScaledScrollPane.class, view.getGantt());
 		return pane == null ? null : (JComponent) pane.getTimeScaleComponent();
@@ -170,33 +258,44 @@ class DarkThemeGanttGuiAcceptanceTest {
 			JTableHeader header = view.getSpreadSheet().getTableHeader();
 			JScrollPane tablePane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, view.getSpreadSheet());
 			JScrollPane ganttPane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, view.getGantt());
-			colors[0] = timeScale.getBackground();
-			colors[1] = header.getBackground();
-			colors[2] = ganttPane.getViewport().getBackground();
-			colors[3] = tablePane.getViewport().getBackground();
+			colors[0] = value(timeScale.getBackground());
+			colors[1] = value(header.getBackground());
+			colors[2] = value(ganttPane.getViewport().getBackground());
+			colors[3] = value(tablePane.getViewport().getBackground());
 			colors[4] = renderedBackground(timeScale);
 		});
 		robot.waitForIdle();
 		return new SurfaceSnapshot(colors[0], colors[1], colors[2], colors[3], colors[4]);
 	}
 
+	/** The color of this moment; a component may hold a role that follows the theme. */
+	private static Color value(Color color) {
+		return new Color(color.getRGB(), true);
+	}
+
 	/** Most frequent pixel of a painted component, which is its background. */
 	private static Color renderedBackground(JComponent component) {
-		int width = Math.max(1, component.getWidth());
-		int height = Math.max(1, component.getHeight());
-		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+		return dominant(painted(component));
+	}
+
+	private static BufferedImage painted(JComponent component) {
+		BufferedImage image = new BufferedImage(Math.max(1, component.getWidth()), Math.max(1, component.getHeight()),
+			BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();
 		try {
 			component.printAll(graphics);
 		} finally {
 			graphics.dispose();
 		}
+		return image;
+	}
+
+	private static Color dominant(BufferedImage image) {
 		Map<Integer, Integer> counts = new HashMap<>();
-		for (int y = 0; y < height; y++)
-			for (int x = 0; x < width; x++)
+		for (int y = 0; y < image.getHeight(); y++)
+			for (int x = 0; x < image.getWidth(); x++)
 				counts.merge(image.getRGB(x, y) & 0xFFFFFF, 1, Integer::sum);
-		int dominant = counts.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow().getKey();
-		return new Color(dominant);
+		return new Color(counts.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow().getKey());
 	}
 
 	private void capture(Robot robot, String fileName) throws Exception {

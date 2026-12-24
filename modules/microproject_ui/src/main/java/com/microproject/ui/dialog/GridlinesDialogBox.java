@@ -16,12 +16,12 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JColorChooser;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.views.GanttView;
+import com.microproject.ui.util.ColorChoiceButton;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.ui.util.PopupDialogSupport;
@@ -58,13 +58,8 @@ public final class GridlinesDialogBox extends FlatLafDialog {
 		JComboBox<String> style = new JComboBox<>(new String[] {
 			UsabilityStrings.text("gridlines.solid"), UsabilityStrings.text("gridlines.dash"), UsabilityStrings.text("gridlines.dot")
 		});
-		JButton color = new JButton(UsabilityStrings.text("gridlines.chooseColor"));
 		final Color[] selectedColor = { gColor(gantt, Target.TASK_ROWS) };
-		color.setBackground(selectedColor[0]);
-		color.addActionListener(event -> {
-			Color chosen = JColorChooser.showDialog(this, UsabilityStrings.text("gridlines.chooseColor"), selectedColor[0]);
-			if (chosen != null) { selectedColor[0] = chosen; color.setBackground(chosen); }
-		});
+		ColorChoiceButton color = colorButton(this, selectedColor);
 		Runnable load = () -> {
 			Target value = (Target) target.getSelectedItem();
 			visible.setSelected(value == Target.TASK_ROWS ? view.isSpreadsheetGridVisible()
@@ -75,7 +70,7 @@ public final class GridlinesDialogBox extends FlatLafDialog {
 				: value == Target.TIMESCALE_MINOR ? gantt.isTimescaleMinorLineVisible() : gantt.isNonWorkingBoundaryVisible());
 			style.setSelectedIndex(styleIndex(styleValue(gantt, value)));
 			selectedColor[0] = gColor(gantt, value);
-			color.setBackground(selectedColor[0]);
+			color.showColor(selectedColor[0]);
 		};
 		target.addActionListener(event -> load.run());
 		load.run();
@@ -99,6 +94,18 @@ public final class GridlinesDialogBox extends FlatLafDialog {
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT)); buttons.add(ok); buttons.add(cancel);
 		setLayout(new BorderLayout()); add(form, BorderLayout.CENTER); add(buttons, BorderLayout.SOUTH);
 		setPreferredSize(new java.awt.Dimension(460, 245)); pack(); setLocationRelativeTo(owner);
+	}
+
+	/** Gridlines have no automatic color, so the palette offers only explicit ones. */
+	static ColorChoiceButton colorButton(java.awt.Component parent, Color[] selectedColor) {
+		ColorChoiceButton[] button = new ColorChoiceButton[1];
+		button[0] = new ColorChoiceButton("gridlinesColor", UsabilityStrings.text("gridlines.chooseColor"),
+			UsabilityStrings.text("gridlines.chooseColor"), parent, false, chosen -> {
+				selectedColor[0] = chosen;
+				button[0].showColor(chosen);
+			});
+		button[0].showColor(selectedColor[0]);
+		return button[0];
 	}
 
 	private static Color gColor(Gantt gantt, Target target) {

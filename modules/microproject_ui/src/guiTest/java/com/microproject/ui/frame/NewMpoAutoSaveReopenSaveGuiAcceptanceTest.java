@@ -74,7 +74,6 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 	@TempDir Path files;
 	private MainRibbonFrame window;
 	private GraphicManager manager;
-	private boolean previousRibbon;
 	private boolean previousNewLook;
 	private boolean previousClientSide;
 	private UiServices.FileChooserProvider previousChooser;
@@ -132,7 +131,18 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		pressCtrl(robot, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == 0L), "Ctrl+Z did not undo the lag");
 		pressCtrl(robot, KeyEvent.VK_Y);
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == DAY), "Ctrl+Y did not redo the lag");
+		try {
+			GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == DAY), "Ctrl+Y did not redo the lag");
+		} catch (AssertionError notRedone) {
+			throw new AssertionError(notRedone.getMessage() + "; " + onEdt(() -> {
+				var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				var undo = third.getUndoController();
+				return "lag=" + lag(third) + " canUndo=" + undo.canUndo() + " canRedo=" + undo.canRedo()
+					+ " undo=" + undo.getUndoNames(5) + " redo=" + undo.getRedoNames(5) + " active=" + window.isActive()
+					+ " focusOwner=" + focus.getFocusOwner()
+					+ " status=" + manager.getCurrentFrame().statusBar.historyFeedbackLabel().getText() + " dialog=";
+			}) + visibleDialogText(), notRedone);
+		}
 		assertEquals(laggedStart, (long) onEdt(() -> task(third, "Implementation").getStart()));
 
 		// 4. AutoSave fires while the lag is unsaved: the same call its timer makes.
@@ -173,7 +183,6 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		});
 		if (environmentCaptured) {
 			Alert.setPresenter(null);
-			Environment.setRibbonUI(previousRibbon);
 			Environment.setNewLook(previousNewLook);
 			Environment.setClientSide(previousClientSide);
 			UiServices.setFileChooserProvider(previousChooser);
@@ -184,7 +193,6 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 	}
 
 	private void createWindow(String title) throws Exception {
-		previousRibbon = Environment.isRibbonUI();
 		previousNewLook = Environment.isNewLook();
 		previousClientSide = Environment.isClientSide();
 		previousChooser = UiServices.getFileChooserProvider();
@@ -192,7 +200,6 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		previousRibbonMode = RibbonDisplayPreferences.load();
 		environmentCaptured = true;
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		Alert.setPresenter(new SwingAlertPresenter());

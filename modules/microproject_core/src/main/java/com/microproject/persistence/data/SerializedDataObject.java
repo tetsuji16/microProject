@@ -121,7 +121,7 @@ public class SerializedDataObject extends CommonDataObject {
 	}
 
 	public String toString(){
-    	return name;//+"("+uniqueId+")";
+	return name;
     }
 
     public static boolean isLocal(DataObject data){

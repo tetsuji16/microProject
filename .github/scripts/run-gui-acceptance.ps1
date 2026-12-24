@@ -41,6 +41,7 @@ $gateFailures = [System.Collections.Generic.List[string]]::new()
 $hostedWarningWatcher = $null
 $isGitHubActions = $env:GITHUB_ACTIONS -eq 'true'
 . (Join-Path $PSScriptRoot 'hosted-watcher-startup.ps1')
+. (Join-Path $PSScriptRoot 'hosted-runner-console.ps1')
 New-Item -ItemType Directory -Force -Path $gateLogs | Out-Null
 
 $primaryDisplay = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -467,40 +468,6 @@ function Write-NativeHitSpotSummary([string]$label, [System.IO.FileInfo[]]$resul
   }
 }
 
-function Minimize-HostedRunnerConsole {
-  if (-not ('MicroProject.GuiTestDesktop' -as [type])) {
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-namespace MicroProject {
-  public static class GuiTestDesktop {
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
-    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
-    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
-  }
-}
-'@
-  }
-  $foreground = [MicroProject.GuiTestDesktop]::GetForegroundWindow()
-  if ($foreground -eq [IntPtr]::Zero) { return }
-  $title = [System.Text.StringBuilder]::new(512)
-  [void][MicroProject.GuiTestDesktop]::GetWindowText($foreground, $title, $title.Capacity)
-  $windowTitle = $title.ToString()
-  if ($windowTitle.IndexOf('C:\ProgramData\GitHub\Host', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-    [void][MicroProject.GuiTestDesktop]::ShowWindow($foreground, 6) # SW_MINIMIZE
-    Start-Sleep -Milliseconds 150
-    if (-not [MicroProject.GuiTestDesktop]::IsIconic($foreground)) {
-      throw "Could not minimize the known hosted-runner console before GUI tests: $windowTitle"
-    }
-    Write-Host "Minimized the hosted-runner console before GUI gate: $windowTitle"
-  } else {
-    Write-Host "Foreground window before GUI gate: $windowTitle"
-  }
-}
-
 function Assert-ExactGuiTestEvidence([string]$label, [System.IO.FileInfo[]]$resultFiles,
     [string[]]$requiredTests, [datetime]$notBeforeUtc = [datetime]::MinValue) {
   $remaining = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -569,6 +536,20 @@ function Assert-ExactGuiTestEvidence([string]$label, [System.IO.FileInfo[]]$resu
   }
 }
 
+# Says how far a stopped run got: the tests that started and never ended, and the finished count.
+function Get-GuiTestProgress([string]$logText) {
+  $running = [System.Collections.Generic.List[string]]::new()
+  $finished = 0
+  foreach ($match in [regex]::Matches($logText, '(?m)^(?<test>\S.* > .+) (?<state>STARTED|PASSED|FAILED|SKIPPED)\r?$')) {
+    $test = $match.Groups['test'].Value
+    if ($match.Groups['state'].Value -ceq 'STARTED') { $running.Add($test); continue }
+    [void]$running.Remove($test)
+    $finished++
+  }
+  $names = if ($running.Count -eq 0) { 'none' } else { $running -join '; ' }
+  return "finished tests=$finished; running test=$names"
+}
+
 function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
@@ -613,11 +594,13 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
     $timer.Stop()
     Save-GuiFailureScreenshot $label
     taskkill.exe /PID $process.Id /T /F | Out-Null
+    $progress = Get-GuiTestProgress ([string](Get-Content -LiteralPath $stdout -Raw))
+    Write-Host "GUI gate progress at the time limit: $label $progress"
     if (Test-Path -LiteralPath $contentionMarker) {
       $markerText = Get-Content -LiteralPath $contentionMarker -Raw
       throw "GUI_ENVIRONMENT_CONTENDED: desktop interference was recorded and the GUI gate also timed out: $label marker=$markerText"
     }
-    throw "GUI gate watchdog timed out: $label after $($timer.Elapsed.ToString('hh\:mm\:ss')) (limit $([TimeSpan]::FromSeconds($timeoutSeconds).ToString('hh\:mm\:ss'))); this is a gate timeout, not an assertion result."
+    throw "GUI gate watchdog timed out: $label after $($timer.Elapsed.ToString('hh\:mm\:ss')) (limit $([TimeSpan]::FromSeconds($timeoutSeconds).ToString('hh\:mm\:ss'))); this is a gate timeout, not an assertion result; $progress."
   }
   $timer.Stop()
   Write-Host "GUI gate elapsed: $label $($timer.Elapsed.ToString('hh\:mm\:ss')) (limit $([TimeSpan]::FromSeconds($timeoutSeconds).ToString('hh\:mm\:ss')))"
@@ -907,9 +890,15 @@ try {
     # Full discovery includes these journeys already. Keep the curated smoke
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport',
+      'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
-      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissesWithoutSelectingAReport',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissAndReopenWithMouseAndKeyboard',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.splitAndCommandDisclosuresDoNotDispatchOnDismissal',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.largeGanttCaptionSurvivesArrowRolloverAndOpenMenu',
+      'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonExposesCollapsedCommandsThroughMousePopup',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs',
       'com.microproject.ui.view.spreadsheet.TaskTextInputGuiAcceptanceTest.firstHalfTimeResourcePreservesFixedWork',
@@ -920,8 +909,10 @@ try {
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.trackingLayoutReopensAndPaintsItsSavedProfile',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartLegendAndHistogramUseDifferentVisibleData',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.chartNamedFilterDismissalAndClearOnlyAffectTheFocusedDocumentPane',
+      'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.ordinaryTaskFiltersAreOwnedByTheirDocumentAcrossWindowSwitches',
       'com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument',
       'com.microproject.ui.frame.RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp',
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotOpensHelpAndAboutWithCurrentArtwork',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryRejectsQueuedSelectionsAfterHistoryOrDocumentChanges',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
@@ -936,6 +927,7 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
+      'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
       'com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest.titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.resetSelectedTabAndResetAllRestoreOnlyTheirOwnScope',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.exportResetImportAndApplyRestoreTheCustomization',

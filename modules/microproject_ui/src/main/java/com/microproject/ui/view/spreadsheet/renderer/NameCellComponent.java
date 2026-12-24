@@ -41,6 +41,7 @@ import javax.swing.JTextField;
 import javax.swing.text.JTextComponent;
 
 import com.microproject.model.format.SheetTextStyles;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.view.TaskFontStyle;
 import com.microproject.ui.view.model.cache.GraphicNode;
@@ -80,8 +81,8 @@ public class NameCellComponent extends JPanel {
 	}
 	public void init() {
 		setOpaque(true);
-		setBackground(FlatUiSupport.spreadsheetBodyBackground());
-		setForeground(FlatUiSupport.tableForeground());
+		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetBodyBackground));
+		setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
 		setBorder(FlatUiSupport.tableCellBorder());
 		textComponent.setBorder(BorderFactory.createEmptyBorder(0, 1, 0, 0));
 		setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
@@ -264,8 +265,6 @@ public class NameCellComponent extends JPanel {
 			boolean isSelected, boolean hasFocus, int row, int column) {
 		NameCellComponent component = getUninitializedComponent(false);
 
-//		CellUtility.setAppearance(table, value, isSelected, hasFocus, row,
-//				column, textComponent);
 		component.setOffline(false);
 		CellUtility.setRendererAppearance(table, isSelected, hasFocus, row, column, component);
 		// row-grid overlay is applied centrally in CellUtility.setAppearance (issue #349)
@@ -359,12 +358,6 @@ public class NameCellComponent extends JPanel {
 		}
 		return false;
 	}
-	/*public boolean requestFocus(boolean temporary) {
-		return textComponent.requestFocus(temporary);
-	}
-	public boolean requestFocusInWindow() {
-		return textComponent.requestFocusInWindow();
-	}*/
 	public final boolean isLazy() {
 		return lazy;
 	}

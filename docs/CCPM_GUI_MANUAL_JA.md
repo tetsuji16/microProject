@@ -26,7 +26,7 @@
 5. 期間、開始日、終了日、リソース名を必要に応じて入力する。
 6. 入力後、行番号が想定件数になっていることと、先行列の値が数値IDになっていることを確認する。
 
-![20タスクを入力した状態](images/ccpm-gui-tasks20.png)
+![20タスクを入力した状態](images/ccpm-scenario-gantt.png)
 
 ## CCPMを適用する
 
@@ -45,9 +45,9 @@
 
 ネットワーク図では、連続タスクが矢印で接続され、独立タスクが別ノードとして表示されることを確認する。空白の場合は、CCPM設定で先に**平準化を適用**しているかを確認する。
 
-![CCPMネットワーク](images/ccpm-gui-network20.png)
+![CCPMネットワーク](images/ccpm-scenario-network.png)
 
-![CCPMバッファ状況](images/ccpm-gui-buffer20.png)
+![CCPMバッファ状況](images/ccpm-scenario-buffer.png)
 
 ## 保存と再確認
 

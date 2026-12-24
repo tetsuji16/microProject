@@ -73,8 +73,6 @@
 
 package com.microproject.ui.menu.resource;
 
-import java.awt.Point;
-import java.awt.event.MouseEvent;
 import java.net.URL;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
@@ -85,10 +83,8 @@ import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JRadioButton;
-import javax.swing.JToolTip;
 
 
-import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.diagnostics.UiButtonDiagnostics;
 import com.microproject.util.ClassLoaderUtils;
 
@@ -119,7 +115,6 @@ public class ButtonFactory extends ResourceManager {
 	// Constants
 	//
 	private final static String ICON_SUFFIX = ".icon";
-	private final static String TITLE_SUFFIX = ".title";
 
 	private final static String TEXT_SUFFIX = ".text";
 
@@ -130,9 +125,6 @@ public class ButtonFactory extends ResourceManager {
 	private final static String SELECTED_SUFFIX = ".selected";
 
 	public final static String TOOLTIP_SUFFIX = ".tooltip";
-	public final static String HELP_SUFFIX = ".help";
-	public final static String DEMO_SUFFIX = ".demo";
-	public final static String DOC_SUFFIX = ".doc";
 
 	
 	/** The table which contains the actions */
@@ -195,14 +187,7 @@ public class ButtonFactory extends ResourceManager {
 			throws MissingResourceException, ResourceFormatException,
 			MissingListenerException {
 		
-		JButton result = new JToolbarButton() {
-			public Point getToolTipLocation(MouseEvent event) {
-				return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.touchingLocation(this) : super.getToolTipLocation(event);
-			}
-
-			public JToolTip createToolTip() {
-				return HyperLinkToolTip.isHtmlTip(getToolTipText()) ? HyperLinkToolTip.createFor(this) : super.createToolTip();
-			}};
+		JButton result = new JToolbarButton();
 			initializeButton(result, name);
 			return result;
 	}
@@ -317,12 +302,6 @@ public class ButtonFactory extends ResourceManager {
 		try {
 			String s = getStringOrNull(name + TOOLTIP_SUFFIX);
 			if (s != null) {
-				String help = getStringOrNull(name+HELP_SUFFIX);
-				String demo = getStringOrNull(name+DEMO_SUFFIX);
-				String doc = getStringOrNull(name+DOC_SUFFIX);
-				
-				if (doc != null)
-					s = HyperLinkToolTip.helpTipText(s,help,demo, doc);
 				b.setToolTipText(s);
 			}
 		} catch (MissingResourceException e) {

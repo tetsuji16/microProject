@@ -29,18 +29,17 @@ import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 
 import com.microproject.ui.layout.DefaultFormBuilder;
-import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.view.IconManager;
 import com.microproject.i18n.Messages;
 import com.microproject.util.BrowserControl;
 import com.microproject.ui.util.UiLinkTargets;
-import com.microproject.util.VersionUtils;
 
 public final class HelpDialog extends AbstractDialog {
 	private static final long serialVersionUID = 1L;
@@ -109,40 +108,28 @@ public final class HelpDialog extends AbstractDialog {
 	public JComponent createContentPanel() {
 		// Separating the component initialization and configuration
 		// from the layout code makes both parts easier to read.
-		FormLayout layout = new FormLayout("250px,300px,250px" , // cols //$NON-NLS-1$
+		FormLayout layout = new FormLayout("fill:max(300px;pref)" , // cols //$NON-NLS-1$
 			
-				"p, 6dlu, p, 6dlu, p, 6dlu, p, 1dlu, p, 1dlu, p, 1dlu, p, 1dlu, p, 6dlu, p, 6dlu, p, 6dlu, p, 10dlu, p, 6dlu, p, 6dlu, p"); // rows //$NON-NLS-1$
+				"p, 6dlu, p, 6dlu, p, 6dlu, p, 1dlu, p, 1dlu, p, 1dlu, p, 1dlu, p, 6dlu, p"); // rows //$NON-NLS-1$
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
-		builder.setDefaultDialogBorder();
-		CellConstraints cc = new CellConstraints();
+		builder.setBorder(BorderFactory.createEmptyBorder(16, 28, 16, 28));
 		JLabel logo = new JLabel(IconManager.getIcon("logo.microProject"));
 		logo.addMouseListener(new MouseAdapter() {
 			public void mouseClicked(MouseEvent arg0) {
 				BrowserControl.displayURL(UiLinkTargets.PROJECT_HOME);
 			}});
-		builder.nextColumn();
 		builder.append(logo); 
 		builder.nextLine(2);
-		builder.nextColumn();
 		builder.append(link);
 		builder.nextLine(2);
-		builder.nextColumn();
 		builder.append(donate);
 		builder.nextLine(2);
-		builder.nextLine(2);
-		builder.nextColumn();
 		builder.append(license);
 		
-		builder.nextLine(2);
-		String version=VersionUtils.getVersion();
-		builder.addLabel(Messages.getContextString("Text.ShortTitle")+" "+"Version "+(version==null?"Unknown":version),cc.xyw(1,  21, 3));
-		builder.nextLine(2);
-		builder.addLabel(Messages.getString("AboutDialog.copyright"),cc.xyw(1,  23, 3));
 
-		
 		return builder.getPanel();
 	}
 	protected boolean hasCloseButton() {

@@ -260,10 +260,6 @@ public class HasAssignmentsImpl implements HasAssignments, HasTimeDistributedDat
 		IntervalVisitorCallback callback = new IntervalVisitorCallback();
 		callback.initialize(workCalendar,visitor,true);
 		collectIntervals(ACTUAL_WORK, workCalendar, callback);
-/* if the splitting should be at latest bar use this code
-		barCallback.finish();
-		barCallback.initialize(workCalendar,visitor,false);
-*/
 		callback.initialize(workCalendar,visitor,true);
 		collectIntervals(REMAINING_WORK, workCalendar, callback);
 	}

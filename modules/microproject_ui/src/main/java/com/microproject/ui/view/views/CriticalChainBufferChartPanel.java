@@ -33,7 +33,7 @@ import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.Project;
 import com.microproject.ui.theme.MicroProjectTheme;
-import com.microproject.ui.theme.ThemeManager;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.ObservationTimeDisplay;
@@ -74,8 +74,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 		this.project = project;
 		this.recordProjectHistory = recordProjectHistory;
 		loadRecordedPoints();
-		setBackground(backgroundColor());
-		ThemeManager.bindToComponent(this, () -> { setBackground(backgroundColor()); repaint(); });
+		setBackground(ThemeColor.of(CriticalChainBufferChartPanel::backgroundColor));
 		setPreferredSize(new Dimension(620, 420));
 		getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.bufferChartAccessible"));
 		updateSelectionDescription();

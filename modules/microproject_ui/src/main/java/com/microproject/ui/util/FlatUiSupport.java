@@ -64,6 +64,7 @@ import javax.swing.JToolBar;
 import javax.swing.JViewport;
 import javax.swing.InputMap;
 import javax.swing.KeyStroke;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.AbstractBorder;
@@ -71,6 +72,11 @@ import javax.swing.border.Border;
 import javax.swing.plaf.UIResource;
 import javax.swing.text.JTextComponent;
 import javax.swing.plaf.FontUIResource;
+
+import com.microproject.i18n.Messages;
+import com.microproject.ui.theme.MicroProjectTheme;
+import com.microproject.ui.theme.ThemeColor;
+import com.microproject.util.MarkupEscape;
 
 /**
  * Small FlatLaf-friendly UI helpers for shared Swing styling.
@@ -172,8 +178,13 @@ public final class FlatUiSupport {
 	}
 
 	public static Color color(String key, Color fallback) {
-		Color value = UIManager.getColor(key);
+		Color value = lookAndFeelColor(key);
 		return value != null ? value : fallback;
+	}
+
+	/** The screen theme's color, or none while drawing for paper so that the light fallback applies. */
+	private static Color lookAndFeelColor(String key) {
+		return MicroProjectTheme.isPaper() ? null : UIManager.getColor(key);
 	}
 
 	public static Color appBackground() {
@@ -205,9 +216,9 @@ public final class FlatUiSupport {
 	}
 
 	public static Color surfaceBackground() {
-		Color color = UIManager.getColor("Panel.background");
+		Color color = lookAndFeelColor("Panel.background");
 		if (color == null)
-			color = UIManager.getColor("Table.background");
+			color = lookAndFeelColor("Table.background");
 		if (color == null)
 			color = FlatUiTheme.appBackground();
 		return color;
@@ -266,9 +277,9 @@ public final class FlatUiSupport {
 	}
 
 	public static Color errorForeground() {
-		Color color = UIManager.getColor("Actions.Red");
+		Color color = lookAndFeelColor("Actions.Red");
 		if (color == null)
-			color = UIManager.getColor("Component.errorFocusColor");
+			color = lookAndFeelColor("Component.errorFocusColor");
 		if (color == null)
 			color = FlatUiTheme.error();
 		return color;
@@ -433,11 +444,11 @@ public final class FlatUiSupport {
 	}
 
 	public static Color accentColor() {
-		Color color = UIManager.getColor("Component.focusColor");
+		Color color = lookAndFeelColor("Component.focusColor");
 		if (color == null)
-			color = UIManager.getColor("ProgressBar.foreground");
+			color = lookAndFeelColor("ProgressBar.foreground");
 		if (color == null)
-			color = UIManager.getColor("Actions.Blue");
+			color = lookAndFeelColor("Actions.Blue");
 		if (color == null)
 			color = FlatUiTheme.accent();
 		return color;
@@ -483,6 +494,8 @@ public final class FlatUiSupport {
 			updateRibbonCommandStatePainting(button);
 			button.repaint();
 		});
+		// The style below holds color values, so read them again when the look and feel changes.
+		button.addPropertyChangeListener("UI", event -> updateRibbonCommandStatePainting(button));
 		updateRibbonCommandStatePainting(button);
 	}
 
@@ -490,8 +503,15 @@ public final class FlatUiSupport {
 		if (button == null) {
 			return;
 		}
+		// FlatLaf paints hovered, pressed and selected buttons in its own colors unless the button names others.
+		if (isRibbonCommandButton(button))
+			button.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE, String.format(
+				"hoverBackground: #%06x; selectedBackground: #%06x; pressedBackground: #%06x",
+				commandButtonHoverBackground(button).getRGB() & 0xffffff,
+				commandButtonSelectedBackground(button).getRGB() & 0xffffff,
+				commandButtonPressedBackground(button).getRGB() & 0xffffff));
 		Color fill = resolveCommandButtonBackground(button);
-		button.setBackground(fill == null ? ribbonSurfaceColor() : fill);
+		button.setBackground(ThemeColor.of(() -> Objects.requireNonNullElseGet(resolveCommandButtonBackground(button), FlatUiSupport::ribbonSurfaceColor)));
 		button.setContentAreaFilled(fill != null);
 		button.setOpaque(fill != null);
 	}
@@ -571,6 +591,10 @@ public final class FlatUiSupport {
 		if (fill != null) {
 			g2.setColor(fill);
 			g2.fillRect(area.x, area.y, area.width, area.height);
+			if (isLargeRibbonButton(button)) {
+				paintLargeSplitArrowLabel(g2, button, area);
+			}
+			paintSplitArrowFrame(g2, button, area);
 		}
 		g2.setColor(separatorColor());
 		int centerX;
@@ -587,20 +611,76 @@ public final class FlatUiSupport {
 		g2.drawLine(centerX, centerY + 2, centerX + 3, centerY - 1);
 	}
 
+	// The same fill also covers the button's own frame on the arrow side; paint that part again,
+	// so that the frame of a selected or focused button stays closed.
+	private static void paintSplitArrowFrame(Graphics2D g2, AbstractButton button, java.awt.Rectangle area) {
+		if (button.getBorder() == null)
+			return;
+		var modelArea = ribbonSplitArrowBounds(button);
+		var copy = (Graphics2D) g2.create();
+		try {
+			copy.clipRect(area.x, area.y, area.width, area.height);
+			copy.translate(area.x - modelArea.x, area.y - modelArea.y);
+			button.getBorder().paintBorder(button, copy, 0, 0, button.getWidth(), button.getHeight());
+		} finally {
+			copy.dispose();
+		}
+	}
+
+	// The arrow child paints after Swing paints the parent. Its opaque state fill
+	// covers the parent label in the lower half; restore that label over the fill.
+	private static void paintLargeSplitArrowLabel(Graphics2D g2, AbstractButton button, java.awt.Rectangle area) {
+		String text = button.getText();
+		if (text == null || text.isEmpty())
+			return;
+		var insets = button.getInsets();
+		var view = new java.awt.Rectangle(insets.left, insets.top,
+			Math.max(0, button.getWidth() - insets.left - insets.right),
+			Math.max(0, button.getHeight() - insets.top - insets.bottom));
+		var icon = new java.awt.Rectangle();
+		var label = new java.awt.Rectangle();
+		g2.setFont(button.getFont());
+		var metrics = g2.getFontMetrics();
+		String visibleText = javax.swing.SwingUtilities.layoutCompoundLabel(button, metrics, text, button.getIcon(),
+			button.getVerticalAlignment(), button.getHorizontalAlignment(),
+			button.getVerticalTextPosition(), button.getHorizontalTextPosition(),
+			view, icon, label, button.getIconTextGap());
+		var modelArea = ribbonSplitArrowBounds(button);
+		if (button.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey) instanceof javax.swing.text.View html) {
+			var copy = (Graphics2D) g2.create();
+			try {
+				if (copy.getClip() == null)
+					copy.setClip(0, 0, area.width, area.height);
+				label.translate(area.x - modelArea.x, area.y - modelArea.y);
+				html.paint(copy, label);
+			} finally {
+				copy.dispose();
+			}
+			return;
+		}
+		g2.setColor(button.getForeground());
+		javax.swing.plaf.basic.BasicGraphicsUtils.drawStringUnderlineCharAt(button, g2, visibleText,
+			button.getDisplayedMnemonicIndex(), area.x + label.x - modelArea.x,
+			area.y + label.y - modelArea.y + metrics.getAscent());
+	}
+
 	/**
 	 * The highlight of the arrow area for the state of {@code arrowModel}. The body and the
-	 * arrow light up separately: while the body is highlighted the arrow area is
-	 * painted back to the surface color.
+	 * arrow light up separately: while the body is hovered or pressed the arrow area is
+	 * painted back to the surface color. A selected button is selected as a whole.
 	 */
 	public static Color ribbonSplitArrowFill(AbstractButton button, ButtonModel arrowModel) {
 		if (!button.isEnabled())
 			return null;
 		if (arrowModel.isPressed() || arrowModel.isArmed())
 			return commandButtonPressedBackground(button);
+		boolean selected = supportsPersistentSelectedState(button) && button.isSelected();
 		if (isPopupOpen(button))
-			return commandButtonSelectedBackground(button);
+			return selected ? commandButtonPressedBackground(button) : commandButtonSelectedBackground(button);
 		if (arrowModel.isRollover())
 			return commandButtonHoverBackground(button);
+		if (selected)
+			return commandButtonSelectedBackground(button);
 		return button.isOpaque() && button.isContentAreaFilled() ? ribbonSurfaceColor() : null;
 	}
 
@@ -778,6 +858,11 @@ public final class FlatUiSupport {
 		return value instanceof Integer ? ((Integer) value).intValue() : 30;
 	}
 
+	/** The text of the label in front of an input field: it ends with exactly one colon, whatever the translation ends with. */
+	public static String fieldLabel(String text) {
+		return Messages.format("Format.label", text.replaceFirst("[\\s:\uFF1A]+$", "")); //$NON-NLS-1$
+	}
+
 	/**
 	 * Returns preferred-height tracks for a form built with
 	 * {@code DefaultFormBuilder.nextLine(2)}.
@@ -819,7 +904,7 @@ public final class FlatUiSupport {
 		toolBar.setOpaque(false);
 		toolBar.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
 		toolBar.setMargin(new Insets(2, 6, 2, 6));
-		toolBar.setBackground(panelBackground());
+		toolBar.setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 		toolBar.putClientProperty("JToolBar.isRollover", Boolean.TRUE);
 	}
 
@@ -835,7 +920,7 @@ public final class FlatUiSupport {
 		button.setFocusPainted(false);
 		button.setRolloverEnabled(true);
 		button.setMargin(new Insets(3, 5, 3, 5));
-		button.setForeground(labelForeground());
+		button.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 	}
 
 	public static void styleRibbonTabButton(AbstractButton button) {
@@ -847,8 +932,8 @@ public final class FlatUiSupport {
 		button.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
 		button.setHorizontalTextPosition(javax.swing.SwingConstants.LEFT);
 		button.setBorder(new RibbonTabBorder());
-		button.setBackground(ribbonChromeBackground());
-		button.setForeground(tabUnselectedForeground());
+		button.setBackground(ThemeColor.of(FlatUiSupport::ribbonChromeBackground));
+		button.setForeground(ThemeColor.of(FlatUiSupport::tabUnselectedForeground));
 		button.setContentAreaFilled(false);
 		button.setBorderPainted(true);
 		button.setFocusPainted(false);
@@ -875,7 +960,7 @@ public final class FlatUiSupport {
 
 	private static void updateRibbonTabStatePainting(AbstractButton button) {
 		Color fill = resolveRibbonTabBackground(button);
-		button.setBackground(fill == null ? ribbonChromeBackground() : fill);
+		button.setBackground(ThemeColor.of(() -> Objects.requireNonNullElseGet(resolveRibbonTabBackground(button), FlatUiSupport::ribbonChromeBackground)));
 		button.setContentAreaFilled(fill != null);
 		button.setOpaque(fill != null);
 	}
@@ -894,8 +979,8 @@ public final class FlatUiSupport {
 		button.setFocusable(false);
 		button.putClientProperty(BUTTON_STYLE_ROLE_PROPERTY, role);
 		button.setOpaque(false);
-		button.setBackground(ribbonSurfaceColor());
-		button.setForeground(labelForeground());
+		button.setBackground(ThemeColor.of(FlatUiSupport::ribbonSurfaceColor));
+		button.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 		button.setBorder(new CommandButtonBorder(borderInsets, ribbonButtonArc()));
 		button.setContentAreaFilled(false);
 		button.setBorderPainted(true);
@@ -914,41 +999,28 @@ public final class FlatUiSupport {
 		tabbedPane.putClientProperty("JTabbedPane.showContentSeparator", Boolean.FALSE);
 		tabbedPane.putClientProperty("JTabbedPane.tabHeight", Integer.valueOf(36));
 		tabbedPane.setOpaque(true);
-		tabbedPane.setBackground(appBackground());
-		tabbedPane.setForeground(tabUnselectedForeground());
+		tabbedPane.setBackground(ThemeColor.of(FlatUiSupport::appBackground));
+		tabbedPane.setForeground(ThemeColor.of(FlatUiSupport::tabUnselectedForeground));
 	}
 
 	public static Border focusBorder() {
 		Border border = UIManager.getBorder("TextField.border");
 		if (border == null)
-			border = BorderFactory.createLineBorder(borderColor());
+			border = BorderFactory.createLineBorder(ThemeColor.of(FlatUiSupport::borderColor));
 		return border;
 	}
 
-	private record CachedLineBorder(Color color, Border border) {
-	}
-
-	private static volatile CachedLineBorder activeCellBorderCache;
-	private static volatile CachedLineBorder editingCellBorderCache;
+	private static final Border ACTIVE_CELL_BORDER =
+		BorderFactory.createLineBorder(ThemeColor.of(FlatUiSupport::spreadsheetActiveCellBorderColor), 1);
+	private static final Border EDITING_CELL_BORDER =
+		BorderFactory.createLineBorder(ThemeColor.of(FlatUiSupport::spreadsheetActiveCellBorderColor), 2);
 
 	public static Border spreadsheetActiveCellBorder() {
-		Color color = spreadsheetActiveCellBorderColor();
-		CachedLineBorder cached = activeCellBorderCache;
-		if (cached != null && cached.color().equals(color))
-			return cached.border();
-		Border border = BorderFactory.createLineBorder(color, 1);
-		activeCellBorderCache = new CachedLineBorder(color, border);
-		return border;
+		return ACTIVE_CELL_BORDER;
 	}
 
 	public static Border spreadsheetEditingCellBorder() {
-		Color color = spreadsheetActiveCellBorderColor();
-		CachedLineBorder cached = editingCellBorderCache;
-		if (cached != null && cached.color().equals(color))
-			return cached.border();
-		Border border = BorderFactory.createLineBorder(color, 2);
-		editingCellBorderCache = new CachedLineBorder(color, border);
-		return border;
+		return EDITING_CELL_BORDER;
 	}
 
 	public static Border tableCellBorder() {
@@ -959,32 +1031,47 @@ public final class FlatUiSupport {
 	}
 
 	public static Border withRowGridOverlay(Border baseBorder, Color gridColor) {
-		Color resolved = gridColor == null ? tableGridColor() : gridColor;
-		synchronized (ROW_GRID_OVERLAY_CACHE) {
-			for (RowGridOverlayBorder cached : ROW_GRID_OVERLAY_CACHE) {
-				if (cached != null && cached.baseBorder == baseBorder && cached.gridColor.equals(resolved))
+		return withGridOverlay(baseBorder, gridColor, true, false);
+	}
+
+	/**
+	 * Paints the sheet grid on a cell's own border. Spreadsheet tables use no intercell spacing, so every
+	 * opaque cell covers the lines JTable draws; the cell repaints its bottom (row) and right (column) edges.
+	 */
+	public static Border withGridOverlay(Border baseBorder, Color gridColor, boolean rowLines, boolean columnLines) {
+		if (!rowLines && !columnLines)
+			return baseBorder;
+		Color resolved = gridColor == null ? ThemeColor.of(FlatUiSupport::tableGridColor) : gridColor;
+		synchronized (GRID_OVERLAY_CACHE) {
+			for (GridOverlayBorder cached : GRID_OVERLAY_CACHE) {
+				if (cached != null && cached.baseBorder == baseBorder && cached.gridColor.equals(resolved)
+						&& cached.rowLines == rowLines && cached.columnLines == columnLines)
 					return cached;
 			}
-			RowGridOverlayBorder created = new RowGridOverlayBorder(baseBorder, resolved);
-			ROW_GRID_OVERLAY_CACHE[rowGridOverlayNext] = created;
-			rowGridOverlayNext = (rowGridOverlayNext + 1) % ROW_GRID_OVERLAY_CACHE.length;
+			GridOverlayBorder created = new GridOverlayBorder(baseBorder, resolved, rowLines, columnLines);
+			GRID_OVERLAY_CACHE[gridOverlayNext] = created;
+			gridOverlayNext = (gridOverlayNext + 1) % GRID_OVERLAY_CACHE.length;
 			return created;
 		}
 	}
 
-	/** Tiny identity(base)+color keyed cache; a theme switch changes the base or color and so misses. */
-	private static final RowGridOverlayBorder[] ROW_GRID_OVERLAY_CACHE = new RowGridOverlayBorder[6];
-	private static int rowGridOverlayNext;
+	/** Tiny identity(base)+color+lines keyed cache. */
+	private static final GridOverlayBorder[] GRID_OVERLAY_CACHE = new GridOverlayBorder[8];
+	private static int gridOverlayNext;
 
-	private static final class RowGridOverlayBorder extends AbstractBorder {
+	private static final class GridOverlayBorder extends AbstractBorder {
 		private static final long serialVersionUID = 6874837498917515255L;
 
 		private final Border baseBorder;
 		private final Color gridColor;
+		private final boolean rowLines;
+		private final boolean columnLines;
 
-		private RowGridOverlayBorder(Border baseBorder, Color gridColor) {
+		private GridOverlayBorder(Border baseBorder, Color gridColor, boolean rowLines, boolean columnLines) {
 			this.baseBorder = baseBorder;
 			this.gridColor = gridColor;
+			this.rowLines = rowLines;
+			this.columnLines = columnLines;
 		}
 
 		@Override
@@ -1005,7 +1092,10 @@ public final class FlatUiSupport {
 				return;
 			Color oldColor = graphics.getColor();
 			graphics.setColor(gridColor);
-			graphics.drawLine(x, y + height - 1, x + width - 1, y + height - 1);
+			if (rowLines)
+				graphics.drawLine(x, y + height - 1, x + width - 1, y + height - 1);
+			if (columnLines)
+				graphics.drawLine(x + width - 1, y, x + width - 1, y + height - 1);
 			graphics.setColor(oldColor);
 			if (baseBorder != null)
 				baseBorder.paintBorder(component, graphics, x, y, width, height);
@@ -1013,7 +1103,7 @@ public final class FlatUiSupport {
 	}
 
 	public static Color spreadsheetAlternateRowBackground(int row) {
-		Color alternate = UIManager.getColor("Table.alternateRowColor");
+		Color alternate = lookAndFeelColor("Table.alternateRowColor");
 		if (alternate != null)
 			return alternate;
 		return spreadsheetBodyBackground();
@@ -1027,11 +1117,11 @@ public final class FlatUiSupport {
 		if (table == null)
 			return;
 		table.setOpaque(true);
-		table.setBackground(spreadsheetBodyBackground());
-		table.setForeground(tableForeground());
-		table.setSelectionBackground(spreadsheetRangeSelectionBackground());
-		table.setSelectionForeground(tableSelectionForeground());
-		table.setGridColor(spreadsheetGridColor());
+		table.setBackground(ThemeColor.of(FlatUiSupport::spreadsheetBodyBackground));
+		table.setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
+		table.setSelectionBackground(ThemeColor.of(FlatUiSupport::spreadsheetRangeSelectionBackground));
+		table.setSelectionForeground(ThemeColor.of(FlatUiSupport::tableSelectionForeground));
+		table.setGridColor(ThemeColor.of(FlatUiSupport::spreadsheetGridColor));
 		table.setIntercellSpacing(new Dimension(0, 0));
 		table.setShowHorizontalLines(true);
 		table.setShowVerticalLines(true);
@@ -1042,134 +1132,79 @@ public final class FlatUiSupport {
 	public static Border tableEditorBorder() {
 		Border border = UIManager.getBorder("TextField.border");
 		if (border == null)
-			border = BorderFactory.createLineBorder(borderColor());
+			border = BorderFactory.createLineBorder(ThemeColor.of(FlatUiSupport::borderColor));
 		return border;
 	}
 
+	/**
+	 * The header border of the current theme. Panels use it too, and a UI update takes a
+	 * look and feel border away from them, so this one is not a UI resource.
+	 */
 	public static Border tableHeaderBorder() {
-		Border border = UIManager.getBorder("TableHeader.cellBorder");
-		if (border == null)
-			border = BorderFactory.createMatteBorder(0, 0, 1, 0, borderColor());
-		return border;
+		return TABLE_HEADER_BORDER;
 	}
+
+	private static final Border TABLE_HEADER_BORDER = new AbstractBorder() {
+		private static final long serialVersionUID = 1L;
+		private final transient Border fallback =
+			BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeColor.of(FlatUiSupport::borderColor));
+
+		private Border current() {
+			Border border = UIManager.getBorder("TableHeader.cellBorder");
+			return border == null ? fallback : border;
+		}
+
+		@Override
+		public Insets getBorderInsets(Component component, Insets target) {
+			Insets insets = current().getBorderInsets(component);
+			target.set(insets.top, insets.left, insets.bottom, insets.right);
+			return target;
+		}
+
+		@Override
+		public void paintBorder(Component component, Graphics graphics, int x, int y, int width, int height) {
+			current().paintBorder(component, graphics, x, y, width, height);
+		}
+	};
 
 	public static FontUIResource asFontUIResource(Font font) {
 		return font == null ? null : new FontUIResource(font);
 	}
 
 	public static void applyDataSurface(JComponent component) {
-		applyThemedBackground(component, DATA_SURFACE_TOKEN);
+		applyThemedBackground(component, FlatUiSupport::dataSurfaceBackground);
 	}
 
 	public static void applyPanelSurface(JComponent component) {
-		applyThemedBackground(component, PANEL_BACKGROUND_TOKEN);
-		applyThemedForeground(component, LABEL_FOREGROUND_TOKEN);
+		applyThemedBackground(component, FlatUiSupport::panelBackground);
+		applyThemedForeground(component, FlatUiSupport::labelForeground);
 	}
 
 	public static void applyWorkspaceSurface(JComponent component) {
-		applyThemedBackground(component, WORKSPACE_BACKGROUND_TOKEN);
-		applyThemedForeground(component, LABEL_FOREGROUND_TOKEN);
+		applyThemedBackground(component, FlatUiSupport::workspaceBackground);
+		applyThemedForeground(component, FlatUiSupport::labelForeground);
 	}
 
 	public static void applyViewportSurface(JViewport viewport) {
-		applyThemedBackground(viewport, VIEWPORT_BACKGROUND_TOKEN);
+		applyThemedBackground(viewport, FlatUiSupport::viewportBackground);
 	}
 
-	private static final String DATA_SURFACE_TOKEN = "dataSurface";
-	private static final String PANEL_BACKGROUND_TOKEN = "panel";
-	private static final String WORKSPACE_BACKGROUND_TOKEN = "workspace";
-	private static final String VIEWPORT_BACKGROUND_TOKEN = "viewport";
-	private static final String TABLE_HEADER_BACKGROUND_TOKEN = "spreadsheetHeader";
-	private static final String HEADER_FOREGROUND_TOKEN = "headerForeground";
-	private static final String LABEL_FOREGROUND_TOKEN = "labelForeground";
-
-	/**
-	 * Client properties that record which theme token painted a component. The
-	 * window-tree colour remap in {@code ThemeManager} can only match colours, and
-	 * several tokens are white in the light theme, so a colour match alone cannot
-	 * tell a viewport from a dialog surface once the theme switches. A component
-	 * painted from a token records the token and is re-resolved from it instead.
-	 */
-	private static final String BACKGROUND_TOKEN_PROPERTY = "MicroProject.themeBackgroundToken";
-	private static final String FOREGROUND_TOKEN_PROPERTY = "MicroProject.themeForegroundToken";
-
-	private static void applyThemedBackground(JComponent component, String token) {
+	private static void applyThemedBackground(JComponent component, Supplier<Color> role) {
 		if (component == null)
 			return;
-		Color color = themeTokenColor(token);
-		if (color == null)
-			return;
-		component.putClientProperty(BACKGROUND_TOKEN_PROPERTY, token);
 		component.setOpaque(true);
-		component.setBackground(color);
+		component.setBackground(ThemeColor.of(role));
 	}
 
-	private static void applyThemedForeground(JComponent component, String token) {
-		if (component == null)
-			return;
-		Color color = themeTokenColor(token);
-		if (color == null)
-			return;
-		component.putClientProperty(FOREGROUND_TOKEN_PROPERTY, token);
-		component.setForeground(color);
-	}
-
-	/** Resolves a token recorded by {@link #applyViewportSurface} and friends. */
-	public static Color themeTokenColor(String token) {
-		if (token == null)
-			return null;
-		return switch (token) {
-			case DATA_SURFACE_TOKEN -> dataSurfaceBackground();
-			case PANEL_BACKGROUND_TOKEN -> panelBackground();
-			case WORKSPACE_BACKGROUND_TOKEN -> workspaceBackground();
-			case VIEWPORT_BACKGROUND_TOKEN -> viewportBackground();
-			case TABLE_HEADER_BACKGROUND_TOKEN -> spreadsheetHeaderBackground();
-			case HEADER_FOREGROUND_TOKEN -> headerForeground();
-			case LABEL_FOREGROUND_TOKEN -> labelForeground();
-			default -> null;
-		};
-	}
-
-	/**
-	 * Re-resolves the token-painted colours of a component tree after the theme
-	 * switched. Ambiguous light values (several surfaces are white) are resolved
-	 * from each component's own token instead of from its previous colour.
-	 */
-	public static void refreshThemeColors(Component root) {
-		if (root == null)
-			return;
-		if (root instanceof JComponent component) {
-			Object background = component.getClientProperty(BACKGROUND_TOKEN_PROPERTY);
-			if (background != null) {
-				Color color = themeTokenColor(background.toString());
-				if (color != null) {
-					component.setOpaque(true);
-					component.setBackground(color);
-				}
-			}
-			Object foreground = component.getClientProperty(FOREGROUND_TOKEN_PROPERTY);
-			if (foreground != null) {
-				Color color = themeTokenColor(foreground.toString());
-				if (color != null)
-					component.setForeground(color);
-			}
-		}
-		if (root instanceof JMenu menu)
-			refreshThemeColors(menu.getPopupMenu());
-		if (root instanceof Container container) {
-			for (Component child : container.getComponents())
-				refreshThemeColors(child);
-		}
-		if (root instanceof Window window) {
-			for (Window owned : window.getOwnedWindows())
-				refreshThemeColors(owned);
-		}
+	private static void applyThemedForeground(JComponent component, Supplier<Color> role) {
+		if (component != null)
+			component.setForeground(ThemeColor.of(role));
 	}
 
 	public static void styleDialogRoot(JRootPane rootPane) {
 		if (rootPane == null)
 			return;
-		rootPane.setBorder(BorderFactory.createLineBorder(borderColor()));
+		rootPane.setBorder(BorderFactory.createLineBorder(ThemeColor.of(FlatUiSupport::borderColor)));
 	}
 
 	static record RootPaneActionBinding(KeyStroke keyStroke, Object actionKey, Action action) { }
@@ -1212,21 +1247,6 @@ public final class FlatUiSupport {
 			inputMap.put(binding.keyStroke(), binding.actionKey());
 			actionMap.put(binding.actionKey(), binding.action());
 		}
-	}
-
-	/**
-	 * Sets a background that is read again from the theme whenever the component's
-	 * UI is updated, so a theme change does not leave the earlier colour behind.
-	 */
-	public static void followThemeBackground(JComponent component, Supplier<Color> background) {
-		Objects.requireNonNull(background);
-		Runnable apply = () -> {
-			Color color = background.get();
-			// A UIResource colour would be replaced by the look-and-feel default.
-			component.setBackground(color == null ? null : new Color(color.getRGB(), true));
-		};
-		apply.run();
-		component.addPropertyChangeListener("UI", event -> apply.run());
 	}
 
 	/** Refreshes a Swing tree and its owned dialogs after a look-and-feel change. */
@@ -1280,8 +1300,8 @@ public final class FlatUiSupport {
 		if (component == null)
 			return;
 		component.setOpaque(true);
-		component.setBackground(dialogBackground());
-		component.setForeground(labelForeground());
+		component.setBackground(ThemeColor.of(FlatUiSupport::dialogBackground));
+		component.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 	}
 
 	/**
@@ -1318,13 +1338,13 @@ public final class FlatUiSupport {
 		else if (component instanceof JTextComponent textComponent)
 			styleDialogControl(textComponent);
 		else if (component instanceof JLabel label)
-			label.setForeground(labelForeground());
+			label.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 		else if (component instanceof JPanel panel) {
 			Color lookAndFeelPanel = UIManager.getColor("Panel.background");
 			if (Objects.equals(panel.getBackground(), lookAndFeelPanel))
 				applyPanelSurface(panel);
 			else
-				panel.setForeground(labelForeground());
+				panel.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 		}
 
 		if (component instanceof Container container) {
@@ -1336,26 +1356,28 @@ public final class FlatUiSupport {
 
 	private static void styleDialogControl(JComponent component) {
 		component.setFont(uiFont());
-		component.setForeground(labelForeground());
+		component.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 	}
 
 	private static void styleDialogList(JList<?> list) {
 		list.setFont(uiFont());
-		list.setForeground(tableForeground());
-		list.setBackground(dataSurfaceBackground());
-		list.setSelectionBackground(tableSelectionBackground());
-		list.setSelectionForeground(tableSelectionForeground());
+		list.setForeground(ThemeColor.of(FlatUiSupport::tableForeground));
+		list.setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
+		list.setSelectionBackground(ThemeColor.of(FlatUiSupport::tableSelectionBackground));
+		list.setSelectionForeground(ThemeColor.of(FlatUiSupport::tableSelectionForeground));
 	}
 
 	public static void styleButtonPanel(JPanel panel) {
 		if (panel == null)
 			return;
 		panel.setOpaque(true);
-		panel.setBackground(dialogBackground());
+		panel.setBackground(ThemeColor.of(FlatUiSupport::dialogBackground));
 		panel.setBorder(BorderFactory.createCompoundBorder(
-			BorderFactory.createMatteBorder(1, 0, 0, 0, separatorColor()),
+			BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeColor.of(FlatUiSupport::separatorColor)),
 			BorderFactory.createEmptyBorder(compactSpacing(), sectionSpacing(), compactSpacing(), sectionSpacing())));
 	}
+
+	private static final String DIALOG_BUTTON_PROPERTY = "MicroProject.dialogButton";
 
 	public static void styleDialogButton(AbstractButton button, boolean primary) {
 		if (button == null)
@@ -1364,17 +1386,17 @@ public final class FlatUiSupport {
 		button.setMargin(new Insets(4, 12, 4, 12));
 		if (primary) {
 			button.setOpaque(true);
-			button.setForeground(ColorLuminance.isDark(accentColor()) ? Color.WHITE : Color.BLACK);
-			button.setBackground(accentColor());
+			button.setForeground(ThemeColor.of(() -> ColorLuminance.textOn(accentColor())));
+			button.setBackground(ThemeColor.of(FlatUiSupport::accentColor));
 			button.setBorder(BorderFactory.createCompoundBorder(
-				BorderFactory.createLineBorder(accentColor().darker()),
+				BorderFactory.createLineBorder(ThemeColor.of(() -> accentColor().darker())),
 				BorderFactory.createEmptyBorder(0, 8, 0, 8)));
 		} else {
 			button.setOpaque(true);
-			button.setForeground(labelForeground());
-			button.setBackground(dialogSurfaceBackground());
+			button.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
+			button.setBackground(ThemeColor.of(FlatUiSupport::dialogSurfaceBackground));
 			button.setBorder(BorderFactory.createCompoundBorder(
-				BorderFactory.createLineBorder(borderColor()),
+				BorderFactory.createLineBorder(ThemeColor.of(FlatUiSupport::borderColor)),
 				BorderFactory.createEmptyBorder(0, 8, 0, 8)));
 		}
 		// The theme height is a minimum. Font metrics, margin, and border
@@ -1385,13 +1407,41 @@ public final class FlatUiSupport {
 		int height = Math.max(preferred.height, dialogButtonHeight());
 		button.setPreferredSize(new Dimension(width, height));
 		button.setMinimumSize(new Dimension(92, height));
+		button.putClientProperty(DIALOG_BUTTON_PROPERTY, Boolean.TRUE);
+	}
+
+	/** Whether {@link #styleDialogButton} has given the button its size and colors. */
+	public static boolean isDialogButton(AbstractButton button) {
+		return Boolean.TRUE.equals(button.getClientProperty(DIALOG_BUTTON_PROPERTY));
+	}
+
+	/** Shows plain text in a label and breaks it into lines when it is wider than {@code width}. */
+	public static void setWrappedText(JLabel label, String text, int width) {
+		boolean wraps = text != null && label.getFontMetrics(label.getFont()).stringWidth(text) > width;
+		// Swing draws an HTML width of 1px as 1.3 pixels.
+		label.setText(wraps ? "<html><div style='width:" + Math.round(width / 1.3f) + "px'>"
+			+ MarkupEscape.escapeHtml(text) + "</div></html>" : text);
+	}
+
+	/** A line that explains a view, placed along its upper or lower edge. */
+	public static JLabel hintLabel(String text) {
+		JLabel label = new JLabel(text);
+		label.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+		return label;
+	}
+
+	/** The message that takes the place of a view without content. */
+	public static JLabel emptyStateLabel(String text) {
+		JLabel label = new JLabel(text, SwingConstants.CENTER);
+		label.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 16));
+		return label;
 	}
 
 	public static void applyTableHeaderStyle(JComponent component) {
 		if (component == null)
 			return;
-		applyThemedBackground(component, TABLE_HEADER_BACKGROUND_TOKEN);
-		applyThemedForeground(component, HEADER_FOREGROUND_TOKEN);
+		applyThemedBackground(component, FlatUiSupport::spreadsheetHeaderBackground);
+		applyThemedForeground(component, FlatUiSupport::headerForeground);
 		component.setFont(ganttHeaderFont());
 		component.setBorder(tableHeaderBorder());
 	}
@@ -1404,8 +1454,8 @@ public final class FlatUiSupport {
 		if (component == null)
 			return;
 		component.setOpaque(true);
-		component.setForeground(headerForeground());
-		component.setBackground((selected || active) ? spreadsheetHeaderSelectedBackground() : spreadsheetHeaderBackground());
+		component.setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
+		component.setBackground((selected || active) ? ThemeColor.of(FlatUiSupport::spreadsheetHeaderSelectedBackground) : ThemeColor.of(FlatUiSupport::spreadsheetHeaderBackground));
 		component.setFont(headerFont());
 		component.setBorder(active ? spreadsheetActiveCellBorder() : tableHeaderBorder());
 	}

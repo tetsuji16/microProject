@@ -506,7 +506,7 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 		if (cell.getCellType() == CellType.NUMERIC) {
 			long value = (long) cell.getNumericCellValue();
 			if (Math.abs(value) >= ENCODED_LAG_THRESHOLD) {
-				return decodeEncodedLag(value); // old writer format
+				return ExternalDuration.xlsxEncodedLag(value); // old writer format
 			}
 			return ExternalDuration.xlsxPlainMillis(value); // plain millis
 		}
@@ -516,42 +516,13 @@ public class MicroProjectXlsxReader extends AbstractProjectReader {
 			try {
 				long value = Long.parseLong(text);
 				if (Math.abs(value) >= ENCODED_LAG_THRESHOLD) {
-					return decodeEncodedLag(value);
+					return ExternalDuration.xlsxEncodedLag(value);
 				}
 			} catch (NumberFormatException e) {
 				return null;
 			}
 		}
 		return ExternalDuration.parseXlsxLagText(text);
-	}
-
-	/**
-	 * Decodes the old MicroProjectXlsxWriter format: a datatype Duration encoded
-	 * long (millis in the low bits, unit flags in bits 57+).
-	 */
-	private static Duration decodeEncodedLag(long encoded) {
-		int type = com.microproject.datatype.Duration.getType(encoded);
-		if (type == com.microproject.datatype.TimeUnit.PERCENT) {
-			return Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0, TimeUnit.PERCENT);
-		}
-		if (type == com.microproject.datatype.TimeUnit.ELAPSED_PERCENT) {
-			return Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0, TimeUnit.ELAPSED_PERCENT);
-		}
-		long millis = com.microproject.datatype.Duration.millis(encoded);
-		TimeUnit unit = ExternalDuration.xlsxUnit(unitSuffix(type), com.microproject.datatype.Duration.isElapsed(encoded));
-		return Duration.getInstance(millis / 60000.0, unit);
-	}
-
-	private static String unitSuffix(int type) {
-		switch (type) {
-		case com.microproject.datatype.TimeUnit.MINUTES: case com.microproject.datatype.TimeUnit.ELAPSED_MINUTES: return "m";
-		case com.microproject.datatype.TimeUnit.HOURS: case com.microproject.datatype.TimeUnit.ELAPSED_HOURS: return "h";
-		case com.microproject.datatype.TimeUnit.DAYS: case com.microproject.datatype.TimeUnit.ELAPSED_DAYS: return "d";
-		case com.microproject.datatype.TimeUnit.WEEKS: case com.microproject.datatype.TimeUnit.ELAPSED_WEEKS: return "w";
-		case com.microproject.datatype.TimeUnit.MONTHS: case com.microproject.datatype.TimeUnit.ELAPSED_MONTHS: return "mo";
-		case com.microproject.datatype.TimeUnit.YEARS: case com.microproject.datatype.TimeUnit.ELAPSED_YEARS: return "y";
-		default: return "m";
-		}
 	}
 
 	private boolean isBlank(Row row) {

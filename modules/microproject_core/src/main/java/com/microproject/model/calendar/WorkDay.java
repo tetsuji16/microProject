@@ -27,7 +27,7 @@ import java.io.Serializable;
 import java.util.Calendar;
 import java.util.Date;
 
-public class WorkDay extends CalendarEvent implements Comparable, Cloneable,Serializable {
+public class WorkDay extends CalendarEvent implements Comparable<Object>, Cloneable,Serializable {
 
 	static final long serialVersionUID = 28283927181117L;
 	// These values can serve as sentinels to simplify algorithms

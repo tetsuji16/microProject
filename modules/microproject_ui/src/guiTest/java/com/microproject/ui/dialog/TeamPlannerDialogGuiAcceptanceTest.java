@@ -106,13 +106,13 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		assertTrue(pixelsOfColor(rendered, overloadColor) > 50,
 			"The visible Team Planner canvas did not render the themed shared-resource overload outline");
 		ImageIO.write(rendered, "png", directory.resolve("team-planner-shared-overload-render.png").toFile());
-		Point sourceSlot = findSlot(canvas, "Project: shared-sharer");
+		Point sourceSlot = findSlot(canvas, UsabilityStrings.text("team.tip.project") + " shared-sharer");
 		assertTrue(sourceSlot != null, "The visible shared assignment must identify its source project in the tooltip");
 		SwingUtilities.invokeAndWait(() -> {
 			Point location = canvas.getLocationOnScreen();
 			robot.mouseMove(location.x + sourceSlot.x, location.y + sourceSlot.y);
 		});
-		GuiAcceptanceSupport.await(() -> hasVisibleTooltip("Project: shared-sharer"),
+		GuiAcceptanceSupport.await(() -> hasVisibleTooltip(UsabilityStrings.text("team.tip.project") + " shared-sharer"),
 			"Physical hover did not show the expected source-project tooltip");
 		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-shared-overload-source-project.png").toFile());
 
@@ -159,7 +159,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		Assignment background = service.newAssignment(back, original, 1D, 0L, this);
 		Assignment foreground = service.newAssignment(front, original, 1D, 0L, this);
 		service.newAssignment(marker, destination, 1D, 0L, this);
-		back.setDuration(4 * day);
+		back.setDuration(5 * day);
+		front.setDuration(3 * day);
 		project.recalculate();
 		assertTrue(background.getStart() < foreground.getStart() && foreground.getEnd() < background.getEnd());
 		project.getUndoController().clear();
@@ -168,6 +169,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		TeamPlannerDialogBox.TeamPlannerCanvas canvas = findCanvas(dialog);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
+		// Only bars that hold their whole name lie on each other; a name beside a bar gets a lane of its own (#3170).
+		SwingUtilities.invokeAndWait(() -> dialog.setTimescale(TeamPlannerViewSettings.Timescale.DAYS));
 		robot.waitForIdle();
 		assertFalse(onEdt(() -> dialog.getSettings().isExpandRows()));
 		Point row = findSlot(canvas, "Background work");

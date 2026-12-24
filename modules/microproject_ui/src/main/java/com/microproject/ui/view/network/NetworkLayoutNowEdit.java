@@ -13,42 +13,46 @@ import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 
-/** Undo record for restoring the automatic Network Diagram layout. */
+/** Undo record for returning boxes to the automatic Network Diagram layout. */
 public final class NetworkLayoutNowEdit extends AbstractUndoableEdit {
 	private static final long serialVersionUID = 1L;
 	private final Network network;
 	private final Map<Long, PertManualPositions.Position> previousPositions;
+	private final String presentationName;
 
 	public NetworkLayoutNowEdit(Network network, Map<Long, PertManualPositions.Position> previousPositions) {
+		this(network, previousPositions, "Layout Network Diagram Now");
+	}
+
+	/** @param previousPositions the manual positions this edit removes; other boxes are never touched */
+	NetworkLayoutNowEdit(Network network, Map<Long, PertManualPositions.Position> previousPositions,
+			String presentationName) {
 		this.network = network;
 		this.previousPositions = new HashMap<>(previousPositions);
+		this.presentationName = presentationName;
 	}
 
 	@Override
 	public String getPresentationName() {
-		return "Layout Network Diagram Now";
+		return presentationName;
 	}
 
 	@Override
 	public void undo() throws CannotUndoException {
 		super.undo();
-		PertManualPositions state = network.getProject().getOrCreateTransientDocumentState(
-			PertManualPositions.class, PertManualPositions::new);
-		state.setPositions(previousPositions);
-		refresh();
+		NetworkBoxPlacement.apply(network.getProject(), previousPositions);
 	}
 
 	@Override
 	public void redo() throws CannotRedoException {
 		super.redo();
-		PertManualPositions state = network.getProject().getOrCreateTransientDocumentState(
-			PertManualPositions.class, PertManualPositions::new);
-		state.clear();
-		refresh();
+		apply();
 	}
 
-	private void refresh() {
-		network.getProject().setDirty(true);
-		network.relayout();
+	void apply() {
+		Map<Long, PertManualPositions.Position> automatic = new HashMap<>();
+		// A null position means the automatic layout.
+		previousPositions.keySet().forEach(id -> automatic.put(id, null));
+		NetworkBoxPlacement.apply(network.getProject(), automatic);
 	}
 }

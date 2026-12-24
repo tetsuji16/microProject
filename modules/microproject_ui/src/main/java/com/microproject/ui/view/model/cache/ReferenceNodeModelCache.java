@@ -300,7 +300,7 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	    	removeListeners();
 	    }
 		bindingGeneration++;
-		this.model=model;//new FilteredNodeModel(model);
+		this.model=model;
 	    model.getHierarchy().addHierarchyListener(this);
 	    if (document!=null) document.addObjectListener(this);
 	    if (document!=null&&document instanceof Project) ((Project)document).addScheduleListener(this);

@@ -1236,6 +1236,45 @@ class SpreadSheetMouseInteractionTest {
 		});
 	}
 
+	/** Issue #2866: Ctrl+Delete over a range skips a read-only column and comes back with one Undo. */
+	@Test
+	void clearContentsOverARangeKeepsTheReadOnlyColumnAndIsOneUndo() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = createFixture();
+			RecordingSpreadSheet sheet = fixture.sheet();
+			int nameColumn = findNameColumn(sheet);
+			int linkColumn = findColumnById(sheet, "Field.predecessors");
+			assertTrue(linkColumn >= 0, "predecessors column present");
+			int firstRow = findRow(sheet, fixture.firstTask());
+			int secondRow = findRow(sheet, fixture.secondTask());
+			sheet.setValueAt(Long.toString(fixture.firstTask().getId()), secondRow, linkColumn);
+			assertEquals(1, fixture.secondTask().getPredecessorList().size());
+			int[] rows = {firstRow, secondRow};
+			int[] columns = {nameColumn, linkColumn};
+			int rowCount = sheet.getRowCount();
+			Field linkField = ((SpreadSheetModel) sheet.getModel()).getFieldInColumn(
+				sheet.convertColumnIndexToModel(linkColumn));
+			fixture.project().getUndoController().clear();
+			linkField.setReadOnly(true);
+			try {
+				assertTrue(sheet.clearSelectedCellValues(rows, columns));
+				assertEquals("", fixture.firstTask().getName());
+				assertEquals("", fixture.secondTask().getName());
+				assertEquals(1, fixture.secondTask().getPredecessorList().size(), "the read-only column must not change");
+				assertEquals(rowCount, sheet.getRowCount(), "clear must not delete the selected task rows");
+
+				fixture.project().getUndoController().undo();
+				assertEquals("First task", fixture.firstTask().getName());
+				assertEquals("Second task", fixture.secondTask().getName());
+				assertFalse(fixture.project().getUndoController().canUndo(), "one undo restores the whole clear");
+			} finally {
+				linkField.setReadOnly(false);
+			}
+			assertTrue(sheet.clearSelectedCellValues(rows, columns));
+			assertEquals(0, fixture.secondTask().getPredecessorList().size(), "the same column clears once it is editable");
+		});
+	}
+
 	private int findRow(SpreadSheet sheet, NormalTask task) {
 		return findRow(sheet, (Task) task);
 	}

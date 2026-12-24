@@ -44,11 +44,11 @@ public class MoneyEditor extends SimpleEditor {
 		super();
 	}
 
-	public MoneyEditor(Class arg0) {
+	public MoneyEditor(Class<?> arg0) {
 		super(arg0);
 	}
 
-	public MoneyEditor(Class arg0, Format arg1) {
+	public MoneyEditor(Class<?> arg0, Format arg1) {
 		super(arg0, arg1);
 	}
 	/**

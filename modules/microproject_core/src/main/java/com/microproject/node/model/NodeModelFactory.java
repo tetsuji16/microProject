@@ -58,7 +58,7 @@ public class NodeModelFactory {
 	}
 
 	public NodeModel createAssignmentNodeModel(DefaultNodeModel model,Document document,boolean containsLeftObjects){
-		return new AssignmentNodeModel(/*(Vector)model.getList().clone(),*/(MutableNodeHierarchy)model.getHierarchy().clone(), model.getDataFactory(),document,containsLeftObjects);
+		return new AssignmentNodeModel((MutableNodeHierarchy)model.getHierarchy().clone(), model.getDataFactory(),document,containsLeftObjects);
 	}
 
 	public NodeModel createNodeModelFromCollection(Collection<?> collection,NodeModelDataFactory dataFactory) {
@@ -82,13 +82,13 @@ public class NodeModelFactory {
 	 * @param transformer
 	 * @return
 	 */
-	public NodeModel replicate(NodeModel source, Transformer transformer) {
+	public NodeModel replicate(NodeModel source, Transformer<Object, ?> transformer) {
 		NodeModel newModel = getInstance().createNodeModel();
 		replicate(source,null,null,newModel,transformer);
 		return newModel;
 	}
 	
-    private void replicate(NodeModel source, Node sourceParentNode, Node newParentNode, NodeModel newModel, Transformer transformer) {
+    private void replicate(NodeModel source, Node sourceParentNode, Node newParentNode, NodeModel newModel, Transformer<Object, ?> transformer) {
 		List<Node> children = source.getHierarchy().getChildren(sourceParentNode);
 		if (children != null) {
 			for (Node sourceNode : children) {

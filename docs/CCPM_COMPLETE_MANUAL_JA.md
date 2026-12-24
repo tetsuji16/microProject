@@ -105,7 +105,7 @@ CCPMは、単なるタスクの達成率表示ではありません。タスク�
 
 入力後の実画面例です。
 
-![20タスクを入力したタスク表](images/ccpm-gui-tasks20.png)
+![20タスクを入力したタスク表](images/ccpm-scenario-gantt.png)
 
 確認ポイント：
 
@@ -193,7 +193,7 @@ CCPMは、単なるタスクの達成率表示ではありません。タスク�
 
 ネットワーク画面の実画面例です。
 
-![CCPMネットワーク図](images/ccpm-gui-network20.png)
+![CCPMネットワーク図](images/ccpm-scenario-network.png)
 
 ### 8.2 ネットワークの読み方
 
@@ -217,7 +217,7 @@ CCPMは、単なるタスクの達成率表示ではありません。タスク�
 
 バッファグラフの実画面例です。
 
-![CCPMバッファ消費状況](images/ccpm-gui-buffer20.png)
+![CCPMバッファ消費状況](images/ccpm-scenario-buffer.png)
 
 ### 9.2 軸の意味
 

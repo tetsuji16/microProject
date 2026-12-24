@@ -443,7 +443,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
     }
     private void placeVoidNodes(ListIterator<GraphicNode> i,Node node){
     		Node current;
-        	for (Enumeration e=node.children();e.hasMoreElements();){
+			for (Enumeration<?> e=node.children();e.hasMoreElements();){
             	current=(Node)e.nextElement();
         		if (current.isVoid()){
         			GraphicNode gcurrent=refCache.getGraphicNode(current);

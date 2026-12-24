@@ -100,8 +100,14 @@ public class MpxResourceConverter {
 						}
 					}
 				}
-				targetEntry.setStandardRate(fromMpxRate(sourceEntry.getStandardRate(), defaults));
-				targetEntry.setOvertimeRate(fromMpxRate(sourceEntry.getOvertimeRate(), defaults));
+				// MPXJ rounds yearly amounts down on read, so prefer the source XML here as well.
+				MpxImportState.RawMspdiRateRow rawRow = state.getRawMspdiRateRow(resourceUid, tableIndex,
+					startDate == null || org.mpxj.common.LocalDateTimeHelper.START_DATE_NA.equals(sourceEntry.getStartDate())
+						? null : MpxDates.toModelWallTime(sourceEntry.getStartDate()));
+				targetEntry.setStandardRate(rawRow != null && rawRow.standardRate() != null ? rawRow.standardRate()
+					: fromMpxRate(sourceEntry.getStandardRate(), defaults));
+				targetEntry.setOvertimeRate(rawRow != null && rawRow.overtimeRate() != null ? rawRow.overtimeRate()
+					: fromMpxRate(sourceEntry.getOvertimeRate(), defaults));
 				if (sourceEntry.getCostPerUse() != null)
 					targetEntry.setCostPerUse(sourceEntry.getCostPerUse().doubleValue());
 				Date endDate = MpxDates.toDate(sourceEntry.getEndDate());

@@ -89,16 +89,12 @@ public class CacheEvent extends GraphicEvent {
     }
     
     public String getStringType(){
-        switch (type) {
-        case NODES_CHANGED:
-            return "CHANGED";
-        case NODES_INSERTED:
-            return "INSERTED";
-        case NODES_REMOVED:
-            return "REMOVED";
-        default:
-            return "UNKNOWN";
-        }
+        return switch (type) {
+			case NODES_CHANGED -> "CHANGED";
+			case NODES_INSERTED -> "INSERTED";
+			case NODES_REMOVED -> "REMOVED";
+			default -> "UNKNOWN";
+        };
     }
     
     public String toString(){

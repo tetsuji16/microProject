@@ -277,20 +277,54 @@ public record ExternalDuration(double amount, Unit unit, boolean elapsed, boolea
 			java.util.regex.Pattern.compile("^(-)?(\\d+(?:\\.\\d+)?)(e)?([mhdw]|mo|y|%)$");
 
 	public static org.mpxj.TimeUnit xlsxUnit(String unit, boolean elapsed) {
-		switch (unit) {
-		case "m": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
-		case "h": return elapsed ? org.mpxj.TimeUnit.ELAPSED_HOURS : org.mpxj.TimeUnit.HOURS;
-		case "d": return elapsed ? org.mpxj.TimeUnit.ELAPSED_DAYS : org.mpxj.TimeUnit.DAYS;
-		case "w": return elapsed ? org.mpxj.TimeUnit.ELAPSED_WEEKS : org.mpxj.TimeUnit.WEEKS;
-		case "mo": return elapsed ? org.mpxj.TimeUnit.ELAPSED_MONTHS : org.mpxj.TimeUnit.MONTHS;
-		case "y": return elapsed ? org.mpxj.TimeUnit.ELAPSED_YEARS : org.mpxj.TimeUnit.YEARS;
-		case "%": return elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT;
-		default: return org.mpxj.TimeUnit.MINUTES;
-		}
+		return switch (unit) {
+			case "m" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_MINUTES : org.mpxj.TimeUnit.MINUTES;
+			case "h" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_HOURS : org.mpxj.TimeUnit.HOURS;
+			case "d" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_DAYS : org.mpxj.TimeUnit.DAYS;
+			case "w" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_WEEKS : org.mpxj.TimeUnit.WEEKS;
+			case "mo" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_MONTHS : org.mpxj.TimeUnit.MONTHS;
+			case "y" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_YEARS : org.mpxj.TimeUnit.YEARS;
+			case "%" -> elapsed ? org.mpxj.TimeUnit.ELAPSED_PERCENT : org.mpxj.TimeUnit.PERCENT;
+			default -> org.mpxj.TimeUnit.MINUTES;
+		};
 	}
 
 	public static org.mpxj.Duration xlsxPlainMillis(long value) {
-		return org.mpxj.Duration.getInstance(value / 60000.0, org.mpxj.TimeUnit.MINUTES);
+		return org.mpxj.Duration.getInstance(value / (double) MILLIS_PER_MINUTE, org.mpxj.TimeUnit.MINUTES);
+	}
+
+	/**
+	 * Decodes the old MicroProjectXlsxWriter lag: a core duration long (millis in the low bits, unit
+	 * flags in bits 57+). The quantity of a time span is expressed in the encoded unit: working units
+	 * use the product defaults, elapsed units their wall-clock length. A value without a time unit
+	 * is read as minutes.
+	 */
+	public static org.mpxj.Duration xlsxEncodedLag(long encoded) {
+		int type = com.microproject.datatype.Duration.getType(encoded);
+		if (type == com.microproject.datatype.TimeUnit.PERCENT) {
+			return org.mpxj.Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0,
+					org.mpxj.TimeUnit.PERCENT);
+		}
+		if (type == com.microproject.datatype.TimeUnit.ELAPSED_PERCENT) {
+			return org.mpxj.Duration.getInstance(com.microproject.datatype.Duration.getPercentAsDecimal(encoded) * 100.0,
+					org.mpxj.TimeUnit.ELAPSED_PERCENT);
+		}
+		org.mpxj.TimeUnit unit = xlsxUnit(xlsxSuffix(type), com.microproject.datatype.Duration.isElapsed(encoded));
+		double amount = type == TimeUnit.NONE || type == TimeUnit.NON_TEMPORAL
+				? com.microproject.datatype.Duration.millis(encoded) / (double) MILLIS_PER_MINUTE
+				: com.microproject.datatype.Duration.getValue(encoded, DurationDefaults.PRODUCT_DEFAULTS);
+		return org.mpxj.Duration.getInstance(amount, unit);
+	}
+
+	private static String xlsxSuffix(int type) {
+		return switch (type) {
+			case TimeUnit.HOURS, TimeUnit.ELAPSED_HOURS -> "h";
+			case TimeUnit.DAYS, TimeUnit.ELAPSED_DAYS -> "d";
+			case TimeUnit.WEEKS, TimeUnit.ELAPSED_WEEKS -> "w";
+			case TimeUnit.MONTHS, TimeUnit.ELAPSED_MONTHS -> "mo";
+			case TimeUnit.YEARS, TimeUnit.ELAPSED_YEARS -> "y";
+			default -> "m";
+		};
 	}
 
 	/**

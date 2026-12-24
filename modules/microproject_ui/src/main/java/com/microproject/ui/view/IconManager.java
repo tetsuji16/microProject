@@ -89,13 +89,6 @@ public class IconManager {
 			"com/microproject/ui/view/images/"
 			,"com/microproject/ui/view/images/big/"
 			,"com/microproject/ui/view/images/ribbon/"
-			,"toolbarButtonGraphics/general/"
-			,"toolbarButtonGraphics/text/"			
-			,"toolbarButtonGraphics/table/"
-			,"toolbarButtonGraphics/navigation/"				
-			,"toolbarButtonGraphics/development/"
-			,"toolbarButtonGraphics/media/"	
-			
 	};
 	
 	private static URL getIconResource(String iconName) {
@@ -291,6 +284,9 @@ public class IconManager {
 			icon = createScalableIcon(url, logicalSize.width, logicalSize.height);
 			if (icon instanceof FlatSVGIcon svgIcon && isTreeExpanderKey(key))
 				svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(IconManager::treeExpanderInk));
+			// Toolbars and popup menus borrow ribbon glyphs, so they follow the same dark-theme ink.
+			if (icon != null && url.getPath().contains("/images/ribbon/"))
+				icon = applyRibbonInk(icon, url);
 			if (icon == null)
 				icon = createImageIcon(url);
 			if (icon == null || icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {

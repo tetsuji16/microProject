@@ -898,7 +898,6 @@
 						if (node.getLevel()==1) format.background="TAN";
 						else format.background="LINEN";
 					}
-					//if (node.server) format.foreground="BLUE";
 				]]>
 			</formulaText>
 		</style-->
@@ -915,7 +914,6 @@
 						else format.background="LINEN";
 					}
 					else format.background="NORMAL_YELLOW";
-					//if (node.server) format.foreground="BLUE";
 				]]>
 			</formulaText>
 		</style-->
@@ -925,14 +923,14 @@
 		<actionList id="ActionList.default" type="nodeModel">
 			<formulaText>
 				<![CDATA[
-				return "Indent,Outdent,InsertTask,Delete,Copy,Cut,Paste,Expand,Collapse";
+				return "Indent,Outdent,InsertTask,Delete,Cut,Copy,Paste,Expand,Collapse";
 				]]>
 			</formulaText>
 		</actionList>
 		<actionList id="ActionList.resource" type="nodeModel">
 			<formulaText>
 				<![CDATA[
-				return "Indent,Outdent,InsertTask,InsertResource,Delete,Copy,Cut,Paste,Expand,Collapse";
+				return "Indent,Outdent,InsertTask,InsertResource,Delete,Cut,Copy,Paste,Expand,Collapse";
 				]]>
 			</formulaText>
 		</actionList>
@@ -946,21 +944,21 @@
 		<actionList id="ActionList.dependency" type="nodeModel">
 			<formulaText>
 				<![CDATA[
-				return "Delete,Copy,Cut"
+				return "Delete,Cut,Copy"
 				]]>
 			</formulaText>
 		</actionList>
 		<actionList id="ActionList.availability" type="nodeModel">
 			<formulaText>
 				<![CDATA[
-				return (nodeModel.local||nodeModel.master)?"Delete,Copy,Cut":"Copy"
+				return (nodeModel.local||nodeModel.master)?"Delete,Cut,Copy":"Copy"
 				]]>
 			</formulaText>
 		</actionList>
 		<actionList id="ActionList.costRates" type="nodeModel">
 			<formulaText>
 				<![CDATA[
-				return (nodeModel.local||nodeModel.master)?"Delete,Copy,Cut":"Copy"
+				return (nodeModel.local||nodeModel.master)?"Delete,Cut,Copy":"Copy"
 				]]>
 			</formulaText>
 		</actionList>

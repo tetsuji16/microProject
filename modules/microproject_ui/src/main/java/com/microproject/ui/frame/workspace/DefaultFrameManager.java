@@ -72,7 +72,7 @@ public class DefaultFrameManager implements FrameManager {
 	Container container;
 	Container emptyPanel;
 
-	JComboBox projectComboBox;
+	JComboBox<Object> projectComboBox;
 	JPanel projectComboPanel;
 	NamedFrame previous = null;
 	GraphicManager graphicManager;
@@ -121,7 +121,7 @@ public class DefaultFrameManager implements FrameManager {
 		return container != null && graphicManager != null;
 	}
 
-	protected class FrameComboBoxModel extends DefaultComboBoxModel{
+	protected class FrameComboBoxModel extends DefaultComboBoxModel<Object>{
 		private static final long serialVersionUID = -3521326100861179950L;
 
 		public FrameComboBoxModel(){
@@ -135,9 +135,9 @@ public class DefaultFrameManager implements FrameManager {
 		}
 	}
 
-	private final JComboBox getProjectComboBox() {
+	private final JComboBox<Object> getProjectComboBox() {
 		if (projectComboBox == null) {
-			projectComboBox = new JComboBox(new FrameComboBoxModel());
+			projectComboBox = new JComboBox<>(new FrameComboBoxModel());
 			projectComboBox.setName("openProjectSelector");
 			projectComboBox.setToolTipText(Messages.getString("DefaultFrameManager.Project")); //$NON-NLS-1$
 			projectComboBox.setMinimumSize(new Dimension(100,28));
@@ -581,8 +581,8 @@ public class DefaultFrameManager implements FrameManager {
 			entry.getValue().setTitle(describeWindow(entry.getKey()));
 	}
 
-	public AbstractList getAllFrames() {
-		JComboBox frames = getProjectComboBox();
+	public AbstractList<NamedFrame> getAllFrames() {
+		JComboBox<Object> frames = getProjectComboBox();
 		ArrayList<NamedFrame> list = new ArrayList<>(frames.getItemCount());
 		for (int i = 0; i < frames.getItemCount(); i++) {
 			NamedFrame frame = (NamedFrame)frames.getItemAt(i);

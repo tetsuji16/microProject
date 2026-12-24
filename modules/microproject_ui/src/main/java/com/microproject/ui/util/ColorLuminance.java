@@ -25,6 +25,17 @@ public final class ColorLuminance {
 		return color != null && relativeLuminance(color) <= DARK_LUMINANCE_THRESHOLD;
 	}
 
+	/** Black or white, whichever reads better on the fill; the contrast is always at least 4.5:1. */
+	public static Color textOn(Color fill) {
+		return isDark(fill) ? Color.WHITE : Color.BLACK;
+	}
+
+	/** The WCAG contrast ratio of two colours, from 1 to 21. */
+	public static double contrast(Color first, Color second) {
+		double one = relativeLuminance(first), other = relativeLuminance(second);
+		return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+	}
+
 	/**
 	 * Returns {@code base * (1 - targetWeight) + target * targetWeight} per
 	 * channel (opaque result, weight clamped to 0..1, float arithmetic).

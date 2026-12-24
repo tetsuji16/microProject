@@ -43,7 +43,7 @@ import javax.swing.UIManager;
  * changes. These are the rules the dialogs were designed with, so the pixel
  * sizes stay the same as before.
  */
-final class DialogUnits {
+public final class DialogUnits {
 	private static final String AVERAGE_WIDTH_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 	private static final int POINTS_PER_INCH = 72;
 
@@ -58,7 +58,7 @@ final class DialogUnits {
 	private DialogUnits() {
 	}
 
-	static int horizontalToPixels(int dialogUnits, Component component) {
+	public static int horizontalToPixels(int dialogUnits, Component component) {
 		if (dialogUnits == 0)
 			return 0;
 		return (int) Math.round(dialogUnits * baseUnits(component)[0] / 4);

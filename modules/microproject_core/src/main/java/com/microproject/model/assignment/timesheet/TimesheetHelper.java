@@ -84,21 +84,15 @@ public class TimesheetHelper {
 
 	public static String getTimesheetStatusStyle(TimesheetStatus.Kind status) {
 		if (status == null) status = TimesheetStatus.Kind.NO_DATA;
-		switch (status) {
-		case ENTERED:
-			return "timesheetEntered"; //$NON-NLS-1$
-		case INTEGRATED:
-			return "timesheetIntegrated"; //$NON-NLS-1$
-		case NO_DATA:
-			return "timesheetNoData"; //$NON-NLS-1$
-		case REJECTED:
-			return "timesheetRejected"; //$NON-NLS-1$
-		case VALIDATED:
-			return "timesheetValidated"; //$NON-NLS-1$
-		case MIXED:
-			return "timesheetMixed"; //$NON-NLS-1$
-		}
-		return "timesheetNoData"; //$NON-NLS-1$
+		return switch (status) {
+			case ENTERED -> "timesheetEntered"; //$NON-NLS-1$
+			case INTEGRATED -> "timesheetIntegrated"; //$NON-NLS-1$
+			case NO_DATA -> "timesheetNoData"; //$NON-NLS-1$
+			case REJECTED -> "timesheetRejected"; //$NON-NLS-1$
+			case VALIDATED -> "timesheetValidated"; //$NON-NLS-1$
+			case MIXED -> "timesheetMixed"; //$NON-NLS-1$
+			default -> "timesheetNoData"; //$NON-NLS-1$
+		};
 	}
 	
 	public static String getStatusName(int status) { // used for display style in web, that's why I don't use dots - CSS wouldn't like it
@@ -107,23 +101,16 @@ public class TimesheetHelper {
 
 	public static String getStatusName(TimesheetStatus.Kind status) {
 		if (status == null) status = TimesheetStatus.Kind.NO_DATA;
-		switch (status) {
-		case ENTERED:
-			return Messages.getString("TimesheetHelper.Entered"); //$NON-NLS-1$
-		case INTEGRATED:
-			return Messages.getString("TimesheetHelper.Integrated"); //$NON-NLS-1$
-		case NO_DATA:
-			return Messages.getString("TimesheetHelper.New"); //$NON-NLS-1$
-		case REJECTED:
-			return Messages.getString("TimesheetHelper.Rejected"); //$NON-NLS-1$
-		case VALIDATED:
-			return Messages.getString("TimesheetHelper.Validated"); //$NON-NLS-1$
-		case MIXED:
-			return Messages.getString("TimesheetHelper.Mixed"); //$NON-NLS-1$
-		case SAVED:
-			return Messages.getString("TimesheetHelper.Saved"); //$NON-NLS-1$
-		}
-		return Messages.getString("TimesheetHelper.New"); //$NON-NLS-1$
+		return switch (status) {
+			case ENTERED -> Messages.getString("TimesheetHelper.Entered"); //$NON-NLS-1$
+			case INTEGRATED -> Messages.getString("TimesheetHelper.Integrated"); //$NON-NLS-1$
+			case NO_DATA -> Messages.getString("TimesheetHelper.New"); //$NON-NLS-1$
+			case REJECTED -> Messages.getString("TimesheetHelper.Rejected"); //$NON-NLS-1$
+			case VALIDATED -> Messages.getString("TimesheetHelper.Validated"); //$NON-NLS-1$
+			case MIXED -> Messages.getString("TimesheetHelper.Mixed"); //$NON-NLS-1$
+			case SAVED -> Messages.getString("TimesheetHelper.Saved"); //$NON-NLS-1$
+			default -> Messages.getString("TimesheetHelper.New"); //$NON-NLS-1$
+		};
 	}
 
 	public static boolean isReadOnly(int status) {

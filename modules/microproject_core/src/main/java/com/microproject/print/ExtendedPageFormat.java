@@ -94,43 +94,24 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 	public static MediaPrintableArea adaptMediaPrintableArea(MediaPrintableArea m,PrintService printService,MediaSizeName mediaSizeName, boolean pdfService){
 		if (mediaSizeName==null) return m; //bigPage
 		MediaPrintableArea max=getMaxMediaPrintableArea(printService, mediaSizeName, pdfService);
-		boolean changed=false;
 		float x=m.getX(MediaSize.MM),y=m.getY(MediaSize.MM),w=m.getWidth(MediaSize.MM),h=m.getHeight(MediaSize.MM);
-		float mx=max.getX(MediaSize.MM),my=max.getY(MediaSize.MM),mw=max.getWidth(MediaSize.MM),mh=max.getHeight(MediaSize.MM);
-		if (x<0){
-			x=0;
-			changed=true;
-		}
-		if (x>mx){
-			x=mx;
-			changed=true;
-		}
-		if (y<0){
-			y=0;
-			changed=true;
-		}
-		if (y>my){
-			y=my;
-			changed=true;
-		}
-		if (w<0){
-			w=0;
-			changed=true;
-		}
-		if (w>mw){
-			w=mw;
-			changed=true;
-		}
-		if (h<0){
-			h=0;
-			changed=true;
-		}
-		if (h>mh){
-			h=mh;
-			changed=true;
-		}
-		if (changed) return new MediaPrintableArea(x,y,w,h,MediaSize.MM);
-		else return m;
+		float[] horizontal=fitWithin(x,w,max.getX(MediaSize.MM),max.getWidth(MediaSize.MM));
+		float[] vertical=fitWithin(y,h,max.getY(MediaSize.MM),max.getHeight(MediaSize.MM));
+		boolean unchanged=same(x,horizontal[0])&&same(w,horizontal[1])&&same(y,vertical[0])&&same(h,vertical[1]);
+		return unchanged ? m : new MediaPrintableArea(horizontal[0],vertical[0],horizontal[1],vertical[1],MediaSize.MM);
+	}
+	/**
+	 * Returns the origin and length of the part inside the limits, or the limits when no part is inside them. An end that
+	 * is inside the limits stays where it is, so correcting one margin does not move the opposite one.
+	 */
+	private static float[] fitWithin(float origin,float length,float limitOrigin,float limitLength){
+		float start=Math.max(origin,limitOrigin);
+		float fitted=Math.min(origin+length,limitOrigin+limitLength)-start;
+		return fitted>0 ? new float[]{start,fitted} : new float[]{limitOrigin,limitLength};
+	}
+	/** Printable areas are stored in whole micrometres, so a smaller difference is only rounding. */
+	private static boolean same(float a,float b){
+		return Math.abs(a-b)<0.002f;
 	}
 
 	private static MediaPrintableArea getMaxMediaPrintableArea(PrintService printService,MediaSizeName mediaSizeName, boolean pdfService){
@@ -204,14 +185,11 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 		double top=printableArea.getY(MediaSize.MM);
 		double bottom=size.getY(MediaSize.MM)-printableArea.getHeight(MediaSize.MM)-printableArea.getY(MediaSize.MM);
 		if (!rotation) return new double[]{left,right,top,bottom};
-		switch (ori){
-			case PageFormat.LANDSCAPE:
-				return new double[]{bottom,top,left,right};
-			case PageFormat.REVERSE_LANDSCAPE:
-				return new double[]{top,bottom,right,left};
-			default:
-				return new double[]{left,right,top,bottom};
-		}
+		return switch (ori) {
+			case PageFormat.LANDSCAPE -> new double[]{bottom,top,left,right};
+			case PageFormat.REVERSE_LANDSCAPE -> new double[]{top,bottom,right,left};
+			default -> new double[]{left,right,top,bottom};
+		};
 	}
 
 	public Object clone() {
@@ -232,17 +210,11 @@ public class ExtendedPageFormat extends PageFormat implements Cloneable,Serializ
 	public void addAttributes(AttributeSet attr){
 		attr.add(sizeName);
 		attr.add(printableArea);
-		OrientationRequested orientation;
-		switch (getOrientation()) {
-		case PageFormat.PORTRAIT: orientation=OrientationRequested.PORTRAIT;
-			break;
-		case PageFormat.LANDSCAPE: orientation=OrientationRequested.LANDSCAPE;
-			break;
-		case PageFormat.REVERSE_LANDSCAPE: orientation=OrientationRequested.REVERSE_LANDSCAPE;
-			break;
-		default: orientation=OrientationRequested.PORTRAIT;
-			break;
-		}
+		OrientationRequested orientation = switch (getOrientation()) {
+			case PageFormat.LANDSCAPE -> OrientationRequested.LANDSCAPE;
+			case PageFormat.REVERSE_LANDSCAPE -> OrientationRequested.REVERSE_LANDSCAPE;
+			default -> OrientationRequested.PORTRAIT;
+		};
 		attr.add(orientation);
 	}
 

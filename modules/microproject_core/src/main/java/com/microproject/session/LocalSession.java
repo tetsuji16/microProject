@@ -603,7 +603,7 @@ public class LocalSession extends AbstractSession{
 				opt.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
 			}
 			else{
-				opt.setFileName(fileName/*+((fileName.endsWith(".xml"))?"":".xml")*/);
+				opt.setFileName(fileName);
 				opt.setImporter(LocalSession.MICROSOFT_PROJECT_IMPORTER);
 
 			}
@@ -811,13 +811,12 @@ public class LocalSession extends AbstractSession{
 	}
 
     public static String getImporter(int fileType){
-    	switch (fileType) {
-		case FileHelper.POD_FILE_TYPE: return LOCAL_PROJECT_IMPORTER;
-		case FileHelper.MPO_FILE_TYPE: return MPO_PROJECT_IMPORTER;
-		case FileHelper.MSP_FILE_TYPE: return MICROSOFT_PROJECT_IMPORTER;
-		default:
-			return null;
-		}
+		return switch (fileType) {
+			case FileHelper.POD_FILE_TYPE -> LOCAL_PROJECT_IMPORTER;
+			case FileHelper.MPO_FILE_TYPE -> MPO_PROJECT_IMPORTER;
+			case FileHelper.MSP_FILE_TYPE -> MICROSOFT_PROJECT_IMPORTER;
+			default -> null;
+		};
     }
 	public boolean projectExists(long id) {
 		synchronized (descriptorFiles) {

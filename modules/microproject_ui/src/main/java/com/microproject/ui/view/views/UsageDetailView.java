@@ -107,7 +107,6 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		this.documentFrame = documentFrame;
 		this.project = documentFrame.getProject();
 		setNeedVoidBar(true);
-		// setScaled(true);
 
 		setDeltaDivider(GraphicConfiguration.getInstance().getRowHeaderWidth());
 	}
@@ -128,7 +127,6 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		super.init();
 		if (ownsProjectSummaryFlag()) setProjectSummaryTaskVisible(
 			ProjectSummaryVisibility.snapshot(project).getOrDefault(ProjectSummaryVisibility.View.TASK_USAGE, false));
-		// cache.update(); //this is not required by certain views
 	}
 	public static String getUsageAssignmentSpreadsheetId(boolean taskUsage) {
 		return taskUsage ? "Spreadsheet.Assignment.taskUsage" : "Spreadsheet.Assignment.resourceUsage";
@@ -244,8 +242,6 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		columnHeaderHeightBinding = timeScrollPane.followColumnHeaderHeight(spreadSheet);
 		timeSpreadSheet.createDefaultColumnsFromModel();
 		forceUpdateOfTimeSpreadSheet();
-//		timeSpreadSheet.revalidate();
-//		timeSpreadSheet.repaint();
 		if (project.isReadOnly())
 			timeSpreadSheet.setEnabled(false);
 		return timeScrollPane;
@@ -419,7 +415,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		int height = timeSpreadSheet.hasMeasuredRowHeights() ? spreadSheet.getPreferredSize().height
 				: spreadSheet.getRowCount() * ((TimeSpreadSheetModel)timeSpreadSheet.getModel()).getRowMultiple()
 						* GraphicConfiguration.getInstance().getRowHeight();
-		timeSpreadSheet.setPreferredSize(new Dimension((int)coord.toW(coord.getEnd() - coord.getOrigin()), height/*spreadSheet.getPreferredSize().height*/));
+		timeSpreadSheet.setPreferredSize(new Dimension((int)coord.toW(coord.getEnd() - coord.getOrigin()), height));
 		timeSpreadSheet.setSize(timeSpreadSheet.getPreferredSize());
 		timeSpreadSheet.revalidate();
 	}
@@ -450,7 +446,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		ViewTransformer transformer = ((NodeCacheTransformer) cache.getVisibleNodes().getTransformer()).getTransformer();
 		NodeFilter filter = transformer.getHiddenFilter();
 		if (filter instanceof SelectionFilter) {
-			((SelectionFilter) filter).setSelectedNodesImpl(documentFrame.getTopSpreadSheet().getSelectedNodesImpl(), taskSelection);
+			((SelectionFilter) filter).setSelectedNodesImpl(selectedNodesInTopSheet(), taskSelection);
 			forceUpdateOfTimeSpreadSheet(); // because it doesn't update automatically
 		}
 	}
@@ -483,11 +479,11 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	 * Selection=True fits the selected tasks in Task Usage and Resource Usage.
 	 */
 	public boolean canZoomToSelectedTasks() {
-		return SelectedTasksTimescaleZoom.canZoom(selectedNodesForZoom());
+		return SelectedTasksTimescaleZoom.canZoom(selectedNodesInTopSheet());
 	}
 
 	public void zoomToSelectedTasks() {
-		SelectedTasksTimescaleZoom.zoom(selectedNodesForZoom(), coord, timeScrollPane);
+		SelectedTasksTimescaleZoom.zoom(selectedNodesInTopSheet(), coord, timeScrollPane);
 	}
 
 	public boolean canZoomToProject() {
@@ -503,9 +499,10 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		return SelectedTasksTimescaleZoom.visibleRange(coord, timeScrollPane);
 	}
 
-	private Collection<?> selectedNodesForZoom() {
+	/** The selection in the table of the upper view; empty when that view has no table, for example the WBS chart. */
+	private List<?> selectedNodesInTopSheet() {
 		return documentFrame == null || documentFrame.getTopSpreadSheet() == null
-				? java.util.List.of() : documentFrame.getTopSpreadSheet().getSelectedNodesImpl();
+				? List.of() : documentFrame.getTopSpreadSheet().getSelectedNodesImpl();
 	}
 
 	public boolean canZoomIn() {
@@ -547,7 +544,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 			timeSpreadSheet.restoreWorkspace(ws.timeSpreadSheet, context);
 		}
 		if (timeSpreadSheet != null && ws.selectedFieldArray != null) {
-			timeSpreadSheet.setSelectedFieldArray((ArrayList) SpreadSheetFieldArray.fromIdArray(ws.selectedFieldArray));
+			timeSpreadSheet.setSelectedFieldArray((ArrayList<Field>) SpreadSheetFieldArray.fromIdArray(ws.selectedFieldArray));
 		}
 		if (timeScrollPane != null && ws.scrollPane != null) {
 			timeScrollPane.restoreWorkspace(ws.scrollPane, context);

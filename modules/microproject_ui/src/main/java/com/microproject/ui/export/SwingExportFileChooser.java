@@ -15,7 +15,7 @@ public final class SwingExportFileChooser implements ExportFileChooser {
 	private final FileNameExtensionFilter pdfFilter;
 	private final FileNameExtensionFilter pngFilter;
 
-	public SwingExportFileChooser() { this(new SystemFileChooser()); }
+	public SwingExportFileChooser() { this(com.microproject.ui.util.NativeFileDialogs.create()); }
 	SwingExportFileChooser(SystemFileChooser chooser) {
 		this.chooser = chooser;
 		chooser.setFileSelectionMode(SystemFileChooser.FILES_ONLY);

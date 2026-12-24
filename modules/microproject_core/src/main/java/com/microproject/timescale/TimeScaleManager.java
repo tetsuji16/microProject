@@ -134,9 +134,6 @@ public class TimeScaleManager {
 		}else return false;
 	}
 	
-	/*public static TimeScaleManager getInstance(){
-		return Configuration.getInstance().getTimeScales();
-	}*/
 	public static TimeScaleManager createInstance(){
 		TimeScaleManager tsManager=new TimeScaleManager();
 		TimeScaleManager ref=Configuration.getInstance().getTimeScales();

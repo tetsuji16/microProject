@@ -33,6 +33,7 @@ import javax.swing.table.DefaultTableCellRenderer;
 
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
+import com.microproject.ui.view.spreadsheet.common.SpreadSheetRowHeader;
 import com.microproject.field.Field;
 import com.microproject.ui.util.FlatUiSupport;
 
@@ -58,7 +59,7 @@ public class SpreadSheetRowHeaderRenderer extends DefaultTableCellRenderer  impl
 		}
 		else{
 			component=(JLabel)super.getTableCellRendererComponent(table, value, isSelected,hasFocus, row, column);
-			active = table.getSelectedRow() == row;
+			active = (table instanceof SpreadSheetRowHeader header ? header.getActiveRow() : table.getSelectedRow()) == row;
 			FlatUiSupport.applyTableHeaderCellStyle(component, isSelected, active);
 			SheetTextStyleRendererSupport.applyTitles(component, table);
 		}

@@ -39,8 +39,10 @@ import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
 import com.microproject.ui.dialog.ResourceInformationDialog;
 import com.microproject.job.JobQueue;
 import com.microproject.session.SessionFactory;
@@ -257,6 +259,18 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 		}, "the physical Gantt command did not restore the task sheet");
 	}
 
+	/** Drawing Properties applies to one selected drawing, so it needs a drawing first. */
+	void selectNewDrawing() throws Exception {
+		clickRow(0);
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = manager.getCurrentFrame().getProject();
+			Task task = project.getTasks().iterator().next();
+			GanttDrawing drawing = project.getGanttDrawings().add(project, GanttDrawing.Kind.RECTANGLE, task.getUniqueId(),
+				GanttDrawing.AnchorSide.START, 0, 0, 40, 10, 0xff000000, 0xffffffff, "");
+			manager.getCurrentFrame().getGanttView().getGantt().selectDrawing(drawing.id());
+		});
+	}
+
 	/** Gives commands that require a persisted peer project the real saved-project precondition. */
 	void prepareSavedResourcePoolProject() throws Exception {
 		Project sharer = manager.getCurrentFrame().getProject();
@@ -408,14 +422,46 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 		SpreadSheet sheet = activeSheet();
 		for (int attempt = 0; attempt < 3 && sheet.getSelectedRow() != row; attempt++) {
 			if (attempt > 0) activateWindow();
+			// A click soon after another one is a double-click, which opens Task Information.
+			GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 			Rectangle cell = cellOnScreen(sheet, row);
 			robot.mouseMove(cell.x + cell.width / 2, cell.y + cell.height / 2);
 			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 			robot.waitForIdle();
+			// The selection can follow the click late; clicking again at once would make a double-click.
+			for (int wait = 0; wait < 20 && sheet.getSelectedRow() != row; wait++) robot.delay(50);
 		}
-		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == row,
-			"a physical click did not select row " + row + " of the task table");
+		try {
+			GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == row,
+				"a physical click did not select row " + row + " of the task table");
+		} catch (AssertionError unselected) {
+			Rectangle cell = cellOnScreen(sheet, row);
+			throw new AssertionError(unselected.getMessage() + "; " + describeInput(sheet, new Point(cell.x, cell.y)), unselected);
+		}
+	}
+
+	/** What a physical click at {@code point} meets: the windows, the sheet and the focus. */
+	private String describeInput(SpreadSheet sheet, Point point) throws Exception {
+		return onEdt(() -> {
+			var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			StringBuilder text = new StringBuilder("point=" + point.x + "," + point.y
+				+ " screen=" + java.awt.Toolkit.getDefaultToolkit().getScreenSize()
+				+ " window=" + window.getBounds() + " active=" + window.isActive()
+				+ " sheetShowing=" + sheet.isShowing() + " visibleRect=" + sheet.getVisibleRect()
+				+ " selected=" + sheet.getSelectedRow() + " rows=" + sheet.getRowCount() + " editing=" + sheet.isEditing()
+				+ " focusOwner=" + (focus.getFocusOwner() == null ? null : focus.getFocusOwner().getClass().getName())
+				+ " view=" + manager.getTopViewId());
+			if (sheet.isShowing()) {
+				Point inWindow = new Point(point);
+				SwingUtilities.convertPointFromScreen(inWindow, window);
+				var target = SwingUtilities.getDeepestComponentAt(window, inWindow.x, inWindow.y);
+				text.append(" target=").append(target == null ? null : target.getClass().getName());
+			}
+			for (Window other : Window.getWindows())
+				if (other != window && other.isShowing()) text.append(" other=").append(other.getClass().getName()).append(other.getBounds());
+			return text.toString();
+		});
 	}
 
 	private Rectangle cellOnScreen(SpreadSheet sheet, int row) throws Exception {

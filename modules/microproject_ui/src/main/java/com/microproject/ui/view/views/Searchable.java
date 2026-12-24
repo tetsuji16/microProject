@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
+import com.microproject.field.Field;
 import java.util.List;
 
 /**
@@ -45,7 +46,7 @@ public interface Searchable {
     /**
      * Returns the list of fields available for searching.
      */
-    List getAvailableFields();
+    List<Field> getAvailableFields();
 
     /**
      * Replaces the search text of {@code context} with {@code replacement} in the

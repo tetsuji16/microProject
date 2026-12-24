@@ -23,21 +23,31 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.Dimension;
+import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dialog;
+import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.Rectangle;
 import java.net.URL;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JEditorPane;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
+import javax.swing.Scrollable;
+import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import javax.swing.event.HyperlinkEvent;
 import javax.swing.event.HyperlinkListener;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.Document;
+import javax.swing.text.html.HTMLDocument;
+import javax.swing.text.html.HTMLEditorKit;
+import javax.swing.text.html.StyleSheet;
 
-import com.microproject.ui.layout.DefaultFormBuilder;
-import com.microproject.ui.layout.FormLayout;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.BrowserControl;
@@ -68,6 +78,12 @@ public final class LicenseDialog extends AbstractDialog {
 			Messages.getString("LicenseDialog.License")), Dialog.ModalityType.APPLICATION_MODAL);
 	}
 
+	/** The page is only read, so there is nothing to cancel. */
+	@Override
+	protected boolean hasCloseButton() {
+		return true;
+	}
+
 	static String buildDialogTitle(String applicationTitle, String licenseTitle) {
 		if (licenseTitle == null || licenseTitle.isBlank()) {
 			return applicationTitle;
@@ -84,28 +100,65 @@ public final class LicenseDialog extends AbstractDialog {
 	}
 
 
-	private JEditorPane createEditorPane(URL url,final int fallbackHeight) {
+	static JEditorPane createEditorPane(URL url) {
 		JEditorPane pane = null;
 		try {
 			pane = new JEditorPane();
 			configureReadableHtml(pane);
+			loadBeforeDisplay(pane);
 			pane.setPage(url);
 		} catch (Exception e) {
 			Alert.error(Messages.getString("LicenseDialog.CouldNotLoadLater")); //$NON-NLS-1$
 		}
 		pane.setEditable(false);
 		pane.setAutoscrolls(true);
-		pane.setSize(new Dimension(600, Short.MAX_VALUE));
-		Dimension preferredSize = pane.getPreferredSize();
-		int preferredHeight = preferredSize.height > 0 ? preferredSize.height : fallbackHeight;
-		pane.setPreferredSize(new Dimension(600, preferredHeight));
-		pane.setBounds(0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE);
 		pane.addHyperlinkListener(new HyperlinkListener(){
 			public void hyperlinkUpdate(HyperlinkEvent e) {
 				if (e.getEventType()== HyperlinkEvent.EventType.ACTIVATED)
 					BrowserControl.displayURL(e.getURL().toExternalForm());
 			}});
 		return pane;
+	}
+
+	/**
+	 * Makes setPage finish loading before the pane shows the page. By default an HTML page is
+	 * shown empty and filled from a background thread. The views can miss that text and then
+	 * stay blank, although the document is complete (#2961). The license pages are small and bundled.
+	 */
+	private static void loadBeforeDisplay(JEditorPane pane) {
+		pane.setEditorKitForContentType("text/html", new HTMLEditorKit() { //$NON-NLS-1$
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public Document createDefaultDocument() {
+				Document document = super.createDefaultDocument();
+				if (document instanceof AbstractDocument loaded)
+					loaded.setAsynchronousLoadPriority(-1);
+				if (document instanceof HTMLDocument html)
+					addThemeColors(html.getStyleSheet());
+				return document;
+			}
+		});
+	}
+
+	/** The pages name no colors of their own: list rules and version text follow the current theme. */
+	private static void addThemeColors(StyleSheet styles) {
+		Color text = UIManager.getColor("Label.foreground"); //$NON-NLS-1$
+		Color surface = UIManager.getColor("Panel.background"); //$NON-NLS-1$
+		styles.addRule("td { border-color: " + hex(mix(text, surface, 0.25f)) + " }"); //$NON-NLS-1$ //$NON-NLS-2$
+		String muted = " { color: " + hex(mix(text, surface, 0.8f)) + " }"; //$NON-NLS-1$ //$NON-NLS-2$
+		styles.addRule(".modules" + muted); //$NON-NLS-1$
+		styles.addRule(".version" + muted); //$NON-NLS-1$
+	}
+
+	private static Color mix(Color front, Color back, float share) {
+		return new Color(Math.round(front.getRed() * share + back.getRed() * (1 - share)),
+			Math.round(front.getGreen() * share + back.getGreen() * (1 - share)),
+			Math.round(front.getBlue() * share + back.getBlue() * (1 - share)));
+	}
+
+	private static String hex(Color color) {
+		return String.format("#%06x", color.getRGB() & 0xffffff); //$NON-NLS-1$
 	}
 
 	static void configureReadableHtml(JEditorPane pane) {
@@ -116,8 +169,8 @@ public final class LicenseDialog extends AbstractDialog {
 		if (init)
 			return;
 		init = true;
-		license = createEditorPane(getClass().getClassLoader().getResource("license/index.html"),7500); //$NON-NLS-1$
-		thirdParty = createEditorPane(resolveThirdPartyLicenseUrl(),1200); //$NON-NLS-1$
+		license = createEditorPane(getClass().getClassLoader().getResource("license/index.html")); //$NON-NLS-1$
+		thirdParty = createEditorPane(resolveThirdPartyLicenseUrl()); //$NON-NLS-1$
 		
 		super.initComponents();
 	}
@@ -134,21 +187,56 @@ public final class LicenseDialog extends AbstractDialog {
 	 */
 
 	public JComponent createContentPanel() {
-		FormLayout layout = new FormLayout("700px:grow", // cols //$NON-NLS-1$
-				"600px:grow"); // rows, the tabbed text view absorbs resize (#724) //$NON-NLS-1$
+		return createTabbedContent(license, thirdParty);
+	}
 
-		// Create a builder that assists in adding components to the container.
-		// Wrap the panel with a standardized border.
-		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
-		builder.setDefaultDialogBorder();
+	static JComponent createTabbedContent(JEditorPane license, JEditorPane thirdParty) {
 		JTabbedPane tabbed= new JTabbedPane();
 		FlatUiSupport.styleTabbedPane(tabbed);
 		tabbed.addTab(Messages.getString("LicenseDialog.License"),new JScrollPane(license));
 		tabbed.addTab(Messages.getString("LicenseDialog.ThirdParty"),new JScrollPane(thirdParty));
-		builder.append(tabbed);
+		tabbed.setPreferredSize(new Dimension(700, 600));
+		JPanel content = new ShrinkingPanel();
+		content.setBorder(BorderFactory.createEmptyBorder(9, 9, 9, 9));
+		content.add(tabbed, BorderLayout.CENTER);
+		return content;
+	}
 
-		JComponent result =  builder.getPanel();
-		return result;
+	/**
+	 * Follows the size of the dialog's own scroll pane. The license pages scroll themselves, and
+	 * a second scroll bar around them hides the end of the page on a small screen (#3052).
+	 */
+	private static final class ShrinkingPanel extends JPanel implements Scrollable {
+		private static final long serialVersionUID = 1L;
+
+		ShrinkingPanel() {
+			super(new BorderLayout());
+		}
+
+		@Override
+		public Dimension getPreferredScrollableViewportSize() {
+			return getPreferredSize();
+		}
+
+		@Override
+		public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+			return 16;
+		}
+
+		@Override
+		public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+			return orientation == SwingConstants.VERTICAL ? visible.height : visible.width;
+		}
+
+		@Override
+		public boolean getScrollableTracksViewportWidth() {
+			return true;
+		}
+
+		@Override
+		public boolean getScrollableTracksViewportHeight() {
+			return true;
+		}
 	}
 
 

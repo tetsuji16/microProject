@@ -84,9 +84,8 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 		out.setFileName(mpo.toString());
 		out.exportFile();
 
-		boolean clientSide = Environment.isClientSide(), ribbon = Environment.isRibbonUI(), newLook = Environment.isNewLook();
+		boolean clientSide = Environment.isClientSide(), newLook = Environment.isNewLook();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
 		List<Throwable> uncaught = new CopyOnWriteArrayList<>();
@@ -141,7 +140,6 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 				System.out.println("SOAK cleanup failed (EDT possibly blocked): " + cleanupFailure);
 			}
 			Environment.setClientSide(clientSide);
-			Environment.setRibbonUI(ribbon);
 			Environment.setNewLook(newLook);
 		}
 	}

@@ -30,13 +30,11 @@ import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Frame;
-import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
 import java.util.logging.Logger;
 
 import javax.swing.ComboBoxModel;
@@ -45,17 +43,13 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
-import javax.swing.JRadioButton;
 import javax.swing.JRootPane;
 import javax.swing.JScrollPane;
-import javax.swing.JToolTip;
 import javax.swing.KeyStroke;
 
 
 import com.microproject.ui.help.HelpUtil;
-import com.microproject.ui.menu.HyperLinkToolTip;
 import com.microproject.ui.menu.MenuManager;
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -108,6 +102,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 	protected JRootPane createRootPane() {
 		ActionListener escapeListener = new ActionListener() {
 			public void actionPerformed(ActionEvent actionEvent) {
+				if (PopupDialogSupport.dismissOwnedPopup(AbstractDialog.this)) return;
 				onCancel();
 
 			}
@@ -289,7 +284,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 					// before the ribbon menu bundles are initialized.
 					helpText = Messages.getString("ButtonText.Help");
 				}
-				help= new JButton(helpText);//,IconManager.getIcon("menu24.help"));
+				help= new JButton(helpText);
 				FlatUiSupport.styleDialogButton((JButton) help, false);
 
 				help.addMouseListener(new MouseAdapter() {
@@ -403,42 +398,6 @@ public abstract class AbstractDialog extends FlatLafDialog {
 			c = c.getParent();
 		}
 		return null;
-	}
-
-	public class DoubleClickRadio extends JRadioButton implements MouseListener {
-		private static final long serialVersionUID = 1L;
-		public DoubleClickRadio(String label, String tooltip) {
-			super(label);
-			this.setToolTipText(tooltip);
-			addMouseListener(this);
-		}
-		public Point getToolTipLocation(MouseEvent event) { // the tip MUST be touching the button if html because you can click on links
-			return new Point(getWidth()-2, -20);
-		}
-
-		public JToolTip createToolTip() {
-				return HyperLinkToolTip.createFor(this);
-		}
-
-		public void mouseClicked(MouseEvent e) {
-			if (e.getClickCount() == 2) {
-				bind(false);
-				((JRadioButton) e.getSource()).setSelected(true);
-				AbstractDialog.this.onOk();
-			}
-		}
-
-		public void mousePressed(MouseEvent e) {
-		}
-
-		public void mouseReleased(MouseEvent e) {
-		}
-
-		public void mouseEntered(MouseEvent e) {
-		}
-
-		public void mouseExited(MouseEvent e) {
-		}
 	}
 
 	public int getDialogResult() {

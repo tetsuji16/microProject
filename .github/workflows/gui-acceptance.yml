@@ -55,12 +55,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The full suite no longer fits one desktop session, so it runs in the release gate's parallel legs.
+  # Unlike a stable release gate, it keeps the responsiveness soak and the Japanese IME tests.
+  full-gui:
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.gui_suite == 'full' && !inputs.gui_test_filter && !inputs.issue_967_fresh_process) }}
+    name: Full GUI suite
+    uses: ./.github/workflows/windows-gui-gate.yml
+    with:
+      suite: full
+      stable_release_gate: false
+
   gui-acceptance:
     name: GUI acceptance
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.gui_suite != 'full' || inputs.gui_test_filter || inputs.issue_967_fresh_process) }}
     runs-on: windows-latest
-    # A full GUI run has a 45-minute functional watchdog plus five additional
-    # 20-minute visual legs; Japanese 100% visual coverage is in the full run.
-    # Leave time outside the GUI step for build/setup and failure evidence upload.
+    # A visual run has five 20-minute legs. Leave time outside the GUI step for
+    # build/setup and failure evidence upload.
     timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,6 +81,9 @@ jobs:
           java-version: '25'
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies, waiting out temporary repository failures
+        run: python scripts/resolve_dependencies.py
 
       - name: Build fresh desktop install
         shell: pwsh
@@ -102,8 +115,7 @@ jobs:
         run: |
           $requestedSuite = '${{ inputs.gui_suite }}'
           if ([string]::IsNullOrWhiteSpace($requestedSuite)) {
-            if ($env:GITHUB_EVENT_NAME -eq 'schedule') { $requestedSuite = 'full' }
-            else { $requestedSuite = 'smoke' }
+            $requestedSuite = 'smoke'
           }
           $requiredContext = 'GUI acceptance'
           $filter = '${{ inputs.gui_test_filter }}'
@@ -196,7 +208,11 @@ jobs:
       - name: Run seeded random GUI operations
         shell: pwsh
         timeout-minutes: 100
-        run: .\gradlew.bat :microproject_ui:guiMonkey -PguiMonkeySeeds=10 --console=plain
+        run: |
+          . ./.github/scripts/hosted-runner-console.ps1
+          Minimize-HostedRunnerConsole
+          .\gradlew.bat :microproject_ui:guiMonkey -PguiMonkeySeeds=10 --console=plain
+          exit $LASTEXITCODE
 
       - name: Upload GUI monkey evidence
         if: always()

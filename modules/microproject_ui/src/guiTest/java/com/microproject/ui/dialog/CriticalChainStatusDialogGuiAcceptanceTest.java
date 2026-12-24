@@ -61,7 +61,6 @@ import com.microproject.ui.view.views.DockableProjectToolView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.util.UiServices;
-import com.microproject.util.Environment;
 
 /**
  * Non-headless regression coverage for the CCPM result windows.  The analysis
@@ -253,23 +252,59 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 			.map(CriticalChainBufferChartPanel.class::cast).findFirst().orElseThrow();
 		GuiAcceptanceSupport.await(() -> chart.activeObservationCount() > 0, "No history point");
 		if (chart.isFocusOwner()) pressHistoryKey(robot, KeyEvent.VK_TAB);
-		assertFalse(chart.isFocusOwner());
-		Point[] pixel = new Point[1];
-		SwingUtilities.invokeAndWait(() -> {
-			var at = chart.getLocationOnScreen();
-			pixel[0] = new Point(at.x + 30, at.y + 3);
-		});
-		var unfocused = robot.getPixelColor(pixel[0].x, pixel[0].y);
+		awaitHistoryCue(robot, chart, dialog, CuePhase.BEFORE);
 		for (int i = 0; i < 16 && !chart.isFocusOwner(); i++) pressHistoryKey(robot, KeyEvent.VK_TAB);
-		assertTrue(chart.isFocusOwner(), "Tab traversal must reach the chart");
-		GuiAcceptanceSupport.await(() -> !unfocused.equals(robot.getPixelColor(pixel[0].x, pixel[0].y)),
-			"Focused chart must visibly paint its perimeter before selecting a point");
+		awaitHistoryCue(robot, chart, dialog, CuePhase.FOCUSED);
 		assertTrue(chart.selectedPoint() == null);
 		pressHistoryKey(robot, KeyEvent.VK_HOME);
 		GuiAcceptanceSupport.await(() -> chart.selectedPoint() != null, "Home did not select the first observation");
 		pressHistoryKey(robot, KeyEvent.VK_TAB);
-		GuiAcceptanceSupport.await(() -> !chart.isFocusOwner()
-			&& unfocused.equals(robot.getPixelColor(pixel[0].x, pixel[0].y)), "Focus cue remained after Tab left");
+		awaitHistoryCue(robot, chart, dialog, CuePhase.AFTER);
+	}
+
+	private enum CuePhase { BEFORE, FOCUSED, AFTER }
+
+	private record CueSample(Point origin, int background) {}
+
+	// Keep the perimeter and its clear inset in the same physical screenshot. A cached
+	// desktop pixel can point at an axis or even another window after layout or movement.
+	private static void awaitHistoryCue(Robot robot, CriticalChainBufferChartPanel chart,
+		Window dialog, CuePhase phase) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			var sample = cueSample(chart, dialog, phase);
+			if (sample == null) return false;
+			var image = robot.createScreenCapture(new Rectangle(sample.origin().x, sample.origin().y, 44, 44));
+			boolean focused = phase == CuePhase.FOCUSED;
+			for (int offset : new int[] {20, 30, 40}) {
+				// The focus rectangle is at inset 3. These top/left stretches precede
+				// the plot, axes and observation labels, including after Home selection.
+				if ((image.getRGB(offset, 3) != sample.background()) != focused
+					|| (image.getRGB(3, offset) != sample.background()) != focused
+					|| image.getRGB(offset, 8) != sample.background()
+					|| image.getRGB(8, offset) != sample.background()) return false;
+			}
+			return sample.equals(cueSample(chart, dialog, phase));
+		}, "Buffer history keyboard focus or visible perimeter disagreed: " + phase);
+	}
+
+	private static CueSample cueSample(CriticalChainBufferChartPanel chart, Window dialog, CuePhase phase) {
+		AtomicReference<CueSample> sample = new AtomicReference<>();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+				if (!chart.isShowing() || chart.getWidth() < 44 || chart.getHeight() < 44 || !dialog.isActive()
+					|| owner == null || !SwingUtilities.isDescendingFrom(owner, dialog)
+					|| (owner == chart) != (phase == CuePhase.FOCUSED)
+					|| (phase == CuePhase.AFTER && owner == dialog)) return;
+				sample.set(new CueSample(chart.getLocationOnScreen(), chart.getBackground().getRGB()));
+			});
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw new AssertionError("Interrupted while observing chart focus", interrupted);
+		} catch (java.lang.reflect.InvocationTargetException failure) {
+			throw new AssertionError("Could not observe chart focus", failure.getCause());
+		}
+		return sample.get();
 	}
 
 	private static void pressHistoryKey(Robot robot, int key) {
@@ -364,24 +399,18 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 
 	private DockableProjectToolView openEmbeddedNetwork(Project project, Robot robot, boolean viaRibbon) throws Exception {
 		observer = new DialogObserver();
-		boolean previousRibbonUi = Environment.isRibbonUI();
-		try {
-			if (viaRibbon) Environment.setRibbonUI(true);
-			observer.open(project, robot);
-			if (viaRibbon) {
-				String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
-				click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
-				click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonCCPMNetwork"));
-			} else {
-				robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
-				robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
-				robot.keyPress(java.awt.event.KeyEvent.VK_N);
-				robot.keyRelease(java.awt.event.KeyEvent.VK_N);
-				robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
-				robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
-			}
-		} finally {
-			Environment.setRibbonUI(previousRibbonUi);
+		observer.open(project, robot);
+		if (viaRibbon) {
+			String viewTab = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+			click(robot, GuiAcceptanceSupport.findShowingButtonByText(observer.ownerFrame, viewTab));
+			click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, observer.ownerFrame, "RibbonCCPMNetwork"));
+		} else {
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+			robot.keyPress(java.awt.event.KeyEvent.VK_N);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_N);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 		}
 		DocumentFrame frame = observer.graphicManager.getCurrentFrame();
 		GuiAcceptanceSupport.await(() -> isDockableActive(frame),

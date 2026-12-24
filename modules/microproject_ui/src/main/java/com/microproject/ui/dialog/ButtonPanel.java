@@ -51,7 +51,10 @@ public class ButtonPanel extends JPanel {
 	    setBorder(border != null ? border : BorderFactory.createEmptyBorder());
 	    FlatUiSupport.styleButtonPanel(this);
 	}
+	/** Adds a button in the size that all buttons at the bottom of a dialog share. */
 	public void addButton(JButton button) {
+		if (!FlatUiSupport.isDialogButton(button))
+			FlatUiSupport.styleDialogButton(button, false);
 		add(button);
 	}
 	@Override

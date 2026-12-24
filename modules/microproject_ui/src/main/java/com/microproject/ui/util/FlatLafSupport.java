@@ -24,19 +24,25 @@
 package com.microproject.ui.util;
 
 import java.awt.Font;
+import java.awt.event.KeyEvent;
 import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.function.Supplier;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;
+import javax.swing.UIDefaults;
 import javax.swing.UIManager;
 import javax.swing.plaf.FontUIResource;
 
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
+import com.microproject.i18n.Messages;
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.i18n.UsabilityText;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.util.Environment;
 import com.microproject.util.UiServices;
@@ -82,6 +88,7 @@ public final class FlatLafSupport {
 
 	/** Installs the FlatLaf look and feel, font defaults and microProject tokens for one theme. */
 	private static void setupLookAndFeel(boolean darkTheme, Font defaultFont) {
+		FlatLaf.setGlobalExtraDefaults(MicroProjectTheme.lookAndFeelAccents(darkTheme));
 		if (darkTheme)
 			FlatDarkLaf.setup();
 		else
@@ -98,9 +105,13 @@ public final class FlatLafSupport {
 			MicroProjectTheme.installDark();
 		else
 			MicroProjectTheme.installLight();
-		UIManager.put("ToolTip.initialDelay", Integer.valueOf(500));
-		UIManager.put("ToolTip.dismissDelay", Integer.valueOf(12_000));
+		// Swing takes these delays from the manager only; a description needs more than its 4 seconds.
+		javax.swing.ToolTipManager toolTips = javax.swing.ToolTipManager.sharedInstance();
+		toolTips.setInitialDelay(500);
+		toolTips.setReshowDelay(100);
+		toolTips.setDismissDelay(12_000);
 		UIManager.put("Component.hideMnemonics", Boolean.FALSE);
+		installStandardButtonTexts();
 	}
 
 	/**
@@ -109,6 +120,35 @@ public final class FlatLafSupport {
 	 * refresh component trees afterwards; see
 	 * {@link com.microproject.ui.theme.ThemeManager#applyTheme(boolean)}.
 	 */
+	/**
+	 * Gives the buttons of {@code JOptionPane} and {@code JColorChooser} the wording of the application's own
+	 * dialogs. These are active values, so they follow a later change of the application language. In a language
+	 * without application wording they yield nothing, and the JDK translation stays.
+	 */
+	private static void installStandardButtonTexts() {
+		putText("OptionPane.okButtonText", () -> UsabilityText.text("dialog.ok", "OK"));
+		putText("OptionPane.yesButtonText", () -> UsabilityText.text("dialog.yes", "Yes"));
+		putText("OptionPane.noButtonText", () -> UsabilityText.text("dialog.no", "No"));
+		putText("OptionPane.cancelButtonText", () -> UsabilityText.text("dialog.cancel", "Cancel"));
+		// BasicOptionPaneUI reads mnemonics as decimal strings
+		putText("OptionPane.yesButtonMnemonic", () -> String.valueOf(KeyEvent.VK_Y));
+		putText("OptionPane.noButtonMnemonic", () -> String.valueOf(KeyEvent.VK_N));
+		putText("OptionPane.cancelButtonMnemonic", () -> String.valueOf(KeyEvent.VK_C));
+		putText("ColorChooser.okText", () -> UsabilityText.text("dialog.ok", "OK"));
+		// the color chooser's cancel button has no key, so it does not show one
+		putText("ColorChooser.cancelText", () -> Messages.getString("ButtonText.Cancel"));
+	}
+
+	private static void putText(String key, Supplier<String> text) {
+		UIManager.put(key, (UIDefaults.ActiveValue) table -> hasButtonWording() ? text.get() : null);
+	}
+
+	/** The languages of the {@code usability} bundle that holds the dialog button texts. */
+	private static boolean hasButtonWording() {
+		String language = Locale.getDefault().getLanguage();
+		return language.equals(Locale.ENGLISH.getLanguage()) || language.equals(Locale.JAPANESE.getLanguage());
+	}
+
 	public static synchronized void reapplyLookAndFeel(boolean darkTheme) {
 		Font font = appliedUiFont != null ? appliedUiFont : createDefaultFont();
 		setupLookAndFeel(darkTheme, font);

@@ -112,6 +112,10 @@ public class RateFormat extends Format implements TimeUnit {
 		this.timeUnitLabel = timeUnitLabel;
 		this.temporal = temporal;
 	}
+	private static double unitFactor(int type, DurationDefaults defaults) {
+		return defaults == null ? Duration.timeUnitFactor(type) : Duration.timeUnitFactor(type, defaults);
+	}
+
 	public Object parseObject(String rateString, ParsePosition pos) {
 		return parseObject(rateString, pos, null);
 	}
@@ -164,7 +168,7 @@ public class RateFormat extends Format implements TimeUnit {
 				return null;
 			type = Duration.getEffectiveType(duration.getEncodedMillis());
 		}
-		rate /= defaults == null ? Duration.timeUnitFactor(type) : Duration.timeUnitFactor(type, defaults);
+		rate /= unitFactor(type, defaults);
 		pos.setIndex(rateString.length());
 		return new Rate(rate,type);
 	}
@@ -190,7 +194,7 @@ public class RateFormat extends Format implements TimeUnit {
 		if (percent) {
 			percentFormat().format(Double.valueOf(rateValue),toAppendTo,pos);
 		} else {
-			rateValue *= defaults == null ? Duration.timeUnitFactor(type) : Duration.timeUnitFactor(type, defaults);
+			rateValue *= unitFactor(type, defaults);
 			if (money) {
 				NumberFormat format = moneyFormat();
 				if (fixedMaterialCost && Double.isFinite(rateValue)) {

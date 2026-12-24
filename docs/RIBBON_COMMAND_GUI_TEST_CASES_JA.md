@@ -115,6 +115,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 
 | ID | 操作ユースケース | 合格条件 |
 |---|---|---|
+| RibbonReportGanttOutput | レポートタブからガントチャート出力を選ぶ | 現在の文書のガントを印刷プレビューで表示し、レポートを維持する |
 | RibbonReportDashboards / RibbonReportResources / RibbonReportInProgress / RibbonReportCustom | レポートギャラリーから既存レポートを開く | 選んだレポートが表示される |
 | RibbonReportRecent | 今セッションで開いたレポートを再表示 | 直近のレポートが開く |
 | RibbonReport | レポート一覧を表示 | レポート画面が表示される |
@@ -185,7 +186,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonGanttDrawings | 選択タスクに四角形・テキスト ボックスを追加し、選んだ図形を削除する | ガントに図形が描かれ、キャンセルでは何も残らず、削除した図形だけが消える |
 | RibbonDrawRectangle | 選択タスクを基準に、ガント上で長方形をドラッグして描く | ドラッグ後に長方形が 1 つ追加され、Esc では何も残らない |
 | RibbonDrawLine | 選択タスクを基準に、ガント上で線をドラッグして引く | ドラッグ後に線が 1 つ追加され、Esc では何も残らない |
-| RibbonDrawTextBox | 文字を入力してから、ガント上でテキスト ボックスをドラッグして描く | 入力した文字のテキスト ボックスが追加され、キャンセルでは何も残らない |
+| RibbonDrawTextBox | ガント上でテキスト ボックスをドラッグして描き、その枠の中に文字を入力する | 枠の外をクリックすると、入力した文字のテキスト ボックスが Undo 1 件で追加され、Esc では何も残らない |
 | RibbonDrawingProperties | 選択した図形の線の色と塗りの色を変える | OK で Undo 1 件の変更になり、キャンセルでは何も変わらず、図形が未選択のときは無効 |
 | RibbonBar / RibbonBarStyles | バー表示／バー書式を変更する | ガントバー表示が変わる |
 | RibbonTextStyles | テキスト書式を変更する | 表示テキスト書式が変わる |

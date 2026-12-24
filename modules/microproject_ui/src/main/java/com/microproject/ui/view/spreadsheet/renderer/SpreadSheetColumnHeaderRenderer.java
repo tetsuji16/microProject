@@ -41,13 +41,13 @@ import java.util.Locale;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTable;
-import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
-import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.CommonTableHeader;
 import com.microproject.field.Field;
 import com.microproject.ui.util.FlatUiSupport;
 /**
@@ -74,23 +74,19 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 	Component last=null;
 	public Component getTableCellRendererComponent (JTable table, Object value,boolean isSelected, boolean hasFocus, int row, int column){
 		JLabel component;
-		boolean active = false;
 		if (override != null)
 			component = override;
 		else if (table==null){
 			setValue(null);
+			// Printing has no table to style the heading; a new label would keep the screen theme's text color.
+			setForeground(ThemeColor.of(FlatUiSupport::headerForeground));
 			component=this;
 		} else component =(JLabel)super.getTableCellRendererComponent(table,value,isSelected,hasFocus,row,column);
 
 
 		if (table!=null){
-			active = table instanceof CommonSpreadSheet spreadSheet
-					? spreadSheet.getActiveHeaderColumn() == column
-					: table.getSelectedColumn() == column;
-			FlatUiSupport.applyTableHeaderCellStyle(component, isSelected, active);
+			CommonTableHeader.applySelectionStyle(component, table, isSelected, column);
 			SheetTextStyleRendererSupport.applyTitles(component, table);
-			Border border = active ? FlatUiSupport.spreadsheetActiveCellBorder() : FlatUiSupport.tableHeaderBorder();
-			component.setBorder(border);
 		}
 
 		component.setHorizontalAlignment (CENTER);
@@ -120,8 +116,13 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 	public int singleLineWidth(JTable table, Object value, int column) {
 		List<String> saved = wrappedLines;
 		try {
-			Component component = getTableCellRendererComponent(table, value, false, false, -1, -1);
-			return component.getPreferredSize().width;
+			JLabel component = (JLabel) getTableCellRendererComponent(table, value, false, false, -1, -1);
+			if (override != null)
+				return component.getPreferredSize().width;
+			// The same measure as for the wrapping, or a heading would wrap in a column that was fitted to it.
+			double text = component.getFont().getStringBounds(component.getText(),
+					component.getFontMetrics(component.getFont()).getFontRenderContext()).getWidth();
+			return Math.max(component.getPreferredSize().width, (int) Math.ceil(text) + horizontalInsets(component));
 		} finally {
 			wrappedLines = saved;
 		}

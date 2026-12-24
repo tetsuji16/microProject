@@ -193,8 +193,8 @@ public class CalendarDialogBox extends AbstractDialog{
         JSpinner daysPerMonth;
         JTextField startTime;
         JTextField endTime;
-        JComboBox weekStart;
-        JComboBox fiscalYearStart;
+        JComboBox<String> weekStart;
+        JComboBox<String> fiscalYearStart;
         JCheckBox showTimeInDates;
         JCheckBox useStartingYear;
         JButton setAsDefault;
@@ -280,8 +280,8 @@ public class CalendarDialogBox extends AbstractDialog{
     	    String[] year =new String [] {Messages.getString("CalendarDialogBox.January"),Messages.getString("CalendarDialogBox.February"),Messages.getString("CalendarDialogBox.March"),Messages.getString("CalendarDialogBox.April"),Messages.getString("CalendarDialogBox.May"),Messages.getString("CalendarDialogBox.June"),Messages.getString("CalendarDialogBox.July"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$ //$NON-NLS-7$
     	            Messages.getString("CalendarDialogBox.August"),Messages.getString("CalendarDialogBox.September"),Messages.getString("CalendarDialogBox.October"),Messages.getString("CalendarDialogBox.November"),Messages.getString("CalendarDialogBox.December") //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
     	    };
-    	    weekStart=new JComboBox(week);
-    	    fiscalYearStart=new JComboBox(year);   
+			weekStart=new JComboBox<>(week);
+			fiscalYearStart=new JComboBox<>(year);
     	    showTimeInDates = new JCheckBox(Messages.getString("CalendarDialogBox.ShowTimeInDates")); //$NON-NLS-1$
     	    useStartingYear=new JCheckBox(Messages.getString("CalendarDialogBox.UserStartingYearForFVNumbering")); //$NON-NLS-1$
     	    useStartingYear.setEnabled(false);
@@ -416,19 +416,19 @@ public class CalendarDialogBox extends AbstractDialog{
 			builder.add(new JLabel(Messages.getString("CalendarDialogBox.TheseSettingsOnlyApplyToDuration")),cc.xyw(builder.getColumn(), builder //$NON-NLS-1$
 					.getRow(), 4));
     		builder.nextLine(2);
-    		builder.append(Messages.getString("CalendarDialogBox.HoursPerday"),hoursPerDay); //$NON-NLS-1$
+			builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.HoursPerday")), hoursPerDay); //$NON-NLS-1$
     		builder.nextLine(2);
-    		builder.append(Messages.getString("CalendarDialogBox.HoursPerWeek"),hoursPerWeek); //$NON-NLS-1$
+			builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.HoursPerWeek")), hoursPerWeek); //$NON-NLS-1$
     		builder.nextLine(2);
-    		builder.append(Messages.getString("CalendarDialogBox.DaysPerMonth"),daysPerMonth); //$NON-NLS-1$
+			builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.DaysPerMonth")), daysPerMonth); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.WeekStartsOn"), weekStart); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.WeekStartsOn")), weekStart); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.FiscalYearStartsIn"), fiscalYearStart); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.FiscalYearStartsIn")), fiscalYearStart); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.DefaultStartTime"), startTime); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.DefaultStartTime")), startTime); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.append(Messages.getString("CalendarDialogBox.DefaultEndTime"), endTime); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("CalendarDialogBox.DefaultEndTime")), endTime); //$NON-NLS-1$
     		builder.nextLine(2);
     		builder.append(setAsDefault);
     		builder.nextLine(2);

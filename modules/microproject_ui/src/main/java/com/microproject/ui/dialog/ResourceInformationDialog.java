@@ -23,13 +23,11 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.Dimension;
 import java.awt.Frame;
 import java.util.LinkedList;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 
@@ -143,13 +141,15 @@ public class ResourceInformationDialog extends InformationDialog {
 		}
 		return null;
 	}
+	/** Room for a table's header, five rows and a horizontal scroll bar; the tables take all extra height. */
+	private static final String TABLE_HEIGHT = "103dlu";
+
 	private JTabbedPane resourceTabbedPane;
 	private int notesTabIndex;
-	private JLabel availabilityLabel;
 	private JButton changeWorkingTimeButton;
 
 	public JComponent createContentPanel() {	
-		FormLayout layout = new FormLayout("400dlu:grow","fill:275dlu:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("400dlu:grow","fill:pref:grow"); //$NON-NLS-1$ //$NON-NLS-2$
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		resourceTabbedPane= new JTabbedPane();
@@ -187,7 +187,7 @@ public class ResourceInformationDialog extends InformationDialog {
 
 		FormLayout layout = new FormLayout(
         "p, 3dlu, 160dlu, 3dlu, p, 3dlu, p:grow", //$NON-NLS-1$
-		  FlatUiSupport.preferredFormRows(5)); //$NON-NLS-1$
+		  "p,6dlu,p,6dlu,p,6dlu,p,6dlu,p"); //$NON-NLS-1$
 	
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
@@ -205,8 +205,7 @@ public class ResourceInformationDialog extends InformationDialog {
 		map.append(builder,"Field.resourceType"); //$NON-NLS-1$
 		map.appendSometimesReadOnly(builder,"Field.materialLabel"); //$NON-NLS-1$
 		builder.nextLine(2);
-		builder.addLabel(map.getLabel("Field.baseCalendar")+":"); //$NON-NLS-1$ //$NON-NLS-2$
-		builder.nextColumn(2);
+		builder.addLabel(FlatUiSupport.fieldLabel(map.getLabel("Field.baseCalendar"))); //$NON-NLS-1$ //$NON-NLS-2$
 		changeWorkingTimeButton=getChangeWorkingTimeButton();
 		builder.append(pairedComponents(map,"Field.baseCalendar",0,changeWorkingTimeButton)); //$NON-NLS-1$
 	   	return builder.getPanel();
@@ -216,7 +215,7 @@ public class ResourceInformationDialog extends InformationDialog {
 	public JComponent createAvailabilityPanel() {
 		FieldComponentMap map = createMap();
 		
-		FormLayout layout = new FormLayout("p:grow","p,p,p,p,fill:150dlu:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("p:grow","p,3dlu,fill:" + TABLE_HEIGHT + ":grow"); //$NON-NLS-1$ //$NON-NLS-2$
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
@@ -233,7 +232,7 @@ public class ResourceInformationDialog extends InformationDialog {
 	public JComponent createTasksPanel() {
 		FieldComponentMap map = createMap();
 		
-		FormLayout layout = new FormLayout("p:grow","p,p,p,p,fill:150dlu:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("p:grow","p,3dlu,p,3dlu,fill:" + TABLE_HEIGHT + ":grow"); //$NON-NLS-1$ //$NON-NLS-2$
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
@@ -333,7 +332,7 @@ public class ResourceInformationDialog extends InformationDialog {
 
     	ResourceImpl resourceImpl=(ResourceImpl)object;
     	SpreadSheetUtils.createCollectionSpreadSheet(availabilitySpreadsheet
-				,(object==null)?new LinkedList():resourceImpl.getAvailabilityTable().getList()
+				,(object==null)?new LinkedList<>():resourceImpl.getAvailabilityTable().getList()
 				//,(object==null)?null:((Resource)object).getDocument()
 				,"View.ResourceInformation.Availability" //$NON-NLS-1$
 				,"availabilitySpreadsheet" //$NON-NLS-1$
@@ -355,7 +354,7 @@ public class ResourceInformationDialog extends InformationDialog {
 		if (availabilitySpreadsheet == null)
 			return;
     	SpreadSheetUtils.updateCollectionSpreadSheet(availabilitySpreadsheet
-				,(object==null)?new LinkedList():((ResourceImpl)object).getAvailabilityTable().getList()
+				,(object==null)?new LinkedList<>():((ResourceImpl)object).getAvailabilityTable().getList()
 				,(object==null)?null:((ResourceImpl)object).getAvailabilityTable(),
 				1);
     	if (object!=null){
@@ -393,7 +392,7 @@ public class ResourceInformationDialog extends InformationDialog {
     	ResourceImpl resourceImpl=(ResourceImpl)object;
     	for (int i = 0; i < Settings.NUM_COST_RATES; i++) {
         	SpreadSheetUtils.createCollectionSpreadSheet(costTableSpreadsheets[i]
-					,(object==null)?new LinkedList():resourceImpl.getCostRateTable(i).getList()
+					,(object==null)?new LinkedList<>():resourceImpl.getCostRateTable(i).getList()
 					//,(object==null)?null:((Resource)object).getDocument()
 					,"View.ResourceInformation.CostRate" //$NON-NLS-1$
 					,"costRates" //$NON-NLS-1$
@@ -413,7 +412,7 @@ public class ResourceInformationDialog extends InformationDialog {
 			if (costTableSpreadsheets[i] == null)
 				continue;
         	SpreadSheetUtils.updateCollectionSpreadSheet(costTableSpreadsheets[i]
-					,(object==null)?new LinkedList():((Resource)object).getCostRateTable(i).getList()
+					,(object==null)?new LinkedList<>():((Resource)object).getCostRateTable(i).getList()
 					,(object==null)?null:((Resource)object).getCostRateTable(i)
 					, 1);
         	if (object!=null){
@@ -433,8 +432,8 @@ public class ResourceInformationDialog extends InformationDialog {
 	public JComponent createCostsPanel(){
 		FieldComponentMap map = createMap();
 		FormLayout layout = new FormLayout(
-		        "50dlu,3dlu,50dlu,3dlu,p:grow", //$NON-NLS-1$
-			  "p,p,p,p,fill:p:grow,p,p,p"); //$NON-NLS-1$
+		        "50dlu,3dlu,pref,3dlu,p:grow", //$NON-NLS-1$
+			  "p,3dlu,p,p,fill:" + TABLE_HEIGHT + ":grow,3dlu,p"); //$NON-NLS-1$
 	
 	
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
@@ -449,7 +448,6 @@ public class ResourceInformationDialog extends InformationDialog {
 		for (int i = 0; i < 5; i++) {
 			costRateTable = ((Resource)object).getCostRateTable(i);
 			costTableSpreadsheets[i] = createCostTableSpreadsheet(costRateTable);
-			costTableSpreadsheets[i].setPreferredScrollableViewportSize(new Dimension(500, 200));
 			JScrollPane ssPane = SpreadSheet.createScrollPaneForTable(costTableSpreadsheets[i]);
 			costTabbedPane.addTab(costRateTable.getName(),ssPane);
 		}

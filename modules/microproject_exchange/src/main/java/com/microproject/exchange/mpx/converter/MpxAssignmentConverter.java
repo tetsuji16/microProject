@@ -86,11 +86,13 @@ public class MpxAssignmentConverter {
 		// The domain adds overtime to its regular contour. MPP totals already include it.
 		long overtime = snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null
 			? toLong(mpxAssignment.getOvertimeWork(), state) : 0;
+		long actualOvertime = overtime == 0 ? 0 : toLong(mpxAssignment.getActualOvertimeWork(), state);
+		if (!overtimeFitsTotals(overtime, actualOvertime, sourceWork, sourceActualWork, sourceRemainingWork)) {
+			// Contradictory overtime must not stop the file from opening: keep its total work.
+			state.addImportWarning("Ignored inconsistent MPP overtime of assignment " + mpxAssignment.getUniqueID());
+			overtime = 0;
+		}
 		if (overtime != 0) {
-			long actualOvertime = toLong(mpxAssignment.getActualOvertimeWork(), state);
-			if (actualOvertime < 0 || actualOvertime > overtime || actualOvertime > sourceActualWork
-					|| overtime - actualOvertime > sourceRemainingWork || overtime > sourceWork)
-				throw new IllegalArgumentException("Inconsistent MPP overtime totals");
 			sourceWork -= overtime;
 			sourceActualWork -= actualOvertime;
 			sourceRemainingWork -= overtime - actualOvertime;
@@ -142,7 +144,14 @@ public class MpxAssignmentConverter {
 			assignment.setActualFinish(toLong(mpxAssignment.getActualFinish()));
 		// Capture before mutating actuals: MPXJ can derive/cache RemainingWork from
 		// the assignment's current state when the source field is absent.
-		if (!restoreNativeStandardActualPrefix) {
+		// A complete custom timephased plan (all work actual) installs ActualWork
+		// itself after the source bounds are restored. Applying it here first
+		// completes the provisional flat assignment before its finish is widened
+		// to the source finish, and widening a complete assignment adds remaining
+		// work after the stop (a Project MPP9 split task at 100% doubled its work).
+		boolean completeCustomWorkPlan = customWorkContour && customWorkPlan != null
+			&& sourceRemainingWork == 0L && sourceActualWork > 0L;
+		if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan) {
 			assignment.setActualWork(sourceActualWork, null);
 			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		}
@@ -651,5 +660,11 @@ public class MpxAssignmentConverter {
 		org.mpxj.TimeUnitDefaultsContainer defaults = state.getMpxProjectFile() == null ? null
 			: state.getMpxProjectFile().getProjectProperties();
 		return com.microproject.datatype.Duration.millis(MpxUtils.toDelayMillis(d, defaults));
+	}
+
+	/** Whether overtime can be separated from the totals that include it. */
+	static boolean overtimeFitsTotals(long overtime, long actualOvertime, long work, long actualWork, long remainingWork) {
+		return overtime == 0 || overtime > 0 && actualOvertime >= 0 && actualOvertime <= overtime
+			&& actualOvertime <= actualWork && overtime - actualOvertime <= remainingWork && overtime <= work;
 	}
 }

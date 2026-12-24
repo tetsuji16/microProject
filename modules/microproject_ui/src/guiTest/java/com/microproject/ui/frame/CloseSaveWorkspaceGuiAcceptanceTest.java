@@ -25,7 +25,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -457,7 +456,7 @@ class CloseSaveWorkspaceGuiAcceptanceTest {
 		click(app.robot(), screenBounds(close));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> optionDialog() != null), "Close did not prompt to save");
 		AbstractButton yes = GuiAcceptanceSupport.findShowingButtonByText(onEdt(CloseSaveWorkspaceGuiAcceptanceTest::optionDialog),
-			UsabilityStrings.text("dialog.yes", "Yes (Y)"));
+			UsabilityStrings.text("dialog.yes", "Yes"));
 		click(app.robot(), screenBounds(yes));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> saveChooser() != null), "Close did not open the Save As chooser");
 		AbstractButton save = onEdt(() -> {
@@ -518,7 +517,6 @@ class CloseSaveWorkspaceGuiAcceptanceTest {
 		@Override public int confirmYesNo(Object message) { return choice; }
 		@Override public int confirm(Object message) { return choice; }
 		@Override public boolean okCancel(Object message) { return false; }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }

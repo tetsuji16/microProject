@@ -33,7 +33,7 @@ import com.microproject.options.ScheduleOption;
 /**
  * 
  */
-public final class Rate implements Comparable, Serializable, Cloneable {
+public final class Rate implements Comparable<Object>, Serializable, Cloneable {
 	/**
 	 * 
 	 */

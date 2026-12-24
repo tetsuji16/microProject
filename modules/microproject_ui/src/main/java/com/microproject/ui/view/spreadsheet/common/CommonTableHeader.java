@@ -26,6 +26,7 @@ package com.microproject.ui.view.spreadsheet.common;
 import java.awt.Component;
 
 import javax.swing.JLabel;
+import javax.swing.JTable;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumnModel;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -56,6 +57,18 @@ public class CommonTableHeader extends JTableHeader {
     	invalidate();//PENDING
         }
 
+	/** Gives a column heading the colors and outline of the table's current selection. */
+	public static void applySelectionStyle(JLabel label, JTable table, boolean isSelected, int column) {
+		boolean active, selected = isSelected;
+		if (table instanceof CommonSpreadSheet spreadSheet) {
+			active = spreadSheet.getActiveHeaderColumn() == column;
+			selected |= spreadSheet.isHeaderColumnHighlighted(column);
+		} else {
+			active = table != null && table.getSelectedColumn() == column;
+		}
+		FlatUiSupport.applyTableHeaderCellStyle(label, selected, active);
+	}
+
     private static final class SafeHeaderRenderer extends DefaultTableCellRenderer implements UIResource {
     	private static final long serialVersionUID = 1L;
 
@@ -63,10 +76,7 @@ public class CommonTableHeader extends JTableHeader {
 		public Component getTableCellRendererComponent(javax.swing.JTable table, Object value, boolean isSelected,
 				boolean hasFocus, int row, int column) {
 			JLabel label = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-			boolean active = table instanceof CommonSpreadSheet spreadSheet
-					? spreadSheet.getActiveHeaderColumn() == column
-					: table != null && table.getSelectedColumn() == column;
-    		FlatUiSupport.applyTableHeaderCellStyle(label, isSelected, active);
+			applySelectionStyle(label, table, isSelected, column);
     		label.setHorizontalAlignment(CENTER);
     		return label;
     	}

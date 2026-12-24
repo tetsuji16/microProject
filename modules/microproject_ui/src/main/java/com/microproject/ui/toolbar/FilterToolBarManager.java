@@ -23,12 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.toolbar;
 
-import java.awt.Component;
 import java.awt.Dimension;
 
-import javax.swing.Box;
-import javax.swing.JComponent;
-import javax.swing.JToolBar;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
@@ -36,8 +32,6 @@ import com.microproject.ui.menu.MenuManager;
 import com.microproject.node.transform.ViewConfiguration;
 
 public class FilterToolBarManager implements MenuActionConstants{
-	private MenuManager menuManager;
-	JToolBar toolBar = null;
 	public static FilterToolBarManager create(MenuManager menuManager) {
 		return new FilterToolBarManager(menuManager);
 	}
@@ -45,11 +39,8 @@ public class FilterToolBarManager implements MenuActionConstants{
 	protected TransformComboBox filtersComboBox;
 	protected TransformComboBox sortersComboBox;
 	protected TransformComboBox groupersComboBox;
-	protected Component separator1,separator2,separator3,filler;
-	
 
 	private FilterToolBarManager(MenuManager menuManager) {
-		this.menuManager = menuManager;
 		filtersComboBox=new TransformComboBox(menuManager,ACTION_CHOOSE_FILTER,TransformComboBoxModel.FILTER);
 		sortersComboBox=new TransformComboBox(menuManager,ACTION_CHOOSE_SORT,TransformComboBoxModel.SORTER);
 		groupersComboBox=new TransformComboBox(menuManager,ACTION_CHOOSE_GROUP,TransformComboBoxModel.GROUPER);
@@ -57,10 +48,6 @@ public class FilterToolBarManager implements MenuActionConstants{
 		setComboSize(sortersComboBox);
 		setComboSize(groupersComboBox);
 		
-		separator1=Box.createRigidArea(new Dimension(16,16));
-		separator2=Box.createRigidArea(new Dimension(16,16));
-		separator3=Box.createRigidArea(new Dimension(20,20));
-		filler=new Box.Filler(new Dimension(0,0),new Dimension(0,0),new Dimension(Integer.MAX_VALUE,Integer.MAX_VALUE));
 		HelpUtil.addDocHelp(filtersComboBox,"Filters");
 		HelpUtil.addDocHelp(sortersComboBox,"Sorts");
 		HelpUtil.addDocHelp(groupersComboBox,"Grouping");
@@ -74,40 +61,18 @@ public class FilterToolBarManager implements MenuActionConstants{
 		combo.setPreferredSize(size);
 	}
 	
-	public void addButtons(JComponent toolBar) {
-		toolBar.add(filler);
-		toolBar.add(filtersComboBox,"Center");
-		toolBar.add(separator1);
-		toolBar.add(sortersComboBox,"Center");
-		toolBar.add(separator2);
-		toolBar.add(groupersComboBox,"Center");
-		toolBar.add(separator3);
-		filtersComboBox.addActionListener(menuManager.getActionFromId(filtersComboBox.getActionCommand()));
-		sortersComboBox.addActionListener(menuManager.getActionFromId(sortersComboBox.getActionCommand()));
-		groupersComboBox.addActionListener(menuManager.getActionFromId(groupersComboBox.getActionCommand()));
+	private boolean boundToDocumentView;
+
+	/** The live projection owns this state; passive activation must never replay stale controls into it. */
+	public void bindDocumentView(ViewConfiguration view) {
+		boundToDocumentView = true;
+		filtersComboBox.bindDocumentView(view);
+		sortersComboBox.bindDocumentView(view);
+		groupersComboBox.bindDocumentView(view);
 	}
 
-	public void removeButtons(JComponent bar) {
-		if (bar != null) {
-			bar.remove(filler);
-			bar.remove(filtersComboBox);
-			bar.remove(separator1);
-			bar.remove(sortersComboBox);
-			bar.remove(separator2);
-			bar.remove(groupersComboBox);
-			bar.remove(separator3);
-		}
-		if (filtersComboBox != null)
-			filtersComboBox.removeActionListener(menuManager.getActionFromId(filtersComboBox.getActionCommand()));
-		if (sortersComboBox != null)
-			sortersComboBox.removeActionListener(menuManager.getActionFromId(sortersComboBox.getActionCommand()));
-		if (groupersComboBox != null)
-			groupersComboBox.removeActionListener(menuManager.getActionFromId(groupersComboBox.getActionCommand()));
-	}
-	
-	
-	
 	public void setComboBoxesViewName(String viewName){
+		boundToDocumentView = false;
 		ViewConfiguration view=ViewConfiguration.getView(viewName);
 		filtersComboBox.setView(view);
 		sortersComboBox.setView(view);
@@ -121,11 +86,13 @@ public class FilterToolBarManager implements MenuActionConstants{
 	}
 	
 	public void transformBasedOnValue() {
+		if (boundToDocumentView) return;
 		filtersComboBox.transformBasedOnValue();
 		sortersComboBox.transformBasedOnValue();
 		groupersComboBox.transformBasedOnValue();
 	}
 	public void clear() {
+		if (boundToDocumentView) return;
 		if (filtersComboBox.getItemCount() > 0)
 			filtersComboBox.setSelectedIndex(0);
 		if (sortersComboBox.getItemCount() > 0)

@@ -38,6 +38,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.TableCellEditor;
 
 import com.microproject.ui.frame.GraphicManager;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.field.Field;
 import com.microproject.i18n.Messages;
@@ -63,9 +64,11 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	public static class ExtDateField extends com.microproject.ui.dialog.util.MicroProjectDateField implements KeyboardFocusable {
 		public ExtDateField(DateFormat df) {
 			super(df);
+			useTableCellStyle();
 			addMouseListener();
 		}
 		public ExtDateField() {
+			useTableCellStyle();
 			addMouseListener();
 		}
 		private void addMouseListener() {
@@ -104,16 +107,16 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 
         dateField = new ExtDateField(format);
         dateField.setBorder(FlatUiSupport.tableEditorBorder());
-        dateField.setBackground(FlatUiSupport.tableBackground());
-        dateField.getTextField().setBackground(FlatUiSupport.tableBackground());
+        dateField.setBackground(ThemeColor.of(FlatUiSupport::tableBackground));
+        dateField.getTextField().setBackground(ThemeColor.of(FlatUiSupport::tableBackground));
         offeredDefault = value == null;
         textEdited = false;
         if (value == null) {
         	value = DateFieldSupport.defaultDateFor(field);
         }
         dateField.setValue(value);
-        dateField.getTextField().setSelectedTextColor(FlatUiSupport.tableSelectionForeground());
-        dateField.getTextField().setSelectionColor(FlatUiSupport.tableSelectionBackground());
+        dateField.getTextField().setSelectedTextColor(ThemeColor.of(FlatUiSupport::tableSelectionForeground));
+        dateField.getTextField().setSelectionColor(ThemeColor.of(FlatUiSupport::tableSelectionBackground));
         initialValue = (Date)value;
         initialFormattedText = dateField.getFormattedTextField().getText();
         // Re-formatting the offered text sets it again unchanged; typing passes through other

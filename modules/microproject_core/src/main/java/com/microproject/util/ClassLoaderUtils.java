@@ -45,7 +45,7 @@ public class ClassLoaderUtils {
 		else return transformer.transform(defaultClassLoader);
 	}
 
-	public static Class forName(String name) throws ClassNotFoundException{
+	public static Class<?> forName(String name) throws ClassNotFoundException{
 		return Class.forName(name, true, getLocalClassLoader());
 	}
 

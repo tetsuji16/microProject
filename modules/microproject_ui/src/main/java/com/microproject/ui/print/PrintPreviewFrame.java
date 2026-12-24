@@ -33,6 +33,8 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
@@ -44,13 +46,17 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.print.PageFormat;
 import java.awt.print.PrinterException;
+import java.text.NumberFormat;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.swing.Action;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JToolBar;
@@ -59,6 +65,7 @@ import javax.swing.WindowConstants;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
 
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.ClassLoaderUtils;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.menu.MenuActionConstants;
@@ -85,6 +92,11 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
    protected GraphPageable document;
    private int pageIndex = 0;
    private double zoom;
+   /** The page is as wide as the window until the user chooses a zoom. */
+   private boolean fitWidth=true;
+   private final JLabel pageStatus=new JLabel();
+   private final JLabel zoomStatus=new JLabel();
+   private static final double MIN_FIT_ZOOM=1.0, MAX_FIT_ZOOM=2.0;
 
     public PrintPreviewFrame (GraphPageable document) {
        super ();
@@ -100,6 +112,11 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
     public double getZoomY(){
     	return zoom;
     }
+
+	/** Report pages have no renderer: their size and content come from the report itself. */
+	private boolean isReport() {
+		return document.getReportPrintable() != null;
+	}
 
 	public void correctPageIndex() {
 		int pageCount=document.getNumberOfPages();
@@ -118,13 +135,19 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 				if (pageSetup!=null) pageSetup.saveDialogSettings();
 			}
 			@Override public void windowClosed(WindowEvent e) {
-				document.cleanUp();
+				document.previewClosed();
 			}
 		});
 
 		menuManager = MenuManager.getInstance(this);
 		JToolBar toolBar = menuManager.getToolBar(MenuManager.PRINT_PREVIEW_TOOL_BAR);
 		FlatUiSupport.styleToolBar(toolBar);
+		pageStatus.setName("printPreview.pageStatus");
+		zoomStatus.setName("printPreview.zoomStatus");
+		zoomStatus.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 12));
+		toolBar.add(Box.createHorizontalGlue());
+		toolBar.add(pageStatus);
+		toolBar.add(zoomStatus);
         getContentPane().add(toolBar, BorderLayout.BEFORE_FIRST_LINE);
          actionsMap.setEnabledDocumentMenuActions(true);
 
@@ -134,6 +157,11 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		FlatUiSupport.applyViewportSurface(pageScrollPane.getViewport());
 		FlatUiSupport.applyPanelSurface(pageScrollPane);
 		getContentPane().add(pageScrollPane,BorderLayout.CENTER);
+		pageScrollPane.getViewport().addComponentListener(new ComponentAdapter() {
+			@Override public void componentResized(ComponentEvent event) {
+				if (fitWidth) updatePanel();
+			}
+		});
 
 		addFormatPanel();
 		FlatUiSupport.applyWorkspaceSurface((JComponent) getContentPane());
@@ -174,7 +202,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		private static final long serialVersionUID = 7518192435006597180L;
 
 		public void actionPerformed(ActionEvent arg0) {
-			if (document.getPrintService() instanceof PDFPrintService){
+			if (!isReport() && document.getPrintService() instanceof PDFPrintService){
 				Alert.error(Messages.getString("PageSetupDialog.NotValidPrinter"),PrintPreviewFrame.this);
 				return;
 			}
@@ -199,6 +227,10 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		public void actionPerformed(ActionEvent arg0) {
 			toggleFormatPanel();
 		}
+		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
+		protected boolean allowed(boolean enable){
+			return !isReport();
+		}
 	}
 
 	protected PageSetup pageSetup;
@@ -209,9 +241,19 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		pageSetupComponent.setVisible(visible);
 	}
 	public void addFormatPanel(){
-		if (pageSetup==null){
+		// Report pages are laid out by the report: paper, orientation, margins and scaling would have no effect.
+		if (pageSetup==null && !isReport()){
 			pageSetup=PageSetup.getInstance(document);
-			pageSetupComponent=new JScrollPane(pageSetup.createContentPanel(true));
+			pageSetupComponent=new JScrollPane(pageSetup.createContentPanel(true)) {
+				private static final long serialVersionUID = 1L;
+
+				/** Leaves room for the vertical scroll bar, which must not cover the right end of the settings. */
+				@Override public Dimension getPreferredSize() {
+					Dimension size=super.getPreferredSize();
+					size.width+=getVerticalScrollBar().getPreferredSize().width;
+					return size;
+				}
+			};
 			FlatUiSupport.styleDialogComponents(pageSetupComponent);
 			FlatUiSupport.applyViewportSurface(((JScrollPane) pageSetupComponent).getViewport());
 			getContentPane().add(pageSetupComponent,BorderLayout.EAST);
@@ -289,7 +331,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		}
 		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
 		protected boolean allowed(boolean enable){
-			if (!(document instanceof GraphPageable)) return false;
+			if (isReport()) return false;
 			GraphPageable gp=document;
 			return gp.getRenderer().getParams().isSupportLeftAndRightParts();
 		}
@@ -302,7 +344,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		}
 		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
 		protected boolean allowed(boolean enable){
-			if (!(document instanceof GraphPageable)) return false;
+			if (isReport()) return false;
 			GraphPageable gp=document;
 			return gp.getRenderer().getParams().isSupportLeftAndRightParts();
 		}
@@ -367,31 +409,90 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		pagePanel.repaint();
 	}
 	protected void updateSize () {
-		ExtendedPageFormat p=document.getPageFormat();
 		Dimension d=new Dimension();
+		correctPageIndex();
+		if (fitWidth) fitPageWidth();
+		updateStatus();
+		if (isReport()) {
+			PageFormat format=document.getPageFormat(pageIndex);
+			d.setSize(format.getWidth()*zoom, format.getHeight()*zoom);
+			setPageSize(d);
+			return;
+		}
+		ExtendedPageFormat p=document.getPageFormat();
 		PageSize size=p.getSize();
 		if (p.getOrientation() == PageFormat.PORTRAIT){
 			d.setSize(Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
 		}else d.setSize(Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
-		pagePanel.setPreferredSize(d);
+		setPageSize(d);
+	}
+
+	private void fitPageWidth() {
+		if (pageScrollPane==null) return;
+		int available=pageScrollPane.getViewport().getWidth()-2*PAPER_EDGE;
+		PageFormat format=isReport()?document.getPageFormat(pageIndex):document.getPageFormat();
+		if (available>0 && format.getWidth()>0)
+			zoom=Math.max(MIN_FIT_ZOOM,Math.min(MAX_FIT_ZOOM,Math.floor(100*available/format.getWidth())/100));
+	}
+
+	private void updateStatus() {
+		pageStatus.setText(Messages.format("PrintPreviewFrame.PageStatus", String.valueOf(pageIndex+1), //$NON-NLS-1$
+			String.valueOf(Math.max(1,document.getNumberOfPages()))));
+		zoomStatus.setText(NumberFormat.getPercentInstance().format(zoom));
+	}
+
+	private void setPageSize(Dimension page) {
+		page.setSize(page.width+2*PAPER_EDGE, page.height+2*PAPER_EDGE);
+		pagePanel.setPreferredSize(page);
 		pagePanel.revalidate();
 	}
 
+	private static final int PAPER_EDGE=1;
+
+	/**
+	 * Draws one previewed page: the paper, what print and PDF output put on it, and
+	 * a frame around the paper that exists on screen only.
+	 */
+	static void renderPage(Graphics2D g2, GraphPageable document, int pageIndex, AffineTransform paper,
+			double width, double height) {
+		AffineTransform screen=g2.getTransform();
+		Color color=g2.getColor();
+		g2.transform(paper);
+		// The page itself is intentionally white: this represents printable
+		// paper, not an application surface, and must remain theme-independent.
+		g2.setColor(Color.WHITE);
+		g2.fill(new Rectangle2D.Double(0.0,0.0,width,height));
+		g2.setColor(color);
+		try {
+			document.printWithDefault(g2, pageIndex);
+		} catch (PrinterException e) {
+			logger.log(Level.WARNING, "Failed to render print preview page", e);
+		}
+		g2.setTransform(screen);
+		Rectangle bounds=paper.createTransformedShape(new Rectangle2D.Double(0.0,0.0,width,height)).getBounds();
+		// Read at paint time so the frame follows a theme change.
+		g2.setColor(FlatUiSupport.color("Component.borderColor", Color.GRAY));
+		g2.drawRect(bounds.x-PAPER_EDGE, bounds.y-PAPER_EDGE, bounds.width+PAPER_EDGE, bounds.height+PAPER_EDGE);
+	}
+
 	protected void zoomIn() {
+		fitWidth=false;
 		zoom*=1.25;
 		updatePanel();
 	}
 	protected void zoomOut() {
+		fitWidth=false;
 		zoom/=1.25;
 		updatePanel();
 	}
 	protected void zoomReset() {
+		fitWidth=false;
 		zoom=1.0;
 		updatePanel();
 	}
 
 	protected void toggleLeftView(){
-		if (document instanceof GraphPageable gp){
+		if (!isReport() && document instanceof GraphPageable gp){
 			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
 			gp.getRenderer().getParams().setLeftPartVisible(!visible);
 			if (visible) gp.getRenderer().getParams().setRightPartVisible(true);
@@ -401,7 +502,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		}
 	}
 	protected void toggleRightView(){
-		if (document instanceof GraphPageable gp){
+		if (!isReport() && document instanceof GraphPageable gp){
 			boolean visible=gp.getRenderer().getParams().isRightPartVisible();
 			gp.getRenderer().getParams().setRightPartVisible(!visible);
 			if (visible) gp.getRenderer().getParams().setLeftPartVisible(true);
@@ -412,7 +513,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 
 	protected void updateButtons(){
-		if (document instanceof GraphPageable gp){
+		if (!isReport() && document instanceof GraphPageable gp){
 
 			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
 			List<?> buttons = menuManager.getToolBarFactory().getButtonsFromId("PrintPreviewLeftView");
@@ -458,13 +559,15 @@ public PagePanel getPagePanel() {
 			double ph=size.getHeight();
 			double zX=getZoomX();
 			double zY=getZoomY();
-			ExtendedPageFormat pageFormat=document.getPageFormat();
+			correctPageIndex();
+			PageFormat pageFormat=isReport()?document.getPageFormat(pageIndex):document.getPageFormat();
 			w=pageFormat.getWidth();
 			h=pageFormat.getHeight();
 			double w_=w*zX;
 			double h_=h*zY;
-			double dw=pw>w_?(pw-w_)/2:0.0;
-			double dh=ph>h_?(ph-h_)/2:0.0;
+			// Never closer than the 1px paper edge to the panel's own edge.
+			double dw=Math.max(PAPER_EDGE,(pw-w_)/2);
+			double dh=Math.max(PAPER_EDGE,(ph-h_)/2);
 			transform=new AffineTransform(zX,0.0,0.0,zY,dw,dh);
 			return transform;
 		}
@@ -473,7 +576,7 @@ public PagePanel getPagePanel() {
 
 			super.paint (g);
 
-			setBackground(FlatUiSupport.panelBackground());
+			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 
 			Dimension size = getSize ();
 			double pw=size.getWidth();
@@ -484,29 +587,12 @@ public PagePanel getPagePanel() {
 			BufferedImage doubleBuffer = new BufferedImage (size.width, size.height, BufferedImage.TYPE_INT_RGB);
 			Graphics2D g2 = (Graphics2D) doubleBuffer.getGraphics ();
 
-			AffineTransform svgTransform=g2.getTransform();
-			Color svgColor=g2.getColor();
-
 			g2.setColor(FlatUiSupport.panelBackground());
 			g2.fill(new Rectangle2D.Double(0.0,0.0, pw,ph));
 
-			g2.transform(updateTransform());
-			// The page itself is intentionally white: this represents printable
-			// paper, not an application surface, and must remain theme-independent.
-			g2.setColor (Color.WHITE);
+			updateTransform();
+			renderPage(g2, document, pageIndex, transform, w, h);
 
-			g2.fill (new Rectangle2D.Double(0.0,0.0,w,h));
-
-			g2.setColor(svgColor);
-
-			try {
-				 correctPageIndex();
-				document.printWithDefault( g2, pageIndex);
-			} catch (PrinterException e) {
-				logger.log(Level.WARNING, "Failed to render print preview page", e);
-			}
-
-			g2.setTransform(svgTransform);
 			if (doubleBuffer != null)
 				g.drawImage (doubleBuffer, 0, 0, this);
 		}

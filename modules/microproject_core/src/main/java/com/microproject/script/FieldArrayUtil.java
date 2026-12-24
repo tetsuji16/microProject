@@ -46,7 +46,7 @@ public class FieldArrayUtil {
 		Iterator<Field> i = out.iterator();
 		while (i.hasNext()) {
 			Field f = i.next();
-			if (f.getId().equals("Field.indicators") || /*f.isGraphical() ||*/
+			if (f.getId().equals("Field.indicators") ||
 					(projectFieldArrayCategory.equals(out.getCategory())&&"Field.id".equals(f.getId())))
 				i.remove();
 

@@ -25,7 +25,6 @@ import java.util.Date;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -81,7 +80,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private final Locale previousDefault = Locale.getDefault();
 	private final Locale previousFormat = Locale.getDefault(Locale.Category.FORMAT);
 	private final Locale previousDisplay = Locale.getDefault(Locale.Category.DISPLAY);
-	private final boolean previousRibbon = Environment.isRibbonUI();
 	private final boolean previousNewLook = Environment.isNewLook();
 	private final boolean previousClient = Environment.isClientSide();
 	private final RibbonDisplayMode previousMode = RibbonDisplayPreferences.load();
@@ -126,7 +124,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		formats.setDateTimePattern(previousDateTimePattern);
 		formats.setCurrencyCode(previousCurrencyCode);
 		formats.applyFormatPreferences();
-		Environment.setRibbonUI(previousRibbon);
 		Environment.setNewLook(previousNewLook);
 		Environment.setClientSide(previousClient);
 		RibbonDisplayPreferences.save(previousMode);
@@ -352,7 +349,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		formats.applyLocalePreferences();
 		desktopStartLocale = Locale.getDefault();
 		Environment.setClientSide(true);
-		Environment.setRibbonUI(true);
 		Environment.setNewLook(true);
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
 		StandaloneDesktopTestSupport.start(
@@ -547,7 +543,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
 		@Override public int confirm(Object message) { prompts++; return answer; }
 		@Override public boolean okCancel(Object message) { return true; }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { warn(message, parent); }
 	}
 }

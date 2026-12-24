@@ -114,3 +114,6 @@ mp_clean_run.log
 /.codex-issue-regression-audit.md
 /ISSUES_TRIAGE_PLAN.md
 /STALE_FILE_AUDIT_2026-06-02.md
+
+# Local pull request body draft
+/pr-body.md

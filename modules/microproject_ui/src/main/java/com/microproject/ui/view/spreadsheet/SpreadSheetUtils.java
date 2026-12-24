@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
-import java.awt.Dimension;
 import java.util.Collection;
 import java.util.List;
 import java.util.ListIterator;
@@ -70,9 +69,9 @@ public class SpreadSheetUtils {
 		SpreadSheetFieldArray fields = (SpreadSheetFieldArray) Dictionary.get(spreadSheetCategory, Messages.getString(spreadSheetId));
 		if (fields == null) {
 			fields = new SpreadSheetFieldArray();
-			List<?> fallback = getFieldsForCategory(spreadSheetCategory);
+			List<Field> fallback = getFieldsForCategory(spreadSheetCategory);
 			if (fallback != null)
-				fields.addAll((Collection) fallback);
+				fields.addAll(fallback);
 		}
 		setFieldsAndContext(ss, cache, fields, leftAssociation);
 	}
@@ -97,7 +96,7 @@ public class SpreadSheetUtils {
 	 * @param nbVoidNodes number of trailing void rows to reserve
 	 */
 	public static void createCollectionSpreadSheet(	SpreadSheet ss
-													,Collection collection
+													,Collection<?> collection
 													//,Document document
 													,String viewId
 													,String spreadSheetCategory
@@ -114,7 +113,7 @@ public class SpreadSheetUtils {
 	}
 
 	public static void createCollectionSpreadSheet(SpreadSheet ss
-													,Collection collection
+													,Collection<?> collection
 													,String viewId
 													,SpreadSheetFieldArray fields
 													,boolean leftAssociation
@@ -133,7 +132,7 @@ public class SpreadSheetUtils {
 				Messages.getString(viewId), null);
 	}
 	public static void updateCollectionSpreadSheet(	SpreadSheet ss
-			,Collection collection
+			,Collection<?> collection
 			,NodeModelDataFactory dataFactory
 			,int nbVoidNodes) {
 
@@ -175,7 +174,6 @@ public class SpreadSheetUtils {
 		// the Resource Information "Tasks" pane has task-assignment columns while
 		// resolving assignments from a resource, and vice versa for Task Information.
 		ss.setSpreadSheetCategory(spreadSheetCategory);
-		//cache.getModel().getHierarchy().setNbEndVoidNodes(nbVoidNodes);
 		setFieldsAndContext(ss,cache,spreadSheetCategory,spreadSheetId,leftAssociation);
 		ss.setActions(actionList);
 		return ss;
@@ -202,24 +200,14 @@ public class SpreadSheetUtils {
 		final JScrollPane spreadSheetScrollPane=new JScrollPane(spreadSheet);
 		//a fix to resize column header when viewport size changes
 		spreadSheetScrollPane.getViewport().addChangeListener(new ChangeListener(){
-			private Dimension olddmain=null;
 			public void stateChanged(ChangeEvent e){
-//				Dimension dmain=spreadSheetScrollPane.getViewport().getViewSize();
-//				if (dmain.equals(olddmain)) return;
-//				olddmain=dmain;
-//				spreadSheetScrollPane.getColumnHeader().setPreferredSize(new Dimension(dmain.width,spreadSheetScrollPane.getColumnHeader().getPreferredSize().height));
-//				spreadSheetScrollPane.getColumnHeader().revalidate();
-//
 
-//				Dimension d=spreadSheetScrollPane.getColumnHeader().getPreferredSize();
-//				d.setSize(dmain.getWidth(),d.getHeight());
-//				spreadSheetScrollPane.getColumnHeader().revalidate();
 			}
 		});
 		return spreadSheetScrollPane;
 	}
 
-	public static List getFieldsForCategory(String category) {
+	public static List<Field> getFieldsForCategory(String category) {
 		if (category == null)
 			return null;
 		if (category.equals(SpreadSheetCategories.projectSpreadsheetCategory)) {

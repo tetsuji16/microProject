@@ -20,10 +20,15 @@ import com.microproject.schedule.ccpm.CriticalChainService.Analysis;
 import com.microproject.schedule.ccpm.CriticalChainService.Buffer;
 import com.microproject.schedule.ccpm.CriticalChainService.Generation;
 import com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface;
+import com.microproject.ui.util.FlatUiSupport;
 
 /** EDT-only status surface. The header consumes the finished analysis, never the live project. */
 final class CriticalChainStatusContent extends JPanel {
 	private static final long serialVersionUID = 1L;
+	private Analysis displayedAnalysis;
+
+	Analysis displayedAnalysis() { return displayedAnalysis; }
+
 	private final Generation generation = new Generation();
 
 	CriticalChainStatusContent() {
@@ -42,13 +47,15 @@ final class CriticalChainStatusContent extends JPanel {
 	}
 
 	void cancelPending() {
+		displayedAnalysis = null;
 		generation.begin();
 	}
 
 	void message(long request, String key) {
 		if (!current(request)) return;
+		displayedAnalysis = null;
 		removeAll();
-		add(new JLabel(UsabilityStrings.text(key)), BorderLayout.CENTER);
+		add(FlatUiSupport.emptyStateLabel(UsabilityStrings.text(key)), BorderLayout.CENTER);
 		revalidate();
 		repaint();
 	}
@@ -78,6 +85,7 @@ final class CriticalChainStatusContent extends JPanel {
 		heading.getAccessibleContext().setAccessibleName(UsabilityStrings.text("ccpm.summary.title"));
 		heading.getAccessibleContext().setAccessibleDescription(help);
 		removeAll();
+		displayedAnalysis = analysis;
 		add(heading, BorderLayout.NORTH);
 		add(chart, BorderLayout.CENTER);
 		revalidate();
