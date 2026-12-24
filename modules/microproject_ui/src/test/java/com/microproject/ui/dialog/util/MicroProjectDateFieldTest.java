@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -25,7 +26,11 @@ import java.util.TimeZone;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.MenuElement;
+import javax.swing.MenuSelectionManager;
 import javax.swing.UIManager;
+import javax.swing.event.MenuKeyEvent;
+import javax.swing.event.MenuKeyListener;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +76,39 @@ class MicroProjectDateFieldTest {
 		} finally {
 			TimeZone.setDefault(original);
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "Asia/Tokyo", "GMT" })
+	void arrowKeysMoveTheMarkedDayAndEnterChoosesIt(String zone) {
+		TimeZone original = TimeZone.getDefault();
+		try {
+			TimeZone.setDefault(TimeZone.getTimeZone(zone));
+			MicroProjectDateField field = new MicroProjectDateField();
+			field.setValue(GMT_DEC_10);
+			String before = field.getFormattedTextField().getText();
+			JPopupMenu popup = new JPopupMenu();
+			CalendarPanel calendar = calendarPanel(field.createCalendarPanel(popup));
+			int[] keys = { KeyEvent.VK_LEFT, KeyEvent.VK_UP, KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN, KeyEvent.VK_DOWN,
+				KeyEvent.VK_DOWN };
+			String[] days = { "2026-12-09", "2026-12-02", "2026-11-02", "2026-12-02", "2026-12-09", "2026-12-16" };
+			for (int index = 0; index < keys.length; index++) {
+				pressMenuKey(popup, keys[index]);
+				assertEquals(LocalDate.parse(days[index]), calendar.getSelectedDate());
+				assertEquals(before, field.getFormattedTextField().getText(), "moving must not change the value yet");
+			}
+			pressMenuKey(popup, KeyEvent.VK_LEFT);
+			pressMenuKey(popup, KeyEvent.VK_ENTER);
+			assertEquals(GMT_DEC_15, field.getDateValue());
+		} finally {
+			TimeZone.setDefault(original);
+		}
+	}
+
+	private static void pressMenuKey(JPopupMenu popup, int key) {
+		MenuKeyEvent event = new MenuKeyEvent(popup, KeyEvent.KEY_PRESSED, 0, 0, key, KeyEvent.CHAR_UNDEFINED,
+			new MenuElement[] { popup }, MenuSelectionManager.defaultManager());
+		for (MenuKeyListener listener : popup.getMenuKeyListeners()) listener.menuKeyPressed(event);
 	}
 
 	@Test
