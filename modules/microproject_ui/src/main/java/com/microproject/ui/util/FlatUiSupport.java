@@ -73,6 +73,7 @@ import javax.swing.plaf.UIResource;
 import javax.swing.text.JTextComponent;
 import javax.swing.plaf.FontUIResource;
 
+import com.microproject.i18n.Messages;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.MarkupEscape;
@@ -855,6 +856,11 @@ public final class FlatUiSupport {
 	public static int dialogButtonHeight() {
 		Object value = UIManager.get(THEME_KEY_PREFIX + "dialogButtonHeight");
 		return value instanceof Integer ? ((Integer) value).intValue() : 30;
+	}
+
+	/** The text of the label in front of an input field: it ends with exactly one colon, whatever the translation ends with. */
+	public static String fieldLabel(String text) {
+		return Messages.format("Format.label", text.replaceFirst("[\\s:\uFF1A]+$", "")); //$NON-NLS-1$
 	}
 
 	/**

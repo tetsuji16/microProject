@@ -129,7 +129,7 @@ public final class NewBaseCalendarDialog extends AbstractDialog {
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
-		builder.append(Messages.getString("NewBaseCalendarDialog.Name"), name); //$NON-NLS-1$
+		builder.append(FlatUiSupport.fieldLabel(Messages.getString("NewBaseCalendarDialog.Name")), name); //$NON-NLS-1$
 		builder.nextLine(2);
 		builder.add(createNewBase, cc.xyw(builder.getColumn(), builder.getRow(), 3));
 		builder.nextLine(2);

@@ -28,12 +28,14 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.util.function.BooleanSupplier;
 
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.i18n.Messages;
@@ -51,6 +53,8 @@ final class TaskDependencyPanel extends JPanel {
 			JScrollPane spreadsheetPane, SpreadSheet spreadsheet, Runnable addAction, Runnable removeAction,
 			BooleanSupplier canEdit) {
 		super(new BorderLayout(0, 4));
+		// The same margin as the other tabs, whose forms use the default dialog border.
+		setBorder(BorderFactory.createEmptyBorder(9, 9, 9, 9));
 		this.spreadsheet = spreadsheet;
 		this.canEdit = canEdit;
 
@@ -58,7 +62,7 @@ final class TaskDependencyPanel extends JPanel {
 		header.add(headerFields, BorderLayout.NORTH);
 		JPanel actions = new JPanel(new BorderLayout(8, 0));
 		actions.setOpaque(false);
-		actions.add(new JLabel(Messages.format("Format.label", Messages.getString(direction.labelKey()))),
+		actions.add(new JLabel(FlatUiSupport.fieldLabel(Messages.getString(direction.labelKey()))),
 				BorderLayout.WEST);
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 3, 0));
 		buttons.setOpaque(false);
