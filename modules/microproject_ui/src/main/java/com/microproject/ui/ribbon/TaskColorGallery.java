@@ -68,7 +68,20 @@ final class TaskColorGallery {
 				focusInvoker(popup, parentMenuPath);
 			}
 		});
+		followScreenTipStyle(popup);
 		return popup;
+	}
+
+	/** The colour names are ScreenTips of the ribbon too; the palette also serves dialogs, so only this copy follows. */
+	private static void followScreenTipStyle(java.awt.Component component) {
+		if (component instanceof javax.swing.AbstractButton button && button.getToolTipText() != null) {
+			String tip = button.getToolTipText();
+			com.microproject.ui.menu.ShortcutHints.bind(button,
+				() -> com.microproject.ui.menu.ShortcutHints.labelTip(tip));
+		}
+		if (component instanceof java.awt.Container container)
+			for (java.awt.Component child : container.getComponents())
+				followScreenTipStyle(child);
 	}
 
 	private static void focusInvoker(JPopupMenu popup, MenuElement[] parentMenuPath) {

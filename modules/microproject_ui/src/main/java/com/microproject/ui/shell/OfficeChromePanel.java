@@ -385,8 +385,9 @@ final class OfficeChromePanel extends JPanel {
 		button.setFocusPainted(true);
 		button.setRequestFocusEnabled(false); // pointer operation must not take focus from the document
 		button.putClientProperty(RibbonController.AUTO_HIDE_REVEAL_CONTROL_PROPERTY, Boolean.TRUE);
-		button.setToolTipText(chromeScreenTip(UsabilityStrings.text("chrome.ribbonDisplayOptions"),
+		ShortcutHints.bind(button, () -> chromeScreenTip(UsabilityStrings.text("chrome.ribbonDisplayOptions"),
 			WorkspaceRibbonShortcut.ACTION_ID));
+		button.getAccessibleContext().setAccessibleName(UsabilityStrings.text("chrome.ribbonDisplayOptions"));
 		JPopupMenu popup = new JPopupMenu();
 		popup.setName(RIBBON_DISPLAY_OPTIONS_POPUP_NAME);
 		var toggle = SwingRibbonFactory.createPopupToggle(button, popup, () -> showRibbonDisplayOptions(button, popup));
@@ -572,6 +573,7 @@ final class OfficeChromePanel extends JPanel {
 		AbstractButton searchButton = createGlyphButton("Search", GlyphIcon.search(), false, SEARCH_BOX_NAME + "Button");
 		searchButton.addActionListener(event -> triggerFindAction());
 		searchButton.setToolTipText(UsabilityStrings.text("chrome.search"));
+		searchButton.getAccessibleContext().setAccessibleName(UsabilityStrings.text("chrome.search"));
 		int searchButtonSize = Math.max(18, FlatUiSupport.ribbonSearchHeight() - 6);
 		searchButton.setPreferredSize(new Dimension(searchButtonSize, searchButtonSize));
 		searchButton.setMinimumSize(new Dimension(searchButtonSize, searchButtonSize));
@@ -621,13 +623,14 @@ final class OfficeChromePanel extends JPanel {
 		arrow.setPreferredSize(size);
 		arrow.setMinimumSize(size);
 		arrow.setMaximumSize(size);
-		arrow.setToolTipText(resolveTooltip(actionId));
+		ShortcutHints.bind(arrow, () -> resolveTooltip(actionId));
+		arrow.getAccessibleContext().setAccessibleName(commandName(actionId));
 		Runnable show = () -> {
 			if (body.isEnabled() && SwingRibbonFactory.prepareControlPopup(popup)) popup.show(arrow, 0, arrow.getHeight());
 		};
 		if (ownedHistory) {
 			String label = UsabilityStrings.text("RibbonTopBarUndo".equals(actionId) ? "chrome.undoHistory" : "chrome.redoHistory");
-			arrow.setToolTipText(label);
+			ShortcutHints.bind(arrow, () -> ShortcutHints.labelTip(label));
 			arrow.getAccessibleContext().setAccessibleName(label);
 			arrow.setFocusable(true);
 			arrow.setFocusPainted(true);
@@ -663,7 +666,8 @@ final class OfficeChromePanel extends JPanel {
 		button.setText("");
 		button.setName(actionId);
 		button.setActionCommand(actionId);
-		button.setToolTipText(resolveTooltip(actionId));
+		ShortcutHints.bind(button, () -> resolveTooltip(actionId));
+		button.getAccessibleContext().setAccessibleName(commandName(actionId));
 		if (menuManager != null && menuManager.getRibbonFactory() != null)
 			menuManager.getRibbonFactory().registerRibbonControl(actionId, button);
 		return button;
@@ -681,7 +685,8 @@ final class OfficeChromePanel extends JPanel {
 		OfficeIconButton button = new OfficeIconButton(resolveActionIcon(
 			"RibbonMicroProjectDocumentation", QUICK_ACCESS_ICON_SIZE, ActionIconPresentation.PRESERVE_SOURCE_COLORS), help, false);
 		button.setName(HELP_BUTTON_NAME);
-		button.setToolTipText(chromeScreenTip(help, "RibbonMicroProjectDocumentation"));
+		ShortcutHints.bind(button, () -> chromeScreenTip(help, "RibbonMicroProjectDocumentation"));
+		button.getAccessibleContext().setAccessibleName(help);
 		button.addActionListener(event -> {
 			if (helpAction != null) {
 				helpAction.run();
@@ -727,6 +732,12 @@ final class OfficeChromePanel extends JPanel {
 			return actionId;
 		}
 		return ShortcutHints.commandTip(menuManager::getStringOrNull, actionId, menuManager.getShortcut(actionId));
+	}
+
+	/** The read-out name of an icon-only button, which must not depend on its screen tip being shown. */
+	private String commandName(String actionId) {
+		String text = menuManager == null ? null : menuManager.getStringOrNull(actionId + ".text");
+		return text == null ? actionId : text.replaceFirst("(\\.\\.\\.|\u2026)$", "");
 	}
 
 	/** The screen tip of a title bar button that has its own caption but shares a command's shortcut. */
@@ -840,7 +851,8 @@ final class OfficeChromePanel extends JPanel {
 			setPreferredSize(AUTOSAVE_SIZE);
 			setMinimumSize(AUTOSAVE_SIZE);
 			setMaximumSize(AUTOSAVE_SIZE);
-			setToolTipText(UsabilityStrings.text("chrome.autoSave"));
+			ShortcutHints.bind(this, () -> ShortcutHints.labelTip(UsabilityStrings.text("chrome.autoSave")));
+			getAccessibleContext().setAccessibleName(UsabilityStrings.text("chrome.autoSave"));
 		}
 
 		@Override
