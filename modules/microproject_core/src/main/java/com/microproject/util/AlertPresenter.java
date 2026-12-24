@@ -5,7 +5,6 @@
  ******************************************************************************/
 package com.microproject.util;
 
-import java.util.Set;
 
 /**
  * Presentation boundary for alerts requested by application and domain workflows.
@@ -17,6 +16,5 @@ public interface AlertPresenter {
 	int confirmYesNo(Object message);
 	int confirm(Object message);
 	boolean okCancel(Object message);
-	String renameProject(String name, Set<String> projectNames, boolean saveAs);
 	void warnWithOnceOption(Object message, String preference, Object parent);
 }

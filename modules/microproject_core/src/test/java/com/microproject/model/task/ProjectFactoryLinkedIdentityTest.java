@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -156,7 +155,6 @@ class ProjectFactoryLinkedIdentityTest {
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warn(Object message, Object parent) { }
 		@Override public void error(Object message, Object parent) { }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 

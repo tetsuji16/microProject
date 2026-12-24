@@ -28,7 +28,6 @@ import java.util.function.Consumer;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
@@ -455,10 +454,6 @@ public class Job extends Thread {
 
 	public boolean okCancel(final String message,boolean wait){
 		return dispatchAlert(() -> Alert.okCancel(message), wait, false);
-	}
-
-	public String renameProject(final String name,final Set<String> projectNames,boolean wait,final boolean saveAs){
-		return dispatchAlert(() -> Alert.renameProject(name,projectNames,saveAs), wait, null);
 	}
 
 

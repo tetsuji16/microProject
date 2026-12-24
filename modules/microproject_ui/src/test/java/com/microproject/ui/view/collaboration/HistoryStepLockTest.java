@@ -182,7 +182,6 @@ class HistoryStepLockTest {
 		@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
 		@Override public int confirm(Object message) { return Alert.NO_OPTION; }
 		@Override public boolean okCancel(Object message) { return true; }
-		@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }

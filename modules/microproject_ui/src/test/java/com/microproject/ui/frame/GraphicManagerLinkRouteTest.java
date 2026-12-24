@@ -36,7 +36,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.swing.JPanel;
@@ -531,7 +530,6 @@ class GraphicManagerLinkRouteTest {
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warn(Object message, Object parent) { }
 		@Override public void error(Object message, Object parent) { }
-		@Override public String renameProject(String name, Set<String> names, boolean saveAs) { return null; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 

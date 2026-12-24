@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -73,7 +72,6 @@ class CollaborationHelperTest {
 			@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
 			@Override public int confirm(Object message) { return Alert.NO_OPTION; }
 			@Override public boolean okCancel(Object message) { return true; }
-			@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 			@Override public void warnWithOnceOption(Object message, String preference, Object warningParent) { }
 		});
 		Environment.setClientSide(true);
@@ -108,7 +106,6 @@ class CollaborationHelperTest {
 			@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
 			@Override public int confirm(Object message) { return Alert.NO_OPTION; }
 			@Override public boolean okCancel(Object message) { return true; }
-			@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 			@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 		});
 		Environment.setClientSide(true);
