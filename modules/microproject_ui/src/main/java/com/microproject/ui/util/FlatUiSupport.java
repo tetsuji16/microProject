@@ -500,10 +500,11 @@ public final class FlatUiSupport {
 		if (button == null) {
 			return;
 		}
-		// FlatLaf paints pressed and selected buttons in its own colors unless the button names others.
+		// FlatLaf paints hovered, pressed and selected buttons in its own colors unless the button names others.
 		if (isRibbonCommandButton(button))
 			button.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE, String.format(
-				"selectedBackground: #%06x; pressedBackground: #%06x",
+				"hoverBackground: #%06x; selectedBackground: #%06x; pressedBackground: #%06x",
+				commandButtonHoverBackground(button).getRGB() & 0xffffff,
 				commandButtonSelectedBackground(button).getRGB() & 0xffffff,
 				commandButtonPressedBackground(button).getRGB() & 0xffffff));
 		Color fill = resolveCommandButtonBackground(button);

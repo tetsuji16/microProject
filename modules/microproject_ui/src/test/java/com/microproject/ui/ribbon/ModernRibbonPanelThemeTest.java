@@ -176,9 +176,12 @@ class ModernRibbonPanelThemeTest {
 			@Override public void close() { }
 		};
 		Logger flatLaf = Logger.getLogger(com.formdev.flatlaf.FlatLaf.class.getName());
+		javax.swing.LookAndFeel original = javax.swing.UIManager.getLookAndFeel();
 		flatLaf.addHandler(handler);
 		try {
 			SwingUtilities.invokeAndWait(() -> {
+				// The product's look and feel: another one ignores the button style and hides the problem.
+				if (dark) com.formdev.flatlaf.FlatDarkLaf.setup(); else com.formdev.flatlaf.FlatLightLaf.setup();
 				if (dark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
 				JPanel host = createRibbonHost(new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(),
 					MenuDefinitionSupport.ribbonBundles(Locale.ROOT)));
@@ -202,6 +205,7 @@ class ModernRibbonPanelThemeTest {
 			});
 		} finally {
 			flatLaf.removeHandler(handler);
+			javax.swing.UIManager.setLookAndFeel(original);
 		}
 		assertEquals(List.of(), records.stream().map(record -> String.valueOf(record.getThrown())).toList());
 	}
