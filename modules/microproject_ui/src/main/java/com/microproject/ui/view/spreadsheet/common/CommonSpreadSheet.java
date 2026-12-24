@@ -2158,6 +2158,29 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	/**
+	 * Whether the header of a view column shows as selected. A plain click selects the complete
+	 * row internally but highlights only the clicked column; a range of cells highlights every
+	 * column it covers, as the row numbers do.
+	 */
+	public boolean isHeaderColumnHighlighted(int column) {
+		if (getActiveHeaderColumn() == column)
+			return true;
+		return !headerColumnSelectionActive && !rowHeaderSelectionActive && hasSelectionModel()
+			&& (getSelection().hasExplicitCellRange() || getSelectedColumnCount() < getColumnCount())
+			&& isColumnSelected(column);
+	}
+
+	/** The view row whose number carries the outline: the active cell's row, or else the first selected row. */
+	public int getActiveHeaderRow() {
+		if (!headerColumnSelectionActive && !rowHeaderSelectionActive && hasSelectionModel()) {
+			int activeRow = getSelection().getActiveRow();
+			if (activeRow >= 0 && activeRow < getRowCount())
+				return activeRow;
+		}
+		return getSelectedRow();
+	}
+
+	/**
 	 * Resolves the view column belonging to the current cell.  A task-cell
 	 * click selects the complete row, so JTable's selected-column lead is not a
 	 * reliable current-cell coordinate in that state.  The active cell is the

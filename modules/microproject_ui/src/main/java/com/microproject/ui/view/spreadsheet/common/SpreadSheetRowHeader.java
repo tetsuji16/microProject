@@ -78,6 +78,11 @@ public class SpreadSheetRowHeader extends JTable {
 			KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0));
 	}
 
+	/** The row whose number carries the outline of the active cell. */
+	public int getActiveRow() {
+		return table == null ? getSelectedRow() : table.getActiveHeaderRow();
+	}
+
 	private boolean followsMeasuredHeight() {
 		return table != null && table.getRowCount() == getRowCount()
 				&& (table instanceof SpreadSheet sheet && sheet.hasMeasuredRowHeights()
