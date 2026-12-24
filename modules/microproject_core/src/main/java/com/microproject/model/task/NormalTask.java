@@ -2065,21 +2065,25 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	/**
-	 * Whether late dates measure the task with its gaps. A task that takes its current dates from the late
-	 * schedule (ALAP, or any but ASAP when scheduling from the finish) is left out: its gaps are not
-	 * relocated with its start, so a longer late span would move the task itself.
+	 * Whether the offset from this date is the span of the task with its gaps. That holds for late dates, which
+	 * the backward pass keeps negative, and for a start taken from a required finish (FNET, FNLT, FF, SF).
+	 * A task that takes its current dates from the late schedule (ALAP, or any but ASAP when scheduling from
+	 * the finish) is left out of the late dates: its gaps are not relocated with its start, so a longer late
+	 * span would move the task itself. A started task keeps its start, so only its remaining work is measured.
 	 */
-	private boolean includesSplitGapsInLateDates() {
-		return !taskSplitIntervals.isEmpty() && getStart() > 0L && getProject().isForward() != isReverseScheduled();
+	private boolean offsetsBySplitSpan(long date, boolean ahead) {
+		if (taskSplitIntervals.isEmpty() || getStart() <= 0L) return false;
+		return date < 0L ? getProject().isForward() != isReverseScheduled()
+			: !ahead && getPercentComplete() == 0.0d;
 	}
 
 	/**
-	 * Converts between late start and late finish, which the backward pass holds as negative dates. The gaps
-	 * keep their working time wherever the task starts, so the span from the current start applies.
+	 * Moves a date by the span of the task from its current start to the given finish. The gaps keep their
+	 * working time wherever the task starts, so the span from the current start applies to every date.
 	 */
-	private long offsetLateDate(WorkCalendar calendar, long lateDate, long finish, boolean ahead, boolean useSooner) {
+	private long offsetBySplitSpan(WorkCalendar calendar, long date, long finish, boolean ahead, boolean useSooner) {
 		long span = calendar.compare(finish, getStart(), false);
-		return calendar.add(lateDate, ahead ? span : -span, useSooner);
+		return calendar.add(date, ahead ? span : -span, useSooner);
 	}
 
 	/** The finish of a flat assignment contour once the gaps held by the task are added to it. */
@@ -2219,10 +2223,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				start = getEffectiveWorkCalendar().add(start, Duration.millis(getActualDuration()), useSooner);
 			if (ahead && startDate >= 0 && (!taskSplitIntervals.isEmpty() || splitRelocation != null))
 				return addWorkAroundSplits(start, d, useSooner);
-			if (startDate < 0L && includesSplitGapsInLateDates()) {
+			if (offsetsBySplitSpan(startDate, ahead)) {
 				WorkCalendar calendar = getEffectiveWorkCalendar();
 				long finish = addWorkAroundAnchoredGaps(getStart(), getStart(), getDurationMillis(), true, taskSplitIntervals);
-				return offsetLateDate(calendar, startDate, finish, ahead, useSooner);
+				return offsetBySplitSpan(calendar, startDate, finish, ahead, useSooner);
 			}
 			return getEffectiveWorkCalendar().add(start, d, useSooner);
 		}
@@ -2237,12 +2241,12 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			result = ahead ? 0 : Long.MAX_VALUE;
 		boolean holdsSplitGaps = (!taskSplitIntervals.isEmpty() || splitRelocation != null)
 			&& !isSubproject() && !Duration.isElapsed(getRawDuration());
-		boolean lateAroundSplits = startDate < 0L && holdsSplitGaps && includesSplitGapsInLateDates();
+		boolean bySplitSpan = holdsSplitGaps && offsetsBySplitSpan(startDate, ahead);
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
 			long offsetDate;
-			if (lateAroundSplits && hasFlatContour(assignment))
-				offsetDate = offsetLateDate(assignment.getEffectiveWorkCalendar(), startDate,
+			if (bySplitSpan && hasFlatContour(assignment))
+				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
 					finishAroundSplits(assignment, getStart(), getStart(), true), ahead, useSooner);
 			else if (ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment))
 				offsetDate = finishAroundSplits(assignment, startDate, dependencyDate, useSooner);
