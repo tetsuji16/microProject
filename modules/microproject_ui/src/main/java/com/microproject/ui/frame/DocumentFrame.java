@@ -2053,6 +2053,8 @@ public class DocumentFrame extends NamedFrame implements
 		CommonSpreadSheet topSpreadSheet=getTopSpreadSheet();
 		if (topSpreadSheet!=null)
 			topSpreadSheet.finishCurrentOperations();
+		if (activeTopView instanceof GanttView gantt && gantt.getGantt() != null)
+			gantt.getGantt().finishDrawingText();
 	}
 
 	/** Actual projection for this top pane. Task Sheet and Tracking share its Gantt model. */
