@@ -8,6 +8,7 @@ This file holds the rules that apply to every task. Open the others when the tas
 |---|---|
 | Implement an issue | `.claude/skills/implement-issue/SKILL.md` (a plain file; any tool can read it) |
 | Write or triage an issue | `docs/issue-authoring.md` |
+| Finish or merge PRs, prepare a release, clean up worktrees, review recent agent work | the skill in `.claude/skills/`: `land-prs`, `prepare-release`, `clean-worktrees`, `review-agent-work` |
 | Long, multi-session, or parent issue; closing an issue | `docs/issue-execution.md` |
 | Microsoft Project behavior, ribbon, shortcuts, dependencies, running the app, packaging | the matching section of `docs/agent-workflows.md` |
 | Choose tests | `TEST_PLAN.md` section 1.3, `docs/test-strategy.md` |
