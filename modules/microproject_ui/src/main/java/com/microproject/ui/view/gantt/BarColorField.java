@@ -23,14 +23,15 @@
  *******************************************************************************/
 package com.microproject.ui.view.gantt;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.Locale;
 
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
@@ -78,7 +79,7 @@ public final class BarColorField extends JPanel {
 
 	public BarColorField(Component parent, Integer rgb, Integer automaticRgb, String colorRoleKey,
 			Runnable changeListener) {
-		super(new BorderLayout(4, 0));
+		super(new FlowLayout(FlowLayout.LEADING, 0, 0));
 		this.changeListener = changeListener;
 		this.automaticRgb = automaticRgb == null ? DEFAULT_BAR_RGB : automaticRgb & 0x00FFFFFF;
 		colorRole = Messages.getString(colorRoleKey);
@@ -94,9 +95,12 @@ public final class BarColorField extends JPanel {
 		automatic.getAccessibleContext().setAccessibleName(automaticDescription());
 		automatic.getAccessibleContext().setAccessibleDescription(automaticDescription());
 		automatic.addActionListener(e -> automaticToggled());
-		add(swatch, BorderLayout.WEST);
-		add(label, BorderLayout.CENTER);
-		add(automatic, BorderLayout.EAST);
+		// Automatic stays right next to the swatch it belongs to; the code of a chosen color comes after them.
+		add(swatch);
+		add(Box.createHorizontalStrut(6));
+		add(automatic);
+		add(Box.createHorizontalStrut(6));
+		add(label);
 		setOpaque(false);
 		setRgb(rgb);
 		initialized = true;
@@ -189,7 +193,7 @@ public final class BarColorField extends JPanel {
 	/**
 	 * Builds the three-column grid (start / middle / end) used to display the bar
 	 * colors. This mirrors the proven {@code GanttBarFormatDialog.FormatPanel}
-	 * layout (centered column headers over each color field), so the Task
+	 * layout (each column header starts above its color swatch), so the Task
 	 * Information dialog and the Format Bar dialog render identically. Returns a
 	 * panel whose three color fields are laid out in a single nested grid.
 	 */
@@ -207,12 +211,8 @@ public final class BarColorField extends JPanel {
 		return panel;
 	}
 
-	private static JLabel centeredLabel(String key) {
-		return new JLabel(Messages.getString(key), JLabel.CENTER);
-	}
-
 	private static JLabel labeledHeader(String key, BarColorField field) {
-		JLabel header = centeredLabel(key);
+		JLabel header = new JLabel(Messages.getString(key));
 		header.setLabelFor(field.getSwatchButton());
 		return header;
 	}
@@ -228,7 +228,7 @@ public final class BarColorField extends JPanel {
 		constraints.weightx = weightX;
 		constraints.fill = GridBagConstraints.HORIZONTAL;
 		constraints.anchor = GridBagConstraints.WEST;
-		constraints.insets = new Insets(4, x == 0 ? 0 : 6, 4, 0);
+		constraints.insets = new Insets(4, x == 0 ? 0 : x == 1 ? 8 : 24, 4, 0);
 		return constraints;
 	}
 }
