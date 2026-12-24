@@ -264,7 +264,9 @@ class RibbonTabGuiAcceptanceTest {
 		});
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
-		clickRibbonTab(robot, host, "TaskRibbonTask");
+		// Below about 1000 px the Task groups with split buttons collapse; the View tab still shows some directly.
+		String splitTab = onEdt(frame::getWidth) < 1000 ? "ViewRibbonTask" : "TaskRibbonTask";
+		clickRibbonTab(robot, host, splitTab);
 		// The groups are laid out once more after the tab is shown, so wait for the button itself.
 		AbstractButton[] found = new AbstractButton[1];
 		GuiAcceptanceSupport.await(() -> {
@@ -274,7 +276,7 @@ class RibbonTabGuiAcceptanceTest {
 				throw new AssertionError(failure);
 			}
 			return found[0] != null;
-		}, "Task tab must expose a direct split button");
+		}, splitTab + " must expose a direct split button");
 		AbstractButton body = found[0];
 		AbstractButton arrow = (AbstractButton) body.getClientProperty(RibbonControlPopups.ARROW_BUTTON_PROPERTY);
 		assertNotNull(arrow, "the split button must have a separate disclosure target");
