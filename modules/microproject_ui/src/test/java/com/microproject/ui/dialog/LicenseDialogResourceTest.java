@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -35,6 +36,8 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 
 import javax.swing.JComponent;
@@ -43,6 +46,10 @@ import javax.swing.JScrollPane;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.plaf.ColorUIResource;
+import javax.swing.text.GlyphView;
+import javax.swing.text.View;
+import javax.swing.text.html.HTML;
 
 import org.junit.jupiter.api.Test;
 
@@ -110,6 +117,45 @@ class LicenseDialogResourceTest {
 		container.doLayout();
 		for (Component child : container.getComponents())
 			if (child instanceof Container nested) layoutTree(nested);
+	}
+
+	@Test
+	void openSourceNoticesTakeTheirTextColorFromTheTheme() throws Exception {
+		URL url = getClass().getClassLoader().getResource("license/third-party/index.html");
+		SwingUtilities.invokeAndWait(() -> {
+			Object foreground = UIManager.get("Label.foreground");
+			Object background = UIManager.get("Panel.background");
+			try {
+				// A dark theme: any color written into the page would stay dark on the dark surface.
+				UIManager.put("Label.foreground", new ColorUIResource(0xEEEEEE));
+				UIManager.put("Panel.background", new ColorUIResource(0x303030));
+				JEditorPane pane = LicenseDialog.createEditorPane(url);
+				pane.setForeground(new Color(0xEEEEEE));
+				View root = pane.getUI().getRootView(pane);
+				root.setSize(690, 2000); // lays the text out into glyph runs
+				List<String> dark = new ArrayList<>();
+				int runs = collectDarkText(root, dark);
+				assertTrue(runs > 100, "text runs checked: " + runs);
+				assertEquals(List.of(), dark);
+			} finally {
+				UIManager.put("Label.foreground", foreground);
+				UIManager.put("Panel.background", background);
+			}
+		});
+	}
+
+	private static int collectDarkText(View view, List<String> dark) {
+		int runs = 0;
+		if (view instanceof GlyphView glyphs && !glyphs.getElement().getAttributes().isDefined(HTML.Tag.A)) {
+			String text = glyphs.getText(glyphs.getStartOffset(), glyphs.getEndOffset()).toString().strip();
+			Color color = glyphs.getForeground();
+			runs++;
+			if (!text.isEmpty() && color.getRed() + color.getGreen() + color.getBlue() < 3 * 0x90)
+				dark.add(text);
+		}
+		for (int i = 0; i < view.getViewCount(); i++)
+			runs += collectDarkText(view.getView(i), dark);
+		return runs;
 	}
 
 	@Test
@@ -195,7 +241,7 @@ class LicenseDialogResourceTest {
 
 	private static String documentText(JEditorPane pane) {
 		try {
-			return pane.getDocument().getText(0, pane.getDocument().getLength()).replaceAll("\\s+", "");
+			return pane.getDocument().getText(0, pane.getDocument().getLength()).replace('\u00a0', ' ').replaceAll("\\s+", "");
 		} catch (javax.swing.text.BadLocationException invalid) {
 			throw new AssertionError(invalid);
 		}

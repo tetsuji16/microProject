@@ -24,6 +24,7 @@
 package com.microproject.ui.dialog;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Frame;
@@ -43,7 +44,9 @@ import javax.swing.event.HyperlinkEvent;
 import javax.swing.event.HyperlinkListener;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.Document;
+import javax.swing.text.html.HTMLDocument;
 import javax.swing.text.html.HTMLEditorKit;
+import javax.swing.text.html.StyleSheet;
 
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
@@ -125,9 +128,31 @@ public final class LicenseDialog extends AbstractDialog {
 				Document document = super.createDefaultDocument();
 				if (document instanceof AbstractDocument loaded)
 					loaded.setAsynchronousLoadPriority(-1);
+				if (document instanceof HTMLDocument html)
+					addThemeColors(html.getStyleSheet());
 				return document;
 			}
 		});
+	}
+
+	/** The pages name no colors of their own: list rules and version text follow the current theme. */
+	private static void addThemeColors(StyleSheet styles) {
+		Color text = UIManager.getColor("Label.foreground"); //$NON-NLS-1$
+		Color surface = UIManager.getColor("Panel.background"); //$NON-NLS-1$
+		styles.addRule("td { border-color: " + hex(mix(text, surface, 0.25f)) + " }"); //$NON-NLS-1$ //$NON-NLS-2$
+		String muted = " { color: " + hex(mix(text, surface, 0.8f)) + " }"; //$NON-NLS-1$ //$NON-NLS-2$
+		styles.addRule(".modules" + muted); //$NON-NLS-1$
+		styles.addRule(".version" + muted); //$NON-NLS-1$
+	}
+
+	private static Color mix(Color front, Color back, float share) {
+		return new Color(Math.round(front.getRed() * share + back.getRed() * (1 - share)),
+			Math.round(front.getGreen() * share + back.getGreen() * (1 - share)),
+			Math.round(front.getBlue() * share + back.getBlue() * (1 - share)));
+	}
+
+	private static String hex(Color color) {
+		return String.format("#%06x", color.getRGB() & 0xffffff); //$NON-NLS-1$
 	}
 
 	static void configureReadableHtml(JEditorPane pane) {
