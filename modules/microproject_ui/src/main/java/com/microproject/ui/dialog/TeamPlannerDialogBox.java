@@ -69,6 +69,7 @@ import javax.swing.ToolTipManager;
 import com.microproject.configuration.Configuration;
 import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
+import com.microproject.options.EditOption;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.model.resource.Resource;
@@ -304,8 +305,6 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private int heatRow = 1;
 		private long heatPeriod;
 		private final TeamPlannerService service = new TeamPlannerService();
-		private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("MMM d")
-			.withZone(ZoneOffset.UTC);
 		private final LinkedHashMap<Rectangle, TeamPlannerService.Slot> hitAreas = new LinkedHashMap<>();
 		private List<Resource> rows = List.of();
 		private List<TeamPlannerService.Slot> slots = List.of();
@@ -436,7 +435,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			List<Resource> resources = new ArrayList<>(project.getResourcePool().getResourceList().size() + 1);
 			resources.add(ResourceImpl.getUnassignedInstance());
 			for (Resource resource : project.getResourcePool().getResourceList()) {
-				if (resource.isLabor() && !resources.contains(resource)) {
+				if (resource.isLabor() && !resources.contains(resource) && !TeamPlannerService.isUnassignedPlaceholder(resource)) {
 					resources.add(resource);
 				}
 			}
@@ -459,6 +458,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			revalidate();
 			repaint();
 		}
+
+		List<Resource> rows() { return rows; }
 
 		List<Task> selectedTasks() { return new ArrayList<>(selection); }
 
@@ -802,12 +803,13 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			}
 			Project sourceProject = slot.task().getOwningProject();
 			String source = sourceProject == null ? null : sourceProject.getName();
+			java.text.DateFormat dates = EditOption.getInstance().getShortDateFormat();
 			return "<html><b>" + MarkupEscape.escapeHtml(slot.task().getName()) + "</b><br>"
-				+ (source == null || source.isBlank() ? "" : "Project: " + MarkupEscape.escapeHtml(source) + "<br>")
-				+ dateFormat.format(Instant.ofEpochMilli(slot.start())) + " – "
-				+ dateFormat.format(Instant.ofEpochMilli(slot.end())) + "<br>"
-				+ Math.round(slot.units() * 100D) + "% units"
-				+ (slot.overallocated() ? "<br><b>Overallocated</b>" : "") + "</html>";
+				+ (source == null || source.isBlank() ? "" : UsabilityStrings.text("team.tip.project") + " " + MarkupEscape.escapeHtml(source) + "<br>")
+				+ dates.format(new java.util.Date(slot.start())) + " – "
+				+ dates.format(new java.util.Date(slot.end())) + "<br>"
+				+ java.text.MessageFormat.format(UsabilityStrings.text("team.tip.units"), Math.round(slot.units() * 100D))
+				+ (slot.overallocated() ? "<br><b>" + UsabilityStrings.text("team.tip.overallocated") + "</b>" : "") + "</html>";
 		}
 
 		private TeamPlannerService.Slot slotAt(Point point) {

@@ -40,6 +40,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import com.microproject.model.resource.TeamPlannerService;
+import com.microproject.i18n.Messages;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.ResourceImpl;
@@ -142,6 +144,24 @@ class TeamPlannerCanvasTest {
 		assertEquals(start, f.task.getStart()); assertEquals(finish, f.task.getEnd());
 	}
 
+
+	/** Earlier versions saved the unassigned placeholder as a resource; it must not become a second row (#3113). */
+	@Test
+	void unassignedWorkHasOneRowAndTheTooltipIsTranslated() throws Exception {
+		Fixture fixture = fixture();
+		String unassigned = Messages.getString("Text.Unassigned");
+		int before = canvas(fixture).rows().size();
+		fixture.project.getResourcePool().newResourceInstance().setName(unassigned);
+		fixture.project.getResourcePool().newResourceInstance().setName("Tester");
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
+		assertEquals(before + 1, canvas.rows().size());
+		assertEquals(1, canvas.rows().stream().map(TeamPlannerService::displayName).filter(unassigned::equals).count());
+
+		String tooltip = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, findBar(canvas, "Planned work")));
+		assertTrue(tooltip.contains(UsabilityStrings.text("team.tip.project") + " team-planner-canvas"), tooltip);
+		assertTrue(tooltip.contains(com.microproject.options.EditOption.getInstance().getShortDateFormat().format(new java.util.Date(fixture.project.getStart()))), tooltip);
+		assertTrue(tooltip.contains(java.text.MessageFormat.format(UsabilityStrings.text("team.tip.units"), 100)), tooltip);
+	}
 
 	@Test
 	void theTimelineStartsAtTheCanvasLeftEdge() throws Exception {
