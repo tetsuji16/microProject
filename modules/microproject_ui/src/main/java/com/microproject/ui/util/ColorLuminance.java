@@ -30,6 +30,12 @@ public final class ColorLuminance {
 		return isDark(fill) ? Color.WHITE : Color.BLACK;
 	}
 
+	/** The WCAG contrast ratio of two colours, from 1 to 21. */
+	public static double contrast(Color first, Color second) {
+		double one = relativeLuminance(first), other = relativeLuminance(second);
+		return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+	}
+
 	/**
 	 * Returns {@code base * (1 - targetWeight) + target * targetWeight} per
 	 * channel (opaque result, weight clamped to 0..1, float arithmetic).

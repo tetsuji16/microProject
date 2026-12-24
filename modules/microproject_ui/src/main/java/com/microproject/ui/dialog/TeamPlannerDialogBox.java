@@ -294,6 +294,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private int[] rowTops = new int[0];
 		private int[] rowHeights = new int[0];
 		private final Map<TeamPlannerService.Slot, Integer> laneOf = new IdentityHashMap<>();
+		private final Map<TeamPlannerService.Slot, BarNameLayout.Name> nameOf = new IdentityHashMap<>();
+		private int contentRight;
 		private final java.util.concurrent.atomic.AtomicBoolean reloadPending = new java.util.concurrent.atomic.AtomicBoolean();
 		private final com.microproject.document.ObjectEvent.Listener modelChanged = event -> scheduleReload();
 		private final com.microproject.schedule.ScheduleEventListener scheduleChanged = event -> scheduleReload();
@@ -414,6 +416,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private void applyTimescale() {
 			heatPeriod = timescaleStart(heatPeriod, getTimescale());
 			updateHeatDescription();
+			layoutRows();
 			updatePreferredSize();
 			geometryListener.run();
 			revalidate();
@@ -472,26 +475,48 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 		private int barHeight() { return BAR_HEIGHT + (settings.getTextLines() - 1) * 13; }
 
-		/** Assigns slots to lanes (stacked when rows are expanded) and computes the row geometry. */
+		private Font nameFont() {
+			CalendarViewSettings.TextStyle text = settings.getTextStyle();
+			Font font = FlatUiSupport.uiFont();
+			if (text.size() > 0) font = font.deriveFont((float) text.size());
+			return text.bold() ? font.deriveFont(Font.BOLD) : font;
+		}
+
+		private int barWidth(TeamPlannerService.Slot slot) {
+			return Math.max(18, dateToX(slot.end()) - dateToX(slot.start()));
+		}
+
+		/** The bar and its name as painted; the name stands beside a bar that is too short for it. */
+		Map<TeamPlannerService.Slot, BarNameLayout.Name> names() { return nameOf; }
+
+		/**
+		 * Assigns slots to lanes and computes the row geometry. Bars of overlapping tasks are stacked when rows are
+		 * expanded; a name beside a bar always gets free space of its own.
+		 */
 		private void layoutRows() {
 			laneOf.clear();
+			nameOf.clear();
+			contentRight = 0;
+			FontMetrics metrics = getFontMetrics(nameFont());
 			rowTops = new int[rows.size()];
 			rowHeights = new int[rows.size()];
 			int top = 0;
 			for (int row = 0; row < rows.size(); row++) {
-				List<Long> laneEnds = new ArrayList<>();
+				List<List<BarNameLayout.Item>> lanes = new ArrayList<>();
 				for (TeamPlannerService.Slot slot : slots) {
 					if (rowOf(slot.resource()) != row) continue;
-					int lane = 0;
-					if (settings.isExpandRows()) {
-						while (lane < laneEnds.size() && laneEnds.get(lane) > slot.start()) lane++;
-					}
-					if (lane == laneEnds.size()) laneEnds.add(slot.end()); else laneEnds.set(lane, slot.end());
-					laneOf.put(slot, lane);
+					int left = dateToX(slot.start());
+					int right = left + barWidth(slot);
+					// The canvas grows with its contents, so there is always room on the right.
+					BarNameLayout.Name name = BarNameLayout.place(slot.task().getName(), metrics, left, right, 5, true,
+						settings.getTextLines(), 0, Integer.MAX_VALUE);
+					BarNameLayout.Item item = BarNameLayout.Item.of(slot.start(), slot.end(), left, right, name);
+					nameOf.put(slot, name);
+					laneOf.put(slot, BarNameLayout.addToLane(lanes, item, settings.isExpandRows()));
+					contentRight = Math.max(contentRight, item.right() + BarNameLayout.GAP);
 				}
-				int lanes = Math.max(1, laneEnds.size());
 				rowTops[row] = top;
-				rowHeights[row] = Math.max(ROW_HEIGHT, lanes * (barHeight() + 6) + 20) + (row == 0 ? 0 : heatHeight());
+				rowHeights[row] = Math.max(ROW_HEIGHT, Math.max(1, lanes.size()) * (barHeight() + 6) + 20) + (row == 0 ? 0 : heatHeight());
 				top += rowHeights[row];
 			}
 		}
@@ -537,7 +562,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 		private void updatePreferredSize() {
 			long days = Math.max(30L, (timelineEnd - timelineStart + DAY - 1L) / DAY);
-			setPreferredSize(new Dimension((int) Math.min(Integer.MAX_VALUE, days * getPixelsPerDay()),
+			setPreferredSize(new Dimension((int) Math.min(Integer.MAX_VALUE, Math.max(contentRight, days * getPixelsPerDay())),
 				rows.isEmpty() ? ROW_HEIGHT : rowTops[rows.size() - 1] + rowHeights[rows.size() - 1]));
 		}
 
@@ -699,17 +724,14 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private void paintSlots(Graphics2D g2) {
 			hitAreas.clear();
 			Font base = g2.getFont();
-			CalendarViewSettings.TextStyle text = settings.getTextStyle();
-			Font font = text.size() > 0 ? base.deriveFont((float) text.size()) : base;
-			if (text.bold()) font = font.deriveFont(Font.BOLD);
-			g2.setFont(font);
+			g2.setFont(nameFont());
 			for (TeamPlannerService.Slot slot : slots) {
 				int row = rowOf(slot.resource());
 				if (row < 0) {
 					continue;
 				}
 				int x = dateToX(slot.start());
-				int width = Math.max(18, dateToX(slot.end()) - x);
+				int width = barWidth(slot);
 				int lane = laneOf.getOrDefault(slot, 0);
 				int y = rowTops[row] + 10 + lane * (barHeight() + 6);
 				Rectangle rectangle = new Rectangle(x, y, width, barHeight());
@@ -733,12 +755,13 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					g2.setStroke(new BasicStroke(3F));
 					g2.drawRoundRect(x - 2, y - 2, width + 4, barHeight() + 4, 10, 10);
 				}
-				g2.setColor(ColorLuminance.textOn(fillOf(slot.task())));
+				BarNameLayout.Name name = nameOf.get(slot);
+				if (name == null) continue;
+				g2.setColor(name.inside() ? ColorLuminance.textOn(fillOf(slot.task())) : FlatUiSupport.tableForeground());
 				FontMetrics metrics = g2.getFontMetrics();
-				List<String> lines = TimelineDialogBox.wrap(slot.task().getName(), metrics, width - 10, settings.getTextLines());
-				int lineY = y + metrics.getAscent() + 4;
-				for (String line : lines) {
-					g2.drawString(line, x + 5, lineY);
+				int lineY = y + metrics.getAscent() + (barHeight() - name.lines().size() * metrics.getHeight()) / 2;
+				for (String line : name.lines()) {
+					g2.drawString(line, name.x(), lineY);
 					lineY += metrics.getHeight();
 				}
 			}

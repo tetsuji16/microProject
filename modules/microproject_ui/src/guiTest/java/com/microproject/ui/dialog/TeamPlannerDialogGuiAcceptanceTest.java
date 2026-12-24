@@ -159,7 +159,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		Assignment background = service.newAssignment(back, original, 1D, 0L, this);
 		Assignment foreground = service.newAssignment(front, original, 1D, 0L, this);
 		service.newAssignment(marker, destination, 1D, 0L, this);
-		back.setDuration(4 * day);
+		back.setDuration(5 * day);
+		front.setDuration(3 * day);
 		project.recalculate();
 		assertTrue(background.getStart() < foreground.getStart() && foreground.getEnd() < background.getEnd());
 		project.getUndoController().clear();
@@ -168,6 +169,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		TeamPlannerDialogBox.TeamPlannerCanvas canvas = findCanvas(dialog);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
+		// Only bars that hold their whole name lie on each other; a name beside a bar gets a lane of its own (#3170).
+		SwingUtilities.invokeAndWait(() -> dialog.setTimescale(TeamPlannerViewSettings.Timescale.DAYS));
 		robot.waitForIdle();
 		assertFalse(onEdt(() -> dialog.getSettings().isExpandRows()));
 		Point row = findSlot(canvas, "Background work");

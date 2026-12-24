@@ -35,6 +35,8 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.image.BufferedImage;
 import java.text.DateFormat;
 import java.time.LocalDate;
@@ -64,6 +66,7 @@ import com.microproject.model.task.ReversibleModelChange;
 import com.microproject.model.task.Task;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.help.HelpUtil;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
@@ -298,8 +301,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 
 	/** Renders the timeline as a picture; {@code null} when it would be too large. */
 	public BufferedImage renderPicture(PictureSize size) {
-		canvas.updatePreferredSize();
-		Dimension preferred = canvas.getPreferredSize();
+		Dimension preferred = canvas.pictureSize();
 		int width = Math.max(1, preferred.width);
 		int height = Math.max(1, preferred.height);
 		double scale = switch (size) {
@@ -370,30 +372,66 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		return font.deriveFont(style, size);
 	}
 
+	/** A task with the pixels of its bar and the place of its name; no name when it is not written at the bar. */
+	private record PlacedTask(Task task, int left, int right, BarNameLayout.Name name) { }
+
 	private final class TimelineCanvas extends JPanel {
 		private static final long serialVersionUID = 1L;
-		TimelineCanvas() { setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground)); setPreferredSize(new Dimension(900, 520)); }
+		TimelineCanvas() {
+			setBackground(ThemeColor.of(FlatUiSupport::dataSurfaceBackground));
+			setPreferredSize(new Dimension(900, 520));
+			// The room for the names, and so the number of lanes, depends on the width.
+			addComponentListener(new ComponentAdapter() {
+				@Override public void componentResized(ComponentEvent event) { updatePreferredSize(); revalidate(); }
+			});
+		}
 		void refresh() { updatePreferredSize(); revalidate(); repaint(); }
 
 		private int contentWidth() { return Math.max(300, (int) Math.round(900 * zoomSlider.getValue() / 100D)); }
 
 		/** Tasks of one timeline bar packed into lanes; a single lane when overlapped tasks are hidden. */
-		private List<List<Task>> lanesOf(List<Task> barTasks) {
-			List<List<Task>> lanes = new ArrayList<>();
+		private List<List<PlacedTask>> lanesOf(List<Task> barTasks, int width) {
+			List<List<PlacedTask>> lanes = new ArrayList<>();
+			List<List<BarNameLayout.Item>> taken = new ArrayList<>();
 			for (Task task : barTasks) {
-				if (!settings.isShowOverlapped()) {
-					if (lanes.isEmpty()) lanes.add(new ArrayList<>());
-					lanes.get(0).add(task);
-					continue;
-				}
-				List<Task> target = null;
-				for (List<Task> lane : lanes) {
-					if (lane.get(lane.size() - 1).getEnd() <= task.getStart()) { target = lane; break; }
-				}
-				if (target == null) { target = new ArrayList<>(); lanes.add(target); }
-				target.add(task);
+				PlacedTask placed = place(task, width);
+				BarNameLayout.Item item = BarNameLayout.Item.of(task.getStart(), task.getEnd(), placed.left(), placed.right(), placed.name());
+				int lane = settings.isShowOverlapped() ? BarNameLayout.addToLane(taken, item, true) : 0;
+				if (lane == lanes.size()) lanes.add(new ArrayList<>());
+				lanes.get(lane).add(placed);
 			}
 			return lanes;
+		}
+
+		private static int rightEdge(int width) { return Math.max(LEFT + 1, width - 40); }
+
+		private boolean hasProgressBar(Task task) {
+			return !task.isMilestone() && settings.isShowProgress() && task.getPercentComplete() > 0D;
+		}
+
+		/** The bar of a task and the place of its name, the one source for lanes, height and painting. */
+		private PlacedTask place(Task task, int width) {
+			long[] range = axisRange();
+			int right = rightEdge(width);
+			int x1 = position(task.getStart(), range[0], range[1], right);
+			int x2 = Math.max(x1 + 8, position(task.getEnd(), range[0], range[1], right));
+			int barLeft = x1, barRight = x2;
+			if (task.isMilestone()) {
+				int half = settings.laneHeight() / 2;
+				barLeft = x1 - half;
+				barRight = x1 + half;
+			}
+			BarNameLayout.Name name = null;
+			if (settings.isBarLabels() && !settings.isCallout(task.getUniqueId())) {
+				Color fill = barColor(task);
+				// A name across the finished and the open part must be readable on both.
+				boolean oneTextColor = !hasProgressBar(task)
+					|| ColorLuminance.textOn(fill).equals(ColorLuminance.textOn(progressColor(fill)));
+				name = BarNameLayout.place(PrivacyDisplayMode.taskName(task),
+					getFontMetrics(taskFont(styled(TimelineViewSettings.TextItem.LABEL), task)), barLeft, barRight, 8,
+					!task.isMilestone() && oneTextColor, settings.getTextLines(), 4, width - 4);
+			}
+			return new PlacedTask(task, barLeft, barRight, name);
 		}
 
 		private int lanePitch() { return settings.laneHeight() + 22 + (settings.isShowTaskDates() ? 12 : 0) + calloutExtra(); }
@@ -410,8 +448,8 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			return extra;
 		}
 
-		private int barSectionHeight(List<Task> barTasks) {
-			return AXIS_OFFSET + Math.max(1, lanesOf(barTasks).size()) * lanePitch() + BAR_TAIL;
+		private int barSectionHeight(int laneCount) {
+			return AXIS_OFFSET + Math.max(1, laneCount) * lanePitch() + BAR_TAIL;
 		}
 
 		private List<Task> tasksOfBar(int bar) {
@@ -419,9 +457,16 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		}
 
 		void updatePreferredSize() {
+			setPreferredSize(new Dimension(contentWidth(), heightFor(Math.max(contentWidth(), getWidth()))));
+		}
+
+		Dimension pictureSize() { return new Dimension(contentWidth(), heightFor(contentWidth())); }
+
+		private int heightFor(int width) {
 			int height = 20;
-			for (int bar = 0; bar < settings.getBarCount(); bar++) height += barSectionHeight(tasksOfBar(bar));
-			setPreferredSize(new Dimension(contentWidth(), Math.max(220, height)));
+			for (int bar = 0; bar < settings.getBarCount(); bar++)
+				height += barSectionHeight(lanesOf(tasksOfBar(bar), width).size());
+			return Math.max(220, height);
 		}
 
 		@Override protected void paintComponent(Graphics graphics) {
@@ -451,12 +496,14 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				if (displayedTasks().isEmpty()) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString(UsabilityStrings.text("timeline.empty"), 24, 40); return; }
 				long[] range = axisRange();
 				long min = range[0], max = range[1];
-				int right = Math.max(LEFT + 1, width - 40);
+				int right = rightEdge(width);
 				List<Task> selected = getSelectedTasks();
 				int top = 10;
 				DateFormat medium = ScheduleDateDisplay.date(DateFormat.MEDIUM);
 				for (int bar = 0; bar < settings.getBarCount(); bar++) {
 					List<Task> barTasks = tasksOfBar(bar);
+					List<List<PlacedTask>> lanes = lanesOf(barTasks, width);
+					int sectionHeight = barSectionHeight(lanes.size());
 					int axisY = top + AXIS_OFFSET - 10;
 					g.setColor(FlatUiSupport.headerForeground()); g.setStroke(new BasicStroke(2F)); g.drawLine(LEFT, axisY, right, axisY);
 					if (settings.isShowDates()) {
@@ -472,9 +519,9 @@ public final class TimelineDialogBox extends FlatLafDialog {
 						g.drawString(UsabilityStrings.text("timeline.emptyBar"), LEFT, axisY + 28);
 					}
 					int laneIndex = 0;
-					for (List<Task> lane : lanesOf(barTasks)) {
+					for (List<PlacedTask> lane : lanes) {
 						int y = axisY + 26 + laneIndex++ * lanePitch();
-						for (Task task : lane) paintTask(g, task, y, min, max, right, selected.contains(task), labelFont, dateFont);
+						for (PlacedTask placed : lane) paintTask(g, placed, y, min, max, right, selected.contains(placed.task()), labelFont, dateFont);
 					}
 					if (settings.isShowToday()) {
 						long now = DateTime.localNow();
@@ -482,11 +529,11 @@ public final class TimelineDialogBox extends FlatLafDialog {
 							int today = position(now, min, max, right);
 							g.setFont(dateFont);
 							g.setColor(FlatUiSupport.errorForeground()); g.setStroke(new BasicStroke(1.5F));
-							g.drawLine(today, axisY - 15, today, top + barSectionHeight(barTasks) - BAR_TAIL / 2);
+							g.drawLine(today, axisY - 15, today, top + sectionHeight - BAR_TAIL / 2);
 							g.drawString(UsabilityStrings.text("common.today"), today + 4, axisY - 8);
 						}
 					}
-					top += barSectionHeight(barTasks);
+					top += sectionHeight;
 				}
 			} finally { g.dispose(); }
 		}
@@ -515,12 +562,19 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			}
 		}
 
-		private void paintTask(Graphics2D g, Task task, int y, long min, long max, int right, boolean selected, Font labelFont, Font dateFont) {
+		private static Color barColor(Task task) {
+			return task.isInactiveTask() ? FlatUiSupport.disabledForeground()
+				: task.isManuallyScheduled() ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor();
+		}
+
+		private static Color progressColor(Color bar) { return bar.darker().darker(); }
+
+		private void paintTask(Graphics2D g, PlacedTask placed, int y, long min, long max, int right, boolean selected, Font labelFont, Font dateFont) {
+			Task task = placed.task();
 			int barHeight = settings.laneHeight();
 			int x1 = position(task.getStart(), min, max, right);
 			int x2 = Math.max(x1 + 8, position(task.getEnd(), min, max, right));
-			Color color = task.isInactiveTask() ? FlatUiSupport.disabledForeground()
-				: task.isManuallyScheduled() ? FlatUiSupport.accentColor().darker() : FlatUiSupport.ribbonAccentColor();
+			Color color = barColor(task);
 			g.setColor(color);
 			int top = y - barHeight / 2;
 			if (task.isMilestone()) {
@@ -528,9 +582,9 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				g.fillPolygon(new int[] { x1, x1 + half, x1, x1 - half }, new int[] { y - half, y, y + half, y }, 4);
 			} else {
 				g.fillRoundRect(x1, top, x2 - x1, barHeight, 8, 8);
-				if (settings.isShowProgress() && task.getPercentComplete() > 0D) {
+				if (hasProgressBar(task)) {
 					int done = (int) Math.round((x2 - x1) * Math.min(1D, task.getPercentComplete()));
-					g.setColor(color.darker().darker());
+					g.setColor(progressColor(color));
 					g.fillRoundRect(x1, top, Math.max(2, done), barHeight, 8, 8);
 				}
 			}
@@ -543,11 +597,12 @@ public final class TimelineDialogBox extends FlatLafDialog {
 			if (callout || settings.isBarLabels()) {
 				g.setFont(taskFont(labelFont, task));
 				FontMetrics fm = g.getFontMetrics();
-				List<String> lines = wrap(PrivacyDisplayMode.taskName(task), fm, 150, settings.getTextLines());
+				BarNameLayout.Name name = placed.name();
+				List<String> lines = callout ? wrap(PrivacyDisplayMode.taskName(task), fm, 150, settings.getTextLines()) : name.lines();
 				int textWidth = 0;
 				for (String line : lines) textWidth = Math.max(textWidth, fm.stringWidth(line));
 				int textHeight = lines.size() * fm.getHeight();
-				int textX = callout ? Math.max(LEFT, Math.min(x1, right - textWidth - 8)) : Math.min(x2 + 8, Math.max(LEFT, right - 160));
+				int textX = callout ? Math.max(LEFT, Math.min(x1, right - textWidth - 8)) : name.x();
 				int textY = callout ? below + 10 + fm.getAscent() : y - textHeight / 2 + fm.getAscent();
 				if (callout) {
 					g.setColor(FlatUiSupport.headerForeground()); g.setStroke(new BasicStroke(1F));
@@ -561,7 +616,13 @@ public final class TimelineDialogBox extends FlatLafDialog {
 					g.setColor(new Color(task.getFontBackground()));
 					g.fillRect(textX - 2, textY - fm.getAscent(), textWidth + 4, textHeight);
 				}
-				g.setColor(task.getFontColor() == null ? FlatUiSupport.tableForeground() : new Color(task.getFontColor()));
+				Color chosen = task.getFontColor() == null ? null : new Color(task.getFontColor());
+				if (!callout && name.inside() && task.getFontBackground() == null) {
+					// The bar is the background here, so a color chosen for the table may be unreadable.
+					g.setColor(chosen != null && ColorLuminance.contrast(chosen, color) >= 4.5D ? chosen : ColorLuminance.textOn(color));
+				} else {
+					g.setColor(chosen == null ? FlatUiSupport.tableForeground() : chosen);
+				}
 				int lineY = textY;
 				for (String line : lines) {
 					g.drawString(line, textX, lineY);
