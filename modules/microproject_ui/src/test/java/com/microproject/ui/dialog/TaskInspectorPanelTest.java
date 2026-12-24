@@ -137,7 +137,7 @@ class TaskInspectorPanelTest {
 			assertTrue(tracking.contains(java.text.MessageFormat.format(
 				Messages.getString("TaskInspector.ActualStartValue"), startText)), tracking);
 			assertTrue(tracking.contains(java.text.MessageFormat.format(Messages.getString("TaskInspector.ConstraintValue"),
-				task.getConstraintTypeKind(), constraintText)), tracking);
+				Messages.getString("ConstraintType.SNET"), constraintText)), tracking);
 		});
 	}
 
