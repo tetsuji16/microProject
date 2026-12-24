@@ -1247,6 +1247,117 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		verifyAndCloseDialog(robot, "File > Account > About", AboutDialog.class);
 	}
 
+	/** The rest of the keyboard-only customization journey is in PreferencesCustomizeGuiAcceptanceTest. */
+	@Test
+	void keyboardAloneOpensTheCustomizeRibbonOptionsFromTheFileTab() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+			"A desktop session is required for Robot acceptance coverage.");
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Environment.setNewLook(true);
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("microProject — keyboard options route", null);
+			manager = new GraphicManager(window);
+			window.setGraphicManager(manager);
+			manager.initView();
+			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
+			manager.setConnected(true);
+			window.setSize(1200, 700);
+			window.setLocationByPlatform(true);
+			window.setAlwaysOnTop(true);
+			window.setVisible(true);
+		});
+		GuiAcceptanceSupport.await(() -> window.isShowing(), "the project window did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+
+		// Only the title bar is clicked, so that the keys reach this window. Everything after it is the keyboard.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window, window.getRibbonPanel(), robot, true, "project window");
+
+		tapKey(robot, java.awt.event.KeyEvent.VK_ALT);
+		tapKey(robot, java.awt.event.KeyEvent.VK_F);
+		GuiAcceptanceSupport.await(() -> {
+			Component options = findNamedOnEdt(window, "officeBackstageNav-options");
+			return options != null && isShowingOnEdt(options);
+		}, "Alt, F did not open the File tab");
+		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_DOWN, window, "officeBackstageNav-options");
+		tapKey(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> {
+			Component command = findNamedOnEdt(window, "officeBackstageCommand-RibbonBackstageOptions");
+			return command != null && isShowingOnEdt(command);
+		}, "Enter did not open the Options page");
+		Component fileView = findNamedOnEdt(window, "officeBackstageView");
+		assertEquals(List.of(), unreachableBackstageCommands(), "commands of the File pages that the keyboard cannot reach");
+		// The ribbon stays behind the File view. Go all the way round in both directions.
+		for (int step = 0; step < 30; step++) {
+			if (step >= 15) robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+			tapKey(robot, java.awt.event.KeyEvent.VK_TAB);
+			if (step >= 15) robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+			Component focused = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			assertTrue(focused != null && SwingUtilities.isDescendingFrom(focused, fileView),
+				"Tab left the File view at step " + step + " for " + (focused == null ? "nothing" : focused.getName()));
+		}
+		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_TAB, window, "officeBackstageCommand-RibbonBackstageOptions");
+		DialogScreenshotArtifacts.captureScreen(window.getBounds(), "backstage-options-keyboard-focus");
+		tapKey(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> visibleDialog(PreferencesDialogBox.class) != null,
+			"the keyboard did not open the Options dialog");
+
+		PreferencesDialogBox dialog = (PreferencesDialogBox) visibleDialog(PreferencesDialogBox.class);
+		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_TAB, dialog, "preferencesCategories");
+		javax.swing.JList<?> categories = (javax.swing.JList<?>) findNamedOnEdt(dialog, "preferencesCategories");
+		String customize = com.microproject.ui.dialog.UsabilityStrings.text("preferences.customizeRibbon");
+		for (int step = 0; step < 20 && !customize.equals(categories.getSelectedValue()); step++)
+			tapKey(robot, java.awt.event.KeyEvent.VK_DOWN);
+		assertEquals(customize, categories.getSelectedValue(), "the arrow keys did not reach Customize Ribbon");
+		GuiAcceptanceSupport.await(() -> {
+			Component tree = findNamedOnEdt(dialog, "ribbonCustomizeTree");
+			return tree != null && isShowingOnEdt(tree);
+		}, "the Customize Ribbon page is not shown");
+		tapKey(robot, java.awt.event.KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> visibleDialog(PreferencesDialogBox.class) == null,
+			"Escape did not close the Options dialog");
+	}
+
+	/** Shows every File page in turn and ends on Options. */
+	private List<String> unreachableBackstageCommands() throws Exception {
+		List<String> unreachable = new ArrayList<>();
+		SwingUtilities.invokeAndWait(() -> {
+			for (String page : List.of("home", "new", "open", "info", "saveAs", "print", "export", "account", "options")) {
+				Component nav = flatten(window).stream()
+					.filter(component -> ("officeBackstageNav-" + page).equals(component.getName())).findFirst().orElse(null);
+				// A destination without a page of its own runs its command at once.
+				if (!(nav instanceof AbstractButton button)) continue;
+				button.doClick(0);
+				Component details = flatten(window).stream()
+					.filter(component -> "officeBackstageDetails".equals(component.getName())).findFirst().orElseThrow();
+				for (Component component : flatten((java.awt.Container) details))
+					if (component instanceof AbstractButton command && component.getName() != null
+						&& component.getName().startsWith("officeBackstageCommand-") && !command.isFocusable())
+						unreachable.add(page + ": " + component.getName());
+			}
+		});
+		return unreachable;
+	}
+
+	private static void tapKey(Robot robot, int keyCode) {
+		robot.keyPress(keyCode);
+		robot.keyRelease(keyCode);
+		robot.waitForIdle();
+	}
+
+	private static void tapUntilFocused(Robot robot, int keyCode, java.awt.Window root, String name) throws Exception {
+		for (int step = 0; step < 30; step++) {
+			Component target = findNamedOnEdt(root, name);
+			if (target != null && target.isFocusOwner()) return;
+			tapKey(robot, keyCode);
+		}
+		Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		throw new AssertionError("The keyboard did not reach " + name + "; focus is on "
+			+ (owner == null ? "nothing" : owner.getClass().getSimpleName() + " " + owner.getName()));
+	}
+
 	@Test
 	void robotInvokesRealFileRibbonCommandsAndOpensTheirDialogs() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
