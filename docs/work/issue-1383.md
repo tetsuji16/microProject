@@ -1,14 +1,14 @@
 # Issues #1383–#1387 — dialogs before and after the in-tree layout
 
 Issues: #1383, #1384, #1385, #1386, #1387 (parent #1381)
-Compared revision: `e3bd9abea`, the first commit of `master` that holds all five changes
+Compared revisions: `0d69729f5` (`master` on 2026-12-24, shown in the images) and `e3bd9abea` (the first commit that holds all five changes)
 
 ## What was compared
 
 | Side | Source |
 |---|---|
-| after | `e3bd9abea` as merged; 41 classes load `com.microproject.ui.layout.FormLayout` |
-| before | the same commit with only the layout imports of 42 files put back to JGoodies Forms 1.9.0; 41 classes load `com.jgoodies.forms.layout.FormLayout`, none the in-tree one |
+| after | the revision as it is; its dialogs load `com.microproject.ui.layout.FormLayout` |
+| before | the same revision with only the layout imports put back to JGoodies Forms 1.9.0; its dialogs load `com.jgoodies.forms.layout.FormLayout`, none the in-tree one |
 
 A throwaway GUI test built every target dialog on the same project, laid it out with `pack()`, and
 wrote the position, size and text of every component plus an image. Each tab of a tabbed dialog was
@@ -16,10 +16,12 @@ recorded on its own. The network boxes were recorded at seven zoom levels, for d
 
 ## Result
 
-| Language | Component trees | Images | Trees that differ | Images with a different pixel |
-|---|---|---|---|---|
-| Japanese | 181 | 181 | 0 | 0 |
-| English | 181 | 181 | 0 | 0 |
+| Revision | Language | Component trees | Images | Trees that differ | Images with a different pixel |
+|---|---|---|---|---|---|
+| `0d69729f5` | Japanese | 178 | 178 | 0 | 0 |
+| `0d69729f5` | English | 178 | 178 | 0 | 0 |
+| `e3bd9abea` | Japanese | 181 | 181 | 0 | 0 |
+| `e3bd9abea` | English | 181 | 181 | 0 | 0 |
 
 ## Images
 
@@ -38,9 +40,11 @@ the full-size images. The sheet of #1383 shows the network boxes at zoom 0 only.
 
 - `InformationDialog`, `FieldDialog`, `TaskAdvancedPanel`, `TaskResourcesPanel` and `TaskTextStylePanel` have
   no window of their own. They were compared inside the dialogs that use them.
-- `TabbedNavigation` was compared with its bottom tabs. Its top tabs cannot be built at this revision, because
-  the tool bars they show are no longer defined. The bottom panel paints no visible tab on either side, so its
-  images are blank and the comparison rests on the component positions. The class has since been removed from `master`.
+- `TabbedNavigation` has been removed from `master`, so it is not in the images. At `e3bd9abea` its bottom
+  panel was the same on both sides (3 of the 181). Its top tabs could not be built there, because the tool
+  bars they show were no longer defined.
+- `LicenseDialog` lays itself out differently since then, so its images show the current dialog on both
+  sides. At `e3bd9abea` it was compared with the layout it used then.
 - The recent-project list of the welcome dialog was emptied before the images were taken.
-- The dialogs were drawn from a test, so a list or a menu that needs a click is not shown. Labels such as
-  `!AssignmentInformationDialog.title!` were missing translations at that revision and are the same on both sides.
+- The dialogs were drawn from a test, so a list or a menu that needs a click is not shown. Labels between
+  exclamation marks come from the made-up names of the test.
