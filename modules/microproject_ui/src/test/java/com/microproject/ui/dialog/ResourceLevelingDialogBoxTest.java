@@ -162,10 +162,32 @@ class ResourceLevelingDialogBoxTest {
 				.getResourceAsStream("usability" + suffix + ".properties"), java.nio.charset.StandardCharsets.UTF_8)) {
 			bundle.load(reader);
 		}
-		for (var reason : ResourceLevelingService.ConflictReason.values()) {
-			String key = "leveling.conflict." + reason.name().toLowerCase(java.util.Locale.ROOT);
-			assertTrue(bundle.containsKey(key), key + " in usability" + suffix);
-			assertFalse(bundle.getProperty(key).isBlank(), key);
+		for (var reason : ResourceLevelingService.ConflictReason.values())
+			assertLabel(bundle, "leveling.conflict.", reason, suffix);
+		for (var value : ResourceLevelingService.Order.values()) assertLabel(bundle, "leveling.order.", value, suffix);
+		for (var value : ResourceLevelingService.Sensitivity.values()) assertLabel(bundle, "leveling.sensitivity.", value, suffix);
+	}
+
+	private static void assertLabel(java.util.Properties bundle, String prefix, Enum<?> value, String suffix) {
+		String key = prefix + value.name().toLowerCase(java.util.Locale.ROOT);
+		assertTrue(bundle.containsKey(key), key + " in usability" + suffix);
+		assertFalse(bundle.getProperty(key).isBlank(), key);
+		assertFalse(bundle.getProperty(key).equals(value.name()), key);
+	}
+
+	@Test
+	void comboItemsShowLabelsInsteadOfEnumNames() {
+		assertNoEnumNames("leveling.order.", ResourceLevelingService.Order.values());
+		assertNoEnumNames("leveling.sensitivity.", ResourceLevelingService.Sensitivity.values());
+	}
+
+	private static <E extends Enum<E>> void assertNoEnumNames(String prefix, E[] values) {
+		var renderer = ResourceLevelingDialogBox.<E>enumRenderer(prefix);
+		var list = new javax.swing.JList<>(values);
+		for (E value : values) {
+			var item = (javax.swing.JLabel) renderer.getListCellRendererComponent(list, value, 0, false, false);
+			assertFalse(item.getText().equals(value.name()), item.getText());
+			assertFalse(item.getText().startsWith(prefix), item.getText());
 		}
 	}
 

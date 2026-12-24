@@ -125,8 +125,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		bufferPercent.setValue(Integer.valueOf((int) Math.round(workingSettings.getBufferFraction() * 100D)));
 		order.setSelectedItem(workingSettings.getLevelingOrder());
 		sensitivity.setSelectedItem(workingSettings.getSensitivity());
-		sensitivity.setRenderer((list, value, index, selected, focus) -> new javax.swing.DefaultListCellRenderer().getListCellRendererComponent(
-			list, UsabilityStrings.text("leveling.sensitivity." + value.name().toLowerCase(java.util.Locale.ROOT)), index, selected, focus));
+		order.setRenderer(enumRenderer("leveling.order."));
+		sensitivity.setRenderer(enumRenderer("leveling.sensitivity."));
 		slackOnly.setSelected(workingSettings.isOnlyWithinAvailableSlack());
 		allowSplits.setSelected(workingSettings.isAllowTaskSplits());
 		levelAssignments.setSelected(workingSettings.isLevelAssignments());
@@ -146,6 +146,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		buildUi();
 		preview();
 		installPreviewInvalidation();
+	}
+
+	/** Shows the bundle label {@code prefix + name} of a combo box value instead of its enum name. */
+	static <E extends Enum<E>> javax.swing.ListCellRenderer<E> enumRenderer(String prefix) {
+		return (list, value, index, selected, focus) -> new javax.swing.DefaultListCellRenderer().getListCellRendererComponent(
+			list, UsabilityStrings.text(prefix + value.name().toLowerCase(java.util.Locale.ROOT)), index, selected, focus);
 	}
 
 	// The spinner model is not updated while the user types. Never silently revert
@@ -607,7 +613,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	static final class UnresolvedTableModel extends AbstractTableModel {
 		private static final long serialVersionUID = 1L;
 		static final int REASON_COLUMN = 2;
-		private static final String[] COLUMN_KEYS = { "leveling.conflictResource", "common.task", "leveling.conflictReason" };
+		private static final String[] COLUMN_KEYS = { "common.resource", "common.task", "leveling.conflictReason" };
 		/** Rows keep the resource and task objects, not only their names. */
 		private List<ResourceLevelingService.Conflict> rows = List.of();
 
