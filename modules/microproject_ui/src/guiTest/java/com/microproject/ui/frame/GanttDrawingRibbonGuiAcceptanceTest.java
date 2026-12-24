@@ -48,6 +48,57 @@ import com.microproject.ui.view.model.cache.GraphicNode;
 class GanttDrawingRibbonGuiAcceptanceTest {
 	private static final int FILL = 0xff80ddd6;
 
+	/** Insert stays in the typed text, and Ctrl+S saves it even though nothing else changed (#3191). */
+	@Test
+	void insertStaysInTheTextAndSaveKeepsIt(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var project = project("Drawing text");
+		var task = addTasks(project);
+		Path file = folder.resolve("drawing-text.mpo");
+		try (var out = Files.newOutputStream(file)) {
+			assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(project, out));
+		}
+		project.setFileName(file.toString());
+		try (var app = GuiProjectWindow.open(project)) {
+			var frame = app.manager().getCurrentFrame();
+			var chart = frame.getGanttView().getGantt();
+			selectTask(app, frame, chart, task);
+			openFormatTab(app);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> command(app, "RibbonDrawTextBox").isEnabled()), "text box tool not enabled");
+			onEdt(() -> { project.markSaved(); return null; });
+			Rectangle region = onEdt(() -> area(chart, task));
+			assertNotNull(region, "the chart must show free space right of the task bar");
+			Point origin = onEdt(chart::getLocationOnScreen);
+			int x = origin.x + region.x + 6, y = origin.y + region.y + 3;
+			int rows = onEdt(() -> chart.getCache().getSize());
+			int tasks = project.getTasks().size();
+
+			drawTextBox(app, chart, x, y, y + 14);
+			key(app.robot(), KeyEvent.VK_A);
+			key(app.robot(), KeyEvent.VK_INSERT);
+			key(app.robot(), KeyEvent.VK_B);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> textEditor(chart) != null && "ab".equals(textEditor(chart).getText())),
+					"typing did not stay in the text box");
+			assertEquals(tasks, project.getTasks().size(), "Insert added a task while a drawing text was typed");
+			assertEquals(rows, onEdt(() -> chart.getCache().getSize()));
+
+			ctrl(app.robot(), KeyEvent.VK_S);
+			GuiAcceptanceSupport.await(() -> savedDrawingTexts(file).equals(java.util.List.of("ab")),
+					"Ctrl+S did not save the typed text");
+		}
+	}
+
+	private static java.util.List<String> savedDrawingTexts(Path file) {
+		try (var in = Files.newInputStream(file)) {
+			var opened = new com.microproject.exchange.MpoFileImporter().loadProject(in);
+			var drawings = opened.findGanttDrawings();
+			return drawings == null ? java.util.List.of()
+					: drawings.getDrawings().stream().map(GanttDrawing::text).toList();
+		} catch (Exception stillBeingWritten) {
+			return java.util.List.of();
+		}
+	}
+
 	@Test
 	void ribbonRectangleIsDrawnSelectedMovedAndDeletedAndCancelLeavesNothing() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());

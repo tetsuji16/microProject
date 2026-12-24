@@ -5465,6 +5465,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame origin = getCurrentFrame();
 		Project project = origin == null ? null : origin.getProject();
 		if (project == null || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		// Text still being typed into a chart drawing belongs to what is saved; a button that takes no focus
+		// does not commit it on its own.
+		if (origin.getActiveTopView() instanceof GanttView gantt && gantt.getGantt() != null)
+			gantt.getGantt().finishDrawingText();
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
 		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
