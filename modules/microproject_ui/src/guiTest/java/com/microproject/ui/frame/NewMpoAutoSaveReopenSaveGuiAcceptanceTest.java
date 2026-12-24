@@ -131,7 +131,17 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 		pressCtrl(robot, KeyEvent.VK_Z);
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == 0L), "Ctrl+Z did not undo the lag");
 		pressCtrl(robot, KeyEvent.VK_Y);
-		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == DAY), "Ctrl+Y did not redo the lag");
+		try {
+			GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> lag(third) == DAY), "Ctrl+Y did not redo the lag");
+		} catch (AssertionError notRedone) {
+			throw new AssertionError(notRedone.getMessage() + "; " + onEdt(() -> {
+				var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				var undo = third.getUndoController();
+				return "lag=" + lag(third) + " canUndo=" + undo.canUndo() + " canRedo=" + undo.canRedo()
+					+ " undo=" + undo.getUndoNames(5) + " redo=" + undo.getRedoNames(5) + " active=" + window.isActive()
+					+ " focusOwner=" + focus.getFocusOwner() + " dialog=";
+			}) + visibleDialogText(), notRedone);
+		}
 		assertEquals(laggedStart, (long) onEdt(() -> task(third, "Implementation").getStart()));
 
 		// 4. AutoSave fires while the lag is unsaved: the same call its timer makes.

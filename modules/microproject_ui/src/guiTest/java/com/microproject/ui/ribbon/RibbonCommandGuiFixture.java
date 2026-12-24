@@ -414,8 +414,36 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 			robot.waitForIdle();
 		}
-		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == row,
-			"a physical click did not select row " + row + " of the task table");
+		try {
+			GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == row,
+				"a physical click did not select row " + row + " of the task table");
+		} catch (AssertionError unselected) {
+			Rectangle cell = cellOnScreen(sheet, row);
+			throw new AssertionError(unselected.getMessage() + "; " + describeInput(sheet, new Point(cell.x, cell.y)), unselected);
+		}
+	}
+
+	/** What a physical click at {@code point} meets: the windows, the sheet and the focus. */
+	private String describeInput(SpreadSheet sheet, Point point) throws Exception {
+		return onEdt(() -> {
+			var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			StringBuilder text = new StringBuilder("point=" + point.x + "," + point.y
+				+ " screen=" + java.awt.Toolkit.getDefaultToolkit().getScreenSize()
+				+ " window=" + window.getBounds() + " active=" + window.isActive()
+				+ " sheetShowing=" + sheet.isShowing() + " visibleRect=" + sheet.getVisibleRect()
+				+ " selected=" + sheet.getSelectedRow() + " rows=" + sheet.getRowCount() + " editing=" + sheet.isEditing()
+				+ " focusOwner=" + (focus.getFocusOwner() == null ? null : focus.getFocusOwner().getClass().getName())
+				+ " view=" + manager.getTopViewId());
+			if (sheet.isShowing()) {
+				Point inWindow = new Point(point);
+				SwingUtilities.convertPointFromScreen(inWindow, window);
+				var target = SwingUtilities.getDeepestComponentAt(window, inWindow.x, inWindow.y);
+				text.append(" target=").append(target == null ? null : target.getClass().getName());
+			}
+			for (Window other : Window.getWindows())
+				if (other != window && other.isShowing()) text.append(" other=").append(other.getClass().getName()).append(other.getBounds());
+			return text.toString();
+		});
 	}
 
 	private Rectangle cellOnScreen(SpreadSheet sheet, int row) throws Exception {

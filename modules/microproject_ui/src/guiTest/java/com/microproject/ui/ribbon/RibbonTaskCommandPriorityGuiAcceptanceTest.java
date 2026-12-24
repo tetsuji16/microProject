@@ -53,7 +53,7 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 		List<String> record = new ArrayList<>();
 		List<String> failures = new ArrayList<>();
 		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
-			for (int width : WIDTHS) {
+			for (int width : widthsOnThisScreen(fixture)) {
 				resize(fixture, width);
 				assertTrue(fixture.selectTab(TASK_TAB), "the Task tab must be shown at width " + width);
 				fixture.robot.waitForIdle();
@@ -157,6 +157,15 @@ class RibbonTaskCommandPriorityGuiAcceptanceTest {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Windows does not make a window wider than the screen, so a wider width is checked at the full
+	 * screen width instead. A 1024x768 display therefore checks 1024 and 800.
+	 */
+	private static int[] widthsOnThisScreen(RibbonCommandGuiFixture fixture) throws Exception {
+		int screen = onEdt(() -> fixture.window.getGraphicsConfiguration().getBounds().width);
+		return java.util.Arrays.stream(WIDTHS).map(width -> Math.min(width, screen)).distinct().toArray();
 	}
 
 	private static void resize(RibbonCommandGuiFixture fixture, int width) throws Exception {
