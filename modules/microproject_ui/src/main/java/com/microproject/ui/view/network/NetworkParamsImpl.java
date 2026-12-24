@@ -28,7 +28,9 @@ import com.microproject.view.network.PertManualPositions;
 import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.graph.LinkRouting;
@@ -49,6 +51,9 @@ public class NetworkParamsImpl implements NetworkParams,Cloneable {
 	protected LinkRouting routing;
 	protected NetworkLayout networkLayout;
 	protected Rectangle printBounds;
+	/** Room for the outline, which is drawn on the edge of a box. */
+	private static final int NODE_EDGE=1;
+	private Supplier<List<Rectangle>> nodeBounds=List::of;
 	protected Project project;
 
 	public NetworkParamsImpl(){
@@ -161,22 +166,63 @@ public class NetworkParamsImpl implements NetworkParams,Cloneable {
 		this.printBounds = printBounds;
 	}
 
-	public int getPrintCols(){
-		return (int)Math.ceil(getDrawingBounds().getWidth()/getPrintBounds().getWidth());
-	}
-	public int getPrintRows(){
-		return (int)Math.ceil(getDrawingBounds().getHeight()/getPrintBounds().getHeight());
+	/** Tells where the boxes are, so that a page does not end inside one. */
+	public void setNodeBounds(Supplier<List<Rectangle>> nodeBounds) {
+		this.nodeBounds = nodeBounds;
 	}
 
+	public List<Rectangle> getNodeBounds() {
+		return nodeBounds.get();
+	}
+
+	public int getPrintCols(){
+		return columns(getPrintBounds().width,nodeBounds.get()).size();
+	}
+	public int getPrintRows(){
+		return rows(nodeBounds.get()).size();
+	}
+
+	/** The part of the drawing on one page, without the footer. */
 	public Rectangle getNetworkPrintBounds(int row,int col){
-		int colCount=getPrintCols();
-		int rowCount=getPrintRows();
-		int w,h;
-		if (col==colCount-1) w=getDrawingBounds().width%getPrintBounds().width;
-		else w=getPrintBounds().width;
-		if (row==rowCount-1) h=getDrawingBounds().height%getPrintBounds().height;
-		else h=getPrintBounds().height;
-		return new Rectangle(col*printBounds.width, row*printBounds.height,w,h);
+		List<Rectangle> nodes=nodeBounds.get();
+		PageSpan x=columns(getPrintBounds().width,nodes).get(col);
+		PageSpan y=rows(nodes).get(row);
+		return new Rectangle(x.start(),y.start(),x.length(),y.length());
+	}
+
+	/** Whether a page shows the box: another page shows the whole box when this one would cut it. */
+	public boolean isNodeOnPage(Rectangle node,Rectangle page){
+		return (node.width+2*NODE_EDGE>getPrintBounds().width||horizontal(page,0).contains(horizontal(node,NODE_EDGE)))
+			&&(node.height+2*NODE_EDGE>getPrintBodyHeight()||vertical(page,0).contains(vertical(node,NODE_EDGE)));
+	}
+
+	/** The narrowest page that shows the drawing in the given number of columns. */
+	public int getPageWidthForColumns(int columnCount){
+		List<Rectangle> nodes=nodeBounds.get();
+		int widest=getDrawingBounds().width;
+		int narrowest=Math.max(1,widest/Math.max(1,columnCount));
+		while (narrowest<widest){
+			int width=(narrowest+widest)/2;
+			if (columns(width,nodes).size()<=columnCount) widest=width;
+			else narrowest=width+1;
+		}
+		return widest;
+	}
+
+	private int getPrintBodyHeight(){
+		return Math.max(1,getPrintBounds().height-configuration.getPrintFooterHeight());
+	}
+	private List<PageSpan> columns(int pageWidth,List<Rectangle> nodes){
+		return PageSpan.split(getDrawingBounds().width,pageWidth,nodes.stream().map(node->horizontal(node,NODE_EDGE)).toList());
+	}
+	private List<PageSpan> rows(List<Rectangle> nodes){
+		return PageSpan.split(getDrawingBounds().height,getPrintBodyHeight(),nodes.stream().map(node->vertical(node,NODE_EDGE)).toList());
+	}
+	private static PageSpan horizontal(Rectangle bounds,int edge){
+		return new PageSpan(bounds.x-edge,bounds.x+bounds.width+edge);
+	}
+	private static PageSpan vertical(Rectangle bounds,int edge){
+		return new PageSpan(bounds.y-edge,bounds.y+bounds.height+edge);
 	}
 	public boolean isLeftPartVisible() {
 		return true;

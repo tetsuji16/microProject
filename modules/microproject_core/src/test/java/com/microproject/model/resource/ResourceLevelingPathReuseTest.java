@@ -25,6 +25,7 @@ package com.microproject.model.resource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -51,6 +52,8 @@ import com.microproject.undo.DataFactoryUndoController;
  * faster than the number of tasks.
  */
 class ResourceLevelingPathReuseTest {
+	/** A Monday. The number of steps depends on the weekday, so the plan must not start today. */
+	private static final long START = Instant.parse("2026-12-21T08:00:00Z").toEpochMilli();
 	private static final ResourceLevelingService.Order[] ORDERS = ResourceLevelingService.Order.values();
 	private static final ResourceLevelingService.Sensitivity[] SENSITIVITIES = {
 		ResourceLevelingService.Sensitivity.HOUR, ResourceLevelingService.Sensitivity.DAY,
@@ -192,6 +195,8 @@ class ResourceLevelingPathReuseTest {
 		ResourcePool pool = ResourcePool.createRourcePool("leveling-reuse-test", undo);
 		Project project = Project.createProject(pool, undo);
 		project.initialize(false, false);
+		project.setStart(START);
+		project.setStartConstraint(START);
 		List<Resource> resources = new ArrayList<>();
 		for (int index = 0; index < resourceCount; index++) {
 			ResourceImpl resource = pool.newResourceInstance();

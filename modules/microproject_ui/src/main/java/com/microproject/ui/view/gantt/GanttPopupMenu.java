@@ -33,6 +33,7 @@ import java.util.Locale;
 import javax.swing.AbstractAction;
 import javax.swing.ButtonGroup;
 import javax.swing.Icon;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JRadioButtonMenuItem;
@@ -62,7 +63,7 @@ public class GanttPopupMenu extends GraphPopupMenu{
 	};
 
 
-    private class AssignmentsMenuAction extends JRadioButtonMenuItem implements ActionListener {
+    private class AssignmentsMenuAction extends JCheckBoxMenuItem implements ActionListener {
 		private static final long serialVersionUID = 3480838269288912755L;
 		BaseFilter filter,filterOffline;
     	
@@ -80,7 +81,7 @@ public class GanttPopupMenu extends GraphPopupMenu{
         }
     }
 
-    private class ProgressLineMenuAction extends JRadioButtonMenuItem implements ActionListener {
+    private class ProgressLineMenuAction extends JCheckBoxMenuItem implements ActionListener {
 		private static final long serialVersionUID = -7938597987478064286L;
 
 		private final Gantt gantt;

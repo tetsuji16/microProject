@@ -64,9 +64,11 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	public static class ExtDateField extends com.microproject.ui.dialog.util.MicroProjectDateField implements KeyboardFocusable {
 		public ExtDateField(DateFormat df) {
 			super(df);
+			useTableCellStyle();
 			addMouseListener();
 		}
 		public ExtDateField() {
+			useTableCellStyle();
 			addMouseListener();
 		}
 		private void addMouseListener() {

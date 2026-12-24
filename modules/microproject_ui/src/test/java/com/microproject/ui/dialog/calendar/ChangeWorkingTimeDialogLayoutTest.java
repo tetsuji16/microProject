@@ -8,16 +8,17 @@ package com.microproject.ui.dialog.calendar;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
+import java.awt.Container;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Locale;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JTextArea;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,22 +33,16 @@ import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.util.FlatUiSupport;
 
 class ChangeWorkingTimeDialogLayoutTest {
-	private static final String MESSAGES = "<html><font color=\"blue\">caution</font> <font color=red>x</font>"
-		+ " <font color=\"red\">not editable</font></html>";
-
 	@Test
-	void fixedMessageColorsAreReplacedOnlyInDarkMode() {
+	void notesAreReadableInBothThemes() {
 		boolean wasDark = FlatUiSupport.isDarkTheme();
 		try {
-			MicroProjectTheme.installLight();
-			assertEquals(MESSAGES, ChangeWorkingTimeDialogBox.themedMessageHtml(MESSAGES));
-
-			MicroProjectTheme.installDark();
-			String dark = ChangeWorkingTimeDialogBox.themedMessageHtml(MESSAGES);
-			assertFalse(dark.contains("blue") || dark.contains("red\"") || dark.contains("=red"), dark);
-			Color background = FlatUiSupport.panelBackground();
-			assertTrue(contrast(FlatUiSupport.accentColor(), background) >= 4.5, "caution text contrast");
-			assertTrue(contrast(FlatUiSupport.errorForeground(), background) >= 4.5, "not-editable text contrast");
+			for (Runnable theme : java.util.List.<Runnable>of(MicroProjectTheme::installLight, MicroProjectTheme::installDark)) {
+				theme.run();
+				Color background = FlatUiSupport.panelBackground();
+				assertTrue(contrast(ChangeWorkingTimeDialogBox.createNote("ChangeWorkingTimeDialogBox.ModificationMessage", FlatUiSupport::accentColor).getForeground(), background) >= 4.5, "caution text contrast");
+				assertTrue(contrast(ChangeWorkingTimeDialogBox.createNote("ChangeWorkingTimeDialogBox.NotEdiableMessage", FlatUiSupport::errorForeground).getForeground(), background) >= 4.5, "not-editable text contrast");
+			}
 		} finally {
 			if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
 		}
@@ -93,6 +88,17 @@ class ChangeWorkingTimeDialogLayoutTest {
 				panel.setSize(panel.getPreferredSize());
 				assertDoesNotThrow(() -> HeadlessLayoutAssertions.assertTextControlsAtPreferredHeight(panel,
 					"Change Working Time dialog locale=" + locale));
+				for (JTextArea note : new JTextArea[] { dialog.notEditable, dialog.caution }) {
+					dialog.notEditable.setVisible(note == dialog.notEditable);
+					dialog.caution.setVisible(note == dialog.caution);
+					Container settings = note.getParent();
+					settings.setSize(settings.getPreferredSize());
+					settings.doLayout();
+					assertEquals(settings.getComponent(0).getX(), note.getX(), locale + ": left edge");
+					assertTrue(note.getWidth() >= settings.getWidth() * 0.95, locale + ": " + note.getWidth() + " of " + settings.getWidth());
+					int lines = (int) Math.ceil(note.getFontMetrics(note.getFont()).stringWidth(note.getText()) / (double) note.getWidth());
+					assertTrue(note.getHeight() >= lines * note.getFontMetrics(note.getFont()).getHeight(), locale + ": the text is cut");
+				}
 			}
 		} finally {
 			HeadlessDialogPanels.set(registry, "activeManager", originalManager);

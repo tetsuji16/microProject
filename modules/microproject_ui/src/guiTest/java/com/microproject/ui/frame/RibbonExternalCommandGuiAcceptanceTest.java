@@ -2417,7 +2417,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return control;
 	}
 
-	private static Map<String, String> parseFields(String line) {
+	static Map<String, String> parseFields(String line) {
 		Map<String, String> fields = new HashMap<>();
 		if (line == null) return fields;
 		for (String field : line.split(" ")) {
@@ -2798,7 +2798,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return output + " (" + threads.length + " threads)";
 	}
 
-	private static String captureNativeWindowState(String route) throws IOException {
+	static String captureNativeWindowState(String route) throws IOException {
 		String routeName = route.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", "-");
 		Path projectDirectory = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath();
 		Path script = projectDirectory.resolve(".github").resolve("scripts").resolve("capture-gui-desktop-state.ps1");
@@ -3223,11 +3223,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
 			awaitLicensePosition(pane, false, "First license line not reachable on tab " + tabIndex);
 		}
-		AbstractButton ok = findButton(license, Messages.getString("ButtonText.OK"),
-			"License dialog has no OK button");
-		click(robot, ok);
+		AbstractButton close = findButton(license, Messages.getString("ButtonText.Close"),
+			"License dialog has no Close button");
+		click(robot, close);
 		GuiAcceptanceSupport.await(() -> visibleDialog(LicenseDialog.class) == null,
-			"OK did not close LicenseDialog");
+			"Close did not close LicenseDialog");
 		GuiAcceptanceSupport.await(help::isActive, "Help dialog did not regain focus after closing LicenseDialog");
 		click(robot, findButton(help, Messages.getString("HelpDialog.ShowLicense"),
 			"Help dialog License button disappeared after closing LicenseDialog"));

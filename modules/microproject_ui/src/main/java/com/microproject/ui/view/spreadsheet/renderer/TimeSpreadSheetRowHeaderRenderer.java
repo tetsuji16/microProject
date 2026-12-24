@@ -49,7 +49,9 @@ public class TimeSpreadSheetRowHeaderRenderer extends DefaultTableCellRenderer {
 		SheetTextStyleRendererSupport.applyTitles(component, table);
 		component.setBorder(FlatUiSupport.tableHeaderBorder());
 		component.setHorizontalAlignment (CENTER);
-		component.setText (value == null ? "" : value.toString ());
+		String text = value == null ? "" : value.toString();
+		component.setText(text);
+		component.setToolTipText(text.isEmpty() ? null : text);
 		return component;
 	}
 	

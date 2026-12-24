@@ -19,6 +19,9 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
+import com.microproject.configuration.Configuration;
+import com.microproject.i18n.Messages;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
@@ -60,6 +63,12 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 		addDocHelp("Assignment_Information_Dialog");
 	}
 
+	/** The name that the tables show for the work contour. */
+	static String contourName(ContourTypes.Kind kind) {
+		return kind == ContourTypes.Kind.CONTOURED ? Messages.getString("PersonalContour.personal")
+			: Configuration.getFieldFromId("Field.workContour").convertIdToString(Integer.valueOf(kind.code()));
+	}
+
 	private void setObjectValues() {
 		units.setValue(assignment.getUnits() * 100.0);
 		contour.setSelectedItem(assignment.getWorkContourTypeKind());
@@ -73,7 +82,7 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 				int index, boolean selected, boolean focused) {
 				super.getListCellRendererComponent(list, value, index, selected, focused);
 				setText(value instanceof ContourTypes.Kind kind
-					? MenuManager.getMenuString("AssignmentInformationDialog.contour." + kind.name()) : "");
+					? contourName(kind) : "");
 				return this;
 			}
 		});
@@ -84,16 +93,16 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 
 	@Override
 	public JComponent createContentPanel() {
-		DefaultFormBuilder builder = new DefaultFormBuilder(new FormLayout("right:pref, 8dlu, 280dlu:grow", "pref, 6dlu, pref, 6dlu, fill:180dlu:grow"));
+		DefaultFormBuilder builder = new DefaultFormBuilder(new FormLayout("pref, 8dlu, 280dlu:grow", "pref, 6dlu, pref, 6dlu, fill:180dlu:grow"));
 		builder.setDefaultDialogBorder();
 		CellConstraints cc = new CellConstraints();
-		builder.addLabel(MenuManager.getMenuString("AssignmentInformationDialog.units"), cc.xy(1, 1));
+		builder.addLabel(FlatUiSupport.fieldLabel(MenuManager.getMenuString("AssignmentInformationDialog.units")), cc.xy(1, 1));
 		builder.add(units, cc.xy(3, 1));
-		builder.addLabel(MenuManager.getMenuString("AssignmentInformationDialog.workContour"), cc.xy(1, 3));
+		builder.addLabel(FlatUiSupport.fieldLabel(Messages.getString("Field.workContour")), cc.xy(1, 3));
 		builder.add(contour, cc.xy(3, 3));
 		JPanel notesPanel = new JPanel(new BorderLayout(0, 4));
 		notesPanel.add(new JScrollPane(notes), BorderLayout.CENTER);
-		builder.addLabel(MenuManager.getMenuString("AssignmentInformationDialog.notes"), cc.xy(1, 5, CellConstraints.DEFAULT, CellConstraints.TOP));
+		builder.addLabel(FlatUiSupport.fieldLabel(MenuManager.getMenuString("AssignmentInformationDialog.notes")), cc.xy(1, 5, CellConstraints.DEFAULT, CellConstraints.TOP));
 		builder.add(notesPanel, cc.xy(3, 5));
 		return builder.getPanel();
 	}

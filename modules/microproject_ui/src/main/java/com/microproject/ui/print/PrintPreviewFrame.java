@@ -33,6 +33,8 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
@@ -44,13 +46,17 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.print.PageFormat;
 import java.awt.print.PrinterException;
+import java.text.NumberFormat;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.swing.Action;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JToolBar;
@@ -86,6 +92,11 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
    protected GraphPageable document;
    private int pageIndex = 0;
    private double zoom;
+   /** The page is as wide as the window until the user chooses a zoom. */
+   private boolean fitWidth=true;
+   private final JLabel pageStatus=new JLabel();
+   private final JLabel zoomStatus=new JLabel();
+   private static final double MIN_FIT_ZOOM=1.0, MAX_FIT_ZOOM=2.0;
 
     public PrintPreviewFrame (GraphPageable document) {
        super ();
@@ -131,6 +142,12 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		menuManager = MenuManager.getInstance(this);
 		JToolBar toolBar = menuManager.getToolBar(MenuManager.PRINT_PREVIEW_TOOL_BAR);
 		FlatUiSupport.styleToolBar(toolBar);
+		pageStatus.setName("printPreview.pageStatus");
+		zoomStatus.setName("printPreview.zoomStatus");
+		zoomStatus.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 12));
+		toolBar.add(Box.createHorizontalGlue());
+		toolBar.add(pageStatus);
+		toolBar.add(zoomStatus);
         getContentPane().add(toolBar, BorderLayout.BEFORE_FIRST_LINE);
          actionsMap.setEnabledDocumentMenuActions(true);
 
@@ -140,6 +157,11 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		FlatUiSupport.applyViewportSurface(pageScrollPane.getViewport());
 		FlatUiSupport.applyPanelSurface(pageScrollPane);
 		getContentPane().add(pageScrollPane,BorderLayout.CENTER);
+		pageScrollPane.getViewport().addComponentListener(new ComponentAdapter() {
+			@Override public void componentResized(ComponentEvent event) {
+				if (fitWidth) updatePanel();
+			}
+		});
 
 		addFormatPanel();
 		FlatUiSupport.applyWorkspaceSurface((JComponent) getContentPane());
@@ -222,7 +244,16 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		// Report pages are laid out by the report: paper, orientation, margins and scaling would have no effect.
 		if (pageSetup==null && !isReport()){
 			pageSetup=PageSetup.getInstance(document);
-			pageSetupComponent=new JScrollPane(pageSetup.createContentPanel(true));
+			pageSetupComponent=new JScrollPane(pageSetup.createContentPanel(true)) {
+				private static final long serialVersionUID = 1L;
+
+				/** Leaves room for the vertical scroll bar, which must not cover the right end of the settings. */
+				@Override public Dimension getPreferredSize() {
+					Dimension size=super.getPreferredSize();
+					size.width+=getVerticalScrollBar().getPreferredSize().width;
+					return size;
+				}
+			};
 			FlatUiSupport.styleDialogComponents(pageSetupComponent);
 			FlatUiSupport.applyViewportSurface(((JScrollPane) pageSetupComponent).getViewport());
 			getContentPane().add(pageSetupComponent,BorderLayout.EAST);
@@ -379,8 +410,10 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 	protected void updateSize () {
 		Dimension d=new Dimension();
+		correctPageIndex();
+		if (fitWidth) fitPageWidth();
+		updateStatus();
 		if (isReport()) {
-			correctPageIndex();
 			PageFormat format=document.getPageFormat(pageIndex);
 			d.setSize(format.getWidth()*zoom, format.getHeight()*zoom);
 			setPageSize(d);
@@ -392,6 +425,20 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 			d.setSize(Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
 		}else d.setSize(Math.round(size.getY(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom,Math.round(size.getX(PageSize.INCH)*PageSize.POINTS_PER_INCH)*zoom);
 		setPageSize(d);
+	}
+
+	private void fitPageWidth() {
+		if (pageScrollPane==null) return;
+		int available=pageScrollPane.getViewport().getWidth()-2*PAPER_EDGE;
+		PageFormat format=isReport()?document.getPageFormat(pageIndex):document.getPageFormat();
+		if (available>0 && format.getWidth()>0)
+			zoom=Math.max(MIN_FIT_ZOOM,Math.min(MAX_FIT_ZOOM,Math.floor(100*available/format.getWidth())/100));
+	}
+
+	private void updateStatus() {
+		pageStatus.setText(Messages.format("PrintPreviewFrame.PageStatus", String.valueOf(pageIndex+1), //$NON-NLS-1$
+			String.valueOf(Math.max(1,document.getNumberOfPages()))));
+		zoomStatus.setText(NumberFormat.getPercentInstance().format(zoom));
 	}
 
 	private void setPageSize(Dimension page) {
@@ -429,14 +476,17 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 
 	protected void zoomIn() {
+		fitWidth=false;
 		zoom*=1.25;
 		updatePanel();
 	}
 	protected void zoomOut() {
+		fitWidth=false;
 		zoom/=1.25;
 		updatePanel();
 	}
 	protected void zoomReset() {
+		fitWidth=false;
 		zoom=1.0;
 		updatePanel();
 	}

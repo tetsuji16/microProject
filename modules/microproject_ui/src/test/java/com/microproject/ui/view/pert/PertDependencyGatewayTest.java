@@ -175,7 +175,6 @@ class PertDependencyGatewayTest {
 				@Override public boolean okCancel(Object message) { throw new AssertionError(message); }
 				@Override public int confirm(Object message) { throw new AssertionError(message); }
 				@Override public int confirmYesNo(Object message) { throw new AssertionError(message); }
-				@Override public String renameProject(String name, Set<String> names, boolean saveAs) { throw new AssertionError(name); }
 				@Override public void warnWithOnceOption(Object message, String preference, Object parent) { throw new AssertionError(message); }
 			});
 			assertFalse(interactor.commit(from, to), "a refused link is not a successful PERT commit");
