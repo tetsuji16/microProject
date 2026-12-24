@@ -716,6 +716,28 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertArrayEquals(originalSourceBytes, Files.readAllBytes(sourceFile), "cancellation must leave source file bytes untouched");
 		assertArrayEquals(existingMpoBytes, Files.readAllBytes(overwriteTarget), "cancellation must preserve an existing MPO target");
 
+		if (sourceFile.equals(importedMpp)) {
+			Path copy = sourceFile.resolveSibling("Edited copy.mpp");
+			activateWindowForRobot(robot);
+			click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProject", robot));
+			GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null, "MPP copy chooser missing");
+			JFileChooser exportChooser = findFileChooser(visibleFileChooserDialog());
+			SwingUtilities.invokeAndWait(() -> exportChooser.setFileFilter(java.util.Arrays.stream(exportChooser.getChoosableFileFilters())
+				.filter(filter -> filter.getDescription().contains("MPP14")).findFirst().orElseThrow()));
+			enterChooserPath(robot, copy, true);
+			GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "MPP copy warning missing");
+			AbstractButton approve = flatten(visibleOptionDialog()).stream().filter(AbstractButton.class::isInstance)
+				.map(AbstractButton.class::cast).filter(button -> Messages.getString("Text.Yes").equals(button.getText()))
+				.findFirst().orElseThrow();
+			click(robot, approve);
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(copy), "MPP copy was not written");
+			assertTrue(Files.size(copy) > 0);
+			assertEquals(originalAssociation, project.getFileName());
+			assertTrue(project.needsSaving());
+			assertEquals(expectedTaskSemantics, taskSemantics(project));
+			assertArrayEquals(originalSourceBytes, Files.readAllBytes(sourceFile));
+		}
+
 		activateWindowForRobot(robot);
 		click(robot, findCommandButton(window.getRibbonPanel(), "RibbonSaveProject", robot));
 		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null,

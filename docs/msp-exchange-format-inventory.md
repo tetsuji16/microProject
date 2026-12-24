@@ -14,7 +14,7 @@ register, see [MSP standard command and format inventory](MSP_STANDARD_COMMAND_I
 | Format / direction | Handler | Contract, concrete evidence/version, and remaining gap (owner) |
 |---|---|---|
 | MPP read | MPXJ `MPPReader` via [`MspImporter`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/mpx/MspImporter.java) | Fixed Project-origin fixtures cover MPP8/9/12/14: MPP9 ten-interval/55h contour, Project 2003/2007 eight task-link pairs, Project 2013 `MUST_START_ON` (2006-08-23), and Project 2019 links, assignments, calendars, and baseline slots 0/1/10 ([fixture manifests](../modules/microproject_exchange/testdata/mpxj/README.md)). `MpxExportTrackingTest` compares those literal contracts after MPP import and MPO reload, including MPP-derived baseline reload. It also asserts clear failure for truncated OLE and valid OLE with unsupported MPP99 token before parsed/model publication. Calendar periods are document-derived from Microsoft DayType/DayWorking/WorkingTime documentation, not measured in MSP. Derived DayType.WORKING over a nonworking parent with no effective intervals, calendar exceptions, and constructs absent from these fixtures remain unverified. Other builds (including Microsoft 365 and Project 2024) are also unverified. Owner: #917. |
-| MPP write | No writer registered; [`ProjectWriterFactory`](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java) rejects `.mpp` | **UNSUPPORTED**; standalone feasibility pending in [#2187](https://github.com/tetsuji16/microProject/issues/2187). MPO remains native/default. [`ProjectWriterFactoryTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/ProjectWriterFactoryTest.java) method `mppIsNotAdvertisedOrWrittenAsAnotherFormat` fixes rejection behavior. Do not relabel MSPDI XML as MPP. |
+| MPP write | ProjectWriterFactory selects the binary Mpp14Writer. | **EXPERIMENTAL** via Save As or [exportMpp14](#mpp-write-feasibility). New files only. MPO remains native/default. |
 | MPX read | MPXJ `MPXReader` via `MspImporter` | Registered reader; no fixed semantic manifest identified. Coverage unverified. Owner: #921. |
 | MPX write | MPXJ `MPXWriter` via `ProjectWriterFactory` | Registered writer; no fixed semantic manifest identified. Coverage unverified. Owner: #921. |
 | Microsoft Project XML / MSPDI read | MPXJ `MSPDIReader` through `MspImporter`; `.xml` also has the established `.pod` fallback path | Specific test sources: [`MpxExportTrackingTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/serialize/MpxExportTrackingTest.java), [`MpxCustomFieldsConverterTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/mpx/converter/MpxCustomFieldsConverterTest.java), and [`MpxResourceConverterTest`](../modules/microproject_exchange/src/test/java/com/microproject/exchange/mpx/converter/MpxResourceConverterTest.java). Baseline scalar input is checked-in [`Assignment Baseline Scalars.xml`](../modules/microproject_exchange/testdata/Assignment%20Baseline%20Scalars.xml); elapsed-duration, timephased, and availability cases are literal/in-test, not separate external golden files. AvailabilityPeriod XML read, MPO persistence, MSPDI reimport, missing AvailableUnits, and overlap rejection have focused coverage. Future/historical baseline timephased work preserves current task and assignment dates, work, and constraint. Broader schema/version coverage remains incomplete. Owner: #918. |
@@ -35,7 +35,7 @@ register, see [MSP standard command and format inventory](MSP_STANDARD_COMMAND_I
 | SDEF write | MPXJ `SDEFWriter` via factory | Internal factory registration only; not advertised by desktop Save chooser and no semantic contract found. Owner: #921 (classify). |
 
 The desktop Open chooser advertises MPO, POD, MPP, MPX, XML, XLSX, and GNOME
-Planner; the Save chooser offers MPO, XML, and XLSX (export-only). MPO is the
+Planner; the Save chooser offers MPO, XML, XLSX and experimental MPP (the last two export copies). MPO is the
 default/native save format. Lower-level factory registrations for MPX, PMXML,
 Planner, JSON, and SDEF are not desktop-advertised contracts. POD remains an
 Open format, not a user Save format.
@@ -50,21 +50,151 @@ import-only format whose wire contract is frozen.
 
 ## MPP write feasibility
 
-The application pins MPXJ `16.11.0` in [the Gradle version
+The application pins MPXJ `16.12.0` in [the Gradle version
 catalog](../gradle/libs.versions.toml). MPXJ's [format
 matrix](https://www.mpxj.org/supported-formats/) and [FAQ](https://www.mpxj.org/faq/)
 describe MPP as read-only; MSPDI XML has read and write support. The
 [repository writer factory](../modules/microproject_exchange/src/main/java/com/microproject/exchange/ProjectWriterFactory.java)
-registers MPX, XML, PMXML, Planner, JSON, SDEF, and XLSX, not MPP.
-`ProjectWriterFactoryTest` records the rejection contract: a `.mpp` extension
+registers MPP, MPX, XML, PMXML, Planner, JSON, SDEF and XLSX.
+`ProjectWriterFactoryTest` checks the binary writer selection: a `.mpp` extension
 cannot silently select another writer. Historical #796 evidence at the October
 2026 gate used the supported directions at that time and does not establish
 MPP writing.
 
-MPP writing is unsupported pending [#2187](https://github.com/tetsuji16/microProject/issues/2187). The feasibility decision
-must identify a license-compatible method distributable without Microsoft
-Project or a connected service as a runtime requirement. If a writer is
-feasible, test genuine MPP through desktop Project open/save/reopen on recorded
+[The #2187 investigation](work/issue-2187.md) found no ready-to-ship writer.
+The independent MPP14 prototype uses the existing Apache POI dependency to
+build a fresh [compound file](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/53989ce4-7b05-4f8d-829b-d08d6148375b).
+It requires no Project installation, service or binary template. The
+[Project 2019 fixtures](../modules/microproject_exchange/testdata/mpxj/project2019/README.md)
+provide independent examples for links, assignment progress, calendars and
+baselines. The experimental command accepts local MPO, MPP and MSPDI XML files.
+Run from the repository root with absolute paths and a new destination.
+
+```powershell
+.\gradlew.bat :microproject_exchange:exportMpp14 --args="'C:/work/input.mpo' 'C:/work/output.mpp'"
+```
+
+The exporter builds a new binary document. Before publishing it, Mpp14Audit
+decodes the emitted task and dependency tables directly through POI. It checks
+row boundaries, dates, progress, dependency multiplicities and lag against the
+converted model. This decoder covers only our output layout. MPXJ then reads
+the bytes and checks task names, dates, parents, dependency endpoints and
+types, resource names and assignment identities against the converted model.
+It also checks Text1–30 and Flag1–20 on tasks, resources and assignments,
+and Number1–20 on tasks and resources. An unset number may read back as zero.
+The writer rejects embedded NULs and malformed UTF-16 in encoded text,
+and non-finite amounts in work, cost, rate and numeric custom fields, before
+writing the destination. This includes overflow during currency scaling.
+Those checks cannot detect losses during import or model conversion.
+`Mpp14ExportTest` also reopens edited output through microProject.
+The writer encodes scalar task and assignment baselines 0–10, selected custom
+fields, dated working weeks and calendar exceptions. MPP14 imports retain
+the original view, table, filter and grouping streams and the base font table.
+These preserve existing Gantt formatting, including bar styles, fonts and
+timescale settings. The exporter does not translate microProject UI changes
+into new Project views. VBA, command bars and embedded objects are excluded.
+For MPP9 and MPP12, the converter maps legacy view records and table
+columns to MPP14. MppLegacyViewsTest compares view and table names,
+column fields, widths and titles. The legacy numeric Duration column
+maps to Scheduled Duration. MppLegacyGanttTest also checks the bar styles,
+individual overrides, label fields, font and grid settings, nonworking time,
+progress lines and three timescale tiers after an intermediate MPO save.
+The tested user-visible settings follow Microsoft's documentation for
+[Gantt bars](https://support.microsoft.com/en-us/project/format-the-bar-chart-of-a-gantt-chart-view)
+and [timescale tiers](https://support.microsoft.com/en-us/project/change-the-timescale-in-a-project-view-in-project-desktop).
+MppLegacyFiltersTest compares named task and resource filters, logical
+expressions, automatic filters, group clauses, order and intervals.
+See [filtering](https://support.microsoft.com/en-us/project/filter-tasks-or-resources)
+and [grouping](https://support.microsoft.com/en-us/project/group-tasks-or-resources).
+The byte layouts are inferred from the fixtures and MPXJ readers.
+
+The comparison covers file properties. It does not establish identical
+rendering or filter execution in Project Desktop. The MPP14 reader exposes
+an empty top tier and grid when a two-tier source omits them. The Duration
+column font can reference Duration Text in the new layout. The group-on
+code is one byte in the MPP14 reader, so higher bits cannot be verified.
+Down-saved MPP9 files with 230-byte grouping rows can expose additional
+indexed groups after conversion. The legacy reader assumes 110-byte rows.
+A local MPO save and reload before MPP14 export preserved all four views
+and tables in mpp9timephasedsegments.mpp and the single view and table
+in task-links-project2007-mpp12.mpp.
+A local MPXJ round trip of samples/sampledata.mpp retained 146 tasks,
+159 assignments and one view.
+
+Regular assignment work is encoded as actual and remaining intervals.
+When a task in progress is split, the exporter keeps completed work
+and places the remaining contour into the available working periods.
+Mpp14SplitTest checks a ten-interval MPP9 contour across a new gap.
+Overtime has separate totals and actual intervals. MPXJ derives remaining
+overtime from remaining regular work and the overtime balance. Edited
+overtime is apportioned by progress. Mpp14OvertimeTest checks two gaps
+over two saves and unequal actual overtime intervals after a rename
+and a new split in the remaining work.
+The writer reads the result back with MPXJ and compares nonzero intervals
+and overtime totals before publishing. Exact imported assignment profiles
+are transient. Baseline contours and complex rate tables can be lost.
+Non-hourly work rates are normalized using project calendar settings.
+
+The writer encodes weekly, monthly and yearly rules and daily intervals.
+Consecutive daily exceptions can read back as a single date range. Working-day
+only and multi-year patterns are expanded to individual exceptions. A working
+day can have up to five intervals with whole-minute precision.
+
+Keep the original. Do not use this output as the sole copy or assume Microsoft
+Project can open it.
+
+Run the standalone checks without installing Project:
+
+```powershell
+.\gradlew.bat :microproject_exchange:test --tests "*Mpp14*" --tests "*MppLegacy*" --tests "*MpoMpp*" --tests "*ProjectWriterFactoryTest" --console=plain
+```
+
+Mpp14CorpusTest imports 21 Project 2019 files and compares original and
+exported MPP data through MPXJ. It checks task names (including Japanese
+edits), dates, progress, selected custom fields and assignment counts.
+The 19 matching Project XML files also provide an independent check of start,
+finish, completion, cost, work, actual work and remaining work for 421 rows
+including project summaries. The test parses the XML directly with DOM.
+Task work, actual and remaining work, costs, duration and milestone state
+are checked independently of assignment work. In particular, an unassigned
+row can carry eight hours while its parent task reports zero. Explicit edits
+to assignment work take precedence over the imported task work.
+The project-properties fixture also checks title, descriptive metadata,
+currency settings, GUID, two scheduling flags and an edited manager.
+The corpus compares project start and fiscal start month, task actual dates
+and summary dates, work, cost and completion. For imported projects with
+a summary and ordinary tasks, the exporter rebuilds the summary from
+top-level rows to avoid double counting nested totals. Duration uses
+the default calendar. Completion is weighted by top-level durations.
+This approximation is unverified for mixed calendars and nested progress.
+The project start is restored only while the imported forward scheduling
+boundary is unchanged. Missing actual dates can be recovered when the
+task's start and completion still match their imported values.
+The suite compares resource types, codes, labels, contact details and maximum units,
+plus assigned resources' dates, units, work, actual work, remaining work and cost.
+Seven files have no ordinary tasks. Optional versioned MPO entries retain
+document properties, selected resource codes, types and units, and the
+allowlisted view data (up to 16 MiB). Files without these entries still open.
+Assignment custom text and flags, original regular-work binary blocks and the
+distinction between missing and implicit unassigned rows remain transient.
+Mpp14ViewsTest checks view and font preservation, including native reload.
+Mpp14SplitTest checks two generations of a manual gap and MPP9 timephased
+work. Mpp14CalendarsTest checks dated exceptions, work weeks and recurrence.
+The MPP export restores source resource types for unchanged work resources.
+This preserves the file field without providing material or cost scheduling
+semantics in the editor. An explicit conversion to material uses the edited
+unit and per-unit rate. These checks do not establish that Project Desktop
+accepts the output.
+
+The ten-generation regression begins with Project 2019's task-links MPP.
+At every generation it checks 16 user tasks (UID, scheduled start and finish,
+progress) and eight dependencies (endpoints, type and [lag in tenths of a
+minute](https://learn.microsoft.com/en-us/office-project/xml-data-interchange/linklag-element?view=project-client-2016))
+against the paired XML parsed directly by the JDK. Separate negative tests
+change progress and a record offset in otherwise readable containers.
+This establishes bounded preservation, not acceptance by Project itself.
+
+Before promoting export beyond experimental status, test Project open/save/reopen on recorded
 Project Professional 2024 and Microsoft 365 desktop builds. Compare WBS,
 calendars, links, resources and assignments, baselines, custom fields and
 covered views; document losses. Never rename MSPDI XML to `.mpp` or treat a
@@ -72,7 +202,7 @@ successful export as a native save. MPO continues to carry native data.
 
 ## Current semantic coverage and known losses
 
-- The pinned [MPXJ 16.11.0 MPPReader](https://github.com/joniles/mpxj/blob/v16.11.0/src/main/java/org/mpxj/mpp/MPPReader.java) dispatch table includes MPP file families 8, 9, 12 and 14. This is dependency decoding evidence, not semantic proof. Recorded application tests cover selected fields in Project 2003 MPP8, Project 2007 MPP12, MPP9, and MPP14; valid-OLE MPP99 and truncated OLE failures are tested at the importer boundary.
+- The pinned [MPXJ 16.12.0 MPPReader](https://github.com/joniles/mpxj/blob/v16.12.0/src/main/java/org/mpxj/mpp/MPPReader.java) dispatch table includes MPP file families 8, 9, 12 and 14. This is dependency decoding evidence, not semantic proof. Recorded application tests cover selected fields in Project 2003 MPP8, Project 2007 MPP12, MPP9, and MPP14; valid-OLE MPP99 and truncated OLE failures are tested at the importer boundary.
 - MPP read: fixed tests cover MPP8/9/12/14 fixture families and selected task,
   hierarchy, calendar working periods, resource assignment, dependency/lag,
   baseline, and custom contour fields, limited to their literal fixture
@@ -89,8 +219,7 @@ successful export as a native save. MPO continues to carry native data.
   checks the Project 2019 MPP against Project 2019's own MSPDI save and the MPP9
   `splits9a.mpp` Task 1. Split tasks without resources still take the
   placeholder's work ([#2901](https://github.com/tetsuji16/microProject/issues/2901)).
-- MPP write: unsupported today; standalone feasibility and independent
-  desktop round-trip evidence remain open in [#2187](https://github.com/tetsuji16/microProject/issues/2187). MPO is native;
+- MPP write is experimental. Desktop round-trip evidence remains open. MPO is native;
   MPP read/import is a separate direction.
 - XML: import/export supports task baselines 0–10 for start, finish, duration,
   and cost, plus assignment scalar baselines and bounded baseline work/cost
@@ -194,4 +323,4 @@ successful export as a native save. MPO continues to carry native data.
 - Focused lifecycle and assignment-only XML/MPO round-trip tests passed after implementation. Full verification command `:microproject_core:test :microproject_exchange:test --no-daemon --max-workers=1 --console=plain` completed successfully on 2026-10-12 (`BUILD SUCCESSFUL`, 43s).
 - Physical Windows Robot acceptance passed on 2026-10-12 with JDK 25, Japanese locale, and UI scale 1. Command: `gradlew.bat :microproject_ui:installDist :microproject_ui:guiTest --tests "com.microproject.model.graphic.frames.RibbonExternalCommandGuiAcceptanceTest.robotSavesImportedMppAsMpoAndCancellationOrOverwriteRefusalKeepsSource" -PguiTestLocale=ja -PguiTestUiScale=1 --no-daemon --max-workers=1 --console=plain`. The route imports the checked-in MPP copy, verifies cancellation and overwrite refusal preserve the source, saves MPO, reopens it, then opens a fixed MSPDI XML copy and verifies assignment baseline slots 0/9/10 survive Save As MPO and reopen. The checked-in New Product MPP currently has no assignment baseline scalars, so its round trip is not counted as scalar baseline evidence. The test report is `modules/microproject_ui/build/reports/tests/guiTest/index.html`.
 - The physical test first failed because it expected ordinary Save on an XML source to prompt for Save As; XML is a supported explicit export format and ordinary Save remains associated with that XML path. A later Save As attempt timed out at the save-completion assertion; the run did not record a modal owner/title, so it is not evidence of a window-ownership defect. The corrected route uses the explicit Save As command and native MPO default, and passed.
-- The October 2026 gate did not use installed Microsoft 365 Project or Project 2024. The MSPDI behavior above is based on the linked Microsoft schema references, not an empirical MSP comparison. Broader assignment baseline contour semantics remain an open interoperability gate beyond the bounded work/cost fixture contract above. MPP writing was excluded from that historical gate; the current status is unsupported pending [#2187](https://github.com/tetsuji16/microProject/issues/2187).
+- The October 2026 gate did not use installed Microsoft 365 Project or Project 2024. The MSPDI behavior above is based on the linked Microsoft schema references, not an empirical MSP comparison. Broader assignment baseline contour semantics remain an open interoperability gate beyond the bounded work/cost fixture contract above. MPP writing was excluded from that historical gate; the current [experimental exporter](#mpp-write-feasibility) has separate tests.
