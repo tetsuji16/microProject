@@ -61,7 +61,7 @@ class ChartLegendBlankRowTest {
 		});
 	}
 
-	private interface Body {
+	interface Body {
 		void run(ChartLegend legend, Resource alpha, Resource bravo);
 	}
 
@@ -73,7 +73,7 @@ class ChartLegendBlankRowTest {
 		throw new AssertionError("fixture must show a blank row");
 	}
 
-	private static void withLegend(ChartMode mode, Body body) throws Exception {
+	static void withLegend(ChartMode mode, Body body) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			var undo = new DataFactoryUndoController();
 			var pool = ResourcePool.createRourcePool("blank-row", undo);

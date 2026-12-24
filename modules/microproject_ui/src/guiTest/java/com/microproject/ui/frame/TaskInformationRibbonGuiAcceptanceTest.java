@@ -3307,7 +3307,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		boolean wasDark = ThemeManager.isDark();
 		Resource resource = task.getOwningProject().getResourcePool().createScriptedResource();
 		resource.setName("Issue 1777 chart resource");
-		AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(task, resource, 2D, 0L, this); // twice what the resource can do
 		task.getOwningProject().recalculate();
 		ThemeManager.applyTheme(true);
 		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateView(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM));
@@ -3447,7 +3447,24 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 	}
 
+	/** The legend must name every series, the overallocation line included, without cutting off a row (#3068). */
+	private static void assertResourceGraphLegendFullyVisible(TimeChartPanel chart) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			ChartView graph = (ChartView) SwingUtilities.getAncestorOfClass(ChartView.class, chart);
+			javax.swing.JList<?> legend = UiComponentWalker.flatten(graph == null ? SwingUtilities.getWindowAncestor(chart) : graph)
+				.stream().filter(javax.swing.JList.class::isInstance).map(javax.swing.JList.class::cast)
+				.filter(list -> java.util.stream.IntStream.range(0, list.getModel().getSize())
+					.anyMatch(row -> list.getModel().getElementAt(row) == Item.OVERALLOCATED_FILTERED))
+				.findFirst().orElseThrow(() -> new AssertionError("the legend has no entry for the overallocation line"));
+			assertTrue(legend.isShowing(), "the legend is not showing");
+			Rectangle rows = legend.getCellBounds(0, legend.getModel().getSize() - 1);
+			assertTrue(legend.getVisibleRect().contains(rows),
+				"the legend cuts off a row: rows=" + rows + " visible=" + legend.getVisibleRect());
+		});
+	}
+
 	private static void captureResourceGraph(Robot robot, TimeChartPanel chart, String name) throws Exception {
+		assertResourceGraphLegendFullyVisible(chart);
 		// The legend beside the graph uses the same colors, so take the whole application window.
 		Rectangle screenBounds = SwingUtilities.getWindowAncestor(chart).getBounds();
 		BufferedImage image = robot.createScreenCapture(screenBounds);
