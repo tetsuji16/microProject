@@ -28,6 +28,7 @@ import java.util.Enumeration;
 import javax.swing.table.TableColumn;
 
 import com.microproject.ui.view.graph.GraphParams;
+import com.microproject.ui.view.network.NetworkParamsImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParamsImpl;
 import com.microproject.ui.print.ExtendedPrintService;
@@ -38,7 +39,9 @@ public class MicroProjectPrintService implements ExtendedPrintService {
 
 	public double getWRatio(int pageCount, double pageWidth,GraphParams params) {
 		double newPageWidth;
-		if (!(params instanceof SpreadSheetParamsImpl spParams) || !params.isLeftPartVisible()){
+		if (params instanceof NetworkParamsImpl networkParams){
+			newPageWidth=networkParams.getPageWidthForColumns(pageCount);
+		}else if (!(params instanceof SpreadSheetParamsImpl spParams) || !params.isLeftPartVisible()){
 			//no spreadsheet
 			newPageWidth=params.getDrawingBounds().getWidth()/pageCount;
 		}else{
