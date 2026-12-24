@@ -34,9 +34,11 @@ import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
 
 import com.microproject.i18n.Messages;
+import com.microproject.model.resource.Resource;
 import com.microproject.model.task.Task;
 import com.microproject.timescale.TimeScale;
 import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
+import com.microproject.ui.view.views.BaseView;
 
 /**
  * Slim status bar at the bottom of a document frame, mirroring the essential
@@ -105,15 +107,40 @@ public class DocumentStatusBar extends JPanel {
 		zoomLabel.setText(formatZoom(scaleIndex, scaleCount, scale));
 	}
 
+	/** The zoom describes the shared timescale, so it is hidden when neither pane draws one. */
+	void showViews(BaseView top, BaseView bottom) {
+		zoomLabel.setVisible(top != null && top.showsTimescale() || bottom != null && bottom.showsTimescale());
+		revalidate();
+		repaint();
+	}
+
+	/** Counts resources under a resource view and tasks everywhere else. */
+	void showSelection(List<? extends com.microproject.node.Node> nodes, BaseView top) {
+		if (top != null && top.showsResources() && !top.showsTasks()) {
+			selectionLabel.setText(MessageFormat.format(Messages.getString("StatusBar.SelectedResources"),
+				selectedCount(nodes, Resource.class)));
+		} else {
+			setSelectedCount(selectedTaskCount(nodes));
+		}
+	}
+
 	public void setSelectedCount(int count) {
 		selectionLabel.setText(formatSelection(count));
 	}
 
+	JLabel zoomLabel() { return zoomLabel; }
+
+	JLabel selectionLabel() { return selectionLabel; }
+
 	static int selectedTaskCount(List<? extends com.microproject.node.Node> nodes) {
+		return selectedCount(nodes, Task.class);
+	}
+
+	private static int selectedCount(List<? extends com.microproject.node.Node> nodes, Class<?> type) {
 		if (nodes == null) return 0;
 		int count = 0;
 		for (com.microproject.node.Node node : nodes) {
-			if (node != null && node.getImpl() instanceof Task) count++;
+			if (node != null && type.isInstance(node.getImpl())) count++;
 		}
 		return count;
 	}

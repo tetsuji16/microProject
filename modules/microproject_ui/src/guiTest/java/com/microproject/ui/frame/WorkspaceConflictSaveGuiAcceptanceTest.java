@@ -120,7 +120,7 @@ class WorkspaceConflictSaveGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(project::needsSaving),
 			"the physical task-name edit must make the Save operation eligible");
 		clickFilePageCommand(robot, "save");
-		String savedWarning = "The project was saved, but workspace recovery remains unresolved. Both workspace copies were preserved.";
+		String savedWarning = com.microproject.i18n.Messages.getString("StatusBar.WorkspaceRecoveryUnresolved");
 		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !project.needsSaving()
 			&& containsText(frame.statusBar, savedWarning)),
 			"physical Save did not finish the MPO write and surface the unresolved workspace conflict in the status bar");
