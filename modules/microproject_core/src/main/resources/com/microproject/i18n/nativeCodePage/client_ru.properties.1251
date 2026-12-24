@@ -111,11 +111,11 @@ ChangeWorkingTimeDialogBox.BasedOn=������ :
 ChangeWorkingTimeDialogBox.ChangeWorkingTime=�������� ������� �����
 ChangeWorkingTimeDialogBox.For=���: 
 ChangeWorkingTimeDialogBox.From=�� ����:
-ChangeWorkingTimeDialogBox.ModificationMessage=<html><font color="blue">��������� ����� ��������� ����������� �� ��� �������, ������� ��� ����������.</font></html>
+ChangeWorkingTimeDialogBox.ModificationMessage=��������� ����� ��������� ����������� �� ��� �������, ������� ��� ����������.
 ChangeWorkingTimeDialogBox.New=�����...
 ChangeWorkingTimeDialogBox.NonDefaultWorkingTime=�� ��-���������
 ChangeWorkingTimeDialogBox.NonWorkingTime=��������� �����
-ChangeWorkingTimeDialogBox.NotEdiableMessage=<html><font color="red">���� ��������� ����� ������������� ������ �� ����� �������������� �������� ������� (��� ��������).</font></html>
+ChangeWorkingTimeDialogBox.NotEdiableMessage=���� ��������� ����� ������������� ������ �� ����� �������������� �������� ������� (��� ��������).
 ChangeWorkingTimeDialogBox.Options=���������...
 ChangeWorkingTimeDialogBox.To=\ \ ����:
 ChangeWorkingTimeDialogBox.UseDefault=��-���������
