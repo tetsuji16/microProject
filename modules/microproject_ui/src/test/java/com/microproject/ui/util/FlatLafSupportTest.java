@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
@@ -54,12 +55,15 @@ import javax.swing.UIManager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.formdev.flatlaf.FlatLaf;
 import com.microproject.i18n.Messages;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.i18n.UsabilityText;
 import com.microproject.ui.theme.MicroProjectThemeTokens;
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.util.Environment;
 
 class FlatLafSupportTest {
@@ -322,4 +326,42 @@ class FlatLafSupportTest {
 		}
 	}
 
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void lookAndFeelAccentsFollowTheThemeInsteadOfFlatLafBlue(boolean dark) {
+		FlatLafSupport.initialize();
+		boolean original = ThemeManager.isDark();
+		try {
+			ThemeManager.applyTheme(dark);
+			for (String key : List.of("Button.default.borderColor", "Button.default.focusedBorderColor",
+					"Button.default.hoverBorderColor", "Button.focusedBorderColor", "Button.hoverBorderColor",
+					"CheckBox.icon.focusedBorderColor", "CheckBox.icon.hoverBorderColor", "CheckBoxMenuItem.selectionBackground",
+					"ComboBox.selectionBackground", "Component.accentColor", "Component.focusedBorderColor", "Component.linkColor",
+					"HelpButton.focusedBorderColor", "List.cellFocusColor", "Menu.selectionBackground", "MenuItem.selectionBackground",
+					"MenuItem.underlineSelectionColor", "PasswordField.selectionBackground", "RadioButtonMenuItem.selectionBackground",
+					"Slider.focusedColor", "TabbedPane.underlineColor", "TabbedPane.inactiveUnderlineColor", "Table.cellFocusColor",
+					"TextArea.selectionBackground", "TextField.selectionBackground", "ToggleButton.tab.underlineColor",
+					"Tree.selectionBorderColor")) {
+				Color color = UIManager.getColor(key);
+				float[] hsb = Color.RGBtoHSB(color.getRed(), color.getGreen(), color.getBlue(), null);
+				assertTrue(hsb[0] * 360 >= 160 && hsb[0] * 360 <= 190, key + " is not the theme's teal: " + color);
+			}
+			if (dark)
+				assertEquals(UIManager.getColor("List.selectionInactiveBackground").getRGB(),
+					UIManager.getColor("Table.selectionInactiveBackground").getRGB());
+			assertReadable("Button.default.foreground", "Button.default.background");
+			for (String component : List.of("TextField", "TextArea", "ComboBox", "Menu", "MenuItem"))
+				assertReadable(component + ".selectionForeground", component + ".selectionBackground");
+		} finally {
+			ThemeManager.applyTheme(original);
+		}
+	}
+
+	private static void assertReadable(String foreground, String background) {
+		double first = ColorLuminance.relativeLuminance(UIManager.getColor(foreground));
+		double second = ColorLuminance.relativeLuminance(UIManager.getColor(background));
+		double contrast = (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+		assertTrue(contrast >= 4.5, foreground + " on " + background + ": " + contrast);
+	}
 }

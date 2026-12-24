@@ -38,6 +38,7 @@ import javax.swing.plaf.FontUIResource;
 
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.microproject.i18n.Messages;
 import com.microproject.preference.GlobalPreferences;
@@ -87,6 +88,7 @@ public final class FlatLafSupport {
 
 	/** Installs the FlatLaf look and feel, font defaults and microProject tokens for one theme. */
 	private static void setupLookAndFeel(boolean darkTheme, Font defaultFont) {
+		FlatLaf.setGlobalExtraDefaults(MicroProjectTheme.lookAndFeelAccents(darkTheme));
 		if (darkTheme)
 			FlatDarkLaf.setup();
 		else

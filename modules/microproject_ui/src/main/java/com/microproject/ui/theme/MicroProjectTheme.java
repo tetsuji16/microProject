@@ -25,6 +25,8 @@ package com.microproject.ui.theme;
 
 import java.awt.Color;
 
+import java.util.Map;
+
 import javax.swing.BorderFactory;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
@@ -52,6 +54,26 @@ public final class MicroProjectTheme {
 
 	public static void installDark() {
 		install(true);
+	}
+
+	/**
+	 * The accent variables FlatLaf derives its default buttons, selections, check marks and focus
+	 * colors from. Dark mode needs two shades: a light one for lines and marks on the dark surface,
+	 * and a deep one for areas that carry light text.
+	 */
+	public static Map<String, String> lookAndFeelAccents(boolean dark) {
+		String accent = hex((dark ? DARK_TOKENS : LIGHT_TOKENS).accentColor());
+		if (!dark)
+			return Map.of("@accentColor", accent, "@cellFocusColor", accent);
+		String fill = hex(new Color(0x2C615D));
+		return Map.of("@accentBaseColor", accent, "@accentBase2Color", accent, "@accentFocusColor", accent,
+			"@accentLinkColor", accent, "@accentSliderColor", accent, "@accentUnderlineColor", accent,
+			"@accentSelectionBackground", fill, "@accentButtonDefaultBackground", fill,
+			"@selectionInactiveBackground", hex(DARK_TOKENS.tableSelectionBackground()));
+	}
+
+	private static String hex(Color color) {
+		return String.format("#%06x", color.getRGB() & 0xffffff);
 	}
 
 	private static void install(boolean dark) {
