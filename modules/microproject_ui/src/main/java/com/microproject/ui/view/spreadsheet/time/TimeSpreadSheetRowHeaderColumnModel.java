@@ -23,6 +23,10 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.time;
 
+import java.util.Collection;
+
+import javax.swing.JLabel;
+import javax.swing.JTable;
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableColumn;
 
@@ -35,18 +39,40 @@ public class TimeSpreadSheetRowHeaderColumnModel extends DefaultTableColumnModel
 
 	private static final long serialVersionUID = 7827675168567028346L;
 
+	static final int MIN_WIDTH = 72;
+	static final int MAX_WIDTH = 160;
+	/** Space on each side of the longest heading. */
+	private static final int TEXT_PADDING = 6;
+
 	int columnIndex=0;
 	public TimeSpreadSheetRowHeaderColumnModel() {
 		super();
 	}
 	
 	public void addColumn(TableColumn tc){
-			boolean configured = RowHeaderColumnModelHelper.configureRowHeaderColumn(tc, 40,
+			boolean configured = RowHeaderColumnModelHelper.configureRowHeaderColumn(tc, MIN_WIDTH,
 					new TimeSpreadSheetRowHeaderRenderer(), columnIndex);
 			if (configured) {
 				super.addColumn(tc);
 			}
 			columnIndex++;
 		}
+
+	/** Makes the heading column wide enough for the longest of the shown fields. Returns its width. */
+	int fitWidth(JTable rowHeader, Collection<?> fields) {
+		TableColumn column = getColumn(0);
+		int text = 0;
+		for (Object field : fields) {
+			JLabel label = (JLabel) column.getCellRenderer().getTableCellRendererComponent(rowHeader, field, false, false, 0, 0);
+			text = Math.max(text, label.getFontMetrics(label.getFont()).stringWidth(label.getText()));
+		}
+		int width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, text + 2 * TEXT_PADDING));
+		// Both limits hold the column at one width; the order keeps the lower one below the upper one.
+		column.setMinWidth(Math.min(width, column.getMaxWidth()));
+		column.setMaxWidth(width);
+		column.setMinWidth(width);
+		column.setPreferredWidth(width);
+		return width;
+	}
 }
 

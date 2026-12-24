@@ -31,6 +31,7 @@ import java.awt.Rectangle;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
+import javax.swing.JViewport;
 import javax.swing.table.DefaultTableColumnModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableCellRenderer;
@@ -235,7 +236,17 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 
 		GraphicConfiguration config=GraphicConfiguration.getInstance();
 		rowHeader.setRowHeight(config.getRowHeight());
+		fitRowHeaderWidth();
+		((TimeSpreadSheetModel) spreadSheetModel).addFieldArrayListener(event -> fitRowHeaderWidth());
+	}
 
+	/** Gives the row headings the width of the longest shown field, also after another field is chosen. */
+	private void fitRowHeaderWidth() {
+		int width = ((TimeSpreadSheetRowHeaderColumnModel) rowHeader.getColumnModel()).fitWidth(rowHeader, getSelectedFieldArray());
+		if (rowHeader.getParent() instanceof JViewport viewport) {
+			viewport.setPreferredSize(new Dimension(width, viewport.getPreferredSize().height));
+			viewport.revalidate();
+		}
 	}
 	
 	public Project getProject() {
