@@ -415,6 +415,109 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertFalse(undo.canUndo(), "one Undo must restore both targets without touching the third");
 	}
 
+	@Test
+	void consecutiveFontChangesKeepTheSelection() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Consecutive fonts", undo), undo);
+		project.initialize(false, false);
+		var first = project.createScriptedTask();
+		first.setName("Font first");
+		first.setFontSize(14);
+		var second = project.createScriptedTask();
+		second.setName("Font second");
+		second.setFontSize(14);
+		var control = project.createScriptedTask();
+		control.setName("Font untouched");
+		control.setFontSize(10);
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int column = nameColumn(sheet);
+		int firstRow = rowForTask(sheet, first);
+		int secondRow = rowForTask(sheet, second);
+
+		// One cell. The table is clicked once; every later change must reach the same cell.
+		clickUntilSelected(robot, window, sheet, firstRow, column);
+		var oneCell = selectionState(sheet);
+		chooseFontMenuItem(robot, "RibbonFontSize", "20");
+		assertEquals(List.of(20, 14, 10), fontSizes(first, second, control));
+		assertEquals(oneCell, selectionState(sheet), "the first size change must keep the selected cell");
+		chooseFontMenuItem(robot, "RibbonFontSize", "24");
+		assertEquals(List.of(24, 14, 10), fontSizes(first, second, control));
+		assertEquals(oneCell, selectionState(sheet), "the second size change must keep the selected cell");
+		String family = chooseFontMenuItem(robot, "RibbonFontName", null);
+		assertEquals(family, first.getFontFamily());
+		assertEquals(oneCell, selectionState(sheet), "the font name change must keep the selected cell");
+		chooseFontMenuItem(robot, "RibbonFontSize", "14");
+		assertEquals(List.of(14, 14, 10), fontSizes(first, second, control));
+		assertEquals(oneCell, selectionState(sheet), "a size change after a font name change must keep the selected cell");
+
+		// Two rows.
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, secondRow, column));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		var twoRows = selectionState(sheet);
+		chooseFontMenuItem(robot, "RibbonFontSize", "20");
+		assertEquals(List.of(20, 20, 10), fontSizes(first, second, control));
+		assertEquals(twoRows, selectionState(sheet), "the first size change must keep both rows");
+		chooseFontMenuItem(robot, "RibbonFontSize", "24");
+		assertEquals(List.of(24, 24, 10), fontSizes(first, second, control));
+		assertEquals(twoRows, selectionState(sheet), "the second size change must keep both rows");
+	}
+
+	/** Clicks the font menu item with this text, or the first one when the text is null, and returns its text. */
+	private String chooseFontMenuItem(Robot robot, String commandId, String text) throws Exception {
+		click(robot, findVisibleOrOverflowButton(robot, commandId));
+		var item = new java.util.concurrent.atomic.AtomicReference<AbstractButton>();
+		GuiAcceptanceSupport.await(() -> {
+			for (var element : MenuSelectionManager.defaultManager().getSelectedPath())
+				if (element instanceof JPopupMenu popup && popup.isShowing()
+						&& ("microproject.ribbon.controlMenu." + commandId).equals(popup.getName()))
+					UiComponentWalker.flatten(popup).stream()
+						.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+						.filter(button -> button.isShowing() && button.getText() != null && !button.getText().isBlank()
+							&& (text == null || text.equals(button.getText())))
+						.findFirst().ifPresent(item::set);
+			return item.get() != null;
+		}, commandId + " menu did not show " + text);
+		String chosen = item.get().getText();
+		click(robot, item.get());
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			commandId + " menu did not close");
+		robot.waitForIdle();
+		return chosen;
+	}
+
+	private static List<Integer> fontSizes(NormalTask... tasks) throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<List<Integer>>();
+		SwingUtilities.invokeAndWait(() -> result.set(java.util.Arrays.stream(tasks).map(NormalTask::getFontSize).toList()));
+		return result.get();
+	}
+
+	private static String selectionState(SpreadSheet sheet) throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<String>();
+		SwingUtilities.invokeAndWait(() -> {
+			var rows = sheet.getSelectionModel();
+			result.set("rows=" + java.util.Arrays.toString(sheet.getSelectedRows())
+				+ " columns=" + java.util.Arrays.toString(sheet.getSelectedColumns())
+				+ " anchor=" + rows.getAnchorSelectionIndex() + " lead=" + rows.getLeadSelectionIndex()
+				+ " active=" + sheet.getSelection().getActiveRow() + "," + sheet.getSelection().getActiveColumn());
+		});
+		return result.get();
+	}
+
 	private JPopupMenu openTestFontSize(Robot robot) throws Exception {
 		click(robot, findVisibleOrOverflowButton(robot, "RibbonFontSize"));
 		var result = new java.util.concurrent.atomic.AtomicReference<JPopupMenu>();
