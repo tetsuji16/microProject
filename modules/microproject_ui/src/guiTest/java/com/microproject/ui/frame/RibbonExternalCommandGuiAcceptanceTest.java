@@ -2417,7 +2417,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return control;
 	}
 
-	private static Map<String, String> parseFields(String line) {
+	static Map<String, String> parseFields(String line) {
 		Map<String, String> fields = new HashMap<>();
 		if (line == null) return fields;
 		for (String field : line.split(" ")) {
@@ -2798,7 +2798,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		return output + " (" + threads.length + " threads)";
 	}
 
-	private static String captureNativeWindowState(String route) throws IOException {
+	static String captureNativeWindowState(String route) throws IOException {
 		String routeName = route.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", "-");
 		Path projectDirectory = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath();
 		Path script = projectDirectory.resolve(".github").resolve("scripts").resolve("capture-gui-desktop-state.ps1");
