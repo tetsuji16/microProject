@@ -41,14 +41,13 @@ import java.util.Locale;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTable;
-import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParams;
-import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.CommonTableHeader;
 import com.microproject.field.Field;
 import com.microproject.ui.util.FlatUiSupport;
 /**
@@ -75,7 +74,6 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 	Component last=null;
 	public Component getTableCellRendererComponent (JTable table, Object value,boolean isSelected, boolean hasFocus, int row, int column){
 		JLabel component;
-		boolean active = false;
 		if (override != null)
 			component = override;
 		else if (table==null){
@@ -87,13 +85,8 @@ public class SpreadSheetColumnHeaderRenderer extends DefaultTableCellRenderer im
 
 
 		if (table!=null){
-			active = table instanceof CommonSpreadSheet spreadSheet
-					? spreadSheet.getActiveHeaderColumn() == column
-					: table.getSelectedColumn() == column;
-			FlatUiSupport.applyTableHeaderCellStyle(component, isSelected, active);
+			CommonTableHeader.applySelectionStyle(component, table, isSelected, column);
 			SheetTextStyleRendererSupport.applyTitles(component, table);
-			Border border = active ? FlatUiSupport.spreadsheetActiveCellBorder() : FlatUiSupport.tableHeaderBorder();
-			component.setBorder(border);
 		}
 
 		component.setHorizontalAlignment (CENTER);

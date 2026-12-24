@@ -70,6 +70,8 @@ class RibbonValueControlTest {
 			assertEquals(5, grid.getComponentCount());
 
 			JToggleButton sea = (JToggleButton) grid.getComponent(1);
+			assertEquals("<html><b>Sea (Ctrl+F2)</b></html>", sea.getToolTipText());
+			assertEquals("<html><b>Sky</b></html>", ((JToggleButton) grid.getComponent(0)).getToolTipText());
 			sea.doClick(0);
 			assertEquals(List.of("Sea"), committed);
 			assertEquals("Sea", popup.getClientProperty(RibbonControlPopups.GALLERY_SELECTION_PROPERTY));
@@ -263,6 +265,9 @@ class RibbonValueControlTest {
 					var invocation = (com.microproject.ribbon.RibbonCommandInvocation) args[0];
 					action.actionPerformed(new ActionEvent(invocation.source(), ActionEvent.ACTION_PERFORMED, invocation.value()));
 					return com.microproject.ribbon.RibbonCommandResult.dispatched(invocation.commandId());
+				}
+				if (method.getName().equals("getShortcut")) {
+					return "Sea".equals(args[0]) ? javax.swing.KeyStroke.getKeyStroke("ctrl F2") : null;
 				}
 				throw new UnsupportedOperationException(method.getName());
 			});

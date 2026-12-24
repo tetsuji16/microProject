@@ -6962,8 +6962,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
      * all of which already exist elsewhere in the app.
      */
 	private static final String DELETE_ROW_ACTION = "DeleteRow";
-	private static final String GANTT_KEYPAD_ZOOM_IN = "GanttKeypadZoomIn";
-	private static final String GANTT_KEYPAD_ZOOM_OUT = "GanttKeypadZoomOut";
 
 	void applyMicrosoftShortcuts(InputMap inputMap, ActionMap actionMap) {
 		applyMicrosoftShortcuts(inputMap, actionMap, container instanceof MainRibbonFrame mainFrame ? mainFrame : null);
@@ -7023,9 +7021,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 		// MS Project-conformant editing shortcuts. These bind the same action constants
 		// MS Project uses for the same keys, so the keyboard behaves like Project.
-		// Ctrl+Shift+F opens the Font dialog (MSP), Ctrl+Shift+P opens Task Information
+		// Ctrl+Shift+F opens Text Styles like the Font command of the ribbon, Ctrl+Shift+P opens Task Information
 		// (MSP; also reachable via Shift+F2).
-		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_F, ACTION_FONT, InputEvent.SHIFT_DOWN_MASK, null);
+		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_F, ACTION_TEXT_STYLES, InputEvent.SHIFT_DOWN_MASK, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_P, ACTION_INFORMATION, InputEvent.SHIFT_DOWN_MASK, null);
 
 		// Spreadsheet editing / outline / information shortcuts (issue #47).

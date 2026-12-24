@@ -266,7 +266,9 @@ public interface MenuActionConstants {
 	public static final String ACTION_INSERT_HYPERLINK        = "InsertHyperlink";
 	public static final String ACTION_NEW             	      = ACTION_INSERT_TASK;
 
-	public static final String ACTION_FONT                    = "Font";
+	/** Root-pane bindings of the numeric keypad keys that zoom the timescale; they have no menu command. */
+	public static final String GANTT_KEYPAD_ZOOM_IN = "GanttKeypadZoomIn";
+	public static final String GANTT_KEYPAD_ZOOM_OUT = "GanttKeypadZoomOut";
 	public static final String ACTION_BOLD                    = "Bold";
 	public static final String ACTION_ITALIC                  = "Italic";
 	public static final String ACTION_FONT_COLOR              = "FontColor";
