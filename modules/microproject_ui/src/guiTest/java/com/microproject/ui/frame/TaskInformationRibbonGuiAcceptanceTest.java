@@ -3315,27 +3315,33 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(expectedGrid, chart.getChart().getXYPlot().getDomainGridlinePaint(), "domain grid did not follow theme");
 	}
 
+	/** The theme background must be the most common color of the chart as shown on the screen. */
 	private static void awaitResourceGraphPixels(Robot robot, TimeChartPanel chart, Color expected) throws Exception {
-		GuiAcceptanceSupport.await(() -> {
-			try {
-				Rectangle visible = chart.getVisibleRect();
-				Point location = chart.getLocationOnScreen();
-				Rectangle screenBounds = new Rectangle(location.x + visible.x, location.y + visible.y,
-					visible.width, visible.height);
-				BufferedImage image = robot.createScreenCapture(screenBounds);
-				int matches = 0;
-				for (double x : new double[] { 0.35, 0.55, 0.75 }) {
-					for (double y : new double[] { 0.25, 0.5, 0.75 }) {
-						if (expected.equals(new Color(image.getRGB((int) (image.getWidth() * x),
-							(int) (image.getHeight() * y)))))
-							matches++;
-					}
+		var found = new java.util.concurrent.atomic.AtomicReference<>("nothing");
+		try {
+			GuiAcceptanceSupport.await(() -> {
+				try {
+					Rectangle visible = chart.getVisibleRect();
+					Point location = chart.getLocationOnScreen();
+					Rectangle screenBounds = new Rectangle(location.x + visible.x, location.y + visible.y,
+						visible.width, visible.height);
+					BufferedImage image = robot.createScreenCapture(screenBounds);
+					// Single points can fall on a grid or series line when a small screen leaves little of the chart.
+					java.util.Map<Integer, Integer> pixels = new java.util.HashMap<>();
+					for (int y = 0; y < image.getHeight(); y++)
+						for (int x = 0; x < image.getWidth(); x++)
+							pixels.merge(image.getRGB(x, y), 1, Integer::sum);
+					var mostCommon = java.util.Collections.max(pixels.entrySet(), java.util.Map.Entry.comparingByValue());
+					found.set(String.format("#%06x on %d%% of %dx%d", mostCommon.getKey() & 0xffffff,
+						100 * mostCommon.getValue() / (image.getWidth() * image.getHeight()), image.getWidth(), image.getHeight()));
+					return mostCommon.getKey() == expected.getRGB();
+				} catch (RuntimeException exception) {
+					return false;
 				}
-				return matches >= 6;
-			} catch (RuntimeException exception) {
-				return false;
-			}
-		}, "Resource Graph screen pixels did not render the expected theme background " + expected);
+			}, "Resource Graph screen pixels did not render the expected theme background " + expected);
+		} catch (AssertionError wrong) {
+			throw new AssertionError(wrong.getMessage() + "; most common color: " + found.get(), wrong);
+		}
 	}
 
 	private static void captureResourceGraph(Robot robot, TimeChartPanel chart, String name) throws Exception {
