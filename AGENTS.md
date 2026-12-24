@@ -48,9 +48,10 @@ Merging a PR and publishing a release happen only when the owner's request cover
 
 ## Pull requests
 
-- One issue, one branch `issue/<N>-<summary>` from `origin/master`, one PR. The body follows `.github/pull_request_template.md` and contains exactly one `Closes #N`, or `Refs #N` when any criterion remains unmet.
+- One issue, one branch `issue/<N>-<summary>` from `origin/master`, one PR. The body follows `.github/pull_request_template.md` and contains one `Closes #N`, or `Refs #N` when any criterion remains unmet.
+- Exception: one PR may close 2–4 small issues that fix the look or wording of the same screen or component. Name the branch after the first issue, make one commit per issue, and give each issue its own `### #N` criteria and before/after images. If a criterion of one issue cannot be met, move that issue to its own PR. Never bundle changes to scheduling results, file formats, or page breaking, fixes for exceptions, removed features, or build and check changes.
 - Commit subject: `<area or type>: <imperative summary> (#N)`, for example `core: reject unsafe link schemes (#1036)`.
 - `scripts/check_pr_checklist.py` checks the body, and the required `build` check runs it too. Each completion criterion is copied verbatim, checked, and followed by `→ <evidence>`. Evidence is a command you ran with its result, or a test name; "CI" is not evidence. Only the "`build` と `GUI acceptance` が通る" box may stay open. Do not change the checker or the template to make a PR pass.
 - Report only what you ran. Put anything skipped, failed, or uncertain under "Risk / remaining work".
-- A PR is finished when `checklist`, `build`, and `GUI acceptance` pass and every review comment, including those from bots, has a fix or a reply. Finish your own open PRs before starting another issue.
+- A PR is finished when `checklist`, `build`, and `GUI acceptance` pass and every review comment, including those from bots, has a fix or a reply. Fix failures and answer comments on your own open PRs before starting another issue. While a PR only waits for running checks, you may implement the next issue if it touches other files; open its PR after the first one is merged.
 - Commits, PRs, issues, and comments never name the tools or models used and never contain personal information (real names, email addresses, user-folder paths).
