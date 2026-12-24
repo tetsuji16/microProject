@@ -173,6 +173,12 @@ public final class MicroProjectTheme {
 		put("Tree.textForeground", tokens.tableForeground());
 		put("TableHeader.background", tokens.headerBackground());
 		put("TableHeader.foreground", tokens.headerForeground());
+		// The ribbon is as light as a tool tip, so the tip needs an edge of its own.
+		Color toolTipBorder = color(dark, 0xD1D1D1, 0x42464D);
+		put("ToolTip.background", color(dark, 0xFFFFFF, 0x2B2F36));
+		put("ToolTip.foreground", color(dark, 0x201F1E, 0xF3F3F3));
+		put("ToolTip.border", new BorderUIResource(BorderFactory.createCompoundBorder(
+			BorderFactory.createLineBorder(toolTipBorder), BorderFactory.createEmptyBorder(6, 9, 6, 9))));
 		put("Component.borderColor", tokens.borderColor());
 		put("Separator.foreground", tokens.separatorColor());
 		put("Component.focusColor", tokens.accentColor());
