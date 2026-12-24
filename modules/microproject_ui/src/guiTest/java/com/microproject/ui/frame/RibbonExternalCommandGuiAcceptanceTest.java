@@ -1275,12 +1275,27 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		// Only the title bar is clicked, so that the keys reach this window. Everything after it is the keyboard.
 		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(window, window.getRibbonPanel(), robot, true, "project window");
 
+		List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());
+		java.awt.KeyEventDispatcher recorder = event -> {
+			if (event.getID() != java.awt.event.KeyEvent.KEY_TYPED)
+				keys.add(event.getID() == java.awt.event.KeyEvent.KEY_PRESSED ? "+" + event.getKeyCode() : "-" + event.getKeyCode());
+			return false;
+		};
+		SwingUtilities.invokeAndWait(() -> java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(recorder));
+		// Activating the window sends Alt as well. When that already shows the KeyTips, the next Alt would close them.
+		tapKey(robot, java.awt.event.KeyEvent.VK_ESCAPE);
 		tapKey(robot, java.awt.event.KeyEvent.VK_ALT);
 		tapKey(robot, java.awt.event.KeyEvent.VK_F);
-		GuiAcceptanceSupport.await(() -> {
-			Component options = findNamedOnEdt(window, "officeBackstageNav-options");
-			return options != null && isShowingOnEdt(options);
-		}, "Alt, F did not open the File tab");
+		try {
+			GuiAcceptanceSupport.await(() -> {
+				Component options = findNamedOnEdt(window, "officeBackstageNav-options");
+				return options != null && isShowingOnEdt(options);
+			}, "Alt, F did not open the File tab");
+		} catch (AssertionError notOpened) {
+			throw new AssertionError(notOpened.getMessage() + "; keys=" + keys + " active=" + window.isActive() + " focus="
+				+ java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), notOpened);
+		}
+		SwingUtilities.invokeAndWait(() -> java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(recorder));
 		tapUntilFocused(robot, java.awt.event.KeyEvent.VK_DOWN, window, "officeBackstageNav-options");
 		tapKey(robot, java.awt.event.KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> {
