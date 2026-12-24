@@ -158,8 +158,7 @@ public class SpreadSheetPopupMenu extends JPopupMenu {
 			//Normal spreadsheet
 			boolean pasteInsertAdded = false;
 			if (actions!=null)
-			for (int i=0;i<actions.length;i++){
-				String actionId = actions[i];
+			for (String actionId : actions) {
 				// These project-level commands are installed above with their
 				// explicit labels and icons. The spreadsheet capability list also
 				// contains them, which used to create duplicate unlabeled entries.
@@ -267,7 +266,8 @@ public class SpreadSheetPopupMenu extends JPopupMenu {
 		case MenuActionConstants.ACTION_OUTDENT -> "RibbonOutdent";
 		case MenuActionConstants.ACTION_CUT -> "RibbonCut";
 		case MenuActionConstants.ACTION_COPY -> "RibbonCopy";
-		case MenuActionConstants.ACTION_PASTE, MenuActionConstants.ACTION_PASTE_INSERT -> "RibbonPaste";
+		case MenuActionConstants.ACTION_PASTE -> "RibbonPaste";
+		case MenuActionConstants.ACTION_PASTE_INSERT -> "PasteInsert";
 		case MenuActionConstants.ACTION_EXPAND -> "RibbonExpand";
 		case MenuActionConstants.ACTION_COLLAPSE -> "RibbonCollapse";
 		case MenuActionConstants.ACTION_STATUS_DATE -> "RibbonStatusDate";
