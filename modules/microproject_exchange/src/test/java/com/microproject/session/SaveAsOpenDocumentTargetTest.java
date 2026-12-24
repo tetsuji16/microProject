@@ -18,7 +18,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -388,7 +387,6 @@ class SaveAsOpenDocumentTargetTest {
 		@Override public int confirmYesNo(Object message) { return Alert.YES_OPTION; }
 		@Override public int confirm(Object message) { return Alert.YES_OPTION; }
 		@Override public boolean okCancel(Object message) { return true; }
-		@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) { return name; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
 }

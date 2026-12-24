@@ -254,13 +254,26 @@ def path_differences(tracked: set[str], recorded: list[dict[str, str]]) -> list[
     ]
 
 
-def write_outputs(rows: list[dict[str, str]], output: Path, summary: Path) -> None:
+def update_paths(rows: list[dict[str, str]], recorded: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Add the files that are not listed and drop those that are gone; every other row stays as it is.
+
+    A pull request changes only its own lines this way, so that two of them do not conflict.
+    """
+    kept = {row["current_path"]: row for row in recorded}
+    return [kept.get(row["current_path"], row) for row in rows]
+
+
+def write_ledger(rows: list[dict[str, str]], output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     fields = list(rows[0]) if rows else []
     with output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_outputs(rows: list[dict[str, str]], output: Path, summary: Path) -> None:
+    write_ledger(rows, output)
     by_module: dict[str, Counter[str]] = defaultdict(Counter)
     for row in rows:
         by_module[row["module"]][row["disposition"]] += 1
@@ -301,12 +314,21 @@ def main() -> int:
     parser.add_argument("--summary", type=Path, default=REPO_ROOT / "docs" / "legal" / "license-provenance-summary.md")
     parser.add_argument("--check", action="store_true",
         help="write nothing; fail when the ledger does not list exactly the tracked files")
+    parser.add_argument("--update-paths", action="store_true",
+        help="add the committed files that are not listed and drop those that are gone; change no other row")
     args = parser.parse_args()
     recorded = read_ledger(args.output)
     if args.check:
         differences = path_differences(set(audited_paths(tree_hashes(CURRENT_REF))), recorded)
         print("\n".join(differences) if differences else f"{args.output} lists every tracked file")
+        if differences:
+            print("Commit the files, run `python scripts/license_audit.py --update-paths`, and commit the ledger.")
         return 1 if differences else 0
+    if args.update_paths:
+        rows = update_paths(build_rows(), recorded)
+        write_ledger(rows, args.output)
+        print(f"wrote {len(rows)} rows to {args.output}")
+        return 0
     rows = keep_reviewed_rows(build_rows(), recorded)
     write_outputs(rows, args.output, args.summary)
     print(f"wrote {len(rows)} rows to {args.output}")

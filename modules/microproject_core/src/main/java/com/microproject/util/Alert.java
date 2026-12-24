@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.util;
 
-import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -85,10 +84,6 @@ public class Alert {
 		return currentPresenter == null || currentPresenter.okCancel(messageObject);
 	}
 
-	public static String renameProject(final String name,Set<String> projectNames,boolean saveAs){
-		AlertPresenter currentPresenter = presenter;
-		return currentPresenter == null ? null : currentPresenter.renameProject(name, projectNames, saveAs);
-	}
 	public static boolean allowPopups() {
 		return Environment.isClientSide() && !Environment.isBatchMode();
 	}

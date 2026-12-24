@@ -163,7 +163,7 @@ public final class ColumnDialog extends AbstractDialog {
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		builder.append(Messages.getString("ColumnDialog.Filter"), filter); //$NON-NLS-1$
-		builder.nextLine();
+		builder.nextLine(2);
 		builder.append(Messages.getString("Text.Field"), combo); //$NON-NLS-1$
 		return builder.getPanel();
 	}

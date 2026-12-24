@@ -106,13 +106,13 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		assertTrue(pixelsOfColor(rendered, overloadColor) > 50,
 			"The visible Team Planner canvas did not render the themed shared-resource overload outline");
 		ImageIO.write(rendered, "png", directory.resolve("team-planner-shared-overload-render.png").toFile());
-		Point sourceSlot = findSlot(canvas, "Project: shared-sharer");
+		Point sourceSlot = findSlot(canvas, UsabilityStrings.text("team.tip.project") + " shared-sharer");
 		assertTrue(sourceSlot != null, "The visible shared assignment must identify its source project in the tooltip");
 		SwingUtilities.invokeAndWait(() -> {
 			Point location = canvas.getLocationOnScreen();
 			robot.mouseMove(location.x + sourceSlot.x, location.y + sourceSlot.y);
 		});
-		GuiAcceptanceSupport.await(() -> hasVisibleTooltip("Project: shared-sharer"),
+		GuiAcceptanceSupport.await(() -> hasVisibleTooltip(UsabilityStrings.text("team.tip.project") + " shared-sharer"),
 			"Physical hover did not show the expected source-project tooltip");
 		ImageIO.write(robot.createScreenCapture(bounds), "png", directory.resolve("team-planner-shared-overload-source-project.png").toFile());
 

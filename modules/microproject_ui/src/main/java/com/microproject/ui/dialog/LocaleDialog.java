@@ -23,6 +23,8 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
+import javax.swing.table.JTableHeader;
+import java.awt.event.MouseEvent;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Frame;
@@ -104,7 +106,9 @@ public final class LocaleDialog extends AbstractDialog {
 	JTextPane messageArea;
 	JTable externalList;
 	AbstractTableModel externalListModel;
-	String[] externalListColumns={"code", "client.properties", "menu.properties"};
+	private static final String[] EXTERNAL_LIST_COLUMN_KEYS = { "LocaleDialog.ColumnCode", "LocaleDialog.ColumnClient", "LocaleDialog.ColumnMenu" };
+	/** The file behind each column, shown as the tip of its heading. */
+	private static final String[] EXTERNAL_LIST_COLUMN_FILES = { null, "client.properties", "menu.properties" };
 	
 	ArrayList<LanguageProperties> files=new ArrayList<>();
 	
@@ -414,7 +418,18 @@ public final class LocaleDialog extends AbstractDialog {
 		messageArea.setBackground(null);
 
 		
-		externalList=new JTable();
+		externalList = new JTable() {
+			private static final long serialVersionUID = 1L;
+			@Override protected JTableHeader createDefaultTableHeader() {
+				return new JTableHeader(columnModel) {
+					private static final long serialVersionUID = 1L;
+					@Override public String getToolTipText(MouseEvent event) {
+						int column = columnAtPoint(event.getPoint());
+						return column < 0 ? null : EXTERNAL_LIST_COLUMN_FILES[columnModel.getColumn(column).getModelIndex()];
+					}
+				};
+			}
+		};
 	}
 
 	
@@ -525,7 +540,7 @@ public final class LocaleDialog extends AbstractDialog {
         externalListModel=new AbstractTableModel() {
 			@Override
         	public String getColumnName(int col) {
-        		return externalListColumns[col];
+				return Messages.getString(EXTERNAL_LIST_COLUMN_KEYS[col]);
         	}
         	
 			@Override

@@ -142,7 +142,6 @@ class GraphicManagerQuitLifecycleTest {
     public int confirmYesNo(Object m){return confirm(m);}
     public int confirm(Object m){prompts.incrementAndGet(); inside.run(); return answer;}
     public boolean okCancel(Object m){return false;}
-    public String renameProject(String m,Set<String> n,boolean s){return m;}
     public void warnWithOnceOption(Object m,String a,Object p){}
   }
   private record FixtureHooks(Consumer<Preferences> afterProcessSetup, IntConsumer beforeOwnedCleanup) {

@@ -25,8 +25,8 @@ import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JPopupMenu;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JRadioButton;
-import javax.swing.JRadioButtonMenuItem;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 
@@ -153,7 +153,7 @@ class ProgressLinesGuiAcceptanceTest {
 	private static void verifyPopupPauseAndResume(RibbonCommandGuiFixture fixture, Project project,
 		ProgressLineSettings enabled) throws Exception {
 		Gantt chart = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getGanttView().getGantt());
-		JRadioButtonMenuItem pause = openProgressPopup(fixture, chart, true);
+		JCheckBoxMenuItem pause = openProgressPopup(fixture, chart, true);
 		ChartPaint before = captureVisibleChart(fixture, chart);
 		chooseProgressPopupItem(fixture, chart, pause);
 		assertFalse(fixture.onEdt(pause::isSelected), "the applied pause must leave the popup item unchecked");
@@ -163,7 +163,7 @@ class ProgressLinesGuiAcceptanceTest {
 			"the physical popup must pause both lines without losing their configuration");
 		assertFalse(fixture.onEdt(chart::isProgressLineEnabled), "the chart must honor the paused settings");
 
-		JRadioButtonMenuItem resume = openProgressPopup(fixture, chart, false);
+		JCheckBoxMenuItem resume = openProgressPopup(fixture, chart, false);
 		ChartPaint paused = captureVisibleChart(fixture, chart);
 		chooseProgressPopupItem(fixture, chart, resume);
 		assertTrue(fixture.onEdt(resume::isSelected), "the applied resume must leave the popup item checked");
@@ -180,7 +180,7 @@ class ProgressLinesGuiAcceptanceTest {
 			"resuming must restore the same progress-line rendering on the same viewport");
 	}
 
-	private static JRadioButtonMenuItem openProgressPopup(RibbonCommandGuiFixture fixture, Gantt chart,
+	private static JCheckBoxMenuItem openProgressPopup(RibbonCommandGuiFixture fixture, Gantt chart,
 		boolean selected) throws Exception {
 		Point local = fixture.onEdt(() -> {
 			Rectangle visible = chart.getVisibleRect();
@@ -214,7 +214,7 @@ class ProgressLinesGuiAcceptanceTest {
 			assertNotNull(popup, "the chart's own Gantt popup must still be showing");
 			String label = Messages.getString("Gantt.Popup.showProgressLine");
 			for (Component entry : popup.getComponents()) {
-				if (entry instanceof JRadioButtonMenuItem item && label.equals(item.getText())) {
+				if (entry instanceof JCheckBoxMenuItem item && label.equals(item.getText())) {
 					assertTrue(item.isShowing() && item.isEnabled(), "the progress-lines item must be actionable");
 					assertEquals(selected, item.isSelected(), "the popup selection must follow the project setting");
 					return item;
@@ -243,7 +243,7 @@ class ProgressLinesGuiAcceptanceTest {
 	}
 
 	private static void chooseProgressPopupItem(RibbonCommandGuiFixture fixture, Gantt chart,
-		JRadioButtonMenuItem item) throws Exception {
+		JCheckBoxMenuItem item) throws Exception {
 		WindowAcceptanceAssertions.clickComponent(fixture.robot, item);
 		GuiAcceptanceSupport.await(() -> onEdtCondition(fixture, () -> showingPopupFor(chart) == null),
 			"the physical progress-lines choice must dismiss the chart popup");

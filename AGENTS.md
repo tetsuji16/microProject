@@ -27,7 +27,7 @@ This file holds the rules that apply to every task. Open the others when the tas
 
 Modules live in `modules/microproject_*`: `core` (scheduling, model), `application` (open/save workflows, file policy), `exchange` (MPO/MPP/POD/XML/XLSX), `ui` (Swing), `ribbon` (ribbon model, command IDs), `reports`, `contrib` (bundled third-party code). Put behavior in the module that owns it and keep the Gradle dependency direction. Package responsibilities: `docs/architecture/package-layout.md`.
 
-- `.editorconfig` applies: UTF-8, **CRLF**, tabs (YAML: 2 spaces, properties: 4 spaces). New files carry the MIT header with `Copyright (c) 2026 microProject`.
+- `.editorconfig` applies: UTF-8, **CRLF**, tabs (YAML: 2 spaces, properties: 4 spaces). New files carry the MIT header with `Copyright (c) 2026 microProject`. After adding, moving, or deleting files under `modules/` or `packaging/`, commit, run `python scripts/license_audit.py --update-paths`, and commit the ledger; `build` checks it.
 - New code uses `com.microproject`. Old `projectlibre` names remain only where persisted files need them, listed in `docs/architecture/legacy-name-allowlist.tsv`; do not widen that list. `verifyNamingConventions` and `verifyArchitectureBoundaries` enforce this.
 - Stored schedule values are GMT-read milliseconds. New boundary code uses `java.time`; convert existing call sites test-first ([ADR-0003](docs/architecture/ADR-0003-date-time-api.md)).
 - Swing: respect the EDT, convert between view and model indexes, and keep the selection across focus changes and repaints.

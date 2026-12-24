@@ -50,6 +50,7 @@ import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.DialogLayoutAssertions;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Verifies the real selected-assignment ribbon route, edit, undo and cancellation. */
@@ -229,16 +230,16 @@ class AssignmentInformationGuiAcceptanceTest {
 	private static void assertLocalizedAssignmentInformationDialog(AssignmentInformationDialog dialog) throws Exception {
 		String expectedTitle = MenuManager.getMenuString("AssignmentInformationDialog.title");
 		String expectedUnits = MenuManager.getMenuString("AssignmentInformationDialog.units");
-		String expectedWorkContour = MenuManager.getMenuString("AssignmentInformationDialog.workContour");
+		String expectedWorkContour = Messages.getString("Field.workContour");
 		String expectedNotes = MenuManager.getMenuString("AssignmentInformationDialog.notes");
 		String[] actualTitle = new String[1];
 		boolean[] actualLabels = new boolean[3];
 		java.util.Map<ContourTypes.Kind, String> actualContours = new java.util.EnumMap<>(ContourTypes.Kind.class);
 		javax.swing.SwingUtilities.invokeAndWait(() -> {
 			actualTitle[0] = dialog.getTitle();
-			actualLabels[0] = containsLabel(dialog.getContentPane(), expectedUnits);
-			actualLabels[1] = containsLabel(dialog.getContentPane(), expectedWorkContour);
-			actualLabels[2] = containsLabel(dialog.getContentPane(), expectedNotes);
+			actualLabels[0] = containsLabel(dialog.getContentPane(), FlatUiSupport.fieldLabel(expectedUnits));
+			actualLabels[1] = containsLabel(dialog.getContentPane(), FlatUiSupport.fieldLabel(expectedWorkContour));
+			actualLabels[2] = containsLabel(dialog.getContentPane(), FlatUiSupport.fieldLabel(expectedNotes));
 			@SuppressWarnings("unchecked")
 			JComboBox<ContourTypes.Kind> contour = (JComboBox<ContourTypes.Kind>) named(dialog, "assignmentWorkContour");
 			for (ContourTypes.Kind kind : ContourTypes.Kind.values()) {
@@ -253,7 +254,9 @@ class AssignmentInformationGuiAcceptanceTest {
 		assertTrue(actualLabels[1], "The work contour label must use the active locale");
 		assertTrue(actualLabels[2], "The notes label must use the active locale");
 		for (ContourTypes.Kind kind : ContourTypes.Kind.values()) {
-			assertEquals(MenuManager.getMenuString("AssignmentInformationDialog.contour." + kind.name()),
+			String[] words = kind.name().toLowerCase(java.util.Locale.ROOT).split("_");
+			String key = "StandardContour." + words[0] + (words.length == 1 ? "" : words[1].substring(0, 1).toUpperCase(java.util.Locale.ROOT) + words[1].substring(1));
+			assertEquals(Messages.getString(kind == ContourTypes.Kind.CONTOURED ? "PersonalContour.personal" : key),
 				actualContours.get(kind), "Every work contour must use the active locale");
 		}
 	}

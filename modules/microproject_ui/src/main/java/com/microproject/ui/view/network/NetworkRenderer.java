@@ -33,8 +33,11 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.List;
 import java.util.ListIterator;
 
 import javax.swing.CellRendererPane;
@@ -313,6 +316,19 @@ public abstract class NetworkRenderer extends GraphRenderer{
     	paint(g,null);
     }
     public void paint(Graphics g,Rectangle visibleBounds) {
+		paint(g,visibleBounds,bounds->true);
+    }
+    /** Bounds of every box, in the coordinates of the drawing. */
+    public List<Rectangle> getNodeBounds() {
+		List<Rectangle> result=new ArrayList<>();
+		for (ListIterator<GraphicNode> i = graphInfo.getCache().getIterator(); i.hasNext();) {
+			Rectangle bounds=getBounds(i.next());
+			if (bounds!=null) result.add(bounds);
+		}
+		return result;
+    }
+    /** Paints the links and the boxes whose bounds are accepted. */
+    public void paint(Graphics g,Rectangle visibleBounds,Predicate<Rectangle> accepted) {
 	    	Graphics2D g2=(Graphics2D)g;
 
 			Rectangle clipBounds = g2.getClipBounds();
@@ -337,7 +353,7 @@ public abstract class NetworkRenderer extends GraphRenderer{
 				node = i.next();
 				bounds=getBounds(node);
 				if (bounds==null) continue;
-				if (clipBounds.intersects(bounds))
+				if (clipBounds.intersects(bounds)&&accepted.test(bounds))
 					paintNode(g2,node);
 			}
 			

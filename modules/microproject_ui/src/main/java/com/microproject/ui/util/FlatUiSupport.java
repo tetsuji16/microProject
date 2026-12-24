@@ -64,6 +64,7 @@ import javax.swing.JToolBar;
 import javax.swing.JViewport;
 import javax.swing.InputMap;
 import javax.swing.KeyStroke;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.AbstractBorder;
@@ -72,8 +73,10 @@ import javax.swing.plaf.UIResource;
 import javax.swing.text.JTextComponent;
 import javax.swing.plaf.FontUIResource;
 
+import com.microproject.i18n.Messages;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.ThemeColor;
+import com.microproject.util.MarkupEscape;
 
 /**
  * Small FlatLaf-friendly UI helpers for shared Swing styling.
@@ -855,6 +858,11 @@ public final class FlatUiSupport {
 		return value instanceof Integer ? ((Integer) value).intValue() : 30;
 	}
 
+	/** The text of the label in front of an input field: it ends with exactly one colon, whatever the translation ends with. */
+	public static String fieldLabel(String text) {
+		return Messages.format("Format.label", text.replaceFirst("[\\s:\uFF1A]+$", "")); //$NON-NLS-1$
+	}
+
 	/**
 	 * Returns preferred-height tracks for a form built with
 	 * {@code DefaultFormBuilder.nextLine(2)}.
@@ -1369,6 +1377,8 @@ public final class FlatUiSupport {
 			BorderFactory.createEmptyBorder(compactSpacing(), sectionSpacing(), compactSpacing(), sectionSpacing())));
 	}
 
+	private static final String DIALOG_BUTTON_PROPERTY = "MicroProject.dialogButton";
+
 	public static void styleDialogButton(AbstractButton button, boolean primary) {
 		if (button == null)
 			return;
@@ -1397,6 +1407,34 @@ public final class FlatUiSupport {
 		int height = Math.max(preferred.height, dialogButtonHeight());
 		button.setPreferredSize(new Dimension(width, height));
 		button.setMinimumSize(new Dimension(92, height));
+		button.putClientProperty(DIALOG_BUTTON_PROPERTY, Boolean.TRUE);
+	}
+
+	/** Whether {@link #styleDialogButton} has given the button its size and colors. */
+	public static boolean isDialogButton(AbstractButton button) {
+		return Boolean.TRUE.equals(button.getClientProperty(DIALOG_BUTTON_PROPERTY));
+	}
+
+	/** Shows plain text in a label and breaks it into lines when it is wider than {@code width}. */
+	public static void setWrappedText(JLabel label, String text, int width) {
+		boolean wraps = text != null && label.getFontMetrics(label.getFont()).stringWidth(text) > width;
+		// Swing draws an HTML width of 1px as 1.3 pixels.
+		label.setText(wraps ? "<html><div style='width:" + Math.round(width / 1.3f) + "px'>"
+			+ MarkupEscape.escapeHtml(text) + "</div></html>" : text);
+	}
+
+	/** A line that explains a view, placed along its upper or lower edge. */
+	public static JLabel hintLabel(String text) {
+		JLabel label = new JLabel(text);
+		label.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+		return label;
+	}
+
+	/** The message that takes the place of a view without content. */
+	public static JLabel emptyStateLabel(String text) {
+		JLabel label = new JLabel(text, SwingConstants.CENTER);
+		label.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 16));
+		return label;
 	}
 
 	public static void applyTableHeaderStyle(JComponent component) {

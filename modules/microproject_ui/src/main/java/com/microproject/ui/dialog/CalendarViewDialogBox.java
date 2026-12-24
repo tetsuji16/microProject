@@ -118,7 +118,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 		taskListScroll.setPreferredSize(new Dimension(220, 100));
 		taskList.getAccessibleContext().setAccessibleName(UsabilityStrings.text("calendar.accessible"));
 		add(taskListScroll, BorderLayout.WEST);
-		JLabel hint = new JLabel(UsabilityStrings.text("calendar.hint"));
+		JLabel hint = FlatUiSupport.hintLabel(UsabilityStrings.text("calendar.hint"));
 		add(hint, BorderLayout.SOUTH);
 		setMonth(month);
 		DialogSizing.applyInitialSize(this, new Dimension(900, 600), new Dimension(1100, 760), owner);

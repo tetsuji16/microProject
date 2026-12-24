@@ -10,7 +10,6 @@ import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
@@ -406,9 +405,6 @@ class TaskDependencyGridDeleteTest {
 		}
 		@Override public int confirmYesNo(Object message) { throw new AssertionError(message); }
 		@Override public int confirm(Object message) { throw new AssertionError(message); }
-		@Override public String renameProject(String name, Set<String> projectNames, boolean saveAs) {
-			throw new AssertionError(name);
-		}
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { warn(message, parent); }
 		@Override public void close() {
 			Alert.setPresenter(previous);

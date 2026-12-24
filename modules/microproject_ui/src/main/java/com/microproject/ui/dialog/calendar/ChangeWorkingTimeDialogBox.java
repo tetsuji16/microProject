@@ -45,6 +45,7 @@ import java.util.Iterator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -94,6 +95,8 @@ import com.microproject.undo.UndoController;
 import com.microproject.util.UiServices;
 import com.microproject.util.Alert;
 import com.microproject.util.DateTime;
+import com.microproject.ui.layout.DialogUnits;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
 import com.microproject.ui.util.CalendarDisplayPreference;
@@ -126,8 +129,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     ButtonGroup datesSetting;
     JTextField[] timeStart;
     JTextField[] timeEnd;
-    JLabel notEditable;
-    JLabel caution;
+	private static final int SETTINGS_WIDTH = 203;
+    JTextArea notEditable;
+    JTextArea caution;
     boolean dirtyWorkingHours = false;
     ContribIntervals lastSelection=new ContribIntervals();
     boolean lastWeekSelection[] = new boolean[7];
@@ -266,12 +270,10 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	    sdCalendar=new CalendarView();
 
 	    unknownWorkingTime= new JRadioButton();
-	    notEditable = new JLabel(themedMessageHtml(Messages.getString("ChangeWorkingTimeDialogBox.NotEdiableMessage"))); // html provides word wrap //$NON-NLS-1$
-	    caution = new JLabel(themedMessageHtml(Messages.getString("ChangeWorkingTimeDialogBox.ModificationMessage"))); // html provides word wrap //$NON-NLS-1$
+	    notEditable = createNote("ChangeWorkingTimeDialogBox.NotEdiableMessage", FlatUiSupport::errorForeground); //$NON-NLS-1$
+	    caution = createNote("ChangeWorkingTimeDialogBox.ModificationMessage", FlatUiSupport::accentColor); //$NON-NLS-1$
 
 	    // Calendar persistence still needs a dedicated save path here.
-	    notEditable.setVisible(false);
-	    caution.setVisible(false);
 
 	    defaultWorkingTime= new JRadioButton(Messages.getString("ChangeWorkingTimeDialogBox.UseDefault")); //$NON-NLS-1$
 	    nonWorking= new JRadioButton(Messages.getString("ChangeWorkingTimeDialogBox.NonWorkingTime")); //$NON-NLS-1$
@@ -402,26 +404,20 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
     	return editable;
 
 	}
-	private static final java.util.regex.Pattern FIXED_FONT_COLOR =
-		java.util.regex.Pattern.compile("<font\\s+color\\s*=\\s*[\"']?(blue|red)[\"']?\\s*>", java.util.regex.Pattern.CASE_INSENSITIVE);
-
-	/**
-	 * The message bundles fix the caution text to blue and the not-editable text to red,
-	 * which is unreadable on the dark theme. In dark mode the two colors are replaced by
-	 * the theme accent and error colors; light mode keeps the bundle text unchanged.
-	 */
-	static String themedMessageHtml(String html) {
-		if (html == null || !FlatUiSupport.isDarkTheme())
-			return html;
-		java.util.regex.Matcher matcher = FIXED_FONT_COLOR.matcher(html);
-		StringBuilder result = new StringBuilder();
-		while (matcher.find()) {
-			Color color = "blue".equalsIgnoreCase(matcher.group(1)) ? FlatUiSupport.accentColor() : FlatUiSupport.errorForeground();
-			matcher.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(
-				String.format("<font color=\"#%02X%02X%02X\">", color.getRed(), color.getGreen(), color.getBlue())));
-		}
-		matcher.appendTail(result);
-		return result.toString();
+	/** A note as wide as the settings column. Its height is right before the first layout, so it is never cut. */
+	static JTextArea createNote(String key, Supplier<Color> color) {
+		JTextArea note = new JTextArea(Messages.getString(key));
+		note.setLineWrap(true);
+		note.setWrapStyleWord(true);
+		note.setEditable(false);
+		note.setFocusable(false);
+		note.setOpaque(false);
+		note.setBorder(null);
+		note.setFont(FlatUiSupport.uiFont());
+		note.setForeground(ThemeColor.of(color));
+		note.setSize(DialogUnits.horizontalToPixels(SETTINGS_WIDTH, note), Short.MAX_VALUE);
+		note.setVisible(false);
+		return note;
 	}
 
 	private void setNewCalendar(WorkingCalendar cal) {
@@ -724,7 +720,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 	}
 
 	private JComponent createSettingsPanel() {
-		FormLayout settingsLayout = new FormLayout("100dlu,3dlu,100dlu", //$NON-NLS-1$
+		FormLayout settingsLayout = new FormLayout("100dlu,3dlu,100dlu", // SETTINGS_WIDTH in total //$NON-NLS-1$
 		"pref,0dlu,p,3dlu,p,3dlu,p,3dlu,p,0dlu,p,0dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p,3dlu,p"); //$NON-NLS-1$
 		DefaultFormBuilder settingBuilder = new DefaultFormBuilder(settingsLayout);
 
@@ -734,8 +730,9 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
 		settingBuilder.nextLine(2);
 		settingBuilder.add(basedOnText, new CellConstraints().xyw(1, settingBuilder.getRow(), 3));
 		settingBuilder.nextLine(2);
-		settingBuilder.add(notEditable);
-		settingBuilder.add(caution);
+		// Only one of the two is visible at a time.
+		settingBuilder.add(notEditable, new CellConstraints().xyw(1, settingBuilder.getRow(), 3));
+		settingBuilder.add(caution, new CellConstraints().xyw(1, settingBuilder.getRow(), 3));
 		settingBuilder.nextLine(2);
 		settingBuilder.add(defaultWorkingTime, new CellConstraints().xyw(1, settingBuilder.getRow(), 3));
 		settingBuilder.nextLine(2);

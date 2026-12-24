@@ -477,6 +477,169 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(twoRows, selectionState(sheet), "the second size change must keep both rows");
 	}
 
+	/** The selected rows must stay highlighted on the screen after a font change, not only in the selection model. */
+	@Test
+	void fontChangesKeepTheSelectionVisibleOnTheScreen() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Font-menu gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Visible selection", undo), undo);
+		project.initialize(false, false);
+		var first = project.createScriptedTask();
+		first.setName("設計");
+		var second = project.createScriptedTask();
+		second.setName("レビュー");
+		project.createScriptedTask().setName("対象外");
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		int column = nameColumn(sheet);
+		int firstRow = rowForTask(sheet, first);
+		int secondRow = rowForTask(sheet, second);
+		clickUntilSelected(robot, window, sheet, firstRow, column);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, secondRow, column));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		List<String> problems = new ArrayList<>();
+		checkHighlight(robot, sheet, firstRow, secondRow, column, "0-selected", problems);
+		int step = 1;
+		for (String[] change : new String[][] { { "RibbonFontSize", "14" }, { "RibbonFontName", null }, { "RibbonFontSize", "20" } }) {
+			chooseFontMenuItem(robot, change[0], change[1]);
+			checkHighlight(robot, sheet, firstRow, secondRow, column, step++ + "-" + change[0], problems);
+		}
+		SwingUtilities.invokeAndWait(() -> {
+			java.awt.Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (owner != sheet) problems.add("focus is on " + (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
+		});
+		press(robot, KeyEvent.VK_DOWN);
+		robot.waitForIdle();
+		robot.delay(300);
+		SwingUtilities.invokeAndWait(() -> {
+			if (sheet.getSelection().getActiveRow() != secondRow + 1)
+				problems.add("Down moved the active cell to row " + sheet.getSelection().getActiveRow() + " instead of " + (secondRow + 1));
+		});
+		assertEquals(List.of(), problems);
+	}
+
+	/** Buttons, galleries and dialogs opened with the mouse end with the focus in the table; the keyboard route stays in the ribbon. */
+	@Test
+	void ribbonCommandsReturnTheFocusToTheTable() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Ribbon gestures need a desktop.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Focus return", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		task.setName("Focus task");
+		project.createScriptedTask().setName("Next task");
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(55);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
+		List<String> problems = new ArrayList<>();
+		AbstractButton tab = UiComponentWalker.flatten(window).stream()
+			.filter(javax.swing.JToggleButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> button.isShowing() && button.isSelected() && button.getName() != null
+				&& button.getName().startsWith("microProjectRibbonTab-")).findFirst().orElseThrow();
+		click(robot, tab);
+		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
+		// On a wide window Bold is on the ribbon itself; the menu of a collapsed group stays open after a toggle.
+		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.MAXIMIZED_BOTH));
+		robot.waitForIdle();
+		robot.delay(500);
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonBold"));
+		assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length, "this screen is too narrow to show Bold on the ribbon");
+		checkFocus(robot, sheet, "Bold", problems);
+		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.NORMAL));
+		robot.waitForIdle();
+		robot.delay(500);
+		applyPhysicalMoreColors(robot, "RibbonFontColor", 0x336699);
+		checkFocus(robot, sheet, "More Colors", problems);
+
+		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInformation"));
+		GuiAcceptanceSupport.await(() -> showingDialog() != null, "Task Information did not open");
+		Dialog dialog = showingDialog();
+		robot.waitForIdle();
+		robot.delay(300);
+		SwingUtilities.invokeAndWait(() -> {
+			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (owner == null || SwingUtilities.getWindowAncestor(owner) != dialog)
+				problems.add("Task Information is open, but the focus is on " + owner);
+		});
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Esc did not close Task Information");
+		checkFocus(robot, sheet, "Task Information", problems);
+
+		AbstractButton group = UiComponentWalker.flatten(window).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(button -> button.isShowing() && Boolean.TRUE.equals(button.getClientProperty(
+				com.microproject.ui.ribbon.ModernRibbonPanel.BAND_PROXY_PROPERTY)))
+			.findFirst().orElseThrow(() -> new AssertionError("this window width shows no collapsed ribbon group"));
+		assertTrue(requestFocus(group), "a collapsed group must take the keyboard focus");
+		GuiAcceptanceSupport.await(group::isFocusOwner, "the collapsed group did not get the focus");
+		press(robot, KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length > 0,
+			"Space did not open the collapsed group");
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"Esc did not close the collapsed group");
+		checkFocus(robot, group, "Collapsed group with the keyboard", problems);
+		assertEquals(List.of(), problems);
+	}
+
+	private static Dialog showingDialog() {
+		return java.util.Arrays.stream(Window.getWindows()).filter(Dialog.class::isInstance).map(Dialog.class::cast)
+			.filter(Dialog::isShowing).findFirst().orElse(null);
+	}
+
+	private static void checkFocus(Robot robot, Component expected, String step, List<String> problems) throws Exception {
+		robot.waitForIdle();
+		robot.delay(300);
+		SwingUtilities.invokeAndWait(() -> {
+			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			if (owner != expected) problems.add(step + ": the focus is on "
+				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
+		});
+	}
+
+	private void checkHighlight(Robot robot, SpreadSheet sheet, int firstRow, int secondRow, int column, String step,
+			List<String> problems) throws Exception {
+		robot.waitForIdle();
+		robot.delay(300);
+		com.microproject.ui.testsupport.DialogScreenshotArtifacts.captureScreen(window.getBounds(), "font-selection-" + step);
+		for (int row : new int[] { firstRow, secondRow }) {
+			var spot = new java.util.concurrent.atomic.AtomicReference<java.awt.Point>();
+			var expected = new java.util.concurrent.atomic.AtomicReference<java.awt.Color>();
+			SwingUtilities.invokeAndWait(() -> {
+				java.awt.Rectangle cell = sheet.getCellRect(row, column, false);
+				java.awt.Point point = new java.awt.Point(cell.x + cell.width - 6, cell.y + cell.height / 2);
+				SwingUtilities.convertPointToScreen(point, sheet);
+				spot.set(point);
+				expected.set(com.microproject.ui.util.FlatUiSupport.spreadsheetRangeSelectionBackground());
+			});
+			java.awt.Color shown = robot.getPixelColor(spot.get().x, spot.get().y);
+			if ((shown.getRGB() & 0xFFFFFF) != (expected.get().getRGB() & 0xFFFFFF))
+				problems.add(step + " row " + row + " shows " + shown + " instead of " + expected.get());
+		}
+	}
+
 	/** Clicks the font menu item with this text, or the first one when the text is null, and returns its text. */
 	private String chooseFontMenuItem(Robot robot, String commandId, String text) throws Exception {
 		click(robot, findVisibleOrOverflowButton(robot, commandId));
@@ -1222,8 +1385,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		}
 		assertTrue(taskReportIndex >= 0, "the rendered report selector must expose Task Information");
-		String taskReportName = ((ReportDefinition)reportSelector.getItemAt(taskReportIndex)).getName();
-		String alternateReport = ((ReportDefinition)reportSelector.getItemAt(reportSelector.getItemCount() - 1)).getName();
+		String taskReportName = ((ReportDefinition)reportSelector.getItemAt(taskReportIndex)).getDisplayName();
+		String alternateReport = ((ReportDefinition)reportSelector.getItemAt(reportSelector.getItemCount() - 1)).getDisplayName();
 		click(robot, reportSelector);
 		robot.keyPress(KeyEvent.VK_END);
 		robot.keyRelease(KeyEvent.VK_END);
@@ -1388,7 +1551,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals("Project Details"),
+		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals(Messages.getString("Report.name.ProjectDetails")),
 			"physical report selection did not render Project Details");
 		var model = reportView.getPrintable().model();
 		int workColumn = reportColumn(model, "Field.work");
@@ -1522,7 +1685,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		}
 		robot.keyPress(KeyEvent.VK_ENTER);
 		robot.keyRelease(KeyEvent.VK_ENTER);
-		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals("Who Does What"),
+		GuiAcceptanceSupport.await(() -> reportView.getPrintable().model().title().equals(Messages.getString("Report.name.WhoDoesWhat")),
 			"physical report selection did not render Who Does What");
 		var model = reportView.getPrintable().model();
 		assertEquals(projectTaskIds, project.getTasks().stream().map(Task::getId).toList(),
