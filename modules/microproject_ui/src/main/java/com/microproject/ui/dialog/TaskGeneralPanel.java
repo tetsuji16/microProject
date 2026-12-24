@@ -81,6 +81,8 @@ final class TaskGeneralPanel {
 		addSection(Messages.getString("TaskInformationDialog.BarColor"), row++);
 		barColorEditor = new BarColorEditorPanel(owner, barFormat, displayedColors,
 				task.isMilestone(), task.isSummary(), null);
+		// The section line and the panel border already separate the editor above and below.
+		barColorEditor.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 10));
 		GridBagConstraints constraints = constraints(0, row);
 		constraints.gridwidth = 4;
 		constraints.weightx = 1.0;

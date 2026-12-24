@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.dialog;
 
-import java.awt.Dimension;
 import java.awt.Frame;
 import java.util.LinkedList;
 
@@ -142,12 +141,15 @@ public class ResourceInformationDialog extends InformationDialog {
 		}
 		return null;
 	}
+	/** Room for a table's header, five rows and a horizontal scroll bar; the tables take all extra height. */
+	private static final String TABLE_HEIGHT = "103dlu";
+
 	private JTabbedPane resourceTabbedPane;
 	private int notesTabIndex;
 	private JButton changeWorkingTimeButton;
 
 	public JComponent createContentPanel() {	
-		FormLayout layout = new FormLayout("400dlu:grow","fill:275dlu:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("400dlu:grow","fill:pref:grow"); //$NON-NLS-1$ //$NON-NLS-2$
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
 		resourceTabbedPane= new JTabbedPane();
@@ -185,7 +187,7 @@ public class ResourceInformationDialog extends InformationDialog {
 
 		FormLayout layout = new FormLayout(
         "p, 3dlu, 160dlu, 3dlu, p, 3dlu, p:grow", //$NON-NLS-1$
-		  FlatUiSupport.preferredFormRows(5)); //$NON-NLS-1$
+		  "p,6dlu,p,6dlu,p,6dlu,p,6dlu,p"); //$NON-NLS-1$
 	
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
@@ -204,7 +206,6 @@ public class ResourceInformationDialog extends InformationDialog {
 		map.appendSometimesReadOnly(builder,"Field.materialLabel"); //$NON-NLS-1$
 		builder.nextLine(2);
 		builder.addLabel(map.getLabel("Field.baseCalendar")+":"); //$NON-NLS-1$ //$NON-NLS-2$
-		builder.nextColumn(2);
 		changeWorkingTimeButton=getChangeWorkingTimeButton();
 		builder.append(pairedComponents(map,"Field.baseCalendar",0,changeWorkingTimeButton)); //$NON-NLS-1$
 	   	return builder.getPanel();
@@ -214,7 +215,7 @@ public class ResourceInformationDialog extends InformationDialog {
 	public JComponent createAvailabilityPanel() {
 		FieldComponentMap map = createMap();
 		
-		FormLayout layout = new FormLayout("p:grow","p,p,p,p,fill:150dlu:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("p:grow","p,3dlu,fill:" + TABLE_HEIGHT + ":grow"); //$NON-NLS-1$ //$NON-NLS-2$
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
@@ -231,7 +232,7 @@ public class ResourceInformationDialog extends InformationDialog {
 	public JComponent createTasksPanel() {
 		FieldComponentMap map = createMap();
 		
-		FormLayout layout = new FormLayout("p:grow","p,p,p,p,fill:150dlu:grow"); //$NON-NLS-1$ //$NON-NLS-2$
+		FormLayout layout = new FormLayout("p:grow","p,3dlu,p,3dlu,fill:" + TABLE_HEIGHT + ":grow"); //$NON-NLS-1$ //$NON-NLS-2$
 
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
 		builder.setDefaultDialogBorder();
@@ -432,7 +433,7 @@ public class ResourceInformationDialog extends InformationDialog {
 		FieldComponentMap map = createMap();
 		FormLayout layout = new FormLayout(
 		        "50dlu,3dlu,pref,3dlu,p:grow", //$NON-NLS-1$
-			  "p,p,p,p,fill:p:grow,p,p,p"); //$NON-NLS-1$
+			  "p,3dlu,p,p,fill:" + TABLE_HEIGHT + ":grow,3dlu,p"); //$NON-NLS-1$
 	
 	
 		DefaultFormBuilder builder = new DefaultFormBuilder(layout);
@@ -447,7 +448,6 @@ public class ResourceInformationDialog extends InformationDialog {
 		for (int i = 0; i < 5; i++) {
 			costRateTable = ((Resource)object).getCostRateTable(i);
 			costTableSpreadsheets[i] = createCostTableSpreadsheet(costRateTable);
-			costTableSpreadsheets[i].setPreferredScrollableViewportSize(new Dimension(500, 200));
 			JScrollPane ssPane = SpreadSheet.createScrollPaneForTable(costTableSpreadsheets[i]);
 			costTabbedPane.addTab(costRateTable.getName(),ssPane);
 		}
