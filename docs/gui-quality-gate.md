@@ -200,6 +200,10 @@ allowed this bug?*  “Add another case” is not an adequate answer by itself.
 
 ### Visual issue intake and historical regression closure
 
+The weekly review of the screens, the checks that run with it, and the list of
+points to look at are in [`design-review.md`](design-review.md). A fix for a visual
+finding adds the finding to that list.
+
 For every GUI issue with screenshots, treat the report as a set of visual
 contracts, not as one representative example:
 
