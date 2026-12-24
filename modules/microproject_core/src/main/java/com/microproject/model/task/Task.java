@@ -1747,7 +1747,14 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	 * @param forward
 	 */
 	public void setForward(boolean forward) {
-		getCurrentSchedule().setForward(forward);
+		// The current schedule holds real dates in both directions. Without its start, the next calculation
+		// could not move the gaps of a split task along with it.
+		TaskSchedule current = getCurrentSchedule();
+		long start = current.getStart();
+		long finish = current.getFinish();
+		current.setForward(forward);
+		current.setStart(start);
+		current.setFinish(finish);
 		restrictToValidConstraintType();
 
 	}

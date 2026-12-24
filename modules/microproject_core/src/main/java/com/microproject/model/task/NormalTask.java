@@ -2067,14 +2067,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	/**
 	 * Whether the offset from this date is the span of the task with its gaps. That holds for late dates, which
 	 * the backward pass keeps negative, and for a start taken from a required finish (FNET, FNLT, FF, SF).
-	 * A task that takes its current dates from the late schedule (ALAP, or any but ASAP when scheduling from
-	 * the finish) is left out of the late dates: its gaps are not relocated with its start, so a longer late
-	 * span would move the task itself. A started task keeps its start, so only its remaining work is measured.
+	 * A started task keeps its start, so a required finish only measures its remaining work.
 	 */
 	private boolean offsetsBySplitSpan(long date, boolean ahead) {
 		if (taskSplitIntervals.isEmpty() || getStart() <= 0L) return false;
-		return date < 0L ? getProject().isForward() != isReverseScheduled()
-			: !ahead && getPercentComplete() == 0.0d;
+		return date < 0L || !ahead && getPercentComplete() == 0.0d;
 	}
 
 	/**
@@ -2162,7 +2159,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	private boolean translatesSplitGaps() {
 		return keepsSplitGapsOnTaskOnly() && !isWbsParent() && !isSubproject()
-			&& !isManuallyScheduled() && !isInactiveTask() && !isReverseScheduled()
+			&& !isManuallyScheduled() && !isInactiveTask()
 			&& getActualStart() == 0L && getPercentComplete() == 0.0d
 			&& !Duration.isElapsed(getRawDuration());
 	}
