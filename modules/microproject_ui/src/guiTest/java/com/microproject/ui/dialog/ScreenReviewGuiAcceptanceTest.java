@@ -215,11 +215,9 @@ class ScreenReviewGuiAcceptanceTest {
 				String text = finding.text().replaceAll("[\\s\\h]+", " ").strip();
 				// A date or time in a text must not make the same defect look new on another day.
 				if (!finding.kind().equals("contrast")) text = text.replaceAll("\\d+", "0");
-				String listedText = text;
 				String key = String.join("\t", VARIANT, name, finding.kind(), text);
 				if (!seen.add(key)) continue;
-				boolean listed = List.of(VARIANT, "*").stream().anyMatch(variant -> List.of(name, "*").stream()
-					.anyMatch(where -> known.contains(String.join("\t", variant, where, finding.kind(), listedText))));
+				boolean listed = known.stream().anyMatch(line -> matches(line, key));
 				found.add(key + "\t" + finding.detail() + "\t" + (listed ? "known" : "new"));
 				if (listed) continue;
 				fresh.add(finding);
@@ -241,6 +239,13 @@ class ScreenReviewGuiAcceptanceTest {
 				throw new java.io.UncheckedIOException(failure);
 			}
 		});
+	}
+
+	/** Whether a line of the list of known defects covers the defect; "*" covers everything in its column. */
+	private static boolean matches(String line, String key) {
+		String[] pattern = line.split("\t", 4), columns = key.split("\t", 4);
+		for (int i = 0; i < columns.length; i++) if (!pattern[i].equals("*") && !pattern[i].equals(columns[i])) return false;
+		return true;
 	}
 
 	private static <T extends Component> T find(Container parent, Class<T> type, Predicate<T> wanted) {

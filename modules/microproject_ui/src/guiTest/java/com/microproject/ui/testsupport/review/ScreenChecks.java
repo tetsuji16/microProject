@@ -71,7 +71,8 @@ public final class ScreenChecks {
 		boolean paper = false;
 		for (Component c = owner; c != null; c = c.getParent()) paper |= "officeBackstagePrintPreview".equals(c.getName());
 		if (!text.displayable()) findings.add(new Finding("glyph", text.text(), visible, "the font has no glyph for a character"));
-		if (hidden > 0.1 && !paper) findings.add(new Finding("covered", text.text(), visible,
+		// A thin line across a name, as from a link, still leaves it readable.
+		if (hidden > 0.2 && !paper) findings.add(new Finding("covered", text.text(), visible,
 			Math.round(hidden * 100) + "% is painted over"));
 		boolean explained = paper || toolTip(root, owner, x, y) != null;
 		boolean shortened = (text.text().endsWith("…") || text.text().endsWith("...")) && !ownTexts.contains(text.text());
