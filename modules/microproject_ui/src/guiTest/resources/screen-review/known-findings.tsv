@@ -1,0 +1,11 @@
+# Defects that an open issue covers: variant, screen, kind, text, issue. "*" stands for everything in its column.
+# Remove the line when the issue is fixed.
+*	*	contrast	#808080 on #ffffff	#3182
+*	*	contrast	#808080 on #f8fafc	#3182
+*	file-print	stacked	ページ設定	#3179
+english	dialog-custom-report	glyph	0/0/0, 0:0 AM	#3180
+english	dialog-custom-report	glyph	0/0/0, 0:0 PM	#3180
+*	dialog-update-task	cut	Development of the import and export functions for older files	#3181
+*	file-print	shortened	*	#3185
+*	file-print	contrast	*	#3185
+*	file-print	covered	*	#3185

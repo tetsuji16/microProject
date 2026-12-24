@@ -223,9 +223,10 @@ public class XlsxSupportTest {
 	}
 
 	@Test
-	void fileHelperAcceptsMppForReadOnlyImport() {
+	void fileHelperAcceptsMppForImportAndCopyExport() {
 		assertTrue(FileHelper.isFileNameAllowed("plan.mpp", false));
-		assertFalse(FileHelper.isFileNameAllowed("plan.mpp", true));
+		assertTrue(FileHelper.isFileNameAllowed("plan.mpp", true));
+		assertTrue(FileHelper.isExportOnlyFile("plan.mpp"));
 		assertEquals(FileHelper.MSP_FILE_TYPE, FileHelper.getFileType("plan.mpp"));
 	}
 
