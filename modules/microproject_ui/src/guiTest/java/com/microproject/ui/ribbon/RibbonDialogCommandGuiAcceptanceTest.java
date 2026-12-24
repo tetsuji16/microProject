@@ -53,6 +53,7 @@ class RibbonDialogCommandGuiAcceptanceTest {
 					fixture.restoreGanttView();
 					if ("RibbonInsertProject".equals(commandId)) fixture.saveCurrentProject();
 					if ("RibbonUseResourcePool".equals(commandId)) fixture.prepareSavedResourcePoolProject();
+					if ("RibbonDrawingProperties".equals(commandId)) fixture.selectNewDrawing();
 					check(fixture, commandId);
 				} catch (AssertionError | Exception failure) {
 					failures.add(commandId + ": " + failure.getMessage());
