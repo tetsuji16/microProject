@@ -2064,6 +2064,24 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			: translateSplitGaps(origin.origin().intervals(), origin.originStart(), start, calendar);
 	}
 
+	/**
+	 * Whether late dates measure the task with its gaps. A task that takes its current dates from the late
+	 * schedule (ALAP, or any but ASAP when scheduling from the finish) is left out: its gaps are not
+	 * relocated with its start, so a longer late span would move the task itself.
+	 */
+	private boolean includesSplitGapsInLateDates() {
+		return !taskSplitIntervals.isEmpty() && getStart() > 0L && getProject().isForward() != isReverseScheduled();
+	}
+
+	/**
+	 * Converts between late start and late finish, which the backward pass holds as negative dates. The gaps
+	 * keep their working time wherever the task starts, so the span from the current start applies.
+	 */
+	private long offsetLateDate(WorkCalendar calendar, long lateDate, long finish, boolean ahead, boolean useSooner) {
+		long span = calendar.compare(finish, getStart(), false);
+		return calendar.add(lateDate, ahead ? span : -span, useSooner);
+	}
+
 	/** The finish of a flat assignment contour once the gaps held by the task are added to it. */
 	private long finishAroundSplits(Assignment assignment, long startDate, long dependencyDate, boolean useSooner) {
 		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
@@ -2201,6 +2219,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				start = getEffectiveWorkCalendar().add(start, Duration.millis(getActualDuration()), useSooner);
 			if (ahead && startDate >= 0 && (!taskSplitIntervals.isEmpty() || splitRelocation != null))
 				return addWorkAroundSplits(start, d, useSooner);
+			if (startDate < 0L && includesSplitGapsInLateDates()) {
+				WorkCalendar calendar = getEffectiveWorkCalendar();
+				long finish = addWorkAroundAnchoredGaps(getStart(), getStart(), getDurationMillis(), true, taskSplitIntervals);
+				return offsetLateDate(calendar, startDate, finish, ahead, useSooner);
+			}
 			return getEffectiveWorkCalendar().add(start, d, useSooner);
 		}
 //
@@ -2214,11 +2237,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			result = ahead ? 0 : Long.MAX_VALUE;
 		boolean holdsSplitGaps = (!taskSplitIntervals.isEmpty() || splitRelocation != null)
 			&& !isSubproject() && !Duration.isElapsed(getRawDuration());
+		boolean lateAroundSplits = startDate < 0L && holdsSplitGaps && includesSplitGapsInLateDates();
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
-			boolean aroundSplits = ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment);
-			long offsetDate = aroundSplits ? finishAroundSplits(assignment, startDate, dependencyDate, useSooner)
-				: assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
+			long offsetDate;
+			if (lateAroundSplits && hasFlatContour(assignment))
+				offsetDate = offsetLateDate(assignment.getEffectiveWorkCalendar(), startDate,
+					finishAroundSplits(assignment, getStart(), getStart(), true), ahead, useSooner);
+			else if (ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment))
+				offsetDate = finishAroundSplits(assignment, startDate, dependencyDate, useSooner);
+			else
+				offsetDate = assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
 			result = ahead ? Math.max(result,offsetDate) : Math.min(result,offsetDate);
 		}
 		return result;
