@@ -55,7 +55,8 @@ class MainWindowMinimumSizeGuiAcceptanceTest {
 		robot.waitForIdle();
 		Rectangle before = bounds();
 		assertEquals(new Dimension(minimum.width + 100, minimum.height + 100), before.getSize());
-		drag(robot, new Point(before.x + before.width - 8, before.y + before.height - 8), -300, -300);
+		// Four pixels from both edges is inside the resize border on both axes, so the corner is grabbed.
+		drag(robot, new Point(before.x + before.width - 4, before.y + before.height - 4), -300, -300);
 		GuiAcceptanceSupport.await(() -> !window.getSize().equals(before.getSize()), "the mouse did not resize the window");
 		robot.waitForIdle();
 		Dimension after = size();
