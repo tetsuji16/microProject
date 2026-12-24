@@ -39,6 +39,7 @@ import java.util.Properties;
 
 import javax.swing.JComponent;
 import javax.swing.JEditorPane;
+import javax.swing.JScrollPane;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -79,6 +80,21 @@ class LicenseDialogResourceTest {
 			license.setText(html);
 			assertReadableViewport(content, license, enlarged, "enlarged, page loaded");
 			assertReadableViewport(content, license, packed, "packed, page loaded");
+		});
+	}
+
+	@Test
+	void licensePageShrinksToASmallScreenInsteadOfScrollingTwice() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JEditorPane license = new JEditorPane();
+			LicenseDialog.configureReadableHtml(license);
+			JComponent content = LicenseDialog.createTabbedContent(license, new JEditorPane());
+			JScrollPane outer = AbstractDialog.createContentViewport(content);
+			outer.setSize(content.getPreferredSize().width, 450);
+			layoutTree(outer);
+			assertEquals(outer.getViewport().getSize(), content.getSize(), "the dialog content must not need a second scroll bar");
+			JViewport page = (JViewport) license.getParent();
+			assertEquals(page.getHeight(), page.getVisibleRect().height, "the end of the page viewport is cut off");
 		});
 	}
 
