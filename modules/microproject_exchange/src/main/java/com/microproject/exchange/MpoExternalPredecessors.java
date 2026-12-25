@@ -191,7 +191,12 @@ public final class MpoExternalPredecessors {
 			link.put("start", entry.getValue()[0]);
 			link.put("finish", entry.getValue()[1]);
 		}
-		return MpoFileImporter.jsonBytes(document);
+		byte[] encoded = MpoFileImporter.jsonBytes(document);
+		// The reader cannot restore dates beyond this same byte limit. Refuse
+		// before publishing the archive rather than silently lose schedules.
+		if (encoded.length > MAX_DATES_BYTES)
+			throw new IOException("MPO external predecessor dates exceed " + MAX_DATES_BYTES + " bytes: " + encoded.length);
+		return encoded;
 	}
 
 	/** Pins each placeholder read from this document's links to the dates saved with them. */
