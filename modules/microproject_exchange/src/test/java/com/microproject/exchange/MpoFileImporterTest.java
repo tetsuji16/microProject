@@ -276,6 +276,70 @@ class MpoFileImporterTest {
 		}
 	}
 
+	/** Issue #3345: saved dates that cannot be read must stop the opening, not move the successors. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = { -1, 0, 1 })
+	void openingRefusesExternalPredecessorDatesBeyondTheByteLimit(int extra,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long projectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long foreignStart = java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321); b.setUniqueId(888);
+		a.setStartDate(foreignStart); b.setStartDate(projectStart);
+		a.setMaster(true); b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a), target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(918); foreign.setProjectId(321); foreign.setId(1);
+		foreign.setExternalProjectFile("C:/peer.mpo");
+		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		a.recalculate(); b.recalculate();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		long savedForeignStart = foreign.getStart(), savedForeignFinish = foreign.getEnd();
+		Path saved = dir.resolve("B.mpo"), padded = dir.resolve("padded.mpo");
+		saveExternalModel(b, saved);
+		byte[] dates = readEntries(Files.readAllBytes(saved)).get(MpoExternalPredecessors.DATES_ENTRY);
+		byte[] spaces = java.util.Arrays.copyOf(dates, 1024 * 1024 + extra);
+		java.util.Arrays.fill(spaces, dates.length, spaces.length, (byte) ' ');
+		MpoArchives.rewrite(saved, padded, MpoExternalPredecessors.DATES_ENTRY, spaces);
+		if (extra == 0) {
+			Path legacy = dir.resolve("legacy.mpo");
+			MpoArchives.rewrite(saved, legacy, MpoExternalPredecessors.DATES_ENTRY, null);
+			Project legacyProject = load(legacy.toFile());
+			assertEquals(1, findByName(legacyProject, "Target").getPredecessorList().size());
+		}
+		if (extra > 0) {
+			byte[] original = Files.readAllBytes(padded);
+			Project other = opened.open(projectForRoundTrip());
+			Task otherTask = firstTask(other);
+			otherTask.setName("Keep this document");
+			long otherStart = otherTask.getStart(), otherFinish = otherTask.getEnd();
+			Exception refusal = assertThrows(Exception.class, () -> load(padded.toFile()));
+			Throwable cause = refusal;
+			while (cause.getCause() != null) cause = cause.getCause();
+			assertEquals(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause.getMessage());
+			assertArrayEquals(original, Files.readAllBytes(padded));
+			assertEquals("Keep this document", otherTask.getName());
+			assertEquals(otherStart, otherTask.getStart());
+			assertEquals(otherFinish, otherTask.getEnd());
+			return;
+		}
+		Project reloaded = load(padded.toFile());
+		for (int pass = 0; pass < 2; pass++) {
+			if (pass == 1) reloaded.recalculate();
+			Task reopenedTarget = findByName(reloaded, "Target");
+			var external = reloaded.getTaskList().stream().filter(Task::isExternal).toList();
+			assertEquals(1, external.size());
+			Task predecessor = external.getFirst();
+			assertEquals(savedForeignStart, predecessor.getStart());
+			assertEquals(savedForeignFinish, predecessor.getEnd());
+			assertEquals(targetStart, reopenedTarget.getStart());
+			assertEquals(targetFinish, reopenedTarget.getEnd());
+			assertEquals(1, reopenedTarget.getPredecessorList().size());
+			assertNotNull(reopenedTarget.getPredecessorList().findLeft(predecessor));
+		}
+	}
+
 	/** Issue #2454: an external predecessor that finishes before this project's start cannot pull the successor before it. */
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(longs = { 0L, 3_600_000L, -3_600_000L })
