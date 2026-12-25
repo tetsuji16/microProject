@@ -361,6 +361,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskInspectorSplit.setDividerLocation(0);
 		add(taskInspectorSplit, BorderLayout.CENTER);
 		add(statusBar, BorderLayout.SOUTH);
+		statusBar.showViewButtons(this, menuManager);
 		if (viewBar == null)
 			viewBar = new ViewBar(this, menuManager, ViewBarVisibility.shared());
 		add(viewBar, BorderLayout.WEST);
@@ -2238,6 +2239,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
 		timelineFocus.detach();
+		statusBar.disposeViewButtons();
 		if (viewBar != null) {
 			viewBar.dispose();
 			viewBar = null;
