@@ -6,6 +6,9 @@
 package com.microproject.ui.print;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -14,6 +17,8 @@ import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.print.PageFormat;
 import java.awt.print.PrinterException;
+import java.awt.print.Printable;
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.print.PrintService;
@@ -32,6 +37,7 @@ import com.microproject.ui.export.svg.GanttSVGRenderer;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.spreadsheet.SpreadSheetParamsImpl;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Issue #2943: the preview shows where the paper ends; output to paper has no such frame. */
@@ -81,21 +87,113 @@ class PrintPreviewPaperEdgeTest {
 		PageFormat format = document.getPageFormat(number);
 		int width = (int) format.getWidth(), height = (int) format.getHeight();
 		BufferedImage whole = page(document, format, number, null);
+		var regions = visibleContentRegions(document, number);
+		for (var region : regions)
+			assertTrue(inkCount(whole, region.bounds()) >= 2,
+				() -> "page " + number + " missing " + region.name() + " in " + region.bounds());
+
 		for (Rectangle view : List.of(new Rectangle(0, 0, width / 2, height), new Rectangle(0, 0, width, height / 6),
-				new Rectangle(width * 3 / 4, 0, width / 8, height))) {
+					new Rectangle(width * 3 / 4, 0, width / 8, height))) {
 			BufferedImage part = page(document, format, number, view);
-			for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
-				String place = "page " + number + " at " + x + "," + y + " with the view " + view;
-				if (view.contains(x, y)) assertSameToTheEye(whole.getRGB(x, y), part.getRGB(x, y), place);
-				else assertEquals(UNTOUCHED.getRGB(), part.getRGB(x, y), place);
+			// Include the canvas margins: painting outside the viewport must leave
+			// every untouched pixel intact, without any antialiasing tolerance.
+			assertEquals(whole.getWidth(), part.getWidth());
+			assertEquals(whole.getHeight(), part.getHeight());
+			int insideInk = 0;
+			for (int y = 0; y < part.getHeight(); y++) for (int x = 0; x < part.getWidth(); x++) {
+				int actual = part.getRGB(x, y);
+				if (!view.contains(x, y)) {
+					if (actual != UNTOUCHED.getRGB())
+						assertEquals(UNTOUCHED.getRGB(), actual, "page " + number + " outside viewport at " + x + "," + y);
+					continue;
+				}
+				if (isDarkInk(actual)) insideInk++;
+				// On a fractional page transform, glyph/stroke rasterization can
+				// differ with a clip (notably the footer on macOS). Compare
+				// painted support and dark ink in both directions, not RGB levels.
+				assertSameMask(whole, part, view, x, y, false);
+				assertSameMask(whole, part, view, x, y, true);
+			}
+			assertTrue(insideInk >= 2, "the clipped page must actually paint ink");
+			for (var region : regions) {
+				Rectangle visible = region.bounds().intersection(view);
+				if (inkCount(whole, visible) >= 2)
+					assertTrue(inkCount(part, visible) > 0,
+						() -> "page " + number + " clipped view lost " + region.name());
 			}
 		}
 	}
 
-	/** The edge of a smoothed line is rounded by a few levels in another way when a clip is set. */
-	private static void assertSameToTheEye(int expected, int actual, String place) {
-		for (int shift = 0; shift < 24; shift += 8)
-			assertEquals(expected >> shift & 0xFF, actual >> shift & 0xFF, 4, place);
+	private record ContentRegion(String name, Rectangle bounds) {}
+
+	private static List<ContentRegion> visibleContentRegions(GraphPageable document, int page) {
+		var params = (SpreadSheetParamsImpl) document.getRenderer().getParams();
+		var table = params.getSpreadsheetPrintBounds(0, page, true);
+		var chart = params.getGanttPrintBounds(0, page);
+		int header = params.getConfiguration().getColumnHeaderHeight();
+		int footer = params.getConfiguration().getPrintFooterHeight();
+		int printWidth = (table == null ? 0 : table.width) + (chart == null ? 0 : chart.width);
+		var regions = new ArrayList<ContentRegion>();
+		// Interior of the footer, excluding the horizontal and vertical frame.
+		regions.add(region(document, "footer label",
+			new Rectangle(2, params.getPrintBounds().height - footer + 2, printWidth - 4, footer - 4)));
+		if (page == 0) {
+			assertNotNull(table, "first fixture page has the task table");
+			assertNull(chart, "chart starts on the second fixture page");
+			// The fixture has one actual task row. Inspect the interior of its row
+			// number cell, not the horizontal grid or filled background.
+			regions.add(region(document, "row label",
+				new Rectangle(2, header + 2, params.getConfiguration().getRowHeaderWidth() - 4, table.height - 4)));
+		}
+		if (page == 1) {
+			assertNotNull(chart, "second fixture page has the Gantt diagram");
+			regions.add(region(document, "Gantt diagram",
+				new Rectangle(params.getGanttDeltaX(0, page) + chart.x + 2,
+					header + 2, chart.width - 4, chart.height - 4)));
+		}
+		return regions;
+	}
+
+	private static ContentRegion region(GraphPageable document, String name, Rectangle local) {
+		Rectangle bounds = document.getTransform().createTransformedShape(local).getBounds();
+		return new ContentRegion(name, bounds);
+	}
+
+	private static int inkCount(BufferedImage image, Rectangle region) {
+		Rectangle visible = region.intersection(new Rectangle(0, 0, image.getWidth(), image.getHeight()));
+		int count = 0;
+		for (int y = visible.y; y < visible.y + visible.height; y++)
+			for (int x = visible.x; x < visible.x + visible.width; x++)
+				if (isDarkInk(image.getRGB(x, y))) count++;
+		return count;
+	}
+
+	private static boolean isDarkInk(int rgb) {
+		// The untouched sentinel is bright magenta. Paper labels, lines and
+		// diagram ink have low weighted sRGB luminance; very light antialiased
+		// edges are not a glyph.
+		return rgb != UNTOUCHED.getRGB()
+			&& 2126 * (rgb >> 16 & 255) + 7152 * (rgb >> 8 & 255) + 722 * (rgb & 255) < 1_600_000;
+	}
+
+	private static boolean inMask(int rgb, boolean darkOnly) {
+		return darkOnly ? isDarkInk(rgb) : rgb != UNTOUCHED.getRGB();
+	}
+
+	private static void assertSameMask(BufferedImage whole, BufferedImage part, Rectangle clip, int x, int y,
+			boolean darkOnly) {
+		boolean expected = inMask(whole.getRGB(x, y), darkOnly);
+		boolean actual = inMask(part.getRGB(x, y), darkOnly);
+		if (expected == actual) return;
+		// A one-device-pixel raster boundary allowance in both directions.
+		// The opposing image must contain the missing support inside this clip.
+		BufferedImage missing = expected ? part : whole;
+		for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+			int px = x + dx, py = y + dy;
+			if (clip.contains(px, py) && inMask(missing.getRGB(px, py), darkOnly)) return;
+		}
+		assertTrue(false, () -> (darkOnly ? "dark ink" : "painted support")
+			+ " differs at " + x + "," + y + " in " + clip);
 	}
 
 	private static BufferedImage page(GraphPageable document, PageFormat format, int number, Rectangle view) {
@@ -103,7 +201,14 @@ class PrintPreviewPaperEdgeTest {
 		Graphics2D graphics = image.createGraphics();
 		graphics.setClip(view);
 		try {
-			document.printWithDefault(graphics, number);
+			if (view == null) {
+				// Full reference also proves this really is a printable page.
+				assertEquals(Printable.PAGE_EXISTS, document.getDefaultPrintable().print(graphics, number),
+					"valid page " + number);
+			} else {
+				// Exercise the actual preview entry point with its clipped graphics.
+				document.printWithDefault(graphics, number);
+			}
 		} catch (PrinterException failure) {
 			throw new AssertionError(failure);
 		} finally {
