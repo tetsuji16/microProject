@@ -217,7 +217,7 @@ public final class ResourceGraphData {
 		return null;
 	}
 
-	/** The availability (capacity) line as stepped points; empty when the graph has none. */
+	/** The availability (capacity) line as stepped points through the end of the last interval; empty when the graph has none. */
 	public double[] getAvailabilityX() { return availabilityX; }
 	public double[] getAvailabilityY() { return availabilityY; }
 
@@ -393,8 +393,8 @@ public final class ResourceGraphData {
 		double[] lineX = new double[0];
 		double[] lineY = new double[0];
 		if (line != null && n > 0) {
-			lineX = new double[2 * n];
-			lineY = new double[2 * n];
+			lineX = new double[2 * n + 1];
+			lineY = new double[2 * n + 1];
 			double previous = 0D;
 			for (int i = 0; i < n; i++) {
 				lineX[2 * i] = x[i];
@@ -403,6 +403,9 @@ public final class ResourceGraphData {
 				lineX[2 * i + 1] = x[i];
 				lineY[2 * i + 1] = previous;
 			}
+			// Keep the last step visible across its whole interval, not only at its start.
+			lineX[2 * n] = ResourceGraphChart.intervalEnd(x, n - 1);
+			lineY[2 * n] = previous;
 		}
 		return new ResourceGraphData(plotted, kind, list, lineX, lineY);
 	}
