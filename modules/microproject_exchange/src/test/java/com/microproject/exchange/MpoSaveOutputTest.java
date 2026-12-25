@@ -56,7 +56,7 @@ class MpoSaveOutputTest {
 				if (name.equals(MpoFileImporter.MANIFEST_ENTRY) || name.equals(MpoFileImporter.META_ENTRY)
 						|| name.equals(MpoFileImporter.OPERATIONS_ENTRY)) continue;
 				result.put(name, new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8)
-						.replaceAll("<(CreationDate|LastSaved|CurrentDate)>[^<]*</\\1>", ""));
+						.replace("\r\n", "\n").replaceAll("<(CreationDate|LastSaved|CurrentDate)>[^<]*</\\1>", ""));
 			}
 		}
 		return result;
