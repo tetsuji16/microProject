@@ -114,7 +114,6 @@ class ShortcutHintsTest {
 
 	@Test
 	void onlyALongDescriptionGetsAWidth() {
-		Object font = UIManager.get("ToolTip.font");
 		UIManager.put("ToolTip.font", new Font(Font.DIALOG, Font.PLAIN, 12));
 		try {
 			assertFalse(ShortcutHints.screenTip("Fit", null, "Short text").contains("width"));
@@ -126,7 +125,7 @@ class ShortcutHintsTest {
 			JLabel two = new JLabel(ShortcutHints.screenTip("Fit", null, "word ".repeat(1 + 280 / shown.getFontMetrics(UIManager.getFont("ToolTip.font")).stringWidth("word "))));
 			assertTrue(two.getPreferredSize().width < 220, "balanced width: " + two.getPreferredSize().width);
 		} finally {
-			UIManager.put("ToolTip.font", font);
+			UIManager.put("ToolTip.font", null);
 		}
 	}
 

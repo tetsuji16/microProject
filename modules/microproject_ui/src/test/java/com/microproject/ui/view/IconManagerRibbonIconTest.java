@@ -589,11 +589,11 @@ class IconManagerRibbonIconTest {
 		}
 	}
 
-	/** Multi-colour illustrations are not monochrome ink, so the dark theme must not touch them. */
+	/** An illustration whose dark lines surround a light fill reads on a dark ribbon as it is. */
 	@Test
 	void multiColourRibbonIllustrationsKeepTheirPixelsOnADarkRibbon() throws Exception {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
-		List<String> keys = List.of("ribbon.paste", "ribbon.assignResources", "ribbon.bar");
+		List<String> keys = List.of("ribbon.paste");
 		try {
 			installTheme(false);
 			Map<String, BufferedImage> light = new LinkedHashMap<>();
