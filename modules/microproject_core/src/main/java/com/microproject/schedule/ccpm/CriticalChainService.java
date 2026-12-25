@@ -766,7 +766,9 @@ public final class CriticalChainService {
 					assignmentIntervals.put(assignment, interval);
 				}
 				intervals.add(interval);
-				calendars.put(interval, assignment.getEffectiveWorkCalendar());
+				// Without a distribution there is no knowing which hours of the span were worked.
+				if (!hasUnknownDistribution(assignment))
+					calendars.put(interval, assignment.getEffectiveWorkCalendar());
 			}
 			groups.add(intervals);
 			addPairsWithoutCommonWorkingTime(intervals, calendars, apart);
@@ -775,8 +777,16 @@ public final class CriticalChainService {
 		return new ResourceCapture(new ResourceConstraints(groups, apart), List.copyOf(tasks), List.copyOf(buffers));
 	}
 
+	/** Old files and imports may record only totals and dates; the whole span is then all there is. */
+	private static boolean hasUnknownDistribution(Assignment assignment) {
+		return assignment.hasHistoricalFlatWork() || assignment.getImportedAggregateWork() != null;
+	}
+
 	/** When the assignment really works: after its delay, without split gaps (#3352). */
 	private static List<Busy> busyPeriods(Assignment assignment) {
+		if (hasUnknownDistribution(assignment))
+			return assignment.getEnd() > assignment.getStart()
+				? List.of(new Busy(assignment.getStart(), assignment.getEnd())) : List.of();
 		List<Busy> periods = new ArrayList<>();
 		ContourBucketIntervalGenerator generator = assignment.contourGeneratorInstance(HasTimeDistributedData.WORK);
 		while (generator.hasNext() && generator.test(null)) {
@@ -796,7 +806,7 @@ public final class CriticalChainService {
 			for (ResourceInterval second : intervals) {
 				WorkCalendar firstCalendar = calendars.get(first);
 				WorkCalendar secondCalendar = calendars.get(second);
-				if (firstCalendar != secondCalendar && first.overlaps(second)
+				if (firstCalendar != null && secondCalendar != null && firstCalendar != secondCalendar && first.overlaps(second)
 					&& !shareWorkingTime(first, firstCalendar, second, secondCalendar))
 					apart.add(List.of(first, second));
 			}
