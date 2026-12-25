@@ -30,6 +30,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.text.SimpleDateFormat;
+import java.time.YearMonth;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -244,8 +245,6 @@ public class JXXMonthView extends JComponent {
 
 	private String[] _daysOfTheWeek;
 
-	private static String[] _monthsOfTheYear;
-
 	private Dimension _dim = new Dimension();
 
 	private Rectangle _bounds = new Rectangle();
@@ -306,12 +305,6 @@ public class JXXMonthView extends JComponent {
 		_cal.set(Calendar.MONTH, _cal.getMinimum(Calendar.MONTH));
 		_cal.set(Calendar.DAY_OF_MONTH, _cal
 				.getActualMinimum(Calendar.DAY_OF_MONTH));
-		_monthsOfTheYear = new String[MONTHS_IN_YEAR];
-		SimpleDateFormat fullMonthNameFormatter = dateFormatInstance("MMMM");
-		for (int i = 0; i < MONTHS_IN_YEAR; i++) {
-			_monthsOfTheYear[i] = fullMonthNameFormatter.format(_cal.getTime());
-			_cal.add(Calendar.MONTH, 1);
-		}
 
 		setOpaque(true);
 		setBackground(Color.WHITE);
@@ -961,7 +954,8 @@ public class JXXMonthView extends JComponent {
 		_cal.set(Calendar.DAY_OF_MONTH, _cal
 				.getActualMinimum(Calendar.DAY_OF_MONTH));
 		for (int i = 0; i < _cal.getMaximum(Calendar.MONTH); i++) {
-			String monthTitle = _monthsOfTheYear[i] + " " + _cal.get(Calendar.YEAR);
+			String monthTitle = YearMonthText.format(YearMonth.of(_cal.get(Calendar.YEAR), i + 1),
+					Locale.getDefault(Locale.Category.FORMAT));
 			currWidth = fm.stringWidth(getCalendarMonthTitle(_cal.getTimeInMillis(), monthTitle));
 			if (currWidth > longestMonthWidth) {
 				longestMonthWidth = currWidth;
@@ -1249,8 +1243,9 @@ public class JXXMonthView extends JComponent {
 			}
 
 			for (int column = 0; column < _numCalCols; column++) {
-				String monthName = _monthsOfTheYear[_cal.get(Calendar.MONTH)];
-				monthName = monthName + " " + _cal.get(Calendar.YEAR);
+				String monthName = YearMonthText.format(
+						YearMonth.of(_cal.get(Calendar.YEAR), _cal.get(Calendar.MONTH) + 1),
+						Locale.getDefault(Locale.Category.FORMAT));
 				monthName = getCalendarMonthTitle(_cal.getTimeInMillis(), monthName);
 
 				_bounds.x = _ltr ? x : x - _calendarWidth;
@@ -1497,8 +1492,7 @@ public class JXXMonthView extends JComponent {
 					Color previousColor = g.getColor();
 					Font secondaryFont = getSecondaryDateFont(previousFont);
 					g.setFont(secondaryFont);
-					Color disabled = javax.swing.UIManager.getColor("Label.disabledForeground");
-					g.setColor(disabled == null ? previousColor.darker() : disabled);
+					g.setColor(getSecondaryDayForeground(previousColor));
 					FontMetrics secondaryMetrics = g.getFontMetrics(secondaryFont);
 					int secondaryX = _ltr ? _bounds.x + _boxPaddingX + _boxWidth
 							- secondaryMetrics.stringWidth(secondaryLabel)
@@ -1577,7 +1571,7 @@ public class JXXMonthView extends JComponent {
 	private void drawWeekDay(boolean colored, int calendarDayOfWeek, Graphics g, String text, int x, int y) {
 		Color defaultColor = g.getColor();
 		if (colored) {
-			g.setColor(Color.LIGHT_GRAY);
+			g.setColor(getColoredDayBackground());
 			g.fillRect(_bounds.x, _bounds.y, _bounds.width, _bounds.height);
 		}
 		g.setColor(getWeekDayForeground(calendarDayOfWeek));
@@ -1589,20 +1583,41 @@ public class JXXMonthView extends JComponent {
 		Color defaultColor = g.getColor();
 		Font oldFont = getFont();
 		if (colored) {
-			g.setColor(Color.LIGHT_GRAY);
+			g.setColor(getColoredDayBackground());
 			g.fillRect(_bounds.x, _bounds.y,
 				_bounds.width, _bounds.height);
 			g.setColor(defaultColor);
 		}
 		if (today)
-			g.setColor(Color.BLUE);
+			g.setColor(getTodayForeground());
 		if (flagged) {
-			g.setColor(Color.RED);
+			g.setColor(getFlaggedDayForeground());
 			g.setFont(_derivedFont);
 		}
 		g.drawString(text, x,y);
 		g.setColor(defaultColor);
 		g.setFont(oldFont);
+	}
+
+	/** Allows subclasses to fill coloured (non-working) days to suit their surface. */
+	protected Color getColoredDayBackground() {
+		return Color.LIGHT_GRAY;
+	}
+
+	/** Allows subclasses to keep today's number readable on their surface. */
+	protected Color getTodayForeground() {
+		return Color.BLUE;
+	}
+
+	/** Allows subclasses to keep flagged (exception) day numbers readable on their surface. */
+	protected Color getFlaggedDayForeground() {
+		return Color.RED;
+	}
+
+	/** Allows subclasses to colour the secondary date of a day cell. */
+	protected Color getSecondaryDayForeground(Color dayForeground) {
+		Color disabled = javax.swing.UIManager.getColor("Label.disabledForeground");
+		return disabled == null ? dayForeground.darker() : disabled;
 	}
 
 	/** Allows subclasses to append a secondary calendar label to the month title. */

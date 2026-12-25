@@ -93,8 +93,7 @@ public final class BackstageHomePage extends JPanel {
 		}
 		add(top, BorderLayout.NORTH);
 
-		Function<String, String> openLabel = key -> label.apply("FileBackstage.open." + key);
-		JPanel recent = BackstageOpenPage.recentProjectsPanel(entries, openAction, openLabel, NAME_PREFIX,
+		JPanel recent = BackstageOpenPage.recentProjectsPanel(entries, openAction, label, NAME_PREFIX,
 				label.apply("FileBackstage.home.recent"));
 		this.recentList = BackstageOpenPage.findRecentList(recent);
 		this.emptyMessage = findEmpty(recent);

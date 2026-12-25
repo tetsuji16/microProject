@@ -509,6 +509,10 @@ public class MPXConverter {
 		}
 
 
+		// Absent means table A, as before.
+		if (assignment.getCostRateIndex() != 0)
+			mpxAssignment.setCostRateTableIndex(assignment.getCostRateIndex());
+
 		mpxAssignment.setWorkContour(MpxjApi.workContour(assignment.getWorkContourType()));
 		if (assignment.getWorkContour().isPersonal())
 			toMPXTimephasedWork(assignment, mpxAssignment);

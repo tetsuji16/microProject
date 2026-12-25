@@ -646,6 +646,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		// Restore explicit assignment dates after the native task schedule and calendar sidecars.
 		delegate.restoreNativeAssignmentSchedules(historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml),
 			!entries.containsKey(TASK_SCHEDULES_ENTRY));
+		// Last, so that no import step reschedules over the saved values.
+		MpoAssignmentExactValues.restore(project, entries.get(MpoAssignmentExactValues.ENTRY), projectXml);
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY)) {
 			for (Task task : project.getTaskList()) {
 				if (task instanceof NormalTask normalTask)
@@ -1269,6 +1271,8 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (projectSummary != null) entries.put(MpoProjectSummaryVisibility.ENTRY, projectSummary);
 		byte[] sheetColumnWraps = MpoViewStateJson.sheetColumnWrapsJson(project);
 		if (sheetColumnWraps != null) entries.put(SHEET_COLUMN_WRAPS_ENTRY, sheetColumnWraps);
+		byte[] exactAssignmentValues = MpoAssignmentExactValues.capture(project, projectXml, serialized.assignmentUids());
+		if (exactAssignmentValues != null) entries.put(MpoAssignmentExactValues.ENTRY, exactAssignmentValues);
 		byte[] aggregates = MpoAggregateAssignments.write(project, serialized);
 		if (aggregates != null) entries.put(MpoAggregateAssignments.ENTRY, aggregates);
 		entries.put(TASK_SCHEDULES_ENTRY, MpoTaskSchedulesJson.taskSchedulesJson(project, taskIdentities));
@@ -1326,6 +1330,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || RESOURCE_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
+			if (MpoAssignmentExactValues.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml);
