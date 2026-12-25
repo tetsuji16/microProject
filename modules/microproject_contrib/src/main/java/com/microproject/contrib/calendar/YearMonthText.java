@@ -24,9 +24,7 @@
 package com.microproject.contrib.calendar;
 
 import java.time.YearMonth;
-import java.time.chrono.IsoChronology;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
 import java.util.Locale;
 
 /** Headings that name a month and its year, in the order of the display language. */
@@ -36,10 +34,5 @@ public final class YearMonthText {
 	/** The full month name and year, such as {@code December 2026} or {@code 2026年12月}. */
 	public static String format(YearMonth month, Locale locale) {
 		return month.format(DateTimeFormatter.ofLocalizedPattern("yMMMM").withLocale(locale));
-	}
-
-	/** The pattern for an abbreviated month and year, for timescales that format their own dates. */
-	public static String shortPattern(Locale locale) {
-		return DateTimeFormatterBuilder.getLocalizedDateTimePattern("yMMM", IsoChronology.INSTANCE, locale);
 	}
 }
