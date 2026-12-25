@@ -1466,6 +1466,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getJobQueue();
 		setMeAsLastGraphicManager();
 		Project project = frame.getProject();
+		finishDrawingTexts();
 		boolean unregisteredClean = !project.needsSaving()
 			&& projectFactory.findFromId(project.getUniqueId()) != project;
 		closeProject(project);
@@ -2294,6 +2295,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			executeExternalRibbonCommand("newProject", () -> {
 				DocumentFrame current = getCurrentFrame();
 				Project project = current == null ? null : current.getProject();
+				finishDrawingTexts();
 				if (project != null && project.needsSaving()) {
 					int choice = PopupDialogSupport.showConfirmDialog(getFrame(),
 						Messages.getString("Message.unsavedProject"),
@@ -5219,6 +5221,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	protected void closeProject(Project project){
+		finishDrawingTexts();
 		projectFactory.removeProject(project, true, true, true, closeView);
 	}
 
@@ -5473,6 +5476,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame origin = getCurrentFrame();
 		Project project = origin == null ? null : origin.getProject();
 		if (project == null || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		finishDrawingTexts();
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
 		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
@@ -6942,6 +6946,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return menuManager;
 	}
 
+	/**
+	 * Text still being typed into a chart drawing is part of its document, but is not in it yet and does not make
+	 * it dirty. Save, close and quit commit it before they look: a button or a dialog does not do so on its own.
+	 */
+	private void finishDrawingTexts() {
+		for (GraphicManager manager : MANAGER_REGISTRY.snapshot())
+			if (!manager.cleanedUp && manager.frameManager != null)
+				for (DocumentFrame frame : manager.frameManager.getDocumentFrames())
+					frame.finishDrawingText();
+	}
+
 	public void finishAnyOperations() {
 		if (getCurrentFrame() != null)
 			getCurrentFrame().finishAnyOperations();
@@ -7913,6 +7928,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private Job prepareQuitOperation(QuitAttempt attempt) {
+		finishDrawingTexts();
 		var reachedExitFence = new AtomicBoolean();
 		var completion = new JobRunnable("Local: closeProjects") {
 			@Override public Object run() {
