@@ -90,6 +90,21 @@ class RibbonButtonStylerTest {
 		assertTrue(button.getText().contains("<br>"));
 	}
 
+	/** Issue #3264: Japanese names break between words and never leave a single character behind. */
+	@Test
+	void japaneseLargeLabelsBreakBetweenWords() {
+		assertEquals("<html><center>ガントチャート<br>出力</center></html>", largeText("ガントチャート出力"));
+		assertEquals("<html><center>新規<br>マスタープロジェクト</center></html>", largeText("新規マスタープロジェクト"));
+		assertEquals("<html><center>ベースラインの<br>クリア</center></html>", largeText("ベースラインのクリア"));
+		assertEquals("マスタープロジェクト", largeText("マスタープロジェクト"));
+	}
+
+	private static String largeText(String label) {
+		JButton button = new JButton(label);
+		new RibbonButtonStyler().styleActionButton(button, true);
+		return button.getText();
+	}
+
 	@Test
 	void largeButtonWrappingKeepsWordsAfterTheFirstLineOverflowInOrder() {
 		RibbonButtonStyler styler = new RibbonButtonStyler();
