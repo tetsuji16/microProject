@@ -398,17 +398,7 @@ public class PageSetup{
 			printSpreadSheet.addItemListener(new ItemListener(){
 				public void itemStateChanged(ItemEvent e) {
 					if (isUpdaping()) return;
-					boolean selected=printSpreadSheet.isSelected();
-					GraphParams params=document.getRenderer().getParams();
-					params.setLeftPartVisible(selected);
-					if (!selected&&!printGantt.isSelected()){
-						params.setRightPartVisible(true);
-						beginUpdate();
-						printGantt.setSelected(true);
-						endUpdate();
-					}
-
-					refresh();
+					selectPart(true, printSpreadSheet.isSelected());
 				}
 			});
 			initFont(printSpreadSheet);
@@ -416,17 +406,7 @@ public class PageSetup{
 			printGantt.addItemListener(new ItemListener(){
 				public void itemStateChanged(ItemEvent e) {
 					if (isUpdaping()) return;
-					boolean selected=printGantt.isSelected();
-					GraphParams params=document.getRenderer().getParams();
-					params.setRightPartVisible(selected);
-					if (!selected&&!printGantt.isSelected()){
-						params.setLeftPartVisible(true);
-						beginUpdate();
-						printSpreadSheet.setSelected(true);
-						endUpdate();
-					}
-
-					refresh();
+					selectPart(false, printGantt.isSelected());
 				}
 			});
 			initFont(printGantt);
@@ -630,6 +610,21 @@ public class PageSetup{
 		}
 	}
 
+	private void selectPart(boolean table, boolean selected){
+		document.setPartVisible(table, selected);
+		showPartSelection();
+		refresh();
+	}
+
+	/** Makes the check boxes show what the document prints, after the preview toolbar changed it. */
+	void showPartSelection(){
+		if (printSpreadSheet==null||printGantt==null) return;
+		beginUpdate();
+		printSpreadSheet.setSelected(document.isShowSpreadsheet());
+		printGantt.setSelected(document.isShowGantt());
+		endUpdate();
+	}
+
 	/** Restores the live preview state when the page setup dialog is cancelled or dismissed. */
 	public void cancelDialogChanges(){
 		document.setPrintService(initialPrintService,false);
@@ -721,7 +716,8 @@ public class PageSetup{
 	public void refresh(){
 		if (fitTo.isSelected()) updateZoom();
 		document.update();
-		document.getPrintPreviewFrame().updatePanel();
+		// Only a preview that exists is repainted; page setup alone must not build one.
+		if (document.printPreview!=null) document.printPreview.updatePanel();
 	}
 
 	void updateZoom(){
