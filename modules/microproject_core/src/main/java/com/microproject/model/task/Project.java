@@ -2997,21 +2997,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public void setActualFinish(long actualFinish) {
 	}
 
+	/** Actual duration = duration * percent complete, as for a summary task. */
 	public long getActualDuration() {
-		long stop = getStop();
-		if (stop == 0)
-			return 0;
-		return getEffectiveWorkCalendar().compare(stop,getStartDate(),false);
+		return DateTime.closestDate(getDuration() * getPercentComplete());
 	}
 
 	public void setActualDuration(long actualDuration) {
 	}
 
 	public long getRemainingDuration() {
-		long stop = getStop();
-		if (stop == 0)
-			stop = getStartDate();
-		return getEffectiveWorkCalendar().compare(getEnd(),stop,false);
+		return getDuration() - getActualDuration();
 	}
 
 	public void setRemainingDuration(long remainingDuration) {
@@ -3285,8 +3280,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		long start = getStart();
 		if (start == 0)
 			return 0;
-		long actualDuration = DateTime.closestDate(getDuration() * getPercentComplete());
-		return getEffectiveWorkCalendar().add(start,actualDuration,true);
+		return getEffectiveWorkCalendar().add(start,getActualDuration(),true);
 	}
 	public final void setCompletedThrough(long completedThrough) {
 	}
@@ -4322,16 +4316,24 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			return result == Long.MAX_VALUE ? 0 : result;
 		}
 
+		/**
+		 * The tasks that make up the progress of the project. Summary tasks only repeat their subtasks, inactive tasks
+		 * are not part of the plan and external tasks belong to another project.
+		 */
+		private List<Task> progressTasks() {
+			return tasks.stream().filter(task -> !task.isExternal() && !task.isInactiveTask()
+				&& (!task.isWbsParent() || task.isSubproject())).toList();
+		}
+
+		/** Nothing until every task is finished, then the latest finish. */
 		long getActualFinish() {
 			long result = 0;
-			for (Task task : tasks) {
+			for (Task task : progressTasks()) {
 				long actualFinish = task.getActualFinish();
 				if (actualFinish == 0) {
-					break;
+					return 0;
 				}
-				if (actualFinish > result) {
-					result = actualFinish;
-				}
+				result = Math.max(result, actualFinish);
 			}
 			return result;
 		}
@@ -4367,11 +4369,13 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		double getPercentComplete() {
 			long actual = 0L;
 			long total = 0L;
-			for (Task task : tasks) {
+			for (Task task : progressTasks()) {
 				actual += Duration.millis(task.getActualDuration());
 				total += Duration.millis(task.getDuration());
 			}
-			return total == 0L ? 0D : ((double) actual) / total;
+			if (total == 0L)
+				return getActualFinish() == 0L ? 0D : 1D; // only milestones, or no task at all
+			return ((double) actual) / total;
 		}
 	}
 
