@@ -536,7 +536,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 				throw new IllegalStateException("Scheduler is busy");
 			var objects = project.getObjectEventManager();
 			int checkpoint = objects.pendingEventCount();
-			Runnable restore = captureLinkRollback();
+			Runnable restore = captureSchedulingRollback();
 			try {
 				edit.accept(() -> {
 					// Reuse the real final-end pass; never start a transaction on external listeners.
@@ -553,10 +553,22 @@ public class CriticalPath implements SchedulingAlgorithm {
 		});
 	}
 
-	// ProjectTaskSnapshot handles the task details, not the engine's transient caches.
-	private Runnable captureLinkRollback() {
+	/**
+	 * Captures the transient scheduler state in addition to task details. The
+	 * owning model command restores its task snapshot before invoking this
+	 * checkpoint. It is also reusable for exact Undo/Redo of a date-only edit.
+	 */
+	public synchronized Runnable captureSchedulingRollback() {
+		if (!project.getMutationState().hasActiveScopeForCurrentThread() || project.getSchedulingAlgorithm() != this)
+			throw new IllegalStateException("Scheduling checkpoint outside the owning mutation");
 		var order = predecessorTaskList.captureOrderRollback();
-		var oldContext = context;
+		var oldContext = copyContext(context);
+		boolean suspended = suspendUpdates, reset = needsReset, full = deferredFullCalculation;
+		boolean inProgress = calculationInProgress;
+		Task deferredTask = deferredCalculationTask;
+		var pendingSeeds = List.copyOf(deferredDependencyInvalidationSeeds);
+		var pendingTasks = List.copyOf(deferredTaskOrderRebuild);
+		var pendingTaskSet = List.copyOf(deferredTaskOrderSet);
 		long earliest = earliestStart, latest = latestFinish, boundary = lateDateFirstBoundary;
 		long start = project.getStart(), end = project.getEnd();
 		boolean changed = criticalPathJustChanged, dirty = lateDatesDirty;
@@ -580,33 +592,62 @@ public class CriticalPath implements SchedulingAlgorithm {
 			}
 		}
 		return () -> {
-			suspendUpdates = needsReset = deferredFullCalculation = false;
-			deferredCalculationTask = null;
-			deferredDependencyInvalidationSeeds.clear();
-			deferredTaskOrderSet.clear();
-			deferredTaskOrderRebuild.clear();
-			order.run();
-			context = oldContext;
-			earliestStart = earliest;
-			latestFinish = latest;
-			lateDateFirstBoundary = boundary;
-			criticalPathJustChanged = changed;
-			lateDatesDirty = dirty;
-			lateDateAffectsCriticalPath = affects;
-			lateDateHasReverseScheduledTasks = reverse;
-			lateDateBeginSentinel = begin;
-			lateDateEndSentinel = finish;
-			lateDateStartTask = seed;
-			lateDateAssignedScheduleType = kind;
-			project.setStart(start);
-			project.setEnd(end);
-			startSentinel.getSuccessorList().getList().clear();
-			startSentinel.getSuccessorList().getList().addAll(starts);
-			finishSentinel.getPredecessorList().getList().clear();
-			finishSentinel.getPredecessorList().getList().addAll(ends);
-			rebuildBoundaryDependencyIndexes();
-			caches.forEach(Runnable::run);
+			synchronized (CriticalPath.this) {
+				suspendUpdates = suspended;
+				needsReset = reset;
+				deferredFullCalculation = full;
+				calculationInProgress = inProgress;
+				deferredCalculationTask = deferredTask;
+				deferredDependencyInvalidationSeeds.clear();
+				deferredDependencyInvalidationSeeds.addAll(pendingSeeds);
+				deferredTaskOrderSet.clear();
+				deferredTaskOrderSet.addAll(pendingTaskSet);
+				deferredTaskOrderRebuild.clear();
+				deferredTaskOrderRebuild.addAll(pendingTasks);
+				order.run();
+				context = copyContext(oldContext);
+				earliestStart = earliest;
+				latestFinish = latest;
+				lateDateFirstBoundary = boundary;
+				criticalPathJustChanged = changed;
+				lateDatesDirty = dirty;
+				lateDateAffectsCriticalPath = affects;
+				lateDateHasReverseScheduledTasks = reverse;
+				lateDateBeginSentinel = begin;
+				lateDateEndSentinel = finish;
+				lateDateStartTask = seed;
+				lateDateAssignedScheduleType = kind;
+				project.setStart(start);
+				project.setEnd(end);
+				startSentinel.getSuccessorList().getList().clear();
+				startSentinel.getSuccessorList().getList().addAll(starts);
+				finishSentinel.getPredecessorList().getList().clear();
+				finishSentinel.getPredecessorList().getList().addAll(ends);
+				rebuildBoundaryDependencyIndexes();
+				caches.forEach(Runnable::run);
+			}
 		};
+	}
+
+	private static TaskSchedule.CalculationContext copyContext(TaskSchedule.CalculationContext old) {
+		if (old == null) return null;
+		var copy = new TaskSchedule.CalculationContext();
+		copy.stateCount = old.stateCount;
+		copy.forward = old.forward;
+		copy.honorRequiredDates = old.honorRequiredDates;
+		copy.sentinel = old.sentinel;
+		copy.finishSources = old.finishSources;
+		copy.refreshFinish = old.refreshFinish;
+		copy.ssBoundary = old.ssBoundary;
+		copy.sentinelDependencyIndex = old.sentinelDependencyIndex;
+		copy.taskReferenceKind = old.taskReferenceKind;
+		copy.boundary = old.boundary;
+		copy.earlyOnly = old.earlyOnly;
+		copy.assign = old.assign;
+		copy.scheduleType = old.scheduleType;
+		copy.pass = old.pass;
+		copy.otherDocument = old.otherDocument;
+		return copy;
 	}
 
 	public synchronized void calculate(boolean update) {

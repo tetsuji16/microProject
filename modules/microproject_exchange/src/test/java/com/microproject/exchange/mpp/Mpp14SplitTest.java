@@ -37,6 +37,83 @@ class Mpp14SplitTest {
 	}
 
 	@Test
+	void shapedImportedSplitMovesItsSuccessorWithoutLosingSourceProfile() throws Exception {
+		Path source = Path.of("testdata/mpxj/mpp9timephasedsegments.mpp").toAbsolutePath();
+		var project = new MspImporter().importProject(source.toString(), (v, l) -> {});
+		var task = (com.microproject.model.task.NormalTask) project.findByUniqueId(17);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		var successor = project.createScriptedTask();
+		successor.setName("Contour successor");
+		successor.setDuration(8L * 3_600_000L);
+		com.microproject.model.dependency.DependencyService.getInstance().newDependency(task, successor,
+			com.microproject.model.dependency.DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals(wall("2011-02-07T08:00:00"), task.getStart());
+		assertEquals(wall("2011-02-18T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-21T08:00:00"), successor.getStart());
+		assertEquals(198_000_000L, assignment.getWork(null));
+		assertEquals(0L, assignment.getActualWork(null));
+		assertEquals(198_000_000L, assignment.getRemainingWork());
+		org.junit.jupiter.api.Assertions.assertTrue(assignment.hasImportedTimephasedWork());
+
+		var undo = project.getUndoController();
+		undo.discardAllEdits();
+		var schedules = com.microproject.schedule.ScheduleService.getInstance();
+		org.junit.jupiter.api.Assertions.assertTrue(schedules.split(
+			this, task, wall("2011-02-08T08:00:00"), wall("2011-02-09T08:00:00"), undo.getEditSupport()));
+		assertEquals(wall("2011-02-07T08:00:00"), task.getStart());
+		assertEquals(wall("2011-02-21T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-21T17:00:00"), task.getEarlyFinish());
+		assertEquals(wall("2011-02-22T08:00:00"), successor.getStart());
+		assertEquals(wall("2011-02-07T08:00:00"), assignment.getStart());
+		assertEquals(wall("2011-02-18T17:00:00"), assignment.getEnd());
+		assertEquals(288_000_000L, task.getDurationMillis());
+		assertEquals(198_000_000L, assignment.getWork(null));
+		assertEquals(0L, assignment.getActualWork(null));
+		assertEquals(198_000_000L, assignment.getRemainingWork());
+		org.junit.jupiter.api.Assertions.assertTrue(assignment.hasImportedTimephasedWork());
+
+		// The linked product history is tested independently of whole-document
+		// binary MPP verification; movesImportedContourPastGap above is the
+		// real binary writer + independent reader control for this same source.
+		var original = new MPPReader().read(source.toFile()).getTaskByUniqueID(17).getResourceAssignments().getFirst();
+		var saved = Mpp14Export.snapshot(project).getTaskByUniqueID(17).getResourceAssignments().getFirst();
+		assertEquals(LocalDateTime.of(2011, 2, 7, 8, 0), saved.getTask().getStart());
+		assertEquals(LocalDateTime.of(2011, 2, 21, 17, 0), saved.getTask().getFinish());
+		assertEquals(original.getRawTimephasedRemainingRegularWork().stream()
+			.map(row -> row.getTotalAmount().getDuration()).filter(value -> value > 0).toList(),
+			saved.getRawTimephasedRemainingRegularWork().stream()
+				.map(row -> row.getTotalAmount().getDuration()).filter(value -> value > 0).toList());
+		assertEquals(2, saved.getTask().getWorkSplits().size());
+
+		org.junit.jupiter.api.Assertions.assertTrue(schedules.split(this, task,
+			wall("2011-02-14T08:00:00"), wall("2011-02-15T08:00:00"), undo.getEditSupport()));
+		assertEquals(wall("2011-02-22T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-23T08:00:00"), successor.getStart());
+		undo.undo();
+		assertEquals(wall("2011-02-21T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-22T08:00:00"), successor.getStart());
+		undo.undo();
+		assertEquals(wall("2011-02-18T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-21T08:00:00"), successor.getStart());
+		undo.redo();
+		assertEquals(wall("2011-02-21T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-22T08:00:00"), successor.getStart());
+		undo.redo();
+		assertEquals(wall("2011-02-22T17:00:00"), task.getEnd());
+		assertEquals(wall("2011-02-23T08:00:00"), successor.getStart());
+		var restored = (com.microproject.model.assignment.Assignment) task.getAssignments().iterator().next();
+		assertEquals(198_000_000L, restored.getWork(null));
+		assertEquals(0L, restored.getActualWork(null));
+		assertEquals(198_000_000L, restored.getRemainingWork());
+		org.junit.jupiter.api.Assertions.assertTrue(restored.hasImportedTimephasedWork());
+	}
+
+	private static long wall(String date) {
+		return com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(LocalDateTime.parse(date));
+	}
+
+	@Test
 	void startedTaskRetainsActualWorkWhenSplit() throws Exception {
 		Path path = Path.of("testdata/mpxj/project2019/assignment-assignments-project2019-mpp14.mpp");
 		var model = new MspImporter().importProject(path.toAbsolutePath().toString(), (v, l) -> {});

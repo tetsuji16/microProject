@@ -1441,6 +1441,8 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 	public void setScheduleConstraint(int constraintType, long date) {
+		// A task has one authored constraint. Replacing it must remove all prior date windows.
+		clearDateConstraints();
 		this.constraintType = constraintType;
 		ConstraintType.Kind kind = ConstraintType.Kind.fromCodeOrNull(constraintType);
 		if (kind == ConstraintType.Kind.FNET) {
