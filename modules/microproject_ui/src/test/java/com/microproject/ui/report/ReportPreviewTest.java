@@ -41,8 +41,6 @@ class ReportPreviewTest {
 
 	@Test
 	void surroundingsFollowTheThemeAndThePaperStaysWhite() {
-		Object previous = UIManager.get("Panel.background");
-		Object previousBorder = UIManager.get("Component.borderColor");
 		Color surface = new Color(0x2B2D30);
 		Color border = new Color(0x5E6060);
 		try {
@@ -69,8 +67,8 @@ class ReportPreviewTest {
 			assertEquals(surface.getRGB(), preview.getComponent(0) instanceof javax.swing.JScrollPane scroll
 					? scroll.getViewport().getView().getBackground().getRGB() : 0, "page list");
 		} finally {
-			UIManager.put("Panel.background", previous);
-			UIManager.put("Component.borderColor", previousBorder);
+			UIManager.put("Panel.background", null);
+			UIManager.put("Component.borderColor", null);
 		}
 	}
 

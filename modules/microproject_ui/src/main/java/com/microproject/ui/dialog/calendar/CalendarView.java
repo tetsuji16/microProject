@@ -41,6 +41,8 @@ import javax.accessibility.AccessibleContext;
 
 import com.microproject.util.DateTime;
 import com.microproject.contrib.calendar.JXXMonthView;
+import com.microproject.ui.theme.ThemeColor;
+import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
 import com.microproject.ui.util.CalendarDisplayPreference;
@@ -76,6 +78,8 @@ public class CalendarView extends JXXMonthView {
 		Font uiFont = UIManager.getFont("Label.font");
 		if (uiFont != null) setFont(uiFont);
 		baseFont = getFont();
+		// The inherited month view is white in every theme; keep the theme's data surface instead.
+		setBackground(ThemeColor.of(FlatUiSupport::spreadsheetBodyBackground));
 		// JXXMonthView predates HiDPI Swing and disables text antialiasing by
 		// default.  Keep its selection/date model, but opt this user-facing
 		// calendar into the platform's high-quality text rasterisation.
@@ -130,6 +134,40 @@ public class CalendarView extends JXXMonthView {
 	@Override
 	protected Color getWeekDayForeground(int calendarDayOfWeek) {
 		return weekDayColor(calendarDayOfWeek);
+	}
+
+	/** The month view resets this colour on every look-and-feel update, also while its superclass is built. */
+	@Override
+	public void updateUI() {
+		super.updateUI();
+		setMonthStringBackground(ThemeColor.of(FlatUiSupport::spreadsheetBodyBackground));
+	}
+
+	/*
+	 * The light theme keeps the inherited colours. In the dark theme they are
+	 * replaced by theme roles that stay readable on the dark surface.
+	 */
+	@Override
+	protected Color getColoredDayBackground() {
+		return FlatUiSupport.isDarkTheme()
+				? ColorLuminance.mix(FlatUiSupport.spreadsheetBodyBackground(), FlatUiSupport.labelForeground(), 0.08f)
+				: super.getColoredDayBackground();
+	}
+
+	@Override
+	protected Color getTodayForeground() {
+		return FlatUiSupport.isDarkTheme() ? FlatUiSupport.accentColor() : super.getTodayForeground();
+	}
+
+	@Override
+	protected Color getFlaggedDayForeground() {
+		return FlatUiSupport.isDarkTheme() ? FlatUiSupport.errorForeground() : super.getFlaggedDayForeground();
+	}
+
+	@Override
+	protected Color getSecondaryDayForeground(Color dayForeground) {
+		return FlatUiSupport.isDarkTheme() ? FlatUiSupport.secondaryForeground()
+				: super.getSecondaryDayForeground(dayForeground);
 	}
 
 	@Override

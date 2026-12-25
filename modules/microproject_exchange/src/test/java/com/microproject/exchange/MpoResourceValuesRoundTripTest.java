@@ -38,6 +38,7 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.availability.Availability;
+import com.microproject.model.costing.CostRate;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
@@ -47,10 +48,9 @@ import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
 
 /**
- * Resource and assignment values saved to MPO read back unchanged (#3216).  Not listed because they are
- * not kept yet, for causes other than a missing exact value: resource phonetics, RBS code, inactive,
- * user account and scheduling type; assignment cost rate table and request/demand type.  Assignment
- * units, work and leveling delay are rounded and feed scheduling.  An empty custom text reads as unset.
+ * Resource and assignment values a user can change read back unchanged from MPO (#3216, #3224).  An empty
+ * custom text reads as unset.  Phonetics is read-only, and user account, inactive and a resource scheduling
+ * type have no field, column or dialog, so nothing in the application sets them.
  */
 class MpoResourceValuesRoundTripTest {
 	private static final String RESOURCE = "Values resource";
@@ -134,6 +134,20 @@ class MpoResourceValuesRoundTripTest {
 			field("initials", r -> r.setInitials("VR"), ResourceImpl::getInitials),
 			field("notes", r -> r.setNotes("first\nsecond"), ResourceImpl::getNotes),
 			field("emailAddress", r -> r.setEmailAddress("resource@example.com"), ResourceImpl::getEmailAddress),
+			field("rbsCode", r -> r.setRbsCode("R.1"), ResourceImpl::getRbsCode),
+			field("externalId", r -> r.setExternalId(4321L), ResourceImpl::getExternalId),
+			field("name", r -> r.setName(RESOURCE), ResourceImpl::getName),
+			field("costRateTables", r -> {
+				for (int table = 0; table < 5; table++) {
+					CostRate row = (CostRate) r.getCostRateTable(table).getList().getFirst();
+					row.setStandardRate(new Rate((table + 1) * 12.3456789D / 3_600_000D, TimeUnit.HOURS));
+					row.setOvertimeRate(new Rate((table + 1) * 23.4567891D / 3_600_000D, TimeUnit.HOURS));
+					row.setCostPerUse(table + 0.125D);
+				}
+			}, r -> java.util.stream.IntStream.range(0, 5).mapToObj(table -> {
+				CostRate row = (CostRate) r.getCostRateTable(table).getList().getFirst();
+				return List.of(rate(row.getStandardRate()), rate(row.getOvertimeRate()), row.getCostPerUse());
+			}).toList()),
 			field("generic", r -> r.setGeneric(true), ResourceImpl::isGeneric),
 			field("bookingType", r -> r.setBookingType(1), ResourceImpl::getBookingType),
 			field("effortDriven", r -> r.setEffortDriven(false), ResourceImpl::isEffortDriven),
@@ -146,6 +160,18 @@ class MpoResourceValuesRoundTripTest {
 
 	static List<Field<Assignment>> assignmentFields() {
 		return List.of(
+			field("units", a -> a.adjustRemainingUnits(1.0D / 3.0D, a.getUnits(), true, false), Assignment::getUnits),
+			field("work", a -> a.setWork(36_123_456L, null), a -> a.getWork(null)),
+			field("remainingWork", a -> a.setRemainingWork(36_123_456L, null), a -> a.getRemainingWork(null)),
+			field("actualStart", a -> a.setActualStart(a.getStart()), Assignment::getActualStart),
+			field("percentComplete", a -> a.setPercentComplete(1.0D / 3.0D), Assignment::getPercentComplete),
+			field("levelingDelay", a -> a.setLevelingDelay(Duration.getInstance(1.0D / 7.0D, TimeUnit.DAYS)),
+				a -> Duration.millis(a.getLevelingDelay())),
+			field("costRateTable1", a -> a.setCostRateIndex(1), Assignment::getCostRateIndex),
+			field("costRateTable4", a -> a.setCostRateIndex(4), Assignment::getCostRateIndex),
+			field("requestDemandType1", a -> a.setRequestDemandType(1), Assignment::getRequestDemandType),
+			field("requestDemandType2", a -> a.setRequestDemandType(2), Assignment::getRequestDemandType),
+			field("rate", a -> a.setRate(new Rate(1.0D / 3.0D, TimeUnit.PERCENT)), a -> rate(a.getRate())),
 			field("actualWork", a -> a.setActualWork(3_600_420L, null), a -> a.getActualWork(null)),
 			field("delay", a -> a.setDelay(Duration.getInstance(1.0D / 7.0D, TimeUnit.DAYS)),
 				a -> Duration.millis(a.getDelay())),

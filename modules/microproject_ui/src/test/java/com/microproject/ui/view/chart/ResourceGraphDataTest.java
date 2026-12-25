@@ -519,6 +519,28 @@ class ResourceGraphDataTest {
 	}
 
 	@Test
+	void theOverallocationLineStandsInStepsOnlyWhereThereIsOverallocation() {
+		ResourceGraphData data = ResourceGraphData.compute(GraphType.WORK, new long[] { 0L, 1L, 2L },
+			new double[] { 8 * H, 12 * H, 8 * H }, new double[3], new double[] { 8 * H, 8 * H, 8 * H },
+			null, null, UNIT, false);
+		org.jfree.chart.plot.XYPlot plot = ResourceGraphChart.build(data, new ResourceGraphSettings()).getXYPlot();
+		int found = 0;
+		for (int index = 0; index < plot.getDatasetCount(); index++) {
+			if (plot.getDataset(index) == null
+					|| !Item.OVERALLOCATED_FILTERED.name().equals(plot.getDataset(index).getSeriesKey(0).toString()))
+				continue;
+			found++;
+			// A step renderer keeps each value across its own interval, so no line slants into a neighbor.
+			assertTrue(plot.getRenderer(index) instanceof org.jfree.chart.renderer.xy.XYStepRenderer,
+				plot.getRenderer(index).getClass().getName());
+			org.jfree.data.xy.XYDataset values = plot.getDataset(index);
+			for (int i = 0; i < values.getItemCount(0); i++)
+				assertEquals(values.getXValue(0, i) == 1D ? 4D : 0D, values.getYValue(0, i), DELTA);
+		}
+		assertEquals(1, found);
+	}
+
+	@Test
 	void availabilityLineReachesTheEndOfItsLastInterval() {
 		ResourceGraphData data = compute(GraphType.WORK, false);
 		assertArrayEquals(new double[] { 0, 0, 1, 1, 2, 2, 3 }, data.getAvailabilityX(), DELTA);
