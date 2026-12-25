@@ -467,7 +467,9 @@ public class MspImporter {
 			String rawUid = xmlChildText(resource, "UID", namespace);
 			if (rawUid == null) continue;
 			String type = xmlChildText(resource, "Type", namespace);
-			boolean material = state.isNativeMpoSnapshot() && type != null && "0".equals(type.trim());
+			boolean material = state.isNativeMpoSnapshot() && type != null && "0".equals(type.trim())
+				// MSPDI writes a cost resource as type 0 as well.
+				&& !"1".equals(xmlChildText(resource, "IsCostResource", namespace));
 			if (material && materialRates.put(Long.valueOf(rawUid.trim()), readMpoMaterialRates(resource, namespace)) != null)
 				throw new IllegalArgumentException("MPO contains duplicate material resource UIDs");
 			if (!material) rateRows.put(Long.valueOf(rawUid.trim()), readMspdiRateRows(resource, namespace));
