@@ -161,6 +161,17 @@ final class RibbonButtonStyler {
 		}
 	}
 
+	/**
+	 * Keeps a large button's name on one line when the button is wide enough for it, as the Backstage
+	 * cards are; the ribbon's narrow width is used otherwise.
+	 */
+	void unwrapWhenFits(AbstractButton button, String label, int availableWidth) {
+		String plainText = toPlainButtonText(label);
+		if (button.getFontMetrics(button.getFont()).stringWidth(plainText) <= availableWidth) {
+			button.setText(plainText);
+		}
+	}
+
 	private String toLargeButtonText(String text) {
 		String plainText = toPlainButtonText(text);
 		List<String> lines = splitLargeButtonLines(plainText);
@@ -201,25 +212,61 @@ final class RibbonButtonStyler {
 		return List.of(firstLine, secondLine);
 	}
 
+	/**
+	 * Splits a label without spaces, such as a Japanese name, between words: the two lines that make
+	 * the narrowest button, each at least two characters. A name with no such place stays on one line.
+	 */
 	private List<String> wrapToken(String text, FontMetrics metrics, int maxLineWidth) {
-		if (metrics.stringWidth(text) <= maxLineWidth || text.length() <= 1) {
+		if (metrics.stringWidth(text) <= maxLineWidth) {
 			return List.of(text);
 		}
-		List<String> lines = new ArrayList<>(2);
-		StringBuilder current = new StringBuilder();
-		for (int index = 0; index < text.length(); index++) {
-			char ch = text.charAt(index);
-			String candidate = current.toString() + ch;
-			if (current.length() > 0 && metrics.stringWidth(candidate) > maxLineWidth && lines.isEmpty()) {
-				lines.add(current.toString());
-				current.setLength(0);
+		List<String> best = List.of(text);
+		int bestWidth = Integer.MAX_VALUE;
+		for (int index = 2; index <= text.length() - 2; index++) {
+			if (!startsWord(text.charAt(index - 1), text.charAt(index))) {
+				continue;
 			}
-			current.append(ch);
+			String first = text.substring(0, index);
+			String second = text.substring(index);
+			int width = Math.max(metrics.stringWidth(first), metrics.stringWidth(second));
+			if (width < bestWidth) {
+				bestWidth = width;
+				best = List.of(first, second);
+			}
 		}
-		if (current.length() > 0) {
-			lines.add(current.toString());
+		return best;
+	}
+
+	/** A change to kanji, katakana or Latin text, or an opening bracket. Kana endings and particles stay. */
+	private static boolean startsWord(char previous, char next) {
+		if (next == '(' || next == '\uFF08') {
+			return true;
 		}
-		return lines.size() > 2 ? List.of(lines.get(0), String.join("", lines.subList(1, lines.size()))) : lines;
+		Script before = Script.of(previous);
+		Script after = Script.of(next);
+		return before != Script.OTHER && after != Script.OTHER && after != Script.HIRAGANA && before != after;
+	}
+
+	private enum Script {
+		HIRAGANA, KATAKANA, KANJI, ALPHANUMERIC, OTHER;
+
+		static Script of(char value) {
+			// The long vowel mark belongs to no script of its own.
+			if (value == '\u30FC') {
+				return KATAKANA;
+			}
+			Character.UnicodeScript script = Character.UnicodeScript.of(value);
+			if (script == Character.UnicodeScript.HIRAGANA) {
+				return HIRAGANA;
+			}
+			if (script == Character.UnicodeScript.KATAKANA) {
+				return KATAKANA;
+			}
+			if (script == Character.UnicodeScript.HAN) {
+				return KANJI;
+			}
+			return Character.isLetterOrDigit(value) ? ALPHANUMERIC : OTHER;
+		}
 	}
 
 	private String toPlainButtonText(String text) {
