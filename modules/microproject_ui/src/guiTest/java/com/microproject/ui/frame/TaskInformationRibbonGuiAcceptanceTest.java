@@ -560,16 +560,43 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				&& button.getName().startsWith("microProjectRibbonTab-")).findFirst().orElseThrow();
 		click(robot, tab);
 		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
-		// On a wide window Bold is on the ribbon itself; the menu of a collapsed group stays open after a toggle.
-		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.MAXIMIZED_BOTH));
+		// A large available work area—not a guessed maximized width—determines
+		// whether Bold is directly visible. Keep the native window in NORMAL
+		// state so a delayed maximize/restore cannot overwrite the narrow fixture.
+		Rectangle normalBounds = boundsOnScreen(window);
+		Rectangle workArea = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+		SwingUtilities.invokeAndWait(() -> window.setBounds(workArea));
+		GuiAcceptanceSupport.awaitLaidOut(window, "the wide ribbon did not lay out");
 		robot.waitForIdle();
-		robot.delay(500);
-		click(robot, findVisibleOrOverflowButton(robot, "RibbonBold"));
-		assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length, "this screen is too narrow to show Bold on the ribbon");
-		checkFocus(robot, sheet, "Bold", problems);
-		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.NORMAL));
+		NormalTask companion = taskNamed(project, "Next task");
+		String selectedCell = selectionState(sheet);
+		assertFalse(task.isFontBold());
+		assertFalse(companion.isFontBold());
+		AbstractButton bold = findVisibleOrOverflowButton(robot, "RibbonBold");
+		boolean direct = SwingUtilities.getAncestorOfClass(JPopupMenu.class, bold) == null;
+		verifyPhysicalBold(robot, sheet, task, companion, bold, true, selectedCell, problems);
+		System.out.println("RIBBON_BOLD_LAYOUT wide width=" + window.getWidth() + " direct=" + direct);
+		assertEquals(java.awt.Frame.NORMAL, window.getExtendedState(), "the wide fixture must remain in normal native state");
+		SwingUtilities.invokeAndWait(() -> window.setBounds(workArea.x, workArea.y,
+			MainRibbonFrame.MINIMUM_SIZE.width, Math.min(workArea.height, normalBounds.height)));
+		GuiAcceptanceSupport.await(() -> window.getWidth() == MainRibbonFrame.MINIMUM_SIZE.width,
+			"the window did not narrow to its supported minimum");
+		GuiAcceptanceSupport.awaitLaidOut(window, "the minimum-width ribbon did not lay out");
 		robot.waitForIdle();
-		robot.delay(500);
+		assertEquals(MainRibbonFrame.MINIMUM_SIZE.width, window.getWidth(), "the narrow fixture width must survive layout");
+		assertFalse(showingRibbonCommand("RibbonBold"), "minimum-width fixture must actually collapse the Font group");
+		click(robot, tab);
+		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
+		bold = findVisibleOrOverflowButton(robot, "RibbonBold");
+		assertTrue(SwingUtilities.getAncestorOfClass(JPopupMenu.class, bold) instanceof JPopupMenu popup
+			&& popup.isShowing(), "minimum-width Bold must be reached through the showing collapsed group");
+		verifyPhysicalBold(robot, sheet, task, companion, bold, false, selectedCell, problems);
+		assertEquals(MainRibbonFrame.MINIMUM_SIZE.width, window.getWidth(), "native narrowing must survive the full physical Bold operation");
+		System.out.println("RIBBON_BOLD_LAYOUT narrow width=" + window.getWidth() + " direct=false");
+		SwingUtilities.invokeAndWait(() -> window.setBounds(normalBounds));
+		GuiAcceptanceSupport.await(() -> window.getWidth() == normalBounds.width,
+			"the window did not restore its ordinary width");
+		robot.waitForIdle();
 		applyPhysicalMoreColors(robot, "RibbonFontColor", 0x336699);
 		checkFocus(robot, sheet, "More Colors", problems);
 
@@ -602,6 +629,52 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"Esc did not close the collapsed group");
 		checkFocus(robot, group, "Collapsed group with the keyboard", problems);
 		assertEquals(List.of(), problems);
+	}
+
+	/** Verify the live Button, not a guessed screen width or a detached Action. */
+	private void verifyPhysicalBold(Robot robot, SpreadSheet sheet, NormalTask task, NormalTask companion,
+			AbstractButton bold, boolean expectedBold, String selectedCell, List<String> problems) throws Exception {
+		JPopupMenu overflow = (JPopupMenu) SwingUtilities.getAncestorOfClass(JPopupMenu.class, bold);
+		AbstractButton opener = overflow == null ? null : (AbstractButton) overflow.getInvoker();
+		if (overflow != null) {
+			assertTrue(overflow.isShowing() && java.util.Arrays.asList(
+				MenuSelectionManager.defaultManager().getSelectedPath()).contains(overflow),
+				"the Font popup must genuinely be open before Bold");
+		}
+		GuiAcceptanceSupport.await(bold::isEnabled, "Bold is disabled for a single selected task");
+		click(robot, bold);
+		GuiAcceptanceSupport.await(() -> task.isFontBold() == expectedBold,
+			"the physical Bold click did not change the selected task");
+		assertFalse(companion.isFontBold(), "Bold changed an unselected task");
+		assertFalse(renderedTaskNameCell(sheet, companion).getFont().isBold(),
+			"Bold leaked into an unselected rendered task name");
+		assertEquals(expectedBold, renderedTaskNameCell(sheet, task).getFont().isBold(),
+			"the task name renderer did not reflect Bold");
+		assertEquals(selectedCell, selectionState(sheet), "Bold changed the selected task-table cell");
+		assertEquals(expectedBold, bold.isSelected(), "the live Bold toggle did not reflect its task");
+		if (overflow == null) {
+			assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length,
+				"the direct Bold command must not open a menu");
+			checkFocus(robot, sheet, "Direct Bold", problems);
+		} else {
+			// RibbonBandFactory deliberately keeps toggle controls in the responsive
+			// group open so they can be chosen repeatedly. Closing the same opener
+			// is a navigation gesture, not another command (DocumentFocusReturn).
+			assertTrue(overflow.isShowing() && java.util.Arrays.asList(
+				MenuSelectionManager.defaultManager().getSelectedPath()).contains(overflow),
+				"the same collapsed Font group must stay open after Bold");
+			assertNotNull(opener);
+			click(robot, opener);
+			GuiAcceptanceSupport.await(() -> !overflow.isShowing()
+				&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+				"clicking the same Font group twice did not close it");
+			assertEquals(expectedBold, task.isFontBold(), "closing the group unexpectedly toggled Bold");
+			assertEquals(selectedCell, selectionState(sheet), "closing the group changed the selected task");
+			checkFocus(robot, opener, "Collapsed Font group closed by its own opener", problems);
+			click(robot, cellOnScreen(sheet, rowForTask(sheet, task), nameColumn(sheet)));
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "physical click did not restore table focus after closing Bold");
+			assertEquals(selectedCell, selectionState(sheet), "returning to the selected cell changed the selection");
+		}
 	}
 
 	private static Dialog showingDialog() {
@@ -6982,9 +7055,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		});
 		click(robot, hide);
-		GuiAcceptanceSupport.await(() -> findDialogContainingText("locked by robot lock test") != null,
-				"locked Hide did not report the collaboration rejection to the user");
-		Dialog lockWarning = findDialogContainingText("locked by robot lock test");
+		Dialog lockWarning = awaitTaskLockWarning(target, "robot lock test");
 		assertFalse(target.isHiddenTask(), "a collaborator-locked task must remain unchanged after Hide rejection");
 		assertTrue(isTaskVisible(sheet, target) && isTaskVisibleInGantt(gantt, target),
 				"a rejected Hide must preserve both table and Gantt rows");
@@ -7423,12 +7494,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(isTaskVisible(sheet, target) && isTaskVisibleInGantt(gantt, target),
 			"a collaboration-locked Indent shortcut changed the table or Gantt projection");
 		assertFalse(undo.canUndo(), "a collaboration-locked Indent shortcut created an undo edit");
-		Dialog lockWarning = findDialogContainingText("locked by robot shortcut lock");
-		if (lockWarning != null) {
-			press(robot, KeyEvent.VK_ENTER);
-			GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(),
-				"the hierarchy shortcut lock warning did not close after Enter");
-		}
+		Dialog lockWarning = awaitTaskLockWarning(target, "robot shortcut lock");
+		press(robot, KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(),
+			"the hierarchy shortcut lock warning did not close after Enter");
 		project.setCollaborationSession(null);
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, target), nameColumn));
 		GuiAcceptanceSupport.await(sheet::isFocusOwner, "name-cell click did not restore focus after lock rejection");
@@ -10731,6 +10800,50 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var node = cache.getModel().search(task);
 		GraphicNode graphicNode = node == null ? null : (GraphicNode) cache.getGraphicNode(node);
 		return graphicNode != null && graphicNode.isCollapsed();
+	}
+
+	/** Wait for and independently identify the physically visible localized warning. */
+	private Dialog awaitTaskLockWarning(Task target, String lockOwner) throws Exception {
+		String expected = switch (Locale.getDefault().getLanguage()) {
+			case "ja" -> "タスク「" + target.getName() + "」は" + lockOwner + "がロックしているため、変更できませんでした。";
+			case "en" -> "Task “" + target.getName() + "” was not changed because it is locked by " + lockOwner + ".";
+			default -> com.microproject.i18n.Messages.format("Collaboration.TaskNotChangedLocked", target.getName(), lockOwner);
+		};
+		Dialog[] result = new Dialog[1];
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				SwingUtilities.invokeAndWait(() -> {
+					for (Window candidate : Window.getWindows()) {
+						if (!(candidate instanceof javax.swing.JDialog dialog) || !dialog.isShowing()
+								|| dialog.getOwner() != window || !dialog.isModal()
+								|| KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() != dialog)
+							continue;
+						for (Component component : UiComponentWalker.flatten(dialog)) {
+							if (!(component instanceof JOptionPane pane) || !pane.isShowing()
+									|| pane.getMessageType() != JOptionPane.WARNING_MESSAGE
+									|| !expected.equals(pane.getMessage())) continue;
+							String visibleText = UiComponentWalker.flatten(pane).stream()
+								.filter(JLabel.class::isInstance).map(JLabel.class::cast)
+								.filter(label -> label.isShowing() && !label.getVisibleRect().isEmpty()
+									&& label.getText() != null)
+								.map(JLabel::getText).reduce("", (a, b) -> a + " " + b)
+								.replaceAll("(?i)<br\\s*/?>", " ").replaceAll("<[^>]+>", " ")
+								.replaceAll("\\s+", " ").trim();
+							AbstractButton ok = dialog.getRootPane().getDefaultButton();
+							if (visibleText.contains(expected) && ok != null && ok.isShowing() && ok.isEnabled()) {
+								result[0] = dialog;
+								System.out.println("TASK_LOCK_WARNING_VISIBLE: " + visibleText);
+								return;
+							}
+						}
+					}
+				});
+			} catch (Exception failure) {
+				throw new AssertionError("Could not inspect the actual collaboration warning on the EDT", failure);
+			}
+			return result[0] != null;
+		}, "collaboration rejection did not show the expected localized warning and real OK button: " + expected);
+		return result[0];
 	}
 
 	private static Dialog findDialogContainingText(String expected) {
