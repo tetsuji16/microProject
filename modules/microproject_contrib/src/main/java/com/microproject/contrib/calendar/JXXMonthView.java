@@ -1497,8 +1497,7 @@ public class JXXMonthView extends JComponent {
 					Color previousColor = g.getColor();
 					Font secondaryFont = getSecondaryDateFont(previousFont);
 					g.setFont(secondaryFont);
-					Color disabled = javax.swing.UIManager.getColor("Label.disabledForeground");
-					g.setColor(disabled == null ? previousColor.darker() : disabled);
+					g.setColor(getSecondaryDayForeground(previousColor));
 					FontMetrics secondaryMetrics = g.getFontMetrics(secondaryFont);
 					int secondaryX = _ltr ? _bounds.x + _boxPaddingX + _boxWidth
 							- secondaryMetrics.stringWidth(secondaryLabel)
@@ -1577,7 +1576,7 @@ public class JXXMonthView extends JComponent {
 	private void drawWeekDay(boolean colored, int calendarDayOfWeek, Graphics g, String text, int x, int y) {
 		Color defaultColor = g.getColor();
 		if (colored) {
-			g.setColor(Color.LIGHT_GRAY);
+			g.setColor(getColoredDayBackground());
 			g.fillRect(_bounds.x, _bounds.y, _bounds.width, _bounds.height);
 		}
 		g.setColor(getWeekDayForeground(calendarDayOfWeek));
@@ -1589,20 +1588,41 @@ public class JXXMonthView extends JComponent {
 		Color defaultColor = g.getColor();
 		Font oldFont = getFont();
 		if (colored) {
-			g.setColor(Color.LIGHT_GRAY);
+			g.setColor(getColoredDayBackground());
 			g.fillRect(_bounds.x, _bounds.y,
 				_bounds.width, _bounds.height);
 			g.setColor(defaultColor);
 		}
 		if (today)
-			g.setColor(Color.BLUE);
+			g.setColor(getTodayForeground());
 		if (flagged) {
-			g.setColor(Color.RED);
+			g.setColor(getFlaggedDayForeground());
 			g.setFont(_derivedFont);
 		}
 		g.drawString(text, x,y);
 		g.setColor(defaultColor);
 		g.setFont(oldFont);
+	}
+
+	/** Allows subclasses to fill coloured (non-working) days to suit their surface. */
+	protected Color getColoredDayBackground() {
+		return Color.LIGHT_GRAY;
+	}
+
+	/** Allows subclasses to keep today's number readable on their surface. */
+	protected Color getTodayForeground() {
+		return Color.BLUE;
+	}
+
+	/** Allows subclasses to keep flagged (exception) day numbers readable on their surface. */
+	protected Color getFlaggedDayForeground() {
+		return Color.RED;
+	}
+
+	/** Allows subclasses to colour the secondary date of a day cell. */
+	protected Color getSecondaryDayForeground(Color dayForeground) {
+		Color disabled = javax.swing.UIManager.getColor("Label.disabledForeground");
+		return disabled == null ? dayForeground.darker() : disabled;
 	}
 
 	/** Allows subclasses to append a secondary calendar label to the month title. */
