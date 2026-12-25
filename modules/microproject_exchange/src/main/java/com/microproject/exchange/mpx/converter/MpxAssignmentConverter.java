@@ -100,6 +100,8 @@ public class MpxAssignmentConverter {
 		}
 		CustomWorkPlan customWorkPlan = customWorkContour
 				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
+		// The plan has checked that its actual and remaining rows add up to Work exactly.
+		if (customWorkPlan != null) sourceRemainingWork = sourceWork - sourceActualWork;
 		assignment.setTaskAndResource(task, resource);
 		boolean restoreNativeStandardActualPrefix = state.isNativeMpoSnapshot() && !customWorkContour
 			&& workContourType != com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code()
@@ -271,7 +273,10 @@ public class MpxAssignmentConverter {
 				: readRawIntervals(rawWork, 1);
 		long actualTotal = sumWork(actual);
 		long remainingTotal = sumWork(remaining);
-		boolean incomplete = actualTotal != sourceActualWork || remainingTotal != sourceRemainingWork
+		// The model truncates RemainingWork to a whole millisecond on its own, so the stated value can be
+		// 1 ms away from the rows that complete ActualWork to Work (#3278).
+		boolean incomplete = actualTotal != sourceActualWork
+				|| !withinRoundingTolerance(remainingTotal, sourceRemainingWork)
 				|| Math.addExact(actualTotal, remainingTotal) != sourceWork
 				|| actual.isEmpty() && remaining.isEmpty();
 		if (incomplete)
@@ -407,7 +412,8 @@ public class MpxAssignmentConverter {
 		long work = target.getWork(null);
 		long actual = target.getActualWork(null);
 		long remaining = target.getRemainingWork();
-		if (work != sourceWork || actual != sourceActualWork || remaining != sourceRemainingWork) {
+		if (work != sourceWork || actual != sourceActualWork
+				|| !withinRoundingTolerance(remaining, sourceRemainingWork)) {
 			throw new IllegalArgumentException("Custom MSPDI work intervals do not preserve assignment totals: "
 				+ "work=" + work + "/" + sourceWork
 				+ ", actual=" + actual + "/" + sourceActualWork
