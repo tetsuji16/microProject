@@ -118,7 +118,9 @@ public final class ScreenPicture {
 			boolean displayable = true;
 			int missing = glyphs.getFont().getMissingGlyphCode();
 			for (int i = 0; i < glyphs.getNumGlyphs(); i++) displayable &= glyphs.getGlyphCode(i) != missing;
-			texts.add(new Text(text, ink, visible, target.getColor(), displayable, before, copy(visible)));
+			// A theme color answers with the color of the moment it is asked, and paper has other colors than the screen.
+			Color painted = target.getColor() == null ? null : new Color(target.getColor().getRGB(), true);
+			texts.add(new Text(text, ink, visible, painted, displayable, before, copy(visible)));
 		}
 
 		private void text(String text, double x, double y, Runnable painting) {
