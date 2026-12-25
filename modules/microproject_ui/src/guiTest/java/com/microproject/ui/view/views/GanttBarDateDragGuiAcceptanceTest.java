@@ -739,9 +739,10 @@ class GanttBarDateDragGuiAcceptanceTest {
 			"Resource View spreadsheet did not become visible");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
-		projectWindow.toFront();
-		projectWindow.requestFocus();
-		robot.delay(250);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(projectWindow, projectWindow.getContentPane(), robot, true,
+			"Resource View keypad fixture");
+		assertTrue(document[0].getActiveTopView() instanceof ResourceView,
+			"caption activation must not change the tested active view");
 		for (int key : new int[] { KeyEvent.VK_DIVIDE, KeyEvent.VK_MULTIPLY }) {
 			robot.keyPress(KeyEvent.VK_CONTROL);
 			robot.keyPress(key);
