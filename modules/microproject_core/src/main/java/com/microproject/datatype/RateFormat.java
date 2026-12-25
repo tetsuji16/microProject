@@ -61,21 +61,21 @@ public class RateFormat extends Format implements TimeUnit {
 	private boolean money;
 	public boolean percent;
 	private boolean temporal;
-	/** Selects precise per-unit money only for the material resource cost editor. */
-	public interface MaterialCostContext {
-		boolean isFixedMaterialCostRate();
+	/** Selects precise fixed-amount money for material and cost resource editors. */
+	public interface FixedCostContext {
+		boolean isFixedCostRate();
 	}
 
-	private transient boolean fixedMaterialCost;
+	private transient boolean fixedCost;
 
-	public boolean isFixedMaterialCost() {
-		return fixedMaterialCost;
+	public boolean isFixedCost() {
+		return fixedCost;
 	}
 
 	public static RateFormat getInstance(Object object, boolean money, boolean percent, boolean temporal) {
-		if (money && object instanceof MaterialCostContext cost && cost.isFixedMaterialCostRate()) {
+		if (money && object instanceof FixedCostContext cost && cost.isFixedCostRate()) {
 			RateFormat format = new RateFormat(null, true, false, false);
-			format.fixedMaterialCost = true;
+			format.fixedCost = true;
 			return format;
 		}
 		String timeUnit = unitLabelOfObject(object);
@@ -154,7 +154,7 @@ public class RateFormat extends Format implements TimeUnit {
 		
 		// at this point, we have the number and are now focusing on the suffix
 		int type = TimeUnit.NON_TEMPORAL;
-		if (fixedMaterialCost && !durationPart.isEmpty()) return null;
+		if (fixedCost && !durationPart.isEmpty()) return null;
 		int slashIndex = durationPart.indexOf(Symbols.SLASH);
 		if (slashIndex == -1) { // if no slash
 			if (timeUnitLabel == null && temporal) // temporal types use default
@@ -197,7 +197,7 @@ public class RateFormat extends Format implements TimeUnit {
 			rateValue *= unitFactor(type, defaults);
 			if (money) {
 				NumberFormat format = moneyFormat();
-				if (fixedMaterialCost && Double.isFinite(rateValue)) {
+				if (fixedCost && Double.isFinite(rateValue)) {
 					// Keep the entered precision when the table editor is populated again.
 					format.setMaximumFractionDigits(340);
 					format.format(java.math.BigDecimal.valueOf(rateValue), toAppendTo, pos);

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.configuration.Dictionary;
 import com.microproject.datatype.Rate;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.node.transform.ViewTransformer;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
@@ -74,7 +75,7 @@ class ResourceSortProjectionTest {
 		ResourceImpl resource = (ResourceImpl) pool.createScriptedResource();
 		resource.setName(name);
 		resource.setResourceType(type);
-		resource.setStandardRate(new Rate(rate));
+		resource.setStandardRate(type == ResourceType.MATERIAL ? new Rate(rate, TimeUnit.NON_TEMPORAL) : new Rate(rate));
 		return resource;
 	}
 }
