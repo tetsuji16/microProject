@@ -12,7 +12,7 @@ Run from the repository root:
 python scripts/license_audit.py
 ```
 
-Before each release, run `python scripts/license_audit.py --check`. It writes nothing and fails when the ledger misses a tracked file or lists one that is gone. If it fails, run the script without `--check` and commit the ledger. The check is not part of pull request CI: every pull request that adds or removes a file would have to regenerate the ledger, and parallel ones would conflict.
+Before each release, run `python scripts/license_audit.py --check`. It writes nothing and fails when the ledger misses a tracked file or lists one that is gone. If it fails, run `python scripts/license_audit.py --update-paths` and commit the ledger. The release workflow runs the same check. Pull request CI looks only at `modules/microproject_contrib`, the bundled third-party code: every pull request that adds or removes a file would have to regenerate the ledger, and parallel ones would conflict.
 
 Regenerating keeps the values a person recorded for a file (`first_commit`, `introduced_by`, `license`, `evidence`, `reviewer`, and so on) and refreshes only its hash.
 

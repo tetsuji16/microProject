@@ -22,7 +22,8 @@ permissions:
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A running check of master finishes; of the pushes that wait meanwhile, only the newest runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -66,7 +67,7 @@ jobs:
         run: |
           python -m unittest discover -s scripts/tests -v
           python scripts/test_source_inventory.py --check --output build/audit/test-source-inventory.json
-          python scripts/license_audit.py --check
+          python scripts/license_audit.py --check --only modules/microproject_contrib/
 
       - name: Build and test with Gradle
         run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}"

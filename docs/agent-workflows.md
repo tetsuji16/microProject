@@ -45,10 +45,12 @@ to wide:
 ```powershell
 .\gradlew.bat :microproject_ui:test --tests "com.example.MyTest" --console=plain
 .\gradlew.bat :microproject_ui:test --console=plain
-.\gradlew.bat clean build --console=plain
 ```
 
-- Dates, calendars, scheduling: also run with `-PtestTimeZone=Asia/Tokyo`. CI
+Leave `clean build` to the pull request's `build` check unless you change the build
+itself or a contract between modules.
+
+- Dates, calendars, scheduling: also run the covering tests with `-PtestTimeZone=Asia/Tokyo`. CI
   runs UTC on Linux, Asia/Tokyo on Windows, and America/Los_Angeles on macOS.
 - When a test fails on one OS, check the same assumption on the others before
   pushing a fix.

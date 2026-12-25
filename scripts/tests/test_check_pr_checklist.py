@@ -128,6 +128,13 @@ class CheckPrChecklistTest(unittest.TestCase):
 		self.assertTrue(checklist.is_required_ci_item("上記の必須チェックが成功する") is False)
 		self.assertTrue(checklist.is_required_ci_item("PR の必須チェック `build` と `GUI acceptance` が通る"))
 
+	def test_a_criterion_for_one_required_check_may_stay_open(self):
+		for line in ("`build` が通る", "`GUI acceptance` が通る"):
+			issue = ISSUE.replace("PR の `build` と `GUI acceptance` が通る", line)
+			body = GOOD.replace("PR の `build` と `GUI acceptance` が通る", line)
+			self.assertEqual([], problems(body, issue), line)
+		self.assertFalse(checklist.is_required_ci_item("`build` のテストが通る"))
+
 	def test_a_repeated_issue_link_fails(self):
 		self.assertTrue(any("Closes #N" in p for p in problems(GOOD + "\nCloses #10\n")))
 
