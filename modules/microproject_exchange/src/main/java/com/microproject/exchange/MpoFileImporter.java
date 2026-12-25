@@ -183,6 +183,12 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	static final int MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 	private static final int MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 	static final int MAX_ENTRIES = 128;
+	/**
+	 * Records in one JSON entry. The byte limit already bounds memory, so this must not refuse an entry a
+	 * writer can produce: every counted record is an object holding at least one named number and takes
+	 * 16 bytes or more, so 64 MiB / 16 = 4,194,304 records cannot be exceeded by real records (issue #3249).
+	 */
+	static final int MAX_RECORD_COUNT = MAX_ENTRY_BYTES / 16;
 	/** Semantic limits are independent of the compressed/archive byte budget. */
 	static final int MAX_OPERATION_COUNT = 100_000;
 	static final int MAX_OPERATION_PARENTS = 256;
@@ -2085,7 +2091,10 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			value.put("reason", retraction.reason());
 			jsonl.append(jsonText(value)).append('\n');
 		}
-		return jsonl.toString().getBytes(StandardCharsets.UTF_8);
+		byte[] bytes = jsonl.toString().getBytes(StandardCharsets.UTF_8);
+		// Refuse here what opening would refuse, before the previous file is replaced.
+		validateCcpmHistory(bytes);
+		return bytes;
 	}
 
 	private static void restoreCcpmHistory(Project project, byte[] bytes) throws IOException {

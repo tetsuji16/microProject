@@ -35,7 +35,7 @@ import static com.microproject.exchange.MpoBaselineProfilesJson.*;
 /** Writes and reads the per-task, per-resource and per-assignment value sidecars that MSPDI cannot carry: splits, leveling options, text styles, marks and exact values (#2576, #3216). */
 final class MpoTaskExtensionsJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
-	private static final int MAX_OPERATION_COUNT = MpoFileImporter.MAX_OPERATION_COUNT;
+	private static final int MAX_RECORD_COUNT = MpoFileImporter.MAX_RECORD_COUNT;
 
 	private MpoTaskExtensionsJson() {
 	}
@@ -363,13 +363,16 @@ final class MpoTaskExtensionsJson {
 		return resources.isEmpty() ? null : MpoFileImporter.jsonBytes(root);
 	}
 
-	private static void writeExactMaximumUnits(ObjectNode node, ResourceImpl resource) {
+	private static void writeExactMaximumUnits(ObjectNode node, ResourceImpl resource) throws IOException {
 		ObjectNode units = null;
 		int row = 0;
 		for (Object value : resource.getAvailabilityTable().getList()) {
 			double maximum = ((Availability) value).getMaximumUnits();
 			// Whole hundredths of a percent survive MSPDI as they are.
 			if (Double.isFinite(maximum) && Double.compare(maximum, Math.rint(maximum * 10_000.0D) / 10_000.0D) != 0) {
+				if (row >= MAX_AVAILABILITY_ROWS)
+					throw new IOException("Resource " + resource.getName() + " has more than " + MAX_AVAILABILITY_ROWS
+						+ " availability rows, which an MPO file cannot hold");
 				if (units == null) units = node.putObject("maximumUnits");
 				units.put(Integer.toString(row), maximum);
 			}
@@ -384,7 +387,7 @@ final class MpoTaskExtensionsJson {
 	static void restoreResourceExactValues(Project project, byte[] bytes) throws IOException {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode records = root.path("resources");
-		if (requiredInt(root, "version") != 1 || !records.isArray() || records.size() > MAX_OPERATION_COUNT)
+		if (requiredInt(root, "version") != 1 || !records.isArray() || records.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid MPO exact resource values");
 		java.util.Map<Long, ResourceImpl> resources = new java.util.HashMap<>();
 		for (Object value : project.getResourcePool().getResourceList()) {
@@ -514,7 +517,7 @@ final class MpoTaskExtensionsJson {
 		java.util.HashSet<Long> seen = new java.util.HashSet<>();
 		int count = 0;
 		for (JsonNode node : tasks) {
-			if (++count > MAX_OPERATION_COUNT) throw new IOException(tooManyMessage);
+			if (++count > MAX_RECORD_COUNT) throw new IOException(tooManyMessage);
 			long serializedId = integralLong(node.path("taskUid"), "taskUid");
 			if (!seen.add(Long.valueOf(serializedId))) throw new IOException(duplicateMessage);
 			java.util.function.Consumer<Task> apply = reader.read(node);
@@ -551,7 +554,7 @@ final class MpoTaskExtensionsJson {
 			java.util.ArrayList<TaskSplitInterval> intervals = new java.util.ArrayList<>();
 			long previousEnd = Long.MIN_VALUE;
 			for (JsonNode intervalNode : intervalsNode) {
-				if (++intervalCount > MAX_OPERATION_COUNT) throw new IOException("MPO contains too many task split intervals");
+				if (++intervalCount > MAX_RECORD_COUNT) throw new IOException("MPO contains too many task split intervals");
 				JsonNode startNode = intervalNode.path("startOffset");
 				JsonNode endNode = intervalNode.path("endOffset");
 				TaskSplitInterval interval;
@@ -667,7 +670,7 @@ final class MpoTaskExtensionsJson {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode assignments = root.path("assignments");
 		int version = requiredInt(root, "version");
-		if ((version != 1 && version != 2) || !assignments.isArray() || assignments.size() > MAX_OPERATION_COUNT)
+		if ((version != 1 && version != 2) || !assignments.isArray() || assignments.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo assignment leveling split data");
 		java.util.ArrayList<AssignmentSplitReplacement> replacements = new java.util.ArrayList<>();
 		java.util.HashSet<Long> seen = new java.util.HashSet<>();
@@ -688,7 +691,7 @@ final class MpoTaskExtensionsJson {
 			java.util.ArrayList<TaskSplitInterval> intervals = new java.util.ArrayList<>();
 			readTaskSplitIntervals(gaps, intervals, "generatedGaps");
 			gapCount += intervals.size();
-			if (gapCount > MAX_OPERATION_COUNT) throw new IOException("MPO contains too many assignment leveling gaps");
+			if (gapCount > MAX_RECORD_COUNT) throw new IOException("MPO contains too many assignment leveling gaps");
 			try {
 				var beforeContour = BaselineAssignmentProfile.restoreContour(before);
 				var generatedContour = BaselineAssignmentProfile.restoreContour(generated);

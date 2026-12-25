@@ -21,7 +21,7 @@ import static com.microproject.exchange.MpoJsonValues.*;
 
 /** Writes and reads the calendar and recurrence objects shared by the baseline and schedule sidecars (#1873). */
 final class MpoCalendarJson {
-	private static final int MAX_OPERATION_COUNT = MpoFileImporter.MAX_OPERATION_COUNT;
+	private static final int MAX_RECORD_COUNT = MpoFileImporter.MAX_RECORD_COUNT;
 
 	private MpoCalendarJson() {
 	}
@@ -115,9 +115,9 @@ final class MpoCalendarJson {
 		JsonNode recurringNode = node.path("recurringExceptions");
 		if (!node.path("name").isTextual() || !weekNode.isArray()
 				|| weekNode.size() != WorkWeek.DAYS_IN_WEEK || !exceptionsNode.isArray()
-				|| exceptionsNode.size() > MAX_OPERATION_COUNT || !periodsNode.isArray()
-				|| periodsNode.size() > MAX_OPERATION_COUNT || !recurringNode.isArray()
-				|| recurringNode.size() > MAX_OPERATION_COUNT)
+				|| exceptionsNode.size() > MAX_RECORD_COUNT || !periodsNode.isArray()
+				|| periodsNode.size() > MAX_RECORD_COUNT || !recurringNode.isArray()
+				|| recurringNode.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo " + context + " calendar");
 		WorkingCalendar calendar = WorkingCalendar.getInstance();
 		calendar.setName(node.path("name").textValue());

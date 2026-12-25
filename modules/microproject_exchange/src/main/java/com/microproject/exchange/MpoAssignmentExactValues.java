@@ -72,7 +72,7 @@ final class MpoAssignmentExactValues {
 			}
 		}
 		// A project beyond the limits of the reader keeps the rounded values, so that it can always be reopened.
-		if (assignments.isEmpty() || assignments.size() > MpoFileImporter.MAX_OPERATION_COUNT) return null;
+		if (assignments.isEmpty() || assignments.size() > MpoFileImporter.MAX_RECORD_COUNT) return null;
 		byte[] bytes = MpoFileImporter.jsonBytes(root);
 		return bytes.length > MAX_BYTES ? null : bytes;
 	}
@@ -83,7 +83,7 @@ final class MpoAssignmentExactValues {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode records = root.path("assignments");
 		if (!root.path("version").isInt() || root.path("version").intValue() != 1 || !records.isArray()
-				|| records.size() > MpoFileImporter.MAX_OPERATION_COUNT) throw invalid();
+				|| records.size() > MpoFileImporter.MAX_RECORD_COUNT) throw invalid();
 		Map<Long, Assignment> assignments = new HashMap<>();
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
