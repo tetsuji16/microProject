@@ -113,13 +113,25 @@ final class MpoAssignmentExactValues {
 	}
 
 	private static void restoreValues(Assignment assignment, Assignment.StoredValues saved) {
+		Assignment.StoredValues loaded = assignment.storedValues();
 		// Timephased rows carry the duration and the progress of their assignment themselves.
-		if (assignment.hasImportedTimephasedWork()) {
-			Assignment.StoredValues loaded = assignment.storedValues();
+		if (assignment.hasImportedTimephasedWork())
 			saved = new Assignment.StoredValues(saved.units(), loaded.duration(), saved.delay(), saved.levelingDelay(),
 				loaded.percentComplete());
-		}
+		long work = assignment.getWork(null);
+		long actualWork = assignment.getActualWork(null);
 		assignment.restoreStoredValues(saved);
+		// The stored values can be on another basis than the work that content.xml carries, after timephased
+		// rows were edited for instance.  Keep them only if they refine the work rather than change it.
+		if (!sameWork(work, assignment.getWork(null)) || !sameWork(actualWork, assignment.getActualWork(null)))
+			assignment.restoreStoredValues(loaded);
+	}
+
+	/** Whether two amounts of work differ by no more than the rounding of the MSPDI values. */
+	private static boolean sameWork(long first, long second) {
+		long difference = Math.abs(com.microproject.datatype.Duration.millis(first)
+			- com.microproject.datatype.Duration.millis(second));
+		return difference <= 1_000L;
 	}
 
 	private static Assignment.StoredValues storedValues(JsonNode node) throws IOException {
