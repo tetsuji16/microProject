@@ -27,6 +27,7 @@ import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 
+import com.microproject.model.task.NormalTask;
 import com.microproject.schedule.Schedule;
 import com.microproject.schedule.ScheduleService;
 
@@ -39,6 +40,7 @@ public class SplitEdit extends AbstractUndoableEdit{
 	protected Schedule schedule;
 	protected long from,to;
 	protected Object source,detailBackup;
+	private boolean restoreResolvedSource;
 	
 	/**
 	 * @param interval
@@ -47,7 +49,13 @@ public class SplitEdit extends AbstractUndoableEdit{
 	 */
 	public SplitEdit(Schedule schedule, Object detailBackup, long from, long to,
 			Object source) {
+		this(schedule, detailBackup, from, to, source, false);
+	}
+
+	public SplitEdit(Schedule schedule, Object detailBackup, long from, long to,
+			Object source, boolean restoreResolvedSource) {
 		super();
+		this.restoreResolvedSource = restoreResolvedSource;
 		this.schedule=schedule;
 		this.from=from;
 		this.to=to;
@@ -69,6 +77,9 @@ public class SplitEdit extends AbstractUndoableEdit{
 	}
 	public void undo() throws CannotUndoException {
 		super.undo();
-		schedule.restoreDetail(this,detailBackup,false);
+		if (restoreResolvedSource && schedule instanceof NormalTask task)
+			task.restoreResolvedIntervalDetail(this, detailBackup);
+		else
+			schedule.restoreDetail(this,detailBackup,false);
 	}
 }

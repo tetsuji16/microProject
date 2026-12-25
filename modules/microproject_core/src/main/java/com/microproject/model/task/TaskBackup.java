@@ -28,6 +28,9 @@ import java.util.ArrayList;
 public class TaskBackup {
 	TaskSnapshotBackup snapshot;
 	boolean estimated;
+	boolean manuallyScheduled;
+	int constraintType;
+	long manualStart, manualFinish;
 	int durationDisplayUnit, snapshotDurationDisplayUnit;
 	Long importedUnassignedWork;
 	Double importedPercentComplete, importedPercentWorkComplete;
@@ -49,6 +52,10 @@ public class TaskBackup {
 			copy.snapshot = new TaskSnapshotBackup(snapshot.getCurrentSchedule(), details);
 		}
 		copy.estimated = estimated;
+		copy.manuallyScheduled = manuallyScheduled;
+		copy.constraintType = constraintType;
+		copy.manualStart = manualStart;
+		copy.manualFinish = manualFinish;
 		copy.durationDisplayUnit = durationDisplayUnit;
 		copy.snapshotDurationDisplayUnit = snapshotDurationDisplayUnit;
 		copy.importedUnassignedWork = importedUnassignedWork;

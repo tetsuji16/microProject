@@ -24,6 +24,8 @@
 package com.microproject.model.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -34,14 +36,21 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.options.CalendarOption;
 import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalIdentity;
 import com.microproject.schedule.ScheduleInterval;
 import com.microproject.schedule.ScheduleService;
+import com.microproject.schedule.ScheduleEvent;
+import com.microproject.schedule.ScheduleEventListener;
+import com.microproject.schedule.ConstraintType;
+import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.EditSupport;
+import com.microproject.undo.ScheduleEdit;
 
 /**
  * Dragging one segment of a split task edits that segment only: the other segments keep their work
@@ -217,6 +226,205 @@ class SplitTaskSegmentDragTest {
 		assertEquals("11 17:00", format(task.getEnd()));
 		assertEquals(5 * DAY, task.getDurationMillis());
 		assertEquals(List.of(), task.getTaskSplitIntervals());
+	}
+
+	@Test
+	void movingAnUnconstrainedFirstSegmentPropagatesItsResolvedStartAndReplaysHistory() throws Exception {
+		NormalTask task = fixture();
+		Project project = task.getProject();
+		NormalTask successor = project.createScriptedTask();
+		successor.setDuration(DAY);
+		DependencyService.getInstance().newDependency(task, successor, DependencyType.SS,
+			0L, project);
+		project.recalculate();
+		undoController.discardAllEdits();
+		assertEquals("03 08:00", format(successor.getStart()));
+		moveBody(task, 0, at(4, 8), segment(task, 0), undoController.getEditSupport());
+		assertTask(task, "04 08:00", "11 17:00", 5,
+			List.of("04 08:00-04 17:00", "05 08:00-06 17:00", "10 08:00-11 17:00"),
+			List.of("04 17:00-05 08:00", "06 17:00-10 08:00"));
+		assertEquals("04 08:00", format(task.getEarlyStart()), "the new source date reached the real CPM pass");
+		assertEquals("04 08:00", format(successor.getStart()), "SS successor follows the resolved source start");
+		undoController.undo();
+		assertEquals("03 08:00", format(task.getStart()));
+		assertEquals("03 08:00", format(successor.getStart()));
+		undoController.redo();
+		assertEquals("04 08:00", format(task.getStart()));
+		assertEquals("04 08:00", format(successor.getStart()));
+		assertEquals(0, task.getConstraintType());
+		assertEquals(0L, task.getConstraintDate());
+	}
+
+	@Test
+	void resolvedSourceScopeIsNestedDocumentSpecificAndDoesNotBecomeAConstraint() {
+		NormalTask first = fixture();
+		NormalTask second = fixture();
+		first.getCurrentSchedule().setStart(at(4, 8));
+		first.getCurrentSchedule().setFinish(at(12, 17));
+		second.getCurrentSchedule().setStart(at(5, 8));
+		second.getCurrentSchedule().setFinish(at(13, 17));
+		TaskSchedule.withResolvedIntervalSource(first, () -> {
+			TaskSchedule.withResolvedIntervalSource(second, () -> {
+				// First is a different document and is not the bound source of this inner call.
+				first.markAllDependentTasksAsNeedingRecalculation(true);
+				first.recalculate(this);
+				assertEquals("03 08:00", format(first.getStart()));
+				second.markAllDependentTasksAsNeedingRecalculation(true);
+				second.recalculate(this);
+				assertEquals("05 08:00", format(second.getStart()));
+			});
+			first.getCurrentSchedule().setStart(at(4, 8));
+			first.getCurrentSchedule().setFinish(at(12, 17));
+			first.markAllDependentTasksAsNeedingRecalculation(true);
+			first.recalculate(this);
+			assertEquals("04 08:00", format(first.getStart()), "outer source binding was restored");
+		});
+		// A subsequent unconstrained computation follows the project's authored
+		// scheduling mode. The source anchor was a local operation, not an SNET.
+		assertThrows(IllegalStateException.class, () -> TaskSchedule.withResolvedIntervalSource(first, () -> {
+			throw new IllegalStateException("failed resolved edit");
+		}));
+		first.getProject().recalculate();
+		second.getProject().recalculate();
+		assertEquals("03 08:00", format(first.getStart()));
+		assertEquals("03 08:00", format(second.getStart()));
+		assertEquals(0L, first.getConstraintDate());
+		assertEquals(0L, second.getConstraintDate());
+	}
+
+	@Test
+	void anIncomingLinkOrSummaryConstraintStillClampsADirectEarlierMove() throws Exception {
+		for (boolean summaryBound : new boolean[] { false, true }) {
+			var undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("bound-source", undo), undo);
+			project.initialize(false, false);
+			project.setStart(at(3, 8));
+			project.setStartConstraint(at(3, 8));
+			var boundNode = project.createLocalTaskNode(null);
+			NormalTask bound = (NormalTask) boundNode.getImpl();
+			NormalTask child = (NormalTask) project.createLocalTaskNode(summaryBound ? boundNode : null).getImpl();
+			child.setDuration(2 * DAY);
+			if (summaryBound)
+				bound.setScheduleConstraint(ConstraintType.Kind.SNET, at(4, 8));
+			else {
+				bound.setDuration(DAY);
+				DependencyService.getInstance().newDependency(bound, child, DependencyType.FS, 0L, project);
+			}
+			project.recalculate();
+			assertEquals("04 08:00", format(child.getStart()), "the incoming link or summary establishes the initial bound");
+			assertEquals("05 17:00", format(child.getEnd()));
+			drag(child, IntervalDragRequest.move(IntervalIdentity.of(0, 1)), at(3, 8), at(4, 17), segment(child, 0));
+			assertEquals("04 08:00", format(child.getStart()), "the direct earlier request cannot bypass its bound");
+			assertEquals("05 17:00", format(child.getEnd()));
+			assertEquals(0L, child.getConstraintDate());
+		}
+	}
+
+	@Test
+	void aBackwardAlapSourceStillRespectsItsSuccessorAndProjectFinish() throws Exception {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("backward-bound", undo), undo);
+		project.initialize(false, false);
+		project.setForward(false);
+		var first = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		var last = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		for (NormalTask task : List.of(first, last)) {
+			task.setForward(false);
+			task.setScheduleConstraint(ConstraintType.Kind.ALAP, 0L);
+			task.setDuration(DAY);
+		}
+		DependencyService.getInstance().newDependency(first, last, DependencyType.FS, 0L, project);
+		project.setFinishDate(at(11, 17));
+		project.recalculate();
+		assertEquals("10 08:00", format(first.getStart()));
+		assertEquals("10 17:00", format(first.getEnd()));
+		assertEquals("11 17:00", format(last.getEnd()));
+		drag(first, IntervalDragRequest.move(IntervalIdentity.of(0, 1)), at(11, 8), at(11, 17), segment(first, 0));
+		assertEquals("10 08:00", format(first.getStart()));
+		assertEquals("10 17:00", format(first.getEnd()));
+		assertEquals("11 17:00", format(last.getEnd()));
+		assertEquals(ConstraintType.Kind.ALAP, first.getConstraintTypeKind());
+		first.setDuration(2 * DAY);
+		project.recalculate();
+		assertEquals("07 08:00", format(first.getStart()));
+		assertTrue(ScheduleService.getInstance().split(this, first, at(7, 8), at(10, 8), null));
+		assertEquals("10 17:00", format(first.getEnd()), "a backward split still respects its successor");
+		assertEquals("11 17:00", format(last.getEnd()));
+	}
+
+	@Test
+	void undoingASecondDirectStartMoveRestoresTheFirstResolvedSourceAndSuccessor() throws Exception {
+		NormalTask task = fixture();
+		task.restoreTaskSplitIntervals(this, List.of());
+		task.getCurrentSchedule().setFinish(at(7, 17));
+		Project project = task.getProject();
+		NormalTask successor = project.createScriptedTask();
+		successor.setDuration(DAY);
+		DependencyService.getInstance().newDependency(task, successor, DependencyType.SS, 0L, project);
+		project.recalculate();
+		undoController.discardAllEdits();
+		project.markSaved();
+		assertEquals("03 08:00", format(task.getStart()));
+		IntervalDragRequest request = IntervalDragRequest.move(IntervalIdentity.of(0, 1));
+		ScheduleService service = ScheduleService.getInstance();
+		long revision = project.getMutationState().revision();
+		var facts = new ArrayList<List<Long>>();
+		ScheduleEventListener observer = event -> {
+			if (ScheduleEvent.SCHEDULE.equals(event.getType()))
+				facts.add(List.of(event.getPublicationRevision(), task.getStart(), successor.getStart()));
+		};
+		project.addScheduleListener(observer);
+		try {
+			assertTrue(service.setInterval(this, task, at(5, 8), at(11, 17), segment(task, 0), undoController.getEditSupport(), request));
+			assertEquals("05 08:00", format(task.getStart()));
+			assertEquals("05 08:00", format(successor.getStart()));
+			assertTrue(service.setInterval(this, task, at(6, 8), at(12, 17), segment(task, 0), undoController.getEditSupport(), request));
+			assertEquals("06 08:00", format(task.getStart()));
+			assertEquals("06 08:00", format(successor.getStart()));
+		} finally {
+			project.removeScheduleListener(observer);
+		}
+		assertEquals(List.of(List.of(revision + 1, at(5, 8), at(5, 8)),
+			List.of(revision + 2, at(6, 8), at(6, 8))), facts);
+		assertTrue(task.isDirty());
+		undoController.undo();
+		assertEquals("05 08:00", format(task.getStart()), "Undo restores the actual prior low-level schedule, not the project start");
+		assertEquals("05 08:00", format(task.getEarlyStart()));
+		assertEquals("05 08:00", format(successor.getStart()));
+		undoController.undo();
+		assertEquals("03 08:00", format(task.getStart()));
+		assertEquals("03 08:00", format(successor.getStart()));
+		undoController.redo();
+		assertEquals("05 08:00", format(task.getStart()));
+		assertEquals("05 08:00", format(successor.getStart()));
+		undoController.redo();
+		assertEquals("06 08:00", format(task.getStart()));
+		assertEquals("06 08:00", format(successor.getStart()));
+		assertEquals(0L, task.getConstraintDate());
+	}
+
+	@Test
+	void anExistingResolvedHistoryDoesNotBypassANewIncomingLink() throws Exception {
+		NormalTask task = fixture();
+		task.restoreTaskSplitIntervals(this, List.of());
+		task.getCurrentSchedule().setFinish(at(7, 17));
+		Project project = task.getProject();
+		project.recalculate();
+		Object before = task.backupDetail();
+		ScheduleInterval original = segment(task, 0);
+		IntervalDragRequest request = IntervalDragRequest.move(IntervalIdentity.of(0, 1));
+		assertTrue(ScheduleService.getInstance().setInterval(this, task, at(5, 8), at(11, 17), original, null, request));
+		assertEquals("05 08:00", format(task.getStart()));
+		// A separate collaborator can change links after the date-only history was recorded.
+		ScheduleEdit history = new ScheduleEdit(task, before, at(5, 8), at(11, 17), original, false, this, request, true);
+		NormalTask predecessor = project.createScriptedTask();
+		predecessor.setDuration(4 * DAY);
+		DependencyService.getInstance().newDependency(predecessor, task, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals("07 08:00", format(task.getStart()));
+		history.undo();
+		assertEquals("07 08:00", format(task.getStart()), "the new predecessor is still effective during Undo");
+		assertEquals(0L, task.getConstraintDate());
 	}
 
 	private NormalTask fixture() {
