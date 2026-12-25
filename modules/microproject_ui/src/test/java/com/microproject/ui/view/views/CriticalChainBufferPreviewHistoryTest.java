@@ -131,6 +131,8 @@ class CriticalChainBufferPreviewHistoryTest {
 			project.recalculate();
 			var service = new CriticalChainService();
 			var history = new CriticalChainBufferHistoryService();
+			assertEquals("", CriticalChainBufferChartPanel.currentPoint(project, analysis(0D).projectBuffer()).baselineId(),
+				"no applied plan");
 			service.settings(project).setEnabled(true);
 			service.settings(project).setBufferFraction(0.5D);
 			var first = service.apply(project, List.of(resource));
