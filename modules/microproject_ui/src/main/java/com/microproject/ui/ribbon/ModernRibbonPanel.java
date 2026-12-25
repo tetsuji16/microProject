@@ -1436,8 +1436,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return new BackstageInfoPage.Property(localized("FileBackstage.info." + key), value);
 	}
 
-	private static String infoDate(long millis, String dash) {
-		return millis == 0 ? dash : new java.text.SimpleDateFormat("yyyy/MM/dd").format(new java.util.Date(millis));
+	static String infoDate(long millis, String dash) {
+		return millis == 0 ? dash : com.microproject.ui.util.ScheduleDateDisplay
+			.inPlanZone(new java.text.SimpleDateFormat("yyyy/MM/dd")).format(new java.util.Date(millis));
 	}
 
 	/** Runs the existing Project Information command from the Info page heading link. */
