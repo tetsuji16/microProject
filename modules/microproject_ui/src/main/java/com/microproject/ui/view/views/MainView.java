@@ -80,10 +80,9 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     	if (top==null) return;
     	
 		Component bottom = getBottomComponent();
-		// A chart that stayed open is not a new bottom pane. Keep its
+		// A pane that stayed open is not a new bottom pane. Keep its
 		// existing (possibly user-selected or restored) divider position.
-		int keptDivider = bottom instanceof ChartView chart && chart.minimumBottomLegendHeight() > 0
-				? dividerBeforeExchange : 0;
+		int keptDivider = bottom != null ? dividerBeforeExchange : 0;
 		dividerBeforeExchange = 0;
 		if (bottom != null) {
 			setDividerSize(defaultDividerSize);
@@ -111,6 +110,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     public void setBottom(Component bottom) {
     	if (bottom==null) return;
     	
+		dividerBeforeExchange = 0;
 		Component top = getTopComponent();
 		if (top != null) {
 			setDividerSize(defaultDividerSize);
@@ -186,6 +186,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     }
 
     public void removeBottom() {
+        dividerBeforeExchange = 0;
     	removeScaledComponentsSynchro();
         setBottomComponent(null);
         setDividerSize(0);
