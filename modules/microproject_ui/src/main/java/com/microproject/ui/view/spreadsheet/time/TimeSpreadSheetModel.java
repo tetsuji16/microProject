@@ -25,6 +25,7 @@ package com.microproject.ui.view.spreadsheet.time;
 import java.util.function.Function;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.EventListener;
 
 import javax.swing.event.EventListenerList;
@@ -196,10 +197,21 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 
 
 	
+	/**
+	 * The fields the schedule can record per period. Any other detail is calculated or stands for the whole
+	 * assignment, so its time-phased cells are read-only (#3209).
+	 */
+	private static final Set<String> TIME_PHASED_INPUT_FIELDS = Set.of("Field.work", "Field.actualWork");
+
+	/** A row without a task or resource: nothing can be typed there, but it is not drawn as a calculated cell. */
+	boolean isBlankRow(int row) {
+		return getCache() != null && getNodeInRow(row).isVoid();
+	}
+
 	public boolean isCellEditable(int row, int col) {
-		if (col==0) return false;
+		if (col==0 || isBlankRow(row) || !TIME_PHASED_INPUT_FIELDS.contains(getFieldInRow(row).getId()))
+			return false;
 		Node node=getNodeInRow(row);
-		if (node.isVoid()) return true;
 
 		getFieldContext().setInterval(timeIntervals.get(col-1));
 

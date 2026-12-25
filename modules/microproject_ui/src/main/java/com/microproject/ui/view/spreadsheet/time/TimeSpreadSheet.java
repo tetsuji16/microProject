@@ -310,7 +310,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		// The table converts the view column to its model column; this grid maps
 		// view column 0 to model column 1 because column 0 is the row header.
 		// Ask the table rather than repeating that offset here.
-		applyReadOnlyBackground(component, isCellEditable(row, column), isCellSelected(row, column));
+		boolean blankRow = getModel() instanceof TimeSpreadSheetModel model && model.isBlankRow(row);
+		applyReadOnlyBackground(component, blankRow || isCellEditable(row, column), isCellSelected(row, column));
 		return component;
 	}
 
