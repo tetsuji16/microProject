@@ -64,6 +64,8 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.session.LoadOptions;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.shell.MicroProjectShell;
+import com.microproject.ui.shell.WindowBoundsSupport;
+import com.microproject.util.Alert;
 import com.microproject.workspace.WorkspaceSetting;
 
 public class DefaultFrameManager implements FrameManager {
@@ -282,7 +284,10 @@ public class DefaultFrameManager implements FrameManager {
 				container.remove(emptyPanel);
 		}
 		previous = frame;
-		currentArrangement = WindowArrangement.SINGLE;
+		// Independent document activation only changes the selected document;
+		// its desktop geometry remains arranged. Only the embedded view is
+		// actually replaced with a single document here.
+		if (documentWindows.isEmpty()) currentArrangement = WindowArrangement.SINGLE;
 		if (frame == null) { // happens when closing all
 			refreshContainer();
 			return;
@@ -351,25 +356,104 @@ public class DefaultFrameManager implements FrameManager {
 		if (primary != null && primary.isDisplayable()) windows.add(primary);
 		windows.addAll(documentWindows.values());
 		if (windows.size() < 2) return;
-		Rectangle area = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 		if (arrangement == null || arrangement == WindowArrangement.SINGLE) {
 			activateFrame(previous);
+			currentArrangement = WindowArrangement.SINGLE;
 			return;
 		}
-		int count = windows.size();
-		int[] grid = gridFor(arrangement, count);
-		if (grid == null) {
-			int offset = Math.max(24, Math.min(48, Math.min(area.width, area.height) / 12));
-			for (int i = 0; i < count; i++) windows.get(i).setBounds(area.x + i * offset, area.y + i * offset,
-					area.width - offset * (count - 1), area.height - offset * (count - 1));
-			currentArrangement = arrangement; return;
+		Window selectedWindow = documentWindows.get(previous);
+		Window active = selectedWindow != null ? selectedWindow : primary != null ? primary : windows.getFirst();
+		Rectangle area = WindowBoundsSupport.usableWorkArea(active);
+		Dimension normal = new Dimension();
+		for (Window window : windows) {
+			Dimension minimum = WindowBoundsSupport.normalArrangementMinimum(window);
+			normal.width = Math.max(normal.width, minimum.width);
+			normal.height = Math.max(normal.height, minimum.height);
 		}
-		int rows = grid[0]; int columns = grid[1];
-		int width = area.width / columns; int height = area.height / rows;
-		for (int i = 0; i < count; i++) windows.get(i).setBounds(area.x + (i % columns) * width,
-				area.y + (i / columns) * height, width, height);
+		var bounds = desktopArrangementBounds(arrangement, windows.size(), area, normal);
+		if (bounds.isEmpty()) {
+			// The existing windows remain reachable; do not claim a successful tile
+			// when native minima would overlap them or obscure essential controls.
+			Alert.warn(Messages.getString("Message.projectWindowsArrangementTooSmall"), active);
+			return;
+		}
+		boolean restoredBackgroundWindow = windows.stream().anyMatch(window ->
+			window != active
+				&& window instanceof java.awt.Frame frame && frame.getExtendedState() != java.awt.Frame.NORMAL);
+		for (int i = 0; i < windows.size(); i++) {
+			Window window = windows.get(i);
+			WindowBoundsSupport.arrangeWindow(window, bounds.get(i), window != active);
+		}
+		// Restoring an iconified/maximized peer can activate it in the native window
+		// manager. This explicit command belongs to the original active document.
+		if (restoredBackgroundWindow && active.isShowing()) {
+			active.toFront();
+			active.requestFocus();
+		}
 		flushWindowRepaints(windows);
 		currentArrangement = arrangement;
+	}
+
+	/** Compact cells allow the title controls, ribbon overflow and a document work area.
+	 * The regular manual resize floor remains unchanged outside an explicit arrangement. */
+	private static final Dimension COMPACT_ARRANGEMENT_MINIMUM = new Dimension(400, 340);
+
+	static java.util.List<Rectangle> desktopArrangementBounds(WindowArrangement arrangement, int count,
+			Rectangle area, Dimension normal) {
+		if (count < 2 || area.width <= 0 || area.height <= 0) return java.util.List.of();
+		Dimension compact = COMPACT_ARRANGEMENT_MINIMUM;
+		// A prior monitor fit may have lowered a native minimum; that does not make
+		// a smaller-than-compact cell a usable arrangement.
+		normal = new Dimension(Math.max(normal.width, compact.width), Math.max(normal.height, compact.height));
+		int[] grid = gridFor(arrangement, count);
+		if (grid == null) {
+			// Cascade intentionally overlaps, but every window must remain in the work area
+			// with a reachable title strip. Bound the step before multiplying by count.
+			int step = Math.max(24, Math.min(48, Math.min(area.width, area.height) / 12));
+			step = Math.min(step, Math.min((area.width - normal.width) / (count - 1),
+				(area.height - normal.height) / (count - 1)));
+			if (step < 24) step = Math.min(24, Math.min((area.width - compact.width) / (count - 1),
+				(area.height - compact.height) / (count - 1)));
+			if (step < 24) return java.util.List.of();
+			var bounds = new ArrayList<Rectangle>(count);
+			for (int i = 0; i < count; i++) bounds.add(new Rectangle(area.x + i * step, area.y + i * step,
+				area.width - step * (count - 1), area.height - step * (count - 1)));
+			return bounds;
+		}
+		int[] fitted = fittingDesktopGrid(arrangement, count, area, normal, grid);
+		if (fitted == null) fitted = fittingDesktopGrid(arrangement, count, area, compact, grid);
+		if (fitted == null) return java.util.List.of();
+		int rows = fitted[0], columns = fitted[1];
+		var bounds = new ArrayList<Rectangle>(count);
+		for (int i = 0; i < count; i++) {
+			int row = i / columns, column = i % columns;
+			// Adjacent cells use the same partition edges, including remainder pixels.
+			int left = (int) ((long) area.width * column / columns);
+			int right = (int) ((long) area.width * (column + 1) / columns);
+			int top = (int) ((long) area.height * row / rows);
+			int bottom = (int) ((long) area.height * (row + 1) / rows);
+			bounds.add(new Rectangle(area.x + left, area.y + top, right - left, bottom - top));
+		}
+		return bounds;
+	}
+
+	private static int[] fittingDesktopGrid(WindowArrangement arrangement, int count, Rectangle area,
+			Dimension minimum, int[] preferred) {
+		if (desktopGridFits(preferred, area, minimum)) return preferred;
+		// Explicit horizontal/vertical requests retain their orientation; only TILE
+		// may choose a different grid to preserve ordinary minimum dimensions.
+		if (arrangement != WindowArrangement.TILE) return null;
+		int[] best = null;
+		for (int columns = 1; columns <= count; columns++) {
+			int[] candidate = { (count - 1) / columns + 1, columns };
+			if (desktopGridFits(candidate, area, minimum) && (best == null
+					|| Math.abs(candidate[0] - candidate[1]) < Math.abs(best[0] - best[1]))) best = candidate;
+		}
+		return best;
+	}
+
+	private static boolean desktopGridFits(int[] grid, Rectangle area, Dimension minimum) {
+		return area.width / grid[1] >= minimum.width && area.height / grid[0] >= minimum.height;
 	}
 
 	private static void flushWindowRepaints(java.util.List<Window> windows) {
