@@ -7,6 +7,7 @@ package com.microproject.ui.view.views;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Graphics2D;
 import java.awt.event.InputEvent;
@@ -76,6 +77,99 @@ class CriticalChainStrokeLeakTest {
 				if (node.key().equals(first.key())) continue;
 				assertArrayEquals(pixels(before, node.bounds()), pixels(after, node.bounds()), node.key());
 			}
+		});
+	}
+
+	/** The same two rows of tasks, with or without a buffer protecting the far-left task. */
+	private static CriticalChainService.Analysis feederAnalysis(boolean withFeeder) {
+		var buffer = analysis().projectBuffer();
+		var dependency = CriticalChainService.ChainEdge.Kind.DEPENDENCY;
+		var resource = CriticalChainService.ChainEdge.Kind.RESOURCE_CONSTRAINT;
+		return new CriticalChainService.Analysis(null, List.of(1L, 2L, 3L, 4L, 5L, 6L), 1000L,
+				Map.of(), buffer, withFeeder ? Map.of(1L, buffer) : Map.of(), Map.of(),
+				List.of(new CriticalChainService.ChainEdge(1L, 2L, dependency),
+						new CriticalChainService.ChainEdge(2L, 3L, resource),
+						new CriticalChainService.ChainEdge(4L, 5L, dependency),
+						new CriticalChainService.ChainEdge(5L, 6L, resource)));
+	}
+
+	private static BufferedImage paintedFeeder(boolean withFeeder) {
+		CriticalChainGraphPanel panel = new CriticalChainGraphPanel(null);
+		panel.setAnalysis(feederAnalysis(withFeeder));
+		panel.setSize(panel.getPreferredSize());
+		return paint(panel);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void feedingArrowHasAVisibleHeadOutsideTheProtectedTask(boolean dark) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			install(dark);
+			BufferedImage before = paintedFeeder(false);
+			BufferedImage after = paintedFeeder(true);
+			var target = CriticalChainGraphScene.from(null, feederAnalysis(true)).node("task:1").bounds();
+			int right = target.x() + target.width();
+			// A head pointing left widens away from its tip; a thin/dashed shaft cannot satisfy both samples.
+			int near = 0, far = 0;
+			for (int y = target.y() + 4; y < target.y() + target.height() - 4; y++) {
+				if (before.getRGB(right + 2, y) != after.getRGB(right + 2, y)) near++;
+				if (before.getRGB(right + 6, y) != after.getRGB(right + 6, y)) far++;
+			}
+			assertTrue(near > 0 && far >= 5 && far > near, "visible feeding arrow width near/far: " + near + "/" + far);
+		});
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void feedingLinkStaysClearOfUnrelatedBoxesAndTheirApproaches(boolean dark) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			install(dark);
+			BufferedImage before = paintedFeeder(false);
+			BufferedImage after = paintedFeeder(true);
+			// Include the collar around each box: edges drawn behind a filled node still alter its approach.
+			for (var node : CriticalChainGraphScene.from(null, feederAnalysis(false)).nodes()) {
+				if (!node.key().equals("task:1"))
+					assertArrayEquals(pixels(before, node.bounds()), pixels(after, node.bounds()), node.key());
+			}
+		});
+	}
+
+	/** Two other buffers force the last two routes to span the same rows of the first column gutter. */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void eachOfTwoProtectionsInTheSameColumnKeepsItsOwnLine(boolean dark) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			install(dark);
+			var b = analysis().projectBuffer();
+			var feeders = Map.of(1L, b, 2L, b, 3L, b, 4L, b);
+			// Use the map's actual iteration order so this fixture does not depend on the JVM's map seed.
+			var ids = List.copyOf(feeders.keySet());
+			var edges = List.of(new CriticalChainService.ChainEdge(ids.get(2), ids.get(0),
+							CriticalChainService.ChainEdge.Kind.DEPENDENCY),
+					new CriticalChainService.ChainEdge(ids.get(0), ids.get(1),
+							CriticalChainService.ChainEdge.Kind.RESOURCE_CONSTRAINT));
+			var analysis = new CriticalChainService.Analysis(null, ids, 1000L, Map.of(), b, feeders, Map.of(), edges);
+			var panel = new CriticalChainGraphPanel(null);
+			panel.setAnalysis(analysis);
+			panel.setSize(panel.getPreferredSize());
+			var image = paint(panel);
+			var scene = CriticalChainGraphScene.from(null, analysis);
+			var lower = scene.node("task:" + ids.get(3)).bounds();
+			var next = scene.node("task:" + ids.get(0)).bounds();
+			int background = image.getRGB(0, 0);
+			int separatedRows = 0;
+			for (int y = lower.y() + lower.height() + 4; y < lower.y() + lower.height() + 32; y++) {
+				int first = -1;
+				for (int x = lower.x() + lower.width() + 3; x < next.x() - 3; x++) {
+					if (image.getRGB(x, y) == background) continue;
+					if (first < 0) first = x;
+					else if (x - first >= 5) {
+						separatedRows++;
+						break;
+					}
+				}
+			}
+			assertTrue(separatedRows >= 3, "two buffer routes must remain distinguishable in the gutter");
 		});
 	}
 

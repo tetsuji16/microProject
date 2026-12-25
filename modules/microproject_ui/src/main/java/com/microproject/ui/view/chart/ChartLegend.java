@@ -329,27 +329,28 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 
 
 	
-	//	 This class is a custom renderer based
-	//	 on DefaultTreeCellRenderer
-	class TreeRenderer extends DefaultTreeCellRenderer {
+	private class TreeRenderer extends DefaultTreeCellRenderer {
 		private static final long serialVersionUID = 1L;
-		private Icon activeIcon = IconManager.getIcon("greenCircle");	 //$NON-NLS-1$
-		
-		public Component getTreeCellRendererComponent(JTree tree, Object value,
-				boolean selected, boolean expanded, boolean leaf, int row,
-				boolean hasFocus) {
-			// Allow the original renderer to set up the label
-			Component c = super.getTreeCellRendererComponent(tree, value,
-					selected, expanded, leaf, row, hasFocus);
+		private final Icon activeIcon = IconManager.getIcon("greenCircle"); //$NON-NLS-1$
+		private final Icon emptyIcon = activeIcon == null ? null : new EmptyMarker(activeIcon);
 
-			if (selectedResourcesFromTasks.contains( ((GraphicNode)value).getNode().getImpl() )) {
-				setIcon(activeIcon);
-			}
-
-			return c;
+		@Override
+		public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
+				boolean expanded, boolean leaf, int row, boolean hasFocus) {
+			super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus);
+			if (value instanceof GraphicNode node && node.getNode().getImpl() instanceof Resource resource)
+				setIcon(selectedResourcesFromTasks.contains(resource) ? activeIcon : emptyIcon);
+			return this;
 		}
-	} 	
-	
+	}
+
+	// JTree caches a row's size before the task selection changes. Keep the marker slot even when it is empty.
+	private record EmptyMarker(Icon marker) implements Icon {
+		@Override public int getIconWidth() { return marker.getIconWidth(); }
+		@Override public int getIconHeight() { return marker.getIconHeight(); }
+		@Override public void paintIcon(Component c, Graphics g, int x, int y) { }
+	}
+
 	class ListRenderer extends JLabel implements ListCellRenderer<Object> {
 		private static final long serialVersionUID = 1L;
 	   public ListRenderer () {
