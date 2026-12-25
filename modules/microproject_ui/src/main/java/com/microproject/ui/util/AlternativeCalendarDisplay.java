@@ -19,6 +19,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import com.microproject.contrib.calendar.YearMonthText;
 import com.microproject.util.Environment;
 
 /** Formats a secondary calendar date while keeping the ISO date authoritative. */
@@ -33,7 +35,7 @@ public final class AlternativeCalendarDisplay {
 	}
 
 	public static String monthLabel(YearMonth month, Locale locale) {
-		String isoLabel = month.format(DateTimeFormatter.ofLocalizedPattern("yMMMM").withLocale(locale));
+		String isoLabel = YearMonthText.format(month, locale);
 		String alternateLabel = companionMonth(month, locale);
 		return alternateLabel.isEmpty() ? isoLabel : isoLabel + " (" + alternateLabel + ")";
 	}

@@ -32,6 +32,7 @@ import java.util.List;
 
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.gantt.GanttRenderer;
+import com.microproject.ui.view.gantt.GanttViewSettings;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.views.GanttRowHeight;
 import com.microproject.ui.view.views.RowHeights;
@@ -76,7 +77,24 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		cache.update();
 	}
 
-	/** Follows the live Gantt's baseline switch, which also decides the row height. */
+	/**
+	 * Formats this copy like the live chart it was taken from, including the baseline switch, which
+	 * also decides the row height.
+	 */
+	public void setViewSettings(GanttViewSettings settings) {
+		params.setViewSettings(settings);
+		applyDefaultFormats(ganttRenderer);
+		setBaselineVisible(settings.baselineVisible());
+	}
+
+	/** The default bar colour and milestone shape live in the renderer, not in the parameters. */
+	private void applyDefaultFormats(GanttRenderer renderer) {
+		GanttViewSettings settings = params.getViewSettings();
+		renderer.setDefaultTaskBarColor(settings.defaultTaskBarColor());
+		renderer.setDefaultMilestoneShape(settings.defaultMilestoneShape());
+	}
+
+	/** Hidden baseline bars also lower the rows. */
 	public void setBaselineVisible(boolean visible) {
 		params.setBaselineVisible(visible);
 		params.setRowHeight(GanttRowHeight.calculate(project, visible));
@@ -111,6 +129,7 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		c.params=(SpreadSheetParamsImpl)c.params.createSafePrintCopy();
 		MicroProjectTheme.onPaper(() -> {
 			c.ganttRenderer=new GanttRenderer(c.params);
+			c.applyDefaultFormats(c.ganttRenderer);
 			c.params.setGridLineColor(c.ganttRenderer.getPalette().getGridLine());
 			c.spreadSheetRenderer=new SpreadSheetRenderer(c.params);
 			c.footerRenderer=new FooterRenderer(c.params);

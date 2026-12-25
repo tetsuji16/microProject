@@ -63,6 +63,7 @@ import javax.swing.JToolBar;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.WindowConstants;
 
+import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.menu.resource.MissingListenerException;
 
 import com.microproject.ui.theme.ThemeColor;
@@ -455,32 +456,16 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		pagePanel.revalidate();
 	}
 
-	private static final int PAPER_EDGE=1;
+	private static final int PAPER_EDGE=PreviewPaper.EDGE;
 
-	/**
-	 * Draws one previewed page: the paper, what print and PDF output put on it, and
-	 * a frame around the paper that exists on screen only.
-	 */
+	/** Draws one previewed page as print and PDF output draw it. */
 	static void renderPage(Graphics2D g2, GraphPageable document, int pageIndex, AffineTransform paper,
 			double width, double height) {
-		AffineTransform screen=g2.getTransform();
-		Color color=g2.getColor();
-		g2.transform(paper);
-		// The page itself is intentionally white: this represents printable
-		// paper, not an application surface, and must remain theme-independent.
-		g2.setColor(Color.WHITE);
-		g2.fill(new Rectangle2D.Double(0.0,0.0,width,height));
-		g2.setColor(color);
 		try {
-			document.printWithDefault(g2, pageIndex);
+			PreviewPaper.paint(g2, paper, width, height, page -> document.printWithDefault(page, pageIndex));
 		} catch (PrinterException e) {
 			logger.log(Level.WARNING, "Failed to render print preview page", e);
 		}
-		g2.setTransform(screen);
-		Rectangle bounds=paper.createTransformedShape(new Rectangle2D.Double(0.0,0.0,width,height)).getBounds();
-		// Read at paint time so the frame follows a theme change.
-		g2.setColor(FlatUiSupport.color("Component.borderColor", Color.GRAY));
-		g2.drawRect(bounds.x-PAPER_EDGE, bounds.y-PAPER_EDGE, bounds.width+PAPER_EDGE, bounds.height+PAPER_EDGE);
 	}
 
 	protected void zoomIn() {
@@ -500,20 +485,15 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 
 	protected void toggleLeftView(){
-		if (!isReport() && document instanceof GraphPageable gp){
-			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
-			gp.getRenderer().getParams().setLeftPartVisible(!visible);
-			if (visible) gp.getRenderer().getParams().setRightPartVisible(true);
-			pageIndex=0;
-			updateButtons();
-			update();
-		}
+		toggleView(true);
 	}
 	protected void toggleRightView(){
+		toggleView(false);
+	}
+	private void toggleView(boolean table){
 		if (!isReport() && document instanceof GraphPageable gp){
-			boolean visible=gp.getRenderer().getParams().isRightPartVisible();
-			gp.getRenderer().getParams().setRightPartVisible(!visible);
-			if (visible) gp.getRenderer().getParams().setLeftPartVisible(true);
+			GraphParams params=gp.getRenderer().getParams();
+			gp.setPartVisible(table, !(table?params.isLeftPartVisible():params.isRightPartVisible()));
 			pageIndex=0;
 			updateButtons();
 			update();
@@ -522,6 +502,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 
 	protected void updateButtons(){
 		if (!isReport() && document instanceof GraphPageable gp){
+			if (pageSetup!=null) pageSetup.showPartSelection();
 
 			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
 			List<?> buttons = menuManager.getToolBarFactory().getButtonsFromId("PrintPreviewLeftView");

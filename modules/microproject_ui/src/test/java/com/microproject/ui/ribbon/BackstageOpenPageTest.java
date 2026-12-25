@@ -54,11 +54,11 @@ import com.microproject.ui.util.FlatUiSupport;
 /** Issue #1116: the Backstage Open page lists recent projects; every other page stays a card grid. */
 class BackstageOpenPageTest {
 	private static final Map<String, String> LABELS = Map.of(
-			"location", "Open",
-			"recentItems", "Recent Items",
-			"browse", "Browse...",
-			"empty", "No recent files",
-			"lastModified", "Modified {0}");
+			"FileBackstage.open.location", "Places",
+			"FileBackstage.open.recentItems", "Recent Items",
+			"FileBackstage.open.browse", "Browse...",
+			"FileBackstage.open.empty", "No recent files",
+			"FileBackstage.open.lastModified", "Modified {0}");
 	private static final long OPENED = Instant.parse("2026-11-19T03:04:00Z").toEpochMilli();
 
 	@Test
@@ -91,6 +91,22 @@ class BackstageOpenPageTest {
 			assertTrue(html.contains("Modified"), html);
 			assertTrue(html.contains(formattedDate()), html);
 			assertEquals("C:/work/projects/Roadmap.mpo", rendered.getToolTipText());
+		});
+	}
+
+	/** The real texts, looked up as the ribbon does; a wrong key makes the lookup fail (#3257). */
+	@Test
+	void rowShowsTheTranslatedModificationDate() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (var text : Map.of(Locale.ROOT, "Modified", Locale.JAPANESE, "最終更新日時").entrySet()) {
+				var bundle = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu", text.getKey(),
+						java.util.ResourceBundle.Control.getNoFallbackControl(java.util.ResourceBundle.Control.FORMAT_PROPERTIES));
+				RecentProjectStore.Entry entry = entry("Roadmap.mpo", "C:/work/projects/Roadmap.mpo");
+				JList<RecentProjectStore.Entry> list = new BackstageOpenPage(List.of(entry), new JButton(), new JButton(),
+						value -> { }, bundle::getString).getRecentList();
+				JLabel rendered = (JLabel) list.getCellRenderer().getListCellRendererComponent(list, entry, 0, false, false);
+				assertTrue(rendered.getText().contains(text.getValue()), rendered.getText());
+			}
 		});
 	}
 
