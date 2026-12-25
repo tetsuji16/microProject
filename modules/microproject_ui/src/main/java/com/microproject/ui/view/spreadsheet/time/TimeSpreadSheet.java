@@ -123,6 +123,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	
 	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList){
 		var model = new TimeSpreadSheetModel(cache, fieldArray, cellStyle, actionList);
+		if (project != null) // typed values are read with the project's units, as in the sheet beside this one
+			model.getFieldContext().setDurationDefaultsResolver(project::getDurationDefaults);
 		setModel(model,
 				new TimeSpreadSheetColumnModel(this));
 	}
