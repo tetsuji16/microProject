@@ -90,6 +90,34 @@ class BackstageHomeAccountPageTest {
 		});
 	}
 
+	/** Issue #3264: heading, fact rows and buttons of the Account page share one left edge. */
+	@Test
+	void accountHeadingRowsAndButtonsShareTheLeftEdge() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			BackstageAccountPage page = new BackstageAccountPage(
+					new BackstageAccountPage.ProductInfo("microProject", "1.2.3", "MIT License"), false,
+					() -> { }, () -> { }, dark -> { }, BackstageHomeAccountPageTest::label);
+			page.setSize(760, 520);
+			layoutTree(page);
+			int edge = leftEdge(page, "officeBackstageAccountProductHeading");
+			for (String name : List.of("officeBackstageAccountProductNameLabel", "officeBackstageAccountCheckForUpdates",
+					"officeBackstageAccountAbout", "officeBackstageAccountThemeHeading", "officeBackstageAccountTheme"))
+				assertEquals(edge, leftEdge(page, name), name);
+		});
+	}
+
+	private static void layoutTree(java.awt.Container container) {
+		container.doLayout();
+		for (Component child : container.getComponents())
+			if (child instanceof java.awt.Container nested)
+				layoutTree(nested);
+	}
+
+	private static int leftEdge(JComponent page, String name) {
+		Component component = (Component) named(page, name);
+		return SwingUtilities.convertPoint(component.getParent(), component.getX(), component.getY(), page).x;
+	}
+
 	@Test
 	void accountShowsProductFactsThemeAndNoSignInSurface() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

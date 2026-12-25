@@ -1404,10 +1404,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private AbstractButton createLargeBackstageButton(SwingRibbonModel.RibbonButton specification) {
 		AbstractButton button = bandFactory.createButton(specification, true);
 		button.setName("officeBackstageCommand-" + specification.getId());
+		String label = button.getText();
 		buttonStyler.styleActionButton(button, "large");
 		button.setHorizontalTextPosition(SwingConstants.CENTER);
 		button.setVerticalTextPosition(SwingConstants.BOTTOM);
 		button.setFont(theme.buttonFont().deriveFont(14f));
+		// The card is 220 wide with 12 of padding on each side.
+		buttonStyler.unwrapWhenFits(button, label, 196);
 		button.setOpaque(true);
 		button.setContentAreaFilled(true);
 		// The page's own color: the shared ribbon state painting leaves the button unfilled after a hover.

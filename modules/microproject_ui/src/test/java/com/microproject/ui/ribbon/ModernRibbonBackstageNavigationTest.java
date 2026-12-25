@@ -195,6 +195,18 @@ class ModernRibbonBackstageNavigationTest {
 		});
 	}
 
+	/** Issue #3264: a wide card of the New page keeps its Japanese name on one line. */
+	@Test
+	void newPageCardsDoNotBreakJapaneseNamesInsideAWord() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			MicroProjectTheme.installLight();
+			JComponent backstage = openBackstage(Locale.JAPANESE);
+			((AbstractButton) named(backstage, "officeBackstageNav-new")).doClick(0);
+			assertEquals("新規マスタープロジェクト",
+				((AbstractButton) named(backstage, "officeBackstageCommand-RibbonNewMasterProject")).getText());
+		});
+	}
+
 	private static void assertNavigationIsReadable(JComponent backstage, MicroProjectThemeTokens tokens) {
 		assertEquals(tokens.backstageNavigationBackground(),
 			named(backstage, "officeBackstageNavigation").getBackground());
