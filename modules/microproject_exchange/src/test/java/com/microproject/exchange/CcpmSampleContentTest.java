@@ -24,15 +24,19 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -73,8 +77,37 @@ class CcpmSampleContentTest {
 	})
 	void sampleKeepsScheduleAndBuffersAndHasNoResources(String name, String summary, String digest)
 			throws Exception {
+		assertValuesAndNoResources(findSample(name), summary, digest);
+	}
+
+	/**
+	 * The archives that replace a recognized old sample when it is opened. The four that are copies of
+	 * the samples above are covered by their bytes. The two "77835ec9b" editions are not listed:
+	 * their placeholder resource carries assignments.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({
+		"one-observation-path-en, tasks=11 observations=1 buffer=907200000/0 feeding=1, 2e71db0b28915af7cea0efd259fe9c6e56007b64d188e11686aa7df8364babe3",
+		"one-observation-path-ja, tasks=11 observations=1 buffer=2721600000/0 feeding=1, a6233f2ed6c13180cd957e50798c20bd934730831c861e98db75816c16f01e88",
+		"one-observation-standard-ja, tasks=20 observations=1 buffer=316800000/0 feeding=5, 0b6f6401acd73d576946ec459dad4f1c5395902dceca48ce165cdf44d04d681d",
+		"path-en-ef4cde38e, tasks=11 observations=0 buffer=907200000/0 feeding=1, fc485c9ff80d5a2afc99a9890e251666d43ac3fbb72251cfc2805e54941c47b9",
+		"path-ja-ef4cde38e, tasks=11 observations=0 buffer=2721600000/0 feeding=1, 3123a3bba3166b72ce6a5a038f1fbdd070eca7af88e02353ce035d6b6f0363ab",
+		"standard-ja-838763ca1, tasks=20 observations=0 buffer=252000000/0 feeding=5, 168e454ddccbb3459fb6a3fa7cb7f1b388bc6a0844dc465ad9f4035cc22930a6",
+		"standard-ja-d0f17a65b, tasks=20 observations=0 buffer=187200000/0 feeding=5, 9c8236b8e22ebe6039ea91a6a7b660190a866b17908e32edcb50564a22b1bc96"
+	})
+	void replacementArchiveKeepsScheduleAndBuffersAndHasNoResources(String name, String summary, String digest,
+			@TempDir Path directory) throws Exception {
+		Path archive = directory.resolve(name + ".mpo");
+		try (var input = getClass().getResourceAsStream("legacy-ccpm/" + name + ".mpo")) {
+			assertNotNull(input, name);
+			Files.copy(input, archive);
+		}
+		assertValuesAndNoResources(archive.toFile(), summary, digest);
+	}
+
+	private static void assertValuesAndNoResources(File file, String summary, String digest) throws Exception {
 		MpoFileImporter reader = new MpoFileImporter();
-		reader.setFileName(findSample(name).getAbsolutePath());
+		reader.setFileName(file.getAbsolutePath());
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		reader.importFile();
 		Project project = reader.getProject();
