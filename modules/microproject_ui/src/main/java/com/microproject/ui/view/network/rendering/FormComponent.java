@@ -374,7 +374,7 @@ public class FormComponent extends JPanel{
 		boolean dark = ColorLuminance.isDark(MicroProjectTheme.tokens().appBackground());
 		Color accent = format.getId().equals("Pert.critical") ? MicroProjectTheme.tokens().errorColor()
 			: format.getId().equals("Pert.task") ? MicroProjectTheme.tokens().accentColor()
-			: dark ? MicroProjectTheme.tokens().borderColor() : MicroProjectTheme.tokens().labelForeground();
+			: dark ? MicroProjectTheme.tokens().diagramOutlineColor() : MicroProjectTheme.tokens().labelForeground();
 		Color fill = dark ? surface : blend(surface, accent, 0.10d);
 		Paint sourcePaint = shape.getPaint();
 		ThemedShape cached = themedShapeCache.get(shape);
