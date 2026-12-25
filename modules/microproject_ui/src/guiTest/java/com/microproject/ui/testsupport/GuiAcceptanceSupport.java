@@ -475,6 +475,36 @@ public final class GuiAcceptanceSupport {
 		return false;
 	}
 
+	/**
+	 * Returns screen bounds that can actually receive a physical click on this row.
+	 * Run on the EDT immediately before the gesture. Keep a partially visible row in place;
+	 * scroll only if the requested row is completely outside the viewport.
+	 */
+	public static Rectangle visibleListCellOnScreen(JList<?> list, int index) {
+		if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("List geometry requires the EDT");
+		if (!list.isShowing() || index < 0 || index >= list.getModel().getSize())
+			throw new AssertionError("No showing list row " + index + " in " + list.getName());
+		Rectangle cell = list.getCellBounds(index, index);
+		if (cell == null) throw new AssertionError("No layout for list row " + index);
+		Rectangle visible = cell.intersection(list.getVisibleRect());
+		if (visible.isEmpty()) {
+			list.ensureIndexIsVisible(index);
+			cell = list.getCellBounds(index, index);
+			visible = cell == null ? new Rectangle() : cell.intersection(list.getVisibleRect());
+		}
+		if (visible.isEmpty())
+			throw new AssertionError("No visible pixels for list row " + index + "; cell=" + cell + ", viewport=" + list.getVisibleRect());
+		Point center = new Point(visible.x + visible.width / 2, visible.y + visible.height / 2);
+		Window owner = SwingUtilities.getWindowAncestor(list);
+		Point local = SwingUtilities.convertPoint(list, center, owner);
+		Component target = SwingUtilities.getDeepestComponentAt(owner, local.x, local.y);
+		if (target != list && (target == null || !SwingUtilities.isDescendingFrom(target, list)))
+			throw new AssertionError("List row " + index + " is covered at " + center + " by " + target);
+		Point origin = list.getLocationOnScreen();
+		visible.translate(origin.x, origin.y);
+		return visible;
+	}
+
 	/** Selects a combo-box item by physically clicking its rendered popup row. */
 	public static void selectComboBoxItem(Robot robot, JComboBox<?> combo, int index) throws Exception {
 		if (combo == null || index < 0 || index >= combo.getItemCount())
