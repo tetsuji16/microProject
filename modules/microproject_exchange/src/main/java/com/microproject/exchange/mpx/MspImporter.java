@@ -229,7 +229,8 @@ public class MspImporter {
 		BulkScheduleBuilder.initialize(project, false, false);
 		captureImportedBaselineFixedCostProfiles(project);
 		restoreImportedAssignmentScheduleDelays();
-		state.validatePostSchedule();
+		// An MPO restores its saved task dates after this import; its timephased work waits for them.
+		if (!state.isNativeMpoSnapshot()) state.validatePostSchedule();
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
 			if (mppSource != null) mppSource.attach(project);
@@ -271,6 +272,11 @@ public class MspImporter {
 			}
 			collectImportedBaselineFixedCosts(child, slot, profiles);
 		}
+	}
+
+	/** Installs and checks the timephased work of an MPO once its saved task dates are back (#3278). */
+	public void installNativeTimephasedWork() {
+		state.validatePostSchedule();
 	}
 
 	private void restoreImportedAssignmentScheduleDelays() {
