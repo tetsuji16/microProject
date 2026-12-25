@@ -38,8 +38,12 @@ public final class ScaledLabelUI extends FlatLabelUI {
 	@Override protected String layoutCL(JLabel label, FontMetrics metrics, String text, Icon icon, Rectangle view,
 			Rectangle iconBounds, Rectangle textBounds) {
 		String shown = super.layoutCL(label, metrics, text, icon, view, iconBounds, textBounds);
+		// Tables lay out every cell on each repaint, so measure only text that ends close to the right edge.
+		int room = view.x + view.width - textBounds.x - textBounds.width;
+		if (room > 4 + textBounds.width / 8)
+			return shown;
 		// Text that ends at the right edge moves left by what it will need there.
-		int over = textBounds.x + textBounds.width + ScaledText.excess(label, shown) - view.x - view.width;
+		int over = ScaledText.excess(label, shown) - room;
 		if (over > 0)
 			textBounds.x -= Math.min(over, Math.max(0, textBounds.x - view.x));
 		return shown;
