@@ -11,6 +11,8 @@ import java.util.List;
 import javax.swing.Action;
 import javax.swing.Icon;
 
+import com.formdev.flatlaf.extras.FlatSVGIcon;
+
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.view.IconManager;
@@ -23,17 +25,18 @@ public final class ViewCatalog {
 	/**
 	 * @param viewId the value {@link DocumentFrame#activeViewIds()} reports for the view
 	 * @param actionId the {@link MenuActionConstants} id of the Action that shows it
-	 * @param ribbonCommandId the ribbon command whose icon the view uses
+	 * @param ribbonCommandId the ribbon command that shows the view
+	 * @param iconId the images.properties key of the glyph; all entries share one drawing style
 	 * @param textKey the menu bundle key of the view name
 	 */
-	public record Entry(String viewId, String actionId, String ribbonCommandId, String textKey) {
+	public record Entry(String viewId, String actionId, String ribbonCommandId, String iconId,
+			String textKey) {
 		public String name() {
 			return MenuManager.getMenuString(textKey);
 		}
 
-		/** The ribbon icon, read on every paint so that it follows the theme. */
-		public Icon icon(MenuManager menus, int size, boolean enabled) {
-			String iconId = menus.getStringOrNull(ribbonCommandId + ".icon");
+		/** The glyph, read on every paint so that it follows the theme. */
+		public Icon icon(int size, boolean enabled) {
 			return new Icon() {
 				@Override public void paintIcon(java.awt.Component component, java.awt.Graphics graphics, int x, int y) {
 					Icon icon = enabled ? IconManager.getRibbonIcon(iconId, size, size)
@@ -49,6 +52,13 @@ public final class ViewCatalog {
 					return size;
 				}
 			};
+		}
+
+		/** The glyph in one colour, for a filled background; {@code ink} is read on every paint. */
+		public Icon icon(int size, java.util.function.Supplier<java.awt.Color> ink) {
+			FlatSVGIcon icon = new FlatSVGIcon(IconManager.getURL(iconId)).derive(size, size);
+			icon.setColorFilter(new FlatSVGIcon.ColorFilter(source -> ink.get()));
+			return icon;
 		}
 
 		/** The same Action object the ribbon command runs. */
@@ -69,23 +79,23 @@ public final class ViewCatalog {
 
 	private static final List<Entry> VIEW_BAR = List.of(
 		new Entry(MenuActionConstants.ACTION_GANTT, MenuActionConstants.ACTION_GANTT,
-			"RibbonGantt", "RibbonGantt.text"),
+			"RibbonGantt", "viewBar.gantt", "RibbonGantt.text"),
 		new Entry(MenuActionConstants.ACTION_TRACKING_GANTT, MenuActionConstants.ACTION_TRACKING_GANTT,
-			"RibbonTrackingGantt", "RibbonTrackingGantt.text"),
+			"RibbonTrackingGantt", "view.trackingGantt", "RibbonTrackingGantt.text"),
 		new Entry(MenuActionConstants.ACTION_TASK_USAGE_DETAIL, MenuActionConstants.ACTION_TASK_USAGE_DETAIL,
-			"RibbonTaskUsageDetail", "RibbonTaskUsageDetail.text"),
+			"RibbonTaskUsageDetail", "viewBar.taskUsage", "RibbonTaskUsageDetail.text"),
 		new Entry(MenuActionConstants.ACTION_NETWORK, MenuActionConstants.ACTION_NETWORK,
-			"RibbonNetwork", "RibbonNetwork.text"),
+			"RibbonNetwork", "view.network", "RibbonNetwork.text"),
 		new Entry(MenuActionConstants.ACTION_CALENDAR_VIEW, MenuActionConstants.ACTION_CALENDAR_VIEW,
-			"RibbonCalendarView", "RibbonCalendarView.text"),
+			"RibbonCalendarView", "view.taskCalendar", "RibbonCalendarView.text"),
 		new Entry(MenuActionConstants.ACTION_RESOURCES, MenuActionConstants.ACTION_RESOURCES,
-			"RibbonResources", "RibbonResourceViews.text"),
+			"RibbonResources", "viewBar.resourceSheet", "RibbonResourceViews.text"),
 		new Entry(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL,
-			"RibbonResourceUsageDetail", "RibbonResourceUsageDetail.text"),
+			"RibbonResourceUsageDetail", "viewBar.resourceUsage", "RibbonResourceUsageDetail.text"),
 		new Entry(MenuActionConstants.ACTION_HISTOGRAM, MenuActionConstants.ACTION_HISTOGRAM,
-			"RibbonHistogram", "ViewBarResourceGraph.text"),
+			"RibbonHistogram", "viewBar.resourceGraph", "ViewBarResourceGraph.text"),
 		new Entry(MenuActionConstants.ACTION_DELEGATE_TASKS, MenuActionConstants.ACTION_TEAM_PLANNER,
-			"RibbonTeamPlanner", "RibbonTeamPlanner.text"));
+			"RibbonTeamPlanner", "view.teamPlanner", "RibbonTeamPlanner.text"));
 
 	private ViewCatalog() {
 	}

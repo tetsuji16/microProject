@@ -296,4 +296,43 @@ class ViewBarTest {
 			});
 		}
 	}
+
+	@Test
+	void theNineGlyphsAreOneFamilyAndAllDifferent() throws Exception {
+		Set<String> drawings = new java.util.HashSet<>();
+		for (ViewCatalog.Entry entry : ViewCatalog.viewBar()) {
+			java.net.URL url = com.microproject.ui.view.IconManager.getURL(entry.iconId());
+			assertTrue(url.getPath().endsWith(".svg"), entry.viewId());
+			try (var stream = url.openStream()) {
+				String svg = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+				assertTrue(svg.contains("viewBox=\"0 0 32 32\"") && svg.contains("stroke-width=\"2.8\""), entry.viewId());
+				assertTrue(drawings.add(svg.replaceAll("\\s", "")), "same picture: " + entry.viewId());
+			}
+		}
+	}
+
+	@Test
+	void theActiveViewStandsOutInBothThemes() throws Exception {
+		boolean dark = com.microproject.ui.theme.ThemeManager.isDark();
+		try {
+			for (boolean theme : new boolean[] { false, true }) {
+				HeadlessDocumentFixture.onEdt(() -> com.microproject.ui.theme.ThemeManager.applyTheme(theme));
+				double fill = luminance((java.awt.Color) javax.swing.UIManager.get("MicroProject.accentColor"));
+				double surface = luminance(com.microproject.ui.util.FlatUiSupport.panelBackground());
+				double contrast = (Math.max(fill, surface) + 0.05) / (Math.min(fill, surface) + 0.05);
+				// The glyph takes the surface colour on the accent fill, and the fill sits on the surface.
+				assertTrue(contrast >= 3, (theme ? "dark " : "light ") + contrast);
+			}
+		} finally {
+			HeadlessDocumentFixture.onEdt(() -> com.microproject.ui.theme.ThemeManager.applyTheme(dark));
+		}
+	}
+
+	private static double luminance(java.awt.Color color) {
+		float[] rgb = color.getRGBColorComponents(null);
+		double[] linear = new double[3];
+		for (int i = 0; i < 3; i++)
+			linear[i] = rgb[i] <= 0.04045 ? rgb[i] / 12.92 : Math.pow((rgb[i] + 0.055) / 1.055, 2.4);
+		return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+	}
 }

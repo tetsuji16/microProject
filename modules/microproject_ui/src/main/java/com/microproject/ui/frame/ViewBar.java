@@ -45,7 +45,7 @@ final class ViewBar extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private static final int BUTTON_WIDTH = 40;
 	private static final int BUTTON_HEIGHT = 36;
-	private static final int ICON_SIZE = 24;
+	private static final int ICON_SIZE = 28;
 	private static final int SCROLL_BAR_WIDTH = 8;
 
 	private final transient DocumentFrame frame;
@@ -112,9 +112,13 @@ final class ViewBar extends JPanel {
 		button.setToolTipText(name);
 		button.getAccessibleContext().setAccessibleName(name);
 		int size = UIScale.scale(ICON_SIZE);
-		button.setIcon(entry.icon(menus, size, true));
-		button.setDisabledIcon(entry.icon(menus, size, false));
+		button.setIcon(entry.icon(size, true));
+		button.setDisabledIcon(entry.icon(size, false));
+		// The active view is filled with the accent and its glyph takes the surface colour, so the
+		// two keep the contrast of the accent against the surface in either theme.
+		button.setSelectedIcon(entry.icon(size, FlatUiSupport::panelBackground));
 		button.putClientProperty("JButton.buttonType", "toolBarButton");
+		button.putClientProperty("FlatLaf.style", "toolbar.selectedBackground: $MicroProject.accentColor");
 		button.setRequestFocusEnabled(false);
 		button.setMargin(new java.awt.Insets(0, 0, 0, 0));
 		Dimension bounds = new Dimension(UIScale.scale(BUTTON_WIDTH), UIScale.scale(BUTTON_HEIGHT));
