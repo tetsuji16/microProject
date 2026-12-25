@@ -173,6 +173,16 @@ public class MPXConverter {
 		projectHeader.setDefaultWorkUnits(MpxUtils.toMpxTimeUnit(defaults.workUnit()));
 
 		setDefaultTimes(projectHeader, project, calendarOption);
+		setCalendarStarts(projectHeader, project.getCalendarOption());
+	}
+
+	/** The document's own week start and fiscal year start, not those of whichever document is current. */
+	private static void setCalendarStarts(ProjectProperties projectHeader, CalendarOption option) {
+		if (option == null) return;
+		// java.util.Calendar counts from Sunday = 1, java.time from Monday = 1.
+		projectHeader.setWeekStartDay(java.time.DayOfWeek.of((option.getWeekStartsOn() + 5) % 7 + 1));
+		// The option keeps 0 for an untouched January.
+		projectHeader.setFiscalYearStartMonth(Integer.valueOf(Math.max(1, option.getFiscalYearStartsIn())));
 	}
 
 	private static int mspdiInteger(double value, String name) {
