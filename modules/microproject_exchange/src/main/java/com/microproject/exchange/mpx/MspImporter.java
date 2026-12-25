@@ -1754,13 +1754,14 @@ public class MspImporter {
 		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);
 		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
 			if (state.getTask(source) instanceof NormalTask split && restoreNativeZeroEffortSplit(source, split)) continue;
-			if (state.getTask(source) instanceof NormalTask manual && manual.isManuallyScheduled()) {
+			if (state.getTask(source) instanceof NormalTask manual && manual.isManuallyScheduled()
+					&& source.getActualStart() == null && source.getActualFinish() == null) {
 				restoreNativeManualFlatWork(source, manual, defaults);
 				continue;
 			}
 			if (!(state.getTask(source) instanceof NormalTask target) || !target.isNormal()
 					|| target.isWbsParent() || target.isSubproject() || target.isExternal()
-					|| target.isInactiveTask() || target.isManuallyScheduled()
+					|| target.isInactiveTask()
 					|| target.hasRealAssignments() || target.getAssignments().size() != 1
 					|| source.getSummary() || !source.getChildTasks().isEmpty()
 					|| !target.getTaskSplitIntervals().isEmpty()
