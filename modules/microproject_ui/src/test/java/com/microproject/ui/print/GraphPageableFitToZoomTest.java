@@ -14,6 +14,7 @@ import java.util.List;
 import javax.print.PrintService;
 import javax.print.attribute.standard.MediaPrintableArea;
 import javax.print.attribute.standard.MediaSizeName;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
@@ -82,20 +83,12 @@ class GraphPageableFitToZoomTest {
 		GraphPageable document = document(true);
 		assertTrue(document.getNumberOfPages() > 1, "fixture must start with multiple pages");
 		JLabel label = new JLabel();
-		Class<?> panelType = Class.forName("com.microproject.ui.ribbon.ModernRibbonPanel$BackstagePrintPreviewPanel");
-		var constructor = panelType.getDeclaredConstructor(GraphPageable.class, JLabel.class);
-		constructor.setAccessible(true);
-		var refresh = panelType.getDeclaredMethod("refreshDocument");
-		refresh.setAccessible(true);
 		SwingUtilities.invokeAndWait(() -> {
-			try {
-				Object panel = constructor.newInstance(document, label);
-				document.updateZoom(1, 1);
-				refresh.invoke(panel);
-				assertEquals("1 / 1", label.getText());
-			} catch (ReflectiveOperationException failure) {
-				throw new AssertionError(failure);
-			}
+			BackstagePrintPreviewPanel panel = new BackstagePrintPreviewPanel(document, "");
+			panel.bindPageControls(new JButton(), new JButton(), label);
+			document.updateZoom(1, 1);
+			panel.refreshDocument();
+			assertEquals("1 / 1", label.getText());
 		});
 	}
 

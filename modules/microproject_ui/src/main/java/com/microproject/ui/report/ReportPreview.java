@@ -85,21 +85,15 @@ public final class ReportPreview extends JPanel {
 			PageFormat f = report.getPageFormat(index);
 			Graphics2D g = (Graphics2D) graphics.create();
 			try {
-				g.translate(MARGIN, MARGIN);
-				// Printable paper stays white in every theme.
-				g.setColor(Color.WHITE);
-				g.fillRect(0, 0, paper.width, paper.height);
-				Graphics2D page = (Graphics2D) g.create(0, 0, paper.width, paper.height);
+				java.awt.geom.AffineTransform sheet = java.awt.geom.AffineTransform.getTranslateInstance(MARGIN, MARGIN);
+				sheet.scale(paper.width / f.getWidth(), paper.height / f.getHeight());
 				try {
-					page.setColor(Color.BLACK);
-					page.scale(paper.width / f.getWidth(), paper.height / f.getHeight());
-					report.print(page, f, index);
+					com.microproject.ui.print.PreviewPaper.paint(g, sheet, f.getWidth(), f.getHeight(),
+							page -> report.print(page, f, index));
 				} catch (java.awt.print.PrinterException ignored) {
-					g.setColor(Color.RED); g.drawString(Messages.getString("ReportPreview.RenderError"), 10, 20);
-				} finally { page.dispose(); }
-				// Read at paint time so the frame follows a theme change.
-				g.setColor(FlatUiSupport.color("Component.borderColor", Color.GRAY));
-				g.drawRect(-1, -1, paper.width + 1, paper.height + 1);
+					g.setColor(Color.RED);
+					g.drawString(Messages.getString("ReportPreview.RenderError"), MARGIN + 10, MARGIN + 20);
+				}
 			} finally { g.dispose(); }
 		}
 	}
