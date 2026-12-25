@@ -157,6 +157,40 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 			"Clear modifies the active project, not the saved file");
 	}
 
+	@Test
+	void applyResultStaysUntilSettingsPreviewOrClearRemoveIt() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		ResourceLevelingDialogBox dialog = openDialog(newConflictProject(), null, true);
+		var previous = ResourceLevelingDialogBox.clearConfirmation;
+		try {
+			ResourceLevelingDialogBox.clearConfirmation = parent -> true;
+			SwingUtilities.invokeAndWait(() -> {
+				AbstractButton apply = findButton(dialog, UsabilityStrings.text("leveling.apply"));
+				var result = findResult(dialog);
+				for (String remover : new String[] { "leveling.slackOnly", "leveling.preview", "leveling.clear" }) {
+					if (!apply.isEnabled()) findButton(dialog, UsabilityStrings.text("leveling.preview")).doClick();
+					apply.doClick();
+					assertTrue(result.isVisible(), "the result survives the preview that follows Apply");
+					findButton(dialog, UsabilityStrings.text(remover)).doClick();
+					assertTrue(!result.isVisible(), remover);
+				}
+			});
+		} finally {
+			ResourceLevelingDialogBox.clearConfirmation = previous;
+		}
+	}
+
+	private static ResourceLevelingDialogBox.ResultText findResult(java.awt.Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof ResourceLevelingDialogBox.ResultText result) return result;
+			if (child instanceof java.awt.Container nested) {
+				var result = findResult(nested);
+				if (result != null) return result;
+			}
+		}
+		return null;
+	}
+
 	private static java.util.Map<String, java.util.List<Long>> ccpmSchedule(Project project) {
 		var result = new java.util.TreeMap<String, java.util.List<Long>>();
 		runOnEdt(() -> {

@@ -191,6 +191,98 @@ class ResourceLevelingDialogBoxTest {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void applyResultReportsCountsAndSurvivesTheNextPreview(boolean criticalChain) {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(criticalChain);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		var plan = service.preview(project, null, settings).levelingPlan();
+		assertFalse(session.result.isVisible());
+
+		assertTrue(session.apply(plan, criticalChain, null, settings, () -> true));
+		service.preview(project, null, settings);
+
+		assertTrue(session.result.isVisible());
+		String text = session.result.getText();
+		assertTrue(text.startsWith(java.text.MessageFormat.format(UsabilityStrings.text("leveling.applied"), 1, 0)), text);
+		assertEquals(criticalChain, text.contains(UsabilityStrings.text("ccpm.applied.baseline")), text);
+		if (criticalChain) {
+			long buffer = service.findBaseline(project).projectBufferMillis();
+			assertTrue(buffer > 0L);
+			assertTrue(text.contains(UsabilityStrings.ccpmDuration(buffer)), text);
+		}
+		assertFalse(session.result.getAccessibleContext().getAccessibleName().isBlank());
+		session.result.hideResult();
+		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void applyResultNamesTheConflictsLeftAndOmitsAMissingBuffer() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var plan = new CriticalChainService().preview(project, null, settings(false)).levelingPlan();
+		assertFalse(plan.unresolved().isEmpty());
+
+		String text = ResourceLevelingDialogBox.resultText(plan, 0L, true);
+
+		assertTrue(text.contains(java.text.MessageFormat.format(UsabilityStrings.text("leveling.applied.unresolved"),
+			plan.unresolved().size())), text);
+		assertTrue(text.endsWith(UsabilityStrings.text("ccpm.applied.baseline")), text);
+	}
+
+	@Test
+	void declinedOrFailedApplyShowsNoResult() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(false);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var incomplete = service.preview(project, null, settings).levelingPlan();
+		assertFalse(incomplete.isComplete());
+		session.result.showResult("earlier");
+		assertFalse(session.apply(incomplete, false, null, settings, () -> false));
+		assertFalse(session.result.isVisible());
+
+		var disabled = settings(false);
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+			() -> session.apply(incomplete, true, null, disabled, () -> true));
+		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void clearingAsksFirstAndCancelKeepsTheBaselineAndDelays() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(true);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		assertTrue(session.apply(service.preview(project, null, settings).levelingPlan(), true, null, settings, () -> true));
+		var starts = project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList();
+		var previous = ResourceLevelingDialogBox.clearConfirmation;
+		try {
+			ResourceLevelingDialogBox.clearConfirmation = parent -> false;
+			assertFalse(session.clear(null));
+			assertTrue(service.findBaseline(project) != null);
+			assertEquals(starts, project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList());
+			assertTrue(session.result.isVisible());
+
+			ResourceLevelingDialogBox.clearConfirmation = parent -> true;
+			assertTrue(session.clear(null));
+			assertNull(service.findBaseline(project));
+			assertFalse(starts.equals(project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList()));
+			assertFalse(session.result.isVisible());
+		} finally {
+			ResourceLevelingDialogBox.clearConfirmation = previous;
+		}
+	}
+
+	private static CriticalChainService.Settings settings(boolean criticalChain) {
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(criticalChain);
+		return settings;
+	}
+
 	/** "First" (priority 900) and a one-day "Second" compete for one resource from the same start. */
 	private Project sharedResourceProject(long firstDuration) {
 		var undo = new DataFactoryUndoController();
