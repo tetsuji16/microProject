@@ -736,6 +736,14 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 
+	/**
+	 * Working time in a span of the work profile that has work. The span is measured in working time from the
+	 * assignment start.
+	 */
+	public long profileTimeWithWork(long from, long to) {
+		return detail.profileTimeWithWork(from, to);
+	}
+
 	boolean isInRange(long start, long finish) {
 		long s = getStart();
 		return (finish > s && start < getEffectiveWorkCalendar().add(s,detail.getDuration(),true));
