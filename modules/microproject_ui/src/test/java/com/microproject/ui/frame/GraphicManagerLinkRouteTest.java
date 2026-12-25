@@ -41,6 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,6 +65,20 @@ import com.microproject.util.OpenProjectFileIdentity;
 import sun.misc.Unsafe;
 
 class GraphicManagerLinkRouteTest {
+	private List<GraphicManager> managersBefore;
+
+	@BeforeEach
+	void rememberManagers() {
+		managersBefore = GraphicManager.getGraphicManagers();
+	}
+
+	/** Every manager registers itself as an open window; close, save and quit in later tests would ask it too. */
+	@AfterEach
+	void releaseManagers() {
+		for (GraphicManager manager : GraphicManager.getGraphicManagers())
+			if (!managersBefore.contains(manager)) manager.cleanUp();
+	}
+
 	@Test
 	void selectedTasksZoomActionExistsButIsDisabledWithoutAnActiveUsageSelection() throws Exception {
 		GraphicManager manager = new GraphicManager(new JPanel());

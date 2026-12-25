@@ -49,7 +49,7 @@ class AutoRecoverySavedAtFormatTest {
 		String displayed = AutoRecoveryManager.formatSavedAt(SAVED_AT, Locale.US,
 			ZoneId.of("America/New_York"));
 
-		assertEquals("Dec 4, 2026, 7:34\u202fAM", displayed);
+		assertEquals("Dec 4, 2026, 7:34 AM", displayed);
 		assertFalse(displayed.contains("Z"), "a recovery time must not be shown as a UTC ISO instant");
 	}
 }

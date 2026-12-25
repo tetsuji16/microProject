@@ -63,11 +63,25 @@ public class DateTime {
 		cal.set(Calendar.MILLISECOND,0);
 	}
 
+	/**
+	 * Replaces the narrow no-break space, which English formats put before AM and PM, by a plain space. The fonts
+	 * of the application have no glyph for it and show a box (#3180). Parsing accepts both kinds of space.
+	 */
+	public static DateFormat withPlainSpaces(DateFormat format) {
+		if (format instanceof SimpleDateFormat simple) simple.applyPattern(withPlainSpaces(simple.toPattern()));
+		return format;
+	}
+
+	/** The same for a date that is already text. */
+	public static String withPlainSpaces(String date) {
+		return date.replace('\u202f', ' ');
+	}
+
 	public static SimpleDateFormat dateFormatInstance() {
-		return (SimpleDateFormat) DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, Locale.getDefault());
+		return (SimpleDateFormat) withPlainSpaces(DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, Locale.getDefault()));
 	}
 	public static SimpleDateFormat utcDateFormatInstance() {
-		SimpleDateFormat f = (SimpleDateFormat) DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, Locale.getDefault());
+		SimpleDateFormat f = (SimpleDateFormat) withPlainSpaces(DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, Locale.getDefault()));
 		f.setTimeZone(java.util.TimeZone.getTimeZone("GMT"));
 		return f;
 	}
@@ -77,7 +91,7 @@ public class DateTime {
 	public static ExtendedDateFormat extendedUtcDateFormatInstance(Locale locale) {
 		Locale effectiveLocale = locale == null ? Locale.getDefault() : locale;
 		return extendedUtcDateFormatInstance(
-				((SimpleDateFormat) DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, effectiveLocale)).toPattern(),
+				((SimpleDateFormat) withPlainSpaces(DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, effectiveLocale))).toPattern(),
 				effectiveLocale);
 	}
 	/**
