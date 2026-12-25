@@ -26,6 +26,7 @@ package com.microproject.ui.dialog;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -61,6 +62,11 @@ class PlanItemNavigatorTest {
 			this.tasks = tasks;
 			this.resources = resources;
 			this.current = tasks;
+		}
+
+		@Override public Runnable rememberView() {
+			SpreadSheet shown = current;
+			return () -> current = shown;
 		}
 
 		@Override public Project project() { return project; }
@@ -182,19 +188,34 @@ class PlanItemNavigatorTest {
 	void staysInTheDialogWhenTheRowIsFilteredOut() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			Fixture f = fixture();
+			// Start from the Resource Sheet and ask for a task whose row is filtered out.
 			SpreadSheet tasks = taskSheet(f.project(), false);
 			SpreadSheet resources = resourceSheet(f.project(), false);
 			hideAllRows(tasks);
-			hideAllRows(resources);
 			var window = new FakeWindow(f.project(), tasks, resources);
+			window.showResourceSheet();
+			resources.setRowSelectionInterval(0, 0);
 			var closed = new AtomicInteger();
 
 			assertFalse(PlanItemNavigator.revealTask(window, f.project(), f.first(), closed::incrementAndGet));
+
+			assertSame(resources, window.currentSheet(), "the Resource Sheet stays in front");
+			assertArrayEquals(new int[] { 0 }, resources.getSelectedRows());
+			assertEquals(0, tasks.getSelectedRowCount());
+
+			// And from the task table ask for a resource whose row is filtered out.
+			tasks = taskSheet(f.project(), false);
+			resources = resourceSheet(f.project(), false);
+			hideAllRows(resources);
+			window = new FakeWindow(f.project(), tasks, resources);
+			tasks.setRowSelectionInterval(1, 1);
+
 			assertFalse(PlanItemNavigator.revealResource(window, f.project(), f.resource(), closed::incrementAndGet));
 
-			assertEquals(0, closed.get());
-			assertEquals(0, tasks.getSelectedRowCount());
+			assertSame(tasks, window.currentSheet(), "the task view stays in front");
+			assertArrayEquals(new int[] { 1 }, tasks.getSelectedRows());
 			assertEquals(0, resources.getSelectedRowCount());
+			assertEquals(0, closed.get());
 		});
 	}
 

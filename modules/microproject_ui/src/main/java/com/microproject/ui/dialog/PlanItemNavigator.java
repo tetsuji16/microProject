@@ -25,6 +25,7 @@ package com.microproject.ui.dialog;
 
 import java.awt.Frame;
 import java.util.List;
+import java.util.function.Supplier;
 
 import javax.swing.SwingUtilities;
 
@@ -50,6 +51,8 @@ final class PlanItemNavigator {
 		SpreadSheet currentSheet();
 		SpreadSheet showTaskSheet();
 		SpreadSheet showResourceSheet();
+		/** Remembers the views now shown; running the result brings them back. */
+		Runnable rememberView();
 	}
 
 	private PlanItemNavigator() { }
@@ -68,6 +71,10 @@ final class PlanItemNavigator {
 				return frame.getActiveSpreadSheet();
 			}
 
+			@Override public Runnable rememberView() {
+				return frame.captureViews();
+			}
+
 			@Override public SpreadSheet showTaskSheet() {
 				if (frame.getActiveTopView() != frame.getGanttView()) frame.activateTaskSheetView();
 				return frame.getTopSpreadSheet();
@@ -84,14 +91,14 @@ final class PlanItemNavigator {
 	static boolean revealTask(Window window, Project project, Task task, Runnable close) {
 		if (!canLeave(window, project)) return false;
 		Node node = find(project.getTaskModel(), task);
-		return node != null && select(window.showTaskSheet(), node, close);
+		return node != null && select(window, window::showTaskSheet, node, close);
 	}
 
 	/** Runs {@code close} and focuses the sheet once the resource's row is selected. */
 	static boolean revealResource(Window window, Project project, Resource resource, Runnable close) {
 		if (!canLeave(window, project)) return false;
 		Node node = find(project.getResourceModel(), resource);
-		return node != null && select(window.showResourceSheet(), node, close);
+		return node != null && select(window, window::showResourceSheet, node, close);
 	}
 
 	private static boolean canLeave(Window window, Project project) {
@@ -105,8 +112,14 @@ final class PlanItemNavigator {
 		return node == null || node.getImpl() != item ? null : node;
 	}
 
-	private static boolean select(SpreadSheet sheet, Node node, Runnable close) {
-		if (sheet == null || sheet.isEditing() || sheet.taskNodeToViewRow(node) < 0) return false;
+	/** The row can be looked up only in the shown sheet, so a hidden one brings the old views back. */
+	private static boolean select(Window window, Supplier<SpreadSheet> show, Node node, Runnable close) {
+		Runnable restore = window.rememberView();
+		SpreadSheet sheet = show.get();
+		if (sheet == null || sheet.isEditing() || sheet.taskNodeToViewRow(node) < 0) {
+			restore.run();
+			return false;
+		}
 		sheet.restoreTaskRowSelection(List.of(node));
 		close.run();
 		SwingUtilities.invokeLater(sheet::requestFocusInWindow);
