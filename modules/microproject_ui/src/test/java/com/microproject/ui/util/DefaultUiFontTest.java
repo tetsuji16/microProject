@@ -21,7 +21,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 
 import com.microproject.util.Environment;
 
-/** Issue #3273: the default font follows the interface language like Microsoft Office. */
+/** Issue #3273: the default font is Segoe UI as in Microsoft Office, except where Japanese is expected. */
 @ResourceLock("LookAndFeel")
 class DefaultUiFontTest {
 	private static final String TASK_NAME = "\u65e5\u672c\u8a9e\u306e\u30bf\u30b9\u30af";
@@ -46,16 +46,24 @@ class DefaultUiFontTest {
 	}
 
 	@Test
-	void theInterfaceLanguageChoosesTheFontAtNinePoints() throws Exception {
-		assertDefault("Segoe UI", Locale.US);
-		assertDefault("Segoe UI", Locale.GERMANY);
-		assertDefault("Yu Gothic UI", Locale.JAPAN);
+	void aJapaneseInterfaceOnAnotherWindowsUsesYuGothicUi() {
+		assertDefault("Yu Gothic UI", Locale.JAPAN, Locale.US);
+	}
+
+	@Test
+	void anyInterfaceOnAJapaneseWindowsUsesYuGothicUi() {
+		assertDefault("Yu Gothic UI", Locale.US, Locale.JAPAN);
+	}
+
+	@Test
+	void otherLanguagesOnAnotherWindowsUseSegoeUi() {
+		assertDefault("Segoe UI", Locale.US, Locale.US);
+		assertDefault("Segoe UI", Locale.GERMANY, Locale.GERMANY);
 	}
 
 	@Test
 	void japaneseTaskNamesStayReadableInEveryStyleAndSize() {
-		useDefaultFont();
-		Font font = UIManager.getFont("Table.font");
+		Font font = FlatLafSupport.createDefaultFont(Locale.US, Locale.US);
 
 		assertEquals("Segoe UI", font.getFamily(Locale.ROOT));
 		assertReadable(font);
@@ -67,16 +75,12 @@ class DefaultUiFontTest {
 
 	@Test
 	void aFontChosenInTheOptionsIsPreferred() {
-		FlatLafSupport.applyUserFontPreference("Arial", 15);
+		FlatLafSupport.applyUserFontPreference("MS Gothic", 15);
 		Font font = UIManager.getFont("Table.font");
 
-		assertEquals("Arial", font.getFamily(Locale.ROOT));
+		assertEquals("MS Gothic", font.getFamily(Locale.ROOT));
 		assertEquals(15, font.getSize());
 		assertReadable(font);
-	}
-
-	private static void useDefaultFont() {
-		FlatLafSupport.applyUserFontPreference("", 0);
 	}
 
 	private static void assertReadable(Font font) {
@@ -85,12 +89,9 @@ class DefaultUiFontTest {
 			assertEquals(-1, variant.canDisplayUpTo(TASK_NAME), variant.toString());
 	}
 
-	private static void assertDefault(String family, Locale language) throws Exception {
-		Locale.setDefault(language);
-		var create = FlatLafSupport.class.getDeclaredMethod("createDefaultFont");
-		create.setAccessible(true);
-		Font font = (Font) create.invoke(null);
-		assertEquals(family, font.getFamily(Locale.ROOT), language.toString());
+	private static void assertDefault(String family, Locale ui, Locale windows) {
+		Font font = FlatLafSupport.createDefaultFont(ui, windows);
+		assertEquals(family, font.getFamily(Locale.ROOT), ui + " on " + windows);
 		assertEquals(12, font.getSize());
 	}
 }

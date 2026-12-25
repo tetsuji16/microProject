@@ -29,6 +29,7 @@ import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -41,6 +42,7 @@ import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.microproject.i18n.Messages;
+import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.i18n.UsabilityText;
 import com.microproject.ui.theme.MicroProjectTheme;
@@ -168,7 +170,7 @@ public final class FlatLafSupport {
 		}
 		Font preferred = platformDefaultFont;
 		if (family != null && !family.isBlank()) {
-			Font requested = FontUtil.withFallback(new Font(family, Font.PLAIN, preferred.getSize()));
+			Font requested = new Font(family, Font.PLAIN, preferred.getSize());
 			// The platform baseline is selected specifically for Japanese glyph
 			// coverage. A persisted user font must meet the same requirement or
 			// Swing controls (including dialogs) can render Japanese as tofu.
@@ -206,10 +208,17 @@ public final class FlatLafSupport {
 	}
 
 	private static Font createDefaultFont() {
+		return createDefaultFont(Locale.getDefault(), ConfigurationFile.getProcessDisplayLocale());
+	}
+
+	/** @param windows the display language of the system, read before the app chose its own */
+	static Font createDefaultFont(Locale ui, Locale windows) {
 		String fontName;
 		if (Environment.isWindows()) {
-			// As Microsoft Office: Segoe UI, but Yu Gothic UI in a Japanese interface.
-			fontName = Locale.getDefault().getLanguage().equals(Locale.JAPANESE.getLanguage())
+			// As Microsoft Office: Segoe UI. Where Japanese is expected, Yu Gothic UI, whose Latin letters follow
+			// Segoe UI, so that Japanese task names do not fall to the JDK's MS Gothic.
+			boolean japanese = Stream.of(ui, windows).anyMatch(l -> l.getLanguage().equals(Locale.JAPANESE.getLanguage()));
+			fontName = japanese
 				? firstDisplayable(JAPANESE_FONT_SAMPLE, JAPANESE_UI_FONT, "Yu Gothic", LEGACY_JAPANESE_UI_FONT, "Meiryo", MS_PROJECT_FONT, "SansSerif")
 				: firstAvailable(MS_PROJECT_FONT, JAPANESE_UI_FONT, "SansSerif");
 		} else if (isMac()) {
