@@ -17,8 +17,8 @@ import java.util.Map;
 import org.apache.poi.poifs.filesystem.DirectoryNode;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 
-/** Independent decoder for the fixed-row profile emitted by this writer only. */
-record Mpp14Audit(Map<Integer, Schedule> tasks, Map<Link, Integer> links) {
+/** Independent decoder for the structural profile emitted by this writer only. */
+record Mpp14Audit(Map<Integer, Schedule> tasks, Map<Link, Integer> links, Map<Integer, Integer> workContours) {
 	record Schedule(LocalDateTime start, LocalDateTime finish, int percent) {}
 	record Link(int from, int to, int type, int lagTenths) {}
 
@@ -47,8 +47,50 @@ record Mpp14Audit(Map<Integer, Schedule> tasks, Map<Link, Integer> links) {
 				}
 				links.merge(link, 1, Integer::sum);
 			}
-			return new Mpp14Audit(tasks, links);
+			return new Mpp14Audit(tasks, links, workContours(project));
 		}
+	}
+
+	/**
+	 * MPXJ normalizes unknown MPP contour codes to FLAT, so inspect the raw
+	 * field-49 records before relying on its independent logical reader.
+	 */
+	private static Map<Integer, Integer> workContours(DirectoryNode project) throws IOException {
+		var folder = (DirectoryNode) project.getEntry("TBkndAssn");
+		var meta = stream(folder, "VarMeta");
+		var data = stream(folder, "Var2Data");
+		if (meta.limit() < 24 || meta.getInt(0) != 0xfadfadba || meta.getInt(20) != data.limit()
+				|| meta.getInt(8) < 0 || meta.limit() != 24L + 12L * meta.getInt(8)) {
+			throw new IOException("Invalid MPP14 assignment work contour index");
+		}
+		var contours = new HashMap<Integer, Integer>();
+		int cursor = 0;
+		for (int i = 0; i < meta.getInt(8); i++) {
+			int pos = 24 + 12 * i;
+			int uid = meta.getInt(pos);
+			int field = meta.getInt(pos + 8);
+			// This writer emits literal field IDs. MPXJ reads only the low short,
+			// so a nonzero high word could otherwise hide a duplicate field-49.
+			if ((field & 0xffff0000) != 0)
+				throw new IOException("Invalid MPP14 assignment work contour field ID");
+			if (uid < 0 || meta.getInt(pos + 4) != cursor || cursor > data.limit() - 4) {
+				throw new IOException("Invalid MPP14 assignment work contour record offset");
+			}
+			int length = data.getInt(cursor);
+			if (length < 0 || length > data.limit() - cursor - 4) {
+				throw new IOException("Invalid MPP14 assignment work contour record length");
+			}
+			if (field == 49) {
+				if (length < 30) throw new IOException("Missing MPP14 work contour header for assignment " + uid);
+				int code = Short.toUnsignedInt(data.getShort(cursor + 4 + 28));
+				if (code > 8) throw new IOException("Invalid MPP14 work contour code for assignment " + uid + ": " + code);
+				if (contours.put(uid, code) != null)
+					throw new IOException("Duplicate MPP14 work contour for assignment " + uid);
+			}
+			cursor += 4 + length;
+		}
+		if (cursor != data.limit()) throw new IOException("Trailing MPP14 assignment work contour data");
+		return contours;
 	}
 
 	private static LocalDateTime date(ByteBuffer rows, int offset) throws IOException {

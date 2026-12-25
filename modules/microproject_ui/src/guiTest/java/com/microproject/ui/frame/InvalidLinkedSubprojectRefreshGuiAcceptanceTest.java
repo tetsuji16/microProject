@@ -4,6 +4,7 @@
  ******************************************************************************/
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -20,12 +21,14 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.AccessDeniedException;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -74,6 +77,7 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
 		Fixture fixture = createFixture();
+		byte[] originalFile = Files.readAllBytes(invalidChildFile);
 		show(fixture);
 		GuiAcceptanceSupport.await(() -> window.isShowing(), "master document window was not visible");
 
@@ -84,10 +88,8 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		assertFalse(completed.get(), "refresh returned before displaying the invalid-file warning");
 		Dialog dialog = findWarningDialog();
 		assertTrue(dialog.isShowing());
-		String warningText = dialogText(dialog);
-		assertTrue(warningText.contains("INVALID_FILE"), () -> "warning did not identify the invalid file status: title="
-			+ dialog.getTitle() + ", text=" + warningText + ", tree=" + dialogTree(dialog));
-		assertTrue(warningText.contains("Details:"), () -> "warning did not include importer details: " + warningText);
+		assertLocalizedWarning(dialog, "ファイルが壊れているか、対応していない形式です。",
+			"The file is damaged or is not a supported project file.", "zip END header not found");
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -99,6 +101,10 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		assertEquals(SubProj.LoadStatus.INVALID, fixture.reference.getLoadStatus());
 		assertSame(fixture.child, fixture.reference.getSubproject());
 		assertSame(fixture.master, fixture.reference.getProject());
+		assertEquals(invalidChildFile.toString(), fixture.reference.getSubprojectFile());
+		assertEquals(invalidChildFile.toString(), fixture.child.getFileName());
+		assertEquals("Broken child schedule", fixture.child.getName());
+		assertArrayEquals(originalFile, Files.readAllBytes(invalidChildFile));
 	}
 
 	@Test
@@ -107,6 +113,7 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		previousClientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
 		Fixture fixture = createFixture();
+		byte[] originalFile = Files.readAllBytes(invalidChildFile);
 		show(fixture);
 		fixture.manager.forceLoadFailure(ProjectMergeService.LoadStatus.ACCESS_DENIED,
 			new AccessDeniedException("locked-linked-child.mpo"));
@@ -116,8 +123,8 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findWarningDialog() != null || completed.get(), "access-denied linked child did not show a recovery warning or return");
 		assertFalse(completed.get(), "refresh returned before displaying the access-denied warning");
 		Dialog dialog = findWarningDialog();
-		String warningText = dialogText(dialog);
-		assertTrue(warningText.contains("ACCESS_DENIED"), warningText);
+		assertLocalizedWarning(dialog, "ファイルへのアクセスが拒否されました。",
+			"Access to the file was denied.", "locked-linked-child.mpo");
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		capture(robot, dialog, "access-denied-linked-subproject-refresh-warning.png");
@@ -127,6 +134,37 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		assertEquals(SubProj.LoadStatus.ACCESS_DENIED, fixture.reference.getLoadStatus());
 		assertSame(fixture.child, fixture.reference.getSubproject());
 		assertSame(fixture.master, fixture.reference.getProject());
+		assertEquals(invalidChildFile.toString(), fixture.reference.getSubprojectFile());
+		assertEquals(invalidChildFile.toString(), fixture.child.getFileName());
+		assertEquals("Broken child schedule", fixture.child.getName());
+		assertArrayEquals(originalFile, Files.readAllBytes(invalidChildFile));
+	}
+
+	/** #3183 keeps technical enum names in the log, not in the user's localized warning. */
+	private static void assertLocalizedWarning(Dialog dialog, String japaneseReason, String englishReason, String cause) {
+		var pane = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
+			.filter(JOptionPane.class::isInstance).map(JOptionPane.class::cast).findFirst().orElseThrow();
+		assertEquals(JOptionPane.WARNING_MESSAGE, pane.getMessageType());
+		String message = String.valueOf(pane.getMessage());
+		boolean japanese = "ja".equals(Locale.getDefault().getLanguage());
+		String heading = japanese ? "リンクしたプロジェクトを更新できませんでした。"
+			: "The linked project could not be refreshed.";
+		String preserved = japanese ? "マスター プロジェクトの現在の表示は引き続き利用できます。"
+			: "Its existing master projection remains available.";
+		String reason = japanese ? japaneseReason : englishReason;
+		String detail = (japanese ? "詳細: " : "Details: ") + cause;
+		String visible = dialogText(dialog);
+		assertEquals(String.join("\n", heading + (japanese ? "" : " ") + preserved, reason, detail), message,
+			"linked refresh warning's unwrapped message must preserve its independent localized contract");
+		for (String expected : java.util.List.of(heading, preserved, reason, detail)) {
+			assertTrue(message.contains(expected), () -> "missing warning text: " + expected + " in " + message);
+			assertTrue(visible.replaceAll("\\s+", "").contains(expected.replaceAll("\\s+", "")),
+				() -> "missing visible warning text: " + expected + ", title=" + dialog.getTitle() + ", tree=" + dialogTree(dialog));
+		}
+		for (String internal : java.util.List.of("INVALID_FILE", "ACCESS_DENIED", "TRANSIENT_FAILURE", "NOT_FOUND")) {
+			assertFalse(message.contains(internal), message);
+			assertFalse(visible.contains(internal), visible);
+		}
 	}
 
 	private Fixture createFixture() throws Exception {
@@ -180,8 +218,8 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 	private static String dialogText(java.awt.Container container) {
 		StringBuilder text = new StringBuilder();
 		for (java.awt.Component component : container.getComponents()) {
-			if (component instanceof javax.swing.JLabel label) text.append(label.getText());
-			if (component instanceof JTextComponent textComponent) text.append(textComponent.getText());
+			if (component instanceof javax.swing.JLabel label && label.isShowing()) text.append(label.getText());
+			if (component instanceof JTextComponent textComponent && textComponent.isShowing()) text.append(textComponent.getText());
 			if (component instanceof java.awt.Container child) text.append(dialogText(child));
 		}
 		return text.toString();

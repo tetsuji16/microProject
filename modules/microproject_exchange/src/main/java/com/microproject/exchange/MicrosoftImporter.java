@@ -104,6 +104,11 @@ public class MicrosoftImporter extends FileImporter {
 		embeddedMpoSnapshot = true;
 	}
 
+	/** Runs the import steps that depend on the saved task dates. */
+	void installNativeTimephasedWork() {
+		if (embeddedSnapshotImporter != null) embeddedSnapshotImporter.installNativeTimephasedWork();
+	}
+
 	/** Completes native-only hydration after the archive has restored the effective schedules. */
 	void restoreNativeAssignmentSchedules(java.util.Set<Long> historicalTaskIds, boolean keepSavedTaskDates) {
 		MspImporter importer = embeddedSnapshotImporter;

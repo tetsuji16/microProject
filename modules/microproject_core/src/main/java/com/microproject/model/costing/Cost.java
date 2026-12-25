@@ -59,5 +59,6 @@ public interface Cost {
 	public boolean isReadOnlyEffectiveDate(FieldContext fieldContext);
 	/** Returns whether the overtime-rate field should be hidden in this context. */
 	boolean fieldHideOvertimeRate(FieldContext fieldContext);
+	default boolean isReadOnlyOvertimeRate(FieldContext fieldContext) { return false; }
 	
 }

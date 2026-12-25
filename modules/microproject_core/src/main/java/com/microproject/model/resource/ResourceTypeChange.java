@@ -44,7 +44,7 @@ final class ResourceTypeChange {
 
 	private record Change(Assignment assignment, Units before, Units after, boolean attached) { }
 
-	private record Left(Rate standardRate, Rate overtimeRate, List<Change> changes) { }
+	private record Left(RateRow currentRate, List<Change> changes) { }
 
 	private final Map<Integer, Left> left = new HashMap<>();
 
@@ -53,8 +53,6 @@ final class ResourceTypeChange {
 	void change(EnterpriseResource resource, int type, Runnable changeType) {
 		// Codes, not kinds: a file can hold a type this version does not know.
 		int from = resource.getResourceType();
-		Rate standardRate = copy(resource.getStandardRate());
-		Rate overtimeRate = copy(resource.getOvertimeRate());
 		boolean wasLabor = resource.isLabor();
 		boolean labor = type == ResourceType.Kind.WORK.code();
 		Left remembered = left.get(type);
@@ -99,12 +97,56 @@ final class ResourceTypeChange {
 				tasks.computeIfAbsent(task, NormalTask::backupDetail);
 		}
 		List<RateRow> rates = new ArrayList<>();
+		List<RateEdit> rateEdits = new ArrayList<>();
+		boolean material = type == ResourceType.Kind.MATERIAL.code();
+		boolean cost = type == ResourceType.Kind.COST.code();
+		boolean fixedBoundary = material || cost || resource.isMaterial() || resource.isCost();
+		var current = (CostRate) resource.costRateTables.getCostRateTableIfPresent(0).findCurrent();
+		RateRow currentRate = new RateRow(current, current.captureRates());
 		for (int i = 0; i < Settings.NUM_COST_RATES; i++) {
 			var table = resource.costRateTables.getCostRateTableIfPresent(i);
 			if (table != null) {
 				for (Object value : table.getList()) {
 					CostRate row = (CostRate) value;
-					rates.add(new RateRow(row, RateState.of(row.getStandardRate()), RateState.of(row.getOvertimeRate())));
+					var raw = row.captureRates();
+					rates.add(new RateRow(row, raw));
+					Rate standard = raw.standardCopy(), overtime = raw.overtimeCopy();
+					// The old scalar reset is defined for valid rates, not for a malformed
+					// historical material row that still needs an explicit clear/correction.
+					if (resource.isMaterial() && (!Double.isFinite(standard.getValue())
+						|| overtime.getValue() != 0D || standard.getValue() != 0D && !standard.isNonTemporal()))
+						throw new IllegalArgumentException(Messages.getString("ResourceType.incompatibleRateTable"));
+					int targetUnit = labor ? TimeUnit.HOURS : TimeUnit.NON_TEMPORAL;
+					if (row == current && wasLabor != labor) {
+						// Preserve the existing scalar conversion/Undo contract. Other
+						// dated rows are not scalar defaults, and must never be silently reset.
+						RateRow old = remembered == null ? null : remembered.currentRate();
+						standard = old != null && old.row() == row ? old.checkpoint().standardCopy()
+							: new Rate(0D, targetUnit);
+						overtime = old != null && old.row() == row ? old.checkpoint().overtimeCopy()
+							: new Rate(0D, targetUnit);
+					}
+					if (fixedBoundary) {
+						if (!Double.isFinite(standard.getValue()) || !Double.isFinite(overtime.getValue())
+							|| material && overtime.getValue() != 0D
+							|| (material || cost) && (standard.getValue() != 0D && !standard.isNonTemporal()
+								|| overtime.getValue() != 0D && !overtime.isNonTemporal())
+							|| labor && (standard.getValue() != 0D && standard.isNonTemporal()
+								|| overtime.getValue() != 0D && overtime.isNonTemporal()))
+							throw new IllegalArgumentException(Messages.getString("ResourceType.incompatibleRateTable"));
+						// A zero is representable in either context. A nonzero compatible
+						// fixed price is preserved; no working-hour factor is guessed.
+						if (standard.getValue() == 0D) standard = new Rate(0D, targetUnit);
+						if (overtime.getValue() == 0D) overtime = new Rate(0D, targetUnit);
+					} else if (!labor) {
+						// Unknown legacy nonlabor type codes keep their original nonzero rates.
+						if (standard.getValue() == 0D) standard = new Rate(0D, targetUnit);
+						if (overtime.getValue() == 0D) overtime = new Rate(0D, targetUnit);
+					}
+					// The fixed-rate context changes zero-rate units, so reapply canonical values
+					// even when the old value was already the desired zero for a COST target.
+					if (fixedBoundary || !standard.equals(raw.standardCopy()) || !overtime.equals(raw.overtimeCopy()))
+						rateEdits.add(new RateEdit(row, standard, overtime));
 				}
 			}
 		}
@@ -112,18 +154,14 @@ final class ResourceTypeChange {
 		Task.withStagedAssignmentDirtyMarks(tasks.keySet(), () -> {
 			try {
 				changeType.run();
+				for (RateEdit edit : rateEdits) edit.apply();
 				for (Change change : changes)
 					if (!change.before().equals(change.after()))
 						change.after().applyTo(resource, change.assignment(), change.attached());
-				// A change between work and another type clears the rates, so put back those this type had.
-				if (remembered != null && wasLabor != labor) {
-					resource.setStandardRate(copy(remembered.standardRate()));
-					resource.setOvertimeRate(copy(remembered.overtimeRate()));
-				}
 			} catch (RuntimeException | Error failure) {
 				// Restore the owning type before assignment details and rate units.
 				resource.resourceType = from;
-				restore(failure, () -> resource.costRateTables.setMaterialResource(resource.isMaterial()));
+				restore(failure, () -> resource.costRateTables.setRateContext(resource.isMaterial(), resource.isCost()));
 				for (RateRow row : rates) restore(failure, row::restore);
 				tasks.forEach((task, backup) -> restore(failure, () -> task.restoreDetail(resource, backup, true)));
 				for (AssignmentState assignment : assignments) restore(failure, assignment::restore);
@@ -131,7 +169,7 @@ final class ResourceTypeChange {
 				throw failure;
 			}
 			left.remove(type);
-			left.put(from, new Left(standardRate, overtimeRate, changes));
+			left.put(from, new Left(currentRate, changes));
 			return null;
 		});
 	}
@@ -144,22 +182,14 @@ final class ResourceTypeChange {
 		}
 	}
 
-	private record RateState(Rate rate, double value, int unit) {
-		static RateState of(Rate rate) {
-			return new RateState(rate, rate.getValue(), rate.getTimeUnit());
-		}
-
-		Rate restore() {
-			rate.setValue(value);
-			rate.setTimeUnit(unit);
-			return rate;
-		}
+	private record RateRow(CostRate row, CostRate.RateCheckpoint checkpoint) {
+		void restore() { row.restoreRates(checkpoint); }
 	}
 
-	private record RateRow(CostRate row, RateState standard, RateState overtime) {
-		void restore() {
-			row.setStandardRate(standard.restore());
-			row.setOvertimeRate(overtime.restore());
+	private record RateEdit(CostRate row, Rate standard, Rate overtime) {
+		void apply() {
+			row.setStandardRate(standard);
+			row.setOvertimeRate(overtime);
 		}
 	}
 
@@ -182,9 +212,5 @@ final class ResourceTypeChange {
 	/** The number the user sees: a consumption of 5 per day is 5. */
 	private static double quantity(Units units, boolean perTime, DurationDefaults defaults) {
 		return perTime ? units.value() * Duration.timeUnitFactor(units.unit(), defaults) : units.value();
-	}
-
-	private static Rate copy(Rate rate) {
-		return new Rate(rate.getValue(), rate.getTimeUnit());
 	}
 }

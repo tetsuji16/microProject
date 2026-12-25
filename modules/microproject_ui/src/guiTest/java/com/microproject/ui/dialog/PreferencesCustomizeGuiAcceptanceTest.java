@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -20,12 +21,17 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 import javax.swing.AbstractButton;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
+import javax.swing.MenuElement;
+import javax.swing.MenuSelectionManager;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
@@ -345,6 +351,11 @@ class PreferencesCustomizeGuiAcceptanceTest {
 			.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		assertTrue(onEdt(() -> ribbonPanel.selectTab(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID)),
 			"the custom tab must be selectable");
+		Map<String, String> ordinaryTabs = expectedRibbonTabs(List.of());
+		TabStripState normal = tabStripState(ordinaryTabs, RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID);
+		assertTrue(normal.fits(), "seven tabs must fit at the normal window width: " + normal);
+		assertEquals(ordinaryTabs.keySet(), normal.shownIds());
+		assertFalse(normal.overflowShowing(), "no overflow control when every tab fits");
 		java.nio.file.Path ribbon = DialogScreenshotArtifacts.captureScreen(frameBounds(), "ribbon-customization-ribbon-normal");
 		assertTrue(java.nio.file.Files.size(ribbon) > 0);
 
@@ -379,41 +390,245 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		click(findButton(dialog, UsabilityStrings.text("preferences.cancel")));
 		GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Cancel");
 
-		// Narrow width: the tab strip overflows into a menu that lists the custom tab and omits the hidden one.
-		SwingUtilities.invokeAndWait(() -> ribbonFrame.setSize(320, 300));
-		bringToFront(ribbonFrame);
-		AbstractButton overflow = tabOverflowButton();
-		GuiAcceptanceSupport.await(overflow::isShowing, "the tab overflow control is not showing at narrow width");
+		// Request the actual supported outer-frame minimum, not an impossible 320px width.
+		resizeToSupportedMinimum();
+		TabStripState ordinary = tabStripState(ordinaryTabs, RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID);
+		assertTabPartitionAndClosePopup(ordinaryTabs, ordinary);
 		DialogScreenshotArtifacts.captureScreen(frameBounds(), "ribbon-customization-ribbon-narrow");
-		// The active tab is pinned to the tab strip, so select a default tab to make the custom tab overflow.
-		assertTrue(onEdt(() -> ribbonPanel.selectTab("TaskRibbonTask")), "the Home tab must be selectable");
-		GuiAcceptanceSupport.await(() -> tabOverflowButton().isShowing(), "the tab overflow control is not showing after selecting Home");
-		// Wait for the strip to relayout: the custom tab leaves the strip once Home is the pinned active tab.
-		GuiAcceptanceSupport.await(() -> UiComponentWalker.flatten(ribbonFrame.getRibbonPanel()).stream()
-			.noneMatch(c -> ("microProjectRibbonTab-" + RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID).equals(c.getName()) && c.isShowing()),
-			"the custom tab did not move into the overflow menu");
-		robot.waitForIdle();
-		AbstractButton overflowAfter = tabOverflowButton();
-		// Open the overflow menu from the keyboard: focus the control and press Space.
-		SwingUtilities.invokeAndWait(overflowAfter::requestFocusInWindow);
-		GuiAcceptanceSupport.await(overflowAfter::isFocusOwner, "the tab overflow control did not take the keyboard focus");
-		tap(KeyEvent.VK_SPACE);
-		GuiAcceptanceSupport.await(() -> overflowAfter.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu popup
-			&& popup.isShowing(), "the tab overflow menu did not open");
-		JPopupMenu popup = (JPopupMenu) overflowAfter.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
-		List<String> items = new ArrayList<>();
-		for (Component component : popup.getComponents())
-			if (component instanceof AbstractButton item) items.add(item.getText());
-		assertTrue(items.contains("Evidence Tab"), "the custom tab must be listed in the overflow menu: " + items);
-		assertFalse(items.contains(RibbonCustomizationCatalog.tabTitle(RibbonGuiEnvironment.FIXTURE_HIDDEN_TAB_ID)),
-			"the hidden default tab must not appear in the overflow menu: " + items);
+
+		// The seven ordinary tabs can fit at the supported minimum. Build a separate legal
+		// customization that really requires overflow without weakening the product's window floor.
+		// Put short, distinct tabs ahead of Evidence so the latter must leave the strip when Task is pinned.
+		RibbonCustomization evidence = RibbonGuiEnvironment.customizedRibbon();
+		List<RibbonCustomization.CustomTab> prefix = new ArrayList<>();
+		for (int index = 1; index <= 10; index++) {
+			String id = "custom-overflow-board-" + index;
+			prefix.add(new RibbonCustomization.CustomTab(id, String.format(java.util.Locale.ROOT, "Board %02d", index),
+				List.of(new RibbonCustomization.CustomGroup(id + "-group", "Board actions", List.of("RibbonFind")))));
+		}
+		List<RibbonCustomization.CustomTab> crowded = new ArrayList<>(prefix);
+		crowded.addAll(evidence.customTabs());
+		SwingUtilities.invokeAndWait(ribbonFrame::dispose);
+		RibbonDisplayPreferences.saveRibbonCustomization(new RibbonCustomization(evidence.defaultTabOrder(),
+			evidence.hiddenDefaultTabs(), crowded, evidence.defaultTabGroups()));
+		openRibbonFrame();
+		resizeToSupportedMinimum();
+		ModernRibbonPanel crowdedPanel = (ModernRibbonPanel) ribbonFrame.getRibbonPanel()
+			.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+		assertTrue(onEdt(() -> crowdedPanel.selectTab("TaskRibbonTask")), "Task must be selectable");
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> tabOverflowButton().isShowing()
+			&& !ribbonTab(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID).isShowing()),
+			"actual crowded tabs did not send Evidence Tab into the overflow menu");
+		Map<String, String> crowdedTabs = expectedRibbonTabs(prefix);
+		TabStripState before = tabStripState(crowdedTabs, "TaskRibbonTask");
+		assertTrue(before.preferredWidths() > frameBounds().width,
+			"the crowded fixture must really require extra horizontal space: " + before);
+		assertFalse(before.fits(), "crowded tabs must not fit their allocated strip");
+		assertTrue(before.overflowShowing(), "overflow must appear when tabs cannot fit");
+		assertFalse(before.shownIds().contains(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID),
+			"Evidence Tab must now be reachable through overflow, not the strip");
+
+		JPopupMenu popup = openTabOverflow();
+		assertNotNull(assertTabPartition(crowdedTabs, before, popup), "Evidence Tab must be in the first overflow snapshot");
 		Rectangle[] area = new Rectangle[1];
 		SwingUtilities.invokeAndWait(() -> area[0] = new Rectangle(popup.getLocationOnScreen(), popup.getSize()));
 		area[0] = area[0].union(frameBounds());
 		DialogScreenshotArtifacts.captureScreen(area[0], "ribbon-customization-overflow-menu-narrow");
-		robot.keyPress(KeyEvent.VK_ESCAPE);
-		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		// Escape retains the Task tab and dismisses the popup.
+		tap(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> !popup.isShowing(), "Escape did not close the tab overflow menu");
+		assertTrue(onEdt(() -> ribbonTab("TaskRibbonTask").isSelected()), "Escape must retain the active Task tab");
+
+		JPopupMenu reopened = openTabOverflow();
+		AbstractButton target = assertTabPartition(crowdedTabs, before, reopened);
+		assertNotNull(target, "Evidence Tab must be in the reopened overflow snapshot");
+		int menuCount = reopened.getComponentCount();
+		for (int step = 0; step <= menuCount && !menuItemIsFocused(target); step++) tap(KeyEvent.VK_DOWN);
+		assertTrue(menuItemIsFocused(target), "arrow keys did not reach the Evidence Tab menu item");
+		tap(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !reopened.isShowing() && onEdtUnchecked(() ->
+			ribbonTab(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID).isShowing()
+				&& ribbonTab(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID).isSelected()),
+			"choosing Evidence Tab from overflow did not expose and select its tab");
+		TabStripState after = tabStripState(crowdedTabs, RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID);
+		assertTrue(after.overflowShowing(), "crowded ribbon must still offer overflowing tabs with Evidence selected");
+		assertTabPartitionAndClosePopup(crowdedTabs, after);
+
+		// With Evidence still selected, open overflow by mouse and click a different
+		// tab that is demonstrably absent from the strip. The chosen tab must become
+		// pinned while every other visible/hidden identity remains reachable exactly once.
+		String mouseTabId = prefix.getLast().id();
+		assertFalse(after.shownIds().contains(mouseTabId), "mouse target must be hidden before selection");
+		AbstractButton overflow = tabOverflowButton();
+		click(overflow);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu menu && menu.isShowing()),
+			"mouse click did not open the overflow popup");
+		JPopupMenu[] openedByMouse = new JPopupMenu[1];
+		SwingUtilities.invokeAndWait(() -> openedByMouse[0] = (JPopupMenu) overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY));
+		JPopupMenu mousePopup = openedByMouse[0];
+		assertTabPartition(crowdedTabs, after, mousePopup);
+		AbstractButton[] mouseTarget = new AbstractButton[1];
+		SwingUtilities.invokeAndWait(() -> {
+			for (Component component : mousePopup.getComponents()) {
+				if (component instanceof AbstractButton item
+					&& mouseTabId.equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY))) {
+					mouseTarget[0] = item;
+					return;
+				}
+			}
+			throw new AssertionError("overflow missing mouse target " + mouseTabId);
+		});
+		click(mouseTarget[0]);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !mousePopup.isShowing()
+			&& ribbonTab(mouseTabId).isShowing() && ribbonTab(mouseTabId).isSelected()
+			&& !ribbonTab(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID).isSelected()),
+			"clicking " + mouseTabId + " did not dismiss overflow, expose it and replace Evidence selection");
+		TabStripState mouseSelected = tabStripState(crowdedTabs, mouseTabId);
+		assertTrue(mouseSelected.overflowShowing(), "other crowded tabs must remain reachable");
+		assertTabPartitionAndClosePopup(crowdedTabs, mouseSelected);
+
+	}
+
+	/** Independent expected tab identities: the ordinary fixture has six visible defaults, no Help,
+	 * and the one Evidence Tab. Additional tabs come from the legal fixture we explicitly saved. */
+	private static Map<String, String> expectedRibbonTabs(List<RibbonCustomization.CustomTab> prefix) {
+		Map<String, String> expected = new LinkedHashMap<>();
+		for (String id : List.of("FileRibbonTask", "TaskRibbonTask", "ResourceRibbonTask",
+			"ReportRibbonTask", "ProjectRibbonTask", "ViewRibbonTask")) {
+			expected.put(id, RibbonCustomizationCatalog.tabTitle(id));
+		}
+		for (var tab : prefix) expected.put(tab.id(), tab.name());
+		expected.put(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID, "Evidence Tab");
+		return expected;
+	}
+
+	private void resizeToSupportedMinimum() throws Exception {
+		Dimension[] supported = new Dimension[1];
+		SwingUtilities.invokeAndWait(() -> {
+			supported[0] = new Dimension(ribbonFrame.getMinimumSize());
+			ribbonFrame.setSize(supported[0]);
+			ribbonFrame.validate();
+		});
 		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> ribbonFrame.getSize().equals(supported[0]),
+			"native frame did not reach its actual supported minimum " + supported[0]);
+		bringToFront(ribbonFrame);
+		assertEquals(supported[0], frameBounds().getSize(), "observe actual minimum frame geometry, not the requested size alone");
+	}
+
+	private record TabStripState(Set<String> shownIds, int preferredWidths, int availableRowWidth, boolean overflowShowing) {
+		boolean fits() { return preferredWidths <= availableRowWidth; }
+	}
+
+	/** Inspect the real strip geometry and text. All visible tab labels must fit their actual buttons;
+	 * non-visible expected IDs must be reachable in the popup rather than silently disappearing. */
+	private TabStripState tabStripState(Map<String, String> expected, String selected) throws Exception {
+		TabStripState[] state = new TabStripState[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var strip = tabOverflowButton().getParent();
+			// The child strip is packed to its currently showing tabs, so its width
+			// is NOT the space the window makes available. Measure the enclosing row's
+			// allocated visible content rectangle, including its actual border insets.
+			var row = (javax.swing.JComponent) strip.getParent();
+			assertEquals("microProjectRibbonTabRow", row.getName(), "measure the real tab row");
+			var insets = row.getInsets();
+			Rectangle visibleRow = row.getVisibleRect();
+			int availableRowWidth = Math.min(visibleRow.x + visibleRow.width, row.getWidth() - insets.right)
+				- Math.max(visibleRow.x, insets.left);
+			assertTrue(availableRowWidth > 0, "ribbon has no actual allocated tab row");
+			Set<String> shown = new LinkedHashSet<>();
+			int preferred = 0;
+			for (Component component : strip.getComponents()) {
+				if (!(component instanceof AbstractButton tab)
+					|| !(tab.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String id)) continue;
+				if (expected.containsKey(id)) {
+					preferred += tab.getPreferredSize().width;
+					assertEquals(expected.get(id), tab.getText(), "unexpected title of " + id);
+				}
+				if (!tab.isShowing()) continue;
+				assertTrue(expected.containsKey(id), "hidden or unexpected tab exposed: " + id);
+				assertTrue(shown.add(id), "the strip contains duplicate visible tab " + id);
+				assertTrue(tab.isEnabled(), "visible tab is not reachable: " + id);
+				Rectangle visible = tab.getVisibleRect();
+				assertEquals(tab.getSize(), visible.getSize(), "strip clipped tab " + id + ": " + visible);
+				assertTrue(tab.getWidth() >= tab.getPreferredSize().width,
+					"tab title cannot fit its actual button: " + id + " " + tab.getSize() + " need " + tab.getPreferredSize());
+			}
+			assertTrue(shown.contains("FileRibbonTask"), "File must remain pinned");
+			assertTrue(shown.contains(selected), "active tab must remain pinned: " + selected);
+			assertTrue(ribbonTab(selected).isSelected(), "wrong active tab " + selected);
+			for (String id : expected.keySet()) assertTrue(hasRibbonTab(id), "missing tab component " + id);
+			assertFalse(hasRibbonTab(RibbonGuiEnvironment.FIXTURE_HIDDEN_TAB_ID), "hidden Help tab must not reappear");
+			state[0] = new TabStripState(Set.copyOf(shown), preferred, availableRowWidth, tabOverflowButton().isShowing());
+			System.out.println("[RIBBON_TAB_FIT] frame=" + ribbonFrame.getSize() + ", selected=" + selected
+				+ ", complete=" + expected.size() + ", " + state[0]);
+		});
+		return state[0];
+	}
+
+	private void assertTabPartitionAndClosePopup(Map<String, String> expected, TabStripState state) throws Exception {
+		if (state.fits()) {
+			assertEquals(expected.keySet(), state.shownIds(), "every tab fits and must be visible");
+			assertFalse(state.overflowShowing(), "an overflow control must not steal space when all tabs fit");
+		} else {
+			assertTrue(state.overflowShowing(), "tabs not on the strip need an overflow route");
+			JPopupMenu popup = openTabOverflow();
+			assertTabPartition(expected, state, popup);
+			tap(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !popup.isShowing(), "Escape did not dismiss popup");
+		}
+	}
+
+	private JPopupMenu openTabOverflow() throws Exception {
+		AbstractButton overflow = tabOverflowButton();
+		assertTrue(overflow.isShowing(), "no actual overflow control");
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(ribbonFrame, ribbonFrame.getContentPane(), robot, true,
+			"Ribbon overflow keyboard fixture");
+		SwingUtilities.invokeAndWait(overflow::requestFocusInWindow);
+		GuiAcceptanceSupport.await(overflow::isFocusOwner, "the overflow control did not take keyboard focus");
+		tap(KeyEvent.VK_SPACE);
+		GuiAcceptanceSupport.await(() -> overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+			instanceof JPopupMenu popup && popup.isShowing(), "Space did not show the overflow popup");
+		return (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
+	}
+
+	/** Exact partition: IDs not shown on the strip occur once in the visible popup, and no hidden
+	 * default tab, unknown ID or duplicate can be returned. */
+	private AbstractButton assertTabPartition(Map<String, String> expected, TabStripState state, JPopupMenu popup) throws Exception {
+		AbstractButton[] evidence = new AbstractButton[1];
+		SwingUtilities.invokeAndWait(() -> {
+			Set<String> menuIds = new LinkedHashSet<>();
+			for (Component component : popup.getComponents()) {
+				assertTrue(component instanceof AbstractButton, "unexpected overflow entry " + component);
+				AbstractButton item = (AbstractButton) component;
+				Object key = item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY);
+				assertTrue(key instanceof String && expected.containsKey(key), "hidden or unknown popup entry " + key);
+				String id = (String) key;
+				assertTrue(item.isShowing() && item.isEnabled(), "overflow entry is not reachable " + id);
+				assertEquals(expected.get(id), item.getText(), "wrong overflow label " + id);
+				assertTrue(menuIds.add(id), "duplicate overflow tab " + id);
+				assertFalse(state.shownIds().contains(id), "tab duplicated on strip and in overflow " + id);
+				assertEquals(item.getSize(), item.getVisibleRect().getSize(), "clipped overflow entry " + id);
+				if (RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID.equals(id)) evidence[0] = item;
+			}
+			Set<String> hidden = new LinkedHashSet<>(expected.keySet());
+			hidden.removeAll(state.shownIds());
+			assertEquals(hidden, menuIds, "strip and popup must expose every expected tab exactly once");
+			assertFalse(menuIds.isEmpty(), "overflow must contain a hidden tab");
+		});
+		return evidence[0];
+	}
+
+	private static boolean menuItemIsFocused(AbstractButton item) {
+		return onEdtUnchecked(() -> java.util.Arrays.stream(MenuSelectionManager.defaultManager().getSelectedPath())
+			.map(MenuElement::getComponent).anyMatch(component -> component == item));
+	}
+
+	private static boolean onEdtUnchecked(java.util.function.BooleanSupplier test) {
+		try { return onEdt(test); }
+		catch (Exception failure) { throw new IllegalStateException(failure); }
 	}
 
 	/** The whole journey is driven by the keyboard once the dialog is open: Tab, arrows, Space and Alt, no mouse. */

@@ -88,6 +88,26 @@ class WindowBoundsSupportTest {
 	}
 
 	@Test
+	void explicitArrangementReplacesThePendingNativeRestoreTarget() {
+		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(new Rectangle(100, 100, 800, 600), false);
+		snapshot.stateChanged(true);
+		snapshot.stateChanged(false);
+		var tiled = new Rectangle(0, 0, 512, 360);
+		snapshot.arrangementRequested(tiled, true);
+		snapshot.geometryChanged(false, new Rectangle(100, 100, 800, 600));
+		assertEquals(tiled, snapshot.settled(false, new Rectangle(100, 100, 800, 600)));
+	}
+
+	@Test
+	void compactArrangementRegainsOrdinaryMinimumOnlyWhereTheNormalWindowFits() {
+		Dimension original = new Dimension(640, 340), compact = new Dimension(512, 288);
+		assertEquals(compact, WindowBoundsSupport.restoredMinimum(compact, original, new Rectangle(0, 0, 512, 288)));
+		Dimension widthRecovered = new Dimension(640, 288);
+		assertEquals(widthRecovered, WindowBoundsSupport.restoredMinimum(compact, original, new Rectangle(0, 0, 640, 288)));
+		assertEquals(original, WindowBoundsSupport.restoredMinimum(widthRecovered, original, new Rectangle(0, 0, 640, 340)));
+	}
+
+	@Test
 	void windowClosedDetachesGuardListeners() {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		JFrame frame = new JFrame();
@@ -97,6 +117,9 @@ class WindowBoundsSupportTest {
 			int states = frame.getWindowStateListeners().length;
 
 			WindowBoundsSupport.installResizeGuard(frame);
+			frame.setFocusableWindowState(false);
+			WindowBoundsSupport.arrangeWindow(frame, new Rectangle(0, 0, 640, 340), true);
+			assertEquals(false, frame.getFocusableWindowState(), "an already non-focusable window must remain so");
 			assertEquals(components + 1, frame.getComponentListeners().length);
 			assertTrue(frame.getWindowListeners().length > windows);
 			assertTrue(frame.getWindowStateListeners().length > states);
@@ -106,6 +129,7 @@ class WindowBoundsSupportTest {
 			assertEquals(components, frame.getComponentListeners().length);
 			assertEquals(windows, frame.getWindowListeners().length);
 			assertEquals(states, frame.getWindowStateListeners().length);
+			assertEquals(false, frame.getFocusableWindowState(), "guard cleanup cannot change a user-owned focusability policy");
 		} finally {
 			frame.dispose();
 		}

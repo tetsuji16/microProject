@@ -99,7 +99,7 @@ final class MpoAssignmentExactValues {
 		}
 		// A project beyond the limits of the reader keeps the rounded values, so that it can always be reopened.
 		if (assignments.isEmpty()) return null;
-		byte[] bytes = assignments.size() > MpoFileImporter.MAX_OPERATION_COUNT ? null : MpoFileImporter.jsonBytes(root);
+		byte[] bytes = assignments.size() > MpoFileImporter.MAX_RECORD_COUNT ? null : MpoFileImporter.jsonBytes(root);
 		if (bytes != null && bytes.length <= MAX_BYTES) return bytes;
 		// Rounded values can be left out; a contour cannot.
 		if (contours) throw new IOException("MPO cannot hold the material assignment contours of so large a project");
@@ -112,7 +112,7 @@ final class MpoAssignmentExactValues {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode records = root.path("assignments");
 		if (!root.path("version").isInt() || root.path("version").intValue() != 1 || !records.isArray()
-				|| records.size() > MpoFileImporter.MAX_OPERATION_COUNT) throw invalid();
+				|| records.size() > MpoFileImporter.MAX_RECORD_COUNT) throw invalid();
 		Map<Long, Assignment> assignments = new HashMap<>();
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
@@ -142,7 +142,7 @@ final class MpoAssignmentExactValues {
 					JsonNode contour = node.get("contour");
 					if (contour != null && assignment.getResource().isMaterial())
 						assignment.restoreStoredWorkContour(MpoBaselineProfilesJson.readContour(contour));
-					restoreValues(assignment, storedValues(node));
+					restoreValues(assignment, storedValues(node), expected.ordinary());
 				}
 				if (!wasDirty) assignment.setDirty(false);
 			}
@@ -151,7 +151,7 @@ final class MpoAssignmentExactValues {
 		}
 	}
 
-	private static void restoreValues(Assignment assignment, Assignment.StoredValues saved) {
+	private static void restoreValues(Assignment assignment, Assignment.StoredValues saved, String projection) {
 		Assignment.StoredValues loaded = assignment.storedValues();
 		// Timephased rows carry the duration and the progress of their assignment themselves.
 		if (assignment.hasImportedTimephasedWork())
@@ -162,8 +162,18 @@ final class MpoAssignmentExactValues {
 		assignment.restoreStoredValues(saved);
 		// The stored values can be on another basis than the work that content.xml carries, after timephased
 		// rows were edited for instance.  Keep them only if they refine the work rather than change it.
-		if (!sameWork(work, assignment.getWork(null)) || !sameWork(actualWork, assignment.getActualWork(null)))
+		// Work rebuilt from the four-decimal Units of content.xml can be seconds away from the Work it states,
+		// so the values that reproduce the stated Work are kept too (#3278).
+		if (!(sameWork(work, assignment.getWork(null)) && sameWork(actualWork, assignment.getActualWork(null)))
+				&& !(sameWork(written(projection, "Work"), assignment.getWork(null))
+					&& sameWork(written(projection, "ActualWork"), assignment.getActualWork(null))))
 			assignment.restoreStoredValues(loaded);
+	}
+
+	/** A work value of the projection; an absent one is no work. */
+	private static long written(String projection, String name) {
+		String value = projection.split("\\|", -1)[PROJECTION.indexOf(name)];
+		return value.isEmpty() ? 0L : java.time.Duration.parse(value).toMillis();
 	}
 
 	/** Whether two amounts of work differ by no more than the rounding of the MSPDI values. */

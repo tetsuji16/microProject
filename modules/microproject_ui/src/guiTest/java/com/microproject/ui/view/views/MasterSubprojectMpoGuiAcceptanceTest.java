@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -70,6 +72,12 @@ import com.microproject.model.task.Task;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.NetworkDiagramGuiSupport;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
+import com.microproject.ui.frame.workspace.FrameManager;
+import com.microproject.ui.frame.workspace.DefaultFrameManager;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
@@ -374,23 +382,27 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		persist(newProject("Independent two"), secondIndependentFile);
 
 		showRuntimeMaster(masterFile);
+		awaitScheduledJobs();
 		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(masterFile.getAbsolutePath()) != null,
 				"the master document did not open");
 		Project runtimeMaster = graphicManager.findFrameForProjectFile(masterFile.getAbsolutePath()).getProject();
 		awaitAsyncChildLoad(runtimeMaster);
+		// Opening peer desktop documents must use the ordinary top-level window
+		// policy, not the initial always-on-top screenshot fixture.
+		SwingUtilities.invokeAndWait(() -> applicationWindow.setAlwaysOnTop(false));
 		RuntimeGraphicManager manager = (RuntimeGraphicManager) graphicManager;
 		manager.openForTest(firstIndependentFile.getAbsolutePath());
+		awaitScheduledJobs();
 		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(firstIndependentFile.getAbsolutePath()) != null,
 				"the first independent project did not open");
-		awaitScheduledJobs();
 		Project firstIndependent = graphicManager.findFrameForProjectFile(firstIndependentFile.getAbsolutePath()).getProject();
 		assertTrue(firstIndependent.isMaster(), "a standalone local document is a master root even when opened beside another project");
 		assertFalse(firstIndependent.needsSaving(), "opening an independent document must not dirty its project");
 		assertDocumentTitleMatchesProject(firstIndependent, "Independent one");
 		manager.openForTest(secondIndependentFile.getAbsolutePath());
+		awaitScheduledJobs();
 		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(secondIndependentFile.getAbsolutePath()) != null,
 				"the second independent project did not open");
-		awaitScheduledJobs();
 		Project secondIndependent = graphicManager.findFrameForProjectFile(secondIndependentFile.getAbsolutePath()).getProject();
 		assertTrue(secondIndependent.isMaster(), "a second standalone local document is also a master root");
 		assertFalse(secondIndependent.needsSaving(), "opening a second independent document must not dirty its project");
@@ -406,7 +418,298 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> graphicManager.getFrameManager().arrangeAll(
 				com.microproject.ui.frame.workspace.FrameManager.WindowArrangement.TILE));
 		assertDesktopWindowsAreTiled(4);
-		captureDesktop(new com.microproject.ui.testsupport.GuiRobot(), "msp-master-four-window-navigation.png");
+		Robot arrangeRobot = new GuiRobot();
+		captureDesktop(arrangeRobot, "msp-master-four-window-navigation.png");
+		java.util.List<DocumentFrame> arrangedDocuments = NetworkDiagramGuiSupport.onEdt(() ->
+			graphicManager.getFrameManager().getAllFrames().stream().map(DocumentFrame.class::cast).toList());
+		for (DocumentFrame document : arrangedDocuments) {
+			var owner = NetworkDiagramGuiSupport.onEdt(() -> (MainRibbonFrame) SwingUtilities.getWindowAncestor(document));
+			System.out.println("[ARRANGED_FOUR] " + document.getProject().getName() + " bounds=" + owner.getBounds()
+				+ " minimum=" + owner.getMinimumSize());
+			assertDocumentControlsVisible(owner, document);
+		}
+		DocumentFrame active = (DocumentFrame) graphicManager.getFrameManager().getActiveFrame();
+		MainRibbonFrame activeOwner = NetworkDiagramGuiSupport.onEdt(() ->
+			(MainRibbonFrame) SwingUtilities.getWindowAncestor(active));
+		Rectangle arrangedBounds = NetworkDiagramGuiSupport.onEdt(activeOwner::getBounds);
+		Dimension arrangedMinimum = NetworkDiagramGuiSupport.onEdt(activeOwner::getMinimumSize);
+		// A compact window can still reach the real View > Arrange All command
+		// through its responsive ribbon, not merely show a fragment of a button.
+		SwingUtilities.invokeAndWait(() -> {
+			applicationWindow.setAlwaysOnTop(false);
+			activeOwner.toFront();
+			activeOwner.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> activeOwner.isActive(), "the tiled document must own the command route");
+		physicalArrangeAll(arrangeRobot, activeOwner);
+		assertDesktopWindowsAreTiled(4);
+		assertEquals(arrangedBounds, NetworkDiagramGuiSupport.onEdt(activeOwner::getBounds),
+			"repeating Arrange All from a compact window must retain its cell");
+		assertSame(active, graphicManager.getCurrentFrame(), "the compact physical command must preserve its active document");
+		if (Boolean.TRUE.equals(activeOwner.getRootPane().getClientProperty("JRootPane.useWindowDecorations"))) {
+			SwingUtilities.invokeAndWait(() -> {
+				applicationWindow.setAlwaysOnTop(false);
+				activeOwner.toFront();
+				activeOwner.requestFocus();
+			});
+			GuiAcceptanceSupport.await(() -> activeOwner.isActive(), "the tiled document must own the native caption");
+			WindowAcceptanceAssertions.clickNativeTitleButton(arrangeRobot, activeOwner, "Maximize");
+			GuiAcceptanceSupport.await(() -> (activeOwner.getExtendedState() & java.awt.Frame.MAXIMIZED_BOTH)
+				== java.awt.Frame.MAXIMIZED_BOTH, "the tiled window must maximize");
+			WindowAcceptanceAssertions.clickNativeTitleButton(arrangeRobot, activeOwner, "Restore");
+			GuiAcceptanceSupport.await(() -> activeOwner.getExtendedState() == java.awt.Frame.NORMAL
+				&& arrangedBounds.equals(activeOwner.getBounds()), "native Restore must recover the tiled bounds");
+			assertEquals(arrangedMinimum, NetworkDiagramGuiSupport.onEdt(activeOwner::getMinimumSize),
+				"maximizing must not destroy the temporary compact minimum needed by Restore");
+		}
+		if (arrangedMinimum.width < MainRibbonFrame.MINIMUM_SIZE.width || arrangedMinimum.height < MainRibbonFrame.MINIMUM_SIZE.height) {
+			SwingUtilities.invokeAndWait(() -> activeOwner.setSize(
+				Math.max(activeOwner.getWidth(), MainRibbonFrame.MINIMUM_SIZE.width),
+				Math.max(activeOwner.getHeight(), MainRibbonFrame.MINIMUM_SIZE.height)));
+			GuiAcceptanceSupport.await(() -> MainRibbonFrame.MINIMUM_SIZE.equals(activeOwner.getMinimumSize()),
+				"the compact document must regain ordinary minima when enlarged");
+			WindowAcceptanceAssertions.assertWithinUsableWorkArea(activeOwner, "enlarged compact tiled document");
+		}
+	}
+
+	/** Real View > Arrange All, including an explicitly refused arrangement on a genuinely small desktop. */
+	@Test
+	void physicalTwoWindowArrangementFitsOrExplainsWhyAndPreservesBothDocuments() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousClientSide = Environment.isClientSide();
+		previousNewLook = Environment.isNewLook();
+		Environment.setClientSide(true);
+		Environment.setNewLook(true);
+		Project first = newProject("Arrange first");
+		((Task) first.createLocalTaskNode(null).getImpl()).setName("First arrange task");
+		Project second = newProject("Arrange second");
+		((Task) second.createLocalTaskNode(null).getImpl()).setName("Second arrange task");
+		File firstFile = File.createTempFile("msp-arrange-first-", ".mpo");
+		File secondFile = File.createTempFile("msp-arrange-second-", ".mpo");
+		firstFile.deleteOnExit();
+		secondFile.deleteOnExit();
+		persist(first, firstFile);
+		persist(second, secondFile);
+		byte[] firstBytes = Files.readAllBytes(firstFile.toPath()), secondBytes = Files.readAllBytes(secondFile.toPath());
+		showRuntimeMaster(firstFile);
+		awaitScheduledJobs();
+		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(firstFile.getAbsolutePath()) != null,
+			"the first document did not open");
+		SwingUtilities.invokeAndWait(() -> applicationWindow.setAlwaysOnTop(false));
+		((RuntimeGraphicManager) graphicManager).openForTest(secondFile.getAbsolutePath());
+		awaitScheduledJobs();
+		GuiAcceptanceSupport.await(() -> graphicManager.findFrameForProjectFile(secondFile.getAbsolutePath()) != null,
+			"the second document did not open");
+		DocumentFrame firstFrame = graphicManager.findFrameForProjectFile(firstFile.getAbsolutePath());
+		DocumentFrame secondFrame = graphicManager.findFrameForProjectFile(secondFile.getAbsolutePath());
+		MainRibbonFrame secondWindow = NetworkDiagramGuiSupport.onEdt(() ->
+			(MainRibbonFrame) SwingUtilities.getWindowAncestor(secondFrame));
+		SwingUtilities.invokeAndWait(() -> {
+			applicationWindow.setAlwaysOnTop(false);
+			secondWindow.toFront();
+			secondWindow.requestFocus();
+		});
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(40);
+		GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(secondWindow::isActive),
+			"the second document window must own the physical ribbon route");
+		SpreadSheet taskSheet = NetworkDiagramGuiSupport.onEdt(secondFrame::getTopSpreadSheet);
+		assertNotNull(taskSheet);
+		int nameColumn = clickTaskNameCell(robot, secondFrame);
+		GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(taskSheet::getSelectedRow) == 0,
+			"the physical task-cell selection did not reach the second document");
+		assertTrue(NetworkDiagramGuiSupport.onEdt(() -> taskSheet.isCellSelected(0, nameColumn)
+			&& taskSheet.getSelection().getActiveRow() == 0 && taskSheet.getSelection().getActiveColumn() == nameColumn),
+			"the actual task-name cell must be active in the selected task row");
+		String selectionBefore = taskSelectionState(taskSheet);
+		var manager = (DefaultFrameManager) graphicManager.getFrameManager();
+		var before = NetworkDiagramGuiSupport.onEdt(() -> java.util.List.of(applicationWindow.getBounds(), secondWindow.getBounds()));
+		Dimension ordinaryFirst = NetworkDiagramGuiSupport.onEdt(applicationWindow::getMinimumSize);
+		Dimension ordinarySecond = NetworkDiagramGuiSupport.onEdt(secondWindow::getMinimumSize);
+		boolean firstDirty = firstFrame.getProject().needsSaving(), secondDirty = secondFrame.getProject().needsSaving();
+		Rectangle area = actualWorkArea(secondWindow);
+		boolean sideBySideNormal = area.width / 2 >= 640 && area.height >= 340;
+		boolean stackedNormal = area.width >= 640 && area.height / 2 >= 340;
+		boolean sideBySideCompact = area.width / 2 >= 400 && area.height >= 340;
+		boolean stackedCompact = area.width >= 400 && area.height / 2 >= 340;
+		boolean canTile = sideBySideNormal || stackedNormal || sideBySideCompact || stackedCompact;
+		boolean expectSideBySide = sideBySideNormal || !stackedNormal && sideBySideCompact;
+		boolean restorePeer = canTile && Boolean.TRUE.equals(secondWindow.getRootPane().getClientProperty("JRootPane.useWindowDecorations"));
+		if (restorePeer) {
+			SwingUtilities.invokeAndWait(() -> applicationWindow.setExtendedState(java.awt.Frame.ICONIFIED));
+			GuiAcceptanceSupport.await(() -> (applicationWindow.getExtendedState() & java.awt.Frame.ICONIFIED) != 0,
+				"the first document must actually be minimized");
+			GuiAcceptanceSupport.await(() -> secondWindow.isActive(), "the open second document must remain the active Arrange All owner");
+		}
+		physicalArrangeAll(robot, secondWindow);
+		if (!canTile) {
+			Dialog[] warning = new Dialog[1];
+			String message = Messages.getString("Message.projectWindowsArrangementTooSmall");
+			GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(() -> {
+				for (Window candidate : Window.getWindows()) {
+					if (candidate instanceof Dialog dialog && dialog.isShowing() && componentText(dialog).replaceAll("\\s+", " ").contains(message.replaceAll("\\s+", " "))) {
+						warning[0] = dialog;
+						return true;
+					}
+				}
+				return false;
+			}), "an impossible arrangement must explain why instead of moving any document: " + message);
+			JButton close = NetworkDiagramGuiSupport.onEdt(() -> findButton(warning[0]));
+			assertNotNull(close, "the warning must be dismissible");
+			assertTrue(actualWorkArea(warning[0]).contains(warning[0].getBounds()),
+				"the explanation and its close control must fit the same small screen: " + warning[0].getBounds());
+			captureDesktop(robot, "msp-arrange-two-too-small-warning.png");
+			WindowAcceptanceAssertions.clickComponent(robot, close);
+			GuiAcceptanceSupport.await(() -> !warning[0].isShowing(), "the arrangement warning did not close");
+			assertEquals(before, NetworkDiagramGuiSupport.onEdt(() -> java.util.List.of(applicationWindow.getBounds(), secondWindow.getBounds())));
+			assertEquals(FrameManager.WindowArrangement.SINGLE, manager.getCurrentArrangement());
+		} else {
+			GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(() ->
+				manager.getCurrentArrangement() == FrameManager.WindowArrangement.TILE), "Arrange All did not run");
+			assertDesktopWindowsAreTiled(2);
+			if (restorePeer) {
+				GuiAcceptanceSupport.await(() -> applicationWindow.getExtendedState() == java.awt.Frame.NORMAL
+					&& applicationWindow.getFocusableWindowState()
+					&& secondWindow.isActive() && graphicManager.getCurrentFrame() == secondFrame,
+					"restoring a minimized peer must not steal the active document or leave the peer non-focusable");
+				assertEquals(FrameManager.WindowArrangement.TILE, NetworkDiagramGuiSupport.onEdt(manager::getCurrentArrangement));
+			}
+			Rectangle a = NetworkDiagramGuiSupport.onEdt(applicationWindow::getBounds);
+			Rectangle b = NetworkDiagramGuiSupport.onEdt(secondWindow::getBounds);
+			assertEquals(area, a.union(b), "the two visible windows must partition the usable work area");
+			if (expectSideBySide) {
+				assertEquals(a.y, b.y);
+				assertEquals(a.x + a.width, b.x);
+			} else {
+				assertEquals(a.x, b.x);
+				assertEquals(a.y + a.height, b.y);
+			}
+			System.out.println("[ARRANGED_TWO] area=" + area + " first=" + a + " second=" + b);
+			assertDocumentControlsVisible(secondWindow, secondFrame);
+			assertDocumentControlsVisible(applicationWindow, firstFrame);
+			captureDesktop(robot, "msp-arrange-two-actual.png");
+			// Clicking the first tiled document is a native focus change, not a
+			// command to cancel the arrangement.
+			clickTaskNameCell(robot, firstFrame);
+			GuiAcceptanceSupport.await(() -> graphicManager.getCurrentFrame() == firstFrame && applicationWindow.isActive(),
+				"click in the first tiled project did not switch the active document");
+			assertEquals(FrameManager.WindowArrangement.TILE, NetworkDiagramGuiSupport.onEdt(manager::getCurrentArrangement),
+				"native focus of the primary must not cancel the unchanged desktop arrangement");
+			assertEquals(java.util.List.of(a, b), NetworkDiagramGuiSupport.onEdt(() ->
+				java.util.List.of(applicationWindow.getBounds(), secondWindow.getBounds())));
+			clickTaskNameCell(robot, secondFrame);
+			GuiAcceptanceSupport.await(() -> graphicManager.getCurrentFrame() == secondFrame && secondWindow.isActive(),
+				"click in the second tiled project did not restore the active document");
+			assertEquals(FrameManager.WindowArrangement.TILE, NetworkDiagramGuiSupport.onEdt(manager::getCurrentArrangement));
+
+			// The command is still reachable through the compact ribbon after layout,
+			// and repeated Arrange All uses exactly the same partition.
+			physicalArrangeAll(robot, secondWindow);
+			assertEquals(java.util.List.of(a, b), NetworkDiagramGuiSupport.onEdt(() ->
+				java.util.List.of(applicationWindow.getBounds(), secondWindow.getBounds())));
+			assertSame(secondFrame, graphicManager.getCurrentFrame(), "repeated physical Arrange All must preserve the selected document");
+			// In a compact cell, growing the normal window restores its original
+			// minimum independently without altering its peer.
+			if (!NetworkDiagramGuiSupport.onEdt(secondWindow::getMinimumSize).equals(ordinarySecond)) {
+				SwingUtilities.invokeAndWait(() -> secondWindow.setSize(
+					Math.max(secondWindow.getWidth(), ordinarySecond.width),
+					Math.max(secondWindow.getHeight(), ordinarySecond.height)));
+				GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(secondWindow::getMinimumSize).equals(ordinarySecond),
+					"growing the normal window did not restore the ordinary minimum");
+				assertEquals(a, NetworkDiagramGuiSupport.onEdt(applicationWindow::getBounds), "manual resize must not resize a peer");
+				WindowAcceptanceAssertions.assertWithinUsableWorkArea(secondWindow, "normal window after recovering its minimum");
+			} else {
+				assertEquals(ordinaryFirst, NetworkDiagramGuiSupport.onEdt(applicationWindow::getMinimumSize));
+				assertEquals(ordinarySecond, NetworkDiagramGuiSupport.onEdt(secondWindow::getMinimumSize));
+			}
+		}
+		assertSame(secondFrame, graphicManager.getCurrentFrame(), "arranging must not change the active document");
+		assertSame(secondFrame, manager.getActiveFrame());
+		assertSame(firstFrame, graphicManager.findFrameForProjectFile(firstFile.getAbsolutePath()));
+		assertSame(secondFrame, graphicManager.findFrameForProjectFile(secondFile.getAbsolutePath()));
+		assertEquals(selectionBefore, taskSelectionState(taskSheet),
+			"arranging must retain the actual task row selection, active cell and both anchors/leads");
+		assertEquals(firstDirty, firstFrame.getProject().needsSaving());
+		assertEquals(secondDirty, secondFrame.getProject().needsSaving());
+		assertTrue(hasTaskNamed(firstFrame.getProject(), "First arrange task"));
+		assertTrue(hasTaskNamed(secondFrame.getProject(), "Second arrange task"));
+		assertArrayEquals(firstBytes, Files.readAllBytes(firstFile.toPath()), "Arrange All must not write the first document");
+		assertArrayEquals(secondBytes, Files.readAllBytes(secondFile.toPath()), "Arrange All must not write the second document");
+	}
+
+	private record TaskNameTarget(Point screenPoint, int viewColumn) { }
+
+	private static int clickTaskNameCell(Robot robot, DocumentFrame document) {
+		TaskNameTarget target = NetworkDiagramGuiSupport.onEdt(() -> {
+			SpreadSheet sheet = document.getTopSpreadSheet();
+			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+			for (int col = 0; col < model.getColumnCount(); col++) {
+				var field = model.getFieldInColumn(col);
+				if (field == null || !field.isNameField()) continue;
+				int viewColumn = sheet.convertColumnIndexToView(col);
+				Rectangle cell = sheet.getCellRect(0, viewColumn, true).intersection(sheet.getVisibleRect());
+				assertTrue(!cell.isEmpty(), "the tiled document must expose a task name cell");
+				Point point = new Point(cell.x + cell.width / 2, cell.y + cell.height / 2);
+				SwingUtilities.convertPointToScreen(point, sheet);
+				return new TaskNameTarget(point, viewColumn);
+			}
+			throw new AssertionError("the document lost its task name field");
+		});
+		robot.mouseMove(target.screenPoint.x, target.screenPoint.y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		return target.viewColumn;
+	}
+
+	private static String taskSelectionState(SpreadSheet sheet) {
+		return NetworkDiagramGuiSupport.onEdt(() -> {
+			var rows = sheet.getSelectionModel();
+			var columns = sheet.getColumnModel().getSelectionModel();
+			return java.util.Arrays.toString(sheet.getSelectedRows()) + "/"
+				+ java.util.Arrays.toString(sheet.getSelectedColumns()) + "/"
+				+ rows.getAnchorSelectionIndex() + "/" + rows.getLeadSelectionIndex() + "/"
+				+ columns.getAnchorSelectionIndex() + "/" + columns.getLeadSelectionIndex() + "/"
+				+ sheet.getSelection().getActiveRow() + "/" + sheet.getSelection().getActiveColumn();
+		});
+	}
+
+	private static Rectangle actualWorkArea(Window window) {
+		return NetworkDiagramGuiSupport.onEdt(() -> {
+			var configuration = window.getGraphicsConfiguration();
+			Rectangle screen = configuration.getBounds();
+			var insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+			return new Rectangle(screen.x + insets.left, screen.y + insets.top,
+				screen.width - insets.left - insets.right, screen.height - insets.top - insets.bottom);
+		});
+	}
+
+	private static void physicalArrangeAll(Robot robot, MainRibbonFrame window) throws Exception {
+		String title = java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(window, title);
+		if (!NetworkDiagramGuiSupport.onEdt(tab::isSelected)) WindowAcceptanceAssertions.clickComponent(robot, tab);
+		GuiAcceptanceSupport.await(() -> NetworkDiagramGuiSupport.onEdt(tab::isSelected), "View tab did not open");
+		var arrange = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonArrangeAll");
+		WindowAcceptanceAssertions.clickComponent(robot, arrange);
+	}
+
+	private static void assertDocumentControlsVisible(MainRibbonFrame window, DocumentFrame document) throws Exception {
+		WindowAcceptanceAssertions.assertWithinUsableWorkArea(window, "arranged document");
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(window.getRibbonPanel().isShowing(), "arranged document must retain its ribbon");
+			SpreadSheet spreadsheet = document.getTopSpreadSheet();
+			assertTrue(spreadsheet.isShowing() && spreadsheet.getVisibleRect().height >= spreadsheet.getRowHeight(),
+				"at least one task row must remain visible after arrangement: " + spreadsheet.getVisibleRect());
+			assertTrue(UiComponentWalker.flatten(window.getRibbonPanel()).stream()
+				.anyMatch(c -> c instanceof javax.swing.AbstractButton button && button.isShowing()
+					&& button.getVisibleRect().width > 0), "arranged document must retain visible controls");
+		});
+		if (Boolean.TRUE.equals(window.getRootPane().getClientProperty("JRootPane.useWindowDecorations"))) {
+			for (String title : java.util.List.of("Minimize", "Maximize", "Close")) {
+				var button = WindowAcceptanceAssertions.findFlatLafTitleButton(window, title);
+				assertEquals(button.getSize(), button.getVisibleRect().getSize(), "caption button must remain wholly visible: " + title);
+			}
+		}
 	}
 
 	private static void awaitAsyncChildLoad(Project runtimeMaster) throws Exception {

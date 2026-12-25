@@ -37,17 +37,7 @@ public final class WindowBoundsSupport {
 			return;
 		}
 		installResizeGuard(window);
-		GraphicsConfiguration configuration = window.getGraphicsConfiguration();
-		if (configuration == null) {
-			return;
-		}
-
-		Rectangle usable = new Rectangle(configuration.getBounds());
-		Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
-		usable.x += insets.left;
-		usable.y += insets.top;
-		usable.width -= insets.left + insets.right;
-		usable.height -= insets.top + insets.bottom;
+		Rectangle usable = usableWorkArea(window);
 		if (usable.width <= 0 || usable.height <= 0) {
 			return;
 		}
@@ -64,12 +54,40 @@ public final class WindowBoundsSupport {
 		}
 	}
 
+	/** Work area of the window's own monitor, in the same logical coordinates as its bounds. */
+	public static Rectangle usableWorkArea(Window window) {
+		GraphicsConfiguration configuration = window.getGraphicsConfiguration();
+		if (configuration == null) return new Rectangle();
+		Rectangle usable = new Rectangle(configuration.getBounds());
+		Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+		usable.x += insets.left;
+		usable.y += insets.top;
+		usable.width -= insets.left + insets.right;
+		usable.height -= insets.top + insets.bottom;
+		return usable;
+	}
+
 	static void installResizeGuard(Window window) {
+		resizeGuard(window);
+	}
+
+	private static UsableBoundsGuard resizeGuard(Window window) {
 		for (var listener : window.getComponentListeners()) {
-			if (listener instanceof UsableBoundsGuard)
-				return;
+			if (listener instanceof UsableBoundsGuard guard) return guard;
 		}
-		window.addComponentListener(new UsableBoundsGuard(window));
+		UsableBoundsGuard guard = new UsableBoundsGuard(window);
+		window.addComponentListener(guard);
+		return guard;
+	}
+
+	/** The normal floor, even while an explicit arrangement has temporarily fitted a smaller cell. */
+	public static Dimension normalArrangementMinimum(Window window) {
+		return resizeGuard(window).normalArrangementMinimum();
+	}
+
+	/** Apply an explicit arrangement; unlike ordinary resizing this can fit a smaller cell. */
+	public static void arrangeWindow(Window window, Rectangle bounds, boolean restoreWithoutFocus) {
+		resizeGuard(window).arrange(bounds, restoreWithoutFocus);
 	}
 
 	private static final class UsableBoundsGuard extends ComponentAdapter {
@@ -79,6 +97,8 @@ public final class WindowBoundsSupport {
 		private final Timer settleTimer;
 		private final WindowStateListener stateListener;
 		private final WindowListener closeListener;
+		private Dimension arrangementMinimum;
+		private boolean arrangementFocusSuppressed;
 
 		private UsableBoundsGuard(Window window) {
 			this.window = window;
@@ -104,9 +124,56 @@ public final class WindowBoundsSupport {
 			window.addWindowListener(closeListener);
 		}
 
+		private Dimension normalArrangementMinimum() {
+			return arrangementMinimum == null ? window.getMinimumSize() : new Dimension(arrangementMinimum);
+		}
+
+		private void arrange(Rectangle bounds, boolean restoreWithoutFocus) {
+			if (!restoreWithoutFocus) restoreArrangementFocusability();
+			Dimension normal = normalArrangementMinimum();
+			Dimension fitted = fittedMinimum(normal, bounds);
+			arrangementMinimum = normal.equals(fitted) ? null : normal;
+			if (!window.getMinimumSize().equals(fitted)) window.setMinimumSize(fitted);
+			boolean restoring = window instanceof Frame frame && frame.getExtendedState() != Frame.NORMAL;
+			try {
+				if (restoring && restoreWithoutFocus && window.getFocusableWindowState()) {
+					// Native deiconification may asynchronously activate/raise a peer
+					// even after the command's owning frame was brought to front.
+					// Keep only that background restore non-focusable until the
+					// existing native geometry settle, then return its normal policy.
+					arrangementFocusSuppressed = true;
+					window.setFocusableWindowState(false);
+				}
+				if (restoring) ((Frame) window).setExtendedState(Frame.NORMAL);
+				normalBounds.arrangementRequested(bounds, restoring);
+				window.setBounds(bounds);
+				settleTimer.restart();
+			} catch (RuntimeException | Error failure) {
+				restoreArrangementFocusability();
+				throw failure;
+			}
+		}
+
+		private void restoreArrangementFocusability() {
+			if (!arrangementFocusSuppressed) return;
+			arrangementFocusSuppressed = false;
+			window.setFocusableWindowState(true);
+		}
+
+		/** Regain each ordinary minimum dimension only once the normal-size window can accept it. */
+		private void restoreArrangementMinimum() {
+			if (arrangementMinimum == null || isMaximized(window)) return;
+			Dimension current = window.getMinimumSize();
+			Rectangle actual = window.getBounds();
+			Dimension restored = restoredMinimum(current, arrangementMinimum, actual);
+			if (!restored.equals(current)) window.setMinimumSize(restored);
+			if (restored.equals(arrangementMinimum)) arrangementMinimum = null;
+		}
+
 		/** Stops the pending settle timer and detaches every listener this guard added. */
 		private void release() {
 			settleTimer.stop();
+			restoreArrangementFocusability();
 			window.removeComponentListener(this);
 			window.removeWindowListener(closeListener);
 			if (stateListener != null && window instanceof Frame frame) {
@@ -115,11 +182,18 @@ public final class WindowBoundsSupport {
 		}
 
 		private void settleGeometry() {
-			Rectangle restoreBounds = normalBounds.settled(isMaximized(window), window.getBounds());
-			if (restoreBounds != null) {
-				window.setBounds(restoreBounds);
+			try {
+				Rectangle restoreBounds = normalBounds.settled(isMaximized(window), window.getBounds());
+				if (restoreBounds != null) {
+					window.setBounds(restoreBounds);
+				}
+				WindowBoundsSupport.fitWithinUsableScreen(window);
+				// A native restore may still report maximized geometry while applying
+				// its normal target. Keep the compact minimum until that target settles.
+				if (restoreBounds == null) restoreArrangementMinimum();
+			} finally {
+				restoreArrangementFocusability();
 			}
-			WindowBoundsSupport.fitWithinUsableScreen(window);
 		}
 
 		@Override
@@ -153,6 +227,12 @@ public final class WindowBoundsSupport {
 		NormalBoundsSnapshot(Rectangle initialBounds, boolean initiallyMaximized) {
 			bounds = new Rectangle(initialBounds);
 			maximized = initiallyMaximized;
+		}
+
+		void arrangementRequested(Rectangle target, boolean restoring) {
+			bounds = new Rectangle(target);
+			maximized = false;
+			restorePending = restoring || restorePending;
 		}
 
 		void stateChanged(boolean nowMaximized) {
@@ -197,6 +277,11 @@ public final class WindowBoundsSupport {
 	/** Lowers a minimum size to the bounds that fit the screen, so that AWT accepts those bounds. */
 	static Dimension fittedMinimum(Dimension minimum, Rectangle fitted) {
 		return new Dimension(Math.min(minimum.width, fitted.width), Math.min(minimum.height, fitted.height));
+	}
+
+	static Dimension restoredMinimum(Dimension current, Dimension normal, Rectangle actual) {
+		return new Dimension(actual.width >= normal.width ? normal.width : current.width,
+			actual.height >= normal.height ? normal.height : current.height);
 	}
 
 	public static Rectangle fittedBounds(Rectangle bounds, Rectangle usable) {

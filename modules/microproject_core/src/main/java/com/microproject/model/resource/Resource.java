@@ -50,7 +50,7 @@ import com.microproject.persistence.data.DataObject;
 /**
  * @stereotype thing 
  */
-public interface Resource extends HasCalendar, HasKey, BelongsToDocument, Cost, HasAssignments, ResourceSpecificFields, HasTimeDistributedData, TimeDistributedFields, UsageDetailFields,EarnedValueValues, EarnedValueFields, HasNotes, HasBaseCalendar, DataObject, CanSupplyRateUnit,Cloneable, BelongsToHierarchy, CustomFields, UpdatesFromTimesheet {
+public interface Resource extends HasCalendar, HasKey, BelongsToDocument, Cost, HasAssignments, ResourceSpecificFields, HasTimeDistributedData, TimeDistributedFields, UsageDetailFields,EarnedValueValues, EarnedValueFields, HasNotes, HasBaseCalendar, DataObject, CanSupplyRateUnit,RateFormat.FixedCostContext,Cloneable, BelongsToHierarchy, CustomFields, UpdatesFromTimesheet {
     /**
      * @associates <{com.microproject.model.resource.ResourceType}>
      */
@@ -73,6 +73,8 @@ public interface Resource extends HasCalendar, HasKey, BelongsToDocument, Cost, 
     default boolean hasResourceType(ResourceType.Kind resourceType) {
         return getResourceType() == java.util.Objects.requireNonNull(resourceType, "resourceType").code();
     }
+    @Override default boolean isFixedCostRate() { return isMaterial() || isCost(); }
+    @Override default boolean isReadOnlyOvertimeRate(com.microproject.field.FieldContext context) { return isMaterial() && getOvertimeRate().getValue() == 0D; }
     public int getAccrueAt();
     public void setAccrueAt(int accrueAt);
     /** Type-safe view of the persisted accrual code. */

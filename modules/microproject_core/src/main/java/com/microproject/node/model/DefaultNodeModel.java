@@ -62,6 +62,7 @@ import com.microproject.model.assignment.HasAssignments;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.HasDependencies;
 import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.costing.CostRate;
 import com.microproject.model.resource.ResourceFieldMutationService;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -863,17 +864,44 @@ public class DefaultNodeModel implements NodeModel {
 	private static final String COMPLETE_FIELD_ID = "Field.complete";
 
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
-		if (isEvent(actionType) && node != null && node.getImpl() instanceof ResourceImpl resource) {
-			ResourceFieldMutationService.getInstance().execute(resource, getUndoableEditSupport(),
+		ResourceImpl resource = node != null && node.getImpl() instanceof ResourceImpl direct ? direct : null;
+		// A legacy rate repair in a dated cost table must publish to the owning resource,
+		// not whichever resource or document is currently selected.
+		if (resource == null && node != null && node.getImpl() instanceof CostRate row
+			&& (value instanceof CostRate.LegacyRateReplay || CostRate.captureLegacyRepair(row, field.getId()) != null))
+			resource = row.owningResource();
+		if (isEvent(actionType) && resource != null) {
+			UndoController controller = getUndoController();
+			if (controller == null && node.getImpl() instanceof CostRate && resource.getResourcePool() != null)
+				controller = resource.getResourcePool().getUndoController();
+			EditSupport support = controller == null ? null : controller.getEditSupport();
+			// Guarded replay is intentionally one rate correction per history step.
+			// Refuse a grouped/paste correction before it could create un-replayable history.
+			if (isUndo(actionType) && CostRate.captureLegacyRepair(node.getImpl(), field.getId()) != null
+					&& (support == null || !support.mayStartGuardedCommand()
+						|| !(controller instanceof com.microproject.undo.DataFactoryUndoController history)
+						|| !(history.getDataFactory() instanceof Project)))
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("ResourceType.rateRepairSingleEdit"));
+			final EditSupport rateUndoSupport = support;
+			ResourceFieldMutationService.getInstance().execute(resource, rateUndoSupport,
 				() -> field.getValue(node, this, context),
-				() -> setFieldValueDirect(field, node, eventSource, value, context, actionType, true), eventSource);
+				() -> setFieldValueDirect(field, node, eventSource, value, context, actionType, true, rateUndoSupport), eventSource);
 			return;
 		}
-		setFieldValueDirect(field, node, eventSource, value, context, actionType, false);
+		setFieldValueDirect(field, node, eventSource, value, context, actionType, false, getUndoableEditSupport());
 	}
 
 	private void setFieldValueDirect(Field field, Node node, Object eventSource, Object value, FieldContext context,
-		int actionType, boolean changedOnlyUndo) throws FieldParseException {
+		int actionType, boolean changedOnlyUndo, EditSupport undoSupport) throws FieldParseException {
+		if (value instanceof CostRate.LegacyRateReplay replay) {
+			if (!isEvent(actionType) || isUndo(actionType) || node == null || FieldContext.isParseOnly(context))
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("ResourceType.rateHistoryChanged"));
+			try { replay.apply(node.getImpl(), field.getId()); }
+			catch (IllegalStateException stale) { throw new FieldParseException(stale.getMessage()); }
+			markRateRepairOwnerDirty(node.getImpl(), context);
+			field.fireEvent(node.getImpl(), eventSource, context);
+			return;
+		}
 		// A Finish edit can change the schedule of other tasks and the rule for the next edit.
 		// Capture the result after Field has published the update and the scheduler has run.
 		if (isUndo(actionType) && getUndoableEditSupport() != null
@@ -925,6 +953,8 @@ public class DefaultNodeModel implements NodeModel {
 			return;
 		}
 		Object oldValue=field.getValue(node,this,context);
+		var legacyRateRepair = isUndo(actionType) && !FieldContext.isParseOnly(context)
+			? CostRate.captureLegacyRepair(node.getImpl(), field.getId()) : null;
 
 		if (value == null && !isUndo(actionType))
 			// #2442: Undo/Redo puts back a value that was not set; an ordinary entry cannot.
@@ -936,10 +966,27 @@ public class DefaultNodeModel implements NodeModel {
 
 		//Undo
 		if (isUndo(actionType)) {
-			if (!changedOnlyUndo || !java.util.Objects.deepEquals(oldValue, field.getValue(node, this, context)))
-				postEdit(new ModelFieldEdit(this,field,node,eventSource,value,oldValue,context));
+			if (!changedOnlyUndo || !java.util.Objects.deepEquals(oldValue, field.getValue(node, this, context))) {
+				var repair = legacyRateRepair == null ? null : legacyRateRepair.completed();
+				var edit = ModelFieldEdit.create(this,field,node,eventSource,value,oldValue,context,repair);
+				if (repair != null && undoSupport != null) {
+					markRateRepairOwnerDirty(node.getImpl(), context);
+					undoSupport.postEdit(edit);
+				}
+				else postEdit(edit);
+			}
 		}
 
+	}
+
+	private static void markRateRepairOwnerDirty(Object object, FieldContext context) {
+		if (context != null && context.isNoDirty()) return;
+		ResourceImpl resource = object instanceof ResourceImpl direct ? direct
+			: object instanceof CostRate row ? row.owningResource() : null;
+		if (resource != null) {
+			resource.setDirty(true);
+			if (resource.getResourcePool() != null) resource.getResourcePool().setGroupDirty(true);
+		}
 	}
 
 	public Node replaceImplAndSetFieldValue(Node node, LinkedList<Node> previous, Field field, Object eventSource, Object value,FieldContext context,int actionType) throws FieldParseException {

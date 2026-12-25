@@ -45,19 +45,23 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	protected CostRateTable[] costRateTableArray;
 	String[] names = null;
 	private transient boolean materialResource;
+	private transient boolean costResource;
+	private transient com.microproject.model.resource.EnterpriseResource owner;
 
-	public void setMaterialResource(boolean materialResource) {
+	/** Rebind the transient owner after frozen-format loading or cloning. */
+	public void bindOwner(com.microproject.model.resource.EnterpriseResource owner) {
+		this.owner = owner;
+		for (CostRateTable table : costRateTableArray)
+			if (table != null) table.bindOwner(owner);
+	}
+
+	public void setRateContext(boolean materialResource, boolean costResource) {
 		this.materialResource = materialResource;
+		this.costResource = costResource;
 		for (CostRateTable table : costRateTableArray)
-			if (table != null) table.setMaterialResource(materialResource);
+			if (table != null) table.setRateContext(materialResource, costResource);
 	}
-	
-	/** Gives rates of zero no time unit, as the rates of a material or cost resource have none. */
-	public void setUnitlessZeroRates() {
-		for (CostRateTable table : costRateTableArray)
-			if (table != null)
-				for (Object row : table.getList()) ((CostRate) row).useZeroRateUnit(com.microproject.datatype.TimeUnit.NON_TEMPORAL);
-	}
+
 
 	String getName(int index) {
 		if (names == null) {
@@ -68,7 +72,8 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	public CostRateTable getCostRateTable(int index) {
 		if (costRateTableArray[index] == null) {
 			CostRateTable table = new CostRateTable(getName(index));
-			table.setMaterialResource(materialResource);
+			table.setRateContext(materialResource, costResource);
+			table.bindOwner(owner);
 			costRateTableArray[index] = table;
 		}
 		return costRateTableArray[index];
@@ -84,12 +89,16 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	public Object clone(){ 
 		try {
 			CostRateTables c=(CostRateTables)super.clone();
+			c.owner = null;
 			c.names = names == null ? null : names.clone();
 			if (costRateTableArray!=null){
 				c.costRateTableArray=new CostRateTable[costRateTableArray.length];
 				for (int i=0;i<costRateTableArray.length;i++){
 					c.costRateTableArray[i]=(costRateTableArray[i]==null)?null:(CostRateTable)costRateTableArray[i].clone();
-					if (c.costRateTableArray[i]!=null) c.costRateTableArray[i].initAfterCloning();
+					if (c.costRateTableArray[i]!=null) {
+						c.costRateTableArray[i].initAfterCloning();
+						c.costRateTableArray[i].bindOwner(null);
+					}
 				}
 			}
 			return c;
@@ -100,7 +109,7 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 
 	
 	public void setCostRateTable(int index, CostRateTable t) {
-		if (t != null) t.setMaterialResource(materialResource);
+		if (t != null) { t.setRateContext(materialResource, costResource); t.bindOwner(owner); }
 		costRateTableArray[index] = t;
 	}
 	public void setCostRateTable(CostRateIndex.Kind index, CostRateTable table) {
@@ -145,10 +154,14 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	 * 
 	 * 
 	 */
-	public CostRateTables() {
+	public CostRateTables() { this(null); }
+
+	public CostRateTables(com.microproject.model.resource.EnterpriseResource owner) {
 		super();
+		this.owner = owner;
 		costRateTableArray = new CostRateTable[Settings.NUM_COST_RATES]; // initialize array
 		costRateTableArray[DEFAULT] = new CostRateTable(getName(DEFAULT)); //add default element
+		costRateTableArray[DEFAULT].bindOwner(owner);
 	}
 	public long getEffectiveDate() {
 		return getCurrent().getEffectiveDate();
@@ -180,6 +193,10 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	    }
 		return t;
 	}
+	@Override public boolean isReadOnlyOvertimeRate(FieldContext fieldContext) {
+		return getCurrent().isReadOnlyOvertimeRate(fieldContext);
+	}
+
 	public boolean fieldHideOvertimeRate(FieldContext fieldContext) {
 		return getCurrent().fieldHideOvertimeRate(fieldContext);
 	}
