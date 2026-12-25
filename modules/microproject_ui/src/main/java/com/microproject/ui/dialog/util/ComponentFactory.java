@@ -72,6 +72,7 @@ import com.microproject.util.ClassUtils;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.DateFieldSupport;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.TextEntryShortcuts;
 import com.microproject.util.MathUtils;
 
 /**
@@ -326,6 +327,7 @@ public class ComponentFactory {
 				JTextArea memo = new JTextArea();
 				memo.setLineWrap(true);
 				memo.setWrapStyleWord(true);
+				TextEntryShortcuts.keepTaskCommandKeys(memo);
 				text = memo;
 				component = new JScrollPane(text);
 			} else {

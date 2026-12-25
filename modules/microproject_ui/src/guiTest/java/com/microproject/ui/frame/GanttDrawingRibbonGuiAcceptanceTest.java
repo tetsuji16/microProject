@@ -48,6 +48,152 @@ import com.microproject.ui.view.model.cache.GraphicNode;
 class GanttDrawingRibbonGuiAcceptanceTest {
 	private static final int FILL = 0xff80ddd6;
 
+	/** Insert stays in the typed text, and Ctrl+S saves it even though nothing else changed (#3191). */
+	@Test
+	void insertStaysInTheTextAndSaveKeepsIt(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var project = project("Drawing text");
+		var task = addTasks(project);
+		Path file = folder.resolve("drawing-text.mpo");
+		try (var out = Files.newOutputStream(file)) {
+			assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(project, out));
+		}
+		project.setFileName(file.toString());
+		try (var app = GuiProjectWindow.open(project)) {
+			var frame = app.manager().getCurrentFrame();
+			var chart = frame.getGanttView().getGantt();
+			selectTask(app, frame, chart, task);
+			openFormatTab(app);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> command(app, "RibbonDrawTextBox").isEnabled()), "text box tool not enabled");
+			onEdt(() -> { project.markSaved(); return null; });
+			Rectangle region = onEdt(() -> area(chart, task));
+			assertNotNull(region, "the chart must show free space right of the task bar");
+			Point origin = onEdt(chart::getLocationOnScreen);
+			int x = origin.x + region.x + 6, y = origin.y + region.y + 3;
+			int rows = onEdt(() -> chart.getCache().getSize());
+			int tasks = project.getTasks().size();
+
+			drawTextBox(app, chart, x, y, y + 14);
+			key(app.robot(), KeyEvent.VK_A);
+			key(app.robot(), KeyEvent.VK_INSERT);
+			key(app.robot(), KeyEvent.VK_B);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> textEditor(chart) != null && "ab".equals(textEditor(chart).getText())),
+					"typing did not stay in the text box");
+			assertEquals(tasks, project.getTasks().size(), "Insert added a task while a drawing text was typed");
+			assertEquals(rows, onEdt(() -> chart.getCache().getSize()));
+
+			ctrl(app.robot(), KeyEvent.VK_S);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> textEditor(chart) == null), "Ctrl+S did not reach the text");
+			// Reading the file while it is written would block the save on Windows, so wait for its end first.
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.findGanttDrawings() != null && !project.needsSaving()),
+					"Ctrl+S committed the text but did not save the project");
+			assertEquals(java.util.List.of("ab"), savedDrawingTexts(file), "the file does not hold the typed text");
+		}
+	}
+
+	/**
+	 * Text still being typed counts as an unsaved change when the project is closed or the application quits.
+	 * Events go straight to the components, so this does not depend on the window being in the foreground.
+	 */
+	@Test
+	void closeAndQuitAskAboutTheTypedTextAndKeepIt(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var project = project("Drawing close");
+		var task = addTasks(project);
+		Path file = folder.resolve("drawing-close.mpo");
+		try (var out = Files.newOutputStream(file)) {
+			assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(project, out));
+		}
+		project.setFileName(file.toString());
+		var alerts = new Answering();
+		boolean clientSide = com.microproject.util.Environment.isClientSide();
+		com.microproject.util.Environment.setClientSide(true); // As in the product: closing asks about changes.
+		try (var app = GuiProjectWindow.open(project)) {
+			com.microproject.util.Alert.setPresenter(alerts);
+			var manager = app.manager();
+			var chart = manager.getCurrentFrame().getGanttView().getGantt();
+
+			typeInNewBox(app, chart, task, 20, "a");
+			javax.swing.SwingUtilities.invokeAndWait(() -> manager.closeProject(project));
+			GuiAcceptanceSupport.await(() -> alerts.asked.get() == 1, "closing the project did not ask about the typed text");
+			assertNotNull(onEdt(() -> manager.getFrameForProject(project)), "Cancel must keep the document");
+			assertEquals(java.util.List.of("a"), onEdt(() -> drawingTexts(project)), "Cancel must keep the text");
+
+			typeInNewBox(app, chart, task, 100, "b");
+			assertFalse(manager.quitApplication(), "Cancel stops the quit");
+			assertEquals(2, alerts.asked.get(), "quitting asks about the typed text");
+			assertEquals(java.util.List.of("a", "b"), onEdt(() -> drawingTexts(project)));
+
+			typeInNewBox(app, chart, task, 180, "c");
+			alerts.answer = com.microproject.util.Alert.YES_OPTION;
+			javax.swing.SwingUtilities.invokeAndWait(() -> manager.closeProject(project));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getFrameForProject(project) == null), "the project did not close");
+			assertEquals(java.util.List.of("a", "b", "c"), savedDrawingTexts(file), "Yes saves the typed text");
+		} finally {
+			com.microproject.util.Alert.setPresenter(new com.microproject.ui.util.SwingAlertPresenter());
+			com.microproject.util.Environment.setClientSide(clientSide);
+		}
+	}
+
+	/** Draws a text box on the chart and leaves it open with {@code text} typed, on a project with no other change. */
+	private static void typeInNewBox(GuiProjectWindow app, Gantt chart, NormalTask task, int left, String text) throws Exception {
+		onEdt(() -> {
+			app.project().markSaved();
+			var sheet = app.manager().getCurrentFrame().getActiveSpreadSheet();
+			for (int row = 0; row < chart.getCache().getSize(); row++)
+				if (chart.getCache().getElementAt(row) instanceof GraphicNode node && node.getNode().getImpl() == task)
+					sheet.changeSelection(row, 1, false, false);
+			return null;
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> GanttDrawingCommand.available(app.manager())), "task not selected");
+		onEdt(() -> { GanttDrawingCommand.arm(app.manager(), GanttDrawing.Kind.TEXT_BOX); return null; });
+		GuiAcceptanceSupport.await(() -> onEdt(chart::isDrawingGestureArmed), "text box tool not armed");
+		onEdt(() -> {
+			var at = chart.getVisibleRect().getLocation();
+			at.translate(left, 60);
+			fire(chart, java.awt.event.MouseEvent.MOUSE_PRESSED, at.x, at.y);
+			fire(chart, java.awt.event.MouseEvent.MOUSE_DRAGGED, at.x + 40, at.y + 14);
+			fire(chart, java.awt.event.MouseEvent.MOUSE_RELEASED, at.x + 40, at.y + 14);
+			textEditor(chart).setText(text);
+			assertFalse(app.project().needsSaving(), "nothing is committed while the text is typed");
+			return null;
+		});
+	}
+
+	private static void fire(Gantt chart, int id, int x, int y) {
+		chart.dispatchEvent(new java.awt.event.MouseEvent(chart, id, System.currentTimeMillis(),
+				id == java.awt.event.MouseEvent.MOUSE_RELEASED ? 0 : InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false,
+				java.awt.event.MouseEvent.BUTTON1));
+	}
+
+	private static java.util.List<String> drawingTexts(Project project) {
+		var drawings = project.findGanttDrawings();
+		return drawings == null ? java.util.List.of() : drawings.getDrawings().stream().map(GanttDrawing::text).toList();
+	}
+
+	/** Answers the save question of close and quit, and counts how often it was asked. */
+	private static final class Answering implements com.microproject.util.AlertPresenter {
+		final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+		volatile int answer = com.microproject.util.Alert.CANCEL_OPTION;
+		@Override public void error(Object message, Object parent) {}
+		@Override public void warn(Object message, Object parent) {}
+		@Override public int confirmYesNo(Object message) { return confirm(message); }
+		@Override public int confirm(Object message) { asked.incrementAndGet(); return answer; }
+		@Override public boolean okCancel(Object message) { return false; }
+		@Override public void warnWithOnceOption(Object message, String preference, Object parent) {}
+	}
+
+	private static java.util.List<String> savedDrawingTexts(Path file) {
+		try (var in = Files.newInputStream(file)) {
+			var opened = new com.microproject.exchange.MpoFileImporter().loadProject(in);
+			var drawings = opened.findGanttDrawings();
+			return drawings == null ? java.util.List.of()
+					: drawings.getDrawings().stream().map(GanttDrawing::text).toList();
+		} catch (Exception stillBeingWritten) {
+			return java.util.List.of();
+		}
+	}
+
 	@Test
 	void ribbonRectangleIsDrawnSelectedMovedAndDeletedAndCancelLeavesNothing() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());

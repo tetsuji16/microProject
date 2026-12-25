@@ -7,7 +7,6 @@ import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.ProjectTaskKey;
-import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.util.ColorChoiceButton;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.view.gantt.Gantt;
@@ -27,8 +26,7 @@ final class GanttDrawingCommand {
 		if (frame == null || !(frame.getActiveTopView() instanceof GanttView view) || view.isTaskSheet()) return null;
 		var p = frame.getProject();
 		var chart = view.getGantt();
-		if (p == null || p.isReadOnly() || p.getCollaborationSession() != null || PrivacyDisplayMode.isMasked(p)
-				|| chart == null || chart.getProject() != p || chart.getCache() == null) return null;
+		if (!Gantt.drawingsEditable(p) || chart == null || chart.getProject() != p || chart.getCache() == null) return null;
 		var selected = frame.getSelectedTaskNodes(false, false);
 		if (selected.size() != 1 || !(selected.get(0).getImpl() instanceof Task t)
 				|| t.isReadOnly() || t.getOwningProject() != p || t.getStart() == 0
@@ -80,8 +78,7 @@ final class GanttDrawingCommand {
 		if (frame == null || !(frame.getActiveTopView() instanceof GanttView view) || view.isTaskSheet()) return null;
 		var p = frame.getProject();
 		var chart = view.getGantt();
-		if (p == null || p.isReadOnly() || p.getCollaborationSession() != null || PrivacyDisplayMode.isMasked(p)
-				|| chart == null || chart.getProject() != p) return null;
+		if (!Gantt.drawingsEditable(p) || chart == null || chart.getProject() != p) return null;
 		var drawing = chart.getSelectedDrawing();
 		return drawing == null ? null : new Writable(p, chart, drawing);
 	}
@@ -91,7 +88,7 @@ final class GanttDrawingCommand {
 	/** Changes the colors of one drawing as a single undoable operation; false when nothing changed. */
 	static boolean applyColors(Project project, long drawingId, int lineColor, int fillColor) {
 		var store = project.findGanttDrawings();
-		if (store == null || project.isReadOnly()) return false;
+		if (store == null || !Gantt.drawingsEditable(project)) return false;
 		return project.runModelMutation(markApplied -> {
 			var current = store.find(drawingId);
 			if (current == null) return false;
@@ -196,7 +193,7 @@ final class GanttDrawingCommand {
 		var frame = manager.getCurrentFrame();
 		var selection = DocumentFrame.SelectionSnapshot.capture(frame.getActiveSpreadSheet(), java.util.List.of());
 		boolean changed = project.runModelMutation(markApplied -> {
-			if (project.getMutationState().revision() != rev || project.isReadOnly() || project.getCollaborationSession() != null) return false;
+			if (project.getMutationState().revision() != rev || !Gantt.drawingsEditable(project)) return false;
 			if (remove.isSelected()) {
 				var chosen = (GanttDrawing) choices.getSelectedItem();
 				if (chosen == null || store == null || store.find(chosen.id()) != chosen) return false;
@@ -226,8 +223,7 @@ final class GanttDrawingCommand {
 		var selection = DocumentFrame.SelectionSnapshot.capture(frame.getActiveSpreadSheet(), java.util.List.of());
 		boolean changed = p.runModelMutation(markApplied -> {
 			long task = drawn.task().getUniqueId();
-			if (p.isReadOnly() || p.getCollaborationSession() != null || PrivacyDisplayMode.isMasked(p)
-					|| drawn.task().isReadOnly() || p.findByUniqueId(task) != drawn.task()) return false;
+			if (!Gantt.drawingsEditable(p) || drawn.task().isReadOnly() || p.findByUniqueId(task) != drawn.task()) return false;
 			markApplied.run();
 			p.getGanttDrawings().add(p, kind, task, GanttDrawing.AnchorSide.START,
 					offset.getX(), offset.getY(), bounds.width, bounds.height, LINE_COLOR, FILL_COLOR, text);
