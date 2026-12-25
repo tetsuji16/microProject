@@ -51,7 +51,7 @@ final class MpoSidecarJson {
 		try {
 			javax.xml.parsers.DocumentBuilderFactory factory = MpoFileImporter.secureDocumentBuilderFactory();
 			org.w3c.dom.Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(projectXml));
-			org.w3c.dom.NodeList xmlTasks = document.getElementsByTagName("Task");
+			org.w3c.dom.NodeList xmlTasks = MspdiProjectBoundary.snapshot(document.getElementsByTagName("Task"));
 			java.util.Iterator<Task> modelTasks = MpoExternalPredecessors.localOutline(project, document, root);
 			for (int i = 0; i < xmlTasks.getLength() && modelTasks.hasNext(); i++) {
 				org.w3c.dom.Element xmlTask = (org.w3c.dom.Element) xmlTasks.item(i);

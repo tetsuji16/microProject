@@ -83,7 +83,7 @@ final class MpoAggregateAssignments {
 		if (aggregates.isEmpty()) return xml;
 		try {
 			var document = MspdiProjectBoundary.parseSecureDocument(xml);
-			var assignments = document.getElementsByTagNameNS("http://schemas.microsoft.com/project", "Assignment");
+			var assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS("http://schemas.microsoft.com/project", "Assignment"));
 			for (int i = 0; i < assignments.getLength(); i++) {
 				var element = (org.w3c.dom.Element) assignments.item(i);
 				var uid = direct(element, "UID");
@@ -193,7 +193,7 @@ final class MpoAggregateAssignments {
 		var marked = new HashSet<String>();
 		try {
 			var document = MspdiProjectBoundary.parseSecureDocument(xmlBytes);
-			var assignments = document.getElementsByTagNameNS("http://schemas.microsoft.com/project", "Assignment");
+			var assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS("http://schemas.microsoft.com/project", "Assignment"));
 			for (int i = 0; i < assignments.getLength(); i++) {
 				var element = (org.w3c.dom.Element) assignments.item(i);
 				boolean marker = false, phased = false;

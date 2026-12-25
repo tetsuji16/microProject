@@ -105,9 +105,10 @@ final class MpoViewStateJson {
 		JsonNode hidden = root.path("hiddenTaskUniqueIds");
 		if (requiredInt(root, "version") != 1 || !hidden.isArray())
 			throw new IOException("Invalid mpo visibility state");
+		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		for (JsonNode entry : hidden) {
 			long serializedId = integralLong(entry, "taskUid");
-			Task task = project.findByUniqueId(serializedId);
+			Task task = byUniqueId.get(Long.valueOf(serializedId));
 			if (task != null) task.setHiddenTask(true);
 		}
 	}

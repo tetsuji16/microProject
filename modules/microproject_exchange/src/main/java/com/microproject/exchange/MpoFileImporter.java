@@ -574,7 +574,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			throws Exception {
 		var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
 		String ns = root.getNamespaceURI();
-		var rows = root.getElementsByTagNameNS(ns, "Assignment");
+		var rows = MspdiProjectBoundary.snapshot(root.getElementsByTagNameNS(ns, "Assignment"));
 		var result = new java.util.HashMap<Long, java.util.List<String>>();
 		for (int i = 0; i < rows.getLength(); i++) {
 			var row = (org.w3c.dom.Element) rows.item(i);
@@ -586,7 +586,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			if (result.put(id, values) != null)
 				throw new IOException(Messages.getString("HistoricalFlat.protectedSchedule"));
 		}
-		var tasks = root.getElementsByTagNameNS(ns, "Task");
+		var tasks = MspdiProjectBoundary.snapshot(root.getElementsByTagNameNS(ns, "Task"));
 		for (int i = 0; i < tasks.getLength(); i++) {
 			var task = (org.w3c.dom.Element) tasks.item(i);
 			long id = Long.parseLong(MspdiProjectBoundary.childText(task, "UID", ns));

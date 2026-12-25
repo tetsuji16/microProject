@@ -517,12 +517,13 @@ final class MpoTaskExtensionsJson {
 		if (requiredInt(root, "version") != 1 || !tasks.isArray()) throw new IOException(invalidMessage);
 		java.util.HashSet<Long> seen = new java.util.HashSet<>();
 		int count = 0;
+		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		for (JsonNode node : tasks) {
 			if (++count > MAX_RECORD_COUNT) throw new IOException(tooManyMessage);
 			long serializedId = integralLong(node.path("taskUid"), "taskUid");
 			if (!seen.add(Long.valueOf(serializedId))) throw new IOException(duplicateMessage);
 			java.util.function.Consumer<Task> apply = reader.read(node);
-			Task task = project.findByUniqueId(serializedId);
+			Task task = byUniqueId.get(Long.valueOf(serializedId));
 			if (task == null) throw new IOException(unknownTaskMessage);
 			apply.accept(task);
 		}
@@ -543,12 +544,13 @@ final class MpoTaskExtensionsJson {
 		JsonNode tasks = root.path("tasks");
 		if (requiredInt(root, "version") != 1 || !tasks.isArray()) throw new IOException("Invalid mpo task split data");
 		int intervalCount = 0;
+		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		for (JsonNode taskNode : tasks) {
 			JsonNode uidNode = taskNode.path("taskUid");
 			JsonNode intervalsNode = taskNode.path("intervals");
 			long serializedId = integralLong(uidNode, "taskUid");
 			if (!intervalsNode.isArray()) throw new IOException("Invalid mpo task split record");
-			Task task = project.findByUniqueId(serializedId);
+			Task task = byUniqueId.get(Long.valueOf(serializedId));
 			if (task == null) throw new IOException("MPO task split references an unknown task");
 			NormalTask normalTask = task instanceof NormalTask normal ? normal : null;
 			if (normalTask == null && !intervalsNode.isEmpty()) throw new IOException("MPO task split references a non-normal task");
@@ -676,6 +678,7 @@ final class MpoTaskExtensionsJson {
 		java.util.ArrayList<AssignmentSplitReplacement> replacements = new java.util.ArrayList<>();
 		java.util.HashSet<Long> seen = new java.util.HashSet<>();
 		int gapCount = 0;
+		java.util.Map<Long, Assignment> byAssignmentId = assignmentsByUniqueId(project);
 		for (JsonNode node : assignments) {
 			long uid = integralLong(node.path("assignmentUid"), "assignmentUid");
 			long beforeDuration = integralLong(node.path("beforeDuration"), "beforeDuration");
@@ -683,7 +686,7 @@ final class MpoTaskExtensionsJson {
 			checkLevelingDurations(beforeDuration, generatedDuration);
 			if (uid <= 0L || !seen.add(Long.valueOf(uid)))
 				throw new IOException("Invalid or duplicate MPO assignment leveling identity");
-			Assignment assignment = findAssignmentByUniqueId(project, uid);
+			Assignment assignment = byAssignmentId.get(Long.valueOf(uid));
 			if (assignment == null) throw new IOException("MPO assignment leveling split references an unknown assignment uid=" + uid);
 			BaselineAssignmentProfile.Contour before = readContour(node.path("beforeContour"));
 			BaselineAssignmentProfile.Contour generated = readContour(node.path("generatedContour"));
@@ -721,16 +724,21 @@ final class MpoTaskExtensionsJson {
 			throw new IOException("Invalid or duplicate MPO assignment leveling identity");
 	}
 
-	static Assignment findAssignmentByUniqueId(Project project, long uniqueId) {
+	/** One pass over the outline, for callers that would otherwise search it per assignment. */
+	private static java.util.Map<Long, Assignment> assignmentsByUniqueId(Project project) {
+		java.util.Map<Long, Assignment> result = new java.util.HashMap<>();
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
-			Task task = (Task) tasks.next();
-			if (!(task instanceof NormalTask normalTask)) continue;
+			if (!(tasks.next() instanceof NormalTask normalTask)) continue;
 			for (Object value : normalTask.getAssignments()) {
 				Assignment assignment = (Assignment) value;
-				if (assignment.getUniqueId() == uniqueId) return assignment;
+				result.putIfAbsent(Long.valueOf(assignment.getUniqueId()), assignment);
 			}
 		}
-		return null;
+		return result;
+	}
+
+	static Assignment findAssignmentByUniqueId(Project project, long uniqueId) {
+		return assignmentsByUniqueId(project).get(Long.valueOf(uniqueId));
 	}
 
 	private record AssignmentSplitReplacement(Assignment assignment, AssignmentLevelingSplitState state) { }
