@@ -23,6 +23,7 @@ import java.util.Locale;
 
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.KeyStroke;
@@ -179,6 +180,39 @@ class ModernRibbonBackstageNavigationTest {
 	}
 
 	/** Issue #1723: Backstage page captions come from the Japanese bundle, never raw keys or internal defaults. */
+	/** A label resolver that gets a wrong key returns the key itself, which must never reach the user (#3257). */
+	@Test
+	void noPageShowsAResourceKeyInsteadOfItsText() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			MicroProjectTheme.installLight();
+			for (Locale locale : List.of(Locale.ROOT, Locale.JAPANESE)) {
+				JComponent backstage = openBackstage(locale);
+				for (String page : List.of("home", "new", "open", "info", "saveAs", "export", "account")) {
+					((AbstractButton) named(backstage, "officeBackstageNav-" + page)).doClick(0);
+					for (Component component : UiComponentWalker.flatten(named(backstage, "officeBackstagePage-" + page))) {
+						String text = component instanceof JLabel label ? label.getText()
+							: component instanceof AbstractButton button ? button.getText() : null;
+						if (text != null)
+							assertFalse(text.matches("[a-z]+[A-Za-z]*(\\.[A-Za-z]+)*|FileBackstage.*"),
+								locale + " " + page + " shows the key " + text);
+					}
+				}
+			}
+		});
+	}
+
+	@Test
+	void openPageShowsItsJapaneseHeadings() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			MicroProjectTheme.installLight();
+			JComponent backstage = openBackstage(Locale.JAPANESE);
+			((AbstractButton) named(backstage, "officeBackstageNav-open")).doClick(0);
+			List<String> texts = UiComponentWalker.flatten(named(backstage, "officeBackstagePage-open")).stream()
+				.filter(JLabel.class::isInstance).map(component -> ((JLabel) component).getText()).toList();
+			assertTrue(texts.containsAll(List.of("開く", "最近使ったアイテム")), texts.toString());
+		});
+	}
+
 	@Test
 	void infoAndOptionsPagesShowJapaneseCaptions() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
