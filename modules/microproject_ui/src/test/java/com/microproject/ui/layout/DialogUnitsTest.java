@@ -37,7 +37,6 @@ class DialogUnitsTest {
 	/** Dialog spacing follows a font change under the same look and feel (#3133). */
 	@Test
 	void unitsFollowTheCurrentButtonFont() {
-		Object saved = UIManager.get("Button.font");
 		JPanel panel = new JPanel(null);
 		try {
 			UIManager.put("Button.font", new Font(Font.DIALOG, Font.PLAIN, 12));
@@ -48,7 +47,7 @@ class DialogUnitsTest {
 			UIManager.put("Button.font", new Font(Font.DIALOG, Font.PLAIN, 12));
 			assertEquals(small, DialogUnits.horizontalToPixels(200, panel));
 		} finally {
-			UIManager.put("Button.font", saved);
+			UIManager.put("Button.font", null);
 		}
 	}
 }

@@ -298,7 +298,6 @@ class SpreadsheetGridBorderTest {
 			table.setGridColor(grid);
 			var cell = new JLabel("Verify the text wraps inside this small width");
 			cell.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 14));
-			var prior = UIManager.get("Table.cellNoFocusBorder");
 			try {
 				// The familiar padded theme and a theme with no normal padding
 				// must both leave enough room for the active stroke.
@@ -323,7 +322,7 @@ class SpreadsheetGridBorderTest {
 					assertEquals(new Insets(1, 1, 1, 1), cell.getInsets(), "unwrapped or editor border can replace renderer state");
 				}
 			} finally {
-				UIManager.put("Table.cellNoFocusBorder", prior);
+				UIManager.put("Table.cellNoFocusBorder", null);
 			}
 		});
 	}

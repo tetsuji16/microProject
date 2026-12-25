@@ -123,8 +123,6 @@ class LicenseDialogResourceTest {
 	void openSourceNoticesTakeTheirTextColorFromTheTheme() throws Exception {
 		URL url = getClass().getClassLoader().getResource("license/third-party/index.html");
 		SwingUtilities.invokeAndWait(() -> {
-			Object foreground = UIManager.get("Label.foreground");
-			Object background = UIManager.get("Panel.background");
 			try {
 				// A dark theme: any color written into the page would stay dark on the dark surface.
 				UIManager.put("Label.foreground", new ColorUIResource(0xEEEEEE));
@@ -138,8 +136,9 @@ class LicenseDialogResourceTest {
 				assertTrue(runs > 100, "text runs checked: " + runs);
 				assertEquals(List.of(), dark);
 			} finally {
-				UIManager.put("Label.foreground", foreground);
-				UIManager.put("Panel.background", background);
+				// Null uncovers the look and feel; putting its color back would hide every later theme.
+				UIManager.put("Label.foreground", null);
+				UIManager.put("Panel.background", null);
 			}
 		});
 	}
