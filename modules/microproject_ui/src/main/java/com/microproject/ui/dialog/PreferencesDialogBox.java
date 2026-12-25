@@ -31,6 +31,8 @@ import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
 
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.preference.GlobalPreferences.ScreenTipStyle;
+import com.microproject.ui.menu.ShortcutHints;
 import com.microproject.ui.view.gantt.MilestoneShapeChoice;
 import com.microproject.ui.shell.AutoSaveControl;
 import com.microproject.ui.util.ColorChoiceButton;
@@ -94,6 +96,17 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		JCheckBox taskBarTooltip = new JCheckBox(UsabilityStrings.text("preferences.taskBarTooltip"),
 				preferences.isShowTaskBarTooltip());
 		taskBarTooltip.setName("preferencesTaskBarTooltip");
+		record ScreenTipChoice(ScreenTipStyle style, String label) {
+			@Override public String toString() { return label; }
+		}
+		JComboBox<ScreenTipChoice> screenTipStyle = new JComboBox<>();
+		screenTipStyle.setName("preferencesScreenTipStyle");
+		for (ScreenTipStyle style : ScreenTipStyle.values()) {
+			ScreenTipChoice choice = new ScreenTipChoice(style,
+				UsabilityStrings.text("preferences.screenTipStyle." + style.name()));
+			screenTipStyle.addItem(choice);
+			if (style == preferences.getScreenTipStyle()) screenTipStyle.setSelectedItem(choice);
+		}
 		JCheckBox checkUpdates = UpdateChecker.isStoreDistribution() ? null
 				: new JCheckBox(UsabilityStrings.text("preferences.checkUpdates"), preferences.isCheckForUpdates());
 		String lightTheme = UsabilityStrings.text("preferences.themeLight");
@@ -159,6 +172,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		JPanel general = newCategoryForm();
 		addRow(general, UsabilityStrings.text("preferences.userName"), userName);
 		addRow(general, UsabilityStrings.text("preferences.theme"), theme);
+		addRow(general, UsabilityStrings.text("preferences.screenTipStyle"), screenTipStyle);
 		addRow(general, UsabilityStrings.text("preferences.font"), font);
 		addRow(general, UsabilityStrings.text("preferences.fontSize"), size);
 		if (checkUpdates != null) addRow(general, null, checkUpdates);
@@ -255,6 +269,8 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 			preferences.setUserName(userName.getText());
 			preferences.setShowRowLines(rowLines.isSelected());
 			preferences.setShowTaskBarTooltip(taskBarTooltip.isSelected());
+			preferences.setScreenTipStyle(((ScreenTipChoice) screenTipStyle.getSelectedItem()).style());
+			ShortcutHints.refreshScreenTips();
 			String previousFontFamily = preferences.getFontFamily();
 			int previousFontSize = preferences.getFontSize();
 			preferences.setFontFamily(fontFamilyOf(font.getSelectedItem(), systemFont));

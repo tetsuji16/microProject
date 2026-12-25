@@ -7110,6 +7110,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
+		// Microsoft Project: Alt+Shift+numpad * shows all tasks, that is, opens every outline level.
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MULTIPLY, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), "ExpandAllOutlineLevels",
+			new SpreadSheetDispatchAction("ExpandAllOutlineLevels") {
+				private static final long serialVersionUID = 1L;
+				@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
+					sheet.expandAllOutlineLevels();
+				}
+			});
 		// Microsoft Project: select the active column with Ctrl+Space or row with Shift+Space.
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "SelectColumn",
 			new SheetSelectionShortcut("SelectColumn", true, this::selectionShortcutSheet));

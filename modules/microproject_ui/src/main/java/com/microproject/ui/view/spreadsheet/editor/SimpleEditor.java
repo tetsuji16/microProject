@@ -97,7 +97,12 @@ public class SimpleEditor extends DefaultCellEditor   {
 				((AbstractDocument)component.getDocument()).setDocumentFilter(new FixedSizeFilter(width));
 			}
 			component.setHorizontalAlignment(FieldPresentation.horizontalAlignment(field));
-			if (value instanceof com.microproject.datatype.Duration || field.isDuration() || "Field.duration".equals(field.getId())
+			if (field.isWork()) {
+				// Before the duration case below: work is a Duration too, but a bare number is in the work unit (#3193).
+				Object rowObject = model.getObjectInRow(row);
+				useFormat = rowObject instanceof CanSupplyRateUnit && ((CanSupplyRateUnit)rowObject).isMaterial()
+					? DurationFormat.getNonTemporalWorkInstance() : DurationFormat.getWorkInstance();
+			} else if (value instanceof com.microproject.datatype.Duration || field.isDuration() || "Field.duration".equals(field.getId())
 					|| (modelField != null && (modelField.isDuration() || "Field.duration".equals(modelField.getId())))) {
 				// A few legacy task-sheet columns expose their storage type (Double)
 				// rather than Duration to JTable. Parse by field semantics so a bare
@@ -109,11 +114,6 @@ public class SimpleEditor extends DefaultCellEditor   {
 					if (rowObject instanceof com.microproject.model.task.NormalTask)
 						component.setText(field.getText(rowObject, model.getFieldContext()));
 				}
-			}
-			if (field.isWork()) {
-				Object rowObject = model.getObjectInRow(row);
-				if (rowObject instanceof CanSupplyRateUnit && ((CanSupplyRateUnit)rowObject).isMaterial())
-					useFormat = DurationFormat.getNonTemporalWorkInstance();
 			}
 		} else {		
 			if (value == null || value instanceof String ) 

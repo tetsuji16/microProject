@@ -76,7 +76,13 @@ class LegacyCcpmShiftedEditionSampleTest {
 			if (!name.equals("content.xml") && !name.equals("META-INF/manifest.xml"))
 				assertArrayEquals(bytes, after.get(name), name);
 		});
-		assertNineHoursEarlier(xml(before.get("content.xml")), xml(after.get("content.xml")));
+		// The corrected archive also drops the unused placeholder resource (#3153), except in the
+		// 77835ec9b editions, where that resource carries assignments.
+		boolean placeholderDropped = !edition.endsWith("77835ec9b");
+		var originalContent = xml(before.get("content.xml"));
+		if (placeholderDropped)
+			removeOnlyResource(originalContent);
+		assertNineHoursEarlier(originalContent, xml(after.get("content.xml")));
 
 		// Without the correction the original still opens shifted and is still warned about.
 		assertTrue(MidnightCrossingCalendars.isPresentIn(original.toString()));
@@ -101,7 +107,10 @@ class LegacyCcpmShiftedEditionSampleTest {
 		assertEquals(expectedTasks, tasks(fixed), "names, IDs, outline, durations and progress");
 		assertEquals(links(shifted), links(fixed));
 		assertFalse(links(fixed).isEmpty());
-		assertEquals(resources(shifted), resources(fixed));
+		var expectedResources = resources(shifted);
+		if (placeholderDropped)
+			assertTrue(expectedResources.removeIf(row -> row.endsWith(":未割り当て")));
+		assertEquals(expectedResources, resources(fixed));
 		assertEquals(expectedAssignments, assignments(fixed));
 		assertEquals(observations(shifted), observations(fixed));
 
@@ -178,6 +187,15 @@ class LegacyCcpmShiftedEditionSampleTest {
 	private static Element xml(byte[] bytes) throws Exception {
 		return DocumentBuilderFactory.newInstance().newDocumentBuilder()
 			.parse(new ByteArrayInputStream(bytes)).getDocumentElement();
+	}
+
+	private static void removeOnlyResource(Element project) {
+		var resources = project.getElementsByTagName("Resource");
+		assertEquals(1, resources.getLength());
+		var resource = resources.item(0);
+		var indentation = resource.getPreviousSibling();
+		resource.getParentNode().removeChild(indentation);
+		resource.getParentNode().removeChild(resource);
 	}
 
 	/** Same elements, attributes and text everywhere, except dates and times of day, nine hours apart. */
