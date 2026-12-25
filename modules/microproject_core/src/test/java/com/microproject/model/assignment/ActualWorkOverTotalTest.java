@@ -34,6 +34,7 @@ import com.microproject.datatype.Duration;
 import com.microproject.field.FieldContext;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.schedule.SchedulingType;
@@ -105,6 +106,31 @@ class ActualWorkOverTotalTest {
 		assertEquals(100 * HOUR, actual(task), "actual work");
 		assertEquals(100 * HOUR, work(first) + work(second), "work");
 		assertEquals(100D * HOUR * before / total, work(first), 1D, "share of the first resource");
+	}
+
+	/** Cost and material resources do no work, also where no assignment has any work to share by. */
+	@ParameterizedTest
+	@CsvSource({ "COST,false", "COST,true", "MATERIAL,false", "MATERIAL,true" })
+	void onlyWorkResourcesTakeTheActualWork(ResourceType.Kind kind, boolean noWork) throws Exception {
+		Project project = project(0, 0D);
+		var task = (NormalTask) project.getTasks().getFirst();
+		ResourceImpl other = project.getResourcePool().newResourceInstance();
+		other.setName("other");
+		other.setResourceTypeKind(kind);
+		var otherAssignment = AssignmentService.getInstance().newAssignment(task, other, 3D, 0L, this);
+		ResourceImpl worker = project.getResourcePool().newResourceInstance();
+		worker.setName("worker");
+		var workerAssignment = AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, this);
+		if (noWork) workerAssignment.setWork(0L, null);
+		project.recalculate();
+		double units = otherAssignment.getUnits();
+
+		Configuration.getFieldFromId("Field.actualWork").setText(task, "40h", new FieldContext());
+		project.recalculate();
+
+		assertEquals(40 * HOUR, actual(workerAssignment), "actual work of the worker");
+		assertEquals(40 * HOUR, actual(task), "actual work of the task");
+		assertEquals(units, otherAssignment.getUnits(), "units of the other resource");
 	}
 
 	private Project project(int resources, double percent) {
