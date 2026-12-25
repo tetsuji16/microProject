@@ -785,6 +785,89 @@ class CriticalChainServiceTest {
 		assertEquals(planned - consumed, buffer.remainingMillis(), "remaining");
 	}
 
+	/** A delayed assignment that no longer overlaps makes no link, least of all a backwards one (#3352). */
+	@Test
+	void delayedAssignmentThatNoLongerOverlapsMakesNoResourceLink() {
+		Fixture fixture = fixture();
+		ResourceImpl other = fixture.resource().getResourcePool().newResourceInstance();
+		other.setName("other");
+		NormalTask first = datedTask(fixture, "2030-06-03", "A");
+		first.setDuration(4L * HOUR);
+		var delayed = AssignmentService.getInstance().newAssignment(first, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(first, other, 1D, 0L, this);
+		NormalTask second = datedTask(fixture, "2030-06-03", "B");
+		AssignmentService.getInstance().newAssignment(second, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+		assertEquals(List.of(first.getUniqueId()), predecessorsInPreview(fixture, second), "overlapping");
+
+		delayed.setDelay(8L * HOUR);
+		first.markTaskAsNeedingRecalculation();
+		fixture.project().recalculate();
+		assertTrue(delayed.getStart() >= second.getEnd(), "the delayed assignment starts after B");
+
+		assertEquals(List.of(), predecessorsInPreview(fixture, second), "B");
+		assertEquals(List.of(), predecessorsInPreview(fixture, first), "A");
+	}
+
+	/** Dates that overlap do not conflict when the two calendars never work at the same time (#3352). */
+	@Test
+	void assignmentsOnCalendarsWithoutCommonHoursMakeNoResourceLink() throws Exception {
+		Fixture fixture = fixture();
+		NormalTask morning = datedTask(fixture, "2030-06-03", "morning");
+		NormalTask afternoon = datedTask(fixture, "2030-06-03", "afternoon");
+		morning.setWorkCalendar(shift(8, 12));
+		afternoon.setWorkCalendar(shift(13, 17));
+		AssignmentService.getInstance().newAssignment(morning, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(afternoon, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+		assertTrue(morning.getStart() < afternoon.getEnd() && afternoon.getStart() < morning.getEnd(), "dates overlap");
+
+		assertEquals(List.of(), predecessorsInPreview(fixture, afternoon));
+		assertEquals(List.of(), predecessorsInPreview(fixture, morning));
+	}
+
+	@Test
+	void resourceSweepSkipsAnAssignmentThatIsInItsSplitGap() {
+		var split = new CriticalChainService.ResourceInterval(0, 1L, 0L, 30L,
+			List.of(new CriticalChainService.Busy(0L, 10L), new CriticalChainService.Busy(20L, 30L)));
+		var inGap = new CriticalChainService.ResourceInterval(1, 2L, 10L, 20L);
+		var late = new CriticalChainService.ResourceInterval(2, 3L, 25L, 40L);
+
+		assertEquals(List.of(new CriticalChainService.ResourceLink(0, 2, 1L, 3L)),
+			CriticalChainService.resourceLinks(new CriticalChainService.ResourceConstraints(List.of(List.of(split, inGap, late)))));
+	}
+
+	/** Material and cost resources are not occupied in time (#3352). */
+	@ParameterizedTest
+	@ValueSource(ints = { ResourceType.MATERIAL, ResourceType.WORK })
+	void onlyWorkResourcesConstrainEachOther(int type) {
+		Fixture fixture = fixture();
+		fixture.resource().setResourceType(type);
+		NormalTask first = datedTask(fixture, "2030-06-03", "A");
+		NormalTask second = datedTask(fixture, "2030-06-03", "B");
+		AssignmentService.getInstance().newAssignment(first, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+
+		assertEquals(type == ResourceType.WORK ? List.of(first.getUniqueId()) : List.of(),
+			predecessorsInPreview(fixture, second));
+	}
+
+	private static List<Long> predecessorsInPreview(Fixture fixture, NormalTask task) {
+		return new CriticalChainService().preview(fixture.project(), List.of(fixture.resource()))
+			.resourcePredecessors().getOrDefault(Long.valueOf(task.getUniqueId()), List.of());
+	}
+
+	private static WorkingCalendar shift(int from, int to) throws Exception {
+		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(from), WorkingHours.hourTime(to));
+		WorkDay day = new WorkDay();
+		day.setWorkingHours(hours);
+		calendar.setWeekDays(day);
+		return calendar;
+	}
+
 	private Fixture fixture() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("ccpm-test", undo);
