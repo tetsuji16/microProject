@@ -22,6 +22,7 @@ import java.util.ResourceBundle;
 import javax.swing.AbstractButton;
 import javax.swing.JDialog;
 import javax.swing.JList;
+import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
@@ -35,6 +36,9 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.review.ScreenPicture;
+import com.microproject.ui.view.views.ChartView;
+import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -337,6 +341,68 @@ class ReportChartRibbonGuiAcceptanceTest {
 			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 					.filter(listener -> listener == frame).count());
 		});
+	}
+
+	@Test
+	void assignedResourceNameFitsAndStaysInPlaceInBothCharts() throws Exception {
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		var project = filterProject("legend");
+		var worker = project.getResourcePool().getResourceList().getFirst();
+		worker.setName("Engineering team (external)");
+		var task = project.createScriptedTask();
+		task.setName("Assigned task");
+		AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, this);
+		project.recalculate();
+		showProject(project);
+		var robot = new GuiRobot();
+		var frame = onEdt(manager::getCurrentFrame);
+		for (String command : List.of("RibbonCharts", "RibbonHistogram")) {
+			selectRibbonTab(robot, "ReportRibbonTask");
+			clickCommand(robot, command);
+			ChartView chart = onEdt(() -> command.equals("RibbonCharts") ? frame.getChartView() : frame.getHistogramView());
+			GuiAcceptanceSupport.await(() -> onEdt(chart::isShowing), "the chart did not open");
+			SwingUtilities.invokeAndWait(() -> checkAssignmentMarker(chart, task, worker));
+		}
+	}
+
+	/** Exercise the same cached tree before, during and after selection; do not ask the renderer to remeasure it. */
+	private static void checkAssignmentMarker(ChartView chart, com.microproject.model.task.NormalTask task,
+			com.microproject.model.resource.Resource worker) {
+		JTree tree = showing(chart, JTree.class);
+		var taskNode = com.microproject.node.NodeFactory.getInstance().createNode(task);
+		var empty = new SelectionNodeEvent(chart, SelectionNodeEvent.SELECTION_CHANGED, List.of(), null, null);
+		var selected = new SelectionNodeEvent(chart, SelectionNodeEvent.SELECTION_CHANGED,
+				List.of(taskNode), taskNode, null);
+		chart.selectionChanged(empty);
+		var path = java.util.stream.IntStream.range(0, tree.getRowCount()).mapToObj(tree::getPathForRow)
+				.filter(p -> p.getLastPathComponent() instanceof com.microproject.ui.view.model.cache.GraphicNode n
+						&& n.getNode().getImpl() == worker).findFirst().orElseThrow();
+		var bounds = tree.getPathBounds(path);
+		var before = paintedName(tree, worker.getName());
+		assertTrue(tree.getVisibleRect().contains(before), "fixture must have room for the name");
+		for (var state : List.of(selected, empty, selected)) {
+			chart.selectionChanged(state);
+			var label = (javax.swing.JLabel) tree.getCellRenderer().getTreeCellRendererComponent(tree,
+					path.getLastPathComponent(), tree.isPathSelected(path), tree.isExpanded(path), true,
+					tree.getRowForPath(path), false);
+			assertEquals(state == selected, label.getIcon() == com.microproject.ui.view.IconManager.getIcon("greenCircle"),
+					"the marker follows the selected task");
+			assertEquals(before, paintedName(tree, worker.getName()), "the painted name must not shift");
+			assertEquals(bounds, tree.getPathBounds(path), "the row width must not depend on its marker");
+		}
+	}
+
+	private static java.awt.Rectangle paintedName(JTree tree, String name) {
+		var texts = ScreenPicture.of(tree, 1).texts();
+		var painted = texts.stream().filter(text -> text.text().equals(name)).findFirst()
+				.orElseThrow(() -> new AssertionError("Missing complete name; painted " + texts.stream()
+						.map(ScreenPicture.Text::text).toList()));
+		assertEquals(painted.ink(), painted.visible(), "all the glyphs must fit the cached row");
+		return painted.ink();
 	}
 
 	@Test
