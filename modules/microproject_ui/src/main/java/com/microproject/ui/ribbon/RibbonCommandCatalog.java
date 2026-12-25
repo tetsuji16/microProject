@@ -186,7 +186,7 @@ final class RibbonCommandCatalog {
 			"RibbonGantt", "RibbonTrackingGantt", "RibbonTaskSheet", "RibbonNetwork", "RibbonWBS", "RibbonResources", "RibbonRBS",
 			"RibbonTimeline", "RibbonCalendarView", "RibbonProjects", "RibbonTaskUsageDetail", "RibbonResourceUsageDetail", "RibbonDetails", "RibbonDetailsViewPicker", "RibbonTaskForm", "RibbonTaskDetailsForm", "RibbonResourceForm", "RibbonReportDetailGantt", "RibbonNoTextNoSubWindow",
 			"RibbonArrangeAll", "RibbonHighlight", "RibbonChooseFilter", "RibbonChooseSort", "RibbonChooseGroup", "RibbonZoomIn", "RibbonZoomOut", "RibbonZoomEntireProject", "RibbonZoomSelectedTasks", "RibbonCCPMNetwork", "RibbonPrivacyMask",
-			"RibbonTeamPlanner", "RibbonTimescaleGallery", "RibbonSwitchWindows");
+			"RibbonTeamPlanner", "RibbonTimescaleGallery", "RibbonSwitchWindows", "RibbonViewBar");
 		register(result, CommandScope.FORMAT, FORMAT,
 			"RibbonToggleProgressLine", "RibbonLabelResourceNames", "RibbonLabelTaskName", "RibbonGridlines",
 			"RibbonToggleCriticalChain", "RibbonTimescale", "RibbonBarStyles", "RibbonTextStyles", "RibbonLayout", "RibbonGanttDrawings",

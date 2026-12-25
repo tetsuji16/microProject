@@ -406,7 +406,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 				g.drawRect(x + 1, y + 1, width - 2, cellHeight - 2);
 				g.setStroke(gridStroke); // the days after today keep the thin grid lines
 			}
-			g.setColor(currentMonth ? FlatUiSupport.tableForeground() : FlatUiSupport.disabledForeground());
+			g.setColor(currentMonth ? FlatUiSupport.tableForeground() : FlatUiSupport.secondaryForeground());
 			Font dayFont = g.getFont();
 			g.setFont(styled(dayFont, CalendarViewSettings.TextItem.DAY_NUMBERS));
 			g.drawString(Integer.toString(day.getDayOfMonth()), x + 7, y + 17);
@@ -421,7 +421,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 			if (!companionDay.isEmpty()) {
 				Font baseFont = g.getFont();
 				g.setFont(baseFont.deriveFont(Math.max(9F, baseFont.getSize2D() - 2F)));
-				g.setColor(FlatUiSupport.disabledForeground());
+				g.setColor(FlatUiSupport.secondaryForeground());
 				g.drawString(companionDay, x + 7, y + 31);
 				g.setFont(baseFont);
 				taskCardTop = 38;
@@ -447,7 +447,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 						new Rectangle(bounds.x + bounds.width - 22, bounds.y, 22, bounds.height)));
 				}
 			}
-			if (onDay.size() > visible) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString(moreLabel(onDay.size() - visible), x + 7, y + cellHeight - 9); }
+			if (onDay.size() > visible) { g.setColor(FlatUiSupport.secondaryForeground()); g.drawString(moreLabel(onDay.size() - visible), x + 7, y + cellHeight - 9); }
 		}
 
 		private List<Task> tasksOn(LocalDate day) {

@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.timescale;
 
+import com.microproject.util.DateTime;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -183,7 +184,7 @@ public final class CalendarUtil {
 	public static String toString(long epochMillis) {
 		DateTimeFormatter formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
 				.withLocale(Locale.getDefault()).withZone(ZoneId.systemDefault());
-		return formatter.format(Instant.ofEpochMilli(epochMillis));
+		return DateTime.withPlainSpaces(formatter.format(Instant.ofEpochMilli(epochMillis)));
 	}
 
 	public static long toLongTime(double time) {
