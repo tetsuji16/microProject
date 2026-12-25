@@ -294,7 +294,8 @@ class MpoFileImporterTest {
 		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
 		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
 		a.recalculate(); b.recalculate();
-		long targetStart = target.getStart();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		long savedForeignStart = foreign.getStart(), savedForeignFinish = foreign.getEnd();
 		Path saved = dir.resolve("B.mpo"), padded = dir.resolve("padded.mpo");
 		saveExternalModel(b, saved);
 		byte[] dates = readEntries(Files.readAllBytes(saved)).get(MpoExternalPredecessors.DATES_ENTRY);
@@ -302,15 +303,35 @@ class MpoFileImporterTest {
 		java.util.Arrays.fill(spaces, dates.length, spaces.length, (byte) ' ');
 		MpoArchives.rewrite(saved, padded, MpoExternalPredecessors.DATES_ENTRY, spaces);
 		if (extra > 0) {
+			byte[] original = Files.readAllBytes(padded);
+			Project other = opened.open(projectForRoundTrip());
+			Task otherTask = firstTask(other);
+			otherTask.setName("Keep this document");
+			long otherStart = otherTask.getStart(), otherFinish = otherTask.getEnd();
 			Exception refusal = assertThrows(Exception.class, () -> load(padded.toFile()));
 			Throwable cause = refusal;
 			while (cause.getCause() != null) cause = cause.getCause();
 			assertEquals(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause.getMessage());
+			assertArrayEquals(original, Files.readAllBytes(padded));
+			assertEquals("Keep this document", otherTask.getName());
+			assertEquals(otherStart, otherTask.getStart());
+			assertEquals(otherFinish, otherTask.getEnd());
 			return;
 		}
 		Project reloaded = load(padded.toFile());
-		reloaded.recalculate();
-		assertEquals(targetStart, findByName(reloaded, "Target").getStart());
+		for (int pass = 0; pass < 2; pass++) {
+			if (pass == 1) reloaded.recalculate();
+			Task reopenedTarget = findByName(reloaded, "Target");
+			var external = reloaded.getTaskList().stream().filter(Task::isExternal).toList();
+			assertEquals(1, external.size());
+			Task predecessor = external.getFirst();
+			assertEquals(savedForeignStart, predecessor.getStart());
+			assertEquals(savedForeignFinish, predecessor.getEnd());
+			assertEquals(targetStart, reopenedTarget.getStart());
+			assertEquals(targetFinish, reopenedTarget.getEnd());
+			assertEquals(1, reopenedTarget.getPredecessorList().size());
+			assertNotNull(reopenedTarget.getPredecessorList().findLeft(predecessor));
+		}
 	}
 
 	/** Issue #2454: an external predecessor that finishes before this project's start cannot pull the successor before it. */
