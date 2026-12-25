@@ -63,6 +63,7 @@ import javax.swing.JToolBar;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.WindowConstants;
 
+import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.menu.resource.MissingListenerException;
 
 import com.microproject.ui.theme.ThemeColor;
@@ -500,20 +501,15 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 	}
 
 	protected void toggleLeftView(){
-		if (!isReport() && document instanceof GraphPageable gp){
-			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
-			gp.getRenderer().getParams().setLeftPartVisible(!visible);
-			if (visible) gp.getRenderer().getParams().setRightPartVisible(true);
-			pageIndex=0;
-			updateButtons();
-			update();
-		}
+		toggleView(true);
 	}
 	protected void toggleRightView(){
+		toggleView(false);
+	}
+	private void toggleView(boolean table){
 		if (!isReport() && document instanceof GraphPageable gp){
-			boolean visible=gp.getRenderer().getParams().isRightPartVisible();
-			gp.getRenderer().getParams().setRightPartVisible(!visible);
-			if (visible) gp.getRenderer().getParams().setLeftPartVisible(true);
+			GraphParams params=gp.getRenderer().getParams();
+			gp.setPartVisible(table, !(table?params.isLeftPartVisible():params.isRightPartVisible()));
 			pageIndex=0;
 			updateButtons();
 			update();
@@ -522,6 +518,7 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 
 	protected void updateButtons(){
 		if (!isReport() && document instanceof GraphPageable gp){
+			if (pageSetup!=null) pageSetup.showPartSelection();
 
 			boolean visible=gp.getRenderer().getParams().isLeftPartVisible();
 			List<?> buttons = menuManager.getToolBarFactory().getButtonsFromId("PrintPreviewLeftView");
