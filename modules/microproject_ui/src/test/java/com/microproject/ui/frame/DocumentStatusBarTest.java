@@ -13,6 +13,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.lang.reflect.Proxy;
 import javax.swing.JLabel;
+import java.awt.event.KeyEvent;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import com.microproject.exchange.MpoFileImporter;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.ui.view.views.BaseView;
@@ -170,16 +183,16 @@ class DocumentStatusBarTest {
 		DocumentStatusBar bar = new DocumentStatusBar();
 		bar.setZoom(3, 9);
 		bar.setSelectedCount(7);
-		assertTrue(bar.getComponent(0).isVisible());
-		assertTrue(bar.getComponent(1).isVisible());
-		assertTrue(bar.getComponent(2).isVisible());
+		assertTrue(bar.items().getComponent(1).isVisible());
+		assertTrue(bar.items().getComponent(2).isVisible());
+		assertTrue(bar.items().getComponent(3).isVisible());
 	}
 
 	@Test
 	void modeLabelResolvesLocalizedModeText() {
 		DocumentStatusBar bar = new DocumentStatusBar();
 		bar.setMode("StatusBar.Ready");
-		assertTrue(bar.getComponent(2).isVisible());
+		assertTrue(bar.items().getComponent(3).isVisible());
 	}
 
 	@Test
@@ -188,17 +201,19 @@ class DocumentStatusBarTest {
 			DocumentStatusBar bar = new DocumentStatusBar();
 			bar.setMessage("before history");
 			JLabel notice = bar.historyFeedbackLabel();
-			JLabel indicator = (JLabel) bar.getComponent(4);
+			JLabel indicator = (JLabel) bar.items().getComponent(5);
 			assertEquals(Messages.getString("StatusBar.ExtendTaskSelection"), indicator.getText());
 			assertTrue(!indicator.isVisible());
 			bar.setSize(1600, 60);
 			bar.doLayout();
+			bar.items().doLayout();
 			var original = notice.getBounds();
 			for (boolean active : new boolean[] { true, false }) {
 				bar.setTaskCellExtensionVisible(active);
 				bar.doLayout();
+			bar.items().doLayout();
 				assertEquals(active, indicator.isVisible());
-				assertEquals(notice, bar.getComponent(2));
+				assertEquals(notice, bar.items().getComponent(3));
 				assertTrue(notice.isVisible());
 				assertEquals(original, notice.getBounds());
 				assertEquals("before history", notice.getText());
@@ -314,7 +329,7 @@ class DocumentStatusBarTest {
 			});
 			HeadlessDocumentFixture.onEdt(() -> {
 				assertEquals("First", fx.project.getTaskList().getFirst().getName());
-				assertFalse(fx.frame.statusBar.getComponent(3).isVisible());
+				assertFalse(fx.frame.statusBar.items().getComponent(4).isVisible());
 			});
 		}
 	}
@@ -322,7 +337,7 @@ class DocumentStatusBarTest {
 	@Test
 	void taskGuideTracksRealInsertAndHistoryWithoutReplacingWarnings() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
-			JLabel guide = (JLabel) fx.frame.statusBar.getComponent(3);
+			JLabel guide = (JLabel) fx.frame.statusBar.items().getComponent(4);
 			boolean dirty = fx.project.isDirty();
 			HeadlessDocumentFixture.onEdt(() -> {
 				assertTrue(guide.isVisible());
@@ -333,7 +348,7 @@ class DocumentStatusBarTest {
 				fx.frame.statusBar.setMessage("warning");
 				fx.frame.activateTaskSheetView();
 				assertTrue(guide.isVisible());
-				assertEquals("warning", ((JLabel) fx.frame.statusBar.getComponent(2)).getText());
+				assertEquals("warning", ((JLabel) fx.frame.statusBar.items().getComponent(3)).getText());
 				assertEquals(dirty, fx.project.isDirty());
 			});
 			fx.undo.clear();
@@ -351,7 +366,7 @@ class DocumentStatusBarTest {
 	void taskGuideExcludesResourcesReadOnlyAndPopulatedProjects() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture()) {
 			HeadlessDocumentFixture.onEdt(() -> {
-				JLabel guide = (JLabel) fx.frame.statusBar.getComponent(3);
+				JLabel guide = (JLabel) fx.frame.statusBar.items().getComponent(4);
 				fx.frame.activateResourceView();
 				assertFalse(guide.isVisible());
 				fx.project.setReadOnly(true);
@@ -360,7 +375,7 @@ class DocumentStatusBarTest {
 			});
 		}
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Existing")) {
-			HeadlessDocumentFixture.onEdt(() -> assertFalse(fx.frame.statusBar.getComponent(3).isVisible()));
+			HeadlessDocumentFixture.onEdt(() -> assertFalse(fx.frame.statusBar.items().getComponent(4).isVisible()));
 		}
 	}
 
@@ -368,11 +383,113 @@ class DocumentStatusBarTest {
 	void clearingSelectionResetsStatusBarCount() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Task")) {
 			fx.select(fx.task(0));
-			JLabel selectionLabel = (JLabel) fx.frame.statusBar.getComponent(1);
+			JLabel selectionLabel = (JLabel) fx.frame.statusBar.items().getComponent(2);
 			assertTrue(selectionLabel.getText().contains("1"));
 			HeadlessDocumentFixture.onEdt(() -> fx.sheet().clearSelection());
 			assertTrue(selectionLabel.getText().contains("0"), selectionLabel.getText());
 		}
 	}
 
+
+	@Test
+	void newTaskModeFollowsAChangeMadeElsewhereInEveryWindow() throws Exception {
+		try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Existing")) {
+			SwingUtilities.invokeAndWait(() -> {
+				DocumentFrame second = new DocumentFrame(fixture.manager, fixture.project, "second");
+				second.activateGanttView();
+				JButton button = fixture.frame.statusBar.newTaskModeButton();
+				assertTrue(button.isVisible());
+				assertEquals(DocumentStatusBar.formatNewTaskMode(false), button.getText());
+				// The Project Information checkbox writes through this field.
+				Configuration.getFieldFromId("Field.newTasksManual").setValue(fixture.project, this, Boolean.TRUE);
+				assertEquals(DocumentStatusBar.formatNewTaskMode(true), button.getText());
+				assertEquals(button.getText(), second.statusBar.newTaskModeButton().getText());
+				assertEquals(button.getText(), button.getAccessibleContext().getAccessibleName());
+				choose(second.statusBar, false);
+				assertFalse(fixture.project.isNewTasksManual());
+				assertEquals(DocumentStatusBar.formatNewTaskMode(false), button.getText());
+				second.cleanUp();
+			});
+		}
+	}
+
+	@Test
+	void choosingAModeAffectsOnlyTasksAddedAfterwards() throws Exception {
+		try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Existing")) {
+			SwingUtilities.invokeAndWait(() -> {
+				NormalTask existing = fixture.task(0);
+				long start = existing.getStart();
+				long finish = existing.getEnd();
+				boolean couldUndo = fixture.undo.canUndo();
+				fixture.project.setGroupDirty(false);
+				choose(fixture.frame.statusBar, true);
+				assertTrue(fixture.project.isGroupDirty(), "changing the option is an edit");
+				assertEquals(couldUndo, fixture.undo.canUndo(), "as in Project Information, not an undo step");
+				Task added = (Task) fixture.project.createLocalTaskNode(null).getImpl();
+				fixture.project.recalculate();
+				assertTrue(added.isManuallyScheduled());
+				assertFalse(existing.isManuallyScheduled());
+				assertEquals(start, existing.getStart());
+				assertEquals(finish, existing.getEnd());
+				choose(fixture.frame.statusBar, false);
+				assertFalse(((Task) fixture.project.createLocalTaskNode(null).getImpl()).isManuallyScheduled());
+				assertTrue(added.isManuallyScheduled());
+			});
+		}
+	}
+
+	@Test
+	void chosenModeSurvivesSavingAndReopening() throws Exception {
+		try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Existing")) {
+			SwingUtilities.invokeAndWait(() -> choose(fixture.frame.statusBar, true));
+			ByteArrayOutputStream saved = new ByteArrayOutputStream();
+			assertTrue(new MpoFileImporter().saveProject(fixture.project, saved));
+			Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
+			assertTrue(reopened.isNewTasksManual());
+			SwingUtilities.invokeAndWait(() -> {
+				DocumentStatusBar status = new DocumentStatusBar();
+				status.showNewTaskMode(reopened);
+				assertEquals(DocumentStatusBar.formatNewTaskMode(true), status.newTaskModeButton().getText());
+			});
+		}
+	}
+
+	@Test
+	void readOnlyProjectCannotSwitchTheMode() throws Exception {
+		try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Existing")) {
+			SwingUtilities.invokeAndWait(() -> {
+				fixture.project.setReadOnly(true);
+				DocumentStatusBar status = fixture.frame.statusBar;
+				status.showNewTaskMode(fixture.project);
+				assertFalse(status.newTaskModeButton().isEnabled());
+				assertEquals(Messages.getString("StatusBar.NewTasks.ReadOnlyTooltip"),
+					status.newTaskModeButton().getToolTipText());
+				choose(status, true);
+				assertFalse(fixture.project.isNewTasksManual());
+			});
+		}
+	}
+
+	@Test
+	void newTaskModeButtonIsKeyboardOperableAndKeepsItsWidth() throws Exception {
+		try (HeadlessDocumentFixture fixture = new HeadlessDocumentFixture("Existing")) {
+			SwingUtilities.invokeAndWait(() -> {
+				DocumentStatusBar status = fixture.frame.statusBar;
+				JButton button = status.newTaskModeButton();
+				assertTrue(button.isFocusable());
+				assertEquals("openMenu", button.getInputMap(JComponent.WHEN_FOCUSED)
+					.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)));
+				int width = button.getPreferredSize().width;
+				JPopupMenu menu = status.newTaskModeMenu();
+				assertEquals(2, menu.getComponentCount());
+				assertTrue(((JRadioButtonMenuItem) menu.getComponent(1)).isSelected());
+				choose(status, true);
+				assertEquals(width, button.getPreferredSize().width);
+			});
+		}
+	}
+
+	private static void choose(DocumentStatusBar status, boolean manual) {
+		((JRadioButtonMenuItem) status.newTaskModeMenu().getComponent(manual ? 0 : 1)).doClick(0);
+	}
 }

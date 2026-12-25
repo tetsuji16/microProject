@@ -2965,7 +2965,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			DocumentStatusBar status = UiComponentWalker.flatten(window).stream()
 				.filter(DocumentStatusBar.class::isInstance).map(DocumentStatusBar.class::cast)
 				.filter(DocumentStatusBar::isShowing).findFirst().orElseThrow();
-			String zoom = ((javax.swing.JLabel) status.getComponent(0)).getText();
+			String zoom = status.zoomLabel().getText();
 			assertTrue(zoom.contains(">") || zoom.contains("＞"), "status must show the hierarchy: " + zoom);
 			assertFalse(zoom.matches(".*\\([0-9]+/[0-9]+.*"), "status must omit the position: " + zoom);
 		});

@@ -308,13 +308,13 @@ class SpreadsheetGridBorderTest {
 					Border active = CellUtility.withRowGridOverlay(table, FlatUiSupport.spreadsheetActiveCellBorder());
 					int reserved = Math.max(padding, 1);
 					Insets stable = new Insets(reserved, reserved, reserved, reserved);
-					cell.setBorder(CellUtility.wrappedLayoutBorder(cell, normal));
+					cell.setBorder(CellUtility.stableLayoutBorder(cell, normal));
 					assertEquals(stable, cell.getInsets());
 					int plainHeight = WrappedCellLabel.height(cell, 99, java.util.Locale.ENGLISH);
 					assertTrue(plainHeight > 0);
 					assertEquals(grid.getRGB(), paintedBorder(cell).getRGB(20, 19));
 
-					cell.setBorder(CellUtility.wrappedLayoutBorder(cell, active));
+					cell.setBorder(CellUtility.stableLayoutBorder(cell, active));
 					assertEquals(stable, cell.getInsets());
 					assertEquals(plainHeight, WrappedCellLabel.height(cell, 99, java.util.Locale.ENGLISH));
 					assertEquals(FlatUiSupport.spreadsheetActiveCellBorderColor().getRGB(), paintedBorder(cell).getRGB(0, 0));
