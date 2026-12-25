@@ -111,6 +111,8 @@ public class MSPDISerializer {
     
     
 	private boolean mppExport;
+	/** Whether an XML file of its own is written, which says a material's type as an MPP does (#3382). */
+	private boolean standaloneXml;
 
 	public static MSPDISerializer forMppExport() {
 		var serializer = new MSPDISerializer();
@@ -125,7 +127,7 @@ public class MSPDISerializer {
     		ProjectFile projectFile=(ProjectFile)transformedParent;
     		ResourceImpl resource=(ResourceImpl)child;
     		org.mpxj.Resource resourceData=projectFile.addResource();
-			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport ? projectFile : null);
+			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport || standaloneXml ? projectFile : null);
     		            
             transformationMap.put(resource,resourceData);
             return resourceData;
@@ -168,7 +170,7 @@ public class MSPDISerializer {
                         
                         ResourceAssignment assignmentData=taskData.addResourceAssignment(resourceData);
                         if (s==Snapshottable.CURRENT.intValue()){
-							boolean material = mppExport && r.getResourceTypeKind()
+							boolean material = (mppExport || standaloneXml) && r.getResourceTypeKind()
 								== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
 							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1] || material);
 							exportedAssignments.put(assignmentData, assignment);
@@ -550,7 +552,14 @@ public class MSPDISerializer {
 
 	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {
 		if (standaloneMspdi) validateMspdiDependencyLags(project);
-		ProjectFile data = serializeProject(project, false, !standaloneMspdi);
+		standaloneXml = standaloneMspdi;
+		ProjectFile data;
+		try {
+			data = serializeProject(project, false, !standaloneMspdi);
+		} finally {
+			standaloneXml = false;
+		}
+		if (standaloneMspdi) writeConsumedMaterial();
 		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		if (standaloneMspdi)
 			MspdiSplitWorkProjection.applyAll(exportedAssignments, splitWork);
@@ -567,6 +576,18 @@ public class MSPDISerializer {
 			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop(), data);
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
+	}
+
+	/** A native file keeps material progress in its dates alone; other programs read the consumed quantity. */
+	private void writeConsumedMaterial() {
+		for (Map.Entry<ResourceAssignment, Assignment> exported : exportedAssignments.entrySet()) {
+			if (!exported.getValue().getResource().isMaterial()) continue;
+			ResourceAssignment target = exported.getKey();
+			double total = target.getWork().getDuration();
+			double actual = total * exported.getValue().getPercentComplete();
+			target.setActualWork(org.mpxj.Duration.getInstance(actual, org.mpxj.TimeUnit.HOURS));
+			target.setRemainingWork(org.mpxj.Duration.getInstance(total - actual, org.mpxj.TimeUnit.HOURS));
+		}
 	}
 
 	static void validateMspdiDependencyLags(Project project) throws IOException {

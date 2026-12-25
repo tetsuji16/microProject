@@ -109,6 +109,7 @@ public class MspImporter {
 	public void setStandaloneMpo(boolean standaloneMpo) { this.standaloneMpo = standaloneMpo; }
 
 	private MspdiProjectBoundary.Declarations rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
+	private boolean rawScheduleFromOmitted;
 	private final List<String> importWarnings = new ArrayList<>();
 	private final java.util.Map<Long, com.microproject.exchange.LegacyCcpmAggregatePreview.AssignmentRow> legacyRows = new java.util.HashMap<>();
 	private java.util.Map<Long, Long> legacyOriginalIds = java.util.Map.of();
@@ -335,8 +336,15 @@ public class MspImporter {
 					importWarnings.add("Cannot retain optional MPP view and work streams: " + ex.getMessage());
 				}
 			}
+			applyScheduleFromDefault();
 			state.setMpxProjectFile(mpxProjectFile);
 		}
+	}
+
+	/** The MSPDI schema's default for ScheduleFromStart is true; MPXJ reads a missing element as false (#3383). */
+	private void applyScheduleFromDefault() {
+		if (rawScheduleFromOmitted)
+			mpxProjectFile.getProjectProperties().setScheduleFrom(org.mpxj.ScheduleFrom.START);
 	}
 
 	private void parseWorkbook(byte[] data) throws Exception {
@@ -352,6 +360,7 @@ public class MspImporter {
 				}
 				reader = workbookReader;
 				mpxProjectFile = converted.projectFile();
+				applyScheduleFromDefault();
 				state.setMpxProjectFile(mpxProjectFile);
 			}
 		}
@@ -372,6 +381,7 @@ public class MspImporter {
 		mppSource = null;
 		nativeLinkOnly = Map.of();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
+		rawScheduleFromOmitted = false;
 		mpxProjectFile = null;
 		nativeProject = null;
 		reader = null;
@@ -398,6 +408,7 @@ public class MspImporter {
 	private void applyRawMspdiData(byte[] xml) throws Exception {
 		RawMspdiData rawData = parseRawMspdiData(xml);
 		rawProjectBoundary = rawData.projectBoundary();
+		rawScheduleFromOmitted = rawData.scheduleFromOmitted();
 		state.setRawMspdiAssignmentWork(rawData.assignmentWork());
 		state.setRawMspdiAssignmentBaselineWork(rawData.assignmentBaselineWork());
 		state.setRawMspdiAssignmentBaselineCost(rawData.assignmentBaselineCost());
@@ -466,7 +477,7 @@ public class MspImporter {
 		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows,
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates,
 		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments,
-		Set<Long> variableRateAssignments, List<String> droppedAssignmentFieldIds) { }
+		Set<Long> variableRateAssignments, List<String> droppedAssignmentFieldIds, boolean scheduleFromOmitted) { }
 
 	private RawMspdiData parseRawMspdiData(byte[] xml)
 			throws Exception {
@@ -675,7 +686,8 @@ public class MspImporter {
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
 			Map.copyOf(resourceRates), Map.copyOf(rateRows), Map.copyOf(materialRates), Map.copyOf(materialAssignments),
-			Set.copyOf(variableRateAssignments), droppedAssignmentFieldIds);
+			Set.copyOf(variableRateAssignments), droppedAssignmentFieldIds,
+			MspdiProjectBoundary.childText(document.getDocumentElement(), "ScheduleFromStart", namespace) == null);
 	}
 
 	private static Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow> readMspdiRateRows(
