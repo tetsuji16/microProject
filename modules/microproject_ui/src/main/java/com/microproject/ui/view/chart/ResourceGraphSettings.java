@@ -117,7 +117,7 @@ public final class ResourceGraphSettings implements ViewSettingsState {
 
 	/** The four items of ResourceGraphBarStyles: Overallocated/Allocated for the filtered resources and for the resource. */
 	public enum Item {
-		OVERALLOCATED_FILTERED(ShowAs.LINE, 0xC00000),
+		OVERALLOCATED_FILTERED(ShowAs.STEP_LINE, 0xC00000),
 		ALLOCATED_FILTERED(ShowAs.BAR, 0x70AD47),
 		OVERALLOCATED_RESOURCE(ShowAs.DO_NOT_SHOW, 0xC00000),
 		ALLOCATED_RESOURCE(ShowAs.BAR, 0x5B9BD5);

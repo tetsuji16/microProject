@@ -105,6 +105,7 @@ import com.microproject.ui.dialog.UpdateChecker;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.util.Alert;
+import com.microproject.ui.print.BackstagePrintPreviewPanel;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PDFPrintService;
 import com.microproject.ui.print.PageSetup;
@@ -1221,14 +1222,18 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 				}
 			}
 			@Override public void settingsChanged() {
+				RuntimeException failure = null;
 				if (document[0] != null) {
-					try { document[0].update(); } catch (RuntimeException ignored) { }
+					try { document[0].update(); } catch (RuntimeException e) { failure = e; }
 				}
 				// Refresh the preview that is installed now, not the placeholder it replaced.
 				BackstagePrintPage current = pageRef[0];
 				JComponent shown = current == null ? preview : current.getPreviewComponent();
 				Object canvas = shown.getClientProperty("officeBackstagePrintPreviewCanvas");
-				if (canvas instanceof BackstagePrintPreviewPanel panel) panel.refreshDocument();
+				if (canvas instanceof BackstagePrintPreviewPanel panel) {
+					panel.refreshDocument();
+					if (failure != null) panel.showLayoutFailure(failure);
+				}
 				shown.revalidate();
 				shown.repaint();
 			}
@@ -1318,22 +1323,27 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		JButton previous = new JButton("<");
 		JButton next = new JButton(">");
 		JLabel pageLabel = new JLabel();
-		JComboBox<String> zoom = new JComboBox<>(new String[] { "50%", "75%", "100%", "125%", "150%" });
-		zoom.setSelectedItem("75%");
+		JComboBox<String> zoom = new JComboBox<>(new String[] { localized("FileBackstage.print.wholePage"),
+				"50%", "75%", "100%", "125%", "150%" });
 		previous.setName("officeBackstagePrintPreviousPage");
 		next.setName("officeBackstagePrintNextPage");
 		pageLabel.setName("officeBackstagePrintPageNumber");
 		zoom.setName("officeBackstagePrintZoom");
-		BackstagePrintPreviewPanel panel = document == null ? null : new BackstagePrintPreviewPanel(document, pageLabel);
+		BackstagePrintPreviewPanel panel = document == null ? null
+				: new BackstagePrintPreviewPanel(document, localized("FileBackstage.print.previewFailed"));
 		root.putClientProperty("officeBackstagePrintPreviewCanvas", panel);
-		previous.addActionListener(event -> { if (panel != null) panel.previousPage(); });
-		next.addActionListener(event -> { if (panel != null) panel.nextPage(); });
 		zoom.addActionListener(event -> {
 			if (panel == null) return;
+			if (zoom.getSelectedIndex() == 0) {
+				panel.setZoom(BackstagePrintPreviewPanel.WHOLE_PAGE);
+				return;
+			}
 			String value = String.valueOf(zoom.getSelectedItem());
-			try { panel.setZoom(Integer.parseInt(value.replace("%", "")) / 100.0); }
-			catch (NumberFormatException ignored) { }
+			panel.setZoom(Integer.parseInt(value.replace("%", "")) / 100.0);
 		});
+		previous.setEnabled(false);
+		next.setEnabled(false);
+		if (panel != null) panel.bindPageControls(previous, next, pageLabel);
 		controls.add(previous);
 		controls.add(next);
 		controls.add(pageLabel);
@@ -1346,68 +1356,17 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return root;
 	}
 
-	/** Renders the current GraphPageable page through the existing print pipeline. */
-	private static final class BackstagePrintPreviewPanel extends JPanel {
-		private static final long serialVersionUID = 1L;
-		private final GraphPageable document;
-		private final JLabel pageLabel;
-		private int pageIndex;
-		private double zoom = 0.75;
-
-		BackstagePrintPreviewPanel(GraphPageable document, JLabel pageLabel) {
-			this.document = document;
-			this.pageLabel = pageLabel;
-			setName("officeBackstagePrintPreviewCanvas");
-			setPreferredSize(new Dimension(560, 720));
-			updatePageLabel();
-		}
-		void previousPage() {
-			if (pageIndex > 0) { pageIndex--; updatePageLabel(); repaint(); }
-		}
-		void nextPage() {
-			if (pageIndex < Math.max(0, document.getNumberOfPages() - 1)) {
-				pageIndex++; updatePageLabel(); repaint();
-			}
-		}
-		void setZoom(double value) { zoom = value; revalidate(); repaint(); }
-		void refreshDocument() {
-			pageIndex = Math.min(pageIndex, Math.max(0, document.getNumberOfPages() - 1));
-			updatePageLabel();
-			repaint();
-		}
-		private void updatePageLabel() {
-			pageLabel.setText((pageIndex + 1) + " / " + Math.max(1, document.getNumberOfPages()));
-		}
-		@Override protected void paintComponent(Graphics graphics) {
-			super.paintComponent(graphics);
-			Graphics2D g2 = (Graphics2D) graphics.create();
-			try {
-				g2.setColor(Color.WHITE);
-				g2.fillRect(0, 0, getWidth(), getHeight());
-				double pageWidth = document.getPageFormat().getWidth();
-				double pageHeight = document.getPageFormat().getHeight();
-				double scale = Math.min((getWidth() - 24) / pageWidth, (getHeight() - 24) / pageHeight) * zoom;
-				g2.translate((getWidth() - pageWidth * scale) / 2, (getHeight() - pageHeight * scale) / 2);
-				g2.scale(scale, scale);
-				g2.setColor(Color.WHITE);
-				g2.fillRect(0, 0, (int) pageWidth, (int) pageHeight);
-				document.printWithDefault(g2, pageIndex);
-			} catch (Exception ignored) {
-				// A failed render leaves the empty page visible; no error dialog is shown.
-			} finally {
-				g2.dispose();
-			}
-		}
-	}
-
 	/** Shared large Backstage card button, used by the card grid and the Info page. */
 	private AbstractButton createLargeBackstageButton(SwingRibbonModel.RibbonButton specification) {
 		AbstractButton button = bandFactory.createButton(specification, true);
 		button.setName("officeBackstageCommand-" + specification.getId());
+		String label = button.getText();
 		buttonStyler.styleActionButton(button, "large");
 		button.setHorizontalTextPosition(SwingConstants.CENTER);
 		button.setVerticalTextPosition(SwingConstants.BOTTOM);
 		button.setFont(theme.buttonFont().deriveFont(14f));
+		// The card is 220 wide with 12 of padding on each side.
+		buttonStyler.unwrapWhenFits(button, label, 196);
 		button.setOpaque(true);
 		button.setContentAreaFilled(true);
 		// The page's own color: the shared ribbon state painting leaves the button unfilled after a hover.
@@ -1477,8 +1436,9 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return new BackstageInfoPage.Property(localized("FileBackstage.info." + key), value);
 	}
 
-	private static String infoDate(long millis, String dash) {
-		return millis == 0 ? dash : new java.text.SimpleDateFormat("yyyy/MM/dd").format(new java.util.Date(millis));
+	static String infoDate(long millis, String dash) {
+		return millis == 0 ? dash : com.microproject.ui.util.ScheduleDateDisplay
+			.inPlanZone(new java.text.SimpleDateFormat("yyyy/MM/dd")).format(new java.util.Date(millis));
 	}
 
 	/** Runs the existing Project Information command from the Info page heading link. */

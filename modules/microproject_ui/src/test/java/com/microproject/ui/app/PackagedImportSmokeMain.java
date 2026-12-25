@@ -91,7 +91,7 @@ public final class PackagedImportSmokeMain {
 				String upper = week.getText2(sunday.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli());
 				boolean japanese = Locale.JAPAN.equals(locale);
 				if (!(japanese ? "日月火水木金土" : "SMTWTFS").contentEquals(lower)
-						|| !(japanese ? "2月21日 27年" : "21 Feb 27").equals(upper)) {
+						|| !(japanese ? "27年2月21日" : "21 Feb 27").equals(upper)) {
 					throw new IllegalStateException("Packaged Gantt " + locale + " week=" + upper + ", days=" + lower);
 				}
 				System.out.println("OK packaged Gantt " + locale + " " + upper + ": " + lower);

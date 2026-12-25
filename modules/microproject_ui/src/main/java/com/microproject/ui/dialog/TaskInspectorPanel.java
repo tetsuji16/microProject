@@ -94,8 +94,7 @@ public final class TaskInspectorPanel extends JPanel {
 		section(Messages.getString("TaskInspector.ActualStartAssignments"), format("TaskInspector.ActualStartValue", date(selected.getActualStart())) + assignmentSummary(selected));
 		section(Messages.getString("TaskInspector.LevelingDelay"), selected.getLevelingDelay() == 0
 			? Messages.getString("TaskInspector.None") : formatDuration(selected, selected.getLevelingDelay()));
-		section(Messages.getString("TaskInspector.Constraint"), format("TaskInspector.ConstraintValue",
-			constraintName(selected), date(selected.getConstraintDate())));
+		section(Messages.getString("TaskInspector.Constraint"), constraintText(selected));
 		section(Messages.getString("TaskInspector.SummaryConstraint"), summaryConstraint(selected));
 		section(Messages.getString("TaskInspector.Predecessors"), predecessorPanel(selected));
 		section(Messages.getString("TaskInspector.Subtasks"), subtasks(selected));
@@ -231,9 +230,15 @@ public final class TaskInspectorPanel extends JPanel {
 	private static String summaryConstraint(Task selected) {
 		for (Task parent = selected.getWbsParentTask(); parent != null; parent = parent.getWbsParentTask()) {
 			if (isFixedConstraint(parent))
-				return parent.getName() + ": " + constraintName(parent) + " — " + date(parent.getConstraintDate());
+				return parent.getName() + ": " + constraintText(parent);
 		}
 		return Messages.getString("TaskInspector.NoneDetected");
+	}
+
+	/** The constraint and its date; only the name when the constraint has no date. */
+	private static String constraintText(Task task) {
+		return task.getConstraintDate() == 0 ? constraintName(task)
+			: format("TaskInspector.ConstraintValue", constraintName(task), date(task.getConstraintDate()));
 	}
 
 	private static String constraintName(Task task) {

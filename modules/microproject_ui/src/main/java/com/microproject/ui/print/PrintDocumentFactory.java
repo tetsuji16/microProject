@@ -79,7 +79,7 @@ public class PrintDocumentFactory {
 				null, source == null ? -1 : source.getScale(), true);
 			renderer.getParams().setSupportLeftAndRightParts(true);
 			if (source != null && source.getGantt() != null) {
-				renderer.setBaselineVisible(source.isBaselineVisible());
+				renderer.setViewSettings(source.getGantt().getViewSettings());
 				renderer.setRowHeights(source.getGantt().getRowHeights());
 			}
 			renderer.prepareWrappedGeometry();
