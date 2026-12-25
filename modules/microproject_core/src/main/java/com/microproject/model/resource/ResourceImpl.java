@@ -495,6 +495,10 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource 
 	public void setRbsCode(String wbsCode) {
 		globalResource.setRbsCode(wbsCode);
 	}
+	public boolean isReadOnlyOvertimeRate(com.microproject.field.FieldContext fieldContext) {
+		return !isLabor();
+	}
+
 	public void setResourceType(int resourceType) {
 		globalResource.setResourceType(resourceType);
 	}

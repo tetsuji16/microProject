@@ -42,6 +42,16 @@ public class CostRateTable extends ValueObjectForIntervalTable{
 		return materialResource;
 	}
 
+	private transient boolean nonLaborResource;
+
+	boolean isNonLaborResource() {
+		return nonLaborResource;
+	}
+
+	void setNonLaborResource(boolean nonLaborResource) {
+		this.nonLaborResource = nonLaborResource;
+	}
+
 	void setMaterialResource(boolean materialResource) {
 		boolean wasMaterialResource = this.materialResource;
 		this.materialResource = materialResource;

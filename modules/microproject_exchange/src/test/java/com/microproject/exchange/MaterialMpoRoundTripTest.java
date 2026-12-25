@@ -390,14 +390,14 @@ class MaterialMpoRoundTripTest {
 		byte[] verified = Files.readAllBytes(original);
 
 		Assignment assignment = assignment(task(project), MATERIAL);
-		// A material resource has no overtime, so a rate for it has nowhere to go.
-		assignment.getResource().setOvertimeRate(new Rate(5.0D, TimeUnit.NON_TEMPORAL));
+		// A cost per use that is not a number cannot be written.
+		((com.microproject.model.resource.ResourceImpl) assignment.getResource()).setCostPerUse(Double.NaN);
 		Path fresh = dir.resolve("unsupported.mpo");
 		for (Path destination : List.of(original, fresh)) {
 			IOException failure = assertThrows(IOException.class, () -> save(project, destination));
 			Throwable cause = failure;
 			while (cause.getCause() != null) cause = cause.getCause();
-			assertEquals("MPO cannot preserve this material cost rate", cause.getMessage());
+			assertEquals("MPO cannot preserve this material cost per use", cause.getMessage());
 		}
 		assertArrayEquals(verified, Files.readAllBytes(original));
 		assertFalse(Files.exists(fresh));

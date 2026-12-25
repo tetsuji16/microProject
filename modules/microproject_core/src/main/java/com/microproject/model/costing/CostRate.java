@@ -28,6 +28,7 @@ import java.io.ObjectOutputStream;
 
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.RateFormat;
+import com.microproject.datatype.TimeUnit;
 import com.microproject.field.FieldContext;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.interval.ValueObjectForInterval;
@@ -66,7 +67,16 @@ public class CostRate extends ValueObjectForInterval implements Cost, RateFormat
 	 * @return Returns the overtimeRate.
 	 */
 	public Rate getOvertimeRate() {
-		return overtimeRate;
+		// Material and cost resources have no overtime.  The stored value is kept for a change back to work.
+		return isNonLaborRate() ? new Rate(0D, TimeUnit.NON_TEMPORAL) : overtimeRate;
+	}
+
+	public boolean isReadOnlyOvertimeRate(FieldContext fieldContext) {
+		return isNonLaborRate();
+	}
+
+	private boolean isNonLaborRate() {
+		return table instanceof CostRateTable costTable && costTable.isNonLaborResource();
 	}
 
 	/**
@@ -80,7 +90,11 @@ public class CostRate extends ValueObjectForInterval implements Cost, RateFormat
 	 * @return Returns the standardRate.
 	 */
 	public Rate getStandardRate() {
-		return standardRate;
+		if (!isNonLaborRate() || standardRate.getTimeUnit() == TimeUnit.NON_TEMPORAL) return standardRate;
+		// An amount "per hour" on a material or cost resource is that amount.
+		Rate amount = new Rate(standardRate.getValue(), standardRate.getTimeUnit());
+		amount.makeUnitless();
+		return amount;
 	}
 
 	/**

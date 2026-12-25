@@ -45,6 +45,13 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	protected CostRateTable[] costRateTableArray;
 	String[] names = null;
 	private transient boolean materialResource;
+	private transient boolean nonLaborResource;
+
+	public void setNonLaborResource(boolean nonLaborResource) {
+		this.nonLaborResource = nonLaborResource;
+		for (CostRateTable table : costRateTableArray)
+			if (table != null) table.setNonLaborResource(nonLaborResource);
+	}
 
 	public void setMaterialResource(boolean materialResource) {
 		this.materialResource = materialResource;
@@ -69,6 +76,7 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 		if (costRateTableArray[index] == null) {
 			CostRateTable table = new CostRateTable(getName(index));
 			table.setMaterialResource(materialResource);
+			table.setNonLaborResource(nonLaborResource);
 			costRateTableArray[index] = table;
 		}
 		return costRateTableArray[index];
@@ -101,6 +109,7 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 	
 	public void setCostRateTable(int index, CostRateTable t) {
 		if (t != null) t.setMaterialResource(materialResource);
+		if (t != null) t.setNonLaborResource(nonLaborResource);
 		costRateTableArray[index] = t;
 	}
 	public void setCostRateTable(CostRateIndex.Kind index, CostRateTable table) {
