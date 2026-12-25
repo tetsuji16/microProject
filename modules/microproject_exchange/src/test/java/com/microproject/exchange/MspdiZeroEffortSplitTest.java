@@ -80,6 +80,55 @@ class MspdiZeroEffortSplitTest {
 		}
 	}
 	@ParameterizedTest
+	@ValueSource(doubles={0d,0.5d})
+	void manuallyScheduledZeroWorkSplitKeepsNoWorkThroughXml(double progress) throws Exception {
+		Project current=opened.open(read(source()));
+		for(int id=1;id<=2;id++){
+			var t=(NormalTask)current.findByUniqueId(id);
+			t.setManuallyScheduled(true);
+			if(progress>0d) t.setPercentComplete(progress);
+		}
+		current.recalculate();
+		var before=new ArrayList<String>();
+		for(int id=1;id<=2;id++) before.add(measure(current,id));
+		for(int pass=0;pass<2;pass++){
+			var bytes=new ByteArrayOutputStream();
+			new MSPDISerializer().saveProjectOrThrow(current,bytes);
+			var file=temporary.resolve("manual"+pass+".xml");Files.write(file,bytes.toByteArray());
+			current=opened.open(read(file));
+			var after=new ArrayList<String>();
+			for(int id=1;id<=2;id++) after.add(measure(current,id));
+			assertEquals(before,after,"pass "+pass);
+		}
+	}
+	private static String measure(Project project,int uid) {
+		var t=(NormalTask)project.findByUniqueId(uid);
+		var dates=new ArrayList<String>();
+		t.consumeIntervals(s -> dates.add(java.time.Instant.ofEpochMilli(s.getStart())+"/"+java.time.Instant.ofEpochMilli(s.getEnd())));
+		return "uid="+uid+" manual="+t.isManuallyScheduled()+" work="+t.getWork(null)+" actual="+t.getActualWork(null)
+			+" remaining="+t.getRemainingWork()+" duration="+t.getDurationMillis()+" gaps="+t.getImportedTaskSplitIntervals()+" intervals="+dates;
+	}
+	@Test void zeroUnitPlaceholderProgressAfterADurationChangeMatchesAFullUnitPlaceholder() throws Exception {
+		var zero=progressAfterDurationChange(false);
+		assertEquals(progressAfterDurationChange(true),zero);
+	}
+	/** Start, finish, stop and resume of the split tasks after lengthening them and then entering 50%. */
+	private List<Long> progressAfterDurationChange(boolean fullUnits) throws Exception {
+		Project project=opened.open(read(source()));
+		var dates=new ArrayList<Long>();
+		for(int id=1;id<=2;id++){
+			var t=(NormalTask)project.findByUniqueId(id);
+			var placeholder=(com.microproject.model.assignment.Assignment)t.getAssignments().getFirst();
+			assertEquals(0d,placeholder.getUnits());
+			if(fullUnits) placeholder.forceUnits(1d);
+			t.setDuration(t.getDurationMillis()+40L*3_600_000L);project.recalculate();
+			t.setPercentComplete(0.5d);project.recalculate();
+			assertTrue(t.getStart()<t.getStop()&&t.getStop()<=t.getResume()&&t.getResume()<t.getEnd());
+			dates.addAll(List.of(t.getStart(),t.getEnd(),t.getStop(),t.getResume()));
+		}
+		return dates;
+	}
+	@ParameterizedTest
 	@ValueSource(strings={"paid","weekdayMissing","negative","reversed","empty"})
 	void doesNotRelaxValidationOfInvalidOrNonPlaceholderRows(String variant) throws Exception {
 		String original=Files.readString(source());
