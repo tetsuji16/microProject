@@ -99,7 +99,7 @@ final class MpoAssignmentExactValues {
 		}
 		// A project beyond the limits of the reader keeps the rounded values, so that it can always be reopened.
 		if (assignments.isEmpty()) return null;
-		byte[] bytes = assignments.size() > MpoFileImporter.MAX_OPERATION_COUNT ? null : MpoFileImporter.jsonBytes(root);
+		byte[] bytes = assignments.size() > MpoFileImporter.MAX_RECORD_COUNT ? null : MpoFileImporter.jsonBytes(root);
 		if (bytes != null && bytes.length <= MAX_BYTES) return bytes;
 		// Rounded values can be left out; a contour cannot.
 		if (contours) throw new IOException("MPO cannot hold the material assignment contours of so large a project");
@@ -112,7 +112,7 @@ final class MpoAssignmentExactValues {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode records = root.path("assignments");
 		if (!root.path("version").isInt() || root.path("version").intValue() != 1 || !records.isArray()
-				|| records.size() > MpoFileImporter.MAX_OPERATION_COUNT) throw invalid();
+				|| records.size() > MpoFileImporter.MAX_RECORD_COUNT) throw invalid();
 		Map<Long, Assignment> assignments = new HashMap<>();
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
