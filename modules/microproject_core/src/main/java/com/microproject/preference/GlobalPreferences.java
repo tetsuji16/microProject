@@ -144,6 +144,28 @@ public class GlobalPreferences {
 		fireUpdateEvent(this, this);
 	}
 
+	/** Office's "ScreenTip style" choices for the ribbon and the Quick Access Toolbar. */
+	public enum ScreenTipStyle { DESCRIPTION, NAME_ONLY, NONE }
+
+	private static volatile ScreenTipStyle screenTipStyle = readScreenTipStyle(STORE);
+
+	/** Static so every screen tip can read the current choice when it is built. */
+	public static ScreenTipStyle screenTipStyle() { return screenTipStyle; }
+	public ScreenTipStyle getScreenTipStyle() { return screenTipStyle; }
+	public void setScreenTipStyle(ScreenTipStyle value) {
+		if (value == null || screenTipStyle == value) return;
+		screenTipStyle = value;
+		STORE.put("screenTipStyle", value.name());
+		fireUpdateEvent(this, this);
+	}
+
+	static ScreenTipStyle readScreenTipStyle(Preferences store) {
+		String stored = store.get("screenTipStyle", ScreenTipStyle.DESCRIPTION.name());
+		for (ScreenTipStyle style : ScreenTipStyle.values())
+			if (style.name().equals(stored)) return style;
+		return ScreenTipStyle.DESCRIPTION;
+	}
+
 	/** Static so the Gantt chart and the Calendar view can read the persisted value each time a tooltip is requested. */
 	public static boolean isTaskBarTooltipShown() { return showTaskBarTooltip; }
 	public boolean isShowTaskBarTooltip() { return showTaskBarTooltip; }

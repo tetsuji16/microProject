@@ -1005,6 +1005,49 @@ class MicrosoftShortcutsRootPaneTest {
 		}
 	}
 
+	private static java.util.List<String> visibleTaskNames(SpreadSheet sheet) {
+		var names = new java.util.ArrayList<String>();
+		for (int row = 0; row < sheet.getCache().getSize(); row++) {
+			var node = (com.microproject.ui.view.model.cache.GraphicNode) sheet.getCache().getElementAt(row);
+			if (!node.isVoid() && node.getNode().getImpl() instanceof com.microproject.model.task.Task task)
+				names.add(task.getName());
+		}
+		return names;
+	}
+
+	/** #3127: Alt+Shift+numpad * opens every outline level and leaves the selection alone. */
+	@Test
+	void altShiftKeypadMultiplyShowsAllTasksAndKeepsTheSelection() throws Exception {
+		try (var fixture = new HeadlessDocumentFixture("Top", "Middle", "Leaf", "Other")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var model = fixture.project.getTaskModel();
+				model.indent(java.util.List.of(model.search(fixture.task(1)), model.search(fixture.task(2))), 1,
+					com.microproject.node.model.NodeModel.NORMAL);
+				model.indent(java.util.List.of(model.search(fixture.task(2))), 1,
+					com.microproject.node.model.NodeModel.NORMAL);
+				SpreadSheet sheet = fixture.frame.getActiveSpreadSheet();
+				var middle = (com.microproject.ui.view.model.cache.GraphicNode) sheet.getCache().getElementAt(1);
+				var top = (com.microproject.ui.view.model.cache.GraphicNode) sheet.getCache().getElementAt(0);
+				sheet.getCache().expandNodes(java.util.List.of(middle), false);
+				sheet.getCache().expandNodes(java.util.List.of(top), false);
+				assertEquals(java.util.List.of("Top", "Other"), visibleTaskNames(sheet), "both outline levels are collapsed");
+				sheet.changeSelection(1, 1, false, false);
+				var selected = fixture.frame.getSelectedTaskIds();
+				assertEquals(java.util.List.of(fixture.task(3).getUniqueId()), selected);
+
+				DispatchPanel panel = new DispatchPanel();
+				fixture.manager.applyMicrosoftShortcuts(panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW),
+					panel.getActionMap());
+				int modifiers = InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK;
+				assertTrue(panel.dispatch(KeyStroke.getKeyStroke(KeyEvent.VK_MULTIPLY, modifiers),
+					new KeyEvent(panel, KeyEvent.KEY_PRESSED, 0, modifiers, KeyEvent.VK_MULTIPLY, '*')));
+				assertEquals(java.util.List.of("Top", "Middle", "Leaf", "Other"), visibleTaskNames(sheet),
+					"every outline level is open");
+				assertEquals(selected, fixture.frame.getSelectedTaskIds(), "the selection is unchanged");
+			});
+		}
+	}
+
 	@Test
 	void expandAndCollapseShortcutVariantsShareOneCommandAction() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

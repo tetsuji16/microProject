@@ -354,6 +354,11 @@ public final class FlatUiSupport {
 		return color(THEME_KEY_PREFIX + "spreadsheetBodyBackground", FlatUiTheme.spreadsheetBodyBackground());
 	}
 
+	/** Row fill of View &gt; Data Highlight; the light value is also the one used on paper. */
+	public static Color spreadsheetHighlightBackground() {
+		return color(THEME_KEY_PREFIX + "spreadsheetHighlightBackground", new Color(0xFFEB84));
+	}
+
 	public static Color assignmentCompleteBackground() {
 		return color(THEME_KEY_PREFIX + "assignmentCompleteBackground", new Color(0xE5F0E5));
 	}

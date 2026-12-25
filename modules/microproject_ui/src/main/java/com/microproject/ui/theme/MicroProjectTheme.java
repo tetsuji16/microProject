@@ -95,6 +95,7 @@ public final class MicroProjectTheme {
 		put("MicroProject.spreadsheetBodyBackground", tokens.spreadsheetBodyBackground());
 		put("MicroProject.assignmentCompleteBackground", color(dark, 0xE5F0E5, 0x293D30));
 		put("MicroProject.assignmentPartialBackground", color(dark, 0xFFF3D9, 0x483E27));
+		put("MicroProject.spreadsheetHighlightBackground", color(dark, 0xFFEB84, 0x4D4100));
 		put("MicroProject.spreadsheetReadOnlyForeground", tokens.spreadsheetReadOnlyForeground());
 		put("MicroProject.spreadsheetHeaderBackground", tokens.spreadsheetHeaderBackground());
 		put("MicroProject.spreadsheetHeaderSelectedBackground", tokens.spreadsheetHeaderSelectedBackground());

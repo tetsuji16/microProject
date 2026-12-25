@@ -1209,11 +1209,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setWork(long work) {
 		requireEditableSchedule();
-		int inputUnit = Duration.getType(work);
 		work = Duration.millis(work);
-		if (hasLaborAssignment() && work < 60000 && (inputUnit == TimeUnit.NONE || inputUnit == TimeUnit.NON_TEMPORAL)) {
-			work = (long) (work * Duration.timeUnitFactor(TimeUnit.HOURS));
-		}
 		long remainingWork = work - getActualWork(null);
 		if (isManuallyScheduled() && remainingWork >= 0L) {
 			Assignment placeholder = manualUnassignedWorkEditPlaceholder();
