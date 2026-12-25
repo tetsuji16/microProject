@@ -45,47 +45,51 @@ public interface GanttParams extends GraphParams{
 	public void setGridLinesVisible(boolean visible);
 	public Color getGridLineColor();
 	public void setGridLineColor(Color color);
+	/** The formatting of this chart, the one value both the screen and paper are painted from. */
+	default GanttViewSettings getViewSettings() { return GanttViewSettings.DEFAULT; }
+	/** The part of the chart on screen, or null for a copy that shows all of it. */
+	default Rectangle getVisibleChartBounds() { return null; }
 	/** False when the view hides the baseline bars. */
-	default boolean isBaselineVisible() { return true; }
+	default boolean isBaselineVisible() { return getViewSettings().baselineVisible(); }
 	/** The project whose saved baselines decide where baseline bars are stacked; may be null. */
 	default Project getBaselineProject() { return null; }
-	default boolean isProjectStartLineVisible() { return true; }
+	default boolean isProjectStartLineVisible() { return getViewSettings().projectStartLineVisible(); }
 	default void setProjectStartLineVisible(boolean visible) { }
-	default boolean isStatusDateLineVisible() { return true; }
+	default boolean isStatusDateLineVisible() { return getViewSettings().statusDateLineVisible(); }
 	default void setStatusDateLineVisible(boolean visible) { }
-	default boolean isCurrentDateLineVisible() { return true; }
+	default boolean isCurrentDateLineVisible() { return getViewSettings().currentDateLineVisible(); }
 	default void setCurrentDateLineVisible(boolean visible) { }
-	default int getProjectLineStyle() { return 5; }
+	default int getProjectLineStyle() { return getViewSettings().projectLineStyle(); }
 	default void setProjectLineStyle(int style) { }
-	default int getStatusDateLineStyle() { return 7; }
+	default int getStatusDateLineStyle() { return getViewSettings().statusDateLineStyle(); }
 	default void setStatusDateLineStyle(int style) { }
-	default Color getProjectLineColor() { return null; }
+	default Color getProjectLineColor() { return getViewSettings().projectLineColor(); }
 	default void setProjectLineColor(Color color) { }
-	default Color getStatusDateLineColor() { return null; }
+	default Color getStatusDateLineColor() { return getViewSettings().statusDateLineColor(); }
 	default void setStatusDateLineColor(Color color) { }
-	default Color getCurrentDateLineColor() { return null; }
+	default Color getCurrentDateLineColor() { return getViewSettings().currentDateLineColor(); }
 	default void setCurrentDateLineColor(Color color) { }
-	default int getCurrentDateLineStyle() { return 7; }
+	default int getCurrentDateLineStyle() { return getViewSettings().currentDateLineStyle(); }
 	default void setCurrentDateLineStyle(int style) { }
-	default boolean isTimescaleMajorLineVisible() { return false; }
+	default boolean isTimescaleMajorLineVisible() { return getViewSettings().timescaleMajorLineVisible(); }
 	default void setTimescaleMajorLineVisible(boolean visible) { }
-	default boolean isTimescaleMinorLineVisible() { return false; }
+	default boolean isTimescaleMinorLineVisible() { return getViewSettings().timescaleMinorLineVisible(); }
 	default void setTimescaleMinorLineVisible(boolean visible) { }
-	default boolean isNonWorkingBoundaryVisible() { return false; }
+	default boolean isNonWorkingBoundaryVisible() { return getViewSettings().nonWorkingBoundaryVisible(); }
 	default void setNonWorkingBoundaryVisible(boolean visible) { }
-	default int getTimescaleMajorLineStyle() { return 0; }
+	default int getTimescaleMajorLineStyle() { return getViewSettings().timescaleMajorLineStyle(); }
 	default void setTimescaleMajorLineStyle(int style) { }
-	default int getTimescaleMinorLineStyle() { return 7; }
+	default int getTimescaleMinorLineStyle() { return getViewSettings().timescaleMinorLineStyle(); }
 	default void setTimescaleMinorLineStyle(int style) { }
-	default int getNonWorkingBoundaryStyle() { return 7; }
+	default int getNonWorkingBoundaryStyle() { return getViewSettings().nonWorkingBoundaryStyle(); }
 	default void setNonWorkingBoundaryStyle(int style) { }
-	default Color getTimescaleMajorLineColor() { return null; }
+	default Color getTimescaleMajorLineColor() { return getViewSettings().timescaleMajorLineColor(); }
 	default void setTimescaleMajorLineColor(Color color) { }
-	default Color getTimescaleMinorLineColor() { return null; }
+	default Color getTimescaleMinorLineColor() { return getViewSettings().timescaleMinorLineColor(); }
 	default void setTimescaleMinorLineColor(Color color) { }
 	/** Id of the drawing being dragged on screen, or 0. Print and export copies never preview a drag. */
 	default long getDrawingPreviewId() { return 0; }
 	default java.awt.Point getDrawingPreviewDelta() { return null; }
-	default Color getNonWorkingBoundaryColor() { return null; }
+	default Color getNonWorkingBoundaryColor() { return getViewSettings().nonWorkingBoundaryColor(); }
 	default void setNonWorkingBoundaryColor(Color color) { }
 }

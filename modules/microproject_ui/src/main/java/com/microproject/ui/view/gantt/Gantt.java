@@ -861,6 +861,30 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 
 	private boolean trackingBarStyle;
 
+	@Override
+	public GanttViewSettings getViewSettings() {
+		GanttRenderer renderer = getUI() instanceof GanttUI ganttUi ? ganttUi.getGanttRenderer() : null;
+		return new GanttViewSettings(gridLinesVisible, customGridLineColor,
+				projectStartLineVisible, projectLineStyle, projectLineColor,
+				statusDateLineVisible, statusDateLineStyle, statusDateLineColor,
+				currentDateLineVisible, currentDateLineStyle, currentDateLineColor,
+				timescaleMajorLineVisible, timescaleMajorLineStyle, timescaleMajorLineColor,
+				timescaleMinorLineVisible, timescaleMinorLineStyle, timescaleMinorLineColor,
+				nonWorkingBoundaryVisible, nonWorkingBoundaryStyle, nonWorkingBoundaryColor,
+				baselineVisible, criticalTasksVisible, slackVisible, slippageVisible,
+				lateTasksVisible, taskPathKind, taskPathTasks,
+				trackingBarStyle, barColorScheme, formatViewName,
+				isProgressLineEnabled(), annotationFieldId, annotationPosition,
+				renderer == null ? null : renderer.getDefaultTaskBarColor(),
+				renderer == null ? null : renderer.getDefaultMilestoneShape());
+	}
+
+	/** The part of the chart on screen; the date range of recurring progress lines. */
+	@Override
+	public Rectangle getVisibleChartBounds() {
+		return getVisibleRect();
+	}
+
 	public boolean isTrackingBarStyle() { return trackingBarStyle; }
 
 	public void setTrackingBarStyle(boolean selected) {
