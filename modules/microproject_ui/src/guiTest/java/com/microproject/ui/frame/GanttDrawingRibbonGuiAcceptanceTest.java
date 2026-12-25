@@ -83,8 +83,11 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 			assertEquals(rows, onEdt(() -> chart.getCache().getSize()));
 
 			ctrl(app.robot(), KeyEvent.VK_S);
-			GuiAcceptanceSupport.await(() -> savedDrawingTexts(file).equals(java.util.List.of("ab")),
-					"Ctrl+S did not save the typed text");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> textEditor(chart) == null), "Ctrl+S did not reach the text");
+			// Reading the file while it is written would block the save on Windows, so wait for its end first.
+			GuiAcceptanceSupport.await(() -> onEdt(() -> project.findGanttDrawings() != null && !project.needsSaving()),
+					"Ctrl+S committed the text but did not save the project");
+			assertEquals(java.util.List.of("ab"), savedDrawingTexts(file), "the file does not hold the typed text");
 		}
 	}
 
