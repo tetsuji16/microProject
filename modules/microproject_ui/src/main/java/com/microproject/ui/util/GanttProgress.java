@@ -62,8 +62,6 @@ public final class GanttProgress {
 			return List.of();
 		long currentDate = settings.referenceDate() == ProgressLineSettings.ReferenceDate.STATUS_DATE
 			? project.getStatusDate() : project.getCurrentDate();
-		if (currentDate <= 0L)
-			currentDate = DateTime.midnightTomorrow() - 1L;
 		return progressLineReferenceDates(project.getStart(), project.getEnd(), currentDate, settings);
 	}
 
@@ -74,8 +72,6 @@ public final class GanttProgress {
 			return List.of();
 		long currentDate = settings.referenceDate() == ProgressLineSettings.ReferenceDate.STATUS_DATE
 			? project.getStatusDate() : project.getCurrentDate();
-		if (currentDate <= 0L)
-			currentDate = DateTime.midnightTomorrow() - 1L;
 		return progressLineReferenceDates(project.getStart(), project.getEnd(), currentDate, settings,
 			visibleStart, visibleEnd);
 	}
