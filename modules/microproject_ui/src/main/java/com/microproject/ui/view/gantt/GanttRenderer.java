@@ -1567,15 +1567,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		savedBaselines = null;
 
 		Rectangle clipBounds = g2.getClipBounds();
-		Rectangle svgClip=clipBounds;
-		if (clipBounds==null){
+		Shape savedClip=g2.getClip();
+		if (visibleBounds!=null){
+			clipBounds=visibleBounds;
+			g2.clip(clipBounds);
+		} else if (clipBounds==null){
 			clipBounds=((GanttParams)getGraphInfo()).getGanttBounds();
 			//start at O,O because it's already translated
-			if (visibleBounds==null) clipBounds=new Rectangle(0,1,clipBounds.width,clipBounds.height-2);//1 pixel offset needed for edge
-			else {
-				clipBounds=visibleBounds;
-				g2.setClip(clipBounds);
-			}
+			clipBounds=new Rectangle(0,1,clipBounds.width,clipBounds.height-2);//1 pixel offset needed for edge
 		}
 
 		paintChartBackground(g2, clipBounds);
@@ -1645,7 +1644,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GanttDrawingLayer.paint(g2, ((GanttParams) graphInfo).getCoord(), projection,
 				((GanttParams) graphInfo).getDrawingPreviewId(), ((GanttParams) graphInfo).getDrawingPreviewDelta());
 
-		if (visibleBounds!=null) g2.setClip(svgClip);
+		if (visibleBounds!=null) g2.setClip(savedClip);
 
 	}
 

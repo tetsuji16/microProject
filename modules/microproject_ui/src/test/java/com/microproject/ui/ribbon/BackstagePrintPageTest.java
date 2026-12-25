@@ -97,6 +97,31 @@ class BackstagePrintPageTest {
 		});
 	}
 
+	/** Issue #3179: the settings column is narrower than its contents, and the link broke into one letter a line. */
+	@Test
+	void theLinkToThePageSetupStaysOnOneLine() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (String text : List.of("ページ設定", "Page Setup")) for (float size : new float[] { 12, 18 }) {
+				BackstagePrintPage page = new BackstagePrintPage(settings(List.of("A printer with a rather long name on the second floor")),
+					printButton(actions()), new JLabel("preview"), actions(), key -> key.equals("pageSetup") ? text : LABELS.get(key));
+				JButton link = page.getPageSetupLink();
+				link.setFont(link.getFont().deriveFont(size));
+				page.setSize(1000, 600);
+				layOut(page);
+				var metrics = link.getFontMetrics(link.getFont());
+				assertEquals(text, link.getText());
+				assertTrue(link.getWidth() >= metrics.stringWidth(text), text + " has only " + link.getWidth() + " pixels");
+				assertTrue(link.getHeight() < 2 * metrics.getHeight(), text + " is " + link.getHeight() + " pixels high");
+				assertEquals(java.awt.font.TextAttribute.UNDERLINE_ON, link.getFont().getAttributes().get(java.awt.font.TextAttribute.UNDERLINE));
+			}
+		});
+	}
+
+	private static void layOut(java.awt.Container container) {
+		container.doLayout();
+		for (java.awt.Component child : container.getComponents()) if (child instanceof java.awt.Container inner) layOut(inner);
+	}
+
 	@Test
 	void narrowPageMovesThePreviewUnderTheSettingsInsteadOfPushingItOutOfView() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
