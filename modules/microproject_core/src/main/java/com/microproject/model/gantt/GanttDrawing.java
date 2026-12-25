@@ -29,7 +29,8 @@ import java.util.Objects;
  * One drawing placed on the Gantt chart and anchored to a task bar end.
  * <p>
  * The coordinates are presentation-independent offsets in points: {@code x} runs along the
- * timescale from the anchored bar end and {@code y} runs down from the top of the chart. This type
+ * timescale from the anchored bar end and {@code y} runs down from the top of the anchored task's
+ * row, so the drawing stays with that row when rows collapse, move or change height. This type
  * holds no drawing code; the Gantt renderer owns presentation. Colors are ARGB values and a fill
  * color of {@code 0} means "no fill".
  */

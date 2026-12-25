@@ -408,11 +408,28 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	/** Where a drawing anchored to this task is measured from, or null when the task is not shown. */
+	public java.awt.geom.Point2D drawingOrigin(long taskUniqueId, GanttDrawing.AnchorSide side) {
+		var cache = getCache();
+		if (cache == null || getCoord() == null || cache.getVisibleNodes() == null) return null;
+		return GanttDrawingLayer.origin(getCoord(), getRowHeights(), cache.getVisibleNodes().getProjectionIndex(),
+				taskUniqueId, side);
+	}
+
 	private GanttDrawing drawingAt(Point p) {
 		var cache = getCache();
 		var coord = getCoord();
 		if (cache == null || coord == null || cache.getVisibleNodes() == null) return null;
-		return GanttDrawingLayer.hit(coord, cache.getVisibleNodes().getProjectionIndex(), p);
+		return GanttDrawingLayer.hit(coord, getRowHeights(), cache.getVisibleNodes().getProjectionIndex(), p);
+	}
+
+	/**
+	 * Whether drawings of this project may be added, formatted, moved or deleted. Every route asks this: a shared
+	 * project has no collaboration operation for drawings, and a masked one does not show them.
+	 */
+	public static boolean drawingsEditable(com.microproject.model.task.Project project) {
+		return project != null && !project.isReadOnly() && project.getCollaborationSession() == null
+				&& !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project);
 	}
 
 	/** Deletes the selected drawing as one undoable operation. */
@@ -420,7 +437,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		var project = getProject();
 		var store = project == null ? null : project.findGanttDrawings();
 		long id = selectedDrawingId;
-		if (id == 0 || store == null || project.isReadOnly()) return false;
+		if (id == 0 || store == null || !drawingsEditable(project)) return false;
 		selectDrawing(0);
 		boolean removed = project.runModelMutation(applied -> {
 			if (store.find(id) == null) return false;
@@ -436,7 +453,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	private void commitDrawingMove(GanttDrawing drawing, Point delta) {
 		var project = getProject();
 		var store = project == null ? null : project.findGanttDrawings();
-		if (store == null || project.isReadOnly() || (delta.x == 0 && delta.y == 0)) return;
+		if (store == null || !drawingsEditable(project) || (delta.x == 0 && delta.y == 0)) return;
 		project.runModelMutation(applied -> {
 			var current = store.find(drawing.id());
 			if (current == null) return false;
@@ -537,6 +554,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	@Override protected void processMouseMotionEvent(java.awt.event.MouseEvent e) {
 		if (suppressDrawingRelease && e.getID() == java.awt.event.MouseEvent.MOUSE_DRAGGED) {
 			if (movingDrawing != null) {
+				if (!drawingsEditable(getProject())) return; // A shape that cannot move does not follow the pointer.
 				moveDelta = new Point(e.getX() - moveStart.x, e.getY() - moveStart.y);
 				repaint();
 			} else if (drawingGesture != null) {
@@ -571,7 +589,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				&& !com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(getProject())) {
 			var store = getProject() == null ? null : getProject().findGanttDrawings();
 			var selected = store == null ? null : store.find(selectedDrawingId);
-			var box = selected == null ? null : GanttDrawingLayer.bounds(getCoord(),
+			var box = selected == null ? null : GanttDrawingLayer.bounds(getCoord(), getRowHeights(),
 					getCache().getVisibleNodes().getProjectionIndex(), selected);
 			if (box != null) {
 				var outline = graphics.create();

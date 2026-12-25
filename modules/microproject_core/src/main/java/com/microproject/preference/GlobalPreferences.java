@@ -33,6 +33,7 @@ import java.util.prefs.Preferences;
 import com.microproject.datatype.Money;
 import com.microproject.document.ObjectEvent;
 import com.microproject.document.ObjectEventManager;
+import com.microproject.util.DateTime;
 import com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat;
 import com.microproject.options.EditOption;
 
@@ -308,7 +309,7 @@ public class GlobalPreferences {
 		if (!pattern.isEmpty()) {
 			formatter = new SimpleDateFormat(pattern, formatLocale);
 		} else if (withTime) {
-			formatter = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, formatLocale);
+			formatter = DateTime.withPlainSpaces(DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, formatLocale));
 		} else {
 			formatter = DateFormat.getDateInstance(DateFormat.SHORT, formatLocale);
 		}

@@ -32,6 +32,8 @@ import tools.jackson.databind.node.ObjectNode;
  */
 final class MpoAssignmentExactValues {
 	static final String ENTRY = "microproject/assignment-exact-values.json";
+	/** A quarter of the size limit of one entry; the whole archive has a limit too. */
+	private static final int MAX_BYTES = MpoFileImporter.MAX_ENTRY_BYTES / 4;
 	/** The elements of an MSPDI assignment that the stored values are a more exact form of. */
 	private static final List<String> PROJECTION = List.of("TaskUID", "ResourceUID", "Units", "Work", "ActualWork",
 		"RemainingWork", "PercentWorkComplete", "Start", "Finish", "ActualStart", "ActualFinish", "Delay",
@@ -69,7 +71,10 @@ final class MpoAssignmentExactValues {
 				node.put("percentComplete", stored.percentComplete());
 			}
 		}
-		return assignments.isEmpty() ? null : MpoFileImporter.jsonBytes(root);
+		// A project beyond the limits of the reader keeps the rounded values, so that it can always be reopened.
+		if (assignments.isEmpty() || assignments.size() > MpoFileImporter.MAX_OPERATION_COUNT) return null;
+		byte[] bytes = MpoFileImporter.jsonBytes(root);
+		return bytes.length > MAX_BYTES ? null : bytes;
 	}
 
 	/** An older application keeps this entry without reading it, so unknown assignments are skipped. */

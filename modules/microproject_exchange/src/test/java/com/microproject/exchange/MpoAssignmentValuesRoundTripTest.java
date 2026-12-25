@@ -6,6 +6,8 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -66,6 +68,19 @@ class MpoAssignmentValuesRoundTripTest {
 		reader.importFile();
 		assertEquals(expected, costs(opened.open(reader.getProject())));
 		assertEquals(expected, costs(roundTrip(project, directory.resolve("tables.mpo"))));
+	}
+
+	@Test
+	void unknownCostRateTableOpensAsTableA(@TempDir Path directory) throws Exception {
+		Project project = tableProject();
+		Path file = directory.resolve("tables.mpo");
+		roundTrip(project, file);
+		String xml = new String(MpoArchives.entries(file).get("content.xml"), StandardCharsets.UTF_8);
+		String unknown = xml.replaceAll("<CostRateTable>[1-4]</CostRateTable>", "<CostRateTable>9</CostRateTable>");
+		assertNotEquals(xml, unknown);
+		Path edited = directory.resolve("unknown.mpo");
+		MpoArchives.rewrite(file, edited, "content.xml", unknown.getBytes(StandardCharsets.UTF_8));
+		assertTrue(costs(open(edited)).stream().allMatch(line -> line.startsWith(" table=0")));
 	}
 
 	@Test

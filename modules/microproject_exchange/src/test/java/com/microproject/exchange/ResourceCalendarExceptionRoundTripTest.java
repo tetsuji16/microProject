@@ -210,7 +210,7 @@ class ResourceCalendarExceptionRoundTripTest {
 				|| rule == Rule.RECURRING && day == 4 || rule == Rule.RANGE && (day == 8 || day == 9);
 			assertEquals(closed ? 0 : 3 * HOUR, active.compare(morning + 3 * HOUR, morning, false), rule + " day " + day);
 		}
-		assertEquals(Instant.ofEpochMilli(MONDAY + rule.daysOff * DAY + 13 * HOUR), Instant.ofEpochMilli(task.getEnd()), rule.name());
+		assertEquals(Instant.ofEpochMilli(MONDAY + rule.daysOff * DAY + 12 * HOUR), Instant.ofEpochMilli(task.getEnd()), rule.name());
 		assertEquals(rule == Rule.RECURRING ? 1 : 0, active.getEffectiveRecurringExceptions().size());
 		if (rule == Rule.RECURRING) assertEquals(3,
 			active.getEffectiveRecurringExceptions().getFirst().getRecurrence().occurrenceDates().size());

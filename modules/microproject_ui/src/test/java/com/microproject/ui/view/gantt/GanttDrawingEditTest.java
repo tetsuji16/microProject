@@ -111,6 +111,46 @@ class GanttDrawingEditTest {
 	}
 
 	@Test
+	void aCollaborativeProjectKeepsItsDrawingsOnMoveAndDelete() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("edit-shared", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		project.recalculate();
+		var drawing = project.getGanttDrawings().add(project, GanttDrawing.Kind.RECTANGLE, task.getUniqueId(),
+				GanttDrawing.AnchorSide.START, 10, 8, 30, 12, 0xff000000, 0xff00ff00, "");
+		project.getUndoController().clear();
+		var session = new com.microproject.collaboration.CollaborationSession(project,
+				java.nio.file.Path.of("build", "shared.mpo").toString(), "alice");
+		SwingUtilities.invokeAndWait(() -> {
+			var ref = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(ref, "drawing-shared", null);
+			var view = new Gantt(project, "Gantt");
+			try {
+				cache.update();
+				view.setCache(cache);
+				view.setCoord(new CoordinatesConverter(project));
+				view.setSize(1000, 200);
+				project.setCollaborationSession(session);
+				int x = (int) Math.round(view.getCoord().toX(task.getStart())) + 20, y = 14;
+				fire(view, MouseEvent.MOUSE_PRESSED, x, y);
+				assertEquals(drawing.id(), view.getSelectedDrawingId());
+				fire(view, MouseEvent.MOUSE_DRAGGED, x + 12, y + 7);
+				fire(view, MouseEvent.MOUSE_RELEASED, x + 12, y + 7);
+				assertEquals(drawing, project.getGanttDrawings().find(drawing.id()), "no move while shared");
+				assertFalse(view.deleteSelectedDrawing(), "no delete while shared");
+				assertTrue(pressDelete(view), "Delete stays with the selected drawing instead of the task row");
+				assertEquals(1, project.getGanttDrawings().size());
+				assertFalse(project.getUndoController().canUndo());
+			} finally {
+				project.setCollaborationSession(null);
+				view.cleanUp(); cache.close(); ref.close();
+			}
+		});
+		session.stop();
+	}
+
+	@Test
 	void deleteUndoRedoKeepTheTaskRowSelected() throws Exception {
 		var undo = new DataFactoryUndoController();
 		var project = Project.createProject(ResourcePool.createRourcePool("edit-selection", undo), undo);

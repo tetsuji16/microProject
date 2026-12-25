@@ -644,7 +644,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		MpoCalendarOptions.restore(project, entries.get(MpoCalendarOptions.ENTRY), projectXml);
 
 		// Restore explicit assignment dates after the native task schedule and calendar sidecars.
-		delegate.restoreNativeAssignmentSchedules(historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml));
+		delegate.restoreNativeAssignmentSchedules(historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml),
+			!entries.containsKey(TASK_SCHEDULES_ENTRY));
 		// Last, so that no import step reschedules over the saved values.
 		MpoAssignmentExactValues.restore(project, entries.get(MpoAssignmentExactValues.ENTRY), projectXml);
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY)) {

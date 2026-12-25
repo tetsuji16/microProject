@@ -10,15 +10,20 @@ import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.awt.event.KeyEvent;
 import java.util.function.Consumer;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
+import javax.swing.JComponent;
 import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.undo.UndoManager;
+
+import com.microproject.ui.util.TextEntryShortcuts;
 
 /** Types the text of a Gantt text box in place. It looks like the box that {@link GanttDrawingLayer} paints afterwards. */
 final class DrawingTextEditor extends JTextArea {
@@ -45,6 +50,13 @@ final class DrawingTextEditor extends JTextArea {
 			BorderFactory.createEmptyBorder(INSET, INSET, INSET, INSET)));
 		bind("ESCAPE", chart::cancelDrawingText);
 		bind("TAB", chart::finishDrawingText);
+		TextEntryShortcuts.keepTaskCommandKeys(this);
+		var save = KeyStroke.getKeyStroke(KeyEvent.VK_S, TextEntryShortcuts.menuShortcutMask());
+		getInputMap().put(save, "save");
+		getActionMap().put("save", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) { saveWithTypedText(save); }
+		});
 		// Undo while typing belongs to the text; without this the shortcut would undo the project's last edit.
 		var typed = new UndoManager();
 		getDocument().addUndoableEditListener(typed);
@@ -64,6 +76,20 @@ final class DrawingTextEditor extends JTextArea {
 	}
 
 	Consumer<String> completion() { return completion; }
+
+	/**
+	 * The window's Save must find the typed text in the project, and is disabled while the project has no other
+	 * change. So the text is committed first and the window's own command for the key runs afterwards.
+	 */
+	private void saveWithTypedText(KeyStroke key) {
+		var root = SwingUtilities.getRootPane(chart);
+		chart.finishDrawingText();
+		if (root == null) return;
+		Object name = root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(key);
+		var action = name == null ? null : root.getActionMap().get(name);
+		if (action != null && action.isEnabled())
+			action.actionPerformed(new ActionEvent(root, ActionEvent.ACTION_PERFORMED, name.toString()));
+	}
 
 	/** The text, including characters an input method has not committed yet. */
 	String finishedText() {

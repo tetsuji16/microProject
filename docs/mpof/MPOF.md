@@ -30,6 +30,10 @@ MPOF is the open, ODF-style project container for microProject.
   precedence over the workspace for that document. This entry is never emitted by MSPDI export
   and does not change task data or scheduling. Older readers that do not recognize this extra entry
   preserve it without using it.
+- `microproject/gantt-drawings.json` — optional lines, rectangles and text boxes of the Gantt chart. Each entry names its
+  anchor task (`taskUid`) and bar end (`anchor`: `START` or `END`). `x` is the distance along the timescale from that bar
+  end, and `y` is the distance down from the top of the anchored task's row, so a drawing stays with its task when rows
+  collapse, move or change height. `width`, `height`, ARGB `lineColor`/`fillColor` (`0` = no fill) and `text` complete it.
 - `microproject/visibility.json` — hidden task identities (optional)
 - `microproject/task-splits.json` — manual/generated split contours and optional manual-leveling date provenance
 - `microproject/task-leveling-options.json` — per-task split and assignment leveling switches

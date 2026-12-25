@@ -265,6 +265,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final Path workspaceRoot;
 
 	protected GlobalPreferences preferences=null;
+	private ViewBarVisibility viewBarVisibility;
+	private Runnable viewBarListener;
 
 	private ArrayList<CommandInfo> history=new ArrayList<>();
 
@@ -425,6 +427,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// must never route a later project-open event into an emptied workspace.
 		frameManager = null;
 		MANAGER_REGISTRY.remove(this);
+		if (viewBarListener != null) {
+			viewBarVisibility.removeListener(viewBarListener);
+			viewBarListener = null;
+		}
 		if (MANAGER_REGISTRY.isEmpty())
 			getLafManager().clean();
 
@@ -1460,6 +1466,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getJobQueue();
 		setMeAsLastGraphicManager();
 		Project project = frame.getProject();
+		finishDrawingTexts();
 		boolean unregisteredClean = !project.needsSaving()
 			&& projectFactory.findFromId(project.getUniqueId()) != project;
 		closeProject(project);
@@ -2268,6 +2275,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_ARRANGE_ALL, new ArrangeAllAction());
 		actionsMap.addHandler(ACTION_SWITCH_WINDOWS, new SwitchWindowsAction());
 		actionsMap.addHandler(ACTION_TEAM_PLANNER, new TeamPlannerAction());
+		actionsMap.addHandler(ACTION_VIEW_BAR, new ViewBarAction());
+		followViewBarVisibility();
 		actionsMap.addHandler(ACTION_RECENT_REPORTS, new RecentReportsAction());
 
 
@@ -2286,6 +2295,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			executeExternalRibbonCommand("newProject", () -> {
 				DocumentFrame current = getCurrentFrame();
 				Project project = current == null ? null : current.getProject();
+				finishDrawingTexts();
 				if (project != null && project.needsSaving()) {
 					int choice = PopupDialogSupport.showConfirmDialog(getFrame(),
 						Messages.getString("Message.unsavedProject"),
@@ -3066,10 +3076,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!isDocumentActive() || !isDocumentWritable()) return;
 			finishAnyOperations();
-			if (!GraphicsEnvironment.isHeadless() && PopupDialogSupport.showConfirmDialog(getFrame(),
-				com.microproject.ui.dialog.UsabilityStrings.text("ccpm.clearPrompt"),
-				com.microproject.ui.dialog.UsabilityStrings.text("ccpm.clearTitle"),
-				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+			if (!GraphicsEnvironment.isHeadless()
+				&& !com.microproject.ui.dialog.ResourceLevelingDialogBox.confirmClear(getFrame())) return;
 			Project project = getCurrentFrame().getProject();
 			new com.microproject.schedule.ccpm.CriticalChainService().clear(project);
 			getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN, false);
@@ -5213,6 +5221,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	protected void closeProject(Project project){
+		finishDrawingTexts();
 		projectFactory.removeProject(project, true, true, true, closeView);
 	}
 
@@ -5467,6 +5476,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame origin = getCurrentFrame();
 		Project project = origin == null ? null : origin.getProject();
 		if (project == null || projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		finishDrawingTexts();
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
 		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
@@ -5580,6 +5590,31 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** View > Team Planner: shows the Team Planner view. */
+	/** View > Gantt Chart > View Bar: shows or hides the view icons in every open window. */
+	public class ViewBarAction extends MenuActionsMap.GlobalMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			setMeAsLastGraphicManager();
+			ViewBarVisibility visibility = ViewBarVisibility.shared();
+			visibility.setVisible(!visibility.isVisible());
+			// Swing flips a check item before it calls the Action.
+			syncViewBarToggle();
+		}
+	}
+
+	private void followViewBarVisibility() {
+		if (viewBarListener == null) {
+			viewBarVisibility = ViewBarVisibility.shared();
+			viewBarListener = this::syncViewBarToggle;
+			viewBarVisibility.addListener(viewBarListener);
+		}
+		syncViewBarToggle();
+	}
+
+	private void syncViewBarToggle() {
+		getMenuManager().setActionSelected(ACTION_VIEW_BAR, ViewBarVisibility.shared().isVisible());
+	}
+
 	public class TeamPlannerAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent event) {
@@ -6911,6 +6946,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return menuManager;
 	}
 
+	/**
+	 * Text still being typed into a chart drawing is part of its document, but is not in it yet and does not make
+	 * it dirty. Save, close and quit commit it before they look: a button or a dialog does not do so on its own.
+	 */
+	private void finishDrawingTexts() {
+		for (GraphicManager manager : MANAGER_REGISTRY.snapshot())
+			if (!manager.cleanedUp && manager.frameManager != null)
+				for (DocumentFrame frame : manager.frameManager.getDocumentFrames())
+					frame.finishDrawingText();
+	}
+
 	public void finishAnyOperations() {
 		if (getCurrentFrame() != null)
 			getCurrentFrame().finishAnyOperations();
@@ -7882,6 +7928,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private Job prepareQuitOperation(QuitAttempt attempt) {
+		finishDrawingTexts();
 		var reachedExitFence = new AtomicBoolean();
 		var completion = new JobRunnable("Local: closeProjects") {
 			@Override public Object run() {

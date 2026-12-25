@@ -426,6 +426,33 @@ class ScheduleServiceSplitTest {
 		assertEquals(splitTaskIntervals, taskIntervals(task));
 	}
 
+	/** #3174: a split that leaves the work ending with a morning reports noon, and clearing it restores the finish. */
+	@Test
+	void splitEndingWithTheMorningFinishesAtNoonAndClearLevelingRestoresTheFinish() {
+		DataFactoryUndoController undoController = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("test", undoController), undoController);
+		project.initialize(false, false);
+		long fixedStart = LocalDateTime.of(2030, 6, 3, 8, 0).toInstant(ZoneOffset.UTC).toEpochMilli();
+		project.setStart(fixedStart);
+		project.setStartConstraint(fixedStart);
+		NormalTask task = new NormalTask(project);
+		project.connectTask(task);
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		task.setDuration(3L * day);
+		var calendar = task.getEffectiveWorkCalendar();
+		long splitFrom = calendar.add(task.getStart(), day, false);
+		long splitTo = calendar.add(splitFrom, day, false);
+		assertTrue(ScheduleService.getInstance().split(this, task, splitFrom, splitTo, null));
+		long finishBefore = task.getEnd();
+
+		assertTrue(ScheduleService.getInstance().splitForLeveling(this, task,
+			calendar.add(splitFrom, day / 2L, false), calendar.add(splitTo, day / 2L, false)));
+		assertEquals(LocalDateTime.of(2030, 6, 7, 12, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), task.getEnd());
+
+		new ResourceLevelingService().clear(project, undoController.getEditSupport());
+		assertEquals(finishBefore, task.getEnd());
+	}
+
 	@Test
 	void overlappingSplitExtendsTheGapOnlyByNewlyAddedTime() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();

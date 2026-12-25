@@ -376,6 +376,23 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
 
+	/** #3174: a predecessor finishing with the morning leaves its successor starting after lunch. */
+	@Test
+	void finishToStartSuccessorOfAMorningTaskStartsAfterLunch() throws Exception {
+		Fixture fixture = createFixture();
+		Project project = fixture.project;
+		setProjectStart(project, timestamp(2030, Calendar.JUNE, 3, 8));
+		NormalTask predecessor = createTask(project, "morning predecessor", 1);
+		NormalTask successor = createTask(project, "afternoon successor", 1);
+		predecessor.setDuration(day() / 2);
+		successor.setDuration(day() / 2);
+		DependencyService.getInstance().newDependency(predecessor, successor, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals(timestamp(2030, Calendar.JUNE, 3, 12), predecessor.getEnd());
+		assertEquals(timestamp(2030, Calendar.JUNE, 3, 13), successor.getStart());
+		assertEquals(timestamp(2030, Calendar.JUNE, 3, 17), successor.getEnd());
+	}
+
 	@Test
 	void startToStartFiftyPercentLagUsesPredecessorDurationAndUndoRedo() throws Exception {
 		Fixture fixture = createFixture();
@@ -384,6 +401,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = timestamp(2030, Calendar.JUNE, 4, 12);
 		long oneDay = CalendarOption.getInstance().getMillisPerDay();
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
@@ -421,7 +439,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(mondaySeventeen, predecessor.getEnd());
 		assertEquals(mondayThirteen, successor.getStart());
 		assertTrue(successor.getStart() >= requiredStart);
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 		fixture.undo.undo();
@@ -433,7 +451,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -449,6 +467,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long tuesdayEight = timestamp(2030, Calendar.JUNE, 4, 8);
 		long tuesdaySeventeen = timestamp(2030, Calendar.JUNE, 4, 17);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = timestamp(2030, Calendar.JUNE, 4, 12);
 		long oneDay = CalendarOption.getInstance().getMillisPerDay();
 		long negativeHalfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, -0.5F));
@@ -479,7 +498,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 			"negative SS percentage lag must be half the predecessor's duration");
 		long requiredStart = dependency.calcForwardDependencyDate(
 			predecessor.getStart(), predecessor.getEnd(), true);
-		assertEquals(mondayTwelve, requiredStart,
+		assertEquals(mondayThirteen, requiredStart,
 			"SS lead boundary is half a workday before predecessor start");
 		assertEquals(DependencyType.SS, dependency.getDependencyType());
 		assertEquals(negativeHalfDurationPercent, dependency.getLag());
@@ -489,7 +508,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(tuesdaySeventeen, predecessor.getEnd());
 		assertTrue(successor.getStart() > unlinkedStart, "successor must move to the normalized SS boundary");
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertTrue(successor.getStart() >= requiredStart);
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
@@ -503,7 +522,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -516,6 +535,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = timestamp(2030, Calendar.JUNE, 4, 12);
 		long oneDay = CalendarOption.getInstance().getMillisPerDay();
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
@@ -543,7 +563,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 
 		assertEquals(oneDay / 2, com.microproject.datatype.Duration.millis(dependency.getLeadValue()));
-		assertEquals(tuesdayThirteen, predecessor.getEffectiveWorkCalendar().add(
+		assertEquals(tuesdayTwelve, predecessor.getEffectiveWorkCalendar().add(
 			predecessor.getEnd(), dependency.getLeadValue(), true), "FF percentage boundary from predecessor finish");
 		assertEquals(DependencyType.FF, dependency.getDependencyType());
 		assertEquals(halfDurationPercent, dependency.getLag());
@@ -551,7 +571,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(0.5F, com.microproject.datatype.Duration.getPercentAsDecimal(dependency.getLag()));
 		assertEquals(mondayEight, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertTrue(successor.getEnd() > unlinkedFinish, "successor must move to the FF finish boundary");
 		assertEquals(mondayThirteen, successor.getStart());
 		assertEquals(mondayEight, unrelated.getStart());
@@ -566,7 +586,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -624,7 +644,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(wednesdaySeventeen, predecessor.getEnd());
 		assertTrue(successor.getEnd() > unlinkedFinish, "successor must move to the FF lead boundary");
 		assertEquals(tuesdayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertTrue(successor.getEnd() >= requiredFinish,
 			"the automatic successor's canonical finish must meet the FF lead boundary");
 		assertEquals(mondayEight, unrelated.getStart());
@@ -639,7 +659,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(tuesdayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -652,6 +672,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
 		long wednesdayThirteen = timestamp(2030, Calendar.JUNE, 5, 13);
+		long wednesdayTwelve = timestamp(2030, Calendar.JUNE, 5, 12);
 		long oneDay = CalendarOption.getInstance().getMillisPerDay();
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
@@ -683,7 +704,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 			"percentage lag must be half the predecessor's duration; raw lag=" + dependency.getLag()
 				+ ", lead=" + dependency.getLeadValue() + ", predecessor duration=" + predecessor.getDuration());
 		assertEquals(tuesdayThirteen, predecessor.getEffectiveWorkCalendar().add(
-			predecessor.getEnd(), dependency.getLeadValue(), true), "FS lag boundary from predecessor finish");
+			predecessor.getEnd(), dependency.getLeadValue(), false), "FS lag boundary from predecessor finish");
 
 		assertEquals(DependencyType.FS, dependency.getDependencyType());
 		assertEquals(halfDurationPercent, dependency.getLag());
@@ -692,7 +713,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(mondayEight, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
 		assertEquals(tuesdayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -705,7 +726,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(tuesdayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -718,6 +739,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
 		long tuesdayEight = timestamp(2030, Calendar.JUNE, 4, 8);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = timestamp(2030, Calendar.JUNE, 4, 12);
 		long tuesdaySeventeen = timestamp(2030, Calendar.JUNE, 4, 17);
 		long oneDay = CalendarOption.getInstance().getMillisPerDay();
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
@@ -748,9 +770,9 @@ class TaskLinkAndBarScheduleTransitionsTest {
 
 		assertEquals(oneDay / 2, com.microproject.datatype.Duration.millis(dependency.getLeadValue()));
 		long requiredFinish = predecessor.getEffectiveWorkCalendar().add(
-			predecessor.getStart(), dependency.getLeadValue(), false);
-		assertEquals(tuesdayThirteen, requiredFinish,
-			"SF half-duration from predecessor start reaches lunch and normalizes to 13:00");
+			predecessor.getStart(), dependency.getLeadValue(), true);
+		assertEquals(tuesdayTwelve, requiredFinish,
+			"SF half-duration from predecessor start reaches lunch and finishes at 12:00");
 		assertEquals(DependencyType.SF, dependency.getDependencyType());
 		assertEquals(halfDurationPercent, dependency.getLag());
 		assertTrue(com.microproject.datatype.Duration.isPercent(dependency.getLag()));
@@ -759,7 +781,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(tuesdaySeventeen, predecessor.getEnd());
 		assertTrue(successor.getStart() > unlinkedStart, "successor must move from its initial Monday schedule");
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertTrue(successor.getEnd() >= requiredFinish);
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(timestamp(2030, Calendar.JUNE, 3, 17), unrelated.getEnd());
@@ -773,7 +795,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(timestamp(2030, Calendar.JUNE, 3, 17), unrelated.getEnd());
 	}
@@ -819,7 +841,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(-oneDay / 2, com.microproject.datatype.Duration.millis(dependency.getLeadValue()),
 			"negative SF percentage lag must be half the predecessor's duration");
 		long requiredFinish = predecessor.getEffectiveWorkCalendar().add(
-			predecessor.getStart(), dependency.getLeadValue(), false);
+			predecessor.getStart(), dependency.getLeadValue(), true);
 		assertEquals(tuesdayTwelve, requiredFinish,
 			"SF lead boundary is half a workday before predecessor start");
 		assertEquals(DependencyType.SF, dependency.getDependencyType());
@@ -830,7 +852,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(wednesdaySeventeen, predecessor.getEnd());
 		assertTrue(successor.getStart() > unlinkedStart, "successor must move from its initial Monday schedule");
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertTrue(successor.getEnd() >= requiredFinish);
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
@@ -844,7 +866,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -858,6 +880,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = timestamp(2030, Calendar.JUNE, 4, 12);
 		long oneDay = CalendarOption.getInstance().getMillisPerDay();
 		long negativeHalfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, -0.5F));
@@ -888,8 +911,8 @@ class TaskLinkAndBarScheduleTransitionsTest {
 			"negative percentage lag must be half the predecessor's duration");
 		long requiredStart = dependency.calcForwardDependencyDate(
 			predecessor.getStart(), predecessor.getEnd(), true);
-		assertEquals(mondayTwelve, requiredStart,
-			"negative FS boundary is the standard calendar's noon endpoint");
+		assertEquals(mondayThirteen, requiredStart,
+			"negative FS boundary is the start of the next working time");
 		assertEquals(DependencyType.FS, dependency.getDependencyType());
 		assertEquals(negativeHalfDurationPercent, dependency.getLag());
 		assertTrue(com.microproject.datatype.Duration.isPercent(dependency.getLag()));
@@ -899,7 +922,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(mondayThirteen, successor.getStart());
 		assertTrue(successor.getStart() >= requiredStart,
 			"the successor normalizes the noon boundary to the next working instant");
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -912,7 +935,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -926,6 +949,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = timestamp(2030, Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = timestamp(2030, Calendar.JUNE, 4, 12);
 		long fourElapsedHours = com.microproject.datatype.Duration.setAsElapsed(4L * 60L * 60L * 1000L);
 		// Document-derived contract: Microsoft defines SS as a start-to-start
 		// dependency and positive lag as delaying the successor. The exact four-hour
@@ -954,7 +978,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(mondayEight, predecessor.getStart());
 		assertEquals(mondayTwelve, predecessor.getEnd());
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -967,7 +991,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -1067,7 +1091,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 			+ com.microproject.datatype.Duration.millis(dependency.getLag()),
 			"SF constrains the successor finish from predecessor start plus elapsed lag");
 		assertEquals(mondayTen, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -1080,7 +1104,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayTen, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -1159,6 +1183,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long fridaySeventeen = timestamp(2030, Calendar.JUNE, 7, 17);
 		long thursdayThirteen = timestamp(2030, Calendar.JUNE, 6, 13);
 		long fridayThirteen = timestamp(2030, Calendar.JUNE, 7, 13);
+		long fridayTwelve = timestamp(2030, Calendar.JUNE, 7, 12);
 		long twelveHours = 12L * 60L * 60L * 1000L;
 		setProjectStart(project, mondayEight);
 		((WorkingCalendar) project.getWorkCalendar()).addOrReplaceException(new WorkDay(tuesdayMidnight));
@@ -1179,13 +1204,13 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		// endpoints, working calendars, and negative lag as lead/overlap, but not lag-calendar
 		// ownership or exception-boundary arithmetic. Under the established predecessor-effective
 		// calendar policy, the existing calendar arithmetic places the lead boundary at
-		// Thursday 12:00 across Tuesday's exception; successor normalization places it at 13:00.
+		// Thursday 13:00, the next working start, across Tuesday's exception.
 		// https://support.microsoft.com/en-us/project/link-tasks-in-a-project
 		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.FS, -twelveHours, this);
-		assertEquals(thursdayTwelve,
+		assertEquals(thursdayThirteen,
 			dependency.getEffectiveWorkCalendar().add(fridaySeventeen, dependency.getLeadValue(), false));
 		project.recalculate();
 
@@ -1194,7 +1219,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(fridayEight, predecessor.getStart());
 		assertEquals(fridaySeventeen, predecessor.getEnd());
 		assertEquals(thursdayThirteen, successor.getStart());
-		assertEquals(fridayThirteen, successor.getEnd());
+		assertEquals(fridayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -1208,7 +1233,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(thursdayThirteen, successor.getStart());
-		assertEquals(fridayThirteen, successor.getEnd());
+		assertEquals(fridayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -1254,6 +1279,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		Project project = fixture.project;
 		long mondayEight = timestamp(2030, Calendar.JUNE, 3, 8);
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
+		long mondayTwelve = timestamp(2030, Calendar.JUNE, 3, 12);
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long tuesdayMidnight = timestamp(2030, Calendar.JUNE, 4, 0);
 		long wednesdayEight = timestamp(2030, Calendar.JUNE, 5, 8);
@@ -1275,45 +1301,45 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(mondayThirteen, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
 		assertEquals(mondayEight, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
-		assertEquals(mondayThirteen, unrelated.getEnd());
+		assertEquals(mondayTwelve, unrelated.getEnd());
 
 		// Document-derived product rule, not measured MSP behavior: Microsoft documents
 		// SF endpoint semantics, working calendars, and lead/lag, but not which calendar
 		// owns lag. This fixture retains the established predecessor-effective-calendar
 		// policy. One working day from Monday 13:00 crosses Tuesday's project exception
-		// and reaches Wednesday 13:00; the successor's Monday SNET remains its lower bound.
+		// and ends Wednesday 12:00; the successor's Monday SNET remains its lower bound.
 		// Sources: https://support.microsoft.com/en-us/project/link-tasks-in-a-project
 		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.SF, day(), this);
 		project.recalculate();
-		assertEquals(wednesdayThirteen,
-			dependency.getEffectiveWorkCalendar().add(mondayThirteen, day(), false));
+		assertEquals(timestamp(2030, Calendar.JUNE, 5, 12),
+			dependency.getEffectiveWorkCalendar().add(mondayThirteen, day(), true));
 		assertEquals(DependencyType.SF, dependency.getDependencyType());
 		assertEquals(day(), dependency.getLag());
 		assertEquals(mondayThirteen, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
 		assertEquals(wednesdayEight, successor.getStart());
-		assertEquals(timestamp(2030, Calendar.JUNE, 5, 13), successor.getEnd());
+		assertEquals(timestamp(2030, Calendar.JUNE, 5, 12), successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
-		assertEquals(mondayThirteen, unrelated.getEnd());
+		assertEquals(mondayTwelve, unrelated.getEnd());
 
 		fixture.undo.undo();
 		project.recalculate();
 		assertTrue(predecessor.getSuccessorList().isEmpty());
 		assertEquals(mondayEight, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		fixture.undo.redo();
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(wednesdayEight, successor.getStart());
-		assertEquals(timestamp(2030, Calendar.JUNE, 5, 13), successor.getEnd());
+		assertEquals(timestamp(2030, Calendar.JUNE, 5, 12), successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
-		assertEquals(mondayThirteen, unrelated.getEnd());
+		assertEquals(mondayTwelve, unrelated.getEnd());
 	}
 
 	@Test
@@ -1347,7 +1373,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.FF, -day() - day() / 2, this);
 		assertEquals(timestamp(2030, Calendar.JUNE, 3, 12),
-			dependency.getEffectiveWorkCalendar().add(wednesdaySeventeen, dependency.getLeadValue(), false),
+			dependency.getEffectiveWorkCalendar().add(wednesdaySeventeen, dependency.getLeadValue(), true),
 			"the 12h lead crosses the Tuesday exception and reaches Monday 12:00");
 		project.recalculate();
 
@@ -1396,15 +1422,15 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		// exception-boundary calculation uses the existing predecessor-calendar policy.
 		// Subtracting 12 work hours from Wednesday 17:00 crosses Tuesday's exception
 		// and yields Monday 12:00. The two-hour successor's Monday SNET permits 08:00–10:00.
-		// Its 10:00–12:00 working interval is represented with a 13:00 finish timestamp
-		// because noon–13:00 is nonworking; this satisfies the required 12:00 finish boundary.
+		// Its 10:00–12:00 working interval finishes at 12:00, which
+		// satisfies the required 12:00 finish boundary.
 		// https://support.microsoft.com/en-us/project/link-tasks-in-a-project
 		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.FF, -twelveHours, this);
 		assertEquals(mondayTwelve,
-			dependency.getEffectiveWorkCalendar().add(wednesdaySeventeen, dependency.getLeadValue(), false));
+			dependency.getEffectiveWorkCalendar().add(wednesdaySeventeen, dependency.getLeadValue(), true));
 		project.recalculate();
 
 		assertEquals(DependencyType.FF, dependency.getDependencyType());
@@ -1414,7 +1440,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(wednesdayEight, predecessor.getStart());
 		assertEquals(wednesdaySeventeen, predecessor.getEnd());
 		assertEquals(mondayTen, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd(), "FF successor finish meets the required Monday 12:00 boundary");
+		assertEquals(mondayTwelve, successor.getEnd(), "FF successor finish meets the required Monday 12:00 boundary");
 		assertTrue(successor.getEnd() >= mondayTwelve);
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
@@ -1429,7 +1455,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayTen, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -1445,6 +1471,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		long wednesdayTwelve = timestamp(2030, Calendar.JUNE, 5, 12);
 		long wednesdayThirteen = timestamp(2030, Calendar.JUNE, 5, 13);
 		long thursdayThirteen = timestamp(2030, Calendar.JUNE, 6, 13);
+		long thursdayTwelve = timestamp(2030, Calendar.JUNE, 6, 12);
 		long wednesdaySeventeen = timestamp(2030, Calendar.JUNE, 5, 17);
 		long fridayEight = timestamp(2030, Calendar.JUNE, 7, 8);
 		long fridaySeventeen = timestamp(2030, Calendar.JUNE, 7, 17);
@@ -1471,14 +1498,14 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		// does not specify lag-calendar ownership or this exception-boundary calculation.
 		// Keep the established predecessor-effective-calendar policy. Subtracting 12
 		// working hours backward from Friday 08:00 crosses Tuesday's exception to
-		// Wednesday 12:00. Its earlier SNET remains a lower bound and does not override
-		// the later link boundary; successor normalization places it at Wednesday 13:00.
+		// Wednesday 13:00, the next working start. Its earlier SNET remains a lower bound and
+		// does not override the later link boundary.
 		// https://support.microsoft.com/en-us/project/link-tasks-in-a-project
 		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.SS, -twelveHours, this);
-		assertEquals(wednesdayTwelve,
+		assertEquals(wednesdayThirteen,
 			dependency.getEffectiveWorkCalendar().add(fridayEight, dependency.getLeadValue(), false));
 		project.recalculate();
 
@@ -1487,7 +1514,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(fridayEight, predecessor.getStart());
 		assertEquals(fridaySeventeen, predecessor.getEnd());
 		assertEquals(wednesdayThirteen, successor.getStart());
-		assertEquals(thursdayThirteen, successor.getEnd());
+		assertEquals(thursdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -1502,7 +1529,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(wednesdayThirteen, successor.getStart());
-		assertEquals(thursdayThirteen, successor.getEnd());
+		assertEquals(thursdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -1541,14 +1568,14 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		// ownership or exception-boundary arithmetic. With the existing predecessor-effective
 		// calendar policy, 12 working hours backward from Friday 08:00 crosses Tuesday's
 		// exception and reaches Wednesday 12:00. SF constrains the successor finish, so its
-		// one-day duration starts Monday 13:00 and ends Wednesday 13:00 across the exception.
+		// one-day duration starts Monday 13:00 and ends Wednesday 12:00 across the exception.
 		// https://support.microsoft.com/en-us/project/link-tasks-in-a-project
 		// https://support.microsoft.com/en-us/project/how-project-schedules-tasks-behind-the-scenes
 		// https://support.microsoft.com/en-us/project/add-lead-or-lag-time-to-a-task
 		Dependency dependency = DependencyService.getInstance().newDependency(
 			predecessor, successor, DependencyType.SF, -twelveHours, this);
 		assertEquals(wednesdayTwelve,
-			dependency.getEffectiveWorkCalendar().add(fridayEight, dependency.getLeadValue(), false));
+			dependency.getEffectiveWorkCalendar().add(fridayEight, dependency.getLeadValue(), true));
 		project.recalculate();
 
 		assertEquals(DependencyType.SF, dependency.getDependencyType());
@@ -1556,7 +1583,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(fridayEight, predecessor.getStart());
 		assertEquals(fridaySeventeen, predecessor.getEnd());
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -1571,7 +1598,7 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		project.recalculate();
 		assertSame(dependency, predecessor.getSuccessorList().findRight(successor));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 	}
@@ -1962,9 +1989,11 @@ class TaskLinkAndBarScheduleTransitionsTest {
 	Stream<DynamicTest> workingDayLagUsesPredecessorTaskCalendarAcrossNonworkingDays() {
 		long mondayEight = timestamp(2030, Calendar.JUNE, 3, 8);
 		long mondayThirteen = timestamp(2030, Calendar.JUNE, 3, 13);
+		long mondayTwelve = timestamp(2030, Calendar.JUNE, 3, 12);
 		long mondaySeventeen = timestamp(2030, Calendar.JUNE, 3, 17);
 		long thursdayEight = timestamp(2030, Calendar.JUNE, 6, 8);
 		long thursdayThirteen = timestamp(2030, Calendar.JUNE, 6, 13);
+		long thursdayTwelve = timestamp(2030, Calendar.JUNE, 6, 12);
 		long thursdaySeventeen = timestamp(2030, Calendar.JUNE, 6, 17);
 		long fridayEight = timestamp(2030, Calendar.JUNE, 7, 8);
 		long fridaySeventeen = timestamp(2030, Calendar.JUNE, 7, 17);
@@ -1977,14 +2006,14 @@ class TaskLinkAndBarScheduleTransitionsTest {
 				day(), mondaySeventeen, thursdayEight, thursdaySeventeen),
 			// The half-day cases place lag endpoints inside working intervals or at
 			// the explicit 12:00-13:00 break boundary.
-			new CalendarLagCase(DependencyType.FS, mondayEight, fourHours, mondayThirteen,
-				fourHours, mondayThirteen, thursdayThirteen, thursdaySeventeen),
-			new CalendarLagCase(DependencyType.SS, mondayEight, fourHours, mondayThirteen,
-				fourHours, mondayThirteen, thursdayEight, thursdayThirteen),
-			new CalendarLagCase(DependencyType.FF, mondayEight, fourHours, mondayThirteen,
-				fourHours, mondayThirteen, thursdayEight, thursdayThirteen),
+			new CalendarLagCase(DependencyType.FS, mondayEight, fourHours, mondayTwelve,
+				fourHours, mondayTwelve, thursdayThirteen, thursdaySeventeen),
+			new CalendarLagCase(DependencyType.SS, mondayEight, fourHours, mondayTwelve,
+				fourHours, mondayTwelve, thursdayEight, thursdayTwelve),
+			new CalendarLagCase(DependencyType.FF, mondayEight, fourHours, mondayTwelve,
+				fourHours, mondayTwelve, thursdayEight, thursdayTwelve),
 			new CalendarLagCase(DependencyType.SF, mondayThirteen, fourHours, mondaySeventeen,
-				fourHours, mondayThirteen, thursdayEight, thursdayThirteen));
+				fourHours, mondayTwelve, thursdayEight, thursdayTwelve));
 		return IntStream.range(0, cases.size()).mapToObj(index ->
 			DynamicTest.dynamicTest(id("LINK-CALENDAR", index + 1),
 				() -> verifyWorkingDayLagUsesPredecessorTaskCalendar(cases.get(index))));
@@ -2046,14 +2075,14 @@ class TaskLinkAndBarScheduleTransitionsTest {
 		assertEquals(c.predecessorStart, predecessor.getStart());
 		assertEquals(c.expectedPredecessorFinish, predecessor.getEnd());
 		// Literal oracle uses the stated 08:00-12:00 and 13:00-17:00 intervals.
-		// A 4h task starting Monday 08:00 finishes at Monday 13:00 (the next work
-		// interval after the 12:00 break). FS/FF lag from that finish consumes Monday
+		// A 4h task starting Monday 08:00 finishes at Monday 12:00 (the end of
+		// the morning, before the break). FS/FF lag from that finish consumes Monday
 		// 13:00-17:00 plus Thursday 08:00-12:00; the lag target normalizes to Thursday
 		// 13:00. Thus FS starts Thursday 13:00, while a 4h FF successor starts Thursday
-		// 08:00 and finishes Thursday 13:00. SS lag from Monday 08:00 consumes both
+		// 08:00 and finishes Thursday 12:00. SS lag from Monday 08:00 consumes both
 		// Monday intervals, then skips Tuesday/Wednesday to Thursday 08:00. SF lag from
 		// Monday 13:00 consumes the afternoon plus Thursday morning, so a 4h successor
-		// finishes Thursday 13:00. The retained full-day FS/SS cases assert their
+		// finishes Thursday 12:00. The retained full-day FS/SS cases assert their
 		// Friday/Thursday 08:00 start boundaries.
 		// Microsoft defines the four link endpoints and documents scheduling calendars
 		// and lag, but not which calendar owns lag. Retain predecessor effective calendar

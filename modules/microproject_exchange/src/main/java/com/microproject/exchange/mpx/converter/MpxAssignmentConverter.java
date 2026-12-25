@@ -41,6 +41,7 @@ import com.microproject.model.assignment.contour.AbstractContour;
 import com.microproject.model.assignment.contour.AbstractContourBucket;
 import com.microproject.model.assignment.contour.PersonalContour;
 import com.microproject.model.assignment.contour.PersonalContourBucket;
+import com.microproject.model.costing.CostRateIndex;
 import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
@@ -177,8 +178,10 @@ public class MpxAssignmentConverter {
 					assignment.forceUnits(mpxAssignment.getUnits().doubleValue() / 100.0D);
 			}
 		restoreScheduleDelays(mpxAssignment, assignment, state);
-		if (mpxAssignment.getCostRateTableIndex() != 0)
-			assignment.setCostRateIndex(mpxAssignment.getCostRateTableIndex());
+		// A file with a table that does not exist still opens, with table A.
+		CostRateIndex.Kind costRateTable = CostRateIndex.Kind.fromCodeOrNull(mpxAssignment.getCostRateTableIndex());
+		if (costRateTable != null && costRateTable != CostRateIndex.Kind.A)
+			assignment.setCostRateIndex(costRateTable);
 		if (restoreNativeStandardActualPrefix) {
 			// On a standard shaped contour, setting RemainingWork after ActualWork
 			// converts the prefix to a personal contour. Reinstalling the standard

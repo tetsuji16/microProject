@@ -143,6 +143,12 @@ class ScreenReviewGuiAcceptanceTest {
 			sheet.setRowSelectionInterval(1, 3);
 		});
 		record("view-Gantt-selected-rows", window);
+		SwingUtilities.invokeAndWait(() -> {
+			frame.getTopSpreadSheet().setRowSelectionInterval(1, 1);
+			frame.showTaskInspector(true);
+		});
+		record("view-Gantt-task-inspector", window);
+		SwingUtilities.invokeAndWait(() -> frame.showTaskInspector(false));
 		JPopupMenu[] popup = new JPopupMenu[1];
 		SwingUtilities.invokeAndWait(() -> {
 			popup[0] = frame.getTopSpreadSheet().getPopup();

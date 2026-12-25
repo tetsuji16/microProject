@@ -96,8 +96,8 @@ class IgnoreResourceCalendarImportTest {
 		assertEquals(ignore, task.isIgnoreResourceCalendar());
 		assertEquals(assigned, task.hasRealAssignments());
 		assertEquals(MONDAY, task.getStart());
-		// A four-hour task starting at 08:00 spans the lunch break.
-		assertEquals((assigned && !ignore ? TUESDAY : MONDAY) + 5 * HOUR, task.getEnd());
+		// A four-hour task starting at 08:00 finishes with the morning.
+		assertEquals((assigned && !ignore ? TUESDAY : MONDAY) + 4 * HOUR, task.getEnd());
 		if (assigned) {
 			var resource = ResourcePool.findResourceByName("Technician", project.getResourcePool());
 			assertNotNull(resource);
