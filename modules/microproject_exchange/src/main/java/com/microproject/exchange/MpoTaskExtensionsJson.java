@@ -20,7 +20,10 @@ import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.model.task.TaskSplitIntervalSet;
 import com.microproject.model.task.Task;
 import com.microproject.model.costing.ExpenseType;
+import com.microproject.field.CustomFields;
 import com.microproject.field.CustomFieldsImpl;
+import com.microproject.model.availability.Availability;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.BaselineAssignmentProfile;
 import com.microproject.model.assignment.AssignmentLevelingSplitState;
@@ -29,7 +32,7 @@ import static com.microproject.exchange.MpoJsonValues.*;
 import static com.microproject.exchange.MpoJsonValues.*;
 import static com.microproject.exchange.MpoBaselineProfilesJson.*;
 
-/** Writes and reads the per-task and per-assignment value sidecars that MSPDI cannot carry: splits, leveling options, text styles, marks and exact values (#2576). */
+/** Writes and reads the per-task, per-resource and per-assignment value sidecars that MSPDI cannot carry: splits, leveling options, text styles, marks and exact values (#2576, #3216). */
 final class MpoTaskExtensionsJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
 	private static final int MAX_OPERATION_COUNT = MpoFileImporter.MAX_OPERATION_COUNT;
@@ -202,28 +205,84 @@ final class MpoTaskExtensionsJson {
 			MpoTaskExtensionsJson::isDefaultExactValues, (task, node) -> {
 				ExpenseType.Kind expense = task.getExpenseKind();
 				if (expense != ExpenseType.Kind.NONE) node.put("expenseType", expense.code());
-				ObjectNode costs = null;
-				for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) {
-					double value = task.getCustomCost(i);
-					if (!needsExactCost(value)) continue;
-					if (costs == null) costs = node.putObject("costs");
-					costs.put(Integer.toString(i), value);
-				}
-				ObjectNode numbers = null;
-				for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) {
-					double value = task.getCustomNumber(i);
-					if (value == 0.0D || !Double.isFinite(value)) continue;
-					if (numbers == null) numbers = node.putObject("numbers");
-					numbers.put(Integer.toString(i), value);
-				}
-				ObjectNode durations = null;
-				for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) {
-					long value = task.getCustomDuration(i);
-					if (value == 0L) continue;
-					if (durations == null) durations = node.putObject("durations");
-					durations.put(Integer.toString(i), value);
-				}
+				writeExactCustomValues(node, task);
 			});
+	}
+
+	private static void writeExactCustomValues(ObjectNode node, CustomFields fields) {
+		ObjectNode costs = null;
+		for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) {
+			double value = fields.getCustomCost(i);
+			if (!needsExactCost(value)) continue;
+			if (costs == null) costs = node.putObject("costs");
+			costs.put(Integer.toString(i), value);
+		}
+		ObjectNode numbers = null;
+		for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) {
+			double value = fields.getCustomNumber(i);
+			if (value == 0.0D || !Double.isFinite(value)) continue;
+			if (numbers == null) numbers = node.putObject("numbers");
+			numbers.put(Integer.toString(i), value);
+		}
+		ObjectNode durations = null;
+		for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) {
+			long value = fields.getCustomDuration(i);
+			if (value == 0L) continue;
+			if (durations == null) durations = node.putObject("durations");
+			durations.put(Integer.toString(i), value);
+		}
+	}
+
+	private static boolean hasExactCustomValues(CustomFields fields) {
+		for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) if (needsExactCost(fields.getCustomCost(i))) return true;
+		for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) if (fields.getCustomNumber(i) != 0.0D) return true;
+		for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) if (fields.getCustomDuration(i) != 0L) return true;
+		return false;
+	}
+
+	/**
+	 * Validates the custom values of one record and returns the mutation that applies them.  A value is
+	 * replaced only while content.xml still holds its rounded form.
+	 */
+	private static java.util.function.Consumer<CustomFields> readExactCustomValues(JsonNode node) throws IOException {
+		double[] costs = new double[CustomFieldsImpl.NUM_COST];
+		readIndexed(node.get("costs"), costs.length, (index, value) -> {
+			if (!value.isNumber() || !Double.isFinite(value.doubleValue() * 100.0D))
+				throw new IOException("Invalid MPO custom cost");
+			costs[index] = value.doubleValue();
+		});
+		double[] numbers = new double[CustomFieldsImpl.NUM_NUMBER];
+		boolean[] hasNumber = new boolean[CustomFieldsImpl.NUM_NUMBER];
+		long[] durations = new long[CustomFieldsImpl.NUM_DURATION];
+		boolean[] hasDuration = new boolean[CustomFieldsImpl.NUM_DURATION];
+		readIndexed(node.get("numbers"), CustomFieldsImpl.NUM_NUMBER, (index, value) -> {
+			if (!value.isNumber() || !Double.isFinite(value.doubleValue()))
+				throw new IOException("Invalid MPO custom number");
+			numbers[index] = value.doubleValue();
+			hasNumber[index] = true;
+		});
+		readIndexed(node.get("durations"), CustomFieldsImpl.NUM_DURATION, (index, value) -> {
+			if (!value.isIntegralNumber() || !value.canConvertToLong())
+				throw new IOException("Invalid MPO custom duration");
+			durations[index] = value.longValue();
+			hasDuration[index] = true;
+		});
+		return fields -> {
+			for (int i = 0; i < costs.length; i++) {
+				if (costs[i] != 0.0D && fields.getCustomCost(i) == projectedCost(costs[i]))
+					fields.setCustomCost(i, costs[i]);
+			}
+			for (int i = 0; i < numbers.length; i++) {
+				if (hasNumber[i] && Math.abs(fields.getCustomNumber(i) - numbers[i])
+						<= NUMBER_PROJECTION_TOLERANCE + Math.ulp(Math.max(1.0D, Math.abs(numbers[i]))) * 8)
+					fields.setCustomNumber(i, numbers[i]);
+			}
+			for (int i = 0; i < durations.length; i++) {
+				if (hasDuration[i] && Math.abs(com.microproject.datatype.Duration.millis(fields.getCustomDuration(i))
+						- com.microproject.datatype.Duration.millis(durations[i])) <= DURATION_PROJECTION_TOLERANCE)
+					fields.setCustomDuration(i, durations[i]);
+			}
+		};
 	}
 
 	// The MSPDI snapshot stores custom costs as cents, rounded to two fractional
@@ -238,10 +297,7 @@ final class MpoTaskExtensionsJson {
 
 	private static boolean isDefaultExactValues(Task task) {
 		if (task.getExpenseKind() != ExpenseType.Kind.NONE) return false;
-		for (int i = 0; i < CustomFieldsImpl.NUM_COST; i++) if (needsExactCost(task.getCustomCost(i))) return false;
-		for (int i = 0; i < CustomFieldsImpl.NUM_NUMBER; i++) if (task.getCustomNumber(i) != 0.0D) return false;
-		for (int i = 0; i < CustomFieldsImpl.NUM_DURATION; i++) if (task.getCustomDuration(i) != 0L) return false;
-		return true;
+		return !hasExactCustomValues(task);
 	}
 
 	/**
@@ -262,48 +318,103 @@ final class MpoTaskExtensionsJson {
 					} catch (IllegalArgumentException invalid) {
 						throw new IOException("Invalid MPO task expense type", invalid);
 					}
-					double[] costs = new double[CustomFieldsImpl.NUM_COST];
-					readIndexed(node.get("costs"), costs.length, (index, value) -> {
-						if (!value.isNumber() || !Double.isFinite(value.doubleValue() * 100.0D))
-							throw new IOException("Invalid MPO custom cost");
-						costs[index] = value.doubleValue();
-					});
-					double[] numbers = new double[CustomFieldsImpl.NUM_NUMBER];
-					boolean[] hasNumber = new boolean[CustomFieldsImpl.NUM_NUMBER];
-					long[] durations = new long[CustomFieldsImpl.NUM_DURATION];
-					boolean[] hasDuration = new boolean[CustomFieldsImpl.NUM_DURATION];
-					readIndexed(node.get("numbers"), CustomFieldsImpl.NUM_NUMBER, (index, value) -> {
-						if (!value.isNumber() || !Double.isFinite(value.doubleValue()))
-							throw new IOException("Invalid MPO custom number");
-						numbers[index] = value.doubleValue();
-						hasNumber[index] = true;
-					});
-					readIndexed(node.get("durations"), CustomFieldsImpl.NUM_DURATION, (index, value) -> {
-						if (!value.isIntegralNumber() || !value.canConvertToLong())
-							throw new IOException("Invalid MPO custom duration");
-						durations[index] = value.longValue();
-						hasDuration[index] = true;
-					});
+					java.util.function.Consumer<CustomFields> custom = readExactCustomValues(node);
 					return task -> {
 						boolean wasDirty = task.isDirty();
 						task.setExpenseKind(expenseKind);
-						for (int i = 0; i < costs.length; i++) {
-							if (costs[i] != 0.0D && task.getCustomCost(i) == projectedCost(costs[i]))
-								task.setCustomCost(i, costs[i]);
-						}
-						for (int i = 0; i < numbers.length; i++) {
-							if (hasNumber[i] && Math.abs(task.getCustomNumber(i) - numbers[i])
-									<= NUMBER_PROJECTION_TOLERANCE + Math.ulp(Math.max(1.0D, Math.abs(numbers[i]))) * 8)
-								task.setCustomNumber(i, numbers[i]);
-						}
-						for (int i = 0; i < durations.length; i++) {
-							if (hasDuration[i] && Math.abs(com.microproject.datatype.Duration.millis(task.getCustomDuration(i))
-									- com.microproject.datatype.Duration.millis(durations[i])) <= DURATION_PROJECTION_TOLERANCE)
-								task.setCustomDuration(i, durations[i]);
-						}
+						custom.accept(task);
 						if (!wasDirty) task.setDirty(false);
 					};
 				});
+		} finally {
+			project.restoreDirtyState(dirtyState);
+		}
+	}
+
+	/** MSPDI writes maximum units as a percentage with two decimals. */
+	private static final double UNITS_PROJECTION_TOLERANCE = 0.00005D;
+
+	private static final int MAX_AVAILABILITY_ROWS = 10_000;
+
+	/**
+	 * Exact resource values that MSPDI rounds (issue #3216): custom costs, numbers, durations and the
+	 * maximum units of each availability row.  Returns null when there is nothing to keep.
+	 */
+	static byte[] resourceExactValuesJson(Project project, java.util.Map<Long, Long> serializedResourceIds)
+			throws IOException {
+		ObjectNode root = JSON.createObjectNode();
+		root.put("version", 1);
+		var resources = root.putArray("resources");
+		for (Object value : project.getResourcePool().getResourceList()) {
+			ResourceImpl resource = (ResourceImpl) value;
+			if (resource.isDefault()) continue;
+			ObjectNode node = JSON.createObjectNode();
+			writeExactCustomValues(node, resource.getCustomFields());
+			writeExactMaximumUnits(node, resource);
+			if (node.isEmpty()) continue;
+			Long serializedId = serializedResourceIds.get(Long.valueOf(resource.getUniqueId()));
+			if (serializedId == null) throw new IOException("Missing serialized resource identity for exact values");
+			node.put("resourceUid", serializedId.longValue());
+			resources.add(node);
+		}
+		return resources.isEmpty() ? null : MpoFileImporter.jsonBytes(root);
+	}
+
+	private static void writeExactMaximumUnits(ObjectNode node, ResourceImpl resource) {
+		ObjectNode units = null;
+		int row = 0;
+		for (Object value : resource.getAvailabilityTable().getList()) {
+			double maximum = ((Availability) value).getMaximumUnits();
+			// Whole hundredths of a percent survive MSPDI as they are.
+			if (Double.isFinite(maximum) && maximum != Math.rint(maximum * 10_000.0D) / 10_000.0D) {
+				if (units == null) units = node.putObject("maximumUnits");
+				units.put(Integer.toString(row), maximum);
+			}
+			row++;
+		}
+	}
+
+	/**
+	 * Applies the exact values over the MSPDI snapshot, under the rule of the task entry.  An older
+	 * application keeps this entry without reading it, so a resource it has since deleted is skipped.
+	 */
+	static void restoreResourceExactValues(Project project, byte[] bytes) throws IOException {
+		JsonNode root = MpoFileImporter.readTree(bytes);
+		JsonNode records = root.path("resources");
+		if (requiredInt(root, "version") != 1 || !records.isArray() || records.size() > MAX_OPERATION_COUNT)
+			throw new IOException("Invalid MPO exact resource values");
+		java.util.Map<Long, ResourceImpl> resources = new java.util.HashMap<>();
+		for (Object value : project.getResourcePool().getResourceList()) {
+			ResourceImpl resource = (ResourceImpl) value;
+			if (!resource.isDefault()) resources.put(Long.valueOf(resource.getUniqueId()), resource);
+		}
+		java.util.HashSet<Long> seen = new java.util.HashSet<>();
+		Project.DirtyState dirtyState = project.captureDirtyState();
+		try {
+			for (JsonNode node : records) {
+				Long id = Long.valueOf(integralLong(node.path("resourceUid"), "resourceUid"));
+				if (!seen.add(id)) throw new IOException("Duplicate MPO exact resource value identity");
+				java.util.function.Consumer<CustomFields> custom = readExactCustomValues(node);
+				java.util.Map<Integer, Double> units = new java.util.HashMap<>();
+				readIndexed(node.get("maximumUnits"), MAX_AVAILABILITY_ROWS, (index, value) -> {
+					if (!value.isNumber() || !Double.isFinite(value.doubleValue()))
+						throw new IOException("Invalid MPO resource maximum units");
+					units.put(Integer.valueOf(index), Double.valueOf(value.doubleValue()));
+				});
+				ResourceImpl resource = resources.get(id);
+				if (resource == null) continue;
+				boolean wasDirty = resource.isDirty();
+				custom.accept(resource.getCustomFields());
+				int row = 0;
+				for (Object value : resource.getAvailabilityTable().getList()) {
+					Availability availability = (Availability) value;
+					Double exact = units.get(Integer.valueOf(row++));
+					if (exact != null && Math.abs(availability.getMaximumUnits() - exact.doubleValue())
+							<= UNITS_PROJECTION_TOLERANCE + Math.ulp(Math.max(1.0D, Math.abs(exact.doubleValue()))) * 8)
+						availability.setMaximumUnits(exact.doubleValue());
+				}
+				if (!wasDirty) resource.setDirty(false);
+			}
 		} finally {
 			project.restoreDirtyState(dirtyState);
 		}

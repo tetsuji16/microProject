@@ -128,6 +128,8 @@ public class MpoFileImporter extends FileImporter {
 	static final String TASK_MARKED_ENTRY = "microproject/task-marked.json";
 	/** Task expense types and full-precision custom numbers/durations; MSPDI rounds or omits them. */
 	static final String TASK_EXACT_VALUES_ENTRY = "microproject/task-exact-values.json";
+	/** Exact resource custom values and maximum units that MSPDI rounds (#3216). */
+	static final String RESOURCE_EXACT_VALUES_ENTRY = "microproject/resource-exact-values.json";
 	/** Per-category sheet text styles (Text Styles dialog); not represented by MSPDI. */
 	static final String SHEET_TEXT_STYLES_ENTRY = "microproject/sheet-text-styles.json";
 	static final String SHEET_COLUMN_WRAPS_ENTRY = "microproject/sheet-column-wraps.json";
@@ -616,6 +618,8 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoTaskExtensionsJson.restoreTaskMarked(project, entries.get(TASK_MARKED_ENTRY));
 		if (entries.containsKey(TASK_EXACT_VALUES_ENTRY))
 			MpoTaskExtensionsJson.restoreTaskExactValues(project, entries.get(TASK_EXACT_VALUES_ENTRY));
+		if (entries.containsKey(RESOURCE_EXACT_VALUES_ENTRY))
+			MpoTaskExtensionsJson.restoreResourceExactValues(project, entries.get(RESOURCE_EXACT_VALUES_ENTRY));
 		if (entries.containsKey(SHEET_TEXT_STYLES_ENTRY))
 			MpoViewStateJson.restoreSheetTextStyles(project, entries.get(SHEET_TEXT_STYLES_ENTRY));
 		else
@@ -1254,6 +1258,9 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 		if (markedTasks != null) entries.put(TASK_MARKED_ENTRY, markedTasks);
 		byte[] exactTaskValues = MpoTaskExtensionsJson.taskExactValuesJson(project, taskIdentities);
 		if (exactTaskValues != null) entries.put(TASK_EXACT_VALUES_ENTRY, exactTaskValues);
+		byte[] exactResourceValues = MpoTaskExtensionsJson.resourceExactValuesJson(project,
+			MpoSidecarJson.resourceIdentitiesForMpo(project));
+		if (exactResourceValues != null) entries.put(RESOURCE_EXACT_VALUES_ENTRY, exactResourceValues);
 		byte[] sheetTextStyles = MpoViewStateJson.sheetTextStylesJson(project);
 		if (sheetTextStyles != null) entries.put(SHEET_TEXT_STYLES_ENTRY, sheetTextStyles);
 		byte[] projectSummary = MpoProjectSummaryVisibility.write(project);
@@ -1313,7 +1320,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			if (GANTT_DRAWINGS_ENTRY.equals(extension.getKey())) continue;
 			if (MpoGanttBarFormats.ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
-			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || RESOURCE_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml);
