@@ -36,7 +36,7 @@ class CurrentDateDisplayTest {
 		try {
 			// A zone behind UTC must not show the day before.
 			TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
-			assertEquals("2030/03/13", ModernRibbonPanel.infoDate(project.getCurrentDate(), "-"));
+			assertEquals(com.microproject.ui.util.ScheduleDateDisplay.tableDate(TODAY), ModernRibbonPanel.infoDate(project.getCurrentDate(), "-"));
 		} finally {
 			TimeZone.setDefault(zone);
 		}

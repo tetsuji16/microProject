@@ -122,6 +122,10 @@ public class MpxAssignmentConverter {
 		// identical task date through setStart turns it into an epoch-sized delay.
 		assignment.initializeImportedBounds(assignmentStart,
 			assignmentFinish == null ? 0L : assignmentFinish.longValue());
+		// A cost resource's units have no time unit, as when the resource is assigned.
+		if (state.isNativeMpoSnapshot() && resource.getResourceTypeKind()
+				== com.microproject.model.resource.ResourceType.Kind.COST)
+			assignment.setRateUnit(com.microproject.datatype.TimeUnit.NON_TEMPORAL);
 		// MSPDI stores assignment units as a percentage (100 = 1.0 in the
 		// microProject model). Initialize date bounds first: applying nonzero units
 		// against an uninitialized assignment can derive work from the task span,
