@@ -267,10 +267,14 @@ public class ScheduleService {
 			Runnable rollback = rollbackFactory.get();
 			try {
 				markApplied.run();
+				long previousStart = schedule.getStart();
 				applyInterval(schedule, eventSource, start, end, interval, request);
-				if (editDetail != null)
+				if (editDetail != null) {
+					boolean restoreResolvedSource = schedule instanceof NormalTask task
+						&& task.hasResolvedStartHistory(previousStart);
 					undoableEditSupport.postEdit(new ScheduleEdit(schedule, editDetail, start, end, interval, false, eventSource,
-						request));
+						request, restoreResolvedSource));
+				}
 			} catch (RuntimeException | Error failure) {
 				try { rollback.run(); }
 				catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }
@@ -319,7 +323,8 @@ public class ScheduleService {
 						// run a new scheduling pass or manufacture a committed observer event.
 						task.restoreDetail(eventSource, detailBackup, true);
 					if (changed && recordUndo)
-						undoableEditSupport.postEdit(new SplitEdit(task, detailBackup, from, to, eventSource));
+						undoableEditSupport.postEdit(new SplitEdit(task, detailBackup, from, to, eventSource,
+							task.hasResolvedSplitHistory()));
 					return changed;
 				} catch (RuntimeException | Error failure) {
 					try {

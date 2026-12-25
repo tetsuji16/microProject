@@ -136,6 +136,7 @@ public class EnterpriseResource implements Resource {
 	protected String userAccount="";
 	protected int resourceType = ResourceType.Kind.WORK.code();
 	protected transient CostRateTables costRateTables = new CostRateTables();
+	private transient ResourceTypeChange typeChange;
 	protected double maximumUnits = 1.0D;
 	protected boolean generic = false;
 	protected boolean inactive = false;
@@ -160,8 +161,14 @@ public class EnterpriseResource implements Resource {
 
 
 	public void setResourceType(int resourceType) {
-		if (resourceType == this.resourceType)
-			return;
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (resourceType == this.resourceType) return;
+			if (typeChange == null) typeChange = new ResourceTypeChange();
+			typeChange.change(this, resourceType, () -> changeResourceType(resourceType));
+		});
+	}
+
+	private void changeResourceType(int resourceType) {
 		boolean oldIsLabor = isLabor();
 		this.resourceType = resourceType;
 		costRateTables.setMaterialResource(isMaterial());
@@ -176,6 +183,9 @@ public class EnterpriseResource implements Resource {
 				getOvertimeRate().setTimeUnit(TimeUnit.NON_TEMPORAL);
 			}
 		}
+		// Leaving material gives rates of zero "per hour"; a cost resource's have no time unit.
+		if (!isLabor())
+			costRateTables.setUnitlessZeroRates();
 	}
 
 
@@ -844,6 +854,7 @@ public class EnterpriseResource implements Resource {
 	public Object clone(){
 		try {
 			EnterpriseResource resource=(EnterpriseResource)super.clone();
+			resource.typeChange = null; // undo history belongs only to the original resource
 			resource.hasKey=new HasKeyImpl(isLocal(),resource);
 			resource.setName(getName());
 			if (notes!=null) resource.notes = notes;

@@ -1322,10 +1322,10 @@ public final class TaskCommandGateway {
 		} catch (LinkRefusal refusal) {
 			throw (InvalidAssociationException) refusal.getCause();
 		} catch (CollaborationSession.TaskEditLockedException refusal) {
-			return reportLinkLeaseRefusal(lockParent, "Cannot link task \"" + refusal.task().getName()
-				+ "\" because it is locked by " + refusal.owner() + ".");
+			return reportLinkLeaseRefusal(lockParent, Messages.format("Collaboration.TaskNotChangedLocked",
+				refusal.task().getName(), refusal.owner()));
 		} catch (CollaborationLockUnavailableException unavailable) {
-			return reportLinkLeaseRefusal(lockParent, "Cannot link because the collaboration lock is busy. Please try again.");
+			return reportLinkLeaseRefusal(lockParent, Messages.getString("Collaboration.LockBusy"));
 		}
 	}
 
