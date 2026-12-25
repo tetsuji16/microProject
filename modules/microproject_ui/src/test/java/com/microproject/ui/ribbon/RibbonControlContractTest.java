@@ -478,8 +478,12 @@ class RibbonControlContractTest {
 		List<String> taskViews = List.of("RibbonGantt", "RibbonTrackingGantt", "RibbonCalendarView", "RibbonNetwork",
 			"RibbonWBS", "RibbonTaskUsageDetail", "RibbonTaskSheet");
 		List<String> resourceViews = List.of("RibbonResources", "RibbonRBS", "RibbonResourceUsageDetail");
+		// The Gantt Chart drop-down also ends with the View Bar check item (#3139).
+		List<String> ganttChartMenu = new java.util.ArrayList<>(taskViews);
+		ganttChartMenu.add("-");
+		ganttChartMenu.add("RibbonViewBar");
 		Map<String, List<String>> expected = Map.of(
-			"RibbonGantt", taskViews, "RibbonNetwork", taskViews, "RibbonCalendarView", taskViews,
+			"RibbonGantt", ganttChartMenu, "RibbonNetwork", taskViews, "RibbonCalendarView", taskViews,
 			"RibbonTaskUsageDetail", taskViews, "RibbonResources", resourceViews,
 			"RibbonResourceUsageDetail", resourceViews);
 		expected.forEach((id, items) -> {
