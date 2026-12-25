@@ -641,13 +641,18 @@ public class MPXConverter {
 		long stop = assignment.getStop();
 		long actualTotal = 0L;
 		long remainingTotal = 0L;
+		long totalBefore = 0L;
 		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
 		for (var bucket : assignment.getWorkContour().getContourBuckets()) {
 			long duration = bucket.getBucketDuration(assignment.getDuration());
 			long end = calendar.add(cursor, duration, true);
-			long work = (long) (bucket.getUnits() * duration);
+			// The model truncates the running sum of the contour, not each bucket: take each row from the same
+			// running total, so that per-bucket truncation cannot lose a millisecond (#3248).
+			long cumulativeWork = assignment.work(assignment.getStart(), end);
+			long work = cumulativeWork - totalBefore;
 			long actualDuration = stop <= cursor ? 0L : Math.min(duration, calendar.compare(Math.min(stop, end), cursor, false));
-			long actualWork = (long) (bucket.getUnits() * actualDuration);
+			long actualWork = actualDuration <= 0L ? 0L
+				: assignment.actualWork(assignment.getStart(), Math.min(stop, end)) - actualTotal;
 			long remainingWork = work - actualWork;
 			if (duration > 0L && end <= cursor)
 				throw new IllegalArgumentException("Cannot export a personal contour bucket without a calendar interval");
@@ -656,6 +661,7 @@ public class MPXConverter {
 			if (duration > actualDuration)
 				appendDailyTimephasedWork(remaining, calendar.adjustInsideCalendar(calendar.add(cursor, actualDuration, true), false),
 					end, remainingWork, calendar);
+			totalBefore = cumulativeWork;
 			actualTotal = Math.addExact(actualTotal, actualWork);
 			remainingTotal = Math.addExact(remainingTotal, remainingWork);
 			cursor = calendarStart(end, calendar);
