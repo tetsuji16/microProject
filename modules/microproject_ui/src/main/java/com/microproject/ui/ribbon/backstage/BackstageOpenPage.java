@@ -172,7 +172,7 @@ public final class BackstageOpenPage extends JPanel {
 		if (entries.isEmpty()) {
 			JLabel empty = new JLabel(label.apply("empty"));
 			empty.setName(namePrefix + "Empty");
-			empty.setBorder(BorderFactory.createEmptyBorder(24, 0, 0, 0));
+			empty.setVerticalAlignment(SwingConstants.TOP);
 			recent.add(empty, BorderLayout.CENTER);
 		} else {
 			JList<RecentProjectStore.Entry> list = new JList<>(entries.toArray(RecentProjectStore.Entry[]::new));
