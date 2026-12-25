@@ -645,7 +645,7 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 			}
 			return null;
 		});
-		DateFormat dateTime = DateFormat.getDateTimeInstance();
+		DateFormat dateTime = com.microproject.util.DateTime.withPlainSpaces(DateFormat.getDateTimeInstance());
 		dateTime.setTimeZone(TimeZone.getTimeZone("UTC"));
 		String expectedDates = dateTime.format(new Date(start)) + " – " + dateTime.format(new Date(finish));
 		assertTrue(inspectorDates.contains(expectedDates), "Inspector must display " + expectedDates);
