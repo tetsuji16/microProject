@@ -129,7 +129,7 @@ final class AssignmentImportedProfile {
 
 	void restoreFixedMaterialBounds(Assignment assignment, long start, long finish, long actualStart,
 			long actualFinish, long stop) {
-		if (assignment.isLabor() || assignment.isTemporal() || assignment.getLevelingDelay() != 0L)
+		if (assignment.isLabor())
 			throw new IllegalArgumentException("Invalid imported fixed-material dates");
 		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
 		if (assignment.getStart() != start) {
@@ -156,10 +156,17 @@ final class AssignmentImportedProfile {
 		} else if (assignment.getStop() != stop || assignment.getActualFinish() != 0L) {
 			assignment.detail.setStop(stop);
 		}
-		if (assignment.getStart() != start || assignment.getEnd() != finish
-				|| assignment.getActualStart() != actualStart || assignment.getActualFinish() != actualFinish
-				|| actualStart != 0L && assignment.getStop() != stop)
+		// A leveling delay is rounded in the file, so the span can be off by less than the second the file's
+		// dates are written in; the saved delay, restored afterwards, removes the difference.
+		if (!withinASecond(assignment.getStart(), start) || !withinASecond(assignment.getEnd(), finish)
+				|| !withinASecond(assignment.getActualStart(), actualStart)
+				|| !withinASecond(assignment.getActualFinish(), actualFinish)
+				|| actualStart != 0L && !withinASecond(assignment.getStop(), stop))
 			throw new IllegalArgumentException("MPO material dates are inconsistent with the restored task calendar");
+	}
+
+	private static boolean withinASecond(long first, long second) {
+		return Math.abs(first - second) < 1000L;
 	}
 
 	private static long fixedMaterialScheduleDelta(WorkCalendar calendar, long to, long from) {

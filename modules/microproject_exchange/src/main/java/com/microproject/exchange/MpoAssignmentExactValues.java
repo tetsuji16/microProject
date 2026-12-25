@@ -17,7 +17,6 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import com.microproject.model.assignment.Assignment;
-import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 
@@ -38,43 +37,73 @@ final class MpoAssignmentExactValues {
 	private static final List<String> PROJECTION = List.of("TaskUID", "ResourceUID", "Units", "Work", "ActualWork",
 		"RemainingWork", "PercentWorkComplete", "Start", "Finish", "ActualStart", "ActualFinish", "Delay",
 		"LevelingDelay", "WorkContour");
+	// A versioned material projection keeps the existing v1 labor signature readable.
+	// Older readers cannot apply material exact values to the old ordinary signature.
+	private static final List<String> MATERIAL_PROJECTION = List.of("HasFixedRateUnits", "RateScale", "Stop");
+
+	private record XmlProjection(String ordinary, String materialFields) {
+		String forAssignment(Assignment assignment) {
+			if (!assignment.getResource().isMaterial()) return ordinary;
+			int unit = assignment.getRate().getTimeUnit();
+			// Only the actual basis owns the exact rate and contour. A fixed quantity, or a
+			// per-hour quantity, is independent of unrelated day/week/month settings.
+			double factor = assignment.isTemporal() && unit != com.microproject.datatype.TimeUnit.PERCENT
+				? com.microproject.datatype.Duration.timeUnitFactor(unit, assignment.getProject().getDurationDefaults()) : 1D;
+			return "material/1|" + ordinary + materialFields + factor + "|";
+		}
+	}
 
 	private MpoAssignmentExactValues() {
 	}
 
 	static byte[] capture(Project project, byte[] projectXml, Map<Assignment, Integer> serializedUids)
 			throws IOException {
-		Map<Long, String> written = projections(projectXml);
+		Map<Long, XmlProjection> written = projections(projectXml);
 		ObjectNode root = MpoFileImporter.JSON.createObjectNode();
 		root.put("version", 1);
 		var assignments = root.putArray("assignments");
+		boolean contours = false;
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
 			for (Object value : task.getAssignments()) {
 				Assignment assignment = (Assignment) value;
 				if (assignment.isDefault()) continue;
 				Integer uid = serializedUids.get(assignment);
-				String projection = uid == null ? null : written.get(Long.valueOf(uid.intValue()));
-				if (projection == null) continue;
+				XmlProjection projection = uid == null ? null : written.get(Long.valueOf(uid.intValue()));
+				boolean materialContour = assignment.getResource().isMaterial() && assignment.getWorkContour().isPersonal();
+				if (projection == null) {
+					if (materialContour) throw new IOException("MPO cannot identify a material assignment contour");
+					continue;
+				}
 				ObjectNode node = assignments.addObject();
 				node.put("assignmentUid", uid.intValue());
 				node.put("requestDemandType", assignment.getRequestDemandType());
-				// Material quantities and unknown work distributions have their own exact storage.
-				if (assignment.getImportedAggregateWork() != null
-						|| assignment.getResource().getResourceTypeKind() == ResourceType.Kind.MATERIAL) continue;
+				// Unknown work distributions have their own exact storage.
+				if (assignment.getImportedAggregateWork() != null) {
+					if (materialContour) throw new IOException("MPO cannot preserve both material contour and aggregate work");
+					continue;
+				}
 				Assignment.StoredValues stored = assignment.storedValues();
-				node.put("xml", projection);
+				node.put("xml", projection.forAssignment(assignment));
 				node.put("units", stored.units());
 				node.put("duration", stored.duration());
 				node.put("delay", stored.delay());
 				node.put("levelingDelay", stored.levelingDelay());
 				node.put("percentComplete", stored.percentComplete());
+				// content.xml has no place for the personal contour of a material assignment.
+				if (materialContour) {
+					MpoBaselineProfilesJson.writeContour(node.putObject("contour"), assignment.storedWorkContour());
+					contours = true;
+				}
 			}
 		}
 		// A project beyond the limits of the reader keeps the rounded values, so that it can always be reopened.
-		if (assignments.isEmpty() || assignments.size() > MpoFileImporter.MAX_OPERATION_COUNT) return null;
-		byte[] bytes = MpoFileImporter.jsonBytes(root);
-		return bytes.length > MAX_BYTES ? null : bytes;
+		if (assignments.isEmpty()) return null;
+		byte[] bytes = assignments.size() > MpoFileImporter.MAX_OPERATION_COUNT ? null : MpoFileImporter.jsonBytes(root);
+		if (bytes != null && bytes.length <= MAX_BYTES) return bytes;
+		// Rounded values can be left out; a contour cannot.
+		if (contours) throw new IOException("MPO cannot hold the material assignment contours of so large a project");
+		return null;
 	}
 
 	/** An older application keeps this entry without reading it, so unknown assignments are skipped. */
@@ -92,7 +121,7 @@ final class MpoAssignmentExactValues {
 				if (!assignment.isDefault()) assignments.put(Long.valueOf(assignment.getUniqueId()), assignment);
 			}
 		}
-		Map<Long, String> current = projections(projectXml);
+		Map<Long, XmlProjection> current = projections(projectXml);
 		java.util.HashSet<Long> seen = new java.util.HashSet<>();
 		Project.DirtyState dirtyState = project.captureDirtyState();
 		try {
@@ -108,8 +137,13 @@ final class MpoAssignmentExactValues {
 				if (assignment.getRequestDemandType() != demand.intValue())
 					assignment.setRequestDemandType(demand.intValue());
 				JsonNode projection = node.get("xml");
-				if (projection != null && projection.asString().equals(current.get(uid)))
+				XmlProjection expected = current.get(uid);
+				if (projection != null && expected != null && projection.asString().equals(expected.forAssignment(assignment))) {
+					JsonNode contour = node.get("contour");
+					if (contour != null && assignment.getResource().isMaterial())
+						assignment.restoreStoredWorkContour(MpoBaselineProfilesJson.readContour(contour));
 					restoreValues(assignment, storedValues(node));
+				}
 				if (!wasDirty) assignment.setDirty(false);
 			}
 		} finally {
@@ -152,11 +186,11 @@ final class MpoAssignmentExactValues {
 	}
 
 	/** Per assignment UID, the text of the {@link #PROJECTION} elements of content.xml. */
-	private static Map<Long, String> projections(byte[] projectXml) throws IOException {
+	private static Map<Long, XmlProjection> projections(byte[] projectXml) throws IOException {
 		XMLInputFactory factory = XMLInputFactory.newFactory();
 		factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
 		factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-		Map<Long, String> result = new HashMap<>();
+		Map<Long, XmlProjection> result = new HashMap<>();
 		try {
 			XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(projectXml));
 			try {
@@ -179,7 +213,7 @@ final class MpoAssignmentExactValues {
 					String name = reader.getLocalName();
 					if (depth == 2) inAssignments = "Assignments".equals(name);
 					else if (depth == 3 && inAssignments && "Assignment".equals(name)) values = new HashMap<>();
-					else if (depth == 4 && values != null && ("UID".equals(name) || PROJECTION.contains(name))) {
+					else if (depth == 4 && values != null && ("UID".equals(name) || PROJECTION.contains(name) || MATERIAL_PROJECTION.contains(name))) {
 						values.put(name, reader.getElementText());
 						depth--;
 					}
@@ -193,11 +227,14 @@ final class MpoAssignmentExactValues {
 		return result;
 	}
 
-	private static void put(Map<Long, String> result, Map<String, String> values) throws IOException {
+	private static void put(Map<Long, XmlProjection> result, Map<String, String> values) throws IOException {
 		StringBuilder text = new StringBuilder();
 		for (String name : PROJECTION) text.append(values.getOrDefault(name, "")).append('|');
+		String ordinary = text.toString();
+		StringBuilder material = new StringBuilder();
+		for (String name : MATERIAL_PROJECTION) material.append(values.getOrDefault(name, "")).append('|');
 		try {
-			result.put(Long.valueOf(values.getOrDefault("UID", "").trim()), text.toString());
+			result.put(Long.valueOf(values.getOrDefault("UID", "").trim()), new XmlProjection(ordinary, material.toString()));
 		} catch (NumberFormatException invalid) {
 			throw new IOException("Invalid MSPDI assignment identity", invalid);
 		}
