@@ -113,36 +113,53 @@ class CriticalChainBufferPreviewHistoryTest {
 		}
 	}
 
-	/** The same progress and consumption under another applied plan is a different observation (#3353). */
+	/** Applying different plans records distinct observations, and Clear/Undo/Redo keeps their membership. */
 	@Test
 	void anObservationBelongsToTheAppliedPlan() {
 		Project project = newProject();
 		try {
+			long start = Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			var resource = project.getResourcePool().newResourceInstance();
+			resource.setName("Engineer");
+			var task = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+			task.setName("Task");
+			task.setDuration(8L * 60 * 60 * 1000);
+			com.microproject.model.assignment.AssignmentService.getInstance()
+				.newAssignment(task, resource, 1D, 0L, this);
+			project.recalculate();
 			var service = new CriticalChainService();
 			var history = new CriticalChainBufferHistoryService();
-			var buffer = analysis(0D).projectBuffer();
-			assertEquals("", CriticalChainBufferChartPanel.currentPoint(project, buffer).baselineId(), "no applied plan");
-
-			service.restoreBaseline(project, plan(4L, 0.5D));
-			var underFirst = CriticalChainBufferChartPanel.currentPoint(project, buffer);
+			service.settings(project).setEnabled(true);
+			service.settings(project).setBufferFraction(0.5D);
+			var first = service.apply(project, List.of(resource));
+			assertEquals(4L * 60 * 60 * 1000, first.projectBufferMillis());
+			var underFirst = CriticalChainBufferChartPanel.currentPoint(project, first.projectBuffer());
 			assertTrue(history.record(project, underFirst).changed());
-			assertFalse(history.record(project, CriticalChainBufferChartPanel.currentPoint(project, buffer)).changed(),
-				"same plan");
+			assertFalse(history.record(project, CriticalChainBufferChartPanel.currentPoint(project, first.projectBuffer())).changed());
 
-			service.restoreBaseline(project, plan(2L, 0.25D));
-			var underSecond = CriticalChainBufferChartPanel.currentPoint(project, buffer);
+			service.settings(project).setBufferFraction(0.25D);
+			var second = service.apply(project, List.of(resource));
+			assertEquals(2L * 60 * 60 * 1000, second.projectBufferMillis());
+			var underSecond = CriticalChainBufferChartPanel.currentPoint(project, second.projectBuffer());
 			assertNotEquals(underFirst.baselineId(), underSecond.baselineId());
-			assertTrue(history.record(project, underSecond).changed(), "another plan");
-			assertEquals(2, project.findTransientDocumentState(CriticalChainBufferHistory.class).points().size());
+			assertTrue(history.record(project, underSecond).changed());
+			assertFalse(history.record(project, CriticalChainBufferChartPanel.currentPoint(project, second.projectBuffer())).changed());
+			var points = project.findTransientDocumentState(CriticalChainBufferHistory.class).points();
+			assertEquals(List.of(underFirst, underSecond), points);
+
+			service.clear(project);
+			assertNull(project.findTransientDocumentState(CriticalChainBufferHistory.class));
+			project.getUndoController().undo();
+			assertEquals(List.of(underFirst, underSecond), project.findTransientDocumentState(CriticalChainBufferHistory.class).points());
+			assertEquals(underSecond.baselineId(), service.findBaseline(project).id());
+			project.getUndoController().redo();
+			assertNull(project.findTransientDocumentState(CriticalChainBufferHistory.class));
 		} finally {
 			project.dispose();
 		}
 	}
-
-	private static CriticalChainService.Baseline plan(long bufferMillis, double fraction) {
-		return new CriticalChainService.Baseline(100L, bufferMillis, fraction, List.of(1L), Map.of(), Map.of());
-	}
-
 	private static Project newProject() {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("CCPM preview history", undo), undo);
