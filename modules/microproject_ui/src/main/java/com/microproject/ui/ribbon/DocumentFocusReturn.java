@@ -44,14 +44,18 @@ import javax.swing.JRootPane;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 
+import com.microproject.ui.frame.DocumentFrame;
+
 /**
  * Gives the keyboard focus back to the table or view after a ribbon command was chosen with the mouse, from a button or
  * from a menu, so that the arrow keys work on the selection again. Choosing with the keyboard, selecting a tab and
  * closing a menu with its own button leave the focus alone.
  */
-final class DocumentFocusReturn {
+public final class DocumentFocusReturn {
 	private static final Map<Window, WeakReference<Component>> LAST_DOCUMENT_FOCUS = new WeakHashMap<>();
 	private static boolean installed;
+	private static WeakReference<AWTEvent> explicitlyOwnedGesture = new WeakReference<>(null);
+	private static WeakReference<Window> explicitOwnerWindow = new WeakReference<>(null);
 
 	private DocumentFocusReturn() {
 	}
@@ -61,7 +65,7 @@ final class DocumentFocusReturn {
 		if (installed) return;
 		installed = true;
 		KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", event -> {
-			if (event.getNewValue() instanceof Component owner && !isRibbonOrBareWindow(owner)) {
+			if (event.getNewValue() instanceof Component owner && isDocumentComponent(owner)) {
 				Window window = SwingUtilities.getWindowAncestor(owner);
 				if (window != null) LAST_DOCUMENT_FOCUS.put(window, new WeakReference<>(owner));
 			}
@@ -94,7 +98,22 @@ final class DocumentFocusReturn {
 	/** The command may still have to run; it may move the focus itself or open a dialog. */
 	private static void returnFocusLater(Component trigger) {
 		Window window = owningWindow(trigger);
-		if (window != null) SwingUtilities.invokeLater(() -> returnFocus(window));
+		AWTEvent gesture = EventQueue.getCurrentEvent();
+		if (window != null) SwingUtilities.invokeLater(() -> {
+			// Some commands deliberately move focus (for example a chart editing mode).
+			// Their own destination must win over every queued generic restoration
+			// from the same physical release, including the closing overflow group.
+			if (gesture != explicitlyOwnedGesture.get() || window != explicitOwnerWindow.get()) returnFocus(window);
+		});
+	}
+
+	/** Declares that this command handles the focus itself, not the generic ribbon fallback. */
+	public static void commandOwnsFocus(Component target) {
+		Window window = SwingUtilities.getWindowAncestor(target);
+		if (window == null) return;
+		explicitOwnerWindow = new WeakReference<>(window);
+		explicitlyOwnedGesture = new WeakReference<>(EventQueue.getCurrentEvent());
+		if (AfterDialog.pending != null && AfterDialog.pending.window == window) AfterDialog.pending.remove();
 	}
 
 	private static void returnFocus(Window window) {
@@ -140,13 +159,23 @@ final class DocumentFocusReturn {
 	}
 
 	private static void requestDocumentFocus(Window window) {
+		if (!window.isShowing() || !window.isFocused()) return;
 		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0
 				|| owner != null && !isRibbonOrBareWindow(owner)) return;
 		WeakReference<Component> remembered = LAST_DOCUMENT_FOCUS.get(window);
 		Component document = remembered == null ? null : remembered.get();
-		if (document != null && document.isShowing() && SwingUtilities.getWindowAncestor(document) == window)
+		if (document != null && document.isShowing() && isDocumentComponent(document)
+				&& SwingUtilities.getWindowAncestor(document) == window)
 			document.requestFocusInWindow();
+	}
+
+	/** The title-bar search and Backstage controls live outside the document;
+	 * remembering one of them can undo a command's own focus request after a popup closes. */
+	private static boolean isDocumentComponent(Component component) {
+		DocumentFrame frame = component instanceof DocumentFrame document ? document
+			: (DocumentFrame) SwingUtilities.getAncestorOfClass(DocumentFrame.class, component);
+		return frame != null && frame.isActive() && frame.isShowing();
 	}
 
 	private static boolean isRibbonOrBareWindow(Component component) {

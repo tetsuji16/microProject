@@ -161,10 +161,11 @@ public class EnterpriseResource implements Resource {
 
 
 	public void setResourceType(int resourceType) {
-		if (resourceType == this.resourceType)
-			return;
-		if (typeChange == null) typeChange = new ResourceTypeChange();
-		typeChange.change(this, resourceType, () -> changeResourceType(resourceType));
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (resourceType == this.resourceType) return;
+			if (typeChange == null) typeChange = new ResourceTypeChange();
+			typeChange.change(this, resourceType, () -> changeResourceType(resourceType));
+		});
 	}
 
 	private void changeResourceType(int resourceType) {
@@ -853,6 +854,7 @@ public class EnterpriseResource implements Resource {
 	public Object clone(){
 		try {
 			EnterpriseResource resource=(EnterpriseResource)super.clone();
+			resource.typeChange = null; // undo history belongs only to the original resource
 			resource.hasKey=new HasKeyImpl(isLocal(),resource);
 			resource.setName(getName());
 			if (notes!=null) resource.notes = notes;

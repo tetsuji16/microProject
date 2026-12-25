@@ -114,6 +114,40 @@ public class ChartView extends SplittedView implements SelectionNodeListener, Ba
 	}
 
 
+	/**
+	 * Height needed to reveal the complete Resource Graph legend when the pane opens.
+	 * The legend's minimum layout includes its header and all series rows but not a
+	 * preferred number of resource tree rows. Keep the outer scroll pane as the
+	 * fallback when the user leaves too little space.
+	 */
+	int minimumBottomLegendHeight() {
+		JScrollPane legendPane = getLeftScrollPane();
+		if (chartInfo == null || !chartInfo.isResourceGraph() || legendPane == null
+				|| legendPane.getViewport().getView() == null)
+			return 0;
+		var content = legendPane.getViewport().getView();
+		var insets = legendPane.getInsets();
+		var viewportInsets = legendPane.getViewportBorder() == null ? new java.awt.Insets(0, 0, 0, 0)
+				: legendPane.getViewportBorder().getBorderInsets(legendPane);
+		int height = content.getMinimumSize().height + insets.top + insets.bottom
+				+ viewportInsets.top + viewportInsets.bottom;
+		// The synchronized left divider may place the legend in a narrow space:
+		// reserve the horizontal scrollbar's height if its extent requires one.
+		int width = legendPane.getViewport().getExtentSize().width;
+		if (getParentView() != null && getParentView().getTopComponent() instanceof SplittedView top
+				&& top.getDividerLocation() > 0) {
+			// The initial horizontal position is synchronized with the top view.
+			width = top.getDividerLocation() + top.getDeltaDivider() - getDeltaDivider()
+					- insets.left - insets.right - viewportInsets.left - viewportInsets.right
+					- legendPane.getVerticalScrollBar().getPreferredSize().width;
+		}
+		if (legendPane.getHorizontalScrollBarPolicy() == JScrollPane.HORIZONTAL_SCROLLBAR_ALWAYS
+				|| legendPane.getHorizontalScrollBarPolicy() == JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED
+					&& (width == 0 || width < content.getMinimumSize().width))
+			height += legendPane.getHorizontalScrollBar().getPreferredSize().height;
+		return height;
+	}
+
 	protected JScrollPane createRightScrollPane() {
 		TimeChartPanel chartPanel = new TimeChartPanel(chartInfo);
 		chartPanel.setPreferredSize(new Dimension(0,0)); //to avoid initial vertical scroll bar

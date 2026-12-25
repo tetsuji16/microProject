@@ -102,6 +102,10 @@ class DateFieldDialogsGuiAcceptanceTest {
 	void calendarOpensMovesAndChoosesWithTheKeyboard() throws Exception {
 		Project project = showProject("Task");
 		open(() -> StatusDateDialog.getInstance(frame, project));
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(60);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, ((javax.swing.JDialog) dialog).getContentPane(),
+			robot, true, "Status Date calendar keyboard fixture");
 		ExtDateField date = showing(dialog, ExtDateField.class).get(0);
 		SwingUtilities.invokeAndWait(() -> {
 			showing(dialog, JCheckBox.class).get(0).doClick();
@@ -109,8 +113,6 @@ class DateFieldDialogsGuiAcceptanceTest {
 			date.getTextField().requestFocusInWindow();
 		});
 		GuiAcceptanceSupport.await(() -> date.getTextField().isFocusOwner(), "the date field did not get the focus");
-		Robot robot = new GuiRobot();
-		robot.setAutoDelay(60);
 		robot.keyPress(KeyEvent.VK_ALT);
 		robot.keyPress(KeyEvent.VK_DOWN);
 		robot.keyRelease(KeyEvent.VK_DOWN);
