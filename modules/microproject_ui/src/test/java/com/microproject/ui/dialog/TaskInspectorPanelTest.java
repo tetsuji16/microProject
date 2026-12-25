@@ -110,7 +110,7 @@ class TaskInspectorPanelTest {
 		assertEquals(start, task.getStart());
 		assertEquals(finish, task.getEnd());
 
-		DateFormat reference = DateFormat.getDateTimeInstance();
+		DateFormat reference = com.microproject.util.DateTime.withPlainSpaces(DateFormat.getDateTimeInstance());
 		reference.setTimeZone(TimeZone.getTimeZone("UTC"));
 		String startText = reference.format(new Date(start));
 		String finishText = reference.format(new Date(finish));
@@ -239,6 +239,17 @@ class TaskInspectorPanelTest {
 	}
 
 	@Test
+	void workingHourTextsHaveEnglishAndJapanesePatterns() {
+		ResourceBundle english = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.ROOT);
+		ResourceBundle japanese = ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE);
+
+		assertEquals("{0} – {1}", english.getString("WorkingHours.TimeRange"));
+		assertEquals("{0}～{1}", japanese.getString("WorkingHours.TimeRange"));
+		assertEquals("{0}、{1}", japanese.getString("WorkingHours.List"));
+		assertEquals("{0}～{1}", japanese.getString("WorkingHours.DayRange"));
+	}
+
+	@Test
 	void indicatorCheckBoxReflectsAndAppliesIgnoreWarnings() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("inspector-ignore", undo), undo);
@@ -253,7 +264,7 @@ class TaskInspectorPanelTest {
 				(t, ignore) -> { applied.add(t); applied.add(ignore); }, t -> true);
 			panel.showTask(task);
 			javax.swing.JCheckBox box = findCheckBox(panel);
-			assertEquals(Messages.getString("TaskInspector.ShowIndicators"), box.getText());
+			assertEquals(Messages.getString("TaskInspector.ShowIndicators"), box.getAccessibleContext().getAccessibleName());
 			assertTrue(box.isSelected());
 			assertTrue(box.isEnabled());
 			box.doClick();
@@ -273,6 +284,67 @@ class TaskInspectorPanelTest {
 			ResourceBundle.getBundle("com.microproject.i18n.client", Locale.ROOT).getString("TaskInspector.ShowIndicators"));
 		assertEquals("このタスクの警告と提案のインジケーターを表示する",
 			ResourceBundle.getBundle("com.microproject.i18n.client", Locale.JAPANESE).getString("TaskInspector.ShowIndicators"));
+	}
+
+	@Test
+	void calendarSectionShowsReadableHoursGroupedByWeekday() throws Exception {
+		NormalTask task = defaultCalendarTask("inspector-calendar");
+		DateFormat time = DateFormat.getTimeInstance(DateFormat.SHORT);
+		time.setTimeZone(TimeZone.getTimeZone("UTC"));
+		String eight = time.format(new Date(Instant.parse("1970-01-01T08:00:00Z").toEpochMilli()));
+
+		SwingUtilities.invokeAndWait(() -> {
+			TaskInspectorPanel panel = new TaskInspectorPanel(t -> { }, t -> { }, t -> false);
+			panel.showTask(task);
+			// The space before AM/PM depends on the Java locale data; either kind is accepted.
+			String rendered = renderedText(panel).replace('\u202f', ' ');
+			assertTrue(!rendered.contains("WorkingHours") && !rendered.contains("Range "), rendered);
+			assertTrue(rendered.contains(eight.replace('\u202f', ' ')), rendered);
+			String[] days = new java.text.DateFormatSymbols().getShortWeekdays();
+			String weekdays = java.text.MessageFormat.format(Messages.getString("WorkingHours.DayRange"),
+				days[java.util.Calendar.MONDAY], days[java.util.Calendar.FRIDAY]);
+			assertTrue(rendered.contains("\n" + java.text.MessageFormat.format(Messages.getString("WorkingHours.DayLine"),
+				weekdays, "")), rendered);
+			assertTrue(rendered.contains(java.text.MessageFormat.format(Messages.getString("WorkingHours.DayLine"),
+				days[java.util.Calendar.SATURDAY], Messages.getString("TaskInspector.Nonworking"))), rendered);
+		});
+	}
+
+	@Test
+	void indicatorCheckBoxIsAlignedAndShowsAllItsTextAtTheMinimumWidth() throws Exception {
+		NormalTask task = defaultCalendarTask("inspector-layout");
+
+		SwingUtilities.invokeAndWait(() -> {
+			TaskInspectorPanel panel = new TaskInspectorPanel(t -> { }, t -> { }, t -> false);
+			panel.showTask(task);
+			panel.setSize(panel.getMinimumSize().width, 1600);
+			for (int pass = 0; pass < 4; pass++) layoutTree(panel);
+			javax.swing.JCheckBox box = findCheckBox(panel);
+			Container content = box.getParent();
+			int visible = content.getParent().getWidth();
+			for (Component row : content.getComponents()) assertEquals(box.getX(), row.getX(), row.toString());
+			assertTrue(box.getX() + box.getWidth() <= visible, box.getBounds() + " in " + visible);
+			int oneLine = box.getFontMetrics(box.getFont()).stringWidth(Messages.getString("TaskInspector.ShowIndicators"));
+			if (oneLine > box.getWidth())
+				assertTrue(box.getHeight() >= 2 * box.getFontMetrics(box.getFont()).getHeight(), box.getBounds().toString());
+		});
+	}
+
+	private static NormalTask defaultCalendarTask(String name) {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+		project.initialize(false, false);
+		NormalTask task = new NormalTask(project);
+		task.setName(name);
+		project.connectTask(task);
+		return task;
+	}
+
+	private static void layoutTree(Container root) {
+		root.invalidate();
+		root.doLayout();
+		for (Component child : root.getComponents())
+			if (child instanceof Container nested) layoutTree(nested);
 	}
 
 	private static javax.swing.JCheckBox findCheckBox(Container root) {

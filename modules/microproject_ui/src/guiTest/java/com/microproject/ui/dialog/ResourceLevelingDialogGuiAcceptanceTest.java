@@ -147,7 +147,7 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 				"MPO must persist Tuesday baseline finish");
 		});
 		var reopenedDialog = openDialog(reopened, null, true);
-		click(robot, findButton(reopenedDialog, UsabilityStrings.text("leveling.clear")));
+		clearAndConfirm(robot, findButton(reopenedDialog, UsabilityStrings.text("leveling.clear")));
 		SwingUtilities.invokeAndWait(() -> {
 			assertNull(service.findBaseline(reopened));
 			assertNull(service.findSettings(reopened));
@@ -155,6 +155,40 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		assertEquals(original, ccpmSchedule(reopened), "Clear on the reopened document must restore the original dates and delay");
 		org.junit.jupiter.api.Assertions.assertArrayEquals(unmodifiedArchive, Files.readAllBytes(archive),
 			"Clear modifies the active project, not the saved file");
+	}
+
+	@Test
+	void applyResultStaysUntilSettingsPreviewOrClearRemoveIt() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		ResourceLevelingDialogBox dialog = openDialog(newConflictProject(), null, true);
+		var previous = ResourceLevelingDialogBox.clearConfirmation;
+		try {
+			ResourceLevelingDialogBox.clearConfirmation = parent -> true;
+			SwingUtilities.invokeAndWait(() -> {
+				AbstractButton apply = findButton(dialog, UsabilityStrings.text("leveling.apply"));
+				var result = findResult(dialog);
+				for (String remover : new String[] { "leveling.slackOnly", "leveling.preview", "leveling.clear" }) {
+					if (!apply.isEnabled()) findButton(dialog, UsabilityStrings.text("leveling.preview")).doClick();
+					apply.doClick();
+					assertTrue(result.isVisible(), "the result survives the preview that follows Apply");
+					findButton(dialog, UsabilityStrings.text(remover)).doClick();
+					assertTrue(!result.isVisible(), remover);
+				}
+			});
+		} finally {
+			ResourceLevelingDialogBox.clearConfirmation = previous;
+		}
+	}
+
+	private static ResourceLevelingDialogBox.ResultText findResult(java.awt.Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof ResourceLevelingDialogBox.ResultText result) return result;
+			if (child instanceof java.awt.Container nested) {
+				var result = findResult(nested);
+				if (result != null) return result;
+			}
+		}
+		return null;
 	}
 
 	private static java.util.Map<String, java.util.List<Long>> ccpmSchedule(Project project) {
@@ -377,7 +411,7 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		assertEquals(blockerEnd, blocker.getEnd(), "leveling must not resize the blocking assignment");
 		assertEquals(unrelatedStart, unrelated.getStart(), "leveling must not change the target's other assignment");
 
-		click(robot, clear);
+		clearAndConfirm(robot, clear);
 		GuiAcceptanceSupport.await(() -> target.getLevelingSplitState() == null,
 			"physical Clear Leveling must remove ownership of the generated split");
 		assertEquals(userContourDuration, target.getDurationMillis(), "clear must restore the pre-leveling assignment duration");
@@ -737,6 +771,33 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
+	}
+
+	/** Clicks Clear and answers its question with Yes. */
+	private static void clearAndConfirm(Robot robot, AbstractButton clear) throws Exception {
+		click(robot, clear);
+		GuiAcceptanceSupport.await(() -> clearQuestionYes() != null, "Clear must ask before it removes anything");
+		click(robot, clearQuestionYes());
+		GuiAcceptanceSupport.await(() -> clearQuestionYes() == null, "Yes must close the question");
+	}
+
+	private static AbstractButton clearQuestionYes() {
+		for (Window window : Window.getWindows())
+			if (window.isShowing() && window instanceof javax.swing.JDialog question
+					&& UsabilityStrings.text("ccpm.clearTitle").equals(question.getTitle()))
+				return findYes(question.getContentPane());
+		return null;
+	}
+
+	private static AbstractButton findYes(java.awt.Container container) {
+		for (Component child : container.getComponents()) {
+			if (child instanceof AbstractButton button && button.getMnemonic() == KeyEvent.VK_Y) return button;
+			if (child instanceof java.awt.Container nested) {
+				AbstractButton yes = findYes(nested);
+				if (yes != null) return yes;
+			}
+		}
+		return null;
 	}
 
 	private static boolean isSelected(AbstractButton button) throws Exception {

@@ -153,7 +153,7 @@ class OrdinaryAssignmentReplacementTest {
 		long lunchStart = Instant.parse("2026-11-23T12:00:00Z").toEpochMilli();
 		long lunchFinish = Instant.parse("2026-11-23T13:00:00Z").toEpochMilli();
 		assertEquals(lunchFinish, created.get(1).getStart());
-		assertEquals(lunchFinish, created.get(0).getEnd(), "the model canonicalizes this working boundary after lunch");
+		assertEquals(lunchStart, created.get(0).getEnd(), "work ending with the morning finishes at noon");
 		assertTrue(created.get(0).work(lunchStart, lunchFinish) <= 0L, "no work may be placed in lunch");
 		assertEquals(oldEnd, created.get(1).getEnd());
 		assertEquals(peerBefore, snapshot(f.peer));
