@@ -782,9 +782,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int annotationOffset = config.getGanttBarAnnotationXOffset();
 			if (measureToX != null) {
 				annotationRenderedForNode = true;
+				int textWidth = Math.min(fontMetrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth));
 				// The painter also keeps 4 pixels clear at the right edge of the chart.
-				measuredRightEdge = Math.max(measuredRightEdge, Math.ceil(x1) + annotationOffset + 4
-						+ Math.min(fontMetrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth)));
+				measuredRightEdge = Math.max(measuredRightEdge, 4 + textWidth + GanttRendererSupport.clearOfPoints(
+						(int)Math.ceil(x1) + annotationOffset, textWidth, progressLinePoints(measureToX), PROGRESS_LINE_POINT_SIZE, false));
 				return;
 			}
 			Rectangle clipBounds = g2.getClipBounds();
@@ -796,6 +797,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 					clipBounds, x0, x1, annotationOffset, estimatedWidth, annotationPosition);
 			if (layout == null)
 				return;
+			layout = GanttRendererSupport.clearOfPoints(layout, x0, estimatedWidth, progressLinePoints(coord::toX),
+					PROGRESS_LINE_POINT_SIZE);
 			int x = layout.x;
 			int availableWidth = layout.availableWidth;
 			String clipped = GanttRendererSupport.clipAnnotationText(fontMetrics, s, availableWidth);
@@ -827,6 +830,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			restoreClip(g2, originalClip);
 			g2.setFont(oldFont);
 			g2.setColor(oldColor);
+		}
+
+		/** Where the points of the progress lines are in the row of the node; they are painted after the label. */
+		private double[] progressLinePoints(DoubleUnaryOperator toX) {
+			if (!shouldIncludeInProgressLine(node)) return new double[0];
+			Task task = (Task)node.getNode().getImpl();
+			return progressLineReferenceDates().stream()
+				.mapToDouble(date -> toX.applyAsDouble(GanttProgress.progressLineDate(task, date))).sorted().toArray();
 		}
 
 		private Object getAnnotationValue(Field field) {
@@ -1320,24 +1331,25 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private static final Color SLIPPAGE_EARLY_COLOR = new Color(0x3C9A4F);
 	private static final Stroke SLIPPAGE_STROKE = new BasicStroke(1.5f);
 
-	private void paintProgressLine(Graphics2D g2, RevisionedProjectionIndex projection) {
-		if (!(graphInfo instanceof Gantt))
-			return;
-
-		Gantt gantt = (Gantt) graphInfo;
-		CoordinatesConverter coord = ((GanttParams) graphInfo).getCoord();
+	/** The dates of the progress lines on the visible part of the chart; empty when none are shown. */
+	private java.util.List<Long> progressLineReferenceDates() {
+		if (!(graphInfo instanceof Gantt gantt) || !gantt.isProgressLineEnabled())
+			return java.util.List.of();
+		CoordinatesConverter coord = gantt.getCoord();
 		if (coord == null)
-			return;
+			return java.util.List.of();
 		Project project = coord.getProject();
 		com.microproject.model.task.ProgressLineSettings settings = project.getProgressLineSettings();
 		java.awt.Rectangle visibleChart = gantt.getVisibleRect();
 		long visibleStart = visibleChart.width > 0 ? (long) coord.toTime(visibleChart.x) : coord.getOrigin();
 		long visibleEnd = visibleChart.width > 0
 			? (long) coord.toTime(visibleChart.x + visibleChart.width) : coord.getEnd();
-		java.util.List<Long> referenceDates = !gantt.isProgressLineEnabled()
-			? java.util.List.of()
-			: settings == null ? java.util.List.of(Long.valueOf(project.getStatusDate()))
-				: GanttProgress.progressLineReferenceDates(project, settings, visibleStart, visibleEnd);
+		return settings == null ? java.util.List.of(Long.valueOf(project.getStatusDate()))
+			: GanttProgress.progressLineReferenceDates(project, settings, visibleStart, visibleEnd);
+	}
+
+	private void paintProgressLine(Graphics2D g2, RevisionedProjectionIndex projection) {
+		java.util.List<Long> referenceDates = progressLineReferenceDates();
 		if (referenceDates.isEmpty())
 			return;
 

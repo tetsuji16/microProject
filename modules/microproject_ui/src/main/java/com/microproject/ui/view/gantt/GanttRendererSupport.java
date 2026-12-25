@@ -162,6 +162,25 @@ final class GanttRendererSupport {
 		return new AnnotationLayout(x, availableWidth);
 	}
 
+	/** Moves a label away from the points of the progress lines, unless no room is left there. */
+	static AnnotationLayout clearOfPoints(AnnotationLayout layout, double barStart, int textWidth, double[] points, int pointSize) {
+		boolean leftOfBar = layout.x < barStart;
+		int x = clearOfPoints(layout.x, Math.min(textWidth, layout.availableWidth), points, pointSize, leftOfBar);
+		int availableWidth = leftOfBar ? layout.availableWidth : layout.availableWidth - (x - layout.x);
+		return x == layout.x || x < 0 || availableWidth < 24 ? layout : new AnnotationLayout(x, availableWidth);
+	}
+
+	/** The x of a text that keeps clear of the points, which are sorted, on the side away from its bar. */
+	static int clearOfPoints(int x, int textWidth, double[] points, int pointSize, boolean leftOfBar) {
+		int distance = pointSize / 2 + 4;
+		for (int i = 0; i < points.length; i++) {
+			double point = points[leftOfBar ? points.length - 1 - i : i];
+			if (point + distance <= x || point - distance >= x + textWidth) continue;
+			x = leftOfBar ? (int)Math.floor(point) - distance - textWidth : (int)Math.ceil(point) + distance;
+		}
+		return x;
+	}
+
 	/** Widest a bar label is drawn in a chart area of the given width. */
 	static int annotationMaxWidth(int clipWidth) {
 		return Math.max(64, Math.min(180, clipWidth / 5));
