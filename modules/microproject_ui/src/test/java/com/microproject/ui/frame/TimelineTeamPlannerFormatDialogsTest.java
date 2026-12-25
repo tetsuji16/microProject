@@ -75,8 +75,8 @@ class TimelineTeamPlannerFormatDialogsTest {
 			settings.restoreSettings(legacy);
 			var panel = TimelineTeamPlannerFormatDialogs.dateRange(settings, new long[] { rawStart, rawFinish }, key -> key);
 			assertFalse(((JCheckBox) panel.getComponent(0)).isSelected());
-			assertEquals("2030-03-12", text((JSpinner) panel.getComponent(2)).getText());
-			assertEquals("2030-05-01", text((JSpinner) panel.getComponent(4)).getText());
+			assertEquals(com.microproject.ui.util.ScheduleDateDisplay.tableDate(rawStart), text((JSpinner) panel.getComponent(2)).getText());
+			assertEquals(com.microproject.ui.util.ScheduleDateDisplay.tableDate(rawFinish), text((JSpinner) panel.getComponent(4)).getText());
 			assertTrue(panel.validateInput());
 			panel.apply();
 			assertEquals(payload(legacy), payload(settings.saveSettings()), "leave the old raw values and wire keys intact");

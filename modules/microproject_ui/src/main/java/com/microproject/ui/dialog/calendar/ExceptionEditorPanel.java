@@ -30,6 +30,7 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.ListSelectionModel;
 import javax.swing.event.ListSelectionEvent;
 
+import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.model.calendar.CalendarRecurrence;
 import com.microproject.model.calendar.RecurringCalendarException;
 import com.microproject.model.calendar.WorkDay;
@@ -166,9 +167,9 @@ final class ExceptionEditorPanel extends JPanel {
 	private record Entry(WorkDay day, RecurringCalendarException recurring) {
 		@Override public String toString() {
 			WorkDay base = day != null ? day : recurring.getTemplate();
-			String dates = DateTime.dateFormatInstance("yyyy-MM-dd").format(new Date(base.getStart()));
+			String dates = ScheduleDateDisplay.tableDate(base.getStart());
 			if (base.getEnd() != base.getStart())
-				dates += " – " + DateTime.dateFormatInstance("yyyy-MM-dd").format(new Date(base.getEnd()));
+				dates += " – " + ScheduleDateDisplay.tableDate(base.getEnd());
 			String suffix = recurring == null ? "" : "  [" + recurring.getRecurrence().getPattern() + "]";
 			return (base.getDescription() == null ? "" : base.getDescription()) + "  (" + dates + ")" + suffix;
 		}

@@ -51,14 +51,14 @@ class ResourceLevelingDialogBoxTest {
 				assertEquals(0, plan.assignmentChanges().size());
 				model.setPlan(plan);
 				assertEquals(1, model.getRowCount());
-				assertEquals("2026-12-21 08:00", model.getValueAt(0, 1));
-				assertEquals("2026-12-25 08:00", model.getValueAt(0, 2));
+				assertEquals(sheetTime("2026-12-21T08:00:00Z"), model.getValueAt(0, 1));
+				assertEquals(sheetTime("2026-12-25T08:00:00Z"), model.getValueAt(0, 2));
 				plan.assertCurrent();
 				model.setPlan(null);
 				assertEquals(0, model.getRowCount());
 			}
 			long late = Instant.parse("2026-12-21T17:00:00Z").toEpochMilli();
-			assertEquals("2026-12-21 17:00", ResourceLevelingDialogBox.ChangeTableModel.startText(late));
+			assertEquals(sheetTime("2026-12-21T17:00:00Z"), ResourceLevelingDialogBox.ChangeTableModel.startText(late));
 			var empty = service.preview(project, java.util.List.of(), settings).levelingPlan();
 			assertFalse(empty.hasChanges());
 			model.setPlan(empty);
@@ -66,6 +66,10 @@ class ResourceLevelingDialogBoxTest {
 		} finally {
 			TimeZone.setDefault(previous);
 		}
+	}
+
+	private static String sheetTime(String instant) {
+		return com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(Instant.parse(instant).toEpochMilli());
 	}
 
 	@Test
@@ -275,6 +279,40 @@ class ResourceLevelingDialogBoxTest {
 		} finally {
 			ResourceLevelingDialogBox.clearConfirmation = previous;
 		}
+	}
+
+	@Test
+	void theResourceListStartsWithTheScopeSavedWithThePlan() {
+		var project = sharedResourceProject(8L * 3_600_000L);
+		var idle = project.getResourcePool().createScriptedResource();
+		var pool = project.getResourcePool().getResourceList();
+		var shared = pool.stream().filter(value -> "Shared".equals(value.getName())).findFirst().orElseThrow();
+
+		var unsaved = ResourceLevelingDialogBox.ScopeSelection.of(pool, null);
+		assertEquals(java.util.List.of(shared), unsaved.listed());
+		assertEquals(1, unsaved.selected().length);
+		assertEquals("", unsaved.note());
+
+		// A saved resource without assignments stays listed and selected.
+		var scoped = ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(false, idle.getUniqueId()));
+		assertTrue(scoped.listed().contains(idle));
+		assertEquals(1, scoped.selected().length);
+		assertSame(idle, scoped.listed().get(scoped.selected()[0]));
+
+		// A plan for every resource was applied with nothing selected.
+		assertEquals(0, ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(true)).selected().length);
+
+		var partly = ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(false, shared.getUniqueId(), -12345L));
+		assertEquals(1, partly.selected().length);
+		assertEquals(java.text.MessageFormat.format(UsabilityStrings.text("leveling.scopeDeleted"), 1), partly.note());
+		var none = ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(false, -12345L));
+		assertEquals(0, none.selected().length);
+		assertEquals(UsabilityStrings.text("leveling.scopeAllDeleted"), none.note());
+	}
+
+	private static CriticalChainService.Baseline baseline(boolean allResources, Long... ids) {
+		return new CriticalChainService.Baseline(0L, 0L, 0.5D, java.util.List.of(), java.util.Map.of(), java.util.Map.of(),
+			allResources, java.util.List.of(ids));
 	}
 
 	private static CriticalChainService.Settings settings(boolean criticalChain) {

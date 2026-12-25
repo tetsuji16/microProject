@@ -5,6 +5,12 @@
  ******************************************************************************/
 package com.microproject.ui.util;
 
+import java.text.DateFormat;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.Locale;
+import javax.swing.text.DateFormatter;
+import javax.swing.text.DefaultFormatterFactory;
 import java.util.Calendar;
 import java.util.Date;
 
@@ -14,6 +20,8 @@ import javax.swing.SpinnerDateModel;
 
 /** A date field whose value is in the time that schedules are stored in, whatever the time zone of the computer is. */
 public final class ProjectDateSpinner {
+	private static final String ISO_PATTERN = "yyyy-MM-dd";
+
 	private ProjectDateSpinner() {
 	}
 
@@ -34,11 +42,34 @@ public final class ProjectDateSpinner {
 				});
 			}
 		});
-		JSpinner.DateEditor editor = new JSpinner.DateEditor(spinner, "yyyy-MM-dd");
-		ScheduleDateDisplay.inPlanZone(editor.getFormat()).setLenient(false);
+		DateFormat table = ScheduleDateDisplay.tableDateFormat();
+		JSpinner.DateEditor editor = new JSpinner.DateEditor(spinner,
+				table instanceof SimpleDateFormat pattern ? pattern.toPattern() : ISO_PATTERN);
+		SimpleDateFormat shown = editor.getFormat();
+		ScheduleDateDisplay.inPlanZone(shown).setLenient(false);
+		editor.getTextField().setFormatterFactory(new DefaultFormatterFactory(new TypedDateFormatter(shown)));
 		editor.getTextField().setFocusLostBehavior(JFormattedTextField.PERSIST);
 		editor.getTextField().setValue(spinner.getValue());
 		spinner.setEditor(editor);
 		return spinner;
+	}
+
+	/** Reads the shown format, and also the year-month-day form that the field asked for before. */
+	private static final class TypedDateFormatter extends DateFormatter {
+		private static final long serialVersionUID = 1L;
+
+		TypedDateFormatter(DateFormat shown) {
+			super(shown);
+		}
+
+		@Override public Object stringToValue(String text) throws ParseException {
+			String typed = text == null ? "" : text.trim();
+			if (typed.matches("\\d{4}-\\d{1,2}-\\d{1,2}")) {
+				DateFormat iso = ScheduleDateDisplay.inPlanZone(new SimpleDateFormat(ISO_PATTERN, Locale.ROOT));
+				iso.setLenient(false);
+				return iso.parse(typed);
+			}
+			return super.stringToValue(text);
+		}
 	}
 }
