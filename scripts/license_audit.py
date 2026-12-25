@@ -247,8 +247,9 @@ def keep_reviewed_rows(rows: list[dict[str, str]], recorded: list[dict[str, str]
     ]
 
 
-def path_differences(tracked: set[str], recorded: list[dict[str, str]]) -> list[str]:
-    listed = {row["current_path"] for row in recorded}
+def path_differences(tracked: set[str], recorded: list[dict[str, str]], prefix: str = "") -> list[str]:
+    tracked = {path for path in tracked if path.startswith(prefix)}
+    listed = {row["current_path"] for row in recorded if row["current_path"].startswith(prefix)}
     return [f"not listed: {path}" for path in sorted(tracked - listed)] + [
         f"no longer tracked: {path}" for path in sorted(listed - tracked)
     ]
@@ -314,13 +315,14 @@ def main() -> int:
     parser.add_argument("--summary", type=Path, default=REPO_ROOT / "docs" / "legal" / "license-provenance-summary.md")
     parser.add_argument("--check", action="store_true",
         help="write nothing; fail when the ledger does not list exactly the tracked files")
+    parser.add_argument("--only", default="", metavar="PREFIX", help="with --check, look only at paths that start with PREFIX")
     parser.add_argument("--update-paths", action="store_true",
         help="add the committed files that are not listed and drop those that are gone; change no other row")
     args = parser.parse_args()
     recorded = read_ledger(args.output)
     if args.check:
-        differences = path_differences(set(audited_paths(tree_hashes(CURRENT_REF))), recorded)
-        print("\n".join(differences) if differences else f"{args.output} lists every tracked file")
+        differences = path_differences(set(audited_paths(tree_hashes(CURRENT_REF))), recorded, args.only)
+        print("\n".join(differences) if differences else f"{args.output} lists every tracked file under {args.only or 'the audited folders'}")
         if differences:
             print("Commit the files, run `python scripts/license_audit.py --update-paths`, and commit the ledger.")
         return 1 if differences else 0
