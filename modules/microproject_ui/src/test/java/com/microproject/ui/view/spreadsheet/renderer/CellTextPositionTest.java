@@ -83,6 +83,8 @@ class CellTextPositionTest {
 	private static Rectangle ink(Component cell, SpreadSheet sheet, int column) {
 		Rectangle bounds = sheet.getCellRect(0, column, false);
 		cell.setBounds(0, 0, bounds.width, bounds.height);
+		// JTable validates the shared renderer for every paint; without this it keeps the indent of its last use.
+		cell.invalidate();
 		layout(cell);
 		BufferedImage image = new BufferedImage(bounds.width, bounds.height, BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();
@@ -125,14 +127,6 @@ class CellTextPositionTest {
 		throw new AssertionError("missing column " + fieldId);
 	}
 
-	/** The name renderer is shared and keeps the font of the theme it was created under. */
-	private static void dropSharedNameCells() throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			NameCellComponent.rendererComponent = null;
-			NameCellComponent.editorComponent = null;
-		});
-	}
-
 	private interface SheetCheck {
 		void run(SpreadSheet sheet) throws Exception;
 	}
@@ -142,7 +136,6 @@ class CellTextPositionTest {
 		List<Throwable> failures = new ArrayList<>();
 		try {
 			ThemeManager.applyTheme(false);
-			dropSharedNameCells();
 			SwingUtilities.invokeAndWait(() -> {
 				var undo = new DataFactoryUndoController();
 				Project project = Project.createProject(ResourcePool.createRourcePool("cell-text", undo), undo);
@@ -166,7 +159,6 @@ class CellTextPositionTest {
 			});
 		} finally {
 			ThemeManager.applyTheme(wasDark);
-			dropSharedNameCells();
 		}
 		if (!failures.isEmpty())
 			throw new AssertionError(failures.get(0).getMessage(), failures.get(0));
