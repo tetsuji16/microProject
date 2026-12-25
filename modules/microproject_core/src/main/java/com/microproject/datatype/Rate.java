@@ -94,10 +94,15 @@ public final class Rate implements Comparable<Object>, Serializable, Cloneable {
 		return RateFormat.getInstance(null, false,false,true).format(this);
 	}
 	
-	public void makeUnitless() {
-		value *= Duration.timeUnitFactor(timeUnit);
-		timeUnit = TimeUnit.NON_TEMPORAL;
+	/** Explicit, non-mutating conversion at a document/import boundary. */
+	public Rate toUnitless(DurationDefaults defaults) {
+		if (timeUnit < TimeUnit.NON_TEMPORAL || timeUnit > TimeUnit.ELAPSED_YEARS || timeUnit == TimeUnit.PERCENT)
+			throw new IllegalArgumentException("Invalid cost rate unit");
+		double amount = value * Duration.timeUnitFactor(timeUnit, defaults);
+		if (!Double.isFinite(amount)) throw new IllegalArgumentException("Cost rate amount is not finite");
+		return new Rate(amount, TimeUnit.NON_TEMPORAL);
 	}
+
 	
 	
 	public void serialize(ObjectOutputStream s) throws IOException {

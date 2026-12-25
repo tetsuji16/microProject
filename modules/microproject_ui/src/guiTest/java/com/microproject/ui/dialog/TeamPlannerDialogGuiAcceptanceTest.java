@@ -352,15 +352,12 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		SwingUtilities.invokeLater(() -> TeamPlannerDialogBox.getInstance(null, fixture.owner).setVisible(true));
 		GuiAcceptanceSupport.await(() -> findDialog() != null, "Team Planner dialog did not open");
 		TeamPlannerDialogBox dialog = findDialog();
-		SwingUtilities.invokeAndWait(() -> {
-			dialog.setAlwaysOnTop(true);
-			dialog.toFront();
-			dialog.requestFocus();
-		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getContentPane(), robot, true,
+			"Team Planner default Enter fixture");
 		GuiAcceptanceSupport.await(dialog::isFocused, "Team Planner dialog did not take focus");
 		assertEquals(UsabilityStrings.text("common.close"), dialog.getRootPane().getDefaultButton().getText(),
 			"Close must remain the dialog's default button when another button gains focus");
-		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
 		robot.waitForIdle();

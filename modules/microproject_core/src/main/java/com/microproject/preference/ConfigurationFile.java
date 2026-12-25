@@ -109,6 +109,11 @@ public class ConfigurationFile {
 		return normalized;
 	}
 
+	/** The display language of the system, whatever language the app has chosen since. */
+	public static Locale getProcessDisplayLocale() {
+		return PROCESS_DISPLAY_LOCALE;
+	}
+
 	private static Locale locale;
 
 	public static Locale getLocale() {

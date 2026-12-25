@@ -29,6 +29,7 @@ import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -41,6 +42,7 @@ import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.microproject.i18n.Messages;
+import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.i18n.UsabilityText;
 import com.microproject.ui.theme.MicroProjectTheme;
@@ -206,9 +208,19 @@ public final class FlatLafSupport {
 	}
 
 	private static Font createDefaultFont() {
+		return createDefaultFont(Locale.getDefault(), ConfigurationFile.getProcessDisplayLocale());
+	}
+
+	/** @param windows the display language of the system, read before the app chose its own */
+	static Font createDefaultFont(Locale ui, Locale windows) {
 		String fontName;
 		if (Environment.isWindows()) {
-			fontName = firstDisplayable(JAPANESE_FONT_SAMPLE, JAPANESE_UI_FONT, "Yu Gothic", LEGACY_JAPANESE_UI_FONT, "Meiryo", MS_PROJECT_FONT, "SansSerif");
+			// As Microsoft Office: Segoe UI. Where Japanese is expected, Yu Gothic UI, whose Latin letters follow
+			// Segoe UI, so that Japanese task names do not fall to the JDK's MS Gothic.
+			boolean japanese = Stream.of(ui, windows).anyMatch(l -> l.getLanguage().equals(Locale.JAPANESE.getLanguage()));
+			fontName = japanese
+				? firstDisplayable(JAPANESE_FONT_SAMPLE, JAPANESE_UI_FONT, "Yu Gothic", LEGACY_JAPANESE_UI_FONT, "Meiryo", MS_PROJECT_FONT, "SansSerif")
+				: firstAvailable(MS_PROJECT_FONT, JAPANESE_UI_FONT, "SansSerif");
 		} else if (isMac()) {
 			fontName = firstDisplayable(JAPANESE_FONT_SAMPLE, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Hiragino Kaku Gothic Pro", "SansSerif");
 		} else if (isLinux()) {
@@ -216,7 +228,7 @@ public final class FlatLafSupport {
 		} else {
 			fontName = firstAvailable("SansSerif");
 		}
-		return fontName == null ? null : new Font(fontName, Font.PLAIN, MS_PROJECT_UI_FONT_SIZE);
+		return fontName == null ? null : FontUtil.withFallback(new Font(fontName, Font.PLAIN, MS_PROJECT_UI_FONT_SIZE));
 	}
 
 	private static void applyUIFontDefaults(Font baseFont) {

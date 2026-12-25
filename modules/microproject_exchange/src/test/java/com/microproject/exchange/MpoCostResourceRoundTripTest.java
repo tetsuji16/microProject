@@ -6,6 +6,7 @@
 package com.microproject.exchange;
 
 import static com.microproject.exchange.MpoAssignmentValuesRoundTripTest.schedule;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,13 +98,12 @@ class MpoCostResourceRoundTripTest {
 		assign(project, task, resource, 1.0D);
 		resource.setResourceType(ResourceType.Kind.COST.code());
 		project.recalculate();
-		// The assignment still holds the hours it had as work; a reopened cost assignment holds its units instead.
-		List<String> expected = withoutWork(schedule(project));
+		List<String> expected = schedule(project);
 
 		Project reopened = roundTrip(project, directory.resolve("changed.mpo"));
 
 		assertEquals(resources(project), resources(reopened));
-		assertEquals(String.join("\n", expected), String.join("\n", withoutWork(schedule(reopened))));
+		assertEquals(String.join("\n", expected), String.join("\n", schedule(reopened)));
 	}
 
 	@Test
@@ -132,6 +132,46 @@ class MpoCostResourceRoundTripTest {
 		String xml = java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
 
 		assertTrue(xml.contains("<IsCostResource>1</IsCostResource>"));
+	}
+
+	@Test
+	void openingPlainXmlKeepsTheTypeAndAmounts(@TempDir Path directory) throws Exception {
+		Project project = assignedProject();
+		Path file = directory.resolve("cost.xml");
+		var writer = new MicrosoftImporter();
+		writer.setProject(project);
+		writer.setFileName(file.toString());
+		writer.exportFile();
+		var reader = new MicrosoftImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(file.toString());
+		reader.importFile();
+		opened.open(reader.getProject());
+
+		assertEquals(resources(project), resources(reader.getProject()));
+		List<double[]> expected = costs(project);
+		List<double[]> reopened = costs(reader.getProject());
+		assertEquals(expected.size(), reopened.size());
+		assertTrue(expected.stream().anyMatch(amounts -> amounts[1] > 0.0D), "the example has an actual cost to lose");
+		for (int index = 0; index < expected.size(); index++)
+			// Plain XML holds units to four decimals.
+			assertArrayEquals(expected.get(index), reopened.get(index), 0.02D, "task " + index);
+		assertEquals(spans(project), spans(reader.getProject()));
+	}
+
+	private static List<String> spans(Project project) {
+		return schedule(project).stream().filter(line -> line.startsWith("  "))
+			.map(line -> line.substring(0, line.indexOf(" work="))).toList();
+	}
+
+	/** The cost and actual cost of every task. */
+	private static List<double[]> costs(Project project) {
+		List<double[]> costs = new ArrayList<>();
+		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+			NormalTask task = (NormalTask) tasks.next();
+			costs.add(new double[] { task.getCost(null), task.getActualCost(null) });
+		}
+		return costs;
 	}
 
 	private Project assignedProject() throws Exception {
@@ -163,10 +203,6 @@ class MpoCostResourceRoundTripTest {
 		return project;
 	}
 
-	private static List<String> withoutWork(List<String> schedule) {
-		return schedule.stream().map(line -> line.replaceFirst(" work=\\d+", "")).toList();
-	}
-
 	private Assignment assign(Project project, NormalTask task, ResourceImpl resource, double units) {
 		AssignmentService.getInstance().newAssignments(List.of(task), List.of(resource), units, 0L, this, true);
 		return (Assignment) task.getAssignments().getFirst();
@@ -177,17 +213,12 @@ class MpoCostResourceRoundTripTest {
 		for (Object value : project.getResourcePool().getResourceList()) {
 			ResourceImpl resource = (ResourceImpl) value;
 			if (resource.isDefault()) continue;
-			// The unit of a rate of zero says nothing: changing from material leaves it "per hour".
 			lines.add(resource.getName() + " type=" + resource.getResourceType() + " standard="
-				+ rate(resource.getStandardRate())
-				+ " overtime=" + rate(resource.getOvertimeRate())
+				+ resource.getStandardRate().getValue() + "/" + resource.getStandardRate().getTimeUnit()
+				+ " overtime=" + resource.getOvertimeRate().getValue() + "/" + resource.getOvertimeRate().getTimeUnit()
 				+ " perUse=" + resource.getCostPerUse());
 		}
 		return lines;
-	}
-
-	private static String rate(Rate rate) {
-		return rate.getValue() == 0.0D ? "0" : rate.getValue() + "/" + rate.getTimeUnit();
 	}
 
 	private Project project() {

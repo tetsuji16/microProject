@@ -30,6 +30,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.microproject.field.Field;
+import com.microproject.model.costing.CostRate;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.node.Node;
@@ -48,6 +49,7 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 	protected Object value,oldValue;
 	protected FieldContext context;
 	protected Object source;
+	private final transient CostRate.LegacyRateRepair legacyRateRepair;
 
 	@Override
 	public java.util.Collection<?> editTargets() {
@@ -65,7 +67,13 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 	public ModelFieldEdit(NodeModel model, Field field,
 			Node node, Object source,Object value, Object oldValue,
 			FieldContext context) {
+		this(model, field, node, source, value, oldValue, context, null);
+	}
+
+	private ModelFieldEdit(NodeModel model, Field field, Node node, Object source, Object value,
+			Object oldValue, FieldContext context, CostRate.LegacyRateRepair legacyRateRepair) {
 		super();
+		this.legacyRateRepair = legacyRateRepair;
 		this.model = model;
 		this.field = field;
 		this.node = node;
@@ -74,6 +82,30 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		this.context = context;
 		this.source=source;
 	}
+	/** Only the actual legacy repair participates in guarded history; ordinary field edits are unchanged. */
+	public static ModelFieldEdit create(NodeModel model, Field field, Node node, Object source,
+			Object value, Object oldValue, FieldContext context, CostRate.LegacyRateRepair repair) {
+		return repair == null ? new ModelFieldEdit(model, field, node, source, value, oldValue, context)
+			: new LegacyRateFieldEdit(model, field, node, source, value, oldValue, context, repair);
+	}
+
+	private static final class LegacyRateFieldEdit extends ModelFieldEdit implements EditSupport.ReplayPreflight {
+		private static final long serialVersionUID = 1L;
+		private final transient CostRate.LegacyRateRepair repair;
+
+		private LegacyRateFieldEdit(NodeModel model, Field field, Node node, Object source,
+				Object value, Object oldValue, FieldContext context, CostRate.LegacyRateRepair repair) {
+			super(model, field, node, source, value, oldValue, context, repair);
+			this.repair = repair;
+		}
+
+		@Override public boolean permitsReplay(boolean undo) {
+			if (repair == null || node == null) return false;
+			return (undo ? repair.undoReplay() : repair.redoReplay()).canApply(node.getImpl(), field.getId());
+		}
+
+	}
+
 	public boolean canRedo() {
 		return super.canRedo();
 	}
@@ -86,6 +118,17 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		
 	}
 	public void redo() throws CannotRedoException {
+		if (legacyRateRepair != null) {
+			if (!canRedo()) throw new CannotRedoException();
+			try { model.setFieldValue(field,node,source,legacyRateRepair.redoReplay(),context,NodeModel.EVENT); }
+			catch (FieldParseException failure) {
+				CannotRedoException refused = new CannotRedoException();
+				refused.initCause(failure);
+				throw refused;
+			}
+			super.redo();
+			return;
+		}
 		super.redo();
 		try {
 			model.setFieldValue(field,node,source,value,context,NodeModel.EVENT);
@@ -94,6 +137,17 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 		}
 	}
 	public void undo() throws CannotUndoException {
+		if (legacyRateRepair != null) {
+			if (!canUndo()) throw new CannotUndoException();
+			try { model.setFieldValue(field,node,source,legacyRateRepair.undoReplay(),context,NodeModel.EVENT); }
+			catch (FieldParseException failure) {
+				CannotUndoException refused = new CannotUndoException();
+				refused.initCause(failure);
+				throw refused;
+			}
+			super.undo();
+			return;
+		}
 		super.undo();
 		try {
 			model.setFieldValue(field,node,source,oldValue,context,NodeModel.EVENT);

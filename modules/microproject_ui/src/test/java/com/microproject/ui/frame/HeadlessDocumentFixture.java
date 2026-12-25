@@ -4,12 +4,16 @@
  ******************************************************************************/
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.function.Executable;
 
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.view.model.cache.GraphicNode;
@@ -35,42 +39,87 @@ final class HeadlessDocumentFixture implements AutoCloseable {
 	final List<NormalTask> tasks = new ArrayList<>();
 	final GraphicManager manager;
 	final DocumentFrame frame;
+	private boolean closed;
 
 	HeadlessDocumentFixture(String... taskNames) throws Exception {
 		this(GraphicManager::new, taskNames);
 	}
 
 	HeadlessDocumentFixture(java.util.function.Function<JPanel, GraphicManager> managerFactory, String... taskNames) throws Exception {
-		// New-look builds the frame's filter toolbar itself; the classic path needs initView().
-		Environment.setNewLook(true);
-		project = Project.createProject(ResourcePool.createRourcePool("headless-fixture", undo), undo);
-		project.initialize(false, false);
-		for (String name : taskNames) {
-			NormalTask task = project.createScriptedTask();
-			task.setName(name);
-			tasks.add(task);
-		}
-		project.recalculate();
 		AtomicReference<GraphicManager> managerRef = new AtomicReference<>();
 		AtomicReference<DocumentFrame> frameRef = new AtomicReference<>();
-		onEdt(() -> {
-			JPanel host = new JPanel();
-			GraphicManager created = managerFactory.apply(host);
-			// initView() installs the ribbon shell, which needs a real JFrame. The
-			// frame manager is the only part of it that document commands require.
-			created.setFrameManager(new DefaultFrameManager(host, new JPanel(), created));
-			DocumentFrame createdFrame = created.addProjectFrame(project);
-			createdFrame.activateGanttView();
-			managerRef.set(created);
-			frameRef.set(createdFrame);
-		});
-		manager = managerRef.get();
-		frame = frameRef.get();
+		// New-look builds the frame's filter toolbar itself; the classic path needs initView().
+		Environment.setNewLook(true);
+		try {
+			project = Project.createProject(ResourcePool.createRourcePool("headless-fixture", undo), undo);
+			project.initialize(false, false);
+			for (String name : taskNames) {
+				NormalTask task = project.createScriptedTask();
+				task.setName(name);
+				tasks.add(task);
+			}
+			project.recalculate();
+			onEdt(() -> {
+				JPanel host = new JPanel();
+				GraphicManager created = managerFactory.apply(host);
+				// Register ownership before the remaining setup can fail.
+				managerRef.set(created);
+				// initView() installs the ribbon shell, which needs a real JFrame. The
+				// frame manager is the only part of it that document commands require.
+				created.setFrameManager(new DefaultFrameManager(host, new JPanel(), created));
+				DocumentFrame createdFrame = created.addProjectFrame(project);
+				frameRef.set(createdFrame);
+				createdFrame.activateGanttView();
+			});
+			manager = managerRef.get();
+			frame = frameRef.get();
+		} catch (Exception | Error failure) {
+			try {
+				closeOwnedManager(managerRef.get());
+			} catch (Exception | Error cleanupFailure) {
+				failure.addSuppressed(cleanupFailure);
+			} finally {
+				Environment.setNewLook(previousNewLook);
+			}
+			throw failure;
+		}
 	}
 
 	@Override
-	public void close() {
-		Environment.setNewLook(previousNewLook);
+	public void close() throws Exception {
+		if (closed) return;
+		closed = true;
+		try {
+			closeOwnedManager(manager);
+		} finally {
+			Environment.setNewLook(previousNewLook);
+		}
+	}
+
+	private static void closeOwnedManager(GraphicManager manager) throws Exception {
+		if (manager == null) return;
+		onEdt(() -> {
+			// Some tests explicitly exercise the real manager's close/rebuild
+			// route before the fixture ends. Do not tear down that owner twice.
+			if (GraphicManager.getGraphicManagers().stream().noneMatch(existing -> existing == manager))
+				return;
+			List<Executable> cleanup = new ArrayList<>();
+			var frames = manager.getFrameManager();
+			if (frames != null) {
+				for (Object value : frames.getAllFrames()) {
+					if (value instanceof DocumentFrame document && document.getProject() != null) {
+						Project ownedProject = document.getProject();
+						cleanup.add(() -> manager.closeProjectArtifacts(ownedProject));
+					}
+				}
+			}
+			// Close the manager's own frame manager, listeners and workspace
+			// without the ordinary desktop shutdown's process-wide closeAll.
+			cleanup.add(manager::cleanUpForWorkspaceRebuild);
+			assertAll("headless fixture ownership", cleanup);
+		});
+		// Let queued activation/filter work finish before the next fixture starts.
+		onEdt(() -> {});
 	}
 
 	NormalTask task(int index) {

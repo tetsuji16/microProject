@@ -2274,7 +2274,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 */
 	void moveScheduleKeepingAssignmentDelays(Object eventSource, long start, long end) {
 		shiftScheduleKeepingAssignmentDelays(start, end);
-		finishIntervalMove(eventSource, TaskIntervalMove.Kind.TASK_SHIFT);
+		finishIntervalMove(eventSource, TaskIntervalMove.Kind.TASK_SHIFT, false);
 	}
 
 	private void shiftScheduleKeepingAssignmentDelays(long start, long end) {
@@ -2288,12 +2288,79 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * The one post-processing stage of an interval move: what is invalidated, recalculated and
 	 * propagated to the parents follows from the kind of move that was applied, in this fixed order.
 	 */
-	private void finishIntervalMove(Object eventSource, TaskIntervalMove.Kind kind) {
+	private void finishIntervalMove(Object eventSource, TaskIntervalMove.Kind kind, boolean startMoved) {
+		if (isManuallyScheduled() && kind != TaskIntervalMove.Kind.ASSIGNMENT_DRAG)
+			setManualDates(getStart(), getEnd());
 		if (kind.invalidatesDependents())
 			markAllDependentTasksAsNeedingRecalculation(true);
-		if (kind.recalculates())
-			recalculate(eventSource);
+		if (kind.recalculates()) {
+			// Only a direct move of an independent source has already fixed a
+			// different start without creating a date constraint. An incoming
+			// dependency or summary bound still belongs to the scheduler.
+			boolean resolvedInterval = startMoved && (kind == TaskIntervalMove.Kind.LEAF_SCHEDULE
+				|| kind == TaskIntervalMove.Kind.SEGMENT_DRAG);
+			recalculateIntervalEdit(eventSource, resolvedInterval);
+		}
 		assignParentActualDatesFromChildren();
+	}
+
+	/** A directly moved independent forward source needs propagation rather than
+	 * a second location decision. Imported shaped work also needs this when a
+	 * split has already resolved its explicit gap and finish. All authored
+	 * constraints, incoming/WBS bounds, actuals, leveling and backward scheduling
+	 * remain with the ordinary CPM calculation. */
+	private void recalculateIntervalEdit(Object eventSource, boolean resolvedInterval) {
+		if (resolvedInterval && canPropagateResolvedInterval())
+			TaskSchedule.withResolvedIntervalSource(this, () -> recalculate(eventSource));
+		else
+			recalculate(eventSource);
+	}
+
+	private boolean canPropagateResolvedInterval() {
+		if (!getProject().isForward() || getOwningProject() != getProject() || isInSubproject()
+				|| isManuallyScheduled() || isInactiveTask() || isWbsParent() || isExternal() || isSubproject()
+				|| getWbsParentTask() != null || !getPredecessorList().isEmpty()
+				|| getConstraintTypeKind() != ConstraintType.Kind.ASAP
+				|| getActualStart() != 0L || getPercentComplete() != 0D
+				|| Duration.millis(getLevelingDelay()) != 0L)
+			return false;
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (assignment.getActualStart() != 0L || assignment.getPercentComplete() != 0D
+					|| Duration.millis(assignment.getLevelingDelay()) != 0L)
+				return false;
+		}
+		return true;
+	}
+
+	/** Date-only history of a direct unassigned start edit must replay the
+	 * preceding resolved source span, not derive a different source location. */
+	public boolean hasResolvedStartHistory(long previousStart) {
+		return previousStart != getStart() && !hasRealAssignments() && canPropagateResolvedInterval();
+	}
+
+	/** Only a split of an independent shaped work source uses this history path. */
+	public boolean hasResolvedSplitHistory() {
+		return hasShapedWorkForResolvedSplit() && canPropagateResolvedInterval();
+	}
+
+	/** Restore this particular source's authored detail, then propagate its dates.
+	 * If another change established a predecessor, actuals or other bound,
+	 * use normal scheduling instead. Ordinary detail restoration is unchanged. */
+	public void restoreResolvedIntervalDetail(Object source, Object backup) {
+		if (canPropagateResolvedInterval())
+			TaskSchedule.withResolvedIntervalSource(this, () -> restoreDetail(source, backup, false));
+		else
+			restoreDetail(source, backup, false);
+	}
+
+	private boolean hasShapedWorkForResolvedSplit() {
+		if (!hasRealAssignments()) return false;
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (!hasFlatContour(assignment)) return true;
+		}
+		return false;
 	}
 
 	public void moveInterval(Object eventSource, long start, long end, ScheduleInterval oldInterval, boolean isChild) {
@@ -2319,6 +2386,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public void moveInterval(Object eventSource, long start, long end, ScheduleInterval oldInterval, boolean isChild,
 			IntervalDragRequest request) {
 		WorkCalendar cal = getEffectiveWorkCalendar();
+		long originalStart = getStart();
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(request, start, end, oldInterval, getStart(), getEnd(),
 			isMilestone(), !isWbsParent() && !isExternal() && !isSubproject() && !hasRealAssignments(),
 			!taskSplitIntervals.isEmpty(), this::getEarliestAssignmentStart, cal);
@@ -2332,7 +2400,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				break;
 			case LEAF_SCHEDULE:
 				setCurrentScheduleStart(plan.start());
-				setDuration(Duration.setAsEstimated(cal.compare(plan.end(), plan.start(), false), estimated));
+				applyIntervalDuration(Duration.setAsEstimated(cal.compare(plan.end(), plan.start(), false), estimated));
 				setCurrentScheduleFinish(plan.end());
 				break;
 			case TASK_SHIFT:
@@ -2350,7 +2418,19 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				setRawDuration(getDurationMillis()); // this fixes all sorts of pbs
 				break;
 		}
-		finishIntervalMove(eventSource, plan.kind());
+		finishIntervalMove(eventSource, plan.kind(), getStart() != originalStart);
+	}
+
+	/** The enclosing interval command owns rollback and publication; do not emit an intermediate
+	 * duration pulse before its final scheduling pass. Direct model calls keep the normal duration
+	 * transaction. */
+	private void applyIntervalDuration(long duration) {
+		if (getProject() != null && getProject().getMutationState().hasActiveScopeForCurrentThread()) {
+			requireEditableSchedule();
+			applyDurationForBatch(duration);
+		} else {
+			setDuration(duration);
+		}
 	}
 
 	/**
@@ -2367,7 +2447,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			return false;
 		long duration = getDurationMillis() + result.workChange();
 		setCurrentScheduleStart(result.start());
-		setDuration(Duration.setAsEstimated(duration, estimated));
+		applyIntervalDuration(Duration.setAsEstimated(duration, estimated));
 		applySplitIntervals(TaskSplitIntervalSet.of(result.gaps(), java.util.List.of(), java.util.List.of()));
 		setCurrentScheduleFinish(result.finish());
 		return true;
@@ -2432,7 +2512,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			getCurrentSchedule().setFinish(updatedFinish);
 		}
 		setDirty(true);
-		getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
+		if (!levelingGenerated && getEnd() != originalEnd) {
+			if (isManuallyScheduled()) setManualDates(getStart(), getEnd());
+			markAllDependentTasksAsNeedingRecalculation(true);
+			recalculateIntervalEdit(eventSource, hasShapedWorkForResolvedSplit());
+		} else {
+			getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
+		}
 
 	}
 
@@ -3088,6 +3174,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		TaskBackup backup=new TaskBackup();
 		backup.snapshot=snapshotBackup;
 		backup.estimated = estimated;
+		backup.manuallyScheduled = isManuallyScheduled();
+		backup.constraintType = constraintType;
+		backup.manualStart = manualStart;
+		backup.manualFinish = manualFinish;
 		backup.durationDisplayUnit = durationDisplayUnit;
 		backup.snapshotDurationDisplayUnit = snapshot == null ? TimeUnit.NONE : snapshot.getDurationDisplayUnit();
 		backup.taskSplitIntervals = new ArrayList<>(taskSplitIntervals);
@@ -3126,6 +3216,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			restoreManualSchedulingState(b.manuallyScheduled, b.manualStart, b.manualFinish);
+			constraintType = b.constraintType;
 			estimated = b.estimated;
 			durationDisplayUnit = b.durationDisplayUnit;
 			snapshot.setDurationDisplayUnit(b.snapshotDurationDisplayUnit);
@@ -3137,7 +3229,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				currentSchedule.initSerialized(this,TaskSchedule.Kind.CURRENT);
 			}
 		}
-		if (!isChild) recalculate(source); //to send update event
+		if (!isChild) {
+			if (com.microproject.undo.EditSupport.isUndoEditSource(source))
+				markAllDependentTasksAsNeedingRecalculation(true);
+			recalculate(source); // send update event and resolve replayed dates
+		}
 	}
 
 	private static abstract class ResultClosure implements Consumer<Object>{

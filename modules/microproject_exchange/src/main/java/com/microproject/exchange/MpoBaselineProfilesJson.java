@@ -30,7 +30,7 @@ import static com.microproject.exchange.MpoCalendarJson.*;
 /** Writes and reads the baseline profile sidecar: per-slot assignment profiles, fixed-cost profiles and contours (#2576). */
 final class MpoBaselineProfilesJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
-	private static final int MAX_OPERATION_COUNT = MpoFileImporter.MAX_OPERATION_COUNT;
+	private static final int MAX_RECORD_COUNT = MpoFileImporter.MAX_RECORD_COUNT;
 
 	private MpoBaselineProfilesJson() {
 	}
@@ -116,7 +116,7 @@ final class MpoBaselineProfilesJson {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		int version = requiredInt(root, "version");
-		if (version != 1 || !tasks.isArray() || tasks.size() > MAX_OPERATION_COUNT)
+		if (version != 1 || !tasks.isArray() || tasks.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo baseline profile data");
 		java.util.ArrayList<BaselineProfilesReplacement> replacements = new java.util.ArrayList<>();
 		java.util.HashSet<String> seenSlots = new java.util.HashSet<>();
@@ -125,7 +125,7 @@ final class MpoBaselineProfilesJson {
 			JsonNode taskUidNode = taskNode.path("taskUid");
 			JsonNode slotNode = taskNode.path("slot");
 			JsonNode profilesNode = taskNode.path("profiles");
-			if (!profilesNode.isArray() || profilesNode.size() > MAX_OPERATION_COUNT)
+			if (!profilesNode.isArray() || profilesNode.size() > MAX_RECORD_COUNT)
 				throw new IOException("Invalid mpo baseline task slot");
 			long taskUid = integralLong(taskUidNode, "taskUid");
 			int slot = integralInt(slotNode, "slot");
@@ -152,7 +152,7 @@ final class MpoBaselineProfilesJson {
 			java.util.ArrayList<Assignment> assignments = new java.util.ArrayList<>();
 			java.util.HashSet<Long> profileIds = new java.util.HashSet<>();
 			for (JsonNode profileNode : profilesNode) {
-				if (++profileCount > MAX_OPERATION_COUNT) throw new IOException("MPO contains too many baseline profiles");
+				if (++profileCount > MAX_RECORD_COUNT) throw new IOException("MPO contains too many baseline profiles");
 				BaselineAssignmentProfile profile = readBaselineProfile(profileNode);
 				if (!profileIds.add(Long.valueOf(profile.profileId())))
 					throw new IOException("Duplicate profile identity in mpo baseline slot");
@@ -185,7 +185,7 @@ final class MpoBaselineProfilesJson {
 	}
 
 	static java.util.List<TaskSnapshot.FixedCostProfile> readFixedCostProfiles(JsonNode node) throws IOException {
-		if (!node.isArray() || node.size() > MAX_OPERATION_COUNT)
+		if (!node.isArray() || node.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo rolled-up fixed-cost profiles");
 		java.util.ArrayList<TaskSnapshot.FixedCostProfile> profiles = new java.util.ArrayList<>(node.size());
 		for (JsonNode profile : node) {
@@ -223,7 +223,7 @@ final class MpoBaselineProfilesJson {
 
 	static Contour readContour(JsonNode node) throws IOException {
 		JsonNode bucketsNode = node.path("buckets");
-		if (!bucketsNode.isArray() || bucketsNode.size() > MAX_OPERATION_COUNT)
+		if (!bucketsNode.isArray() || bucketsNode.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo baseline contour");
 		int type = integralInt(node.path("type"), "type");
 		java.util.ArrayList<Bucket> buckets = new java.util.ArrayList<>();

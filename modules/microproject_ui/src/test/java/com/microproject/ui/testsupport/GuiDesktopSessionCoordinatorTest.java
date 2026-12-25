@@ -30,6 +30,85 @@ class GuiDesktopSessionCoordinatorTest {
 	Path temporaryDirectory;
 
 	@Test
+	void foreignForegroundCannotReceiveAKeyEvenWithoutWindowOverlap() {
+		var keys = new java.util.ArrayList<Integer>();
+		var released = new java.util.ArrayList<Integer>();
+		var dispatch = new GuiRobot.KeyboardDispatch(
+			key -> GuiDesktopSessionCoordinator.requireKeyboardOwner(123L,
+				new GuiDesktopSessionCoordinator.KeyboardForeground(0x22L, 456L)),
+			keys::add, released::add);
+		var failure = assertThrows(GuiDesktopSessionCoordinator.DesktopContendedException.class,
+			() -> dispatch.press(java.awt.event.KeyEvent.VK_A));
+		assertTrue(failure.getMessage().contains("foregroundPid=456"), failure.getMessage());
+		assertTrue(failure.getMessage().contains("expectedPid=123"), failure.getMessage());
+		assertTrue(keys.isEmpty());
+		assertTrue(released.isEmpty());
+	}
+
+
+	@Test
+	void missingNativeForegroundCannotAuthorizeKeyDispatch() {
+		var failure = assertThrows(IllegalStateException.class,
+			() -> GuiDesktopSessionCoordinator.requireKeyboardOwner(123,
+				new GuiDesktopSessionCoordinator.KeyboardForeground(0, 0)));
+		assertTrue(failure.getMessage().contains("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE"));
+		GuiDesktopSessionCoordinator.requireKeyboardOwner(123,
+			new GuiDesktopSessionCoordinator.KeyboardForeground(0x55, 123));
+	}
+
+	@Test
+	void blockedChordReleasesOnlyKeysThatRobotAlreadyPressedInReverseOrder() {
+		var events = new java.util.ArrayList<String>();
+		var permitted = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var dispatch = new GuiRobot.KeyboardDispatch(
+			key -> { if (!permitted.get()) throw new GuiDesktopSessionCoordinator.DesktopContendedException("foreign"); },
+			key -> events.add("press:" + key), key -> events.add("release:" + key));
+		int ctrl = java.awt.event.KeyEvent.VK_CONTROL;
+		int alt = java.awt.event.KeyEvent.VK_ALT;
+		int a = java.awt.event.KeyEvent.VK_A;
+		dispatch.press(ctrl);
+		dispatch.press(alt);
+		permitted.set(false);
+		assertThrows(GuiDesktopSessionCoordinator.DesktopContendedException.class, () -> dispatch.press(a));
+		dispatch.release(a);
+		dispatch.release(alt);
+		dispatch.release(ctrl);
+		assertEquals(java.util.List.of("press:" + ctrl, "press:" + alt, "release:" + alt, "release:" + ctrl), events);
+	}
+
+	@Test
+	void keyUpCompletesOwnPressEvenIfActionChangedForeground() {
+		var permitted = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var released = new java.util.ArrayList<Integer>();
+		var dispatch = new GuiRobot.KeyboardDispatch(
+			key -> { if (!permitted.get()) throw new AssertionError("must not verify owned key release"); },
+			key -> {}, released::add);
+		int enter = java.awt.event.KeyEvent.VK_ENTER;
+		dispatch.press(enter);
+		permitted.set(false);
+		dispatch.release(enter);
+		dispatch.release(enter);
+		assertEquals(java.util.List.of(enter), released);
+	}
+
+	@Test
+	void failedKeyReleaseRetainsOwnershipForExplicitCleanup() {
+		var attempts = new java.util.ArrayList<Integer>();
+		var failRelease = new java.util.concurrent.atomic.AtomicBoolean(true);
+		var dispatch = new GuiRobot.KeyboardDispatch(key -> {}, key -> {}, key -> {
+			attempts.add(key);
+			if (failRelease.get()) throw new IllegalStateException("native key-up failed");
+		});
+		int alt = java.awt.event.KeyEvent.VK_ALT;
+		dispatch.press(alt);
+		assertThrows(IllegalStateException.class, () -> dispatch.release(alt));
+		failRelease.set(false);
+		dispatch.release(alt);
+		dispatch.release(alt);
+		assertEquals(java.util.List.of(alt, alt), attempts, "only a key whose release failed remains owned");
+	}
+
+	@Test
 	void competingRobotSessionGetsAnExplicitEnvironmentContentionFailure() throws Exception {
 		Path lockFile = temporaryDirectory.resolve("shared-desktop.lock");
 		try (GuiDesktopSessionCoordinator.Lease _ = GuiDesktopSessionCoordinator.acquire(lockFile,

@@ -26,7 +26,7 @@ import static com.microproject.exchange.MpoCalendarJson.*;
 /** Writes and reads the native task schedule sidecar and its schedule calendars (#2576). */
 final class MpoTaskSchedulesJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
-	private static final int MAX_OPERATION_COUNT = MpoFileImporter.MAX_OPERATION_COUNT;
+	private static final int MAX_RECORD_COUNT = MpoFileImporter.MAX_RECORD_COUNT;
 
 	private MpoTaskSchedulesJson() {
 	}
@@ -131,7 +131,7 @@ final class MpoTaskSchedulesJson {
 		java.util.Set<Long> seen = new java.util.HashSet<>();
 		java.util.ArrayList<TaskScheduleSnapshot> snapshots = new java.util.ArrayList<>();
 		for (JsonNode taskNode : tasks) {
-			if (snapshots.size() >= MAX_OPERATION_COUNT) throw new IOException("MPO contains too many task schedule records");
+			if (snapshots.size() >= MAX_RECORD_COUNT) throw new IOException("MPO contains too many task schedule records");
 			JsonNode uidNode = taskNode.path("taskUid");
 			JsonNode constraintTypeNode = taskNode.path("constraintType");
 			JsonNode constraintDateNode = taskNode.path("constraintDate");

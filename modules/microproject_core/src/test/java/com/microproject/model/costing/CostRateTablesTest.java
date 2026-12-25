@@ -57,6 +57,24 @@ class CostRateTablesTest {
 	}
 
 	@Test
+	void clonedDatedRatesDoNotShareMutableRateObjects() throws Exception {
+		var tables = new CostRateTables();
+		var row = (CostRate) tables.getCostRateTable(CostRateIndex.Kind.E).newValueObject(2_000_000_000_000L);
+		var standard = new com.microproject.datatype.Rate(5D, com.microproject.datatype.TimeUnit.HOURS);
+		var overtime = new com.microproject.datatype.Rate(7D, com.microproject.datatype.TimeUnit.HOURS);
+		row.setStandardRate(standard); row.setOvertimeRate(overtime);
+		var clone = (CostRateTables) tables.clone();
+		var copied = (CostRate) clone.getCostRateTable(CostRateIndex.Kind.E).getList().getLast();
+		assertNotSame(row, copied);
+		assertNotSame(standard, copied.getStandardRate());
+		assertNotSame(overtime, copied.getOvertimeRate());
+		copied.getStandardRate().setValue(11D);
+		copied.getOvertimeRate().setValue(13D);
+		assertEquals(5D, row.getStandardRate().getValue());
+		assertEquals(7D, row.getOvertimeRate().getValue());
+	}
+
+	@Test
 	void clonePreservesNullNames() {
 		CostRateTables tables = new CostRateTables();
 		tables.names = null;

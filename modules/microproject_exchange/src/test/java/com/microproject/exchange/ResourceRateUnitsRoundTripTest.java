@@ -103,6 +103,52 @@ class ResourceRateUnitsRoundTripTest {
 		assertEquals(400, task(monthly).getCost(null), 1e-6);
 	}
 
+	@Test
+	void costResourceXmlUsesSourceDurationsForTemporalScalarAndDatedRates() throws Exception {
+		// MSPDI temporal StandardRate is an hourly currency amount even when the format is day/week/month.
+		// The existing Cost resource compatibility path interprets that as the displayed fixed price.
+		// A six-hour day, thirty-hour week and eighteen-day month are deliberately not process defaults.
+		String xml = """
+			<Project xmlns="http://schemas.microsoft.com/project">
+			  <Name>Source cost rates</Name><ScheduleFromStart>1</ScheduleFromStart>
+			  <StartDate>2030-06-03T08:00:00</StartDate>
+			  <MinutesPerDay>360</MinutesPerDay><MinutesPerWeek>1800</MinutesPerWeek><DaysPerMonth>18</DaysPerMonth>
+			  <Resources><Resource><UID>1</UID><ID>1</ID><Name>Paid worker</Name>
+			    <Type>0</Type><IsCostResource>1</IsCostResource><MaxUnits>1</MaxUnits>
+			    <StandardRate>2</StandardRate><StandardRateFormat>3</StandardRateFormat>
+			    <OvertimeRate>3</OvertimeRate><OvertimeRateFormat>4</OvertimeRateFormat>
+			    <Rates><Rate><RatesFrom>2031-01-01T00:00:00</RatesFrom>
+			      <RatesTo>2031-12-31T23:59:59</RatesTo><RateTable>4</RateTable>
+			      <StandardRate>4</StandardRate><StandardRateFormat>5</StandardRateFormat>
+			      <OvertimeRate>5</OvertimeRate><OvertimeRateFormat>3</OvertimeRateFormat>
+			      <CostPerUse>0</CostPerUse></Rate></Rates>
+			  </Resource></Resources>
+			</Project>
+			""";
+		var options = com.microproject.options.CalendarOption.getInstance();
+		double oldDay = options.getHoursPerDay(), oldWeek = options.getHoursPerWeek(), oldMonth = options.getDaysPerMonth();
+		long oldDefault = options.getDefaultDuration();
+		try {
+			options.setHoursPerDay(8D); options.setHoursPerWeek(40D); options.setDaysPerMonth(20D);
+			Project project = read(xml.getBytes(StandardCharsets.UTF_8));
+			Resource cost = worker(project);
+			assertEquals(com.microproject.model.resource.ResourceType.Kind.COST, cost.getResourceTypeKind());
+			assertEquals(new Rate(12D, TimeUnit.NON_TEMPORAL), cost.getStandardRate());
+			assertEquals(new Rate(90D, TimeUnit.NON_TEMPORAL), cost.getOvertimeRate());
+			var dated = (CostRate) cost.getCostRateTable(4).getList().getLast();
+			assertEquals(432D, dated.getStandardRate().getValue(), 1E-9);
+			assertEquals(TimeUnit.NON_TEMPORAL, dated.getStandardRate().getTimeUnit());
+			assertEquals(30D, dated.getOvertimeRate().getValue(), 1E-9);
+			assertEquals(TimeUnit.NON_TEMPORAL, dated.getOvertimeRate().getTimeUnit());
+			options.setHoursPerDay(10D); options.setHoursPerWeek(50D); options.setDaysPerMonth(25D);
+			Project restored = reopen(project, Format.MPO);
+			assertSameRates(cost, worker(restored));
+		} finally {
+			options.setHoursPerDay(oldDay); options.setHoursPerWeek(oldWeek); options.setDaysPerMonth(oldMonth);
+			options.setDefaultDuration(oldDefault);
+		}
+	}
+
 	private static void assertSameRates(Resource expected, Resource actual) {
 		assertRate(expected.getStandardRate(), actual.getStandardRate(), "standard");
 		assertRate(expected.getOvertimeRate(), actual.getOvertimeRate(), "overtime");

@@ -183,6 +183,13 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 	static final int MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 	private static final int MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 	static final int MAX_ENTRIES = 128;
+	/**
+	 * Record ceiling relative to the 64 MiB decompressed JSON entry budget (#3249).
+	 * The raw byte limit is not a bound on parser or model heap use. Taking 16 bytes per
+	 * writer-produced record as a conservative aggregate bound avoids rejecting large valid
+	 * sidecars by count alone, while retaining an explicit ceiling for malformed arrays.
+	 */
+	static final int MAX_RECORD_COUNT = MAX_ENTRY_BYTES / 16;
 	/** Semantic limits are independent of the compressed/archive byte budget. */
 	static final int MAX_OPERATION_COUNT = 100_000;
 	static final int MAX_OPERATION_PARENTS = 256;
@@ -629,6 +636,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 			MpoViewStateJson.restoreSheetColumnWraps(project, entries.get(SHEET_COLUMN_WRAPS_ENTRY));
 		if (entries.containsKey(TASK_SCHEDULES_ENTRY))
 			MpoTaskSchedulesJson.restoreTaskSchedules(project, entries.get(TASK_SCHEDULES_ENTRY));
+		delegate.installNativeTimephasedWork();
 		if (entries.containsKey(BASELINE_PROFILES_ENTRY))
 			MpoBaselineProfilesJson.restoreBaselineProfiles(project, entries.get(BASELINE_PROFILES_ENTRY));
 		if (entries.containsKey(ASSIGNMENT_LEVELING_SPLITS_ENTRY))
@@ -1173,7 +1181,18 @@ private static void restoreDurationDefaults(Project project, byte[] bytes) throw
 	double daysPerMonth = requiredFiniteDouble(root, "daysPerMonth");
 	int durationEnteredIn = requiredInt(root, "durationEnteredIn");
 	int workUnit = requiredInt(root, "workUnit");
-	project.restoreImportedDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
+	// New native files store the three whole-number lengths exactly in MSPDI. If another
+	// program edits that header, the edited lengths own all per-time material rates.
+	// Older version-one sidecars without this marker keep their original behavior.
+	DurationDefaults saved = new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit);
+	JsonNode headerOwnsLengths = root.get("headerOwnsLengths");
+	if (headerOwnsLengths != null && !headerOwnsLengths.isBoolean())
+		throw new IOException("Invalid mpo duration defaults header ownership");
+	if (headerOwnsLengths != null && headerOwnsLengths.booleanValue()) {
+		DurationDefaults header = project.getDurationDefaults();
+		saved = new DurationDefaults(header.minutesPerDay(), header.minutesPerWeek(), header.daysPerMonth(), durationEnteredIn, workUnit);
+	}
+	project.restoreImportedDurationDefaults(saved);
 }
 
 private static int requiredInt(JsonNode node, String name) throws IOException {
@@ -1289,6 +1308,7 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 DurationDefaults durationDefaults = project.getDurationDefaults();
 			ObjectNode durationDefaultsNode = JSON.createObjectNode();
 			durationDefaultsNode.put("version", 1);
+			durationDefaultsNode.put("headerOwnsLengths", true);
 			durationDefaultsNode.put("minutesPerDay", durationDefaults.minutesPerDay());
 			durationDefaultsNode.put("minutesPerWeek", durationDefaults.minutesPerWeek());
 			durationDefaultsNode.put("daysPerMonth", durationDefaults.daysPerMonth());
@@ -2085,7 +2105,10 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			value.put("reason", retraction.reason());
 			jsonl.append(jsonText(value)).append('\n');
 		}
-		return jsonl.toString().getBytes(StandardCharsets.UTF_8);
+		byte[] bytes = jsonl.toString().getBytes(StandardCharsets.UTF_8);
+		// Refuse here what opening would refuse, before the previous file is replaced.
+		validateCcpmHistory(bytes);
+		return bytes;
 	}
 
 	private static void restoreCcpmHistory(Project project, byte[] bytes) throws IOException {

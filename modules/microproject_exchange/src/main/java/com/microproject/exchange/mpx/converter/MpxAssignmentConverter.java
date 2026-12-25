@@ -104,6 +104,8 @@ public class MpxAssignmentConverter {
 			sourceWork = Math.addExact(sourceActualWork, sourceRemainingWork);
 		CustomWorkPlan customWorkPlan = customWorkContour
 				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
+		// The plan has checked that its actual and remaining rows add up to Work exactly.
+		if (customWorkPlan != null) sourceRemainingWork = sourceWork - sourceActualWork;
 		assignment.setTaskAndResource(task, resource);
 		boolean restoreNativeStandardActualPrefix = state.isNativeMpoSnapshot() && !customWorkContour
 			&& workContourType != com.microproject.model.assignment.contour.ContourTypes.Kind.FLAT.code()
@@ -127,8 +129,7 @@ public class MpxAssignmentConverter {
 		assignment.initializeImportedBounds(assignmentStart,
 			assignmentFinish == null ? 0L : assignmentFinish.longValue());
 		// A cost resource's units have no time unit, as when the resource is assigned.
-		if (state.isNativeMpoSnapshot() && resource.getResourceTypeKind()
-				== com.microproject.model.resource.ResourceType.Kind.COST)
+		if (resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST)
 			assignment.setRateUnit(com.microproject.datatype.TimeUnit.NON_TEMPORAL);
 		// MSPDI stores assignment units as a percentage (100 = 1.0 in the
 		// microProject model). Initialize date bounds first: applying nonzero units
@@ -160,7 +161,17 @@ public class MpxAssignmentConverter {
 		// work after the stop (a Project MPP9 split task at 100% doubled its work).
 		boolean completeCustomWorkPlan = customWorkContour && customWorkPlan != null
 			&& sourceRemainingWork == 0L && sourceActualWork > 0L;
-		if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan) {
+		// Units are written with four decimals, so the span rebuilt for finished work can hold slightly less than
+		// the actual work. Setting that actual work on the span would discard all of it (#3278).
+		boolean completeStandardWork = !customWorkContour && sourceRemainingWork == 0L
+			&& mpxAssignment.getActualFinish() != null && sourceActualWork > assignment.getWork(null);
+		if (completeStandardWork) {
+			assignment.setPercentComplete(1D);
+			if (sourceActualWork - assignment.getWork(null)
+					> 1_000L + (long) (assignment.getDurationMillis() * 0.00005D))
+				state.addImportWarning("Actual work exceeds the finished span of assignment " + mpxAssignment.getUniqueID());
+		} else if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan
+				&& !(customWorkPlan != null && exceedsFlatSpan(assignment, customWorkPlan, sourceWork))) {
 			assignment.setActualWork(sourceActualWork, null);
 			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		}
@@ -202,8 +213,25 @@ public class MpxAssignmentConverter {
 				assignment.setActualWork(sourceActualWork, null);
 		}
 		if (overtime != 0) assignment.setOvertimeWork(overtime);
+		// A cost resource has no work to give its assignment a span or to carry its progress, which its actual
+		// cost follows. A native file has both in assignment-exact-values.json.
+		if (!state.isNativeMpoSnapshot()
+				&& resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST) {
+			if (assignmentFinish != null) assignment.setEnd(assignmentFinish.longValue());
+			if (mpxAssignment.getActualFinish() != null) assignment.setPercentComplete(1D);
+			else if (mpxAssignment.getStop() != null) assignment.setStop(toLong(mpxAssignment.getStop()));
+		}
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
+	}
+
+	/**
+	 * Whether the timephased rows hold more work between their bounds than a flat allocation at these units
+	 * can. A provisional flat pass would then stretch the assignment past its source finish (#3278).
+	 */
+	private static boolean exceedsFlatSpan(Assignment assignment, CustomWorkPlan plan, long sourceWork) {
+		long span = assignment.getEffectiveWorkCalendar().compare(plan.finish(), plan.start(), false);
+		return sourceWork > (long) (span * assignment.getUnits()) + 1_000L;
 	}
 
 	/** Initializes identity and bounds without fabricating a work distribution. */
@@ -220,15 +248,16 @@ public class MpxAssignmentConverter {
 	private void fromFixedMaterial(org.mpxj.ResourceAssignment source, Assignment target,
 			Task task, Resource resource, MpxImportState state) {
 		var raw = state.getRawMpoMaterialAssignment(source.getUniqueID());
-		if (source.getVariableRateUnits() != null || raw == null
+		if (raw == null
 				|| source.getPercentageWorkComplete() != null && source.getPercentageWorkComplete().doubleValue() != 0D
 				|| toLong(source.getActualWork(), state) != 0L || toLong(source.getOvertimeWork(), state) != 0L
-				|| toLong(source.getLevelingDelay(), state) != 0L
-				|| MpxjApi.hasCustomWorkContour(source) || MpxjApi.workContourId(source) != 0)
+				|| MpxjApi.hasCustomWorkContour(source))
 			throw new IllegalArgumentException("Unsupported MPO material assignment schedule or quantity");
 		double quantity = raw.quantity();
-		if (!matchesFixedMaterialQuantity(source.getMaterial(), quantity)
-				|| !matchesFixedMaterialQuantity(source.getRemainingMaterial(), quantity))
+		// With a consumption per time, Units is the rate and Work the total it adds up to over the duration.
+		org.mpxj.TimeUnit per = source.getVariableRateUnits();
+		if (per == null && (!matchesFixedMaterialQuantity(source.getMaterial(), quantity)
+				|| !matchesFixedMaterialQuantity(source.getRemainingMaterial(), quantity)))
 			throw new IllegalArgumentException("MPO fixed material quantities disagree");
 		long start = raw.start();
 		long finish = raw.finish();
@@ -240,6 +269,12 @@ public class MpxAssignmentConverter {
 		target.setTaskAndResource(task, resource);
 		target.setNotes(source.getNotes());
 		target.initializeImportedFixedMaterial(start, finish, quantity);
+		if (per != null) {
+			int unit = MpxUtils.toProjectTimeUnit(per);
+			target.forceUnits(quantity / com.microproject.datatype.Duration.timeUnitFactor(unit, task.getProject().getDurationDefaults()));
+			target.setRateUnit(unit);
+		}
+		target.setWorkContourType(MpxjApi.workContourId(source));
 		target.setCostRateIndex(source.getCostRateTableIndex());
 		restoreScheduleDelays(source, target, state);
 		if (actualStart != 0L) {
@@ -270,7 +305,10 @@ public class MpxAssignmentConverter {
 				: readRawIntervals(rawWork, 1);
 		long actualTotal = sumWork(actual);
 		long remainingTotal = sumWork(remaining);
-		boolean incomplete = actualTotal != sourceActualWork || remainingTotal != sourceRemainingWork
+		// The model truncates RemainingWork to a whole millisecond on its own, so the stated value can be
+		// 1 ms away from the rows that complete ActualWork to Work (#3278).
+		boolean incomplete = actualTotal != sourceActualWork
+				|| !withinRoundingTolerance(remainingTotal, sourceRemainingWork)
 				|| Math.addExact(actualTotal, remainingTotal) != sourceWork
 				|| actual.isEmpty() && remaining.isEmpty();
 		if (incomplete)
@@ -406,7 +444,8 @@ public class MpxAssignmentConverter {
 		long work = target.getWork(null);
 		long actual = target.getActualWork(null);
 		long remaining = target.getRemainingWork();
-		if (work != sourceWork || actual != sourceActualWork || remaining != sourceRemainingWork) {
+		if (work != sourceWork || actual != sourceActualWork
+				|| !withinRoundingTolerance(remaining, sourceRemainingWork)) {
 			throw new IllegalArgumentException("Custom MSPDI work intervals do not preserve assignment totals: "
 				+ "work=" + work + "/" + sourceWork
 				+ ", actual=" + actual + "/" + sourceActualWork

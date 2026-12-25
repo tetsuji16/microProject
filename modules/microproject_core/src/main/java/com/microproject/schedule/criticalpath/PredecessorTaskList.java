@@ -207,7 +207,7 @@ public class PredecessorTaskList {
 		boolean marker = markerStatus;
 		int count = calculationStateCount.get(), reverse = numberOfReverseScheduledTasks;
 		return () -> {
-			list = order;
+			list = new LinkedList<>(order);
 			markerStatus = marker;
 			numberOfReverseScheduledTasks = reverse;
 			calculationStateCount.set(count);

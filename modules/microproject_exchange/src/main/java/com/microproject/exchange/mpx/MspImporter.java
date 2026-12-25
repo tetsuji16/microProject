@@ -229,7 +229,8 @@ public class MspImporter {
 		BulkScheduleBuilder.initialize(project, false, false);
 		captureImportedBaselineFixedCostProfiles(project);
 		restoreImportedAssignmentScheduleDelays();
-		state.validatePostSchedule();
+		// An MPO restores its saved task dates after this import; its timephased work waits for them.
+		if (!state.isNativeMpoSnapshot()) state.validatePostSchedule();
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
 			if (mppSource != null) mppSource.attach(project);
@@ -271,6 +272,11 @@ public class MspImporter {
 			}
 			collectImportedBaselineFixedCosts(child, slot, profiles);
 		}
+	}
+
+	/** Installs and checks the timephased work of an MPO once its saved task dates are back (#3278). */
+	public void installNativeTimephasedWork() {
+		state.validatePostSchedule();
 	}
 
 	private void restoreImportedAssignmentScheduleDelays() {
@@ -535,9 +541,7 @@ public class MspImporter {
 			if (!materialRates.isEmpty() && rawResourceUid != null
 					&& materialRates.containsKey(Long.valueOf(rawResourceUid.trim()))) {
 				String rawQuantity = xmlChildText(assignment, "Units", namespace);
-				String fixedUnits = xmlChildText(assignment, "HasFixedRateUnits", namespace);
-				if (rawQuantity == null || (fixedUnits != null && ("0".equals(fixedUnits.trim())
-						|| "false".equalsIgnoreCase(fixedUnits.trim()))))
+				if (rawQuantity == null)
 					throw new IllegalArgumentException("MPO material requires explicit fixed Units");
 				// The XML value is the quantity. MPXJ's in-memory Units multiplies this by 100.
 				double quantity = parseFiniteDecimal(rawQuantity, "MPO material Units");
@@ -1554,7 +1558,39 @@ public class MspImporter {
 			if (material == null) continue;
 			imported.target().restoreImportedFixedMaterialBounds(
 				material.start(), material.finish(), material.actualStart(), material.actualFinish(), material.stop());
+			if (imported.source().getVariableRateUnits() != null) {
+				// Duration defaults of older native archives can have been restored since the first
+				// import pass. Normalize rate magnitude against the effective file's own defaults.
+				Assignment target = imported.target();
+				int unit = target.getRate().getTimeUnit();
+				double rate = material.quantity() / com.microproject.datatype.Duration.timeUnitFactor(unit, target.getProject().getDurationDefaults());
+				// Exact numeric identity, not a tolerance; canonicalize both signed zeros only for comparison.
+				if (Double.compare(rate + 0D, target.getUnits() + 0D) != 0) target.forceUnits(rate);
+				validateNativeMaterialTotals(target, state.getRawMspdiAssignmentWork(
+					Long.valueOf(imported.source().getUniqueID().longValue())));
+			}
 		}
+	}
+
+	/** The standard material Work fields are quantities encoded as hours, not labor effort. */
+	private static void validateNativeMaterialTotals(Assignment assignment, MpxImportState.RawMspdiAssignmentWork raw) {
+		if (raw == null) throw new IllegalArgumentException("Missing MPO material assignment quantities");
+		double rate = assignment.getUnits();
+		double quantity = rate * assignment.getDurationMillis();
+		// XML work amounts are rounded to a second of an hour. The imported effective bounds can also
+		// be off by less than a second of scheduling time before the exact delay is restored.
+		double tolerance = 1D / 3600D + Math.abs(rate) * 1000D + Math.ulp(quantity) * 4D;
+		if (!Double.isFinite(quantity) || !matchesMaterialTotal(raw.work(), quantity, tolerance)
+				|| !matchesMaterialTotal(raw.remainingWork(), quantity, tolerance)
+				|| raw.work() != null && raw.remainingWork() != null
+					&& Math.abs(raw.work().doubleValue() - raw.remainingWork().doubleValue()) > 1000D
+				|| raw.actualWork() != null && raw.actualWork().longValue() != 0L)
+			throw new IllegalArgumentException("MPO per-time material assignment quantities disagree");
+	}
+
+	private static boolean matchesMaterialTotal(Long xmlMillis, double quantity, double tolerance) {
+		return xmlMillis == null || xmlMillis.longValue() >= 0L
+			&& Math.abs(xmlMillis.doubleValue() / 3_600_000D - quantity) <= tolerance;
 	}
 
 	/** Restores started standard-contour rows after the native task and calendar schedules are final. */

@@ -13,7 +13,9 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.EnumMap;
@@ -130,15 +132,38 @@ public final class CriticalChainGraphPanel extends JPanel {
 				: edge.kind() == CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION ? tokens.accentColor() : tokens.spreadsheetActiveCellBorder())
 			: (edge.kind() == CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT ? new Color(220, 125, 35)
 				: edge.kind() == CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION ? new Color(70, 145, 85) : new Color(55, 105, 180)));
+		Stroke oldStroke = g.getStroke();
 		g.setStroke(edge.kind() == CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION
 			? new BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 1f, new float[] { 5f, 4f }, 0f) : new BasicStroke(2f));
-		int x1 = source.x() + source.width();
-		int y1 = source.y() + source.height() / 2;
-		int x2 = target.x();
-		int y2 = target.y() + target.height() / 2;
-		g.draw(new Line2D.Double(x1, y1, x2, y2));
-		int tail = x2 >= x1 ? x2 - 8 : x2 + 8;
+		int x2, y2, tail;
+		if (from.kind() == CriticalChainGraphScene.NodeKind.FEEDING_BUFFER && target.x() < source.x()) {
+			// Leave through the top into the empty row gutter, then use the column gutter
+			// to the right of the target. A lower intake keeps the head off outgoing links.
+			int sourceX = source.x() + source.width() / 2;
+			int laneY = source.y() - CriticalChainGraphScene.VERTICAL_GAP / 2;
+			x2 = target.x() + target.width();
+			y2 = target.y() + 3 * target.height() / 4;
+			// Fan across the gutter instead of sharing a vertical trunk. Each feeder has its
+			// own entry row and target row, so two protections never run along the same path.
+			int inset = CriticalChainGraphScene.HORIZONTAL_GAP / 4;
+			Path2D path = new Path2D.Double();
+			path.moveTo(sourceX, source.y());
+			path.lineTo(sourceX, laneY);
+			path.lineTo(x2 + CriticalChainGraphScene.HORIZONTAL_GAP - inset, laneY);
+			path.lineTo(x2 + inset, y2);
+			path.lineTo(x2, y2);
+			g.draw(path);
+			tail = x2 + 8;
+		} else {
+			int x1 = source.x() + source.width();
+			int y1 = source.y() + source.height() / 2;
+			x2 = target.x();
+			y2 = target.y() + target.height() / 2;
+			g.draw(new Line2D.Double(x1, y1, x2, y2));
+			tail = x2 >= x1 ? x2 - 8 : x2 + 8;
+		}
 		g.fillPolygon(new int[] { x2, tail, tail }, new int[] { y2, y2 - 5, y2 + 5 }, 3);
+		g.setStroke(oldStroke);
 	}
 
 	private void drawNode(Graphics2D g, CriticalChainGraphScene.Node node) {
@@ -156,8 +181,10 @@ public final class CriticalChainGraphPanel extends JPanel {
 		g.drawRoundRect(box.x(), box.y(), box.width(), box.height(), 10, 10);
 		if (node.key().equals(selectedNodeKey)) {
 			g.setColor(dark ? tokens.spreadsheetActiveCellBorder() : new Color(30, 90, 180));
+			Stroke oldStroke = g.getStroke();
 			g.setStroke(new BasicStroke(3f));
 			g.drawRoundRect(box.x() - 2, box.y() - 2, box.width() + 4, box.height() + 4, 12, 12);
+			g.setStroke(oldStroke);
 		}
 		g.setColor(dark ? tokens.labelForeground() : Color.DARK_GRAY);
 		g.drawString(trim(node.title()), box.x() + 8, box.y() + 19);

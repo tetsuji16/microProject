@@ -57,7 +57,7 @@ public class MpxResourceConverter {
 			if (mpxResource.getMaterialLabel() != null)
 				resource.setMaterialLabel(mpxResource.getMaterialLabel());
 		}
-		if (state.isNativeMpoSnapshot() && mpxResource.getType() == org.mpxj.ResourceType.COST)
+		if (mpxResource.getType() == org.mpxj.ResourceType.COST)
 			resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.COST);
 		if (mpxResource.getName() != null)
 			resource.setName(mpxResource.getName());
@@ -106,15 +106,10 @@ public class MpxResourceConverter {
 				MpxImportState.RawMspdiRateRow rawRow = state.getRawMspdiRateRow(resourceUid, tableIndex,
 					startDate == null || org.mpxj.common.LocalDateTimeHelper.START_DATE_NA.equals(sourceEntry.getStartDate())
 						? null : MpxDates.toModelWallTime(sourceEntry.getStartDate()));
-				targetEntry.setStandardRate(rawRow != null && rawRow.standardRate() != null ? rawRow.standardRate()
-					: fromMpxRate(sourceEntry.getStandardRate(), defaults));
-				targetEntry.setOvertimeRate(rawRow != null && rawRow.overtimeRate() != null ? rawRow.overtimeRate()
-					: fromMpxRate(sourceEntry.getOvertimeRate(), defaults));
-				if (resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST) {
-					// A cost resource's rates have no time unit, and the table does not remove it by itself.
-					targetEntry.getStandardRate().makeUnitless();
-					targetEntry.getOvertimeRate().makeUnitless();
-				}
+				targetEntry.setStandardRate(importedRate(resource, rawRow != null && rawRow.standardRate() != null
+					? rawRow.standardRate() : fromMpxRate(sourceEntry.getStandardRate(), defaults), defaults));
+				targetEntry.setOvertimeRate(importedRate(resource, rawRow != null && rawRow.overtimeRate() != null
+					? rawRow.overtimeRate() : fromMpxRate(sourceEntry.getOvertimeRate(), defaults), defaults));
 				if (sourceEntry.getCostPerUse() != null)
 					targetEntry.setCostPerUse(sourceEntry.getCostPerUse().doubleValue());
 				Date endDate = MpxDates.toDate(sourceEntry.getEndDate());
@@ -130,15 +125,15 @@ public class MpxResourceConverter {
 		boolean explicitMaterialTableA = material && materialRates.stream().anyMatch(row -> row.table() == 0);
 		if (rawRates != null && !explicitMaterialTableA) {
 			if (rawRates.standardRate() != null)
-				resource.setStandardRate(material ? validateNativeMaterialScalar(rawRates.standardRate(), false) : rawRates.standardRate());
+				resource.setStandardRate(material ? validateNativeMaterialScalar(rawRates.standardRate(), false) : importedRate(resource, rawRates.standardRate(), defaults));
 			if (rawRates.overtimeRate() != null)
-				resource.setOvertimeRate(material ? validateNativeMaterialScalar(rawRates.overtimeRate(), true) : rawRates.overtimeRate());
+				resource.setOvertimeRate(material ? validateNativeMaterialScalar(rawRates.overtimeRate(), true) : importedRate(resource, rawRates.overtimeRate(), defaults));
 			if (rawRates.costPerUse() != null) resource.setCostPerUse(rawRates.costPerUse().doubleValue());
 		} else if (!material) {
 			if (mpxResource.getStandardRate() != null)
-				resource.setStandardRate(fromMpxRate(mpxResource.getStandardRate(), defaults));
+				resource.setStandardRate(importedRate(resource, fromMpxRate(mpxResource.getStandardRate(), defaults), defaults));
 			if (mpxResource.getOvertimeRate() != null)
-				resource.setOvertimeRate(fromMpxRate(mpxResource.getOvertimeRate(), defaults));
+				resource.setOvertimeRate(importedRate(resource, fromMpxRate(mpxResource.getOvertimeRate(), defaults), defaults));
 			if (mpxResource.getCostPerUse() != null)
 				resource.setCostPerUse(mpxResource.getCostPerUse().doubleValue());
 		}
@@ -189,6 +184,11 @@ public class MpxResourceConverter {
 		}
 		// New entries split the preceding interval; preserve the explicit end after all starts exist.
 		explicitEnds.forEach(CostRate::setEnd);
+	}
+
+	private static Rate importedRate(Resource resource, Rate rate, DurationDefaults defaults) {
+		return resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST
+			? rate.toUnitless(defaults) : rate;
 	}
 
 	private static Rate fromMpxRate(org.mpxj.Rate rate, DurationDefaults defaults) {

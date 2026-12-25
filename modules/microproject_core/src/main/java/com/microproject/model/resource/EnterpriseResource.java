@@ -43,6 +43,7 @@ import com.microproject.user.ApplicationUser;
 import com.microproject.configuration.CircularDependencyException;
 import com.microproject.datatype.ImageLink;
 import com.microproject.datatype.Rate;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.RateFormat;
 import com.microproject.datatype.TimeUnit;
 import com.microproject.document.Document;
@@ -135,7 +136,8 @@ public class EnterpriseResource implements Resource {
 	protected String materialLabel="";
 	protected String userAccount="";
 	protected int resourceType = ResourceType.Kind.WORK.code();
-	protected transient CostRateTables costRateTables = new CostRateTables();
+	protected transient CostRateTables costRateTables = new CostRateTables(this);
+	private transient ResourceTypeChange typeChange;
 	protected double maximumUnits = 1.0D;
 	protected boolean generic = false;
 	protected boolean inactive = false;
@@ -160,22 +162,16 @@ public class EnterpriseResource implements Resource {
 
 
 	public void setResourceType(int resourceType) {
-		if (resourceType == this.resourceType)
-			return;
-		boolean oldIsLabor = isLabor();
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (resourceType == this.resourceType) return;
+			if (typeChange == null) typeChange = new ResourceTypeChange();
+			typeChange.change(this, resourceType, () -> changeResourceType(resourceType));
+		});
+	}
+
+	private void changeResourceType(int resourceType) {
 		this.resourceType = resourceType;
-		costRateTables.setMaterialResource(isMaterial());
-
-		// if resource type changes to/from labor, then initialize rates
-		if (oldIsLabor != isLabor()) {
-			setStandardRate(new Rate());
-			setOvertimeRate(new Rate());
-
-			if (!isLabor()) { // Non labor resources have no time unit
-				getStandardRate().setTimeUnit(TimeUnit.NON_TEMPORAL);
-				getOvertimeRate().setTimeUnit(TimeUnit.NON_TEMPORAL);
-			}
-		}
+		costRateTables.setRateContext(isMaterial(), isCost());
 	}
 
 
@@ -200,19 +196,58 @@ public class EnterpriseResource implements Resource {
 
 
 	public void setOvertimeRate(Rate overtimeRate) {
-		if (!isLabor())
-			overtimeRate.makeUnitless();
-		costRateTables.setOvertimeRate(overtimeRate);
+		costRateTables.setOvertimeRate(!isLabor() && !isMaterial() ? unitlessCostRate(overtimeRate) : overtimeRate);
 	}
 
 
 
 	public void setStandardRate(Rate standardRate) {
-		if (!isLabor())
-			standardRate.makeUnitless();
-		costRateTables.setStandardRate(standardRate);
+		costRateTables.setStandardRate(!isLabor() && !isMaterial() ? unitlessCostRate(standardRate) : standardRate);
 	}
 
+
+	/** A nonlabor temporal import/edit may be interpreted only with the resource's owner defaults. */
+	private Rate unitlessCostRate(Rate rate) {
+		if (!Double.isFinite(rate.getValue()))
+			throw new IllegalArgumentException(Messages.getString("ResourceType.invalidPriceAmount"));
+		if (rate.isNonTemporal() || rate.getValue() == 0D)
+			return new Rate(rate.getValue(), TimeUnit.NON_TEMPORAL);
+		DurationDefaults defaults = switch (rate.getTimeUnit()) {
+			case TimeUnit.MINUTES, TimeUnit.HOURS, TimeUnit.ELAPSED_MINUTES, TimeUnit.ELAPSED_HOURS,
+				TimeUnit.ELAPSED_DAYS, TimeUnit.ELAPSED_WEEKS, TimeUnit.ELAPSED_MONTHS, TimeUnit.ELAPSED_YEARS
+				-> DurationDefaults.PRODUCT_DEFAULTS; // these factors are independent of document lengths
+			case TimeUnit.NONE, TimeUnit.DAYS, TimeUnit.WEEKS, TimeUnit.MONTHS, TimeUnit.YEARS -> resourceRateDefaults();
+			default -> throw new IllegalArgumentException(Messages.getString("ResourceType.invalidPriceUnit"));
+		};
+		try { return rate.toUnitless(defaults); }
+		catch (IllegalArgumentException invalid) {
+			throw new IllegalArgumentException(Messages.getString("ResourceType.invalidPriceAmount"), invalid);
+		}
+	}
+
+	private DurationDefaults resourceRateDefaults() {
+		if (resourcePool != null) {
+			var projects = resourcePool.getProjects();
+			// A local pool with one document has a known owner only if it is not
+			// an unresolved sharer. For a shared pool, use persisted owner references,
+			// not whichever document happened to register first or is currently active.
+			if (projects.size() == 1) {
+				var project = projects.getFirst();
+				if (!project.isSharedResourcePoolUnresolved() && project.getSharedResourcePoolFile() == null)
+					return project.getDurationDefaults();
+			}
+			var owners = projects.stream()
+				.filter(owner -> owner.getSharedResourcePoolFile() == null && owner.getFileName() != null
+					&& !owner.isSharedResourcePoolUnresolved())
+				.filter(owner -> projects.size() > 1 && projects.stream().allMatch(sharer -> sharer == owner
+					|| sharer.getSharedResourcePoolFile() != null && !sharer.isSharedResourcePoolUnresolved()
+						&& SharedResourcePoolService.getInstance().isPoolReference(sharer, owner)
+						&& (sharer.getSharedResourcePoolProjectId() == 0L || sharer.getSharedResourcePoolProjectId() == owner.getUniqueId())))
+				.toList();
+			if (owners.size() == 1) return owners.getFirst().getDurationDefaults();
+		}
+		throw new IllegalArgumentException(Messages.getString("ResourceType.rateOwnerRequired"));
+	}
 
 	public long getEffectiveDate() {
 		return costRateTables.getEffectiveDate();
@@ -821,7 +856,8 @@ public class EnterpriseResource implements Resource {
 	    s.defaultReadObject();
 	    hasKey=HasKeyImpl.deserialize(s,this);
 	    costRateTables=CostRateTables.deserialize(s);
-	    costRateTables.setMaterialResource(isMaterial());
+	    costRateTables.bindOwner(this);
+	    costRateTables.setRateContext(isMaterial(), isCost());
 	    try {
 	    	customFields=CustomFieldsImpl.deserialize(s);
 	    } catch (java.io.OptionalDataException e) {
@@ -844,6 +880,7 @@ public class EnterpriseResource implements Resource {
 	public Object clone(){
 		try {
 			EnterpriseResource resource=(EnterpriseResource)super.clone();
+			resource.typeChange = null; // undo history belongs only to the original resource
 			resource.hasKey=new HasKeyImpl(isLocal(),resource);
 			resource.setName(getName());
 			if (notes!=null) resource.notes = notes;
@@ -857,6 +894,7 @@ public class EnterpriseResource implements Resource {
 			   resource.userAccount = userAccount;
 
 			resource.costRateTables=(CostRateTables)costRateTables.clone();
+			resource.costRateTables.bindOwner(resource);
 			resource.hasAssignments=(HasAssignments)((HasAssignmentsImpl)hasAssignments).cloneWithResource(resource);
 			resource.customFields=(CustomFieldsImpl)customFields.clone();
 
@@ -943,7 +981,7 @@ public class EnterpriseResource implements Resource {
 		return getMaterialLabel();
 	}
 	public boolean fieldHideOvertimeRate(FieldContext fieldContext) {
-		return !isLabor();
+		return !isLabor() && (!isMaterial() || isReadOnlyOvertimeRate(fieldContext));
 	}
 
 	public boolean fieldHideBaseCalendar(FieldContext fieldContext) {
