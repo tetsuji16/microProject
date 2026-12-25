@@ -27,14 +27,20 @@ import java.util.concurrent.FutureTask;
 
 import javax.swing.AbstractButton;
 import javax.swing.JToolBar;
+import javax.print.PrintService;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
 import com.microproject.field.Field;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.render.ReportPrintable;
+import com.microproject.ui.export.svg.GanttSVGRenderer;
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.undo.DataFactoryUndoController;
 
 /** Issue #2937: report documents use the shared print preview frame. The frame is never shown. */
 class ReportPrintPreviewGuiAcceptanceTest {
@@ -112,10 +118,56 @@ class ReportPrintPreviewGuiAcceptanceTest {
 			assertFalse(frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_LEFT_VIEW).isEnabled());
 			assertFalse(frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_RIGHT_VIEW).isEnabled());
 			assertFalse(frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_FORMAT).isEnabled());
+			// A report is one column of pages, so there is no page above or below (#3189).
+			assertFalse(frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_UP).isEnabled());
+			assertFalse(frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_DOWN).isEnabled());
+			for (String id : new String[] { "PrintPreviewUp", "PrintPreviewDown" })
+				for (Object button : frame.menuManager.getToolBarFactory().getButtonsFromId(id))
+					assertFalse(((AbstractButton) button).isEnabled(), id);
+			for (String id : new String[] { MenuActionConstants.ACTION_PRINTPREVIEW_FIRST,
+					MenuActionConstants.ACTION_PRINTPREVIEW_BACK, MenuActionConstants.ACTION_PRINTPREVIEW_FORWARD,
+					MenuActionConstants.ACTION_PRINTPREVIEW_LAST })
+				assertTrue(frame.getAction(id).isEnabled(), id);
+			int[] first = pixels(paint(frame));
+			frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_LAST).actionPerformed(null);
+			assertFalse(Arrays.equals(first, pixels(paint(frame))), "last page");
+			frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_FIRST).actionPerformed(null);
+			assertTrue(Arrays.equals(first, pixels(paint(frame))), "first page");
 			List<?> buttons = new ArrayList<>(frame.menuManager.getToolBarFactory().getButtonsFromId("PrintPreviewFormat"));
 			assertFalse(buttons.isEmpty());
 			for (Object button : buttons) assertFalse(((AbstractButton) button).isEnabled());
 			assertEquals(null, frame.pageSetupComponent, "no format panel: none of its items changes report pages");
+		});
+	}
+
+	@Test
+	void ganttPreviewStillMovesToThePageBelowAndAbove() throws Exception {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("preview-rows", undo), undo);
+		project.initialize(false, false);
+		for (int i = 0; i < 150; i++) {
+			var task = project.createScriptedTask();
+			task.setName("Task " + i);
+			project.connectTask(task);
+			project.getTaskOutlines().addToAll(task, null);
+		}
+		project.recalculate();
+		var source = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+		var cache = NodeModelCacheFactory.getInstance().createFilteredCache(source, "OfflineGantt", null);
+		cache.update();
+		GanttSVGRenderer renderer = new GanttSVGRenderer();
+		renderer.init(project, cache, null, null, -1, true);
+		withPreview(new GraphPageable(renderer, false, false, new PrintService[0], null), frame -> {
+			assertTrue(frame.document.getNumberOfPages() > frame.document.getColumnCount(), "fixture needs a page below");
+			var up = frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_UP);
+			var down = frame.getAction(MenuActionConstants.ACTION_PRINTPREVIEW_DOWN);
+			assertTrue(up.isEnabled());
+			assertTrue(down.isEnabled());
+			int[] first = pixels(paint(frame));
+			down.actionPerformed(null);
+			assertFalse(Arrays.equals(first, pixels(paint(frame))), "page below");
+			up.actionPerformed(null);
+			assertTrue(Arrays.equals(first, pixels(paint(frame))), "back to the page above");
 		});
 	}
 
