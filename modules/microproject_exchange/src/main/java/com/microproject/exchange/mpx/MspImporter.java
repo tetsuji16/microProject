@@ -1552,7 +1552,38 @@ public class MspImporter {
 			if (material == null) continue;
 			imported.target().restoreImportedFixedMaterialBounds(
 				material.start(), material.finish(), material.actualStart(), material.actualFinish(), material.stop());
+			if (imported.source().getVariableRateUnits() != null) {
+				// Duration defaults of older native archives can have been restored since the first
+				// import pass. Normalize rate magnitude against the effective file's own defaults.
+				Assignment target = imported.target();
+				int unit = target.getRate().getTimeUnit();
+				double rate = material.quantity() / com.microproject.datatype.Duration.timeUnitFactor(unit, target.getProject().getDurationDefaults());
+				if (rate != target.getUnits()) target.forceUnits(rate);
+				validateNativeMaterialTotals(target, state.getRawMspdiAssignmentWork(
+					Long.valueOf(imported.source().getUniqueID().longValue())));
+			}
 		}
+	}
+
+	/** The standard material Work fields are quantities encoded as hours, not labor effort. */
+	private static void validateNativeMaterialTotals(Assignment assignment, MpxImportState.RawMspdiAssignmentWork raw) {
+		if (raw == null) throw new IllegalArgumentException("Missing MPO material assignment quantities");
+		double rate = assignment.getUnits();
+		double quantity = rate * assignment.getDurationMillis();
+		// XML work amounts are rounded to a second of an hour. The imported effective bounds can also
+		// be off by less than a second of scheduling time before the exact delay is restored.
+		double tolerance = 1D / 3600D + Math.abs(rate) * 1000D + Math.ulp(quantity) * 4D;
+		if (!Double.isFinite(quantity) || !matchesMaterialTotal(raw.work(), quantity, tolerance)
+				|| !matchesMaterialTotal(raw.remainingWork(), quantity, tolerance)
+				|| raw.work() != null && raw.remainingWork() != null
+					&& Math.abs(raw.work().doubleValue() - raw.remainingWork().doubleValue()) > 1000D
+				|| raw.actualWork() != null && raw.actualWork().longValue() != 0L)
+			throw new IllegalArgumentException("MPO per-time material assignment quantities disagree");
+	}
+
+	private static boolean matchesMaterialTotal(Long xmlMillis, double quantity, double tolerance) {
+		return xmlMillis == null || xmlMillis.longValue() >= 0L
+			&& Math.abs(xmlMillis.doubleValue() / 3_600_000D - quantity) <= tolerance;
 	}
 
 	/** Restores started standard-contour rows after the native task and calendar schedules are final. */

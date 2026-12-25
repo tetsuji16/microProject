@@ -239,7 +239,7 @@ public class MpxAssignmentConverter {
 		target.initializeImportedFixedMaterial(start, finish, quantity);
 		if (per != null) {
 			int unit = MpxUtils.toProjectTimeUnit(per);
-			target.forceUnits(quantity / com.microproject.datatype.Duration.timeUnitFactor(unit));
+			target.forceUnits(quantity / com.microproject.datatype.Duration.timeUnitFactor(unit, task.getProject().getDurationDefaults()));
 			target.setRateUnit(unit);
 		}
 		target.setWorkContourType(MpxjApi.workContourId(source));

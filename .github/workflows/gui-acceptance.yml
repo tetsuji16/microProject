@@ -99,12 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runs = gh run list --repo $env:GITHUB_REPOSITORY --workflow gui-acceptance.yml --branch master --status completed --limit 10 --json databaseId --jq '.[].databaseId'
-          foreach ($run in $runs) {
-            gh run download $run --repo $env:GITHUB_REPOSITORY --name screen-review --dir "$env:RUNNER_TEMP/screen-review-before"
-            if ($LASTEXITCODE -eq 0) { Write-Host "Comparing with run $run"; break }
-          }
-          $global:LASTEXITCODE = 0
+          python scripts/screen_review_baseline.py "$env:RUNNER_TEMP/screen-review-before"
 
       - name: List the changed screens and make the sheets
         if: ${{ !cancelled() }}

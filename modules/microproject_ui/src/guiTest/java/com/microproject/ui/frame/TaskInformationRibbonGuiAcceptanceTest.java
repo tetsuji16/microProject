@@ -3451,12 +3451,21 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	void robotBottomViewSelectionRemainsVisibleUntilExplicitNoSubWindow() throws Exception {
+		checkBottomViewSelectionAndLegend(1600, 700, false);
+	}
+
+	@Test
+	void robotResourceGraphFitsCompactPaneAndKeepsManualDivider() throws Exception {
+		checkBottomViewSelectionAndLegend(819, 576, true);
+	}
+
+	private void checkBottomViewSelectionAndLegend(int width, int height, boolean checkManualDivider) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
 		previousNewLook = Environment.isNewLook();
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
-		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
+		SwingUtilities.invokeAndWait(() -> window.setSize(width, height));
 		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null,
 			"bottom-view test window did not become visible");
 
@@ -3509,7 +3518,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(darkSeriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
 			"returning to dark theme changed the selected resource's series styling");
 		awaitResourceGraphPixels(robot, chart, FlatUiSupport.dataSurfaceBackground());
-		captureResourceGraph(robot, chart, "issue-1777-resource-graph-dark-open.png");
+		assertResourceGraphAllocatedInk(robot, chart);
+		captureResourceGraph(robot, chart, (checkManualDivider ? "compact-" : "") + "issue-1777-resource-graph-dark-open.png");
 
 		AbstractButton details = findShowingButtonByCommand("RibbonDetails");
 		click(robot, details);
@@ -3529,7 +3539,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.filter(TimeChartPanel.class::isInstance).map(TimeChartPanel.class::cast).findFirst().orElseThrow();
 		assertResourceGraphTheme(reopenedChart);
 		boolean selectedAfterSameThemeReopen = isResourceSelected(manager.getCurrentFrame().getHistogramView(), resource);
-		captureResourceGraph(robot, reopenedChart, "issue-1777-resource-graph-dark-reopened.png");
+		captureResourceGraph(robot, reopenedChart, (checkManualDivider ? "compact-" : "") + "issue-1777-resource-graph-dark-reopened.png");
 
 		click(robot, details);
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getActiveBottomView() == null
@@ -3554,8 +3564,68 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		awaitResourceGraphPixels(robot, switchedReopenedChart, FlatUiSupport.dataSurfaceBackground());
 		assertEquals(selectedAfterSameThemeReopen, isResourceSelected(manager.getCurrentFrame().getHistogramView(), resource),
 			"switching themes while the chart was closed changed resource selection across reopen");
-		captureResourceGraph(robot, switchedReopenedChart, "issue-1777-resource-graph-light-reopened.png");
+		captureResourceGraph(robot, switchedReopenedChart, (checkManualDivider ? "compact-" : "") + "issue-1777-resource-graph-light-reopened.png");
+		if (checkManualDivider)
+			checkResourceGraphManualAndSavedDivider(robot, manager.getCurrentFrame());
 		ThemeManager.applyTheme(wasDark);
+	}
+
+	/** Even an intentionally short resource legend remains scrollable; layout must not undo the user's divider. */
+	private void checkResourceGraphManualAndSavedDivider(Robot robot, DocumentFrame frame) throws Exception {
+		var split = frame.getMainView();
+		var graph = frame.getHistogramView();
+		var divider = new java.util.concurrent.atomic.AtomicReference<Component>();
+		var originalLocation = new java.util.concurrent.atomic.AtomicInteger();
+		var moveBy = new java.util.concurrent.atomic.AtomicInteger();
+		SwingUtilities.invokeAndWait(() -> {
+			originalLocation.set(split.getDividerLocation());
+			assertTrue(graph.getHeight() <= split.getHeight() / 2 + split.getDividerSize(),
+					"opening the graph must leave the main view at least half of the workspace");
+			divider.set(((javax.swing.plaf.basic.BasicSplitPaneUI) split.getUI()).getDivider());
+			moveBy.set(Math.min(graph.getHeight() / 2, split.getMaximumDividerLocation() - originalLocation.get()));
+			assertTrue(moveBy.get() > 24, "fixture must permit shrinking the bottom pane");
+		});
+		Rectangle dividerBounds = boundsOnScreen(divider.get());
+		int x = dividerBounds.x + dividerBounds.width * 3 / 4;
+		int y = dividerBounds.y + dividerBounds.height / 2;
+		robot.mouseMove(x, y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		for (int step = 1; step <= 8; step++)
+			robot.mouseMove(x, y + moveBy.get() * step / 8);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> split.getDividerLocation() > originalLocation.get() + 24,
+				"physical divider drag must shrink the resource graph");
+		int chosen = split.getDividerLocation();
+		var legendPane = graph.getLeftScrollPane();
+		GuiAcceptanceSupport.await(() -> legendPane.getVerticalScrollBar().isShowing(),
+				"a manually reduced legend must have a vertical scroll fallback");
+		Rectangle scrollBounds = boundsOnScreen(legendPane.getVerticalScrollBar());
+		robot.mouseMove(scrollBounds.x + scrollBounds.width / 2, scrollBounds.y + scrollBounds.height / 2);
+		robot.mouseWheel(12);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> legendPane.getVerticalScrollBar().getValue() > 0,
+				"the visible legend scrollbar must scroll");
+		SwingUtilities.invokeAndWait(() -> {
+			var last = UiComponentWalker.flatten(graph).stream().filter(javax.swing.JList.class::isInstance)
+					.map(javax.swing.JList.class::cast)
+					.filter(list -> java.util.stream.IntStream.range(0, list.getModel().getSize())
+							.anyMatch(row -> list.getModel().getElementAt(row) == Item.OVERALLOCATED_FILTERED))
+					.findFirst().orElseThrow();
+			int index = java.util.stream.IntStream.range(0, last.getModel().getSize())
+					.filter(row -> last.getModel().getElementAt(row) == Item.OVERALLOCATED_FILTERED).findFirst().orElseThrow();
+			assertTrue(last.getVisibleRect().contains(last.getCellBounds(index, index)),
+					"scrolling the short pane must reveal the complete final overallocation row");
+		});
+		ThemeManager.applyTheme(true);
+		assertEquals(chosen, split.getDividerLocation(), "theme change must not overwrite the manually chosen divider");
+		var saved = new java.util.concurrent.atomic.AtomicReference<DocumentFrame.Workspace>();
+		SwingUtilities.invokeAndWait(() -> {
+			saved.set((DocumentFrame.Workspace) frame.createWorkspace(0));
+			split.setDividerLocation(originalLocation.get());
+			frame.restoreWorkspace(saved.get(), 0);
+		});
+		assertEquals(chosen, frame.getMainView().getDividerLocation(), "workspace restoration must preserve the user's short pane");
 	}
 
 	private static boolean isResourceSelected(ChartView graph, Resource resource) {
@@ -3609,6 +3679,41 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			throw new AssertionError(wrong.getMessage() + "; most common color: " + found.get(), wrong);
 		}
 	}
+
+	/** At least one actual allocated bar must remain painted within the visible data area. */
+	private static void assertResourceGraphAllocatedInk(Robot robot, TimeChartPanel chart) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			var probe = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+				var colors = new java.util.HashSet<Integer>();
+				var plot = chart.getChart().getXYPlot();
+				for (int d = 0; d < plot.getDatasetCount(); d++) {
+					var dataset = plot.getDataset(d);
+					var renderer = plot.getRenderer(d);
+					if (dataset == null || renderer == null) continue;
+					for (int series = 0; series < dataset.getSeriesCount(); series++) {
+						Object key = dataset.getSeriesKey(series);
+						if ((Item.ALLOCATED_FILTERED.name().equals(key) || Item.ALLOCATED_RESOURCE.name().equals(key))
+								&& renderer.getItemPaint(series, 0) instanceof Color paint)
+							colors.add(paint.getRGB());
+					}
+				}
+				var area = chart.getScreenDataArea();
+				Rectangle region = area == null ? new Rectangle() : area.getBounds().intersection(chart.getVisibleRect());
+				Point origin = chart.getLocationOnScreen();
+				region.translate(origin.x, origin.y);
+				return new GraphInkProbe(region, colors);
+			});
+			if (probe.area().width < 5 || probe.area().height < 5 || probe.colors().isEmpty()) return false;
+			BufferedImage pixels = robot.createScreenCapture(probe.area());
+			int painted = 0;
+			for (int y = 0; y < pixels.getHeight(); y++)
+				for (int x = 0; x < pixels.getWidth(); x++)
+					if (probe.colors().contains(pixels.getRGB(x, y)) && ++painted >= 4) return true;
+			return false;
+		}, "the actual Resource Graph plot must contain allocated bar ink");
+	}
+
+	private record GraphInkProbe(Rectangle area, java.util.Set<Integer> colors) { }
 
 	/** The legend must name every series, the overallocation line included, without cutting off a row (#3068). */
 	private static void assertResourceGraphLegendFullyVisible(TimeChartPanel chart) throws Exception {

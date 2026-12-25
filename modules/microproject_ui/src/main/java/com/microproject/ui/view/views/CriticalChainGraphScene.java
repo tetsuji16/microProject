@@ -30,8 +30,8 @@ import com.microproject.model.task.Task;
 public final class CriticalChainGraphScene {
 	static final int NODE_WIDTH = 170;
 	static final int NODE_HEIGHT = 46;
-	private static final int HORIZONTAL_GAP = 70;
-	private static final int VERTICAL_GAP = 28;
+	static final int HORIZONTAL_GAP = 70;
+	static final int VERTICAL_GAP = 28;
 	private static final int MARGIN = 20;
 
 	public enum NodeKind { TASK, PROJECT_BUFFER, FEEDING_BUFFER, RESOURCE_BUFFER }
@@ -92,10 +92,17 @@ public final class CriticalChainGraphScene {
 		int bufferX = MARGIN + (maxColumn + 1) * (NODE_WIDTH + HORIZONTAL_GAP);
 		nodes.add(bufferNode("project-buffer", NodeKind.PROJECT_BUFFER, UsabilityStrings.text("ccpm.projectBuffer"),
 			analysis.projectBuffer(), bufferX, MARGIN));
+		// Within any task column, top-to-bottom feeder order follows its protected tasks.
+		// Ordering by the buffer map instead would make the fan-in cross nondeterministically.
+		Set<Long> feedingTargets = new LinkedHashSet<>();
+		for (Long id : analysis.criticalTaskIds()) {
+			if (analysis.feedingBuffers().containsKey(id)) feedingTargets.add(id);
+		}
+		feedingTargets.addAll(analysis.feedingBuffers().keySet()); // retain an unmatched buffer node
 		int feederRow = 1;
-		for (Map.Entry<Long, CriticalChainService.Buffer> entry : analysis.feedingBuffers().entrySet()) {
-			nodes.add(bufferNode(feedingBufferKey(entry.getKey().longValue()), NodeKind.FEEDING_BUFFER,
-				UsabilityStrings.text("ccpm.feedingBuffer") + " #" + entry.getKey(), entry.getValue(), bufferX,
+		for (Long id : feedingTargets) {
+			nodes.add(bufferNode(feedingBufferKey(id), NodeKind.FEEDING_BUFFER,
+				UsabilityStrings.text("ccpm.feedingBuffer") + " #" + id, analysis.feedingBuffers().get(id), bufferX,
 				MARGIN + feederRow++ * (NODE_HEIGHT + VERTICAL_GAP)));
 		}
 		for (Map.Entry<Long, CriticalChainService.Buffer> entry : analysis.resourceBuffers().entrySet()) {
@@ -108,7 +115,7 @@ public final class CriticalChainGraphScene {
 			edges.add(new Edge(taskKey(edge.predecessorTaskId()), taskKey(edge.successorTaskId()),
 				edge.kind() == CriticalChainService.ChainEdge.Kind.RESOURCE_CONSTRAINT ? EdgeKind.RESOURCE_CONSTRAINT : EdgeKind.DEPENDENCY));
 		}
-		for (Long targetTaskId : analysis.feedingBuffers().keySet()) {
+		for (Long targetTaskId : feedingTargets) {
 			edges.add(new Edge(feedingBufferKey(targetTaskId.longValue()), taskKey(targetTaskId.longValue()), EdgeKind.BUFFER_PROTECTION));
 		}
 		for (Long terminalTaskId : terminalTaskIds(analysis.criticalTaskIds(), analysis.graphEdges())) {
