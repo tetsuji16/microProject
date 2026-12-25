@@ -621,7 +621,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> {
 			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 			if (owner != expected) problems.add(step + ": the focus is on "
-				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
+				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName() + " \""
+					+ (owner instanceof AbstractButton button ? button.getText() + "/" + button.getActionCommand() : "")
+					+ "\" in " + SwingUtilities.getAncestorOfClass(JPopupMenu.class, owner))
+				+ ", open menus " + MenuSelectionManager.defaultManager().getSelectedPath().length);
 		});
 	}
 

@@ -35,14 +35,19 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.lang.ref.WeakReference;
+import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import javax.swing.AbstractButton;
+import javax.swing.JComponent;
 import javax.swing.JPopupMenu;
 import javax.swing.JRootPane;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
+import javax.swing.event.ChangeEvent;
+import javax.swing.event.ChangeListener;
 
 /**
  * Gives the keyboard focus back to the table or view after a ribbon command was chosen with the mouse, from a button or
@@ -51,6 +56,7 @@ import javax.swing.SwingUtilities;
  */
 final class DocumentFocusReturn {
 	private static final Map<Window, WeakReference<Component>> LAST_DOCUMENT_FOCUS = new WeakHashMap<>();
+	private static final Set<Window> waitingForMenus = Collections.newSetFromMap(new WeakHashMap<>());
 	private static boolean installed;
 
 	private DocumentFocusReturn() {
@@ -141,18 +147,48 @@ final class DocumentFocusReturn {
 
 	private static void requestDocumentFocus(Window window) {
 		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0
-				|| owner != null && !isRibbonOrBareWindow(owner)) return;
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0) {
+			returnWhenMenusClose(window);
+			return;
+		}
+		if (owner != null && !isRibbonOrBareWindow(owner)) return;
 		WeakReference<Component> remembered = LAST_DOCUMENT_FOCUS.get(window);
 		Component document = remembered == null ? null : remembered.get();
 		if (document != null && document.isShowing() && SwingUtilities.getWindowAncestor(document) == window)
 			document.requestFocusInWindow();
 	}
 
-	private static boolean isRibbonOrBareWindow(Component component) {
+	/**
+	 * The menu of a collapsed group stays open after a toggle such as Bold, and closing it with Esc afterwards would leave
+	 * the focus on the ribbon.
+	 */
+	private static void returnWhenMenusClose(Window window) {
+		if (!waitingForMenus.add(window)) return;
+		MenuSelectionManager menus = MenuSelectionManager.defaultManager();
+		menus.addChangeListener(new ChangeListener() {
+			@Override
+			public void stateChanged(ChangeEvent event) {
+				if (menus.getSelectedPath().length != 0) return;
+				menus.removeChangeListener(this);
+				waitingForMenus.remove(window);
+				SwingUtilities.invokeLater(() -> requestDocumentFocus(window));
+			}
+		});
+	}
+
+	static boolean isRibbonOrBareWindow(Component component) {
 		return component instanceof Window || component instanceof JRootPane
 			|| SwingUtilities.getAncestorOfClass(ModernRibbonPanel.class, component) != null
+			// The buttons of the title bar, such as Undo, take the focus when a command's button goes away.
+			|| isInWindowChrome(component)
 			|| component instanceof JPopupMenu || SwingUtilities.getAncestorOfClass(JPopupMenu.class, component) != null;
+	}
+
+	private static boolean isInWindowChrome(Component component) {
+		for (Component current = component; current != null; current = current.getParent())
+			if (current instanceof JComponent part && Boolean.TRUE.equals(part.getClientProperty(ModernRibbonPanel.WINDOW_CHROME_PROPERTY)))
+				return true;
+		return false;
 	}
 
 	/** The window of the ribbon, also for a trigger that is itself inside a ribbon menu. */

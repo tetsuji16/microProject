@@ -103,17 +103,16 @@ class DateFieldDialogsGuiAcceptanceTest {
 		Project project = showProject("Task");
 		open(() -> StatusDateDialog.getInstance(frame, project));
 		ExtDateField date = showing(dialog, ExtDateField.class).get(0);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(60);
+		// A dialog that Java reports as active need not be the foreground window of the desktop.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, date, robot, true, "status date dialog");
 		SwingUtilities.invokeAndWait(() -> {
 			showing(dialog, JCheckBox.class).get(0).doClick();
 			date.setValue(Date.from(Instant.parse("2026-12-10T00:00:00Z")));
 			date.getTextField().requestFocusInWindow();
 		});
 		GuiAcceptanceSupport.await(() -> date.getTextField().isFocusOwner(), "the date field did not get the focus");
-		Robot robot = new GuiRobot();
-		robot.setAutoDelay(60);
-		// A dialog that Java reports as active need not be the foreground window of the desktop.
-		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, date, robot, true, "status date dialog");
-		GuiAcceptanceSupport.await(() -> date.getTextField().isFocusOwner(), "the date field lost the focus");
 		robot.keyPress(KeyEvent.VK_ALT);
 		robot.keyPress(KeyEvent.VK_DOWN);
 		robot.keyRelease(KeyEvent.VK_DOWN);

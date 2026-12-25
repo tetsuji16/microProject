@@ -953,7 +953,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 			extensionProbeDate = initialEnd + (later - initialEnd) / 2;
 			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "before resize");
 			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
-			drag(robot, handle, screenPointForTaskDate(fixture, later));
+			String before = timelineState(document);
+			Point target = screenPointForTaskDate(fixture, later);
+			drag(robot, handle, target);
+			robot.waitForIdle();
+			timelineTrace = "; resize from " + handle + " to " + target + ": " + before + " -> " + timelineState(document);
 		} else {
 			int delta = (int) Math.round(gantt.getCoord().toW(3L * 86_400_000L));
 			dragWholeBar(robot, fixture.predecessor, center, new Point(center.x + delta, center.y));
@@ -2487,8 +2491,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Rectangle viewportBounds = viewportScreenBounds(viewport);
 		assertTrue(viewportBounds.contains(point), gesture
 			+ " must be inside the visible Gantt viewport to avoid edge auto-scroll: point=" + point
-			+ " viewport=" + viewportBounds);
+			+ " viewport=" + viewportBounds + timelineTrace);
 	}
+
+	/** How the last resize drag changed the timeline, for the failure message. */
+	private String timelineTrace = "";
 
 	private void assertNoHorizontalDragAutoScroll(Point screenPoint, String gesture) throws Exception {
 		javax.swing.JViewport viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(
@@ -3041,6 +3048,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 			Point p = sheet.getLocationOnScreen();
 			p.translate(r.x + r.width - 10, r.y + r.height / 2);
 			return p;
+		});
+	}
+
+	private String timelineState(DocumentFrame document) throws Exception {
+		return readHistoryState(() -> {
+			var viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt);
+			return "scale=" + ((GanttView) document.getActiveTopView()).getScale() + " dayWidth="
+				+ gantt.getCoord().toW(86_400_000L) + " view=" + viewport.getViewPosition() + " extent=" + viewport.getExtentSize()
+				+ " origin=" + gantt.getCoord().getOrigin();
 		});
 	}
 

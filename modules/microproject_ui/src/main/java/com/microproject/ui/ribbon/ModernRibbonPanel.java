@@ -142,6 +142,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	public static final String COLLAPSED_POPUP_PROPERTY = "MicroProject.ribbonCollapsedPopup";
 	public static final String TAB_OVERFLOW_POPUP_PROPERTY = "MicroProject.ribbonTabOverflowPopup";
 	public static final String COLLAPSED_TAB_LAUNCHER_PROPERTY = "MicroProject.ribbonCollapsedTabLauncher";
+	/** Client property of the title bar area above the ribbon, which holds no part of a document. */
+	public static final String WINDOW_CHROME_PROPERTY = "MicroProject.windowChrome";
 	public static final String BAND_PROXY_PROPERTY = "MicroProject.ribbonBandProxy";
 	public static final String TAB_ID_PROPERTY = "MicroProject.ribbonTabId";
 	public static final String SCROLL_PREVIOUS_PROPERTY = "MicroProject.ribbonScrollPrevious";
