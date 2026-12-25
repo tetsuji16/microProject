@@ -281,6 +281,40 @@ class ResourceLevelingDialogBoxTest {
 		}
 	}
 
+	@Test
+	void theResourceListStartsWithTheScopeSavedWithThePlan() {
+		var project = sharedResourceProject(8L * 3_600_000L);
+		var idle = project.getResourcePool().createScriptedResource();
+		var pool = project.getResourcePool().getResourceList();
+		var shared = pool.stream().filter(value -> "Shared".equals(value.getName())).findFirst().orElseThrow();
+
+		var unsaved = ResourceLevelingDialogBox.ScopeSelection.of(pool, null);
+		assertEquals(java.util.List.of(shared), unsaved.listed());
+		assertEquals(1, unsaved.selected().length);
+		assertEquals("", unsaved.note());
+
+		// A saved resource without assignments stays listed and selected.
+		var scoped = ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(false, idle.getUniqueId()));
+		assertTrue(scoped.listed().contains(idle));
+		assertEquals(1, scoped.selected().length);
+		assertSame(idle, scoped.listed().get(scoped.selected()[0]));
+
+		// A plan for every resource was applied with nothing selected.
+		assertEquals(0, ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(true)).selected().length);
+
+		var partly = ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(false, shared.getUniqueId(), -12345L));
+		assertEquals(1, partly.selected().length);
+		assertEquals(java.text.MessageFormat.format(UsabilityStrings.text("leveling.scopeDeleted"), 1), partly.note());
+		var none = ResourceLevelingDialogBox.ScopeSelection.of(pool, baseline(false, -12345L));
+		assertEquals(0, none.selected().length);
+		assertEquals(UsabilityStrings.text("leveling.scopeAllDeleted"), none.note());
+	}
+
+	private static CriticalChainService.Baseline baseline(boolean allResources, Long... ids) {
+		return new CriticalChainService.Baseline(0L, 0L, 0.5D, java.util.List.of(), java.util.Map.of(), java.util.Map.of(),
+			allResources, java.util.List.of(ids));
+	}
+
 	private static CriticalChainService.Settings settings(boolean criticalChain) {
 		var settings = new CriticalChainService.Settings();
 		settings.setEnabled(criticalChain);

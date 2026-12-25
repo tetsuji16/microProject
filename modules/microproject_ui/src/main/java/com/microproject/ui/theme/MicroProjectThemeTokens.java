@@ -25,6 +25,8 @@ package com.microproject.ui.theme;
 
 import java.awt.Color;
 
+import com.microproject.ui.util.ColorLuminance;
+
 /**
  * Semantic design tokens for the modernized desktop UI.
  */
@@ -424,6 +426,14 @@ public final class MicroProjectThemeTokens {
 
 	public Color borderColor() {
 		return borderColor;
+	}
+
+	/**
+	 * Outline of a diagram box that has no accent of its own. The dark theme needs it because
+	 * {@link #borderColor()} only separates controls and is too faint to show a shape.
+	 */
+	public Color diagramOutlineColor() {
+		return ColorLuminance.mix(spreadsheetBodyBackground, labelForeground, 0.5f);
 	}
 
 	public Color separatorColor() {

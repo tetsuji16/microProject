@@ -86,7 +86,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final JButton showTask = new JButton(UsabilityStrings.text("ccpm.impact.jump"));
 	private final JButton showResource = new JButton(UsabilityStrings.text("leveling.showResource"));
 	private final JLabel inputSummary;
-	private final JLabel status = new JLabel(" ");
+	private final WrappingRow status = new WrappingRow();
+	private final JTextArea scopeNote = wrappingText();
 	private final JButton apply = new JButton(UsabilityStrings.text("leveling.apply"));
 	private final CriticalChainGraphPanel criticalChainGraph;
 	private final CriticalChainBufferChartPanel criticalChainBufferChart;
@@ -139,16 +140,16 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		levelAssignments.setSelected(workingSettings.isLevelAssignments());
 		includeProposed.setSelected(workingSettings.isIncludeProposedResources());
 		includeManual.setSelected(workingSettings.isLevelManuallyScheduledTasks());
-		List<Resource> resourceList = project.getResourcePool().getResourceList().stream()
-			.filter(Resource::isLabor)
-			.filter(value -> !value.getAssignments().isEmpty())
-			.toList();
-		resources = new JList<>(resourceList.toArray(Resource[]::new));
+		var saved = criticalChainService.findBaseline(project);
+		ScopeSelection scope = ScopeSelection.of(project.getResourcePool().getResourceList(), saved);
+		resources = new JList<>(scope.listed().toArray(Resource[]::new));
 		resources.setVisibleRowCount(3);
 		resources.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-		if (!resourceList.isEmpty()) {
-			resources.setSelectionInterval(0, resourceList.size() - 1);
-		}
+		resources.setSelectedIndices(scope.selected());
+		if (scope.selected().length > 0) resources.ensureIndexIsVisible(scope.selected()[0]);
+		scopeNote.setText(scope.note());
+		scopeNote.setVisible(!scope.note().isEmpty());
+		scopeNote.setFocusable(false);
 		configureBufferEditor();
 		buildUi();
 		preview();
@@ -328,15 +329,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		JPanel south = new JPanel(new BorderLayout());
 		// The text starts where the options do; on the right the button row adds its own 5 px.
 		south.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 9));
-		// The CCPM status text is wider than the dialog; clip it in the center
-		// instead of letting it push the action buttons off the dialog edge.
-		JPanel statusArea = new JPanel(new BorderLayout());
-		status.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
-		status.addPropertyChangeListener("text", event -> status.setToolTipText(status.getText()));
-		statusArea.add(status, BorderLayout.CENTER);
+		// The CCPM status text is longer than a line, so it wraps above the action buttons.
 		south.add(session.result, BorderLayout.NORTH);
-		south.add(statusArea, BorderLayout.CENTER);
-		south.add(buttons, BorderLayout.EAST);
+		south.add(status, BorderLayout.CENTER);
+		south.add(buttons, BorderLayout.SOUTH);
 		add(south, BorderLayout.SOUTH);
 		// A fixed 900x520 would be wider than the usable area of a 1024x768 screen at 125% or 150%,
 		// which pushes the bottom-right action row off the screen; the shared sizing keeps it on it.
@@ -407,6 +403,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		JPanel header = new JPanel(new BorderLayout(0, 2));
 		header.add(heading, BorderLayout.NORTH);
 		header.add(help, BorderLayout.CENTER);
+		header.add(scopeNote, BorderLayout.SOUTH);
 		JPanel panel = new JPanel(new BorderLayout(0, 2));
 		panel.add(header, BorderLayout.NORTH);
 		panel.add(new JScrollPane(resources), BorderLayout.CENTER);
@@ -559,6 +556,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			showDuplicateTaskIdentityWarning();
 			return;
 		}
+		// The scope saved now holds only existing resources.
+		scopeNote.setVisible(false);
 		preview();
 		if (onApply != null) {
 			onApply.run();
@@ -588,13 +587,63 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		preview();
 	}
 
+	/** The resource rows the dialog opens with, taken from the scope saved with the plan. */
+	record ScopeSelection(List<Resource> listed, int[] selected, int deleted) {
+		/** No saved plan selects every row; a saved "all resources" scope selects none, which means all. */
+		static ScopeSelection of(List<Resource> pool, CriticalChainService.Baseline saved) {
+			var ids = saved == null || saved.allResources() ? java.util.Set.<Long>of() : java.util.Set.copyOf(saved.resourceIds());
+			// A saved resource stays listed without assignments, so applying again keeps it in the scope.
+			List<Resource> listed = pool.stream()
+				.filter(Resource::isLabor)
+				.filter(value -> !value.getAssignments().isEmpty() || ids.contains(value.getUniqueId()))
+				.toList();
+			int[] selected = java.util.stream.IntStream.range(0, listed.size())
+				.filter(row -> saved == null || ids.contains(listed.get(row).getUniqueId()))
+				.toArray();
+			long found = pool.stream().filter(value -> ids.contains(value.getUniqueId())).count();
+			return new ScopeSelection(listed, selected, (int) (ids.size() - found));
+		}
+
+		/** What to say about saved resources that no longer exist; empty when there are none. */
+		String note() {
+			if (deleted == 0) return "";
+			if (selected.length == 0) return UsabilityStrings.text("leveling.scopeAllDeleted");
+			return MessageFormat.format(UsabilityStrings.text("leveling.scopeDeleted"), deleted);
+		}
+	}
+
+	/** Text that takes the whole width of its row and as many lines as it needs. */
+	static class WrappingRow extends JTextArea {
+		private static final long serialVersionUID = 1L;
+
+		WrappingRow() {
+			asWrappingText(this);
+			setFocusable(false);
+		}
+
+		/** The height depends on the width, which the layout asks about before it sets it. */
+		@Override public Dimension getPreferredSize() {
+			java.awt.Container parent = getParent();
+			if (parent != null && parent.getWidth() > 0) {
+				java.awt.Insets insets = parent.getInsets();
+				setSize(parent.getWidth() - insets.left - insets.right, Short.MAX_VALUE);
+			}
+			return super.getPreferredSize();
+		}
+
+		/** A new width changes the number of lines, so the row asks to be laid out again. */
+		@Override public void setBounds(int x, int y, int width, int height) {
+			boolean widthChanged = width != getWidth();
+			super.setBounds(x, y, width, height);
+			if (widthChanged) javax.swing.SwingUtilities.invokeLater(this::revalidate);
+		}
+	}
+
 	/** What the last Apply did. It wraps to the dialog width and stays hidden until then. */
-	static final class ResultText extends JTextArea {
+	static final class ResultText extends WrappingRow {
 		private static final long serialVersionUID = 1L;
 
 		ResultText() {
-			asWrappingText(this);
-			setFocusable(false);
 			setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
 			getAccessibleContext().setAccessibleName(UsabilityStrings.text("leveling.resultAccessible"));
 			setVisible(false);
@@ -611,15 +660,6 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			setVisible(false);
 		}
 
-		/** The height depends on the width, which the layout asks about before it sets it. */
-		@Override public Dimension getPreferredSize() {
-			java.awt.Container parent = getParent();
-			if (parent != null && parent.getWidth() > 0) {
-				java.awt.Insets insets = parent.getInsets();
-				setSize(parent.getWidth() - insets.left - insets.right, Short.MAX_VALUE);
-			}
-			return super.getPreferredSize();
-		}
 	}
 
 	/** Apply, clear and the result they leave behind, without any window state. */
