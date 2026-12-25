@@ -59,9 +59,7 @@ final class CostResourceAmounts {
 		// A cost resource has one rate table; another one would be empty.
 		assignment.setCostRateIndex(CostRateIndex.Kind.A);
 		assignment.forceUnits(cost);
-		// The actual cost of a prorated amount is the share of the duration that has passed.
-		if (actual > 0D && cost > 0D && Math.abs(assignment.getActualCost(null) - actual) >= CENT)
-			assignment.setPercentComplete(Math.min(1D, actual / cost));
+		// The actual cost follows the progress the file gives; progress is never changed to fit an amount.
 		if (Math.abs(assignment.getCost(null) - cost) >= CENT
 				|| Math.abs(assignment.getActualCost(null) - actual) >= CENT)
 			warnings.add(assignment.getTask().getName() + " (" + assignment.getResource().getName() + "): " + cost

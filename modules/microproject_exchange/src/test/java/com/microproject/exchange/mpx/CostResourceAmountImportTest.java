@@ -29,18 +29,21 @@ import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
 import com.microproject.testsupport.OpenedProjectContext;
 
 /** The amounts of a cost resource without a rate, which Microsoft Project keeps on each assignment (#3290). */
 class CostResourceAmountImportTest {
 	private static final LocalDateTime MONDAY = LocalDateTime.of(2026, 3, 2, 8, 0);
 	private static final LocalDateTime FRIDAY = LocalDateTime.of(2026, 3, 6, 17, 0);
-	/** Task name, cost, actual cost, fixed cost of the task. */
+	/** Task name, cost, actual cost, fixed cost of the task.  An actual cost is the share of the week gone by. */
 	private static final Object[][] TASKS = {
 		{ "Planned", 500.0D, 0.0D, 0.0D },
-		{ "Started", 1234567.89D, 400000.0D, 25.0D },
+		{ "Started", 800000.40D, 400000.20D, 25.0D },
 		{ "Done", 300.0D, 300.0D, 0.0D },
-		{ "Third", 100.0D, 33.33D, 0.0D },
+		{ "Quarter", 100.0D, 25.0D, 0.0D },
 		{ "Free", 0.0D, 0.0D, 10.0D },
 	};
 
@@ -113,6 +116,122 @@ class CostResourceAmountImportTest {
 			() -> String.valueOf(importer.getImportWarnings()));
 	}
 
+	/** Keeping an amount must not move what the file says about progress. */
+	@Test
+	void theAmountsDoNotChangeTheProgressOfTheFile(@TempDir Path directory) throws Exception {
+		for (int taskPercent : new int[] { 0, 50, 100 })
+			for (double actual : new double[] { 0.0D, 40.0D, 100.0D, 200.0D }) {
+				Project without = openXml(write(mixedFile(taskPercent, 0.0D, 0.0D), directory.resolve("without.xml")));
+				Project with = openXml(write(mixedFile(taskPercent, 200.0D, actual), directory.resolve("with.xml")));
+
+				assertEquals(progress(without), progress(with), taskPercent + "% task, actual cost " + actual);
+			}
+	}
+
+	/** An actual cost the progress of the file does not explain is named, and the progress stays. */
+	@Test
+	void anActualCostThatDoesNotFollowTheProgressIsNamed() throws Exception {
+		// The whole amount spent on a half finished task, and an amount spent on a task not started.
+		for (Object[] state : new Object[][] { { 50, 200.0D }, { 0, 40.0D } }) {
+			MspImporter importer = new MspImporter();
+			importer.mpxProjectFile = mixedFile((Integer) state[0], 200.0D, (Double) state[1]);
+
+			Project project = load(importer);
+			opened.open(project);
+
+			assertEquals((Integer) state[0] / 100.0D, tasks(project).getLast().getPercentComplete(), 1.0e-6);
+			assertTrue(importer.getImportWarnings().stream()
+				.anyMatch(warning -> warning.contains("Mixed (Travel): 200.0 / " + state[1])),
+				() -> String.valueOf(importer.getImportWarnings()));
+		}
+	}
+
+	@Test
+	void theWarningIsShownOnce() throws Exception {
+		List<Object> shown = new ArrayList<>();
+		boolean clientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Alert.setPresenter(new AlertPresenter() {
+			@Override public void warn(Object message, Object parent) { shown.add(message); }
+			@Override public void error(Object message, Object parent) { }
+			@Override public int confirmYesNo(Object message) { return Alert.NO_OPTION; }
+			@Override public int confirm(Object message) { return Alert.NO_OPTION; }
+			@Override public boolean okCancel(Object message) { return true; }
+			@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
+		});
+		try {
+			MspImporter importer = new MspImporter();
+			importer.mpxProjectFile = mixedFile(0, 200.0D, 40.0D);
+			opened.open(load(importer));
+
+			assertEquals(importer.getImportWarnings(), shown);
+			assertEquals(1, shown.size());
+		} finally {
+			Alert.setPresenter(null);
+			Environment.setClientSide(clientSide);
+		}
+	}
+
+	/** A task with work, and an amount of the cost resource on it. */
+	private static ProjectFile mixedFile(int percent, double cost, double actual) {
+		ProjectFile file = microsoftFile();
+		org.mpxj.Resource travel = file.getResources().stream().filter(r -> "Travel".equals(r.getName()))
+			.findFirst().orElseThrow();
+		org.mpxj.Resource worker = file.addResource();
+		worker.setName("Worker");
+		org.mpxj.Task task = file.addTask();
+		task.setName("Mixed");
+		task.setStart(MONDAY);
+		task.setFinish(FRIDAY);
+		task.setDuration(Duration.getInstance(5, TimeUnit.DAYS));
+		task.setPercentageComplete(Double.valueOf(percent));
+		org.mpxj.ResourceAssignment work = task.addResourceAssignment(worker);
+		org.mpxj.ResourceAssignment amount = task.addResourceAssignment(travel);
+		for (org.mpxj.ResourceAssignment assignment : List.of(work, amount)) {
+			assignment.setStart(MONDAY);
+			assignment.setFinish(FRIDAY);
+			assignment.setUnits(Double.valueOf(100.0D));
+		}
+		work.setWork(Duration.getInstance(40, TimeUnit.HOURS));
+		work.setActualWork(Duration.getInstance(40 * percent / 100.0D, TimeUnit.HOURS));
+		work.setRemainingWork(Duration.getInstance(40 - 40 * percent / 100.0D, TimeUnit.HOURS));
+		amount.setWork(Duration.getInstance(0, TimeUnit.HOURS));
+		amount.setCost(Double.valueOf(cost));
+		amount.setActualCost(Double.valueOf(actual));
+		amount.setRemainingCost(Double.valueOf(cost - actual));
+		if (percent > 0 || actual > 0.0D) {
+			task.setActualStart(MONDAY);
+			work.setActualStart(MONDAY);
+			amount.setActualStart(MONDAY);
+		}
+		if (percent == 50) {
+			LocalDateTime stop = LocalDateTime.of(2026, 3, 4, 12, 0);
+			work.setStop(stop);
+			amount.setStop(stop);
+		}
+		if (percent == 100) {
+			task.setActualFinish(FRIDAY);
+			work.setActualFinish(FRIDAY);
+			amount.setActualFinish(FRIDAY);
+		}
+		return file;
+	}
+
+	private static String progress(Project project) {
+		NormalTask task = tasks(project).getLast();
+		StringBuilder line = new StringBuilder("task " + task.getPercentComplete() + " " + task.getActualStart() + " "
+			+ task.getActualFinish() + " " + task.getStop() + " " + task.getDurationMillis() + " " + task.getStart()
+			+ " " + task.getEnd());
+		for (Object value : task.getAssignments()) {
+			Assignment assignment = (Assignment) value;
+			if (((ResourceImpl) assignment.getResource()).getResourceTypeKind() == ResourceType.Kind.COST) continue;
+			line.append("; work ").append(assignment.getPercentComplete()).append(' ').append(assignment.getActualStart())
+				.append(' ').append(assignment.getStop()).append(' ').append(assignment.getWork(null)).append(' ')
+				.append(assignment.getActualWork(null));
+		}
+		return line.toString();
+	}
+
 	private static Project load(MspImporter importer) throws Exception {
 		java.lang.reflect.Method load = MspImporter.class.getDeclaredMethod("importProject_", MspImporter.ProgressClosure.class);
 		load.setAccessible(true);
@@ -181,8 +300,18 @@ class CostResourceAmountImportTest {
 			assignment.setRemainingCost(Double.valueOf(cost - actual));
 			if (actual > 0.0D) {
 				assignment.setActualCost(Double.valueOf(actual));
+				// Microsoft Project gives the progress on the task and on the assignment.
+				double share = actual / cost;
+				task.setPercentageComplete(Double.valueOf(100.0D * share));
+				task.setActualStart(MONDAY);
 				assignment.setActualStart(MONDAY);
-				if (actual == cost) assignment.setActualFinish(FRIDAY);
+				if (share == 1.0D) {
+					task.setActualFinish(FRIDAY);
+					assignment.setActualFinish(FRIDAY);
+				} else {
+					assignment.setStop(share == 0.5D ? LocalDateTime.of(2026, 3, 4, 12, 0)
+						: LocalDateTime.of(2026, 3, 3, 10, 0));
+				}
 			}
 		}
 		return file;
