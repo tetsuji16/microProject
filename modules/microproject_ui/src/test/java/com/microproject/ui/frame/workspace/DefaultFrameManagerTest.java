@@ -29,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.Rectangle;
+import java.util.List;
 
 import javax.swing.ImageIcon;
 import javax.swing.JComboBox;
@@ -166,6 +169,60 @@ class DefaultFrameManagerTest {
 			assertEquals(FrameManager.WindowArrangement.SINGLE, manager.getCurrentArrangement());
 			assertTrue(container.getComponent(0) instanceof NamedFrame);
 		});
+	}
+
+	@Test
+	void desktopTilePreservesNormalMinimumBeforeUsingCompactCellsAndSharedEdges() {
+		Dimension normal = new Dimension(640, 340);
+		Rectangle small = new Rectangle(0, 0, 1024, 720);
+		assertEquals(List.of(new Rectangle(0, 0, 1024, 360), new Rectangle(0, 360, 1024, 360)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE, 2, small, normal));
+		assertEquals(List.of(new Rectangle(0, 0, 512, 360), new Rectangle(512, 0, 512, 360),
+			new Rectangle(0, 360, 512, 360), new Rectangle(512, 360, 512, 360)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE, 4, small, normal));
+		Rectangle otherMonitor = new Rectangle(-1921, 41, 1921, 1081);
+		assertEquals(List.of(new Rectangle(-1921, 41, 960, 540), new Rectangle(-961, 41, 961, 540),
+			new Rectangle(-1921, 581, 960, 541), new Rectangle(-961, 581, 961, 541)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE, 4, otherMonitor, normal));
+		Rectangle scaled = new Rectangle(0, 0, 819, 576);
+		assertEquals(List.of(new Rectangle(0, 0, 409, 576), new Rectangle(409, 0, 410, 576)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE, 2, scaled, normal));
+		assertEquals(List.of(new Rectangle(0, 0, 400, 340), new Rectangle(400, 0, 400, 340),
+			new Rectangle(0, 340, 400, 340), new Rectangle(400, 340, 400, 340)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE, 4, new Rectangle(0, 0, 800, 680), normal));
+	}
+
+	@Test
+	void refusesImpossibleLayoutsAndKeepsExplicitAxesAndCascadeInsideTheWorkArea() {
+		Dimension normal = new Dimension(640, 340);
+		Rectangle small = new Rectangle(0, 0, 1024, 720);
+		assertTrue(DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE,
+			2, new Rectangle(0, 0, 700, 500), normal).isEmpty());
+		assertTrue(DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE,
+			4, new Rectangle(0, 0, 819, 576), normal).isEmpty());
+		assertTrue(DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE,
+			4, new Rectangle(0, 0, 960, 560), normal).isEmpty(), "a wide but too short window must not hide all task rows");
+		assertTrue(DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.TILE,
+			2, new Rectangle(0, 0, 360, 720), new Dimension(360, 340)).isEmpty(),
+			"a monitor-lowered native minimum must not bypass the usable compact floor");
+		assertEquals(List.of(new Rectangle(0, 0, 512, 720), new Rectangle(512, 0, 512, 720)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.HORIZONTAL, 2, small, normal));
+		assertTrue(DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.HORIZONTAL,
+			4, small, normal).isEmpty());
+		assertEquals(List.of(new Rectangle(0, 0, 1024, 360), new Rectangle(0, 360, 1024, 360)),
+			DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.VERTICAL, 2, small, normal));
+		var cascade = DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.CASCADE, 4, small, normal);
+		assertEquals(4, cascade.size());
+		for (int i = 0; i < cascade.size(); i++) {
+			assertTrue(small.contains(cascade.get(i)));
+			assertTrue(cascade.get(i).width >= normal.width && cascade.get(i).height >= normal.height);
+			if (i > 0) {
+				assertTrue(cascade.get(i-1).intersects(cascade.get(i)));
+				assertTrue(cascade.get(i).y - cascade.get(i-1).y >= 24);
+			}
+		}
+		assertTrue(DefaultFrameManager.desktopArrangementBounds(FrameManager.WindowArrangement.CASCADE,
+			100, small, normal).isEmpty());
 	}
 
 	private static final class TrackingPanel extends JPanel {
