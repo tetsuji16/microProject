@@ -67,6 +67,7 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
 	protected DependencyDialog dependencyPropertiesDialog;
 	// Drag scroll throttling: avoid excessive scrollRectToVisible calls during mouse drag
 	private static final int SCROLL_THROTTLE_PX = 30;
+	private static final int MAX_DRAG_SCROLL_MARGIN_PX = 100;
 	private int lastScrollX = Integer.MIN_VALUE;
 	private int lastScrollY = Integer.MIN_VALUE;
 	private boolean disposed;
@@ -325,14 +326,23 @@ public abstract class GraphInteractor implements MouseListener, MouseMotionListe
 			return;
 		lastScrollX = x;
 		lastScrollY = y;
-		int padding = 100;
-		Rectangle target = new Rectangle(x - padding, y - padding, 2 * padding, 2 * padding);
+		Rectangle visible = getGraph().getVisibleRect();
+		int marginX = dragScrollMargin(visible.width);
+		int marginY = dragScrollMargin(visible.height);
+		Rectangle target = new Rectangle(x - marginX, y - marginY, 2 * marginX, 2 * marginY);
 		if (!allowsHorizontalDragAutoScroll()) {
-			Rectangle visible = getGraph().getVisibleRect();
 			target.x = visible.x;
 			target.width = visible.width;
 		}
 		getGraph().scrollRectToVisible(target);
+	}
+
+	/**
+	 * Distance from a visible edge at which a drag starts to scroll. A fixed distance covers most of a narrow chart, so
+	 * an ordinary short drag there would run away with the view and end on an unintended date.
+	 */
+	private static int dragScrollMargin(int visibleLength) {
+		return Math.min(MAX_DRAG_SCROLL_MARGIN_PX, visibleLength / 6);
 	}
 
 	/** Whether drag auto-scroll may change the horizontal viewport for this gesture. */
