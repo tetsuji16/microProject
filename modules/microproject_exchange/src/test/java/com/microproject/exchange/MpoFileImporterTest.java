@@ -6756,6 +6756,22 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()));
 	}
 
+	/** Observations name their plan by an id that the reloaded document has to reproduce (#3353). */
+	@Test
+	void ccpmAppliedPlanKeepsItsIdAcrossSaveAndReload() throws Exception {
+		Project original = projectForRoundTrip();
+		CriticalChainService service = new CriticalChainService();
+		service.settings(original).setEnabled(true);
+		var baseline = new CriticalChainService.Baseline(100L, 40L, 0.25D, List.of(3L, 1L, 2L),
+			Map.of(1L, 10L, 2L, 20L, 3L, 30L), Map.of(1L, 4L, 2L, 5L, 3L, 6L), false, List.of(7L, 5L));
+		service.restoreBaseline(original, baseline);
+
+		var reloaded = service.findBaseline(loadFromBytes(saveProjectBytes(original)));
+
+		assertEquals(baseline, reloaded);
+		assertEquals(baseline.id(), reloaded.id());
+	}
+
 	@Test
 	void ccpmBufferUsesExactPlainMillisWithoutCappingTimestampFields() throws Exception {
 		long max = 144_115_188_075_855_871L;

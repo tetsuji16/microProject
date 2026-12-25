@@ -103,6 +103,16 @@ public final class CriticalChainService {
 			this(projectFinishMillis, projectBufferMillis, bufferFraction, criticalTaskIds, feedingTaskStartMillis,
 				feedingBufferMillis, true, List.of());
 		}
+		/**
+		 * Identifies this applied plan in buffer observations (#3353). It is derived from the stored values,
+		 * so it survives save, reload and Undo without another field in the file.
+		 */
+		public String id() {
+			String values = projectFinishMillis + "|" + projectBufferMillis + "|" + bufferFraction + "|" + criticalTaskIds
+				+ "|" + new java.util.TreeMap<>(feedingTaskStartMillis) + "|" + new java.util.TreeMap<>(feedingBufferMillis)
+				+ "|" + allResources + "|" + resourceIds;
+			return java.util.UUID.nameUUIDFromBytes(values.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+		}
 	}
 
 	/** CCPM options. They are persisted by MPOF's optional settings.xml entry. */

@@ -5,6 +5,9 @@
 package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
+import com.microproject.schedule.ccpm.CriticalChainBufferHistoryService;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -107,6 +111,36 @@ class CriticalChainBufferPreviewHistoryTest {
 		} finally {
 			project.dispose();
 		}
+	}
+
+	/** The same progress and consumption under another applied plan is a different observation (#3353). */
+	@Test
+	void anObservationBelongsToTheAppliedPlan() {
+		Project project = newProject();
+		try {
+			var service = new CriticalChainService();
+			var history = new CriticalChainBufferHistoryService();
+			var buffer = analysis(0D).projectBuffer();
+			assertEquals("", CriticalChainBufferChartPanel.currentPoint(project, buffer).baselineId(), "no applied plan");
+
+			service.restoreBaseline(project, plan(4L, 0.5D));
+			var underFirst = CriticalChainBufferChartPanel.currentPoint(project, buffer);
+			assertTrue(history.record(project, underFirst).changed());
+			assertFalse(history.record(project, CriticalChainBufferChartPanel.currentPoint(project, buffer)).changed(),
+				"same plan");
+
+			service.restoreBaseline(project, plan(2L, 0.25D));
+			var underSecond = CriticalChainBufferChartPanel.currentPoint(project, buffer);
+			assertNotEquals(underFirst.baselineId(), underSecond.baselineId());
+			assertTrue(history.record(project, underSecond).changed(), "another plan");
+			assertEquals(2, project.findTransientDocumentState(CriticalChainBufferHistory.class).points().size());
+		} finally {
+			project.dispose();
+		}
+	}
+
+	private static CriticalChainService.Baseline plan(long bufferMillis, double fraction) {
+		return new CriticalChainService.Baseline(100L, bufferMillis, fraction, List.of(1L), Map.of(), Map.of());
 	}
 
 	private static Project newProject() {
