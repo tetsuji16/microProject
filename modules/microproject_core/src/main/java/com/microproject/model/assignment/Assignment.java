@@ -476,6 +476,23 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	/**
 	 * @return Returns the duration.
 	 */
+	/** The stored values that dates, work and cost are computed from. */
+	public record StoredValues(double units, long duration, long delay, long levelingDelay, double percentComplete) { }
+
+	public StoredValues storedValues() {
+		return new StoredValues(detail.rate.getValue(), detail.duration, detail.getDelay(), detail.getLevelingDelay(),
+			detail.percentComplete);
+	}
+
+	/** Puts back the values of a reopened assignment as they were saved; nothing is rescheduled (#3224). */
+	public void restoreStoredValues(StoredValues values) {
+		detail.rate = new Rate(values.units(), detail.rate.getTimeUnit());
+		detail.duration = values.duration();
+		detail.setDelay(values.delay());
+		detail.setLevelingDelay(values.levelingDelay());
+		detail.percentComplete = values.percentComplete();
+	}
+
 	public long getDurationMillis() {
 		return detail.getDuration();
 	}
