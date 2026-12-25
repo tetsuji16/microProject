@@ -322,6 +322,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			add(overview, BorderLayout.NORTH);
 		}
 		JPanel south = new JPanel(new BorderLayout());
+		// The text starts where the options do; on the right the button row adds its own 5 px.
+		south.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 9));
 		// The CCPM status text is wider than the dialog; clip it in the center
 		// instead of letting it push the action buttons off the dialog edge.
 		JPanel statusArea = new JPanel(new BorderLayout());
@@ -555,7 +557,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		/** The height depends on the width, which the layout asks about before it sets it. */
 		@Override public Dimension getPreferredSize() {
 			java.awt.Container parent = getParent();
-			if (parent != null && parent.getWidth() > 0) setSize(parent.getWidth(), Short.MAX_VALUE);
+			if (parent != null && parent.getWidth() > 0) {
+				java.awt.Insets insets = parent.getInsets();
+				setSize(parent.getWidth() - insets.left - insets.right, Short.MAX_VALUE);
+			}
 			return super.getPreferredSize();
 		}
 	}
