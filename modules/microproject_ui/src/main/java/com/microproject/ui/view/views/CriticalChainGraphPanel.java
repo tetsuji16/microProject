@@ -151,7 +151,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 			: (buffer ? new Color(224, 242, 227) : new Color(255, 238, 190)));
 		g.fillRoundRect(box.x(), box.y(), box.width(), box.height(), 10, 10);
 		g.setColor(dark
-			? (buffer ? tokens.accentColor() : tokens.borderColor())
+			? (buffer ? tokens.accentColor() : tokens.diagramOutlineColor())
 			: (buffer ? new Color(70, 145, 85) : new Color(170, 100, 20)));
 		g.drawRoundRect(box.x(), box.y(), box.width(), box.height(), 10, 10);
 		if (node.key().equals(selectedNodeKey)) {

@@ -143,6 +143,35 @@ class CriticalChainApplyAndRenderTest {
 		}
 	}
 
+	/** Issue #3259: the boxes of the critical chain diagram need an outline that is seen on both sides of it. */
+	@Test
+	void graphNodeOutlinesAreVisibleInTheDarkTheme() throws Exception {
+		boolean wasDark = !MicroProjectTheme.tokens().appBackground().equals(MicroProjectThemeTokens.light().appBackground());
+		try {
+			Project project = buildProjectWithTasksAndResources();
+			CriticalChainService service = new CriticalChainService();
+			CriticalChainService.Settings settings = service.settings(project);
+			settings.setEnabled(true);
+			CriticalChainService.Analysis applied = service.apply(project, null, settings);
+			CriticalChainGraphPanel panel = new CriticalChainGraphPanel(project);
+			panel.setAnalysis(applied);
+			panel.setSize(panel.getPreferredSize());
+			MicroProjectTheme.installDark();
+			BufferedImage image = paint(panel);
+			for (CriticalChainGraphScene.Node node : CriticalChainGraphScene.from(project, applied).nodes()) {
+				int x = node.bounds().x() + node.bounds().width() / 2;
+				java.awt.Color outline = new java.awt.Color(image.getRGB(x, node.bounds().y()));
+				for (int offset : new int[] { -3, 3 }) {
+					java.awt.Color beside = new java.awt.Color(image.getRGB(x, node.bounds().y() + offset));
+					double contrast = com.microproject.ui.util.ColorLuminance.contrast(outline, beside);
+					org.junit.jupiter.api.Assertions.assertTrue(contrast >= 3.0, node.key() + " outline " + contrast);
+				}
+			}
+		} finally {
+			if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+		}
+	}
+
 	private static BufferedImage paint(JComponent panel) {
 		BufferedImage image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
 		Graphics graphics = image.getGraphics();
