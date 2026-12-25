@@ -91,6 +91,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final CriticalChainBufferChartPanel criticalChainBufferChart;
 	private ResourceLevelingService.Plan currentPlan;
 	private Runnable onApply;
+	private final ApplySession session;
+	/** Asks before the Critical Chain plan and leveling delays are cleared; tests replace it. */
+	static volatile java.util.function.Predicate<java.awt.Component> clearConfirmation = parent ->
+		PopupDialogSupport.showConfirmDialog(parent, UsabilityStrings.text("ccpm.clearPrompt"),
+			UsabilityStrings.text("ccpm.clearTitle"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
 
 	public static ResourceLevelingDialogBox getInstance(Frame owner, Project project) {
 		return new ResourceLevelingDialogBox(owner, project, false, null);
@@ -117,6 +122,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		this.project = project;
 		inputSummary = startInCriticalChainMode ? new JLabel() : null;
 		this.onApply = onApply;
+		session = new ApplySession(project, criticalChainService);
 		criticalChainGraph = new CriticalChainGraphPanel(project);
 		criticalChainBufferChart = CriticalChainBufferChartPanel.createPreview(project);
 		CriticalChainService.Settings settings = criticalChainService.findSettings(project);
@@ -205,6 +211,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void invalidatePreview() {
+		session.result.hideResult();
 		currentPlan = null;
 		changes.setPlan(null);
 		unresolved.setPlan(null);
@@ -284,7 +291,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		split.setDividerLocation(options.getPreferredSize().width + optionsScroll.getVerticalScrollBar().getPreferredSize().width);
 
 		JButton preview = new JButton(UsabilityStrings.text("leveling.preview"));
-		preview.addActionListener(event -> preview());
+		preview.addActionListener(event -> {
+			session.result.hideResult();
+			preview();
+		});
 		apply.addActionListener(event -> apply());
 		JButton clear = new JButton(UsabilityStrings.text("leveling.clear"));
 		clear.addActionListener(event -> clear());
@@ -312,12 +322,15 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			add(overview, BorderLayout.NORTH);
 		}
 		JPanel south = new JPanel(new BorderLayout());
+		// The text starts where the options do; on the right the button row adds its own 5 px.
+		south.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 9));
 		// The CCPM status text is wider than the dialog; clip it in the center
 		// instead of letting it push the action buttons off the dialog edge.
 		JPanel statusArea = new JPanel(new BorderLayout());
 		status.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
 		status.addPropertyChangeListener("text", event -> status.setToolTipText(status.getText()));
 		statusArea.add(status, BorderLayout.CENTER);
+		south.add(session.result, BorderLayout.NORTH);
 		south.add(statusArea, BorderLayout.CENTER);
 		south.add(buttons, BorderLayout.EAST);
 		add(south, BorderLayout.SOUTH);
@@ -345,7 +358,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 	/** Label-like text that wraps instead of being cut off at the edge. */
 	private static JTextArea wrappingText() {
-		JTextArea text = new JTextArea();
+		return asWrappingText(new JTextArea());
+	}
+
+	private static <T extends JTextArea> T asWrappingText(T text) {
 		text.setLineWrap(true);
 		text.setWrapStyleWord(true);
 		text.setEditable(false);
@@ -462,6 +478,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void apply() {
+		session.result.hideResult();
 		if (!bufferPercent.getValue().equals(typedBufferPercent())) {
 			invalidatePreview();
 			return;
@@ -473,30 +490,17 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		if (currentPlan == null || (!currentPlan.hasChanges() && !ccpm.isSelected())) {
 			return;
 		}
-		if (!currentPlan.isComplete()) {
-			int answer = PopupDialogSupport.showConfirmDialog(this,
-				MessageFormat.format(UsabilityStrings.text("leveling.partial"), currentPlan.unresolved().size()),
-				UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-			if (answer != JOptionPane.YES_OPTION) {
+		int conflicts = currentPlan.unresolved().size();
+		try {
+			if (!session.apply(currentPlan, ccpm.isSelected(), resourceScope(resources.getSelectedValuesList()), workingSettings,
+					() -> PopupDialogSupport.showConfirmDialog(this,
+						MessageFormat.format(UsabilityStrings.text("leveling.partial"), conflicts),
+						UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
+						JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION))
 				return;
-			}
-		}
-		if (ccpm.isSelected()) {
-			try {
-				criticalChainService.apply(project, resourceScope(resources.getSelectedValuesList()), workingSettings);
-			} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
-				showDuplicateTaskIdentityWarning();
-				return;
-			}
-		} else {
-			com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
-			if (edits != null) edits.beginUpdate();
-			try {
-				criticalChainService.forget(project, edits);
-				currentPlan.apply(edits);
-			} finally {
-				if (edits != null) edits.endUpdate();
-			}
+		} catch (CriticalChainService.DuplicateTaskIdentityException conflict) {
+			showDuplicateTaskIdentityWarning();
+			return;
 		}
 		preview();
 		if (onApply != null) {
@@ -521,10 +525,112 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	}
 
 	private void clear() {
-		criticalChainService.clear(project);
+		if (!session.clear(this)) return;
 		ccpm.setSelected(false);
 		workingSettings.setEnabled(false);
 		preview();
+	}
+
+	/** What the last Apply did. It wraps to the dialog width and stays hidden until then. */
+	static final class ResultText extends JTextArea {
+		private static final long serialVersionUID = 1L;
+
+		ResultText() {
+			asWrappingText(this);
+			setFocusable(false);
+			setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+			getAccessibleContext().setAccessibleName(UsabilityStrings.text("leveling.resultAccessible"));
+			setVisible(false);
+		}
+
+		void showResult(String message) {
+			setText(message);
+			setVisible(true);
+			revalidate();
+		}
+
+		void hideResult() {
+			setText("");
+			setVisible(false);
+		}
+
+		/** The height depends on the width, which the layout asks about before it sets it. */
+		@Override public Dimension getPreferredSize() {
+			java.awt.Container parent = getParent();
+			if (parent != null && parent.getWidth() > 0) {
+				java.awt.Insets insets = parent.getInsets();
+				setSize(parent.getWidth() - insets.left - insets.right, Short.MAX_VALUE);
+			}
+			return super.getPreferredSize();
+		}
+	}
+
+	/** Apply, clear and the result they leave behind, without any window state. */
+	static final class ApplySession {
+		final ResultText result = new ResultText();
+		private final Project project;
+		private final CriticalChainService service;
+
+		ApplySession(Project project, CriticalChainService service) {
+			this.project = project;
+			this.service = service;
+		}
+
+		/**
+		 * Applies the previewed leveling plan, or the Critical Chain plan, and reports what it did.
+		 * Returns false, changing nothing, when the user declines to apply only part of the plan.
+		 */
+		boolean apply(ResourceLevelingService.Plan previewed, boolean criticalChain, List<Resource> scope,
+				CriticalChainService.Settings settings, java.util.function.BooleanSupplier confirmPartial) {
+			result.hideResult();
+			if (!previewed.isComplete() && !confirmPartial.getAsBoolean()) return false;
+			if (criticalChain) {
+				CriticalChainService.Analysis analysis = service.apply(project, scope, settings);
+				result.showResult(resultText(analysis.levelingPlan(), analysis.projectBufferMillis(), true));
+			} else {
+				com.microproject.undo.EditSupport edits = project.getUndoController().getEditSupport();
+				if (edits != null) edits.beginUpdate();
+				try {
+					service.forget(project, edits);
+					previewed.apply(edits);
+				} finally {
+					if (edits != null) edits.endUpdate();
+				}
+				result.showResult(resultText(previewed, 0L, false));
+			}
+			return true;
+		}
+
+		/** Clears the Critical Chain plan and leveling delays once the user confirms. */
+		boolean clear(java.awt.Component parent) {
+			if (!clearConfirmation.test(parent)) return false;
+			service.clear(project);
+			result.hideResult();
+			return true;
+		}
+	}
+
+	/** Counts tasks and splits the way the ribbon command does. */
+	static String resultText(ResourceLevelingService.Plan plan, long projectBufferMillis, boolean criticalChain) {
+		long tasks = plan.affectedTasks().stream().map(com.microproject.model.task.Task::getUniqueId)
+			.filter(java.util.Objects::nonNull).distinct().count();
+		StringBuilder text = new StringBuilder(MessageFormat.format(UsabilityStrings.text("leveling.applied"),
+			tasks, plan.splits().size() + plan.assignmentSplits().size()));
+		if (!plan.unresolved().isEmpty())
+			text.append(' ').append(MessageFormat.format(UsabilityStrings.text("leveling.applied.unresolved"),
+				plan.unresolved().size()));
+		if (criticalChain) {
+			text.append(' ').append(UsabilityStrings.text("ccpm.applied.baseline"));
+			if (projectBufferMillis > 0L)
+				text.append(' ').append(MessageFormat.format(UsabilityStrings.text("ccpm.applied.buffer"),
+					UsabilityStrings.ccpmDuration(projectBufferMillis)));
+		}
+		return text.toString();
+	}
+
+	/** Shared by this dialog and the Critical Chain clear command. */
+	public static boolean confirmClear(java.awt.Component parent) {
+		return clearConfirmation.test(parent);
 	}
 
 	/** The option column: as wide as its viewport, and as tall unless it needs to scroll. */

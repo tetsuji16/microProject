@@ -3066,10 +3066,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!isDocumentActive() || !isDocumentWritable()) return;
 			finishAnyOperations();
-			if (!GraphicsEnvironment.isHeadless() && PopupDialogSupport.showConfirmDialog(getFrame(),
-				com.microproject.ui.dialog.UsabilityStrings.text("ccpm.clearPrompt"),
-				com.microproject.ui.dialog.UsabilityStrings.text("ccpm.clearTitle"),
-				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+			if (!GraphicsEnvironment.isHeadless()
+				&& !com.microproject.ui.dialog.ResourceLevelingDialogBox.confirmClear(getFrame())) return;
 			Project project = getCurrentFrame().getProject();
 			new com.microproject.schedule.ccpm.CriticalChainService().clear(project);
 			getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN, false);
