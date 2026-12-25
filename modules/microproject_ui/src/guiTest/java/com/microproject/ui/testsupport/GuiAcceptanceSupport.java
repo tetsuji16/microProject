@@ -196,14 +196,31 @@ public final class GuiAcceptanceSupport {
 		});
 		EventQueue.invokeLater(activationPointTask);
 		Point activationPoint = awaitTask(activationPointTask, deadline, description + " activation setup");
-		robot.keyPress(KeyEvent.VK_ALT);
-		robot.keyRelease(KeyEvent.VK_ALT);
+		// Foreground ownership is the result of the caption click, not a precondition
+		// that can be manufactured by sending a bare Alt to the current foreground.
 		robot.mouseMove(activationPoint.x, activationPoint.y);
 		// Two activations in a row must not become one double click. Windows answers a double click on
 		// the top edge of a window by stretching it to the height of the screen (#3070).
 		awaitMultiClickIntervalSince(robot, lastActivationClick);
+		// Revalidate the same semantic caption after the double-click wait; do not
+		// click through an intervening active Java modal dialog onto a different control.
+		FutureTask<Boolean> captionStillLive = new FutureTask<>(() -> {
+			Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+			boolean blocked = active != window && active instanceof java.awt.Dialog dialog
+				&& dialog.isModal() && dialog.isShowing() && dialog.getBounds().contains(activationPoint);
+			return !blocked && window.isShowing() && activationPoint.equals(captionActivationPoint(window));
+		});
+		EventQueue.invokeLater(captionStillLive);
+		assertTrue(awaitTask(captionStillLive, deadline, description + " caption revalidation"),
+			description + " activation caption moved or is blocked by a Java modal dialog");
 		java.awt.Rectangle boundsBeforeClick = window.getBounds();
 		long sincePreviousClick = System.nanoTime() - lastActivationClick;
+		java.awt.PointerInfo pointer = java.awt.MouseInfo.getPointerInfo();
+		// Fractional device scaling can round a logical point by one pixel.
+		assertTrue(pointer != null && Math.abs(pointer.getLocation().x - activationPoint.x) <= 1
+			&& Math.abs(pointer.getLocation().y - activationPoint.y) <= 1,
+			description + " activation pointer left its semantic caption point");
+		GuiDesktopSessionCoordinator.verifyDesktopBeforeActivationClick();
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		lastActivationClick = System.nanoTime();
@@ -289,6 +306,7 @@ public final class GuiAcceptanceSupport {
 		WindowRenderSnapshot snapshot = null;
 		int inspections = 0;
 		boolean inspectionPending = false;
+		boolean nativeOwned = false;
 		while (System.nanoTime() < deadline) {
 			if (snapshotTask == null) {
 				// Swing validates only up to the nearest validate root (for example a
@@ -311,11 +329,14 @@ public final class GuiAcceptanceSupport {
 			}
 			snapshot = snapshotTask.resultNow();
 			inspections++;
-			if (snapshot.ready() && System.nanoTime() < deadline) break;
+			nativeOwned = snapshot.ready() && GuiDesktopSessionCoordinator.nativeActivationForegroundReady();
+			if (nativeOwned && System.nanoTime() < deadline) break;
 			snapshotTask = null;
 		}
-		if (snapshot == null || !snapshot.ready() || System.nanoTime() >= deadline)
-			throw new AssertionError(description + " did not become visible, rendered, and foreground-ready: paintCompleted="
+		if (!nativeOwned) GuiDesktopSessionCoordinator.verifyNativeActivationForeground();
+		if (snapshot == null || !snapshot.ready() || !nativeOwned || System.nanoTime() >= deadline)
+			throw new AssertionError(description + " did not become visible, rendered, and foreground-ready: nativeOwned="
+				+ nativeOwned + ", paintCompleted="
 				+ paintCompleted + ", inspections=" + inspections + ", inspectionPendingOnEdt=" + inspectionPending
 				+ ", lastSnapshot=" + snapshot + ", focus=" + focusState()
 				+ ", invalidComponents=" + invalidComponents(window) + ", edt=" + edtStack() + ", remainingMs="
@@ -327,6 +348,13 @@ public final class GuiAcceptanceSupport {
 		assertTrue(screenshot.getWidth() > 0 && screenshot.getHeight() > 0,
 			description + " must have a non-empty on-screen content capture");
 		assertTrue(hasRenderedVariation(screenshot), description + " content capture must show rendered UI pixels");
+		FutureTask<Boolean> finalJavaFocus = new FutureTask<>(() ->
+			KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() == window
+				&& window.isShowing() && window.isActive() && window.isFocused());
+		EventQueue.invokeLater(finalJavaFocus);
+		assertTrue(awaitTask(finalJavaFocus, deadline, description + " final Java focus inspection"),
+			description + " lost intended window focus during capture");
+		GuiDesktopSessionCoordinator.verifyNativeActivationForeground();
 		assertTrue(System.nanoTime() < deadline, description + " rendered readiness exceeded its existing deadline");
 	}
 

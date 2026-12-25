@@ -39,8 +39,9 @@ class MpoMspdiConsolidationGoldenTest {
 	/** SHA-256 per MPO entry (zip entry names sorted) and for the MSPDI export, captured pre-consolidation. */
 	private static final Map<String, String> GOLDEN = new TreeMap<>(Map.ofEntries(
 		// The fixture has no StatusDate (NA), so the manifest carries no statusDate attribute.
+		// #3247 intentionally adds headerOwnsLengths to duration-defaults.json and changes only its manifest digest.
 		Map.entry("mpo:META-INF/manifest.xml",
-			"4ded5a29a239aada30a1c3b193557ba4fc5fa4cbbb60cce4d8ea2f0e75f84937"),
+			"0ff0af87094e0f4798d978cd3bb92ea84c7acd4673a34d83e94d5ae78fbe4f56"),
 		Map.entry("mpo:ccpm/history.jsonl",
 			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 		Map.entry("mpo:changes/task-identities.json",
@@ -57,7 +58,7 @@ class MpoMspdiConsolidationGoldenTest {
 		Map.entry("mpo:microproject/baseline-profiles.json",
 			"9de99943b2136eef7bcbd94d6e65b5e8c87b54a2ad7f084c5f632846e168fd90"),
 		Map.entry("mpo:microproject/duration-defaults.json",
-			"4725bb85401a11877d150e37be8fda114113ea3cb83103faedb1bc55999cc60a"),
+			"3961a41cc313788170008149b48cf631b460842703b4057971a86ee9e99f1566"),
 		// The calendar options entry and the WeekStartDay element of content.xml came with #3217.
 		Map.entry("mpo:microproject/calendar-options.json",
 			"4f26a9df7252b6c675b115c008b4d4e440e5ff2504b5168888ae33e9d9c0086c"),
@@ -99,7 +100,35 @@ class MpoMspdiConsolidationGoldenTest {
 		assertTrue(xml.contains("<Type>4</Type>") && xml.contains("<Type>5</Type>"),
 			"MSPDI export carries baseline work and cost timephased rows");
 
+		assertDurationOwnershipMarker(mpo);
 		assertEquals(GOLDEN, actual);
+	}
+
+	/** Verify the intended format change independently of simply accepting two new SHA-256 values. */
+	private static void assertDurationOwnershipMarker(byte[] mpo) throws Exception {
+		Map<String, byte[]> entries = new TreeMap<>();
+		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(mpo), StandardCharsets.UTF_8)) {
+			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
+				entries.put(entry.getName(), zip.readAllBytes());
+		}
+		// The fixture's XML specifies 480 min/day, 2400 min/week, 20 days/month, days and hours.
+		String priorSidecar = "{\"version\":1,\"minutesPerDay\":480.0,\"minutesPerWeek\":2400.0,"
+			+ "\"daysPerMonth\":20.0,\"durationEnteredIn\":2,\"workUnit\":1}";
+		String expectedSidecar = priorSidecar.replace("\"version\":1,", "\"version\":1,\"headerOwnsLengths\":true,");
+		byte[] oldBytes = priorSidecar.getBytes(StandardCharsets.UTF_8);
+		byte[] newBytes = entries.get("microproject/duration-defaults.json");
+		assertEquals(expectedSidecar, new String(newBytes, StandardCharsets.UTF_8));
+		String priorDigest = sha256(oldBytes);
+		assertEquals("4725bb85401a11877d150e37be8fda114113ea3cb83103faedb1bc55999cc60a", priorDigest);
+		String digest = sha256(newBytes);
+		String manifest = new String(entries.get("META-INF/manifest.xml"), StandardCharsets.UTF_8);
+		String currentEntry = "path=\"microproject/duration-defaults.json\" sha256=\"" + digest + "\"";
+		assertTrue(manifest.contains(currentEntry), "manifest must bind the actual ownership-marker bytes");
+		String priorManifest = manifest.replace(currentEntry,
+			"path=\"microproject/duration-defaults.json\" sha256=\"" + priorDigest + "\"");
+		// Reversing only that digest restores the complete pre-#3247 masked manifest.
+		assertEquals("4ded5a29a239aada30a1c3b193557ba4fc5fa4cbbb60cce4d8ea2f0e75f84937",
+			sha256(withoutClock(priorManifest.getBytes(StandardCharsets.UTF_8))));
 	}
 
 	private static Map<String, String> digests(byte[] mpo, byte[] mspdi) throws Exception {
