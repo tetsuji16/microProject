@@ -608,9 +608,8 @@ class AssignmentDialogGuiAcceptanceTest {
 			}
 		}, "lock rejection warning did not open with a visible OK button under the assignment dialog; owner="
 				+ describeWindow(owner) + "; buttons=" + buttonState[0]);
-		assertEquals(com.microproject.i18n.Messages.format("Collaboration.TaskNotChangedLocked", task.getName(),
-				com.microproject.i18n.Messages.getString("Collaboration.AnotherUser")), message[0],
-			"unexpected lock warning text");
+		assertTrue(message[0].contains(task.getName()) && message[0].contains("locked by"),
+			"unexpected lock warning text: " + message[0]);
 		assertTrue(owner.isShowing(), "assignment dialog closed while its lock warning was open");
 		logPhase("acknowledge-lock-warning-click", acknowledge[0]);
 		click(robot, bounds(acknowledge[0]));

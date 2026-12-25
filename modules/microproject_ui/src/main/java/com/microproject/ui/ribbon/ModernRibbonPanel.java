@@ -143,8 +143,6 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	public static final String COLLAPSED_POPUP_PROPERTY = "MicroProject.ribbonCollapsedPopup";
 	public static final String TAB_OVERFLOW_POPUP_PROPERTY = "MicroProject.ribbonTabOverflowPopup";
 	public static final String COLLAPSED_TAB_LAUNCHER_PROPERTY = "MicroProject.ribbonCollapsedTabLauncher";
-	/** Client property of the title bar area above the ribbon, which holds no part of a document. */
-	public static final String WINDOW_CHROME_PROPERTY = "MicroProject.windowChrome";
 	public static final String BAND_PROXY_PROPERTY = "MicroProject.ribbonBandProxy";
 	public static final String TAB_ID_PROPERTY = "MicroProject.ribbonTabId";
 	public static final String SCROLL_PREVIOUS_PROPERTY = "MicroProject.ribbonScrollPrevious";
@@ -1404,7 +1402,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return frame == null ? null : frame.getProject();
 	}
 
-	private List<BackstageInfoPage.Property> currentBackstageProperties(Project project) {
+	List<BackstageInfoPage.Property> currentBackstageProperties(Project project) {
 		String dash = localized("FileBackstage.info.dash");
 		List<BackstageInfoPage.Property> values = new ArrayList<>();
 		if (project == null) {
@@ -1430,7 +1428,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		java.util.Date modified = project.getLastModificationDate();
 		boolean unsaved = project.getFileName() == null || project.getFileName().isBlank();
 		values.add(infoProperty("lastModified", unsaved || modified == null ? dash
-				: new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm").format(modified)));
+				: com.microproject.ui.util.ScheduleDateDisplay.clockDateTime(modified)));
 		return values;
 	}
 
@@ -1439,8 +1437,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	}
 
 	static String infoDate(long millis, String dash) {
-		return millis == 0 ? dash : com.microproject.ui.util.ScheduleDateDisplay
-			.inPlanZone(new java.text.SimpleDateFormat("yyyy/MM/dd")).format(new java.util.Date(millis));
+		return millis == 0 ? dash : com.microproject.ui.util.ScheduleDateDisplay.tableDate(millis);
 	}
 
 	/** Runs the existing Project Information command from the Info page heading link. */

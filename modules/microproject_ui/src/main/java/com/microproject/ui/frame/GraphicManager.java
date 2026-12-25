@@ -3888,8 +3888,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		@Override public void actionPerformed(ActionEvent event) {
 			setMeAsLastGraphicManager();
 			GanttView ganttView = getActiveGanttView();
-			if (ganttView != null && ganttView.getGantt() != null)
-				ganttView.getGantt().getInteractor().setSplitMode();
+			if (ganttView != null && ganttView.getGantt() != null
+					&& ganttView.getGantt().getInteractor().setSplitMode())
+				com.microproject.ui.ribbon.DocumentFocusReturn.commandOwnsFocus(ganttView.getGantt());
 		}
 		@Override protected boolean allowed(boolean enable) {
 			return !enable || (isActiveGanttView() && canStartSplitOnActiveGantt());

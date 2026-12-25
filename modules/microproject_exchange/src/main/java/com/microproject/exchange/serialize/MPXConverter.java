@@ -337,6 +337,9 @@ public class MPXConverter {
 			if (label != null && !label.isEmpty())
 				mpxResource.setUnitOfMeasure(nativeMpo.getUnitsOfMeasure().getOrCreateByAbbreviation(label));
 		}
+		// MSPDI marks a cost resource with IsCostResource.
+		if (sourceResource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST)
+			mpxResource.setType(org.mpxj.ResourceType.COST);
 		// Validate and install the full interval table before writing any other target fields.
 		MpxResourceAvailabilityConverter.to(sourceResource.getAvailabilityTable(), mpxResource);
 		mpxResource.setName(removeInvalidChars(sourceResource.getName()));
@@ -486,18 +489,22 @@ public class MPXConverter {
 			mpxAssignment.setFinish(toMpxDate(assignment.getEnd()));
 		DurationDefaults defaults = assignment.getTask() == null || assignment.getTask().getProject() == null
 			? currentDurationDefaults() : assignment.getTask().getProject().getDurationDefaults();
-		mpxAssignment.setWork(MPXConverter.toMPXDuration(work, defaults));
-		mpxAssignment.setActualWork(MPXConverter.toMPXDuration(assignment.getActualWork(null), defaults));
+		// The work of a cost resource carries the "no time unit" mark, which MSPDI has no format for.
+		mpxAssignment.setWork(MPXConverter.toMPXDuration(Duration.millis(work), defaults));
+		mpxAssignment.setActualWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getActualWork(null)), defaults));
 		long assignmentWork = Duration.millis(assignment.getWork(null));
 		double percentWorkComplete = assignmentWork == 0L ? 0.0d
 				: ((double) Duration.millis(assignment.getActualWork(null))) / assignmentWork;
 		mpxAssignment.setPercentageWorkComplete(percentWorkComplete * 100.0d);
 		if (assignment.getActualStart() != 0L)
 			mpxAssignment.setActualStart(toMpxDate(assignment.getActualStart()));
+		if (assignment.getResource().getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST
+				&& assignment.getActualStart() != 0L && assignment.getStop() != 0L)
+			mpxAssignment.setStop(toMpxDate(assignment.getStop()));
 		if (assignment.getActualFinish() != 0L)
 			mpxAssignment.setActualFinish(toMpxDate(assignment.getActualFinish()));
     	mpxAssignment.setUnits(MathUtils.roundToDecentPrecision(assignment.getUnits()*100.0D));
-		mpxAssignment.setRemainingWork(MPXConverter.toMPXDuration(assignment.getRemainingWork(), defaults)); //2007
+		mpxAssignment.setRemainingWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getRemainingWork()), defaults)); //2007
     	long delay = Duration.millis(assignment.getDelay());
     	if (delay != 0) {
 			mpxAssignment.setDelay(MPXConverter.toMPXDuration(assignment.getDelay(), defaults));
@@ -516,6 +523,13 @@ public class MPXConverter {
 		mpxAssignment.setWorkContour(MpxjApi.workContour(assignment.getWorkContourType()));
 		if (assignment.getWorkContour().isPersonal())
 			toMPXTimephasedWork(assignment, mpxAssignment);
+		writeAssignmentBaselines(assignment, mpxAssignment, defaults);
+
+
+	}
+
+	private static void writeAssignmentBaselines(Assignment assignment, ResourceAssignment mpxAssignment,
+			DurationDefaults defaults) {
 		for (int snapshotId = 0; snapshotId <= 10; snapshotId++) {
 			Assignment.BaselineValues baseline = assignment.getBaselineValues(snapshotId);
 			Assignment baselineAssignment = assignment.getBaselineAssignment(Integer.valueOf(snapshotId), false);
@@ -526,7 +540,7 @@ public class MPXConverter {
 			java.time.LocalDateTime baselineFinish = baseline == null ? null
 				: MpxDates.fromModelWallTime(baseline.finish());
 			org.mpxj.Duration baselineWork = baseline == null || baseline.work() == null
-				? null : toMPXDuration(baseline.work().longValue(), defaults);
+				? null : toMPXDuration(Duration.millis(baseline.work().longValue()), defaults);
 			if (snapshotId == 0) {
 				mpxAssignment.setBaselineStart(baselineStart);
 				mpxAssignment.setBaselineFinish(baselineFinish);
@@ -537,30 +551,50 @@ public class MPXConverter {
 				mpxAssignment.setBaselineWork(snapshotId, baselineWork);
 			}
 		}
+	}
 
+	/**
+	 * Whether a material assignment consumes per time ("5/d").  A percentage is left over from a work resource
+	 * that became material; it means nothing here, and the number itself is the quantity.
+	 */
+	private static boolean isConsumptionPerTime(Assignment source) {
+		return source.isTemporal() && source.getRate().getTimeUnit() != com.microproject.datatype.TimeUnit.PERCENT;
+	}
 
+	/** The MSPDI units of a material assignment: its quantity, or the quantity per unit of time. */
+	static double materialUnits(Assignment source) {
+		return isConsumptionPerTime(source)
+			? source.getUnits() * Duration.timeUnitFactor(source.getRate().getTimeUnit(), source.getProject().getDurationDefaults())
+			: source.getUnits();
 	}
 
 	private static void toMpxFixedMaterial(Assignment source, ResourceAssignment target) {
-		double quantity = source.getUnits();
-		if (source.isTemporal() || !Double.isFinite(quantity * 100D) || quantity < 0D
-				|| source.hasOvertimeWork() || source.getWorkContourTypeKind() != ContourTypes.Kind.FLAT
-				|| source.hasImportedTimephasedWork() || source.getLevelingDelay() != 0L)
+		boolean perTime = isConsumptionPerTime(source);
+		int per = source.getRate().getTimeUnit();
+		double quantity = materialUnits(source);
+		double total = perTime ? source.getUnits() * source.getDurationMillis() : quantity;
+		if (!Double.isFinite(quantity * 100D) || !Double.isFinite(total) || quantity < 0D
+				|| source.hasOvertimeWork() || source.getCostContour().isPersonal()
+				|| source.hasImportedTimephasedWork())
 			throw new IllegalArgumentException("MPO cannot preserve this material assignment's quantity or schedule");
 		if (!Assignment.canRepresentFixedMaterialDates(source.getStart(), source.getEnd(), source.getActualStart(),
 				source.getActualFinish(), source.getActualStart() == 0L ? 0L : source.getStop()))
 			throw new IllegalArgumentException("MPO cannot preserve these material assignment dates");
-		for (int slot = 0; slot <= 10; slot++)
-			if (source.getBaselineValues(slot) != null || source.getBaselineAssignment(Integer.valueOf(slot), false) != null)
-				throw new IllegalArgumentException("MPO cannot preserve material assignment baselines");
+		writeAssignmentBaselines(source, target, source.getProject().getDurationDefaults());
 		target.setNotes(source.getNotes());
 		target.setStart(MpxDates.fromModelWallTime(source.getStart()));
 		target.setFinish(MpxDates.fromModelWallTime(source.getEnd()));
 		target.setUnits(quantity * 100D);
-		target.setVariableRateUnits(null);
+		target.setVariableRateUnits(perTime ? MpxUtils.toMpxTimeUnit(per) : null);
+		// A personal contour of a material assignment is in assignment-exact-values.json.
+		target.setWorkContour(MpxjApi.workContour(source.getWorkContour().isPersonal()
+			? ContourTypes.Kind.FLAT.code() : source.getWorkContourType()));
+		long levelingDelay = Duration.millis(source.getLevelingDelay());
+		if (levelingDelay != 0L)
+			target.setLevelingDelay(MPXConverter.toMPXLevelingDelay(source.getLevelingDelay()));
 		// MPXJ represents MSPDI material Work quantities as ISO durations in hours, not scheduling time.
-		target.setWork(org.mpxj.Duration.getInstance(quantity, TimeUnit.HOURS));
-		target.setRemainingWork(org.mpxj.Duration.getInstance(quantity, TimeUnit.HOURS));
+		target.setWork(org.mpxj.Duration.getInstance(total, TimeUnit.HOURS));
+		target.setRemainingWork(org.mpxj.Duration.getInstance(total, TimeUnit.HOURS));
 		target.setPercentageWorkComplete(0D);
 		if (source.getActualStart() != 0L) {
 			target.setActualStart(MpxDates.fromModelWallTime(source.getActualStart()));
@@ -868,6 +902,9 @@ private static int autoId = 0;
 	}
 
 	public static org.mpxj.Rate toMPXRate(Rate rate, DurationDefaults defaults) {
+		// A rate without a time unit is an amount; MPXJ writes elapsed minutes as rate format 8, unconverted.
+		if (rate.isNonTemporal())
+			return new org.mpxj.Rate(rate.getValue(), TimeUnit.ELAPSED_MINUTES);
 		double value = rate.getValue() * Duration.timeUnitFactor(rate.getTimeUnit(), defaults);
 		return new org.mpxj.Rate(value, MpxUtils.toMpxTimeUnit(rate.getTimeUnit()));
 	}

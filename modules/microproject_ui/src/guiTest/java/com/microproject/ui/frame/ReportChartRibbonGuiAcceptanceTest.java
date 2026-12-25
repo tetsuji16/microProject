@@ -22,6 +22,7 @@ import java.util.ResourceBundle;
 import javax.swing.AbstractButton;
 import javax.swing.JDialog;
 import javax.swing.JList;
+import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
@@ -35,6 +36,9 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
+import com.microproject.ui.testsupport.review.ScreenPicture;
+import com.microproject.ui.view.views.ChartView;
+import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -99,12 +103,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		var work = com.microproject.model.assignment.HasTimeDistributedData.workTypes;
 		assertEquals(List.of(work[0], work[1], work[2]), onEdt(legend::getSelectedValuesList));
 		assertEquals(3, onEdt(() -> chartPanel.getChart().getXYPlot().getDataset().getSeriesCount()));
-		var target = onEdt(() -> {
-			var cell = legend.getCellBounds(1, 1);
-			var origin = legend.getLocationOnScreen();
-			cell.translate(origin.x, origin.y);
-			return cell;
-		});
+		var target = onEdt(() -> GuiAcceptanceSupport.visibleListCellOnScreen(legend, 1));
 		click(robot, target);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> {
 			var data = chartPanel.getChart().getXYPlot().getDataset();
@@ -221,17 +220,9 @@ class ReportChartRibbonGuiAcceptanceTest {
 			return bounds;
 		});
 		click(robot, lowerCell);
-		try {
-			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == lowerSheet
-					&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
-					"clicking the lower Gantt task must focus and select the real project row");
-		} catch (AssertionError failure) {
-			throw new AssertionError(failure.getMessage() + onEdt(() -> "; clicked " + lowerCell + ", visible "
-					+ lowerSheet.getVisibleRect() + ", window " + window.getBounds() + ", active sheet is the lower one "
-					+ (frame.getActiveSpreadSheet() == lowerSheet) + ", focus "
-					+ java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() + ", selected "
-					+ lowerSheet.getSelectedNodes().size()), failure);
-		}
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == lowerSheet
+				&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
+				"clicking the lower Gantt task must focus and select the real project row");
 		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
 		String oldName = onEdt(task::getName);
 		press(robot, java.awt.event.KeyEvent.VK_F2);
@@ -345,6 +336,114 @@ class ReportChartRibbonGuiAcceptanceTest {
 			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 					.filter(listener -> listener == frame).count());
 		});
+	}
+
+	@Test
+	void physicalListRowClicksReachNormalClippedAndOffscreenRows() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		var list = onEdt(() -> new JList<>(new String[] {"Work", "Actual Work", "Remaining Work", "Baseline Work", "Cost"}));
+		var frame = onEdt(() -> {
+			var f = new javax.swing.JFrame();
+			f.setUndecorated(true);
+			list.setFixedCellHeight(24);
+			var scroll = new javax.swing.JScrollPane(list);
+			scroll.getViewport().setPreferredSize(new java.awt.Dimension(140, 32));
+			f.setContentPane(scroll);
+			f.pack();
+			f.setLocationRelativeTo(null);
+			f.setVisible(true);
+			f.toFront();
+			list.requestFocusInWindow();
+			return f;
+		});
+		try {
+			var robot = new GuiRobot();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.isActive() && list.isFocusOwner()),
+					"list fixture did not receive desktop focus");
+			for (int index : new int[] {0, 1, 4}) {
+				var target = onEdt(() -> {
+					var cell = list.getCellBounds(index, index);
+					var viewport = list.getVisibleRect();
+					if (index == 0) assertTrue(viewport.contains(cell), "ordinary row must be fully visible");
+					if (index == 1) {
+						assertTrue(viewport.intersects(cell));
+						assertFalse(viewport.contains(cell.getCenterX(), cell.getCenterY()), "row center must be clipped");
+					}
+					if (index == 4) assertFalse(viewport.intersects(cell), "last row must start off screen");
+					var bounds = GuiAcceptanceSupport.visibleListCellOnScreen(list, index);
+					if (index != 4) assertEquals(viewport, list.getVisibleRect(), "a visible target must not scroll");
+					return bounds;
+				});
+				click(robot, target);
+				GuiAcceptanceSupport.await(() -> onEdt(list::getSelectedIndex) == index,
+						"physical click missed list row " + index);
+			}
+		} finally {
+			SwingUtilities.invokeAndWait(frame::dispose);
+		}
+	}
+
+	@Test
+	void assignedResourceNameFitsAndStaysInPlaceInBothCharts() throws Exception {
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		var project = filterProject("legend");
+		var worker = project.getResourcePool().getResourceList().getFirst();
+		worker.setName("Engineering team (external)");
+		var task = project.createScriptedTask();
+		task.setName("Assigned task");
+		AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, this);
+		project.recalculate();
+		showProject(project);
+		var robot = new GuiRobot();
+		var frame = onEdt(manager::getCurrentFrame);
+		for (String command : List.of("RibbonCharts", "RibbonHistogram")) {
+			selectRibbonTab(robot, "ReportRibbonTask");
+			clickCommand(robot, command);
+			ChartView chart = onEdt(() -> command.equals("RibbonCharts") ? frame.getChartView() : frame.getHistogramView());
+			GuiAcceptanceSupport.await(() -> onEdt(chart::isShowing), "the chart did not open");
+			SwingUtilities.invokeAndWait(() -> checkAssignmentMarker(chart, task, worker));
+		}
+	}
+
+	/** Exercise the same cached tree before, during and after selection; do not ask the renderer to remeasure it. */
+	private static void checkAssignmentMarker(ChartView chart, com.microproject.model.task.NormalTask task,
+			com.microproject.model.resource.Resource worker) {
+		JTree tree = showing(chart, JTree.class);
+		var taskNode = com.microproject.node.NodeFactory.getInstance().createNode(task);
+		var empty = new SelectionNodeEvent(chart, SelectionNodeEvent.SELECTION_CHANGED, List.of(), null, null);
+		var selected = new SelectionNodeEvent(chart, SelectionNodeEvent.SELECTION_CHANGED,
+				List.of(taskNode), taskNode, null);
+		chart.selectionChanged(empty);
+		var path = java.util.stream.IntStream.range(0, tree.getRowCount()).mapToObj(tree::getPathForRow)
+				.filter(p -> p.getLastPathComponent() instanceof com.microproject.ui.view.model.cache.GraphicNode n
+						&& n.getNode().getImpl() == worker).findFirst().orElseThrow();
+		var bounds = tree.getPathBounds(path);
+		var before = paintedName(tree, worker.getName());
+		assertTrue(tree.getVisibleRect().contains(before), "fixture must have room for the name");
+		for (var state : List.of(selected, empty, selected)) {
+			chart.selectionChanged(state);
+			var label = (javax.swing.JLabel) tree.getCellRenderer().getTreeCellRendererComponent(tree,
+					path.getLastPathComponent(), tree.isPathSelected(path), tree.isExpanded(path), true,
+					tree.getRowForPath(path), false);
+			assertEquals(state == selected, label.getIcon() == com.microproject.ui.view.IconManager.getIcon("greenCircle"),
+					"the marker follows the selected task");
+			assertEquals(before, paintedName(tree, worker.getName()), "the painted name must not shift");
+			assertEquals(bounds, tree.getPathBounds(path), "the row width must not depend on its marker");
+		}
+	}
+
+	private static java.awt.Rectangle paintedName(JTree tree, String name) {
+		var texts = ScreenPicture.of(tree, 1).texts();
+		var painted = texts.stream().filter(text -> text.text().equals(name)).findFirst()
+				.orElseThrow(() -> new AssertionError("Missing complete name; painted " + texts.stream()
+						.map(ScreenPicture.Text::text).toList()));
+		assertEquals(painted.ink(), painted.visible(), "all the glyphs must fit the cached row");
+		return painted.ink();
 	}
 
 	@Test
@@ -695,10 +794,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var list = ((javax.swing.plaf.basic.ComboPopup)chooser.getUI().getAccessibleChild(chooser, 0)).getList();
 			for (int i = 0; i < list.getModel().getSize(); i++)
 				if (list.getModel().getElementAt(i) instanceof com.microproject.node.transform.CommonTransformFactory opt && id.equals(opt.getId())) {
-					var cell = list.getCellBounds(i, i);
-					var origin = list.getLocationOnScreen();
-					cell.translate(origin.x, origin.y);
-					return cell;
+					return GuiAcceptanceSupport.visibleListCellOnScreen(list, i);
 				}
 			throw new AssertionError("missing filter: " + id);
 		});

@@ -214,6 +214,68 @@ class MpoFileImporterTest {
 		}
 	}
 
+	/** A native file must not be written with more cross-document dates than its reader accepts. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = { -1, 0, 1 })
+	void externalPredecessorDatesByteBoundary(int extra, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		final int limit = 1024 * 1024;
+		final long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		final long foreignStart = java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli();
+		final long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321); b.setUniqueId(888);
+		a.setStartDate(foreignStart); b.setStartDate(start);
+		a.setMaster(true); b.setMaster(true);
+		NormalTask target = (NormalTask) firstTask(b);
+		target.setName("Target"); target.setUniqueId(29); target.setDuration(day);
+		Path file = dir.resolve("B.mpo");
+		saveExternalModel(b, file);
+		// Many links to unopened document rows; path components contain Japanese text
+		// and stay within 255 characters. Byte count, not UTF-16 length, controls the entry.
+		String pathPrefix = "C:/" + ("界".repeat(80) + "/").repeat(105);
+		NormalTask last = null;
+		for (int row = 1; row <= 41; row++) {
+			NormalTask foreign = row == 1 ? (NormalTask) firstTask(a) : (NormalTask) a.createScriptedTask();
+			foreign.setName("Foreign " + row);
+			foreign.setUniqueId(917 + row);
+			foreign.setProjectId(321);
+			foreign.setId(row);
+			foreign.setExternalProjectFile(pathPrefix + "peer.mpo");
+			foreign.setDuration(day);
+			DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+			last = foreign;
+		}
+		a.recalculate(); b.recalculate();
+		byte[] initial = MpoExternalPredecessors.captureDates(b);
+		int padding = limit + extra - initial.length;
+		assertTrue(padding > 0 && padding < 20000, "fixture must start just below the entry limit: " + initial.length);
+		String extraPath = ("a".repeat(120) + "/").repeat(padding / 121) + "a".repeat(padding % 121);
+		last.setExternalProjectFile(pathPrefix + extraPath + "peer.mpo");
+		long savedStart = last.getStart(), savedFinish = last.getEnd();
+		if (extra > 0) {
+			assertUntouchedOnRefusal(b, file);
+			IOException refusal = assertThrows(IOException.class, () -> MpoExternalPredecessors.captureDates(b));
+			assertEquals("MPO external predecessor dates exceed " + limit + " bytes: " + (limit + extra),
+				refusal.getMessage());
+			return;
+		}
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		assertEquals(limit + extra, MpoExternalPredecessors.captureDates(b).length);
+		saveExternalModel(b, file);
+		assertEquals(limit + extra, readEntries(Files.readAllBytes(file)).get(MpoExternalPredecessors.DATES_ENTRY).length);
+		Project reloaded = load(file.toFile());
+		reloaded.recalculate();
+		Task reopenedTarget = findByName(reloaded, "Target");
+		assertEquals(targetStart, reopenedTarget.getStart());
+		assertEquals(targetFinish, reopenedTarget.getEnd());
+		var predecessors = reloaded.getTaskList().stream().filter(Task::isExternal).toList();
+		assertEquals(41, predecessors.size());
+		for (Task placeholder : predecessors) {
+			assertEquals(savedStart, placeholder.getStart());
+			assertEquals(savedFinish, placeholder.getEnd());
+		}
+	}
+
 	/** Issue #2454: an external predecessor that finishes before this project's start cannot pull the successor before it. */
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(longs = { 0L, 3_600_000L, -3_600_000L })

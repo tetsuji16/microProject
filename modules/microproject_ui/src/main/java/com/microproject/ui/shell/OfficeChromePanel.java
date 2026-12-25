@@ -129,7 +129,6 @@ final class OfficeChromePanel extends JPanel {
 		AutoSaveControl autoSaveControl) {
 		super(new BorderLayout());
 		this.menuManager = menuManager;
-		putClientProperty(com.microproject.ui.ribbon.ModernRibbonPanel.WINDOW_CHROME_PROPERTY, Boolean.TRUE);
 		this.officeWindow = frame != null && Environment.isWindows()
 			&& FlatLafSupport.isNativeWindowDecorationsEnabled();
 		this.helpAction = helpAction;

@@ -57,6 +57,8 @@ public class MpxResourceConverter {
 			if (mpxResource.getMaterialLabel() != null)
 				resource.setMaterialLabel(mpxResource.getMaterialLabel());
 		}
+		if (mpxResource.getType() == org.mpxj.ResourceType.COST)
+			resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.COST);
 		if (mpxResource.getName() != null)
 			resource.setName(mpxResource.getName());
 		if (mpxResource.getNotes() != null)
@@ -108,6 +110,11 @@ public class MpxResourceConverter {
 					: fromMpxRate(sourceEntry.getStandardRate(), defaults));
 				targetEntry.setOvertimeRate(rawRow != null && rawRow.overtimeRate() != null ? rawRow.overtimeRate()
 					: fromMpxRate(sourceEntry.getOvertimeRate(), defaults));
+				if (resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST) {
+					// A cost resource's rates have no time unit, and the table does not remove it by itself.
+					targetEntry.getStandardRate().makeUnitless();
+					targetEntry.getOvertimeRate().makeUnitless();
+				}
 				if (sourceEntry.getCostPerUse() != null)
 					targetEntry.setCostPerUse(sourceEntry.getCostPerUse().doubleValue());
 				Date endDate = MpxDates.toDate(sourceEntry.getEndDate());

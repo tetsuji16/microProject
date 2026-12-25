@@ -102,11 +102,11 @@ class DateFieldDialogsGuiAcceptanceTest {
 	void calendarOpensMovesAndChoosesWithTheKeyboard() throws Exception {
 		Project project = showProject("Task");
 		open(() -> StatusDateDialog.getInstance(frame, project));
-		ExtDateField date = showing(dialog, ExtDateField.class).get(0);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(60);
-		// A dialog that Java reports as active need not be the foreground window of the desktop.
-		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, date, robot, true, "status date dialog");
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, ((javax.swing.JDialog) dialog).getContentPane(),
+			robot, true, "Status Date calendar keyboard fixture");
+		ExtDateField date = showing(dialog, ExtDateField.class).get(0);
 		SwingUtilities.invokeAndWait(() -> {
 			showing(dialog, JCheckBox.class).get(0).doClick();
 			date.setValue(Date.from(Instant.parse("2026-12-10T00:00:00Z")));

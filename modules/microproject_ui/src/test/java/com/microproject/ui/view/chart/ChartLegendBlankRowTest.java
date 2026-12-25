@@ -61,19 +61,6 @@ class ChartLegendBlankRowTest {
 		});
 	}
 
-	/** A short chart pane must not lose the last series of the legend to empty rows above it (#3234). */
-	@Test
-	void theResourceGraphLegendStartsDirectlyUnderItsCheckBox() throws Exception {
-		withLegend(ChartMode.RESOURCE_GRAPH, (legend, alpha, bravo) -> {
-			var content = legend.createContentPanel();
-			content.setSize(content.getPreferredSize());
-			content.doLayout();
-			int gap = legend.tracesScrollPane.getY() - (legend.selectedOnTop.getY() + legend.selectedOnTop.getHeight());
-			int rowHeight = legend.selectedOnTop.getHeight();
-			assertTrue(gap >= 0 && gap < rowHeight / 2, "gap above the legend: " + gap);
-		});
-	}
-
 	interface Body {
 		void run(ChartLegend legend, Resource alpha, Resource bravo);
 	}

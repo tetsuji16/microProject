@@ -639,7 +639,9 @@ public class MSPDISerializer {
 				if (uid == null || materialAssignments.put(uid.toString(), exported.getValue()) != null)
 					throw new IOException("MSPDI export did not create a unique material assignment UID");
 			}
-			if (exported.getValue().getWorkContour().isPersonal() || splitWork.contains(exported.getKey())) {
+			// Material assignments of a native file carry no timephased rows.
+			if ((nativeMpo == null || !exported.getValue().getResource().isMaterial())
+					&& (exported.getValue().getWorkContour().isPersonal() || splitWork.contains(exported.getKey()))) {
 				if (uid == null || !timedWorkAssignments.add(uid.toString()))
 					throw new IOException("MPXJ did not assign a unique identity to a personal-contour assignment");
 				timedActualRows.put(uid.toString(), exactWorkRows(exported.getKey().getRawTimephasedActualRegularWork()));
@@ -817,7 +819,7 @@ public class MSPDISerializer {
 
 	/** Restore full precision in existing native XML fields the external writer shortens. */
 	private static void preserveNativeMaterialAssignment(org.w3c.dom.Element node, Assignment source) throws IOException {
-		replaceNativeMaterialValue(node, "Units", BigDecimal.valueOf(source.getUnits()).toPlainString());
+		replaceNativeMaterialValue(node, "Units", BigDecimal.valueOf(MPXConverter.materialUnits(source)).toPlainString());
 		replaceNativeMaterialValue(node, "Start", formatMspdiWallTime(source.getStart()));
 		replaceNativeMaterialValue(node, "Finish", formatMspdiWallTime(source.getEnd()));
 		if (source.getActualStart() != 0L) {

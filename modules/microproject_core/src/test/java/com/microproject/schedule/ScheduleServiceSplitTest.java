@@ -35,6 +35,12 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.field.FieldContext;
 
 import com.microproject.document.ObjectEvent;
 
@@ -746,5 +752,533 @@ class ScheduleServiceSplitTest {
 		});
 
 		assertEquals(1, count.get());
+	}
+
+	/**
+	 * Calendar and dependency expectations are literal dates in the fixture's normal
+	 * Monday–Friday, 8-hour calendar, not values calculated by the scheduling engine.
+	 */
+	@Nested
+	class IntervalDependencyPropagation {
+		private final long monday = utc("2026-06-08T08:00:00Z");
+		private final long wednesdayFinish = utc("2026-06-10T17:00:00Z");
+		private final long thursday = utc("2026-06-11T08:00:00Z");
+		private final long fridayFinish = utc("2026-06-12T17:00:00Z");
+		private final long nextMonday = utc("2026-06-15T08:00:00Z");
+
+		private record Fixture(Project project, NormalTask predecessor, NormalTask successor,
+				DataFactoryUndoController undo) { }
+
+		private long utc(String date) {
+			return java.time.Instant.parse(date).toEpochMilli();
+		}
+
+		private long day() {
+			return 8L * 60L * 60L * 1000L;
+		}
+
+		private Fixture fixture(int dependency, long lag, boolean manualPredecessor, boolean manualSuccessor)
+				throws Exception {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("drag-dependency", undo), undo);
+			project.initialize(false, false);
+			project.setStart(monday);
+			project.setStartConstraint(monday);
+			NormalTask predecessor = project.createScriptedTask();
+			predecessor.setName("A");
+			predecessor.setScheduleConstraint(ConstraintType.Kind.SNET, monday);
+			predecessor.setDuration(3 * day());
+			NormalTask successor = project.createScriptedTask();
+			successor.setName("B");
+			successor.setDuration(day());
+			DependencyService.getInstance()
+				.newDependency(predecessor, successor, dependency, lag, project);
+			project.recalculate();
+			if (manualPredecessor) predecessor.setManuallyScheduled(true);
+			if (manualSuccessor) successor.setManuallyScheduled(true);
+			project.recalculate();
+			undo.discardAllEdits();
+			return new Fixture(project, predecessor, successor, undo);
+		}
+
+		private void resize(Fixture f, long finish) {
+			NormalTask task = f.predecessor();
+			assertTrue(ScheduleService.getInstance().setInterval(this, task, task.getStart(), finish,
+				new ScheduleInterval(task.getStart(), task.getEnd()), f.undo().getEditSupport(),
+				IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, IntervalIdentity.of(0, 1))));
+		}
+
+		@ParameterizedTest(name = "{0}")
+		@ValueSource(strings = {
+			"auto", "one-day-lag", "manual-predecessor", "manual-successor"
+		})
+		void finishResizePublishesOnlyFullyCalculatedDependencyDatesAndReplaysHistory(String mode) throws Exception {
+			boolean manualPredecessor = mode.equals("manual-predecessor");
+			boolean manualSuccessor = mode.equals("manual-successor");
+			boolean lagged = mode.equals("one-day-lag");
+			Fixture f = fixture(DependencyType.FS, lagged ? day() : 0L,
+				manualPredecessor, manualSuccessor);
+			long initialSuccessor = lagged ? utc("2026-06-12T08:00:00Z") : thursday;
+			long expectedSuccessor = manualSuccessor ? initialSuccessor
+				: lagged ? utc("2026-06-16T08:00:00Z") : nextMonday;
+			assertEquals(monday, f.predecessor().getStart());
+			assertEquals(wednesdayFinish, f.predecessor().getEnd());
+			assertEquals(initialSuccessor, f.successor().getStart());
+			assertEquals(manualPredecessor, f.predecessor().isManuallyScheduled());
+			assertEquals(manualSuccessor, f.successor().isManuallyScheduled());
+
+			List<List<Long>> scheduleFacts = new ArrayList<>();
+			ScheduleEventListener observer = event -> {
+				if (ScheduleEvent.SCHEDULE.equals(event.getType()))
+					scheduleFacts.add(List.of(event.getPublicationRevision(), f.predecessor().getEnd(),
+						f.successor().getStart()));
+			};
+			long revision = f.project().getMutationState().revision();
+			f.project().addScheduleListener(observer);
+			try {
+				resize(f, fridayFinish);
+			} finally {
+				f.project().removeScheduleListener(observer);
+			}
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(expectedSuccessor, f.successor().getStart());
+			assertEquals(1, scheduleFacts.size(), "one final publication, not an intermediate duration pulse");
+			assertEquals(List.of(revision + 1, fridayFinish, expectedSuccessor), scheduleFacts.getFirst());
+			assertTrue(f.undo().canUndo());
+			f.undo().undo();
+			assertEquals(wednesdayFinish, f.predecessor().getEnd());
+			assertEquals(initialSuccessor, f.successor().getStart());
+			assertFalse(f.undo().canUndo(), "one gesture must be one undoable edit");
+			f.undo().redo();
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(expectedSuccessor, f.successor().getStart());
+			assertEquals(manualPredecessor, f.predecessor().isManuallyScheduled());
+			assertEquals(manualSuccessor, f.successor().isManuallyScheduled());
+			f.project().recalculate();
+			assertEquals(fridayFinish, f.predecessor().getEnd(), "authored manual dates must remain stable");
+			assertEquals(expectedSuccessor, f.successor().getStart(), "committed dates must already be resolved");
+		}
+
+		@Test
+		void taskTableDurationControlAlreadyResolvesTheSameFinishToStartDependency() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			FieldContext context = new FieldContext();
+			context.setTaskSheetUpdate(true);
+			f.predecessor().setDuration(5 * day(), context);
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(nextMonday, f.successor().getStart());
+		}
+
+		@Test
+		void splitAndLastSegmentResizeRescheduleTheSuccessorAndUndoRedoBothOperations() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			long splitFinish = utc("2026-06-11T17:00:00Z");
+			long afterSplitSuccessor = utc("2026-06-12T08:00:00Z");
+			assertTrue(ScheduleService.getInstance().split(this, f.predecessor(),
+				utc("2026-06-09T08:00:00Z"), utc("2026-06-10T08:00:00Z"), f.undo().getEditSupport()));
+			assertEquals(splitFinish, f.predecessor().getEnd());
+			assertEquals(afterSplitSuccessor, f.successor().getStart());
+			List<ScheduleInterval> bars = new ArrayList<>();
+			f.predecessor().consumeIntervals(bars::add);
+			assertEquals(2, bars.size());
+			assertTrue(ScheduleService.getInstance().setInterval(this, f.predecessor(), monday, fridayFinish,
+				bars.getLast(), f.undo().getEditSupport(), IntervalDragRequest.resize(
+					IntervalDragRequest.Operation.RESIZE_END, IntervalIdentity.of(1, 2))));
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(nextMonday, f.successor().getStart());
+			f.undo().undo();
+			assertEquals(splitFinish, f.predecessor().getEnd());
+			assertEquals(afterSplitSuccessor, f.successor().getStart());
+			f.undo().undo();
+			assertEquals(wednesdayFinish, f.predecessor().getEnd());
+			assertEquals(thursday, f.successor().getStart());
+			f.undo().redo();
+			assertEquals(splitFinish, f.predecessor().getEnd());
+			assertEquals(afterSplitSuccessor, f.successor().getStart());
+			f.undo().redo();
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(nextMonday, f.successor().getStart());
+		}
+
+		@ParameterizedTest
+		@ValueSource(booleans = { false, true })
+		void failedIntervalAfterSchedulingRestoresEntireDependencyChainAndNoEventOrHistory(boolean prepared) throws Exception {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			Project project = Project.createProject(ResourcePool.createRourcePool("failed-interval", undo), undo);
+			project.initialize(false, false);
+			project.setStart(monday);
+			project.setStartConstraint(monday);
+			NormalTask first = new NormalTask(project) {
+				@Override public void moveInterval(Object source, long start, long end, ScheduleInterval old, boolean isChild) {
+					super.moveInterval(source, start, end, old, isChild);
+					getLateStart(); // force the failed schedule's deferred late pass too
+					// Fails only after the real schedule and all dependent dates have been applied.
+					throw new IllegalStateException("after interval calculation");
+				}
+			};
+			project.connectTask(first);
+			project.getSchedulingAlgorithm().addObject(first);
+			first.setScheduleConstraint(ConstraintType.Kind.SNET, monday);
+			first.setDuration(3 * day());
+			NormalTask second = project.createScriptedTask();
+			NormalTask third = project.createScriptedTask();
+			second.setDuration(day());
+			third.setDuration(day());
+			var service = DependencyService.getInstance();
+			int fs = DependencyType.FS;
+			var firstLink = service.newDependency(first, second, fs, 0L, project);
+			var secondLink = service.newDependency(second, third, fs, 0L, project);
+			NormalTask unrelated = project.createScriptedTask();
+			unrelated.setDuration(day());
+			project.recalculate();
+			undo.discardAllEdits();
+			project.markSaved();
+			List<NormalTask> chain = List.of(first, second, third, unrelated);
+			chain.forEach(task -> task.setDirty(false));
+			List<List<Long>> before = scheduleState(chain);
+			List<Long> dependencyDates = List.of(firstLink.getDate(true), firstLink.getDate(false),
+				secondLink.getDate(true), secondLink.getDate(false));
+			int schedulerGeneration = project.getSchedulingAlgorithm().getCalculationStateCount();
+			boolean schedulerMarker = project.getSchedulingAlgorithm().getMarkerStatus();
+			long end = project.getEnd();
+			long revision = project.getMutationState().revision();
+			Object beforePreparedConstraint = prepared ? first.backupDetail() : null;
+			if (prepared) first.setScheduleConstraint(ConstraintType.Kind.SNET, thursday);
+			AtomicInteger scheduleEvents = new AtomicInteger();
+			AtomicInteger objectEvents = new AtomicInteger();
+			ScheduleEventListener scheduleListener = event -> scheduleEvents.incrementAndGet();
+			ObjectEvent.Listener objectListener = event -> objectEvents.incrementAndGet();
+			project.addScheduleListener(scheduleListener);
+			project.addObjectListener(objectListener);
+			try {
+				assertEquals("after interval calculation", assertThrows(IllegalStateException.class,
+					() -> ScheduleService.getInstance().setInterval(this, first, prepared ? thursday : monday, fridayFinish,
+						new ScheduleInterval(monday, wednesdayFinish), undo.getEditSupport(),
+						beforePreparedConstraint)).getMessage());
+			} finally {
+				project.removeScheduleListener(scheduleListener);
+				project.removeObjectListener(objectListener);
+			}
+			assertEquals(before, scheduleState(chain), "current/early/late dates, slack, criticality and task generations must be restored");
+			assertEquals(ConstraintType.Kind.SNET, first.getConstraintTypeKind());
+			assertEquals(monday, first.getConstraintDate(), "the supplied pre-constraint detail must be restored before engine caches");
+			assertEquals(dependencyDates, List.of(firstLink.getDate(true), firstLink.getDate(false),
+				secondLink.getDate(true), secondLink.getDate(false)));
+			assertEquals(schedulerGeneration, project.getSchedulingAlgorithm().getCalculationStateCount());
+			assertEquals(schedulerMarker, project.getSchedulingAlgorithm().getMarkerStatus());
+			assertEquals(end, project.getEnd());
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(0, scheduleEvents.get());
+			assertEquals(0, objectEvents.get());
+			assertFalse(undo.canUndo());
+			assertTrue(chain.stream().noneMatch(NormalTask::isDirty));
+			assertFalse(project.isGroupDirty());
+		}
+
+		private List<List<Long>> scheduleState(List<NormalTask> tasks) {
+			// Force the deferred calculation once before capturing scheduler generations.
+			tasks.forEach(NormalTask::getLateStart);
+			return tasks.stream().map(task -> List.of(task.getStart(), task.getEnd(), task.getEarlyStart(),
+				task.getEarlyFinish(), task.getLateStart(), task.getLateFinish(), task.getTotalSlack(),
+				task.getFreeSlack(), task.isCritical() ? 1L : 0L, (long) task.getCalculationStateCount())).toList();
+		}
+
+		@Test
+		void authoredConstraintReplacementClearsOldIncompatibleWindows() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			NormalTask task = f.predecessor();
+			task.setScheduleConstraint(ConstraintType.Kind.FNLT, wednesdayFinish);
+			task.setScheduleConstraint(ConstraintType.Kind.SNET, thursday);
+			f.project().recalculate();
+			assertEquals(thursday, task.getStart());
+			assertEquals(thursday, task.getWindowEarlyStart());
+			assertEquals(0L, task.getWindowLateFinish(), "the old FNLT must not cap the new SNET");
+			task.setScheduleConstraint(ConstraintType.Kind.FNLT, wednesdayFinish);
+			f.project().recalculate();
+			assertEquals(0L, task.getWindowEarlyStart());
+			assertEquals(wednesdayFinish, task.getWindowLateFinish());
+			task.setScheduleConstraint(ConstraintType.Kind.MSO, monday);
+			assertEquals(monday, task.getWindowEarlyStart());
+			assertEquals(monday, task.getWindowLateStart());
+			assertEquals(0L, task.getWindowLateFinish());
+			task.setScheduleConstraint(ConstraintType.Kind.FNET, fridayFinish);
+			assertEquals(0L, task.getWindowEarlyStart());
+			assertEquals(0L, task.getWindowLateStart());
+			assertEquals(fridayFinish, task.getWindowEarlyFinish());
+			task.setScheduleConstraint(ConstraintType.Kind.ASAP, 0L);
+			assertEquals(0L, task.getConstraintDate());
+			assertEquals(0L, task.getWindowEarlyFinish());
+			assertEquals(monday, f.project().getStartConstraint(), "task constraint replacement must not clear the project boundary");
+		}
+
+		@Test
+		void finishToFinishSuccessorFollowsBothExtensionAndShrink() throws Exception {
+			Fixture f = fixture(DependencyType.FF, 0L, false, false);
+			assertEquals(wednesdayFinish, f.successor().getEnd());
+			resize(f, fridayFinish);
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(fridayFinish, f.successor().getEnd());
+			long tuesday = utc("2026-06-09T17:00:00Z");
+			resize(f, tuesday);
+			assertEquals(tuesday, f.predecessor().getEnd());
+			assertEquals(tuesday, f.successor().getEnd());
+			f.undo().undo();
+			assertEquals(fridayFinish, f.successor().getEnd());
+			f.undo().redo();
+			assertEquals(tuesday, f.successor().getEnd());
+		}
+
+		@ParameterizedTest
+		@ValueSource(ints = {
+			DependencyType.SS, DependencyType.SF
+		})
+		void startBasedLinksFollowPreparedStartConstraint(int kind) throws Exception {
+			Fixture f = fixture(kind, 0L, false, false);
+			long tuesday = utc("2026-06-09T08:00:00Z");
+			long thursdayFinish = utc("2026-06-11T17:00:00Z");
+			f.predecessor().setScheduleConstraint(ConstraintType.Kind.SNET, tuesday);
+			assertTrue(ScheduleService.getInstance().setInterval(this, f.predecessor(), tuesday, thursdayFinish,
+				new ScheduleInterval(monday, wednesdayFinish), f.undo().getEditSupport(),
+				IntervalDragRequest.move(IntervalIdentity.of(0, 1))));
+			assertEquals(tuesday, f.predecessor().getStart());
+			assertEquals(thursdayFinish, f.predecessor().getEnd());
+			if (kind == DependencyType.SS)
+				assertEquals(tuesday, f.successor().getStart());
+			else
+				assertEquals(utc("2026-06-08T17:00:00Z"), f.successor().getEnd());
+		}
+
+		@Test
+		void noOpDoesNotNotifyOrAddHistory() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			long revision = f.project().getMutationState().revision();
+			AtomicInteger count = new AtomicInteger();
+			ScheduleEventListener listener = event -> count.incrementAndGet();
+			f.project().addScheduleListener(listener);
+			try {
+				assertFalse(ScheduleService.getInstance().setInterval(this, f.predecessor(), monday, wednesdayFinish,
+					new ScheduleInterval(monday, wednesdayFinish), f.undo().getEditSupport(),
+					IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, IntervalIdentity.of(0, 1))));
+			} finally {
+				f.project().removeScheduleListener(listener);
+			}
+			assertEquals(0, count.get());
+			assertFalse(f.undo().canUndo());
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertEquals(thursday, f.successor().getStart());
+		}
+
+		@Test
+		void extendingStartedTaskPreservesActualPortion() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			f.predecessor().setPercentComplete(0.5D);
+			f.project().recalculate();
+			f.undo().discardAllEdits();
+			long completedWork = 12L * 60L * 60L * 1000L;
+			assertEquals(monday, f.predecessor().getActualStart());
+			assertEquals(completedWork, f.predecessor().getActualDuration());
+			assertEquals(completedWork, f.predecessor().getActualWork(null));
+			resize(f, fridayFinish);
+			assertEquals(monday, f.predecessor().getActualStart());
+			assertEquals(completedWork, f.predecessor().getActualDuration());
+			assertEquals(completedWork, f.predecessor().getActualWork(null));
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(nextMonday, f.successor().getStart());
+			f.undo().undo();
+			assertEquals(wednesdayFinish, f.predecessor().getEnd());
+			assertEquals(completedWork, f.predecessor().getActualDuration());
+			f.undo().redo();
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(completedWork, f.predecessor().getActualDuration());
+		}
+		@Test
+		void repeatingSplitWithLiveSuccessorDoesNotCommitOrNotify() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			long from = utc("2026-06-09T08:00:00Z");
+			long to = utc("2026-06-10T08:00:00Z");
+			assertTrue(ScheduleService.getInstance().split(this, f.predecessor(), from, to, f.undo().getEditSupport()));
+			f.undo().discardAllEdits();
+			f.project().markSaved();
+			f.predecessor().setDirty(false);
+			f.successor().setDirty(false);
+			long revision = f.project().getMutationState().revision();
+			List<List<Long>> before = scheduleState(List.of(f.predecessor(), f.successor()));
+			AtomicInteger count = new AtomicInteger();
+			ScheduleEventListener listener = event -> count.incrementAndGet();
+			f.project().addScheduleListener(listener);
+			try {
+				assertFalse(ScheduleService.getInstance().split(this, f.predecessor(), from, to, f.undo().getEditSupport()));
+			} finally {
+				f.project().removeScheduleListener(listener);
+			}
+			assertEquals(before, scheduleState(List.of(f.predecessor(), f.successor())));
+			assertEquals(0, count.get());
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertFalse(f.undo().canUndo());
+			assertFalse(f.predecessor().isDirty());
+			assertFalse(f.successor().isDirty());
+		}
+
+		@Test
+		void failedAssignedIntervalRestoresCalculatedStateAndWorkAcrossDependencyChain() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			NormalTask first = f.predecessor();
+			NormalTask second = f.successor();
+			var assignment = AssignmentService.getInstance().newAssignment(first,
+				f.project().getResourcePool().newResourceInstance(), 1D, 0L, this);
+			NormalTask unrelated = f.project().createScriptedTask();
+			unrelated.setDuration(day());
+			var secondAssignment = AssignmentService.getInstance().newAssignment(second,
+				f.project().getResourcePool().newResourceInstance(), 1D, 0L, this);
+			var unrelatedAssignment = AssignmentService.getInstance().newAssignment(unrelated,
+				f.project().getResourcePool().newResourceInstance(), 1D, 0L, this);
+			f.project().recalculate();
+			f.undo().discardAllEdits();
+			f.project().markSaved();
+			List<NormalTask> tasks = List.of(first, second, unrelated);
+			tasks.forEach(task -> task.setDirty(false));
+			assignment.setDirty(false);
+			secondAssignment.setDirty(false);
+			unrelatedAssignment.setDirty(false);
+			List<List<Long>> before = scheduleState(tasks);
+			var dependency = (com.microproject.model.dependency.Dependency) second.getPredecessorList().iterator().next();
+			List<Long> cache = List.of(dependency.getDate(true), dependency.getDate(false));
+			List<Long> assignmentBefore = List.of(assignment.getStart(), assignment.getEnd(),
+				assignment.getWork(null), assignment.getActualWork(null), assignment.getRemainingWork());
+			int generation = f.project().getSchedulingAlgorithm().getCalculationStateCount();
+			long revision = f.project().getMutationState().revision();
+			long end = f.project().getEnd();
+			long[] during = new long[2];
+			ScheduleService failing = new ScheduleService() {
+				@Override void applyInterval(Schedule schedule, Object source, long start, long finish, ScheduleInterval old) {
+					super.applyInterval(schedule, source, start, finish, old);
+					during[0] = assignment.getEnd();
+					during[1] = second.getStart();
+					unrelated.getLateStart();
+					throw new IllegalStateException("after assignment interval calculation");
+				}
+			};
+			AtomicInteger count = new AtomicInteger();
+			ScheduleEventListener listener = event -> count.incrementAndGet();
+			f.project().addScheduleListener(listener);
+			try {
+				assertEquals("after assignment interval calculation", assertThrows(IllegalStateException.class,
+					() -> failing.setInterval(this, assignment, assignment.getStart(), fridayFinish,
+						new ScheduleInterval(assignment.getStart(), assignment.getEnd()), f.undo().getEditSupport())).getMessage());
+			} finally {
+				f.project().removeScheduleListener(listener);
+			}
+			assertEquals(fridayFinish, during[0], "failure must occur after a real assignment extension");
+			assertEquals(nextMonday, during[1], "the successor must have been rescheduled before the injected failure");
+			assertEquals(before, scheduleState(tasks));
+			assertEquals(assignmentBefore, List.of(assignment.getStart(), assignment.getEnd(),
+				assignment.getWork(null), assignment.getActualWork(null), assignment.getRemainingWork()));
+			assertEquals(cache, List.of(dependency.getDate(true), dependency.getDate(false)));
+			assertEquals(generation, f.project().getSchedulingAlgorithm().getCalculationStateCount());
+			assertEquals(end, f.project().getEnd());
+			assertEquals(revision, f.project().getMutationState().revision());
+			assertEquals(0, count.get());
+			assertFalse(f.undo().canUndo());
+			assertFalse(assignment.isDirty());
+			assertFalse(secondAssignment.isDirty());
+			assertFalse(unrelatedAssignment.isDirty());
+			assertTrue(tasks.stream().noneMatch(NormalTask::isDirty));
+		}
+
+		@Test
+		void exactConstrainedHistoryReplaysCalculatedStateTwice() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			NormalTask first = f.predecessor();
+			NormalTask second = f.successor();
+			NormalTask independent = f.project().createScriptedTask();
+			independent.setDuration(day());
+			f.project().recalculate();
+			f.undo().discardAllEdits();
+			List<NormalTask> tasks = List.of(first, second, independent);
+			List<List<Long>> initial = scheduleState(tasks);
+			long initialEnd = f.project().getEnd();
+			int initialGeneration = f.project().getSchedulingAlgorithm().getCalculationStateCount();
+			var link = (com.microproject.model.dependency.Dependency) second.getPredecessorList().iterator().next();
+			List<Long> initialCache = List.of(link.getDate(true), link.getDate(false));
+			long moved = utc("2026-06-11T08:00:00Z");
+			long movedFinish = utc("2026-06-15T17:00:00Z");
+			f.project().runAtomicModelCommand(mark -> {
+				var snapshot = com.microproject.model.task.ProjectTaskSnapshot.captureWithScheduling(f.project());
+				var generations = com.microproject.model.task.ProjectTaskSnapshot.captureCalculationStates(f.project());
+				mark.run();
+				first.setScheduleConstraint(ConstraintType.Kind.SNET, moved);
+				assertTrue(ScheduleService.getInstance().setInterval(this, first, moved, movedFinish,
+					new ScheduleInterval(monday, wednesdayFinish), null,
+					IntervalDragRequest.move(IntervalIdentity.of(0, 1))));
+				independent.getLateStart(); // checkpoint includes the derived slack and late pass.
+				com.microproject.undo.ScheduleEdit.postExactProjectSnapshotEdit(f.project(), snapshot, generations,
+					com.microproject.model.task.ProjectTaskSnapshot.captureCalculationStates(f.project()), this);
+				return null;
+			}, ignored -> true, ignored -> null);
+			List<List<Long>> movedState = scheduleState(tasks);
+			long movedEnd = f.project().getEnd();
+			int movedGeneration = f.project().getSchedulingAlgorithm().getCalculationStateCount();
+			List<Long> movedCache = List.of(link.getDate(true), link.getDate(false));
+			assertEquals(moved, first.getStart());
+			assertEquals(movedFinish, first.getEnd());
+			assertEquals(utc("2026-06-16T08:00:00Z"), second.getStart());
+			assertFalse(initial.equals(movedState));
+			for (int replay = 0; replay < 2; replay++) {
+				f.undo().undo();
+				assertEquals(initial, scheduleState(tasks));
+				assertEquals(initialEnd, f.project().getEnd());
+				assertEquals(initialGeneration, f.project().getSchedulingAlgorithm().getCalculationStateCount());
+				assertEquals(initialCache, List.of(link.getDate(true), link.getDate(false)));
+				assertEquals(monday, first.getConstraintDate());
+				f.undo().redo();
+				assertEquals(movedState, scheduleState(tasks));
+				assertEquals(movedEnd, f.project().getEnd());
+				assertEquals(movedGeneration, f.project().getSchedulingAlgorithm().getCalculationStateCount());
+				assertEquals(movedCache, List.of(link.getDate(true), link.getDate(false)));
+				assertEquals(moved, first.getConstraintDate());
+			}
+		}
+
+		@Test
+		void failedIntervalPreservesAnOuterSuspendedSchedulingRequest() throws Exception {
+			Fixture f = fixture(DependencyType.FS, 0L, false, false);
+			Project project = f.project();
+			NormalTask failing = new NormalTask(project) {
+				@Override public void moveInterval(Object source, long start, long finish,
+						ScheduleInterval old, boolean isChild) {
+					super.moveInterval(source, start, finish, old, isChild);
+					throw new IllegalStateException("failed inside suspended scheduler");
+				}
+			};
+			project.connectTask(failing);
+			project.getSchedulingAlgorithm().addObject(failing);
+			failing.setScheduleConstraint(ConstraintType.Kind.SNET, monday);
+			failing.setDuration(day());
+			project.recalculate();
+			long originalStart = failing.getStart();
+			long originalFinish = failing.getEnd();
+			int transaction = project.fireMultipleTransaction(0, true);
+			try {
+				// An earlier valid change is awaiting the caller's final transaction end.
+				f.predecessor().setDuration(5 * day());
+				f.predecessor().recalculate(this);
+				assertEquals(thursday, f.successor().getStart());
+				assertEquals("failed inside suspended scheduler", assertThrows(IllegalStateException.class,
+					() -> ScheduleService.getInstance().setInterval(this, failing, originalStart, fridayFinish,
+						new ScheduleInterval(originalStart, originalFinish), f.undo().getEditSupport())).getMessage());
+				assertEquals(originalFinish, failing.getEnd());
+				assertEquals(thursday, f.successor().getStart(),
+					"rollback must not resume the enclosing scheduling transaction");
+			} finally {
+				project.fireMultipleTransaction(transaction, false);
+			}
+			assertEquals(fridayFinish, f.predecessor().getEnd());
+			assertEquals(nextMonday, f.successor().getStart(),
+				"the preexisting deferred scheduling request must survive the failed nested command");
+			assertEquals(originalStart, failing.getStart());
+			assertEquals(originalFinish, failing.getEnd());
+			assertFalse(f.undo().canUndo(), "the failed nested command must not add an edit");
+		}
+
 	}
 }

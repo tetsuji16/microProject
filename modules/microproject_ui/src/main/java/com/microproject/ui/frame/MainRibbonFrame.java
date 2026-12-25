@@ -25,9 +25,6 @@ package com.microproject.ui.frame;
 
 import java.awt.Dimension;
 import java.awt.HeadlessException;
-import java.awt.Rectangle;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
@@ -51,21 +48,6 @@ public class MainRibbonFrame extends FlatLafFrame implements FrameHolder{
 	 * Three windows of this height fit above each other on a 1080 pixel high screen (Arrange All).
 	 */
 	public static final Dimension MINIMUM_SIZE = new Dimension(640, 340);
-
-	/**
-	 * Places the window in a tile or cascade step of Arrange. On a small screen such a place is
-	 * narrower or lower than {@link #MINIMUM_SIZE}; the minimum then gives way, or the windows
-	 * would overlap and leave the screen. It returns when the window is large enough again.
-	 */
-	public void setArrangedBounds(Rectangle bounds) {
-		setMinimumSize(minimumSizeFor(bounds.width, bounds.height));
-		setBounds(bounds);
-	}
-
-	static Dimension minimumSizeFor(int width, int height) {
-		return new Dimension(Math.min(MINIMUM_SIZE.width, width), Math.min(MINIMUM_SIZE.height, height));
-	}
-
 	protected GraphicManager graphicManager;
 	private JPanel ribbonPanel;
 	private Runnable windowCloseAction;
@@ -88,14 +70,6 @@ public class MainRibbonFrame extends FlatLafFrame implements FrameHolder{
 		if (Environment.isMac()) setPreferredSize(new Dimension(1280, 768));
 		else setPreferredSize(new Dimension(1024, 768));
 		setMinimumSize(MINIMUM_SIZE);
-		addComponentListener(new ComponentAdapter() {
-			@Override
-			public void componentResized(ComponentEvent e) {
-				if (getWidth() >= MINIMUM_SIZE.width && getHeight() >= MINIMUM_SIZE.height
-						&& !MINIMUM_SIZE.equals(getMinimumSize()))
-					setMinimumSize(MINIMUM_SIZE);
-			}
-		});
 		setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE/*DISPOSE_ON_CLOSE*/);
 		addWindowListener(new WindowAdapter() {
 			public void windowClosing(WindowEvent e) {

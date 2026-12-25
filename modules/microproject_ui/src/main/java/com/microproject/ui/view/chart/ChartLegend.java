@@ -329,27 +329,28 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 
 
 	
-	//	 This class is a custom renderer based
-	//	 on DefaultTreeCellRenderer
-	class TreeRenderer extends DefaultTreeCellRenderer {
+	private class TreeRenderer extends DefaultTreeCellRenderer {
 		private static final long serialVersionUID = 1L;
-		private Icon activeIcon = IconManager.getIcon("greenCircle");	 //$NON-NLS-1$
-		
-		public Component getTreeCellRendererComponent(JTree tree, Object value,
-				boolean selected, boolean expanded, boolean leaf, int row,
-				boolean hasFocus) {
-			// Allow the original renderer to set up the label
-			Component c = super.getTreeCellRendererComponent(tree, value,
-					selected, expanded, leaf, row, hasFocus);
+		private final Icon activeIcon = IconManager.getIcon("greenCircle"); //$NON-NLS-1$
+		private final Icon emptyIcon = activeIcon == null ? null : new EmptyMarker(activeIcon);
 
-			if (selectedResourcesFromTasks.contains( ((GraphicNode)value).getNode().getImpl() )) {
-				setIcon(activeIcon);
-			}
-
-			return c;
+		@Override
+		public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
+				boolean expanded, boolean leaf, int row, boolean hasFocus) {
+			super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus);
+			if (value instanceof GraphicNode node && node.getNode().getImpl() instanceof Resource resource)
+				setIcon(selectedResourcesFromTasks.contains(resource) ? activeIcon : emptyIcon);
+			return this;
 		}
-	} 	
-	
+	}
+
+	// JTree caches a row's size before the task selection changes. Keep the marker slot even when it is empty.
+	private record EmptyMarker(Icon marker) implements Icon {
+		@Override public int getIconWidth() { return marker.getIconWidth(); }
+		@Override public int getIconHeight() { return marker.getIconHeight(); }
+		@Override public void paintIcon(Component c, Graphics g, int x, int y) { }
+	}
+
 	class ListRenderer extends JLabel implements ListCellRenderer<Object> {
 		private static final long serialVersionUID = 1L;
 	   public ListRenderer () {
@@ -444,10 +445,7 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		// from the layout code makes both parts easier to read.
 		initControls();
 		FormLayout layout = new FormLayout("p:grow, 3dlu,100dlu:grow,5dlu, default, 5dlu", // cols //$NON-NLS-1$
-				// The resource graph has no settings below the check box, so its list starts directly there:
-				// the empty rows of the other charts would cost it the height of the last series (#3234).
-				simple ? "p, 3dlu, fill:p:grow, 5dlu" //$NON-NLS-1$
-						: "p, 3dlu, p, 3dlu, p, 3dlu, fill:p:grow, 5dlu"); // rows //$NON-NLS-1$
+				"p, 3dlu, p, 3dlu, p, 3dlu, " + (simple ? "" : "fill:") + "p:grow, 5dlu"); // rows		 //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.
@@ -457,8 +455,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		
 		builder.addLabel(Messages.getString("ChartLegend.ResourceFilter"),		cc.xy  (1,1)); //$NON-NLS-1$
 		builder.add(filterComboBox,		cc.xy  (3,1));
-		builder.add(treeScrollPane,	cc.xywh(1,3,3,simple ? 1 : 5));
-		builder.add(tracesScrollPane, simple ? cc.xy(5,3,CellConstraints.DEFAULT,CellConstraints.TOP) : cc.xy(5,7));
+		builder.add(treeScrollPane,	cc.xywh(1,3,3,5));
+		builder.add(tracesScrollPane		,cc.xy  (5,7));
 		if (simple){
 			builder.add(selectedOnTop,				cc.xy  (5,1));
 		}else{

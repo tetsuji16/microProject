@@ -35,29 +35,27 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.lang.ref.WeakReference;
-import java.util.Collections;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 import javax.swing.AbstractButton;
-import javax.swing.JComponent;
 import javax.swing.JPopupMenu;
 import javax.swing.JRootPane;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
+
+import com.microproject.ui.frame.DocumentFrame;
 
 /**
  * Gives the keyboard focus back to the table or view after a ribbon command was chosen with the mouse, from a button or
  * from a menu, so that the arrow keys work on the selection again. Choosing with the keyboard, selecting a tab and
  * closing a menu with its own button leave the focus alone.
  */
-final class DocumentFocusReturn {
+public final class DocumentFocusReturn {
 	private static final Map<Window, WeakReference<Component>> LAST_DOCUMENT_FOCUS = new WeakHashMap<>();
-	private static final Set<Window> waitingForMenus = Collections.newSetFromMap(new WeakHashMap<>());
 	private static boolean installed;
+	private static WeakReference<AWTEvent> explicitlyOwnedGesture = new WeakReference<>(null);
+	private static WeakReference<Window> explicitOwnerWindow = new WeakReference<>(null);
 
 	private DocumentFocusReturn() {
 	}
@@ -67,7 +65,7 @@ final class DocumentFocusReturn {
 		if (installed) return;
 		installed = true;
 		KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", event -> {
-			if (event.getNewValue() instanceof Component owner && !isRibbonOrBareWindow(owner)) {
+			if (event.getNewValue() instanceof Component owner && isDocumentComponent(owner)) {
 				Window window = SwingUtilities.getWindowAncestor(owner);
 				if (window != null) LAST_DOCUMENT_FOCUS.put(window, new WeakReference<>(owner));
 			}
@@ -100,7 +98,22 @@ final class DocumentFocusReturn {
 	/** The command may still have to run; it may move the focus itself or open a dialog. */
 	private static void returnFocusLater(Component trigger) {
 		Window window = owningWindow(trigger);
-		if (window != null) SwingUtilities.invokeLater(() -> returnFocus(window));
+		AWTEvent gesture = EventQueue.getCurrentEvent();
+		if (window != null) SwingUtilities.invokeLater(() -> {
+			// Some commands deliberately move focus (for example a chart editing mode).
+			// Their own destination must win over every queued generic restoration
+			// from the same physical release, including the closing overflow group.
+			if (gesture != explicitlyOwnedGesture.get() || window != explicitOwnerWindow.get()) returnFocus(window);
+		});
+	}
+
+	/** Declares that this command handles the focus itself, not the generic ribbon fallback. */
+	public static void commandOwnsFocus(Component target) {
+		Window window = SwingUtilities.getWindowAncestor(target);
+		if (window == null) return;
+		explicitOwnerWindow = new WeakReference<>(window);
+		explicitlyOwnedGesture = new WeakReference<>(EventQueue.getCurrentEvent());
+		if (AfterDialog.pending != null && AfterDialog.pending.window == window) AfterDialog.pending.remove();
 	}
 
 	private static void returnFocus(Window window) {
@@ -146,51 +159,29 @@ final class DocumentFocusReturn {
 	}
 
 	private static void requestDocumentFocus(Window window) {
+		if (!window.isShowing() || !window.isFocused()) return;
 		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0) {
-			returnWhenMenusClose(window);
-			return;
-		}
-		if (owner != null && !isRibbonOrBareWindow(owner)) return;
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0
+				|| owner != null && !isRibbonOrBareWindow(owner)) return;
 		WeakReference<Component> remembered = LAST_DOCUMENT_FOCUS.get(window);
 		Component document = remembered == null ? null : remembered.get();
-		if (document != null && document.isShowing() && SwingUtilities.getWindowAncestor(document) == window)
+		if (document != null && document.isShowing() && isDocumentComponent(document)
+				&& SwingUtilities.getWindowAncestor(document) == window)
 			document.requestFocusInWindow();
 	}
 
-	/**
-	 * The menu of a collapsed group stays open after a toggle such as Bold, and closing it with Esc afterwards would leave
-	 * the focus on the ribbon. A click that closes the menu chooses the next place itself; its focus change is still under
-	 * way here and must not be overtaken.
-	 */
-	private static void returnWhenMenusClose(Window window) {
-		if (!waitingForMenus.add(window)) return;
-		MenuSelectionManager menus = MenuSelectionManager.defaultManager();
-		menus.addChangeListener(new ChangeListener() {
-			@Override
-			public void stateChanged(ChangeEvent event) {
-				if (menus.getSelectedPath().length != 0) return;
-				menus.removeChangeListener(this);
-				waitingForMenus.remove(window);
-				if (EventQueue.getCurrentEvent() instanceof KeyEvent)
-					SwingUtilities.invokeLater(() -> requestDocumentFocus(window));
-			}
-		});
+	/** The title-bar search and Backstage controls live outside the document;
+	 * remembering one of them can undo a command's own focus request after a popup closes. */
+	private static boolean isDocumentComponent(Component component) {
+		DocumentFrame frame = component instanceof DocumentFrame document ? document
+			: (DocumentFrame) SwingUtilities.getAncestorOfClass(DocumentFrame.class, component);
+		return frame != null && frame.isActive() && frame.isShowing();
 	}
 
-	static boolean isRibbonOrBareWindow(Component component) {
+	private static boolean isRibbonOrBareWindow(Component component) {
 		return component instanceof Window || component instanceof JRootPane
 			|| SwingUtilities.getAncestorOfClass(ModernRibbonPanel.class, component) != null
-			// The buttons of the title bar, such as Undo, take the focus when a command's button goes away.
-			|| isInWindowChrome(component)
 			|| component instanceof JPopupMenu || SwingUtilities.getAncestorOfClass(JPopupMenu.class, component) != null;
-	}
-
-	private static boolean isInWindowChrome(Component component) {
-		for (Component current = component; current != null; current = current.getParent())
-			if (current instanceof JComponent part && Boolean.TRUE.equals(part.getClientProperty(ModernRibbonPanel.WINDOW_CHROME_PROPERTY)))
-				return true;
-		return false;
 	}
 
 	/** The window of the ribbon, also for a trigger that is itself inside a ribbon menu. */

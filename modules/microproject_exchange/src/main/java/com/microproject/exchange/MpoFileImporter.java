@@ -1173,7 +1173,18 @@ private static void restoreDurationDefaults(Project project, byte[] bytes) throw
 	double daysPerMonth = requiredFiniteDouble(root, "daysPerMonth");
 	int durationEnteredIn = requiredInt(root, "durationEnteredIn");
 	int workUnit = requiredInt(root, "workUnit");
-	project.restoreImportedDurationDefaults(new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit));
+	// New native files store the three whole-number lengths exactly in MSPDI. If another
+	// program edits that header, the edited lengths own all per-time material rates.
+	// Older version-one sidecars without this marker keep their original behavior.
+	DurationDefaults saved = new DurationDefaults(minutesPerDay, minutesPerWeek, daysPerMonth, durationEnteredIn, workUnit);
+	JsonNode headerOwnsLengths = root.get("headerOwnsLengths");
+	if (headerOwnsLengths != null && !headerOwnsLengths.isBoolean())
+		throw new IOException("Invalid mpo duration defaults header ownership");
+	if (headerOwnsLengths != null && headerOwnsLengths.booleanValue()) {
+		DurationDefaults header = project.getDurationDefaults();
+		saved = new DurationDefaults(header.minutesPerDay(), header.minutesPerWeek(), header.daysPerMonth(), durationEnteredIn, workUnit);
+	}
+	project.restoreImportedDurationDefaults(saved);
 }
 
 private static int requiredInt(JsonNode node, String name) throws IOException {
@@ -1289,6 +1300,7 @@ private static double requiredFiniteDouble(JsonNode node, String name) throws IO
 DurationDefaults durationDefaults = project.getDurationDefaults();
 			ObjectNode durationDefaultsNode = JSON.createObjectNode();
 			durationDefaultsNode.put("version", 1);
+			durationDefaultsNode.put("headerOwnsLengths", true);
 			durationDefaultsNode.put("minutesPerDay", durationDefaults.minutesPerDay());
 			durationDefaultsNode.put("minutesPerWeek", durationDefaults.minutesPerWeek());
 			durationDefaultsNode.put("daysPerMonth", durationDefaults.daysPerMonth());

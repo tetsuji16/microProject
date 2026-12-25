@@ -1880,9 +1880,6 @@ class RibbonTabGuiAcceptanceTest {
 			&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
 			"resizing hid the trigger but left the tab menu or its keyboard selection path active");
 		assertTrue(onEdt(mouseRevealedTab::isSelected), "resizing must not activate stale tab menu items");
-		// The extra tabs only stand in for custom tabs. A small screen does not show all of them and the
-		// built-in tabs, so take them away before the built-in tabs must all be directly available again.
-		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of()));
 		GuiAcceptanceSupport.await(() -> UiComponentWalker.flatten(host).stream()
 			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 			.filter(button -> button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String)

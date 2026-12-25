@@ -560,22 +560,43 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				&& button.getName().startsWith("microProjectRibbonTab-")).findFirst().orElseThrow();
 		click(robot, tab);
 		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
-		// On a wide window Bold is on the ribbon itself. On a small screen its group is collapsed, and the
-		// menu of a collapsed group stays open after a toggle, so the user closes it with Esc.
-		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.MAXIMIZED_BOTH));
+		// A large available work area—not a guessed maximized width—determines
+		// whether Bold is directly visible. Keep the native window in NORMAL
+		// state so a delayed maximize/restore cannot overwrite the narrow fixture.
+		Rectangle normalBounds = boundsOnScreen(window);
+		Rectangle workArea = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+		SwingUtilities.invokeAndWait(() -> window.setBounds(workArea));
+		GuiAcceptanceSupport.awaitLaidOut(window, "the wide ribbon did not lay out");
 		robot.waitForIdle();
-		robot.delay(500);
-		click(robot, findVisibleOrOverflowButton(robot, "RibbonBold"));
+		NormalTask companion = taskNamed(project, "Next task");
+		String selectedCell = selectionState(sheet);
+		assertFalse(task.isFontBold());
+		assertFalse(companion.isFontBold());
+		AbstractButton bold = findVisibleOrOverflowButton(robot, "RibbonBold");
+		boolean direct = SwingUtilities.getAncestorOfClass(JPopupMenu.class, bold) == null;
+		verifyPhysicalBold(robot, sheet, task, companion, bold, true, selectedCell, problems);
+		System.out.println("RIBBON_BOLD_LAYOUT wide width=" + window.getWidth() + " direct=" + direct);
+		assertEquals(java.awt.Frame.NORMAL, window.getExtendedState(), "the wide fixture must remain in normal native state");
+		SwingUtilities.invokeAndWait(() -> window.setBounds(workArea.x, workArea.y,
+			MainRibbonFrame.MINIMUM_SIZE.width, Math.min(workArea.height, normalBounds.height)));
+		GuiAcceptanceSupport.await(() -> window.getWidth() == MainRibbonFrame.MINIMUM_SIZE.width,
+			"the window did not narrow to its supported minimum");
+		GuiAcceptanceSupport.awaitLaidOut(window, "the minimum-width ribbon did not lay out");
 		robot.waitForIdle();
-		if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
-			press(robot, KeyEvent.VK_ESCAPE);
-			GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
-				"Esc did not close the menu of the collapsed group");
-		}
-		checkFocus(robot, sheet, "Bold", problems);
-		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.NORMAL));
+		assertEquals(MainRibbonFrame.MINIMUM_SIZE.width, window.getWidth(), "the narrow fixture width must survive layout");
+		assertFalse(showingRibbonCommand("RibbonBold"), "minimum-width fixture must actually collapse the Font group");
+		click(robot, tab);
+		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
+		bold = findVisibleOrOverflowButton(robot, "RibbonBold");
+		assertTrue(SwingUtilities.getAncestorOfClass(JPopupMenu.class, bold) instanceof JPopupMenu popup
+			&& popup.isShowing(), "minimum-width Bold must be reached through the showing collapsed group");
+		verifyPhysicalBold(robot, sheet, task, companion, bold, false, selectedCell, problems);
+		assertEquals(MainRibbonFrame.MINIMUM_SIZE.width, window.getWidth(), "native narrowing must survive the full physical Bold operation");
+		System.out.println("RIBBON_BOLD_LAYOUT narrow width=" + window.getWidth() + " direct=false");
+		SwingUtilities.invokeAndWait(() -> window.setBounds(normalBounds));
+		GuiAcceptanceSupport.await(() -> window.getWidth() == normalBounds.width,
+			"the window did not restore its ordinary width");
 		robot.waitForIdle();
-		robot.delay(500);
 		applyPhysicalMoreColors(robot, "RibbonFontColor", 0x336699);
 		checkFocus(robot, sheet, "More Colors", problems);
 
@@ -610,6 +631,52 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(List.of(), problems);
 	}
 
+	/** Verify the live Button, not a guessed screen width or a detached Action. */
+	private void verifyPhysicalBold(Robot robot, SpreadSheet sheet, NormalTask task, NormalTask companion,
+			AbstractButton bold, boolean expectedBold, String selectedCell, List<String> problems) throws Exception {
+		JPopupMenu overflow = (JPopupMenu) SwingUtilities.getAncestorOfClass(JPopupMenu.class, bold);
+		AbstractButton opener = overflow == null ? null : (AbstractButton) overflow.getInvoker();
+		if (overflow != null) {
+			assertTrue(overflow.isShowing() && java.util.Arrays.asList(
+				MenuSelectionManager.defaultManager().getSelectedPath()).contains(overflow),
+				"the Font popup must genuinely be open before Bold");
+		}
+		GuiAcceptanceSupport.await(bold::isEnabled, "Bold is disabled for a single selected task");
+		click(robot, bold);
+		GuiAcceptanceSupport.await(() -> task.isFontBold() == expectedBold,
+			"the physical Bold click did not change the selected task");
+		assertFalse(companion.isFontBold(), "Bold changed an unselected task");
+		assertFalse(renderedTaskNameCell(sheet, companion).getFont().isBold(),
+			"Bold leaked into an unselected rendered task name");
+		assertEquals(expectedBold, renderedTaskNameCell(sheet, task).getFont().isBold(),
+			"the task name renderer did not reflect Bold");
+		assertEquals(selectedCell, selectionState(sheet), "Bold changed the selected task-table cell");
+		assertEquals(expectedBold, bold.isSelected(), "the live Bold toggle did not reflect its task");
+		if (overflow == null) {
+			assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length,
+				"the direct Bold command must not open a menu");
+			checkFocus(robot, sheet, "Direct Bold", problems);
+		} else {
+			// RibbonBandFactory deliberately keeps toggle controls in the responsive
+			// group open so they can be chosen repeatedly. Closing the same opener
+			// is a navigation gesture, not another command (DocumentFocusReturn).
+			assertTrue(overflow.isShowing() && java.util.Arrays.asList(
+				MenuSelectionManager.defaultManager().getSelectedPath()).contains(overflow),
+				"the same collapsed Font group must stay open after Bold");
+			assertNotNull(opener);
+			click(robot, opener);
+			GuiAcceptanceSupport.await(() -> !overflow.isShowing()
+				&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+				"clicking the same Font group twice did not close it");
+			assertEquals(expectedBold, task.isFontBold(), "closing the group unexpectedly toggled Bold");
+			assertEquals(selectedCell, selectionState(sheet), "closing the group changed the selected task");
+			checkFocus(robot, opener, "Collapsed Font group closed by its own opener", problems);
+			click(robot, cellOnScreen(sheet, rowForTask(sheet, task), nameColumn(sheet)));
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "physical click did not restore table focus after closing Bold");
+			assertEquals(selectedCell, selectionState(sheet), "returning to the selected cell changed the selection");
+		}
+	}
+
 	private static Dialog showingDialog() {
 		return java.util.Arrays.stream(Window.getWindows()).filter(Dialog.class::isInstance).map(Dialog.class::cast)
 			.filter(Dialog::isShowing).findFirst().orElse(null);
@@ -621,10 +688,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(() -> {
 			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 			if (owner != expected) problems.add(step + ": the focus is on "
-				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName() + " \""
-					+ (owner instanceof AbstractButton button ? button.getText() + "/" + button.getActionCommand() : "")
-					+ "\" in " + SwingUtilities.getAncestorOfClass(JPopupMenu.class, owner))
-				+ ", open menus " + MenuSelectionManager.defaultManager().getSelectedPath().length);
+				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
 		});
 	}
 
@@ -3460,12 +3524,21 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	@Test
 	void robotBottomViewSelectionRemainsVisibleUntilExplicitNoSubWindow() throws Exception {
+		checkBottomViewSelectionAndLegend(1600, 700, false);
+	}
+
+	@Test
+	void robotResourceGraphFitsCompactPaneAndKeepsManualDivider() throws Exception {
+		checkBottomViewSelectionAndLegend(819, 576, true);
+	}
+
+	private void checkBottomViewSelectionAndLegend(int width, int height, boolean checkManualDivider) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
 		previousNewLook = Environment.isNewLook();
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
 		showProject(task.getOwningProject());
-		SwingUtilities.invokeAndWait(() -> window.setSize(1600, 700));
+		SwingUtilities.invokeAndWait(() -> window.setSize(width, height));
 		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null,
 			"bottom-view test window did not become visible");
 
@@ -3518,7 +3591,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(darkSeriesPaint, chart.getChart().getXYPlot().getRenderer(0).getSeriesPaint(0),
 			"returning to dark theme changed the selected resource's series styling");
 		awaitResourceGraphPixels(robot, chart, FlatUiSupport.dataSurfaceBackground());
-		captureResourceGraph(robot, chart, "issue-1777-resource-graph-dark-open.png");
+		assertResourceGraphAllocatedInk(robot, chart);
+		captureResourceGraph(robot, chart, (checkManualDivider ? "compact-" : "") + "issue-1777-resource-graph-dark-open.png");
 
 		AbstractButton details = findShowingButtonByCommand("RibbonDetails");
 		click(robot, details);
@@ -3538,7 +3612,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			.filter(TimeChartPanel.class::isInstance).map(TimeChartPanel.class::cast).findFirst().orElseThrow();
 		assertResourceGraphTheme(reopenedChart);
 		boolean selectedAfterSameThemeReopen = isResourceSelected(manager.getCurrentFrame().getHistogramView(), resource);
-		captureResourceGraph(robot, reopenedChart, "issue-1777-resource-graph-dark-reopened.png");
+		captureResourceGraph(robot, reopenedChart, (checkManualDivider ? "compact-" : "") + "issue-1777-resource-graph-dark-reopened.png");
 
 		click(robot, details);
 		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getActiveBottomView() == null
@@ -3563,8 +3637,68 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		awaitResourceGraphPixels(robot, switchedReopenedChart, FlatUiSupport.dataSurfaceBackground());
 		assertEquals(selectedAfterSameThemeReopen, isResourceSelected(manager.getCurrentFrame().getHistogramView(), resource),
 			"switching themes while the chart was closed changed resource selection across reopen");
-		captureResourceGraph(robot, switchedReopenedChart, "issue-1777-resource-graph-light-reopened.png");
+		captureResourceGraph(robot, switchedReopenedChart, (checkManualDivider ? "compact-" : "") + "issue-1777-resource-graph-light-reopened.png");
+		if (checkManualDivider)
+			checkResourceGraphManualAndSavedDivider(robot, manager.getCurrentFrame());
 		ThemeManager.applyTheme(wasDark);
+	}
+
+	/** Even an intentionally short resource legend remains scrollable; layout must not undo the user's divider. */
+	private void checkResourceGraphManualAndSavedDivider(Robot robot, DocumentFrame frame) throws Exception {
+		var split = frame.getMainView();
+		var graph = frame.getHistogramView();
+		var divider = new java.util.concurrent.atomic.AtomicReference<Component>();
+		var originalLocation = new java.util.concurrent.atomic.AtomicInteger();
+		var moveBy = new java.util.concurrent.atomic.AtomicInteger();
+		SwingUtilities.invokeAndWait(() -> {
+			originalLocation.set(split.getDividerLocation());
+			assertTrue(graph.getHeight() <= split.getHeight() / 2 + split.getDividerSize(),
+					"opening the graph must leave the main view at least half of the workspace");
+			divider.set(((javax.swing.plaf.basic.BasicSplitPaneUI) split.getUI()).getDivider());
+			moveBy.set(Math.min(graph.getHeight() / 2, split.getMaximumDividerLocation() - originalLocation.get()));
+			assertTrue(moveBy.get() > 24, "fixture must permit shrinking the bottom pane");
+		});
+		Rectangle dividerBounds = boundsOnScreen(divider.get());
+		int x = dividerBounds.x + dividerBounds.width * 3 / 4;
+		int y = dividerBounds.y + dividerBounds.height / 2;
+		robot.mouseMove(x, y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		for (int step = 1; step <= 8; step++)
+			robot.mouseMove(x, y + moveBy.get() * step / 8);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> split.getDividerLocation() > originalLocation.get() + 24,
+				"physical divider drag must shrink the resource graph");
+		int chosen = split.getDividerLocation();
+		var legendPane = graph.getLeftScrollPane();
+		GuiAcceptanceSupport.await(() -> legendPane.getVerticalScrollBar().isShowing(),
+				"a manually reduced legend must have a vertical scroll fallback");
+		Rectangle scrollBounds = boundsOnScreen(legendPane.getVerticalScrollBar());
+		robot.mouseMove(scrollBounds.x + scrollBounds.width / 2, scrollBounds.y + scrollBounds.height / 2);
+		robot.mouseWheel(12);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> legendPane.getVerticalScrollBar().getValue() > 0,
+				"the visible legend scrollbar must scroll");
+		SwingUtilities.invokeAndWait(() -> {
+			var last = UiComponentWalker.flatten(graph).stream().filter(javax.swing.JList.class::isInstance)
+					.map(javax.swing.JList.class::cast)
+					.filter(list -> java.util.stream.IntStream.range(0, list.getModel().getSize())
+							.anyMatch(row -> list.getModel().getElementAt(row) == Item.OVERALLOCATED_FILTERED))
+					.findFirst().orElseThrow();
+			int index = java.util.stream.IntStream.range(0, last.getModel().getSize())
+					.filter(row -> last.getModel().getElementAt(row) == Item.OVERALLOCATED_FILTERED).findFirst().orElseThrow();
+			assertTrue(last.getVisibleRect().contains(last.getCellBounds(index, index)),
+					"scrolling the short pane must reveal the complete final overallocation row");
+		});
+		ThemeManager.applyTheme(true);
+		assertEquals(chosen, split.getDividerLocation(), "theme change must not overwrite the manually chosen divider");
+		var saved = new java.util.concurrent.atomic.AtomicReference<DocumentFrame.Workspace>();
+		SwingUtilities.invokeAndWait(() -> {
+			saved.set((DocumentFrame.Workspace) frame.createWorkspace(0));
+			split.setDividerLocation(originalLocation.get());
+			frame.restoreWorkspace(saved.get(), 0);
+		});
+		assertEquals(chosen, frame.getMainView().getDividerLocation(), "workspace restoration must preserve the user's short pane");
 	}
 
 	private static boolean isResourceSelected(ChartView graph, Resource resource) {
@@ -3618,6 +3752,41 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			throw new AssertionError(wrong.getMessage() + "; most common color: " + found.get(), wrong);
 		}
 	}
+
+	/** At least one actual allocated bar must remain painted within the visible data area. */
+	private static void assertResourceGraphAllocatedInk(Robot robot, TimeChartPanel chart) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			var probe = com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt(() -> {
+				var colors = new java.util.HashSet<Integer>();
+				var plot = chart.getChart().getXYPlot();
+				for (int d = 0; d < plot.getDatasetCount(); d++) {
+					var dataset = plot.getDataset(d);
+					var renderer = plot.getRenderer(d);
+					if (dataset == null || renderer == null) continue;
+					for (int series = 0; series < dataset.getSeriesCount(); series++) {
+						Object key = dataset.getSeriesKey(series);
+						if ((Item.ALLOCATED_FILTERED.name().equals(key) || Item.ALLOCATED_RESOURCE.name().equals(key))
+								&& renderer.getItemPaint(series, 0) instanceof Color paint)
+							colors.add(paint.getRGB());
+					}
+				}
+				var area = chart.getScreenDataArea();
+				Rectangle region = area == null ? new Rectangle() : area.getBounds().intersection(chart.getVisibleRect());
+				Point origin = chart.getLocationOnScreen();
+				region.translate(origin.x, origin.y);
+				return new GraphInkProbe(region, colors);
+			});
+			if (probe.area().width < 5 || probe.area().height < 5 || probe.colors().isEmpty()) return false;
+			BufferedImage pixels = robot.createScreenCapture(probe.area());
+			int painted = 0;
+			for (int y = 0; y < pixels.getHeight(); y++)
+				for (int x = 0; x < pixels.getWidth(); x++)
+					if (probe.colors().contains(pixels.getRGB(x, y)) && ++painted >= 4) return true;
+			return false;
+		}, "the actual Resource Graph plot must contain allocated bar ink");
+	}
+
+	private record GraphInkProbe(Rectangle area, java.util.Set<Integer> colors) { }
 
 	/** The legend must name every series, the overallocation line included, without cutting off a row (#3068). */
 	private static void assertResourceGraphLegendFullyVisible(TimeChartPanel chart) throws Exception {
@@ -6886,10 +7055,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		});
 		click(robot, hide);
-		String expectedWarning = Messages.format("Collaboration.TaskNotChangedLocked", target.getName(), "robot lock test");
-		GuiAcceptanceSupport.await(() -> findDialogContainingText(expectedWarning) != null,
-				"locked Hide did not report the collaboration rejection to the user");
-		Dialog lockWarning = findDialogContainingText(expectedWarning);
+		Dialog lockWarning = awaitTaskLockWarning(target, "robot lock test");
 		assertFalse(target.isHiddenTask(), "a collaborator-locked task must remain unchanged after Hide rejection");
 		assertTrue(isTaskVisible(sheet, target) && isTaskVisibleInGantt(gantt, target),
 				"a rejected Hide must preserve both table and Gantt rows");
@@ -7328,11 +7494,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(isTaskVisible(sheet, target) && isTaskVisibleInGantt(gantt, target),
 			"a collaboration-locked Indent shortcut changed the table or Gantt projection");
 		assertFalse(undo.canUndo(), "a collaboration-locked Indent shortcut created an undo edit");
-		String expectedWarning = Messages.format("Collaboration.TaskNotChangedLocked", target.getName(),
-				"robot shortcut lock");
-		GuiAcceptanceSupport.await(() -> findDialogContainingText(expectedWarning) != null,
-				"the hierarchy shortcut lock rejection was not reported to the user");
-		Dialog lockWarning = findDialogContainingText(expectedWarning);
+		Dialog lockWarning = awaitTaskLockWarning(target, "robot shortcut lock");
 		press(robot, KeyEvent.VK_ENTER);
 		GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(),
 			"the hierarchy shortcut lock warning did not close after Enter");
@@ -7599,6 +7761,152 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void ribbonLinkBusyWarningPreservesExistingEdgeAndRetries(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(new SwingAlertPresenter());
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("busy-link-acceptance", undo), undo);
+		project.initialize(false, false);
+		NormalTask existingFrom = project.createScriptedTask();
+		existingFrom.setName("Existing source");
+		NormalTask existingTo = project.createScriptedTask();
+		existingTo.setName("Existing destination");
+		NormalTask predecessor = project.createScriptedTask();
+		predecessor.setName("Busy link source");
+		NormalTask successor = project.createScriptedTask();
+		successor.setName("Busy link destination");
+		Dependency existing = DependencyService.getInstance().newDependency(existingFrom, existingTo, DependencyType.FS, 0L, this);
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "busy-link task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		Gantt gantt = manager.getCurrentFrame().getGanttView().getGantt();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, predecessor), nameColumn(sheet));
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, rowForTask(sheet, successor), nameColumn(sheet)));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).equals(List.of(predecessor, successor)),
+			"physical Shift-click did not select exactly the intended busy-link pair");
+		String originalSelection = selectionState(sheet);
+		assertEquals(1, gantt.getModel().getCache().getEdgesSize(), "fixture must render one unrelated existing edge");
+		Path lockDocument = folder.resolve("busy-link.mpo");
+		try (var out = Files.newOutputStream(lockDocument)) {
+			assertTrue(new MpoFileImporter().saveProject(project, out));
+		}
+		var editor = new CollaborationSession(project, lockDocument.toString(), "busy link editor");
+		var originalSession = project.getCollaborationSession();
+		project.setCollaborationSession(editor);
+		// CollaborationMetadataStore's .json sidecar has a sibling .lock marker. Hold an
+		// actual OS file lock on this isolated fixture, as its EDT contention test does.
+		Path sidecar = Path.of(editor.getSidecarFileName());
+		Path marker = sidecar.resolveSibling(sidecar.getFileName().toString().replaceFirst("\\.json$", ".lock"));
+		assertNotEquals(sidecar, marker);
+		boolean dirtyBefore = project.isDirty();
+		long[] datesBefore = {predecessor.getStart(), predecessor.getEnd(), successor.getStart(), successor.getEnd(),
+			existingFrom.getStart(), existingFrom.getEnd(), existingTo.getStart(), existingTo.getEnd()};
+		try (var warnings = new OwnedWarningCounter(window)) {
+			try (var channel = java.nio.channels.FileChannel.open(marker,
+					java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+				 var held = channel.tryLock()) {
+				assertNotNull(held, "a real OS metadata lock must be held by the test");
+				AbstractButton link = findVisibleOrOverflowButton(robot, "RibbonLink");
+				GuiAcceptanceSupport.await(link::isEnabled, "Link must be enabled before metadata contention");
+				var previous = manager.getLastRibbonCommandResult();
+				click(robot, link);
+				Dialog warning = awaitVisibleCollaborationWarning(switch (Locale.getDefault().getLanguage()) {
+					case "ja" -> "共同作業のロックが使用中のため、変更できませんでした。もう一度実行してください。";
+					case "en" -> "The change was not made because the collaboration lock is busy. Please try again.";
+					default -> com.microproject.i18n.Messages.getString("Collaboration.LockBusy");
+				});
+				DialogScreenshotArtifacts.captureScreen(boundsOnScreen(warning), "ribbon-link-busy-warning");
+				assertTrue(previous != manager.getLastRibbonCommandResult(), "busy Link must publish a new command outcome");
+				assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status());
+				assertEquals("collaboration-lock-denied", manager.getLastRibbonCommandResult().reason());
+				assertTrue(successor.getPredecessorList().isEmpty(), "busy Link must not create a dependency");
+				assertSame(existing, existingTo.getPredecessorList().iterator().next(), "busy Link changed the existing dependency");
+				assertEquals(1, gantt.getModel().getCache().getEdgesSize());
+				assertArrayEquals(datesBefore, new long[] {predecessor.getStart(), predecessor.getEnd(), successor.getStart(),
+					successor.getEnd(), existingFrom.getStart(), existingFrom.getEnd(), existingTo.getStart(), existingTo.getEnd()});
+				assertFalse(undo.canUndo(), "busy Link must not create an undo edit");
+				assertEquals(dirtyBefore, project.isDirty());
+				assertEquals(originalSelection, selectionState(sheet));
+				assertTrue(editor.getLocalLocks().isEmpty(), "busy Link must not leave a borrowed task lease");
+				press(robot, KeyEvent.VK_ENTER);
+				GuiAcceptanceSupport.await(() -> !warning.isShowing(), "Enter did not acknowledge the real busy warning");
+				GuiAcceptanceSupport.await(sheet::isFocusOwner, "the table did not regain focus after the busy warning");
+				assertEquals(originalSelection, selectionState(sheet));
+				assertEquals(1, warnings.count(), "one rejected Link must open exactly one busy warning");
+			}
+			AbstractButton retry = findVisibleOrOverflowButton(robot, "RibbonLink");
+			GuiAcceptanceSupport.await(retry::isEnabled, "Link remained disabled after the OS lock was released");
+			click(robot, retry);
+			GuiAcceptanceSupport.await(() -> successor.getPredecessorList().size() == 1
+				&& gantt.getModel().getCache().getEdgesSize() == 2, "releasing contention must allow the same physical Link to succeed");
+			assertSame(existing, existingTo.getPredecessorList().iterator().next());
+			assertSame(predecessor, ((Dependency) successor.getPredecessorList().iterator().next()).getPredecessor());
+			assertEquals(java.util.Set.of(predecessor.getUniqueId(), successor.getUniqueId()), editor.getLocalLocks());
+			assertEquals(1, warnings.count(), "successful retry must not open another warning");
+		} finally {
+			project.setCollaborationSession(originalSession);
+			editor.stop();
+		}
+		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> successor.getPredecessorList().isEmpty()
+			&& gantt.getModel().getCache().getEdgesSize() == 1, "one Undo must remove only the retried link");
+		assertSame(existing, existingTo.getPredecessorList().iterator().next());
+		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> successor.getPredecessorList().size() == 1
+			&& gantt.getModel().getCache().getEdgesSize() == 2, "one Redo must restore only the retried link");
+		assertSame(existing, existingTo.getPredecessorList().iterator().next());
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		MpoFileImporter importer = new MpoFileImporter();
+		assertTrue(importer.saveProject(project, saved), "the successful retry and unrelated edge must save");
+		Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		for (String[] edge : new String[][] { {"Existing source", "Existing destination"}, {"Busy link source", "Busy link destination"} }) {
+			NormalTask reloadedTarget = taskNamed(reopened, edge[1]);
+			assertEquals(1, reloadedTarget.getPredecessorList().size(), "MPO reopen must retain exactly one intended edge for " + edge[1]);
+			Dependency reloadedEdge = (Dependency) reloadedTarget.getPredecessorList().iterator().next();
+			assertEquals(edge[0], ((Task) reloadedEdge.getPredecessor()).getName());
+			assertEquals(DependencyType.Kind.FS, reloadedEdge.getDependencyKind());
+			assertEquals(0L, reloadedEdge.getLag());
+		}
+	}
+
+	/** Count actual newly opened owned warning windows; detach even on a failed test. */
+	private static final class OwnedWarningCounter implements AutoCloseable {
+		private final java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
+		private final java.awt.event.AWTEventListener listener;
+
+		OwnedWarningCounter(Window owner) {
+			listener = event -> {
+				if (event instanceof java.awt.event.WindowEvent opening
+						&& opening.getID() == java.awt.event.WindowEvent.WINDOW_OPENED
+						&& opening.getWindow() instanceof javax.swing.JDialog dialog && dialog.getOwner() == owner
+						&& UiComponentWalker.flatten(dialog).stream().anyMatch(component ->
+							component instanceof JOptionPane pane && pane.getMessageType() == JOptionPane.WARNING_MESSAGE))
+					count.incrementAndGet();
+			};
+			Toolkit.getDefaultToolkit().addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+		}
+
+		int count() { return count.get(); }
+
+		@Override public void close() { Toolkit.getDefaultToolkit().removeAWTEventListener(listener); }
+	}
+
+	@Test
 	void linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
@@ -7653,6 +7961,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(linkOverflow[0] != null && linkOverflow[0].isShowing(),
 				"Ribbon Link must be obtained from the visible Task overflow popup");
 		String selectionBeforeLinkDispatch = spreadSheetSelectionDiagnostics(sheet);
+		String selectedBeforeRefusal = selectionState(sheet);
+		long[] datesBeforeRefusal = {predecessor.getStart(), predecessor.getEnd(), successor.getStart(), successor.getEnd()};
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -7666,21 +7976,27 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var originalSession = project.getCollaborationSession();
 		RibbonCommandResult previousLinkOutcome;
 		AbstractButton retryLink;
+		var warningCounter = new OwnedWarningCounter(window);
 		try {
 			project.setCollaborationSession(editor);
 			assertTrue(peer.tryAcquireTaskLock(successor), "a separate editor must own the successor before Link");
 			assertEquals("robot link lock test", editor.describeLockOwner(successor));
 			previousLinkOutcome = manager.getLastRibbonCommandResult();
+			boolean dirtyBeforeRefusal = project.isDirty();
+			Dialog lockWarning;
 			click(robot, link);
 			try {
-				GuiAcceptanceSupport.await(() -> findDialogContainingText("locked by robot link lock test") != null,
-					"the Ribbon Link route did not show the collaboration lock rejection");
+				lockWarning = awaitTaskLockWarning(successor, "robot link lock test");
 			} catch (AssertionError failure) {
 				throw new AssertionError(failure.getMessage() + "; " + linkLockFailureDiagnostics(link, linkOverflow[0],
 					predecessor, successor, gantt, undo, previousLinkOutcome, editor, peer)
 					+ "; selectionBeforeLinkDispatch=" + selectionBeforeLinkDispatch, failure);
 			}
-			Dialog lockWarning = findDialogContainingText("locked by robot link lock test");
+			DialogScreenshotArtifacts.captureScreen(boundsOnScreen(lockWarning), "ribbon-link-task-lock-warning");
+			assertEquals(selectedBeforeRefusal, selectionState(sheet), "a lock rejection must preserve the active range");
+			assertArrayEquals(datesBeforeRefusal, new long[] {predecessor.getStart(), predecessor.getEnd(), successor.getStart(), successor.getEnd()},
+				"a lock rejection must not change scheduling dates");
+			assertEquals(dirtyBeforeRefusal, project.isDirty(), "a lock rejection must preserve document dirty state");
 			assertTrue(successor.getPredecessorList().isEmpty(), "a lock-rejected Ribbon Link must not mutate dependencies");
 			assertEquals(0, gantt.getModel().getCache().getEdgesSize(), "a lock-rejected Ribbon Link must not add a Gantt edge");
 			assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status(),
@@ -7691,6 +8007,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			assertTrue(editor.getLocalLocks().isEmpty(), "rejection must release any borrowed endpoint");
 			press(robot, KeyEvent.VK_ENTER);
 			GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(), "the Ribbon Link lock warning did not close after Enter");
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "the task table did not regain focus after acknowledging the Link warning");
+			assertEquals(selectedBeforeRefusal, selectionState(sheet), "warning acknowledgement changed the active range");
+			assertEquals(1, warningCounter.count(), "one rejected Link must open exactly one warning");
 			peer.stop(); // Retry through the same active editor session after the real owner releases its lease.
 			// The modal warning can close the original overflow. Reopen it as a user would,
 			// rather than clicking an enabled but detached button from the first popup.
@@ -7709,6 +8028,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			assertEquals(java.util.Set.of(predecessor.getUniqueId(), successor.getUniqueId()), editor.getLocalLocks(),
 				"the successful retry must keep the leases for the newly linked endpoints");
 		} finally {
+			warningCounter.close();
 			project.setCollaborationSession(originalSession);
 			try { editor.stop(); } finally { peer.stop(); }
 		}
@@ -10640,18 +10960,61 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return graphicNode != null && graphicNode.isCollapsed();
 	}
 
+	/** Wait for and independently identify the physically visible localized warning. */
+	private Dialog awaitTaskLockWarning(Task target, String lockOwner) throws Exception {
+		String expected = switch (Locale.getDefault().getLanguage()) {
+			case "ja" -> "タスク「" + target.getName() + "」は" + lockOwner + "がロックしているため、変更できませんでした。";
+			case "en" -> "Task “" + target.getName() + "” was not changed because it is locked by " + lockOwner + ".";
+			default -> com.microproject.i18n.Messages.format("Collaboration.TaskNotChangedLocked", target.getName(), lockOwner);
+		};
+		return awaitVisibleCollaborationWarning(expected);
+	}
+
+	private Dialog awaitVisibleCollaborationWarning(String expected) throws Exception {
+		Dialog[] result = new Dialog[1];
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				SwingUtilities.invokeAndWait(() -> {
+					for (Window candidate : Window.getWindows()) {
+						if (!(candidate instanceof javax.swing.JDialog dialog) || !dialog.isShowing()
+								|| dialog.getOwner() != window || !dialog.isModal()
+								|| KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() != dialog)
+							continue;
+						for (Component component : UiComponentWalker.flatten(dialog)) {
+							if (!(component instanceof JOptionPane pane) || !pane.isShowing()
+									|| pane.getMessageType() != JOptionPane.WARNING_MESSAGE
+									|| !expected.equals(pane.getMessage())) continue;
+							String visibleText = UiComponentWalker.flatten(pane).stream()
+								.filter(JLabel.class::isInstance).map(JLabel.class::cast)
+								.filter(label -> label.isShowing() && !label.getVisibleRect().isEmpty()
+									&& label.getText() != null)
+								.map(JLabel::getText).reduce("", (a, b) -> a + " " + b)
+								.replaceAll("(?i)<br\\s*/?>", " ").replaceAll("<[^>]+>", " ")
+								.replaceAll("\\s+", " ").trim();
+							AbstractButton ok = dialog.getRootPane().getDefaultButton();
+							if (visibleText.contains(expected) && ok != null && ok.isShowing() && ok.isEnabled()) {
+								result[0] = dialog;
+								System.out.println("TASK_LOCK_WARNING_VISIBLE: " + visibleText);
+								return;
+							}
+						}
+					}
+				});
+			} catch (Exception failure) {
+				throw new AssertionError("Could not inspect the actual collaboration warning on the EDT", failure);
+			}
+			return result[0] != null;
+		}, "collaboration rejection did not show the expected localized warning and real OK button: " + expected);
+		return result[0];
+	}
+
 	private static Dialog findDialogContainingText(String expected) {
 		for (Window candidate : Window.getWindows()) {
 			if (candidate instanceof Dialog dialog && dialog.isShowing()
-					// The option pane wraps a long message at its spaces, which joins the lines without them.
-				&& withoutSpaces(componentText(dialog)).contains(withoutSpaces(expected)))
+					&& componentText(dialog).contains(expected))
 				return dialog;
 		}
 		return null;
-	}
-
-	private static String withoutSpaces(String text) {
-		return text.replaceAll("\\s+", "");
 	}
 
 	private static String componentText(java.awt.Container container) {
