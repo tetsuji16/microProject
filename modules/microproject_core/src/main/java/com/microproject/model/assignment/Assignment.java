@@ -3021,6 +3021,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 					setPercentComplete(0);
 					return;
 				}
+				// No date holds more than the work, so an edit to that much actual work raises the work and finishes it
+				// (#3299). A file that is still loading keeps its own values.
+				if (workValue > work() && isInitialized()) {
+					// Work added to a finished assignment comes on top of the old total, so reopen it first.
+					if (getPercentComplete() >= 1.0D)
+						setPercentComplete(0);
+					Assignment.this.setWork(workValue, null);
+					setStop(getEnd());
+					return;
+				}
 				long date = ReverseQuery.getDateAtValue(WORK, Assignment.this, workValue, false);
 				setStop(date);
 			}
