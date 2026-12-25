@@ -171,11 +171,7 @@ class MpoAssignmentValuesRoundTripTest {
 		finished.setCostRateIndex(4);
 		Assignment just = add(project, "just started", 9L, 2.0D / 7.0D);
 		just.setActualStart(just.getStart());
-		ResourceImpl material = resource(project, "material", 300L);
-		material.setResourceType(ResourceType.MATERIAL);
-		for (int table = 0; table < 5; table++)
-			((CostRate) material.getCostRateTable(table).getList().getFirst())
-				.setStandardRate(new Rate((table + 1) * 2.5D, TimeUnit.NON_TEMPORAL));
+		ResourceImpl material = resource(project, "material", 300L, ResourceType.MATERIAL);
 		NormalTask materialTask = task(project, "material task", 10L);
 		Assignment quantity = AssignmentService.getInstance().newAssignment(materialTask, material, 7.0D, 0L, this);
 		quantity.setRate(new Rate(7.0D, TimeUnit.NON_TEMPORAL));
@@ -204,12 +200,19 @@ class MpoAssignmentValuesRoundTripTest {
 	}
 
 	private static ResourceImpl resource(Project project, String name, long id) {
+		return resource(project, name, id, ResourceType.WORK);
+	}
+
+	private static ResourceImpl resource(Project project, String name, long id, int type) {
 		ResourceImpl resource = project.getResourcePool().newResourceInstance();
 		resource.setName(name);
 		resource.setUniqueId(322500L + id);
+		resource.setResourceType(type);
 		for (int table = 0; table < 5; table++) {
 			CostRate rate = (CostRate) resource.getCostRateTable(table).getList().getFirst();
-			rate.setStandardRate(new Rate((table + 1) * (10.1234567D + id % 7) / HOUR, TimeUnit.HOURS));
+			rate.setStandardRate(type == ResourceType.MATERIAL
+				? new Rate((table + 1) * 2.5D, TimeUnit.NON_TEMPORAL)
+				: new Rate((table + 1) * (10.1234567D + id % 7) / HOUR, TimeUnit.HOURS));
 			rate.setCostPerUse(table * 3.125D);
 		}
 		return resource;
