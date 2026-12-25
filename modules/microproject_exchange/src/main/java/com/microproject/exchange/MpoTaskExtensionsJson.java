@@ -366,7 +366,7 @@ final class MpoTaskExtensionsJson {
 		for (Object value : resource.getAvailabilityTable().getList()) {
 			double maximum = ((Availability) value).getMaximumUnits();
 			// Whole hundredths of a percent survive MSPDI as they are.
-			if (Double.isFinite(maximum) && maximum != Math.rint(maximum * 10_000.0D) / 10_000.0D) {
+			if (Double.isFinite(maximum) && Double.compare(maximum, Math.rint(maximum * 10_000.0D) / 10_000.0D) != 0) {
 				if (units == null) units = node.putObject("maximumUnits");
 				units.put(Integer.toString(row), maximum);
 			}
