@@ -48,6 +48,7 @@ import javax.swing.JTabbedPane;
 
 import javax.swing.JSpinner;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 
@@ -82,6 +83,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final JList<Resource> resources;
 	private final ChangeTableModel changes = new ChangeTableModel();
 	private final JTable table = new JTable(changes);
+	private final UnresolvedPanel unresolved = new UnresolvedPanel();
 	private final JLabel inputSummary;
 	private final JLabel status = new JLabel(" ");
 	private final JButton apply = new JButton(UsabilityStrings.text("leveling.apply"));
@@ -123,8 +125,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		bufferPercent.setValue(Integer.valueOf((int) Math.round(workingSettings.getBufferFraction() * 100D)));
 		order.setSelectedItem(workingSettings.getLevelingOrder());
 		sensitivity.setSelectedItem(workingSettings.getSensitivity());
-		sensitivity.setRenderer((list, value, index, selected, focus) -> new javax.swing.DefaultListCellRenderer().getListCellRendererComponent(
-			list, UsabilityStrings.text("leveling.sensitivity." + value.name().toLowerCase(java.util.Locale.ROOT)), index, selected, focus));
+		order.setRenderer(enumRenderer("leveling.order."));
+		sensitivity.setRenderer(enumRenderer("leveling.sensitivity."));
 		slackOnly.setSelected(workingSettings.isOnlyWithinAvailableSlack());
 		allowSplits.setSelected(workingSettings.isAllowTaskSplits());
 		levelAssignments.setSelected(workingSettings.isLevelAssignments());
@@ -135,6 +137,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			.filter(value -> !value.getAssignments().isEmpty())
 			.toList();
 		resources = new JList<>(resourceList.toArray(Resource[]::new));
+		resources.setVisibleRowCount(3);
 		resources.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 		if (!resourceList.isEmpty()) {
 			resources.setSelectionInterval(0, resourceList.size() - 1);
@@ -143,6 +146,12 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		buildUi();
 		preview();
 		installPreviewInvalidation();
+	}
+
+	/** Shows the bundle label {@code prefix + name} of a combo box value instead of its enum name. */
+	static <E extends Enum<E>> javax.swing.ListCellRenderer<E> enumRenderer(String prefix) {
+		return (list, value, index, selected, focus) -> new javax.swing.DefaultListCellRenderer().getListCellRendererComponent(
+			list, UsabilityStrings.text(prefix + value.name().toLowerCase(java.util.Locale.ROOT)), index, selected, focus);
 	}
 
 	// The spinner model is not updated while the user types. Never silently revert
@@ -198,6 +207,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private void invalidatePreview() {
 		currentPlan = null;
 		changes.setPlan(null);
+		unresolved.setPlan(null);
 		criticalChainGraph.setAnalysis(null);
 		criticalChainBufferChart.setAnalysis(null, false);
 		apply.setEnabled(false);
@@ -206,7 +216,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 
 	private void buildUi() {
 		FlatUiSupport.styleDialogRoot(getRootPane());
-		JPanel options = new JPanel(new GridBagLayout());
+		JPanel options = new OptionsPanel();
 		options.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 		GridBagConstraints constraints = new GridBagConstraints();
 		constraints.gridx = 0;
@@ -251,13 +261,27 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		constraints.gridwidth = 2;
 		constraints.weighty = 1;
 		constraints.fill = GridBagConstraints.BOTH;
-		options.add(new JScrollPane(resources), constraints);
+		options.add(resourceScopePanel(), constraints);
 
 		table.setAutoCreateRowSorter(true);
 		table.setFillsViewportHeight(true);
-		JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, options, new JScrollPane(table));
+		leaveTableWithTab(table);
+		// The two date columns need the most room.
+		int[] widths = { 90, 125, 125, 55, 75 };
+		for (int column = 0; column < widths.length; column++)
+			table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
+		JPanel results = new JPanel(new BorderLayout(0, 6));
+		results.add(new JScrollPane(table), BorderLayout.CENTER);
+		results.add(unresolved, BorderLayout.SOUTH);
+		// The column scrolls when the dialog is too short, so no option or resource disappears.
+		JScrollPane optionsScroll = new JScrollPane(options, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		optionsScroll.setBorder(BorderFactory.createEmptyBorder());
+		optionsScroll.getVerticalScrollBar().setUnitIncrement(16);
+		JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, optionsScroll, results);
 		split.setResizeWeight(0.25D);
-		split.setDividerLocation(230);
+		// Wide enough for the longest option label, with room for the scroll bar.
+		split.setDividerLocation(options.getPreferredSize().width + optionsScroll.getVerticalScrollBar().getPreferredSize().width);
 
 		JButton preview = new JButton(UsabilityStrings.text("leveling.preview"));
 		preview.addActionListener(event -> preview());
@@ -299,7 +323,48 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		add(south, BorderLayout.SOUTH);
 		// A fixed 900x520 would be wider than the usable area of a 1024x768 screen at 125% or 150%,
 		// which pushes the bottom-right action row off the screen; the shared sizing keeps it on it.
-		DialogSizing.applyInitialSize(this, new Dimension(660, 420), new Dimension(900, 520), getOwner());
+		// Narrower than this the change table cuts off its dates and the option column its labels.
+		DialogSizing.applyInitialSize(this, new Dimension(900, 420), new Dimension(900, 520), getOwner());
+	}
+
+	private JPanel resourceScopePanel() {
+		JLabel heading = new JLabel(UsabilityStrings.text("leveling.scope"));
+		heading.setLabelFor(resources);
+		JTextArea help = wrappingText();
+		help.setText(UsabilityStrings.text("leveling.scopeHelp"));
+		help.setFocusable(false);
+		resources.getAccessibleContext().setAccessibleDescription(help.getText());
+		JPanel header = new JPanel(new BorderLayout(0, 2));
+		header.add(heading, BorderLayout.NORTH);
+		header.add(help, BorderLayout.CENTER);
+		JPanel panel = new JPanel(new BorderLayout(0, 2));
+		panel.add(header, BorderLayout.NORTH);
+		panel.add(new JScrollPane(resources), BorderLayout.CENTER);
+		return panel;
+	}
+
+	/** Label-like text that wraps instead of being cut off at the edge. */
+	private static JTextArea wrappingText() {
+		JTextArea text = new JTextArea();
+		text.setLineWrap(true);
+		text.setWrapStyleWord(true);
+		text.setEditable(false);
+		text.setOpaque(false);
+		text.setBorder(BorderFactory.createEmptyBorder());
+		text.setFont(javax.swing.UIManager.getFont("Label.font"));
+		return text;
+	}
+
+	/** Read-only tables must not trap the focus: Tab moves on instead of walking the cells. */
+	private static void leaveTableWithTab(JTable table) {
+		table.getActionMap().put("selectNextColumnCell", new javax.swing.AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(java.awt.event.ActionEvent event) { table.transferFocus(); }
+		});
+		table.getActionMap().put("selectPreviousColumnCell", new javax.swing.AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(java.awt.event.ActionEvent event) { table.transferFocusBackward(); }
+		});
 	}
 
 	private void preview() {
@@ -335,6 +400,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		criticalChainBufferChart.setAnalysis(analysis, ccpm.isSelected());
 		currentPlan = analysis.levelingPlan();
 		changes.setPlan(currentPlan);
+		unresolved.setPlan(currentPlan);
 		if (isEmptyCcpmPlan()) {
 			showEmptyCcpmGuidance();
 			return;
@@ -409,7 +475,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 		if (!currentPlan.isComplete()) {
 			int answer = PopupDialogSupport.showConfirmDialog(this,
-				UsabilityStrings.text("leveling.partial"),
+				MessageFormat.format(UsabilityStrings.text("leveling.partial"), currentPlan.unresolved().size()),
 				UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 			if (answer != JOptionPane.YES_OPTION) {
 				return;
@@ -441,6 +507,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private void showDuplicateTaskIdentityWarning() {
 		currentPlan = null;
 		changes.setPlan(null);
+		unresolved.setPlan(null);
 		criticalChainGraph.setAnalysis(null);
 		criticalChainBufferChart.setAnalysis(null, false);
 		apply.setEnabled(false);
@@ -458,6 +525,123 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		ccpm.setSelected(false);
 		workingSettings.setEnabled(false);
 		preview();
+	}
+
+	/** The option column: as wide as its viewport, and as tall unless it needs to scroll. */
+	private static final class OptionsPanel extends JPanel implements javax.swing.Scrollable {
+		private static final long serialVersionUID = 1L;
+
+		OptionsPanel() {
+			super(new GridBagLayout());
+		}
+
+		@Override public Dimension getPreferredScrollableViewportSize() {
+			return getPreferredSize();
+		}
+
+		@Override public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+			return 16;
+		}
+
+		@Override public int getScrollableBlockIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+			return visible.height;
+		}
+
+		@Override public boolean getScrollableTracksViewportWidth() {
+			return true;
+		}
+
+		@Override public boolean getScrollableTracksViewportHeight() {
+			return getParent() != null && getParent().getHeight() >= getPreferredSize().height;
+		}
+	}
+
+	/** The conflicts the preview leaves unresolved; hidden when there are none. */
+	static final class UnresolvedPanel extends JPanel {
+		private static final long serialVersionUID = 1L;
+		private static final int VISIBLE_ROWS = 5;
+		final JLabel heading = new JLabel();
+		final UnresolvedTableModel model = new UnresolvedTableModel();
+		final JTable table = new JTable(model) {
+			private static final long serialVersionUID = 1L;
+
+			/** Grows each row until its wrapped reason fits the current column width. */
+			@Override public void doLayout() {
+				super.doLayout();
+				int column = convertColumnIndexToView(UnresolvedTableModel.REASON_COLUMN);
+				for (int row = 0; row < getRowCount(); row++) {
+					java.awt.Component cell = prepareRenderer(getCellRenderer(row, column), row, column);
+					cell.setSize(getCellRect(row, column, false).width, Short.MAX_VALUE);
+					int height = Math.max(getRowHeight(), cell.getPreferredSize().height);
+					if (height != getRowHeight(row)) setRowHeight(row, height);
+				}
+			}
+		};
+
+		UnresolvedPanel() {
+			super(new BorderLayout(0, 2));
+			table.setAutoCreateRowSorter(true);
+			table.setFillsViewportHeight(true);
+			leaveTableWithTab(table);
+			javax.swing.table.TableColumn reason = table.getColumnModel().getColumn(UnresolvedTableModel.REASON_COLUMN);
+			reason.setPreferredWidth(220);
+			JTextArea text = wrappingText();
+			text.setBorder(BorderFactory.createEmptyBorder(1, 4, 1, 4));
+			reason.setCellRenderer((owner, value, selected, focus, row, column) -> {
+				text.setText(String.valueOf(value));
+				text.setOpaque(selected);
+				text.setForeground(selected ? owner.getSelectionForeground() : owner.getForeground());
+				text.setBackground(selected ? owner.getSelectionBackground() : owner.getBackground());
+				return text;
+			});
+			heading.setLabelFor(table);
+			add(heading, BorderLayout.NORTH);
+			add(new JScrollPane(table), BorderLayout.CENTER);
+			setPlan(null);
+		}
+
+		void setPlan(ResourceLevelingService.Plan plan) {
+			model.setConflicts(plan == null ? List.of() : plan.unresolved());
+			heading.setText(MessageFormat.format(UsabilityStrings.text("leveling.unresolvedHeading"), model.getRowCount()));
+			table.getAccessibleContext().setAccessibleName(heading.getText());
+			table.setPreferredScrollableViewportSize(new Dimension(320, VISIBLE_ROWS * table.getRowHeight()));
+			setVisible(model.getRowCount() > 0);
+			revalidate();
+		}
+	}
+
+	static final class UnresolvedTableModel extends AbstractTableModel {
+		private static final long serialVersionUID = 1L;
+		static final int REASON_COLUMN = 2;
+		private static final String[] COLUMN_KEYS = { "common.resource", "common.task", "leveling.conflictReason" };
+		/** Rows keep the resource and task objects, not only their names. */
+		private List<ResourceLevelingService.Conflict> rows = List.of();
+
+		void setConflicts(List<ResourceLevelingService.Conflict> conflicts) {
+			rows = List.copyOf(conflicts);
+			fireTableDataChanged();
+		}
+
+		@Override public int getRowCount() {
+			return rows.size();
+		}
+
+		@Override public int getColumnCount() {
+			return COLUMN_KEYS.length;
+		}
+
+		@Override public String getColumnName(int column) {
+			return UsabilityStrings.text(COLUMN_KEYS[column]);
+		}
+
+		@Override public Object getValueAt(int row, int column) {
+			ResourceLevelingService.Conflict conflict = rows.get(row);
+			return switch (column) {
+				case 0 -> conflict.resource() == null ? "\u2014" : conflict.resource().getName();
+				case 1 -> conflict.task() == null ? "\u2014" : conflict.task().getName();
+				default -> UsabilityStrings.conflictReason(conflict.reason());
+			};
+		}
 	}
 
 	static final class ChangeTableModel extends AbstractTableModel {
