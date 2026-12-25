@@ -654,7 +654,8 @@ public final class CriticalChainService {
 		return finish == Long.MIN_VALUE ? project.getEnd() : finish;
 	}
 
-	private record BufferAssignment(long duration, double percentComplete) { }
+	/** Working time of one assignment, so nights, weekends and another assignment's progress never count (#3351). */
+	private record BufferAssignment(long work, long actualWork) { }
 	private record ResourceBufferInput(long id, List<BufferAssignment> assignments) {
 		ResourceBufferInput { assignments = List.copyOf(assignments); }
 	}
@@ -667,10 +668,8 @@ public final class CriticalChainService {
 			long consumed = 0L;
 			for (BufferAssignment assignment : resource.assignments()) {
 				if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
-				long duration = assignment.duration();
-				planned = Math.addExact(planned, duration);
-				long remaining = Math.max(0L, Math.round(duration * Math.max(0D, 1D - assignment.percentComplete())));
-				consumed = Math.addExact(consumed, Math.max(0L, duration - remaining));
+				planned = Math.addExact(planned, assignment.work());
+				consumed = Math.addExact(consumed, Math.min(assignment.work(), assignment.actualWork()));
 			}
 			long plannedBuffer = scaled(planned, fraction);
 			long consumedBuffer = Math.min(plannedBuffer, scaled(consumed, fraction));
@@ -702,6 +701,8 @@ public final class CriticalChainService {
 		List<List<ResourceInterval>> groups = new ArrayList<>(resources.size());
 		List<ResourceBufferInput> buffers = new ArrayList<>(resources.size());
 		for (Resource resource : resources) {
+			// Material and cost resources are not occupied in time; leveling leaves them out too (#3351, #3352).
+			if (!resource.isLabor()) continue;
 			List<ResourceInterval> intervals = new ArrayList<>(resource.getAssignments().size());
 			List<BufferAssignment> bufferAssignments = new ArrayList<>(resource.getAssignments().size());
 			for (Object value : resource.getAssignments()) {
@@ -716,7 +717,8 @@ public final class CriticalChainService {
 				}
 				long start = originalStart(task, changes);
 				long duration = Math.max(0L, assignment.getEnd() - assignment.getStart());
-				bufferAssignments.add(new BufferAssignment(duration, task.getPercentComplete()));
+				bufferAssignments.add(new BufferAssignment(Math.max(0L, Duration.millis(assignment.getWork(null))),
+					Math.max(0L, Duration.millis(assignment.getActualWork(null)))));
 				ResourceInterval interval = assignmentIntervals.get(assignment);
 				if (interval == null) {
 					interval = new ResourceInterval(index.intValue(), task.getUniqueId(), start, start + duration);

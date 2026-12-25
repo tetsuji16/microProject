@@ -21,8 +21,10 @@ import java.io.ObjectOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import com.microproject.datatype.Duration;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.calendar.WorkDay;
@@ -33,6 +35,7 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
@@ -732,6 +735,54 @@ class CriticalChainServiceTest {
 		fixture.project.getUndoController().undo();
 		assertNotNull(service.findBaseline(fixture.project));
 		assertEquals(originalEnd, service.findBaseline(fixture.project).projectFinishMillis());
+	}
+
+	/** Planned and used resource buffer come from work, whether or not a weekend lies inside the dates (#3351). */
+	@ParameterizedTest
+	@ValueSource(strings = { "2030-06-03", "2030-06-07" })
+	void resourceBufferCountsWorkNotCalendarTime(String startDay) {
+		Fixture fixture = fixture();
+		NormalTask task = datedTask(fixture, startDay, "two days");
+		task.setDuration(16L * HOUR);
+		var assignment = AssignmentService.getInstance().newAssignment(task, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+		assignment.setActualWork(8L * HOUR, null);
+		fixture.project().recalculate();
+
+		assertResourceBuffer(fixture, fixture.resource(), 8L * HOUR, 4L * HOUR);
+	}
+
+	/** Each resource is charged with its own progress; units reduce work, and material has no time buffer (#3351). */
+	@Test
+	void resourceBufferUsesEachAssignmentsOwnWorkAndProgress() {
+		Fixture fixture = fixture();
+		ResourceImpl second = fixture.resource().getResourcePool().newResourceInstance();
+		second.setName("second");
+		ResourceImpl material = fixture.resource().getResourcePool().newResourceInstance();
+		material.setName("material");
+		material.setResourceType(ResourceType.MATERIAL);
+		NormalTask task = datedTask(fixture, "2030-06-03", "shared");
+		var first = AssignmentService.getInstance().newAssignment(task, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(task, material, 1D, 0L, this);
+		NormalTask partTime = datedTask(fixture, "2030-06-03", "part time");
+		AssignmentService.getInstance().newAssignment(partTime, second, 0.5D, 0L, this);
+		fixture.project().recalculate();
+		first.setActualWork(first.getWork(null), null);
+		fixture.project().recalculate();
+		long partWork = Duration.millis(partTime.getWork(null));
+
+		assertResourceBuffer(fixture, fixture.resource(), 4L * HOUR, 4L * HOUR);
+		assertResourceBuffer(fixture, second, partWork / 2, 0L);
+		assertFalse(new CriticalChainService().preview(fixture.project(), List.of(material))
+			.resourceBuffers().containsKey(Long.valueOf(material.getUniqueId())));
+	}
+
+	private void assertResourceBuffer(Fixture fixture, ResourceImpl resource, long planned, long consumed) {
+		CriticalChainService.Buffer buffer = new CriticalChainService().preview(fixture.project(), List.of(resource))
+			.resourceBuffers().get(Long.valueOf(resource.getUniqueId()));
+		assertEquals(planned, buffer.plannedMillis(), "planned");
+		assertEquals(consumed, buffer.consumedMillis(), "consumed");
+		assertEquals(planned - consumed, buffer.remainingMillis(), "remaining");
 	}
 
 	private Fixture fixture() {
