@@ -89,6 +89,7 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.key.HasKeyImpl;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.schedule.BarClosure;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.schedule.Schedule;
@@ -2982,11 +2983,41 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				double percentWorkComplete = totalWork == 0L ? 0.0D : ((double) workValue) / totalWork;
 				updateAssignmentPercentComplete(percentWorkComplete);
 			} else {
-				long  date = ReverseQuery.getDateAtValue(WORK, this, workValue, false);
-				setStop(date);
+				// The finished assignments give the duration progress, so the earlier one is not put back.
+				importedPercentComplete = null;
+				importedPercentWorkComplete = null;
+				raiseWorkToActualWork(workValue, totalWork);
+				return;
 			}
 		}
 		setImportedPercentComplete(durationPercentComplete);
+	}
+
+	/** Shares actual work above the work among the work assignments, which raises their work to it (#3299). */
+	private void raiseWorkToActualWork(long actualWork, long totalWork) {
+		List<Assignment> workAssignments = new ArrayList<>();
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (assignment.getResource().getResourceTypeKind() == ResourceType.Kind.WORK)
+				workAssignments.add(assignment);
+		}
+		long assigned = 0L;
+		long[] shares = new long[workAssignments.size()];
+		for (int index = 0; index < shares.length; index++) {
+			long work = Duration.millis(workAssignments.get(index).getWork(null));
+			shares[index] = totalWork == 0L ? actualWork / shares.length
+				: (long) (actualWork * ((double) work / totalWork));
+			assigned += shares[index];
+		}
+		// The remainder of the truncation goes to the first assignment that takes a share.
+		for (int index = 0; index < shares.length; index++)
+			if (shares[index] > 0L || totalWork == 0L) {
+				shares[index] += actualWork - assigned;
+				break;
+			}
+		for (int index = 0; index < shares.length; index++)
+			if (shares[index] > 0L)
+				workAssignments.get(index).setActualWork(shares[index], null);
 	}
 
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {

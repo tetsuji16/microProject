@@ -98,6 +98,10 @@ public class MpxAssignmentConverter {
 			sourceActualWork -= actualOvertime;
 			sourceRemainingWork -= overtime - actualOvertime;
 		}
+		// More actual work than work raises the work, as an edit does; setting it on the smaller work would
+		// discard the progress (#3299). Timephased contours are checked against their own rows instead.
+		if (!customWorkContour && sourceActualWork > sourceWork)
+			sourceWork = Math.addExact(sourceActualWork, sourceRemainingWork);
 		CustomWorkPlan customWorkPlan = customWorkContour
 				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
 		// The plan has checked that its actual and remaining rows add up to Work exactly.
