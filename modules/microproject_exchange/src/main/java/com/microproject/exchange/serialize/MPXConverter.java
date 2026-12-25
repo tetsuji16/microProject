@@ -564,7 +564,8 @@ public class MPXConverter {
 	/** The MSPDI units of a material assignment: its quantity, or the quantity per unit of time. */
 	static double materialUnits(Assignment source) {
 		return isConsumptionPerTime(source)
-			? source.getUnits() * Duration.timeUnitFactor(source.getRate().getTimeUnit()) : source.getUnits();
+			? source.getUnits() * Duration.timeUnitFactor(source.getRate().getTimeUnit(), source.getProject().getDurationDefaults())
+			: source.getUnits();
 	}
 
 	private static void toMpxFixedMaterial(Assignment source, ResourceAssignment target) {

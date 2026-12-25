@@ -390,14 +390,18 @@ class MaterialMpoRoundTripTest {
 		byte[] verified = Files.readAllBytes(original);
 
 		Assignment assignment = assignment(task(project), MATERIAL);
-		// A cost per use that is not a number cannot be written.
-		((com.microproject.model.resource.ResourceImpl) assignment.getResource()).setCostPerUse(Double.NaN);
+		// A material resource has no overtime, so a rate for it has nowhere to go.
+		assertThrows(IllegalArgumentException.class,
+			() -> assignment.getResource().setOvertimeRate(new Rate(5.0D, TimeUnit.NON_TEMPORAL)));
+		// Simulate corrupt internal/legacy state by bypassing the validated edit boundary;
+		// the writer must still fail closed and keep the previous bytes.
+		assignment.getResource().getOvertimeRate().setValue(5.0D);
 		Path fresh = dir.resolve("unsupported.mpo");
 		for (Path destination : List.of(original, fresh)) {
 			IOException failure = assertThrows(IOException.class, () -> save(project, destination));
 			Throwable cause = failure;
 			while (cause.getCause() != null) cause = cause.getCause();
-			assertEquals("MPO cannot preserve this material cost per use", cause.getMessage());
+			assertEquals("MPO cannot preserve this material cost rate", cause.getMessage());
 		}
 		assertArrayEquals(verified, Files.readAllBytes(original));
 		assertFalse(Files.exists(fresh));
@@ -405,6 +409,66 @@ class MaterialMpoRoundTripTest {
 			assertEquals(List.of(original), files.toList(), "no stage or lock remains");
 		}
 		assertFalse(assignment(task(open(original)), MATERIAL).isTemporal());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"OvertimeRate", "StandardRateFormat"})
+	void invalidNativeMaterialRatesFailBeforeModelExposure(String field, @TempDir Path dir) throws Exception {
+		Project project = laborProject();
+		addMaterial(project, 12.34D);
+		Path original = dir.resolve("valid.mpo");
+		save(project, original);
+		byte[] verified = Files.readAllBytes(original);
+		var entries = new java.util.LinkedHashMap<String, byte[]>();
+		try (ZipFile zip = new ZipFile(original.toFile())) {
+			var all = zip.entries();
+			while (all.hasMoreElements()) {
+				var entry = all.nextElement();
+				try (var input = zip.getInputStream(entry)) { entries.put(entry.getName(), input.readAllBytes()); }
+			}
+		}
+		byte[] xml = entries.get("content.xml");
+		var document = MspdiProjectBoundary.parseSecureDocument(xml);
+		String ns = document.getDocumentElement().getNamespaceURI();
+		Element material = null;
+		var resources = document.getElementsByTagNameNS(ns, "Resource");
+		for (int index = 0; index < resources.getLength(); index++) {
+			var resource = (Element) resources.item(index);
+			if (MATERIAL.equals(xmlValue(resource, ns, "Name"))) material = resource;
+		}
+		assertNotNull(material);
+		var node = material.getElementsByTagNameNS(ns, field).item(0);
+		if (node == null && field.equals("OvertimeRate")) {
+			// A valid material snapshot omits its zero, so insert the invalid legacy field.
+			node = document.createElementNS(ns, field);
+			material.appendChild(node);
+		}
+		assertNotNull(node, field);
+		node.setTextContent(field.equals("OvertimeRate") ? "5" : "2");
+		var output = new java.io.ByteArrayOutputStream();
+		javax.xml.transform.TransformerFactory.newInstance().newTransformer().transform(
+			new javax.xml.transform.dom.DOMSource(document), new javax.xml.transform.stream.StreamResult(output));
+		byte[] altered = output.toByteArray();
+		String oldHash = MpoFileImporter.sha256(xml), newHash = MpoFileImporter.sha256(altered);
+		String manifest = new String(entries.get("META-INF/manifest.xml"), java.nio.charset.StandardCharsets.UTF_8);
+		assertTrue(manifest.contains(oldHash));
+		entries.put("content.xml", altered);
+		entries.put("META-INF/manifest.xml", manifest.replace(oldHash, newHash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Path invalid = dir.resolve("invalid.mpo");
+		try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(invalid))) {
+			for (var entry : entries.entrySet()) {
+				zip.putNextEntry(new java.util.zip.ZipEntry(entry.getKey()));
+				zip.write(entry.getValue()); zip.closeEntry();
+			}
+		}
+		byte[] bad = Files.readAllBytes(invalid);
+		Exception failure = assertThrows(Exception.class, () -> open(invalid));
+		Throwable cause = failure;
+		while (cause.getCause() != null) cause = cause.getCause();
+		assertEquals(field.equals("OvertimeRate") ? "MPO material overtime rates are not supported" : "MPO material rate must be per unit", cause.getMessage());
+		assertArrayEquals(bad, Files.readAllBytes(invalid));
+		assertArrayEquals(verified, Files.readAllBytes(original));
+		assertEquals(12.34D, assignment(task(open(original)), MATERIAL).getResource().getStandardRate().getValue());
 	}
 
 	private static void assertNativeXml(Path archive, double unitPrice) throws Exception {

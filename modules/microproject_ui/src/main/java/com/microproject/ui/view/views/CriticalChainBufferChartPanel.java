@@ -11,6 +11,7 @@ import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Path2D;
@@ -309,6 +310,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 		List<CriticalChainBufferHistory.Point> points = renderPoints(history);
 		if (points.isEmpty()) return;
 		g.setColor(isDark() ? MicroProjectTheme.tokens().accentColor() : new Color(34, 94, 168));
+		Stroke oldStroke = g.getStroke();
 		g.setStroke(new BasicStroke(2f));
 		CriticalChainBufferHistory.Point previous = null;
 		for (CriticalChainBufferHistory.Point point : points) {
@@ -326,6 +328,7 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 			g.setColor(textColor());
 			g.drawString(Math.round(point.progressPercent()) + "% / " + Math.round(point.consumptionPercent()) + "%", x + 8, y - 8);
 		}
+		g.setStroke(oldStroke);
 	}
 
 	private void drawSelection(Graphics2D g, int width, int height) {

@@ -27,6 +27,8 @@ import com.microproject.persistence.PodFormatIdentifiers;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -125,6 +127,158 @@ public class PodRoundTripTest {
 		assertArrayEquals(maskCurrentDate(java.util.Arrays.copyOfRange(baseline, baselineSerializedEnd, baseline.length)),
 			maskCurrentDate(java.util.Arrays.copyOfRange(withPertState, pertSerializedEnd, withPertState.length)),
 			"adding transient PERT state must not change the embedded MSPDI payload");
+	}
+
+	@Test
+	void frozenPodMaterialRateWithLegacyOvertimeCanBeExplicitlyClearedAndMigrated() throws Exception {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("legacy rates", undo);
+		pool.setLocal(true);
+		Project source = Project.createProject(pool, undo);
+		source.initialize(false, false);
+		source.setMaster(true);
+		Resource resource = pool.createScriptedResource();
+		resource.setName("Legacy material");
+		resource.setResourceTypeKind(ResourceType.Kind.MATERIAL);
+		resource.setStandardRate(new Rate(9.75D, TimeUnit.NON_TEMPORAL));
+		var dated = (com.microproject.model.costing.CostRate) resource.getCostRateTable(4).getList().getFirst();
+		dated.setStandardRate(new Rate(17.25D, TimeUnit.NON_TEMPORAL));
+		// Deliberately construct raw values that the frozen POD format historically accepted.
+		// No product write path is added; this fixture uses the existing test serializer.
+		resource.getStandardRate().setValue(2D / 3_600_000D);
+		resource.getStandardRate().setTimeUnit(TimeUnit.HOURS);
+		resource.getOvertimeRate().setValue(5D);
+		dated.getOvertimeRate().setValue(7D / 3_600_000D);
+		dated.getOvertimeRate().setTimeUnit(TimeUnit.HOURS);
+		File legacy = Files.createTempFile("legacy-material-rate-", ".pod").toFile();
+		try {
+			savePodFile(source, legacy);
+			byte[] original = Files.readAllBytes(legacy.toPath());
+			Project project = load(legacy);
+			Resource restored = ResourcePool.findResourceByName("Legacy material", project.getResourcePool());
+			assertNotNull(restored);
+			var restoredRow = (com.microproject.model.costing.CostRate) restored.getCostRateTable(4).getList().getFirst();
+			assertEquals(new Rate(2D / 3_600_000D, TimeUnit.HOURS), restored.getStandardRate());
+			assertEquals(new Rate(5D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			assertEquals(new Rate(7D / 3_600_000D, TimeUnit.HOURS), restoredRow.getOvertimeRate());
+			assertThrows(IllegalArgumentException.class, () -> restored.setResourceTypeKind(ResourceType.Kind.WORK));
+			assertEquals(ResourceType.Kind.MATERIAL, restored.getResourceTypeKind());
+			assertEquals(new Rate(5D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			var overtime = com.microproject.configuration.Configuration.getFieldFromId("Field.overtimeRate");
+			var standard = com.microproject.configuration.Configuration.getFieldFromId("Field.standardRate");
+			assertFalse(overtime.isHidden(restored, null));
+			assertFalse(overtime.isReadOnly(restored, null));
+			assertFalse(overtime.isHidden(restoredRow, null));
+			assertFalse(overtime.isReadOnly(restoredRow, null));
+			assertTrue(standard.getText(restored, null).contains("/"));
+			assertThrows(com.microproject.field.FieldParseException.class, () -> overtime.setText(restored, "6", null));
+			assertThrows(com.microproject.field.FieldParseException.class, () -> overtime.setText(restoredRow, "8", null));
+			assertEquals(new Rate(5D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			assertEquals(new Rate(7D / 3_600_000D, TimeUnit.HOURS), restoredRow.getOvertimeRate());
+			// Exercise the actual resource outline + cost-table model (the latter has no
+			// local Undo controller), not a direct setter that cannot post an edit.
+			var ownerPool = project.getResourcePool();
+			ownerPool.addProject(project);
+			project.setFileName(legacy.getAbsolutePath());
+			var sharerUndo = new DataFactoryUndoController();
+			var sharer = Project.createProject(ResourcePool.createRourcePool("legacy sharer", sharerUndo), sharerUndo);
+			sharer.initialize(false, false);
+			com.microproject.model.resource.SharedResourcePoolService.getInstance().share(sharer, project,
+				com.microproject.model.resource.SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			var history = project.getUndoController();
+			org.junit.jupiter.api.Assertions.assertSame(history, ownerPool.getUndoController());
+			var resourceModel = ownerPool.getResourceOutline();
+			resourceModel.setUndoController(history);
+			var resourceNode = resourceModel.search(restored);
+			assertNotNull(resourceNode);
+			var rowModel = com.microproject.node.model.NodeModelFactory.getInstance().createNodeModelFromCollection(
+				restored.getCostRateTable(4).getList(), restored.getCostRateTable(4));
+			var rowNode = rowModel.search(restoredRow);
+			assertNotNull(rowNode);
+			assertTrue(rowModel.getUndoController() == null);
+			project.markSaved(); sharer.markSaved(); history.clear();
+			long revision = project.getMutationState().revision(), sharerRevision = sharer.getMutationState().revision();
+			resourceModel.setFieldValue(overtime, resourceNode, this, new Rate(0D, TimeUnit.NON_TEMPORAL),
+				null, NodeModel.NORMAL);
+			assertTrue(overtime.isReadOnly(restored, null));
+			assertTrue(overtime.isHidden(restored, null));
+			assertTrue(history.canUndo());
+			history.undo();
+			assertEquals(new Rate(5D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			assertFalse(overtime.isReadOnly(restored, null));
+			assertTrue(history.canRedo());
+			history.redo();
+			assertEquals(new Rate(0D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			assertTrue(project.isDirty() || project.isGroupDirty());
+			assertTrue(sharer.isDirty() || sharer.isGroupDirty());
+			assertTrue(project.getMutationState().revision() > revision);
+			assertTrue(sharer.getMutationState().revision() > sharerRevision);
+			// A hostile out-of-band raw mutation cannot move the history cursor.
+			var step = history.nextEdit(true);
+			long changedRevision = project.getMutationState().revision();
+			restored.getOvertimeRate().setValue(1D);
+			history.undo();
+			assertEquals(1D, restored.getOvertimeRate().getValue());
+			org.junit.jupiter.api.Assertions.assertSame(step, history.nextEdit(true));
+			assertEquals(changedRevision, project.getMutationState().revision());
+			restored.getOvertimeRate().setValue(0D);
+			history.undo();
+			assertEquals(new Rate(5D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			assertFalse(overtime.isReadOnly(restored, null));
+			assertFalse(overtime.isHidden(restored, null));
+			assertTrue(history.canRedo());
+			history.redo();
+			assertEquals(new Rate(0D, TimeUnit.NON_TEMPORAL), restored.getOvertimeRate());
+			assertTrue(overtime.isReadOnly(restored, null));
+
+			rowModel.setFieldValue(overtime, rowNode, this, new Rate(0D, TimeUnit.NON_TEMPORAL),
+				null, NodeModel.NORMAL);
+			assertTrue(overtime.isReadOnly(restoredRow, null));
+			assertTrue(overtime.isHidden(restoredRow, null));
+			history.undo();
+			assertEquals(new Rate(7D / 3_600_000D, TimeUnit.HOURS), restoredRow.getOvertimeRate());
+			assertFalse(overtime.isReadOnly(restoredRow, null));
+			assertFalse(overtime.isHidden(restoredRow, null));
+			history.redo();
+			assertEquals(new Rate(0D, TimeUnit.NON_TEMPORAL), restoredRow.getOvertimeRate());
+			assertTrue(overtime.isReadOnly(restoredRow, null));
+
+			resourceModel.setFieldValue(standard, resourceNode, this, new Rate(9.75D, TimeUnit.NON_TEMPORAL),
+				null, NodeModel.NORMAL);
+			assertEquals(new Rate(9.75D, TimeUnit.NON_TEMPORAL), restored.getStandardRate());
+			history.undo();
+			assertEquals(new Rate(2D / 3_600_000D, TimeUnit.HOURS), restored.getStandardRate());
+			history.redo();
+			assertEquals(new Rate(9.75D, TimeUnit.NON_TEMPORAL), restored.getStandardRate());
+			assertEquals(new Rate(17.25D, TimeUnit.NON_TEMPORAL), restoredRow.getStandardRate());
+			var mpo = new ByteArrayOutputStream();
+			assertTrue(new MpoFileImporter().saveProject(project, mpo));
+			var reader = new MpoFileImporter();
+			reader.setProjectFactory(ProjectFactory.getInstance());
+			Project migrated = reader.loadProject(new ByteArrayInputStream(mpo.toByteArray()));
+			Resource fixed = ResourcePool.findResourceByName("Legacy material", migrated.getResourcePool());
+			assertNotNull(fixed);
+			assertEquals(restored.getStandardRate(), fixed.getStandardRate());
+			assertEquals(new Rate(0D, TimeUnit.NON_TEMPORAL), fixed.getOvertimeRate());
+			var fixedRow = (com.microproject.model.costing.CostRate) fixed.getCostRateTable(4).getList().getFirst();
+			assertEquals(restoredRow.getStandardRate(), fixedRow.getStandardRate());
+			assertEquals(new Rate(0D, TimeUnit.NON_TEMPORAL), fixedRow.getOvertimeRate());
+			var target = Files.createTempFile("repaired-material-", ".mpo");
+			try {
+				Files.write(target, mpo.toByteArray());
+				byte[] valid = Files.readAllBytes(target);
+				history.undo();
+				assertEquals(new Rate(2D / 3_600_000D, TimeUnit.HOURS), restored.getStandardRate());
+				var writer = new MpoFileImporter(); writer.setProject(project); writer.setFileName(target.toString());
+				assertThrows(Exception.class, writer::exportFile);
+				assertArrayEquals(valid, Files.readAllBytes(target));
+				history.redo();
+				assertEquals(new Rate(9.75D, TimeUnit.NON_TEMPORAL), restored.getStandardRate());
+			} finally { Files.deleteIfExists(target); }
+			assertArrayEquals(original, Files.readAllBytes(legacy.toPath()), "the original frozen file is never rewritten");
+		} finally {
+			Files.deleteIfExists(legacy.toPath());
+		}
 	}
 
 	private static void savePodFile(Project project, File target) throws Exception {

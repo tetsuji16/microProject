@@ -45,6 +45,20 @@ import com.microproject.model.task.Task;
 
 
 public final class TaskSchedule implements Cloneable {
+	// A directly authored interval edit has already placed its bars. Propagate
+	// those resolved dates in this synchronous calculation, not a new constraint.
+	// The scope ends before another edit, a lazy late pass, or Undo compensation.
+	private static final ScopedValue<Task> RESOLVED_INTERVAL_SOURCE = ScopedValue.newInstance();
+
+	public static void withResolvedIntervalSource(Task source, Runnable calculation) {
+		ScopedValue.where(RESOLVED_INTERVAL_SOURCE, source).run(calculation);
+	}
+
+	private boolean isResolvedIntervalSource(CalculationContext context) {
+		return context.forward && RESOLVED_INTERVAL_SOURCE.isBound() && RESOLVED_INTERVAL_SOURCE.get() == task
+			&& (context.assign || context.pass == 0);
+	}
+
 	private static final Logger logger = Logger.getLogger(TaskSchedule.class.getName());
 	public enum Kind {
 		CURRENT(0), EARLY(-1), LATE(1);
@@ -364,7 +378,7 @@ public final class TaskSchedule implements Cloneable {
 			boolean reverseScheduled = task.isReverseScheduled();
 			
 			// if not just calculating early dates, check if reverse scheduled
-			if (!context.earlyOnly && reverseScheduled) {
+			if (!context.earlyOnly && reverseScheduled && !isResolvedIntervalSource(context)) {
 				TaskSchedule oppositeSchedule = getOppositeSchedule();
 				newBegin = -oppositeSchedule.getEnd();
 				newEnd = -oppositeSchedule.getBegin();
@@ -591,6 +605,17 @@ public final class TaskSchedule implements Cloneable {
 	}
 
 	private void calcStartAndFinish(CalculationContext context) {
+		if (isResolvedIntervalSource(context)) {
+			TaskSchedule resolved = task.getCurrentSchedule();
+			// Refresh the incoming dependency cache without replacing the source's
+			// resolved span. The ordinary pass still computes every outgoing date.
+			getBeginDependency();
+			setBegin(context.forward ? resolved.getStart() : -resolved.getFinish());
+			setEnd(context.forward ? resolved.getFinish() : -resolved.getStart());
+			// Only an independent, unstarted forward source may be bound by the model.
+			setRemainingDependencyDate(getBegin());
+			return;
+		}
 		if (!task.isWbsParent() && (task.isManuallyScheduled() || task.isInactiveTask())) {
 			long manualStart = task.getManualStart();
 			long manualFinish = task.getManualFinish();

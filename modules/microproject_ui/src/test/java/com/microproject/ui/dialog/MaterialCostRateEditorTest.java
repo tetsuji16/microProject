@@ -51,6 +51,9 @@ class MaterialCostRateEditorTest {
 					"costRates", "Spreadsheet.costRates", false, table, 1);
 				ResourceInformationDialog.trackTableEdits(sheet, () -> resource);
 				int column = standardRateColumn(sheet);
+				int overtimeColumn = fieldColumn(sheet, "Field.overtimeRate");
+				assertTrue(overtimeColumn < 0 || !sheet.isCellEditable(0, overtimeColumn));
+				assertTrue(overtimeColumn < 0 || !sheet.isCellEditable(1, overtimeColumn));
 				for (int row = 0; row < 2; row++) {
 					assertTrue(sheet.editCellAt(row, column));
 					var text = ((JTextField) sheet.getEditorComponent()).getText();
@@ -73,9 +76,21 @@ class MaterialCostRateEditorTest {
 
 				// The same retained editor/table must pick up a resource type change.
 				edit(sheet, 0, column, "0");
+				org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+					() -> resource.setResourceTypeKind(ResourceType.Kind.WORK));
+				assertEquals(ResourceType.Kind.MATERIAL, resource.getResourceTypeKind());
+				assertEquals(TimeUnit.NON_TEMPORAL, initial.getStandardRate().getTimeUnit());
+				assertEquals(17.255D, later.getStandardRate().getValue(), "declined type edit keeps the original alternate price");
+				edit(sheet, 1, column, "0");
 				resource.setResourceTypeKind(ResourceType.Kind.WORK);
 				assertEquals(TimeUnit.HOURS, initial.getStandardRate().getTimeUnit());
-				assertEquals(17.255D, later.getStandardRate().getValue(), "do not convert an existing nonzero alternate rate");
+				assertEquals(TimeUnit.HOURS, later.getStandardRate().getTimeUnit());
+				assertEquals(0D, later.getStandardRate().getValue());
+				int workOvertimeColumn = fieldColumn(sheet, "Field.overtimeRate");
+				assertTrue(workOvertimeColumn >= 0 && sheet.isCellEditable(1, workOvertimeColumn));
+				edit(sheet, 1, workOvertimeColumn, "84");
+				assertEquals(TimeUnit.HOURS, later.getOvertimeRate().getTimeUnit());
+				assertEquals(84D / 3_600_000D, later.getOvertimeRate().getValue(), 1e-15);
 				edit(sheet, 1, column, "56");
 				assertEquals(TimeUnit.HOURS, later.getStandardRate().getTimeUnit());
 				assertEquals(56D / 3_600_000D, later.getStandardRate().getValue(), 1e-15);
@@ -86,12 +101,77 @@ class MaterialCostRateEditorTest {
 		if (failure.get() != null) throw new AssertionError(failure.get());
 	}
 
+	@Test
+	void legacyCostCellCorrectionUsesOwningProjectUndoAndRedo() throws Exception {
+		AtomicReference<Throwable> failure = new AtomicReference<>();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				var undo = new DataFactoryUndoController();
+				Project project = Project.createProject(ResourcePool.createRourcePool("Legacy rate editor", undo), undo);
+				project.initialize(false, false);
+				project.getResourcePool().addProject(project);
+				var resource = (com.microproject.model.resource.ResourceImpl) project.getResourcePool().createScriptedResource();
+				resource.setResourceTypeKind(ResourceType.Kind.MATERIAL);
+				resource.setMaterialLabel("kg");
+				var table = resource.getCostRateTable(CostRateIndex.Kind.E);
+				var row = (CostRate) table.getList().getFirst();
+				row.getOvertimeRate().setValue(7D / 3_600_000D);
+				row.getOvertimeRate().setTimeUnit(TimeUnit.HOURS);
+				row.getStandardRate().setValue(12D / 3_600_000D);
+				row.getStandardRate().setTimeUnit(TimeUnit.HOURS);
+				SpreadSheet sheet = new SpreadSheet();
+				sheet.setSpreadSheetCategory("costRates");
+				sheet.setCanSelectFieldArray(false);
+				SpreadSheetUtils.createCollectionSpreadSheet(sheet, table.getList(), "View.ResourceInformation.CostRate",
+					"costRates", "Spreadsheet.costRates", false, table, 1);
+				ResourceInformationDialog.trackTableEdits(sheet, () -> resource);
+				int overtime = fieldColumn(sheet, "Field.overtimeRate");
+				assertTrue(overtime >= 0 && sheet.isCellEditable(0, overtime));
+				assertTrue(sheet.getCache().getModel().getUndoController() == null, "cost table has no private history");
+				project.markSaved(); undo.clear();
+				edit(sheet, 0, overtime, "0");
+				assertEquals(0D, row.getOvertimeRate().getValue());
+				assertFalse(sheet.isCellEditable(0, overtime));
+				assertTrue(undo.canUndo());
+				undo.undo();
+				assertEquals(7D / 3_600_000D, row.getOvertimeRate().getValue());
+				assertEquals(TimeUnit.HOURS, row.getOvertimeRate().getTimeUnit());
+				assertTrue(sheet.isCellEditable(0, overtime));
+				undo.redo();
+				assertEquals(TimeUnit.NON_TEMPORAL, row.getOvertimeRate().getTimeUnit());
+				assertEquals(0D, row.getOvertimeRate().getValue());
+				assertFalse(sheet.isCellEditable(0, overtime));
+
+				int standard = standardRateColumn(sheet);
+				assertTrue(sheet.editCellAt(0, standard));
+				assertTrue(((JTextField) sheet.getEditorComponent()).getText().contains("/"));
+				sheet.getCellEditor().cancelCellEditing();
+				edit(sheet, 0, standard, "17.25");
+				assertEquals(17.25D, row.getStandardRate().getValue());
+				undo.undo();
+				assertEquals(12D / 3_600_000D, row.getStandardRate().getValue());
+				assertEquals(TimeUnit.HOURS, row.getStandardRate().getTimeUnit());
+				undo.redo();
+				assertEquals(17.25D, row.getStandardRate().getValue());
+				assertEquals(TimeUnit.NON_TEMPORAL, row.getStandardRate().getTimeUnit());
+				assertTrue(project.isDirty() || project.isGroupDirty());
+			} catch (Throwable problem) { failure.set(problem); }
+		});
+		if (failure.get() != null) throw new AssertionError(failure.get());
+	}
+
 	private static int standardRateColumn(SpreadSheet sheet) {
+		int column = fieldColumn(sheet, "Field.standardRate");
+		if (column < 0) throw new AssertionError("resource costs sheet did not expose Standard Rate");
+		return column;
+	}
+
+	private static int fieldColumn(SpreadSheet sheet, String fieldId) {
 		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
 		for (int column = 1; column < model.getColumnCount(); column++)
-			if ("Field.standardRate".equals(model.getFieldInColumn(column).getId()))
+			if (fieldId.equals(model.getFieldInColumn(column).getId()))
 				return sheet.convertColumnIndexToView(column);
-		throw new AssertionError("resource costs sheet did not expose Standard Rate");
+		return -1;
 	}
 
 	private static void edit(SpreadSheet sheet, int row, int column, String text) {

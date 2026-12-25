@@ -183,6 +183,348 @@ class MpoMaterialAssignmentRoundTripTest {
 		assertEquals(expected, state(reader.getProject()));
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void externalMaterialRateScaleWinsOverExactValues(boolean fixed, @TempDir Path directory) throws Exception {
+		Project p = project();
+		NormalTask t = task(p, "Rate edit");
+		// Both totals round to zero in MSPDI: changing only rate metadata is a valid independent edit.
+		double quantity = 0.0000001D;
+		Assignment a = assign(p, t, material(p, "Material"), 1D);
+		a.setRate(new Rate(quantity / Duration.timeUnitFactor(TimeUnit.DAYS), TimeUnit.DAYS));
+		p.recalculate();
+		Path original = directory.resolve("original-" + fixed + ".mpo");
+		roundTrip(p, original);
+		String xml = projectXml(original);
+		assertTrue(MpoArchives.entries(original).containsKey(MpoAssignmentExactValues.ENTRY));
+		String modified;
+		int expectedUnit = fixed ? TimeUnit.NON_TEMPORAL : TimeUnit.HOURS;
+		if (fixed) {
+			modified = xml.replaceFirst("<HasFixedRateUnits>0</HasFixedRateUnits>", "<HasFixedRateUnits>1</HasFixedRateUnits>");
+		} else {
+			// Obtain the hour-scale value from the real writer, not a guessed schema number.
+			a.setRate(new Rate(quantity / Duration.timeUnitFactor(TimeUnit.HOURS), TimeUnit.HOURS));
+			Path hour = directory.resolve("hour.mpo");
+			roundTrip(p, hour);
+			String hourXml = projectXml(hour);
+			var pattern = java.util.regex.Pattern.compile("<RateScale>[^<]+</RateScale>");
+			var matcher = pattern.matcher(hourXml);
+			assertTrue(matcher.find());
+			modified = pattern.matcher(xml).replaceFirst(matcher.group());
+		}
+		assertFalse(xml.equals(modified), "fixture must change native rate metadata");
+		Path edited = directory.resolve("edited-" + fixed + ".mpo");
+		MpoArchives.rewrite(original, edited, MpoFileImporter.PROJECT_ENTRY, modified.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Path control = directory.resolve("without-sidecar-" + fixed + ".mpo");
+		MpoArchives.rewrite(edited, control, MpoAssignmentExactValues.ENTRY, null);
+		Assignment nativeOnly = firstAssignment(openFile(control));
+		assertEquals(expectedUnit, nativeOnly.getRate().getTimeUnit());
+		assertEquals(fixed ? quantity : quantity / Duration.timeUnitFactor(expectedUnit), nativeOnly.getUnits());
+		Assignment reopened = firstAssignment(openFile(edited));
+		assertEquals(expectedUnit, reopened.getRate().getTimeUnit());
+		assertEquals(nativeOnly.getUnits(), reopened.getUnits(), "externally edited rate must not mix with old exact units");
+		assertEquals(nativeOnly.getCost(null), reopened.getCost(null), "external rate edit must keep the XML cost");
+		assertEquals(nativeOnly.getActualCost(null), reopened.getActualCost(null));
+		assertEquals(nativeOnly.getRemainingCost(null), reopened.getRemainingCost(null));
+		assertEquals(nativeOnly.getWork(null), reopened.getWork(null));
+		assertEquals(nativeOnly.getActualWork(null), reopened.getActualWork(null));
+		assertEquals(nativeOnly.getRemainingWork(null), reopened.getRemainingWork(null));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void rejectsInconsistentMaterialTotals(boolean both, @TempDir Path directory) throws Exception {
+		Project p = project();
+		NormalTask t = task(p, "Rate edit");
+		Assignment a = assign(p, t, material(p, "Material"), 1D);
+		a.setRate(new Rate(5D / Duration.timeUnitFactor(TimeUnit.DAYS), TimeUnit.DAYS));
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		roundTrip(p, original);
+		String xml = projectXml(original);
+		int start = xml.indexOf("<Assignments>");
+		assertTrue(start >= 0);
+		String assignmentXml = xml.substring(start);
+		String modified = assignmentXml.replaceFirst("<Work>[^<]+</Work>", "<Work>PT999H0M0S</Work>");
+		if (both) modified = modified.replaceFirst("<RemainingWork>[^<]+</RemainingWork>", "<RemainingWork>PT999H0M0S</RemainingWork>");
+		assertFalse(assignmentXml.equals(modified));
+		Path edited = directory.resolve("edited.mpo");
+		MpoArchives.rewrite(original, edited, MpoFileImporter.PROJECT_ENTRY, (xml.substring(0, start) + modified).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Exception failure = org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> openFile(edited));
+		while (failure.getCause() instanceof Exception cause) failure = cause;
+		assertTrue(failure.getMessage().contains("material") && failure.getMessage().contains("quantit"), failure.toString());
+	}
+
+	@Test
+	void personalContourCannotFollowAnEditedRateBasis(@TempDir Path directory) throws Exception {
+		Project p = project();
+		NormalTask t = task(p, "Contour edit");
+		Assignment a = assign(p, t, material(p, "Material"), 1D);
+		double day = Duration.timeUnitFactor(TimeUnit.DAYS);
+		a.setRate(new Rate(0.0000001D / day, TimeUnit.DAYS));
+		p.recalculate();
+		t.setPercentComplete(0.5D);
+		a.setRate(new Rate(0.0000002D / day, TimeUnit.DAYS));
+		assertTrue(a.getWorkContour().isPersonal());
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		Assignment unchanged = firstAssignment(roundTrip(p, original));
+		assertEquals(a.storedWorkContour(), unchanged.storedWorkContour());
+		String xml = projectXml(original);
+		// Change only the RateScale. Obtain the hour scale from a regular independently saved project.
+		Project hourProject = project();
+		Assignment hourAssignment = assign(hourProject, task(hourProject, "Control"), material(hourProject, "Material"), 1D);
+		hourAssignment.setRate(new Rate(0.0000002D / Duration.timeUnitFactor(TimeUnit.HOURS), TimeUnit.HOURS));
+		hourProject.recalculate();
+		Path hour = directory.resolve("hour.mpo");
+		roundTrip(hourProject, hour);
+		var pattern = java.util.regex.Pattern.compile("<RateScale>[^<]+</RateScale>");
+		var matcher = pattern.matcher(projectXml(hour));
+		assertTrue(matcher.find());
+		String modified = pattern.matcher(xml).replaceFirst(matcher.group());
+		assertFalse(xml.equals(modified));
+		Path edited = directory.resolve("edited.mpo");
+		MpoArchives.rewrite(original, edited, MpoFileImporter.PROJECT_ENTRY, modified.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Path control = directory.resolve("control.mpo");
+		MpoArchives.rewrite(edited, control, MpoAssignmentExactValues.ENTRY, null);
+		Assignment nativeOnly = firstAssignment(openFile(control));
+		Assignment reopened = firstAssignment(openFile(edited));
+		assertEquals(TimeUnit.HOURS, reopened.getRate().getTimeUnit());
+		assertFalse(reopened.getWorkContour().isPersonal(), "a personal contour saved for another rate basis must not override the XML");
+		assertEquals(nativeOnly.storedWorkContour(), reopened.storedWorkContour());
+		assertEquals(nativeOnly.getUnits(), reopened.getUnits());
+		assertEquals(nativeOnly.getCost(null), reopened.getCost(null));
+		assertEquals(nativeOnly.getActualCost(null), reopened.getActualCost(null));
+		assertEquals(nativeOnly.getRemainingCost(null), reopened.getRemainingCost(null));
+	}
+
+	@Test
+	void oldDemandOnlyMaterialRecordStillLoads(@TempDir Path directory) throws Exception {
+		Project p = project();
+		Assignment a = assign(p, task(p, "Old quantity"), material(p, "Material"), 3.5D);
+		a.setRequestDemandType(2);
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		roundTrip(p, original);
+		byte[] exact = MpoArchives.entries(original).get(MpoAssignmentExactValues.ENTRY);
+		var record = MpoFileImporter.readTree(exact).path("assignments").get(0);
+		var legacy = MpoFileImporter.JSON.createObjectNode();
+		legacy.put("version", 1);
+		var oldRecord = legacy.putArray("assignments").addObject();
+		oldRecord.put("assignmentUid", record.path("assignmentUid").longValue());
+		oldRecord.put("requestDemandType", 2);
+		Path older = directory.resolve("older.mpo");
+		MpoArchives.rewrite(original, older, MpoAssignmentExactValues.ENTRY, MpoFileImporter.jsonBytes(legacy));
+		Assignment reopened = firstAssignment(openFile(older));
+		assertEquals(2, reopened.getRequestDemandType());
+		assertEquals(3.5D, reopened.getUnits());
+		assertEquals(350D, reopened.getCost(null), 1E-8D);
+	}
+
+	@Test
+	void externalPracticalRateAndTotalsRemainAuthoritative(@TempDir Path directory) throws Exception {
+		Project p = project();
+		Assignment a = assign(p, task(p, "Rate edit"), material(p, "Material"), 1D);
+		a.setRate(new Rate(5D / Duration.timeUnitFactor(TimeUnit.DAYS), TimeUnit.DAYS));
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		roundTrip(p, original);
+		String xml = projectXml(original);
+		int start = xml.indexOf("<Assignments>");
+		assertTrue(start >= 0);
+		String changed = xml.substring(start).replaceFirst("<HasFixedRateUnits>0</HasFixedRateUnits>", "<HasFixedRateUnits>1</HasFixedRateUnits>")
+			.replaceFirst("<Work>[^<]+</Work>", "<Work>PT5H0M0S</Work>")
+			.replaceFirst("<RemainingWork>[^<]+</RemainingWork>", "<RemainingWork>PT5H0M0S</RemainingWork>");
+		assertFalse(xml.substring(start).equals(changed));
+		Path edited = directory.resolve("fixed.mpo");
+		MpoArchives.rewrite(original, edited, MpoFileImporter.PROJECT_ENTRY, (xml.substring(0, start) + changed).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Project reopenedProject = openFile(edited);
+		Assignment reopened = firstAssignment(reopenedProject);
+		assertEquals(TimeUnit.NON_TEMPORAL, reopened.getRate().getTimeUnit());
+		assertEquals(5D, reopened.getUnits());
+		assertEquals(500D, reopened.getCost(null), 1E-8D);
+		reopenedProject.recalculate();
+		Assignment second = firstAssignment(roundTrip(reopenedProject, directory.resolve("resaved.mpo")));
+		assertEquals(5D, second.getUnits());
+		assertEquals(500D, second.getCost(null), 1E-8D);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {TimeUnit.DAYS, TimeUnit.WEEKS, TimeUnit.MONTHS})
+	void materialRateUsesFileDefaultsAcrossDesktopOptions(int unit, @TempDir Path directory) throws Exception {
+		var options = com.microproject.options.CalendarOption.getInstance();
+		double oldDay = options.getHoursPerDay(), oldWeek = options.getHoursPerWeek(), oldMonth = options.getDaysPerMonth();
+		long oldDefault = options.getDefaultDuration();
+		try {
+			options.setHoursPerDay(8D);
+			options.setHoursPerWeek(40D);
+			options.setDaysPerMonth(20D);
+			Project p = project();
+			var defaults = new com.microproject.datatype.DurationDefaults(480D, 2400D, 20D);
+			p.restoreImportedDurationDefaults(defaults);
+			Assignment a = assign(p, task(p, "Portable rate"), material(p, "Material"), 1D);
+			double expected = 5D / Duration.timeUnitFactor(unit, defaults);
+			a.setRate(new Rate(expected, unit));
+			p.recalculate();
+			double cost = a.getCost(null);
+			Path original = directory.resolve("portable.mpo");
+			var writer = new MpoFileImporter();
+			writer.setProject(p);
+			writer.setFileName(original.toString());
+			writer.exportFile();
+			options.setHoursPerDay(10D);
+			options.setHoursPerWeek(50D);
+			options.setDaysPerMonth(25D);
+			Assignment reopened = firstAssignment(openFile(original));
+			assertEquals(defaults, reopened.getProject().getDurationDefaults());
+			assertEquals(unit, reopened.getRate().getTimeUnit());
+			assertEquals(expected, reopened.getUnits());
+			assertEquals(cost, reopened.getCost(null), 1E-8D);
+		} finally {
+			options.setHoursPerDay(oldDay);
+			options.setHoursPerWeek(oldWeek);
+			options.setDaysPerMonth(oldMonth);
+			options.setDefaultDuration(oldDefault);
+		}
+	}
+
+	@Test
+	void materialExportUsesProjectNotDesktopDayLength(@TempDir Path directory) throws Exception {
+		var options = com.microproject.options.CalendarOption.getInstance();
+		double oldDay = options.getHoursPerDay(), oldWeek = options.getHoursPerWeek(), oldMonth = options.getDaysPerMonth();
+		long oldDefault = options.getDefaultDuration();
+		try {
+			options.setHoursPerDay(8D);
+			options.setHoursPerWeek(40D);
+			options.setDaysPerMonth(20D);
+			Project p = project();
+			var defaults = new com.microproject.datatype.DurationDefaults(360D, 1800D, 18D);
+			p.restoreImportedDurationDefaults(defaults);
+			Assignment a = assign(p, task(p, "Project rate"), material(p, "Material"), 1D);
+			a.setRate(new Rate(5D / Duration.timeUnitFactor(TimeUnit.DAYS, defaults), TimeUnit.DAYS));
+			p.recalculate();
+			Path original = directory.resolve("project.mpo");
+			var writer = new MpoFileImporter();
+			writer.setProject(p);
+			writer.setFileName(original.toString());
+			writer.exportFile();
+			String xml = projectXml(original);
+			int start = xml.indexOf("<Assignments>");
+			assertTrue(start >= 0);
+			var matcher = java.util.regex.Pattern.compile("<Units>([^<]+)</Units>").matcher(xml.substring(start));
+			assertTrue(matcher.find());
+			assertEquals(5D, Double.parseDouble(matcher.group(1)), 1E-12D, "MSPDI rate is expressed in the document's own day");
+			Assignment reopened = firstAssignment(openFile(original));
+			assertEquals(defaults, reopened.getProject().getDurationDefaults());
+			assertEquals(a.getUnits(), reopened.getUnits());
+			assertEquals(a.getCost(null), reopened.getCost(null), 1E-8D);
+		} finally {
+			options.setHoursPerDay(oldDay);
+			options.setHoursPerWeek(oldWeek);
+			options.setDaysPerMonth(oldMonth);
+			options.setDefaultDuration(oldDefault);
+		}
+	}
+
+	@Test
+	void externallyEditedHeaderLengthOwnsMaterialRate(@TempDir Path directory) throws Exception {
+		Project p = project();
+		var originalDefaults = new com.microproject.datatype.DurationDefaults(480D, 2400D, 20D);
+		p.restoreImportedDurationDefaults(originalDefaults);
+		double quantity = 0.0000001D;
+		Assignment a = assign(p, task(p, "Header edit"), material(p, "Material"), 1D);
+		a.setRate(new Rate(quantity / Duration.timeUnitFactor(TimeUnit.DAYS, originalDefaults), TimeUnit.DAYS));
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		roundTrip(p, original);
+		String xml = projectXml(original);
+		String modified = xml.replaceFirst("<MinutesPerDay>480</MinutesPerDay>", "<MinutesPerDay>600</MinutesPerDay>");
+		assertFalse(xml.equals(modified));
+		Path edited = directory.resolve("edited.mpo");
+		MpoArchives.rewrite(original, edited, MpoFileImporter.PROJECT_ENTRY, modified.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Assignment reopened = firstAssignment(openFile(edited));
+		assertEquals(600D, reopened.getProject().getDurationDefaults().minutesPerDay());
+		assertEquals(quantity / (600D * 60_000D), reopened.getUnits());
+	}
+
+	@Test
+	void legacyDurationDefaultsWithoutOwnershipMarkerAreStillRespected(@TempDir Path directory) throws Exception {
+		Project p = project();
+		var defaults = new com.microproject.datatype.DurationDefaults(480D, 2400D, 20D);
+		p.restoreImportedDurationDefaults(defaults);
+		assign(p, task(p, "Old defaults"), material(p, "Material"), 3.5D);
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		roundTrip(p, original);
+		var sidecar = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(
+			MpoArchives.entries(original).get(MpoFileImporter.DURATION_DEFAULTS_ENTRY));
+		assertTrue(sidecar.path("headerOwnsLengths").booleanValue());
+		sidecar.remove("headerOwnsLengths");
+		Path older = directory.resolve("older.mpo");
+		MpoArchives.rewrite(original, older, MpoFileImporter.DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(sidecar));
+		String xml = projectXml(older);
+		String modified = xml.replaceFirst("<MinutesPerDay>480</MinutesPerDay>", "<MinutesPerDay>600</MinutesPerDay>");
+		assertFalse(xml.equals(modified));
+		Path edited = directory.resolve("old-header-conflict.mpo");
+		MpoArchives.rewrite(older, edited, MpoFileImporter.PROJECT_ENTRY, modified.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		assertEquals(defaults, openFile(edited).getDurationDefaults());
+		// A malformed new marker must not opt the document into a new precedence rule.
+		sidecar.put("headerOwnsLengths", "true");
+		Path malformed = directory.resolve("bad-ownership.mpo");
+		MpoArchives.rewrite(original, malformed, MpoFileImporter.DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(sidecar));
+		Exception failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> openFile(malformed));
+		assertTrue(failure.getMessage().contains("duration defaults header ownership"));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(ints = {TimeUnit.HOURS, TimeUnit.DAYS})
+	void unrelatedCalendarLengthEditKeepsPersonalContour(int unit, @TempDir Path directory) throws Exception {
+		Project p = project();
+		var defaults = new com.microproject.datatype.DurationDefaults(480D, 2400D, 20D);
+		p.restoreImportedDurationDefaults(defaults);
+		NormalTask t = task(p, "Unrelated header edit");
+		Assignment a = assign(p, t, material(p, "Material"), 1D);
+		double factor = Duration.timeUnitFactor(unit, defaults);
+		a.setRate(new Rate(5D / factor, unit));
+		p.recalculate();
+		t.setPercentComplete(0.5D);
+		a.setRate(new Rate(7D / factor, unit));
+		assertTrue(a.getWorkContour().isPersonal());
+		p.recalculate();
+		Path original = directory.resolve("original.mpo");
+		Assignment unchanged = firstAssignment(roundTrip(p, original));
+		assertEquals(a.storedWorkContour(), unchanged.storedWorkContour());
+		String xml = projectXml(original);
+		String modified = xml.replaceFirst("<DaysPerMonth>20</DaysPerMonth>", "<DaysPerMonth>25</DaysPerMonth>");
+		assertFalse(xml.equals(modified));
+		Path edited = directory.resolve("edited.mpo");
+		MpoArchives.rewrite(original, edited, MpoFileImporter.PROJECT_ENTRY, modified.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Assignment reopened = firstAssignment(openFile(edited));
+		assertEquals(25D, reopened.getProject().getDurationDefaults().daysPerMonth());
+		assertEquals(unit, reopened.getRate().getTimeUnit());
+		assertEquals(a.getUnits(), reopened.getUnits());
+		assertEquals(a.storedWorkContour(), reopened.storedWorkContour(), "an unrelated month length must not erase a personal contour");
+		assertEquals(a.getCost(null), reopened.getCost(null), 1E-8D);
+		assertEquals(a.getActualCost(null), reopened.getActualCost(null), 1E-8D);
+		assertEquals(a.getRemainingCost(null), reopened.getRemainingCost(null), 1E-8D);
+	}
+
+	private static String projectXml(Path f) throws Exception {
+		return new String(MpoArchives.entries(f).get(MpoFileImporter.PROJECT_ENTRY), java.nio.charset.StandardCharsets.UTF_8);
+	}
+
+	private Project openFile(Path f) throws Exception {
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(f.toString());
+		reader.importFile();
+		return opened.open(reader.getProject());
+	}
+
+	private static Assignment firstAssignment(Project p) {
+		return (Assignment) ((NormalTask) p.getTaskList().getFirst()).getAssignments().getFirst();
+	}
+
 	private void check(Project project, Path directory) throws Exception {
 		List<String> expected = state(project);
 		Project reopened = roundTrip(project, directory.resolve("first.mpo"));

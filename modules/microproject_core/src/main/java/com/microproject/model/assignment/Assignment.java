@@ -100,6 +100,7 @@ import com.microproject.model.costing.CostRateIndex;
 import com.microproject.schedule.criticalpath.TaskSchedule;
 import com.microproject.model.key.HasKey;
 import com.microproject.model.key.HasKeyImpl;
+import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.schedule.BarClosure;
@@ -1485,6 +1486,32 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		requireKnownWorkDistribution();
 		importedProfile.keepTimephasedWorkThroughEdit(this, () -> newDetail().setUnits(units));
 	}
+
+	/** Membership is by identity: a copied resource's assignment points at the source task but is not in it. */
+	public boolean isOwnedByCurrentTask() {
+		return getTask() instanceof NormalTask task && task.getAssignments().stream().anyMatch(row -> row == this);
+	}
+
+	/**
+	 * Changes only the assignment detail of a detached resource copy. Its task is merely the original
+	 * scheduling context carried by the snapshot; editing the copy must not dirty or recalculate that task.
+	 * The actual resource type conversion validates all rows under the project mutation coordinator first.
+	 */
+	public void setDetachedResourceTypeUnits(EnterpriseResource owner, double units, int timeUnit) {
+		if (!com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread()
+				|| getResource() != owner || isOwnedByCurrentTask())
+			throw new IllegalStateException("Detached resource conversion requires the owned copied assignment");
+		requireKnownWorkDistribution();
+		if (hasImportedTimephasedWork())
+			throw new IllegalStateException(Messages.getString("ResourceType.protectedAssignment"));
+		if (!Double.isFinite(units) || units < 0D)
+			throw new IllegalArgumentException(Messages.getString("ResourceType.invalidQuantity"));
+		AssignmentDetail replacement = cloneDetail();
+		replacement.setUnits(units);
+		replacement.setRateUnit(timeUnit);
+		detail = replacement;
+	}
+
 	public void doAddService(Object eventSource) {
 		AssignmentService.getInstance().connect(this,eventSource);
 	}

@@ -37,28 +37,26 @@ import com.microproject.undo.DataFactoryUndoController;
 public class CostRateTable extends ValueObjectForIntervalTable{
 	static final long serialVersionUID = 555455555229L;
 	private transient boolean materialResource;
+	private transient boolean costResource;
+	private transient com.microproject.model.resource.EnterpriseResource owner;
+
+	void bindOwner(com.microproject.model.resource.EnterpriseResource owner) { this.owner = owner; }
+	com.microproject.model.resource.EnterpriseResource owner() { return owner; }
 
 	boolean isMaterialResource() {
 		return materialResource;
 	}
 
-	private transient boolean nonLaborResource;
+	boolean isFixedCostResource() { return materialResource || costResource; }
 
-	boolean isNonLaborResource() {
-		return nonLaborResource;
-	}
-
-	void setNonLaborResource(boolean nonLaborResource) {
-		this.nonLaborResource = nonLaborResource;
-	}
-
-	void setMaterialResource(boolean materialResource) {
-		boolean wasMaterialResource = this.materialResource;
+	void setRateContext(boolean materialResource, boolean costResource) {
+		boolean wasFixed = isFixedCostResource();
 		this.materialResource = materialResource;
+		this.costResource = costResource;
 		// POD reconstructs the table wrapper around deserialized entries.
-		if (materialResource) initAfterCloning();
-		if (materialResource || wasMaterialResource) {
-			int unit = materialResource ? TimeUnit.NON_TEMPORAL : TimeUnit.HOURS;
+		if (isFixedCostResource()) initAfterCloning();
+		if (isFixedCostResource() || wasFixed) {
+			int unit = isFixedCostResource() ? TimeUnit.NON_TEMPORAL : TimeUnit.HOURS;
 			for (ValueObjectForInterval row : getList()) ((CostRate) row).useZeroRateUnit(unit);
 		}
 	}
@@ -77,7 +75,7 @@ public class CostRateTable extends ValueObjectForIntervalTable{
 	}
 	protected ValueObjectForInterval createValueObject(long date) {
 		CostRate row = new CostRate(this, date);
-		if (materialResource) row.useZeroRateUnit(TimeUnit.NON_TEMPORAL);
+		if (isFixedCostResource()) row.useZeroRateUnit(TimeUnit.NON_TEMPORAL);
 		return row;
 	}
 
