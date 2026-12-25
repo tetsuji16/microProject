@@ -94,7 +94,7 @@ public final class BackstageOpenPage extends JPanel {
 		Objects.requireNonNull(label, "label");
 
 		JPanel locations = createLocations(recentItemsButton, browseButton, label);
-		JPanel recent = recentProjectsPanel(entries, openAction, label, NAME_PREFIX, label.apply("recentItems"));
+		JPanel recent = recentProjectsPanel(entries, openAction, label, NAME_PREFIX, label.apply("FileBackstage.open.recentItems"));
 		this.recentList = findRecentList(recent);
 		this.emptyMessage = findEmptyMessage(recent, NAME_PREFIX);
 
@@ -135,7 +135,7 @@ public final class BackstageOpenPage extends JPanel {
 		locations.setLayout(new BoxLayout(locations, BoxLayout.Y_AXIS));
 		locations.setOpaque(false);
 		locations.setPreferredSize(new Dimension(LOCATION_WIDTH, 0));
-		JLabel heading = new JLabel(label.apply("location"));
+		JLabel heading = new JLabel(label.apply("FileBackstage.open.location"));
 		heading.setName("officeBackstageOpenLocationHeading");
 		heading.setAlignmentX(Component.LEFT_ALIGNMENT);
 		heading.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
@@ -170,7 +170,7 @@ public final class BackstageOpenPage extends JPanel {
 		heading.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
 		recent.add(heading, BorderLayout.NORTH);
 		if (entries.isEmpty()) {
-			JLabel empty = new JLabel(label.apply("empty"));
+			JLabel empty = new JLabel(label.apply("FileBackstage.open.empty"));
 			empty.setName(namePrefix + "Empty");
 			empty.setVerticalAlignment(SwingConstants.TOP);
 			recent.add(empty, BorderLayout.CENTER);
@@ -247,7 +247,7 @@ public final class BackstageOpenPage extends JPanel {
 			String fullFolder = entry.path().getParent() == null ? "" : entry.path().getParent().toString();
 			String folder = MarkupEscape.escapeHtml(truncateMiddle(fullFolder.replace('\\', '/'), FOLDER_MAX_CHARS));
 			String date = DATE.format(Instant.ofEpochMilli(entry.lastOpened()).atZone(ZoneId.systemDefault()));
-			String modified = MarkupEscape.escapeHtml(label.apply("lastModified").replace("{0}", date));
+			String modified = MarkupEscape.escapeHtml(label.apply("FileBackstage.open.lastModified").replace("{0}", date));
 			String dimColor = toHex(MicroProjectTheme.tokens().disabledForeground());
 			setText("<html><div style='line-height:1.2'><b>" + name + "</b></div>"
 					+ "<div style='color:" + dimColor + ";font-size:0.85em'>" + folder + "</div>"
