@@ -209,7 +209,7 @@ class ModernRibbonBackstageNavigationTest {
 			((AbstractButton) named(backstage, "officeBackstageNav-open")).doClick(0);
 			List<String> texts = UiComponentWalker.flatten(named(backstage, "officeBackstagePage-open")).stream()
 				.filter(JLabel.class::isInstance).map(component -> ((JLabel) component).getText()).toList();
-			assertTrue(texts.containsAll(List.of("開く", "最近使ったアイテム")), texts.toString());
+			assertTrue(texts.containsAll(List.of("場所", "最近使ったアイテム")), texts.toString());
 		});
 	}
 
