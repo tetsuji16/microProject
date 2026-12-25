@@ -361,6 +361,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskInspectorSplit.setDividerLocation(0);
 		add(taskInspectorSplit, BorderLayout.CENTER);
 		add(statusBar, BorderLayout.SOUTH);
+		statusBar.showViewButtons(this, menuManager);
 		if (viewBar == null)
 			viewBar = new ViewBar(this, menuManager, ViewBarVisibility.shared());
 		add(viewBar, BorderLayout.WEST);
@@ -1457,6 +1458,21 @@ public class DocumentFrame extends NamedFrame implements
 	public boolean activateView(String viewName) {
 		return viewHost.activateView(viewName);
 	}
+
+	/** Remembers the top view and bottom pane; running the result brings both back. */
+	public Runnable captureViews() {
+		String topView = getTopViewId();
+		BaseView bottomView = activeBottomView;
+		String bottomViewName = lastBottomButton;
+		return () -> {
+			if (!topView.equals(getTopViewId())) activateView(topView);
+			if (bottomView == null) {
+				if (activeBottomView != null) deactivateBottomView();
+			} else if (activeBottomView != bottomView) {
+				activateBottomView(bottomView, bottomViewName);
+			}
+		};
+	}
 	private void activateTopView(BaseView view,String viewName) {
 		viewHost.activateTopView(view, viewName);
 	}
@@ -2223,6 +2239,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
 		timelineFocus.detach();
+		statusBar.disposeViewButtons();
 		if (viewBar != null) {
 			viewBar.dispose();
 			viewBar = null;
