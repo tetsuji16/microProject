@@ -118,6 +118,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	public TimeSpreadSheet(Project project) {
 		super();
 		setTableHeader(null);
+		// The columns of the time side table are periods; hiding them has no meaning.
+		setColumnHidingAllowed(false);
 		this.project=project;
 	}
 	

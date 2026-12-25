@@ -19,6 +19,7 @@ import java.util.TimeZone;
 import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.xy.XYBarRenderer;
 import org.jfree.data.xy.IntervalXYDataset;
+import org.jfree.data.xy.XYDataset;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.options.CalendarOption;
@@ -341,8 +342,8 @@ class ResourceGraphDataTest {
 		assertY(new double[] { 0D, 0.5D, 0D }, data, Item.OVERALLOCATED_FILTERED);
 		assertArrayEquals(new double[] { 0, 1, 2 }, data.getSeries(Item.OVERALLOCATED_FILTERED).x(), DELTA);
 		assertY(new double[] { 0D, 0.5D, 0D }, data, Item.OVERALLOCATED_RESOURCE);
-		assertArrayEquals(new double[] { 0, 1, 1, 1, 1, 1 }, data.getAvailabilityY(), DELTA);
-		assertArrayEquals(new double[] { 0, 0, 1, 1, 2, 2 }, data.getAvailabilityX(), DELTA);
+		assertArrayEquals(new double[] { 0, 1, 1, 1, 1, 1, 1 }, data.getAvailabilityY(), DELTA);
+		assertArrayEquals(new double[] { 0, 0, 1, 1, 2, 2, 3 }, data.getAvailabilityX(), DELTA);
 	}
 
 	@Test
@@ -352,7 +353,7 @@ class ResourceGraphDataTest {
 		assertY(new double[] { 8, 12, 4 }, data, Item.ALLOCATED_FILTERED);
 		assertY(new double[] { 4, 6, 0 }, data, Item.ALLOCATED_RESOURCE);
 		assertY(new double[] { 0, 4, 0 }, data, Item.OVERALLOCATED_FILTERED);
-		assertArrayEquals(new double[] { 0, 8, 8, 8, 8, 8 }, data.getAvailabilityY(), DELTA);
+		assertArrayEquals(new double[] { 0, 8, 8, 8, 8, 8, 8 }, data.getAvailabilityY(), DELTA);
 	}
 
 	@Test
@@ -362,7 +363,7 @@ class ResourceGraphDataTest {
 		assertY(new double[] { 8, 20, 24 }, data, Item.ALLOCATED_FILTERED);
 		assertY(new double[] { 4, 10, 10 }, data, Item.ALLOCATED_RESOURCE);
 		assertY(new double[] { 0, 4, 4 }, data, Item.OVERALLOCATED_FILTERED);
-		assertArrayEquals(new double[] { 0, 8, 8, 16, 16, 24 }, data.getAvailabilityY(), DELTA);
+		assertArrayEquals(new double[] { 0, 8, 8, 16, 16, 24, 24 }, data.getAvailabilityY(), DELTA);
 	}
 
 	@Test
@@ -383,7 +384,7 @@ class ResourceGraphDataTest {
 		assertY(new double[] { 1D, 1.5D, 0.5D }, data, Item.ALLOCATED_FILTERED);
 		assertY(new double[] { 0.5D, 0.75D, 0D }, data, Item.ALLOCATED_RESOURCE);
 		assertY(new double[] { 0D, 0.5D, 0D }, data, Item.OVERALLOCATED_FILTERED);
-		assertArrayEquals(new double[] { 0, 1, 1, 1, 1, 1 }, data.getAvailabilityY(), DELTA);
+		assertArrayEquals(new double[] { 0, 1, 1, 1, 1, 1, 1 }, data.getAvailabilityY(), DELTA);
 	}
 
 	@Test
@@ -515,6 +516,48 @@ class ResourceGraphDataTest {
 			null, null, UNIT, false);
 		assertY(new double[] { 4, 0, 4, 0, 0 }, data, Item.OVERALLOCATED_FILTERED);
 		assertArrayEquals(new double[] { 0, 1, 2, 3, 4 }, data.getSeries(Item.OVERALLOCATED_FILTERED).x(), DELTA);
+	}
+
+	@Test
+	void availabilityLineReachesTheEndOfItsLastInterval() {
+		ResourceGraphData data = compute(GraphType.WORK, false);
+		assertArrayEquals(new double[] { 0, 0, 1, 1, 2, 2, 3 }, data.getAvailabilityX(), DELTA);
+		assertArrayEquals(new double[] { 0, 8, 8, 8, 8, 8, 8 }, data.getAvailabilityY(), DELTA);
+		ResourceGraphData single = ResourceGraphData.compute(GraphType.PEAK_UNITS, new long[] { 0L },
+			new double[] { 0D }, new double[0], new double[] { UNIT }, null, null, UNIT, false);
+		assertArrayEquals(new double[] { 0, 0, 86_400_000D }, single.getAvailabilityX(), DELTA);
+		assertArrayEquals(new double[] { 0, 1, 1 }, single.getAvailabilityY(), DELTA);
+	}
+
+	@Test
+	void availabilityDatasetReachesTheEndOfTheLastInterval() {
+		ResourceGraphData data = compute(GraphType.WORK, false);
+		XYPlot plot = ResourceGraphChart.build(data, new ResourceGraphSettings()).getXYPlot();
+		XYDataset availability = null;
+		for (int index = 0; index < plot.getDatasetCount(); index++) {
+			XYDataset candidate = plot.getDataset(index);
+			if (candidate != null && "availability".equals(candidate.getSeriesKey(0)))
+				availability = candidate;
+		}
+		assertNotNull(availability, "the availability line must be plotted");
+		int last = availability.getItemCount(0) - 1;
+		assertEquals(3D, availability.getXValue(0, last), DELTA);
+		assertEquals(8D, availability.getYValue(0, last), DELTA);
+	}
+
+	@Test
+	void lineSeriesDatasetsReachTheEndOfTheLastInterval() {
+		ResourceGraphData data = compute(GraphType.WORK, false);
+		ResourceGraphSettings settings = new ResourceGraphSettings();
+		for (ResourceGraphSettings.ShowAs showAs : List.of(ResourceGraphSettings.ShowAs.LINE,
+				ResourceGraphSettings.ShowAs.STEP_LINE)) {
+			ResourceGraphSettings.BarStyle style = settings.getStyle(Item.ALLOCATED_FILTERED);
+			settings.setStyle(Item.ALLOCATED_FILTERED,
+				new ResourceGraphSettings.BarStyle(showAs, style.rgb(), style.pattern()));
+			XYPlot line = ResourceGraphChart.build(data, settings).getXYPlot();
+			XYDataset series = line.getDataset(datasetIndex(line, Item.ALLOCATED_FILTERED));
+			assertEquals(3D, series.getXValue(0, series.getItemCount(0) - 1), DELTA, showAs.name());
+		}
 	}
 
 	@Test
