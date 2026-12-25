@@ -26,15 +26,21 @@ public final class ReportPageable extends GraphPageable {
 	}
 	@Override public int getColumnCount() { return 1; }
 	@Override public void print() {
+		boolean scheduled = false;
 		try {
-			PrinterJob job = PrinterJob.getPrinterJob();
+			PrinterJob job = printerJobs.get();
 			javax.print.PrintService service = getPrintService();
 			// The PDF pseudo service belongs to the export button; the system dialog picks a real printer.
 			if (service != null && !(service instanceof PDFPrintService)) job.setPrintService(service);
 			job.setPageable(this);
 			if (!job.printDialog()) return;
-			job.print();
-		} catch (PrinterException e) { Alert.error(e.getMessage()); }
+			printInBackground(progress -> job.print(), printPreview);
+			scheduled = true;
+		} catch (PrinterException e) {
+			Alert.error(e.getMessage());
+		} finally {
+			if (!scheduled) cleanUp();
+		}
 	}
 	@Override public void printWithDefault(java.awt.Graphics graphics, int page) throws PrinterException {
 		report.print(graphics, report.getPageFormat(page), page);
