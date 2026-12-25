@@ -181,8 +181,6 @@ class MicroProjectDateFieldTest {
 	@Test
 	void darkThemeHeadersUseThePanelBackground() {
 		Color darkBackground = new Color(60, 63, 65);
-		Color originalBackground = UIManager.getColor("Panel.background");
-		Color originalForeground = UIManager.getColor("Label.foreground");
 		try {
 			UIManager.put("Panel.background", darkBackground);
 			UIManager.put("Label.foreground", new Color(221, 221, 221));
@@ -191,14 +189,13 @@ class MicroProjectDateFieldTest {
 			assertEquals(darkBackground, settings.getColorBackgroundWeekdayLabels());
 			assertEquals(darkBackground, settings.getColorBackgroundWeekNumberLabels());
 		} finally {
-			restoreColor("Panel.background", originalBackground);
-			restoreColor("Label.foreground", originalForeground);
+			uncoverThemeColor("Panel.background");
+			uncoverThemeColor("Label.foreground");
 		}
 	}
 
 	@Test
 	void lightThemeKeepsTheLibraryHeaderBackgrounds() {
-		Color originalBackground = UIManager.getColor("Panel.background");
 		try {
 			UIManager.put("Panel.background", new Color(242, 242, 242));
 			DatePickerSettings settings = calendarPanel(new MicroProjectDateField().createCalendarPanel(new JPopupMenu()))
@@ -206,16 +203,13 @@ class MicroProjectDateFieldTest {
 			assertEquals(new Color(184, 207, 229), settings.getColorBackgroundWeekdayLabels());
 			assertEquals(new Color(184, 207, 229), settings.getColorBackgroundWeekNumberLabels());
 		} finally {
-			restoreColor("Panel.background", originalBackground);
+			uncoverThemeColor("Panel.background");
 		}
 	}
 
-	private static void restoreColor(String key, Color value) {
-		if (value == null) {
-			UIManager.getDefaults().remove(key);
-		} else {
-			UIManager.put(key, value);
-		}
+	/** Null uncovers the look and feel; putting its color back would hide every later theme. */
+	private static void uncoverThemeColor(String key) {
+		UIManager.put(key, null);
 	}
 
 	private static CalendarPanel calendarPanel(Container root) {

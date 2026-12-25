@@ -23,6 +23,11 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
+import com.formdev.flatlaf.util.UIScale;
+import javax.swing.SwingUtilities;
+import java.awt.event.ComponentListener;
+import java.awt.event.ComponentEvent;
+import java.awt.event.ComponentAdapter;
 import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -91,6 +96,8 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	FieldContext fieldContext;
 	protected ScaledScrollPane timeScrollPane;
 	private Runnable columnHeaderHeightBinding;
+	private static final int INITIAL_LEFT_MARGIN = 16;
+	private transient ComponentListener initialPositionListener;
 	protected CellStyle cellStyle;
 	protected String viewName;
 	protected boolean hasEmptyRows;
@@ -238,6 +245,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		((TimeSpreadSheetModel) timeSpreadSheet.getModel()).addFieldArrayListener(this);
 
 		timeScrollPane = new ScaledScrollPane(timeSpreadSheet, coord, documentFrame,timeSpreadSheet.getRowHeight());
+		if (!subView) showProjectStartOnFirstLayout();
 		// Wrapped column headers grow the sheet header; the timescale follows (#895).
 		columnHeaderHeightBinding = timeScrollPane.followColumnHeaderHeight(spreadSheet);
 		timeSpreadSheet.createDefaultColumnsFromModel();
@@ -245,6 +253,34 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 		if (project.isReadOnly())
 			timeSpreadSheet.setEnabled(false);
 		return timeScrollPane;
+	}
+
+	/**
+	 * Puts the project start at the left edge once the chart has its width, so that a view opened
+	 * for the first time shows values. Later positions, the user's or a saved one, are kept.
+	 */
+	private void showProjectStartOnFirstLayout() {
+		initialPositionListener = new ComponentAdapter() {
+			@Override public void componentResized(ComponentEvent event) {
+				SwingUtilities.invokeLater(UsageDetailView.this::showProjectStart);
+			}
+		};
+		timeScrollPane.getViewport().addComponentListener(initialPositionListener);
+	}
+
+	private void showProjectStart() {
+		if (initialPositionListener == null || timeScrollPane == null
+				|| timeScrollPane.getViewport().getExtentSize().width <= 0)
+			return;
+		keepCurrentPosition();
+		int x = (int) coord.toX(project.getStart()) - UIScale.scale(INITIAL_LEFT_MARGIN);
+		timeScrollPane.scrollToViewX(x);
+	}
+
+	private void keepCurrentPosition() {
+		if (initialPositionListener == null) return;
+		timeScrollPane.getViewport().removeComponentListener(initialPositionListener);
+		initialPositionListener = null;
 	}
 
 	// spreadsheet fields
@@ -541,6 +577,7 @@ public class UsageDetailView extends SplittedView implements BaseView, FieldArra
 	}
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		Workspace ws = (Workspace) w;
+		if (ws.scrollPane != null && timeScrollPane != null) keepCurrentPosition();
 		if (spreadSheet != null && ws.spreadSheet != null) {
 			spreadSheet.restoreWorkspace(ws.spreadSheet, context);
 		}

@@ -48,6 +48,7 @@ once at L3. Do not multiply the two.
 | `HEADER_CLICK` | `ResourceHeaderSortingGuiAcceptanceTest.physicalHeaderClickSortsAndTogglesWithoutMutatingResources` |
 | `HEADER_DOUBLE_CLICK` | `TaskTableGanttGridGuiAcceptanceTest.doubleClickingTheNameColumnBoundaryFitsTheColumnToItsContent` |
 | `DIALOG` | `ChangeWorkingTimeDialogGuiAcceptanceTest.robotOpensWorkingTimeDialogAndCancelsWithoutCommit` |
+| `DIALOG_ROW_JUMP` | `ResourceLevelingDialogGuiAcceptanceTest.keyboardJumpsFromAnUnresolvedRowToTheResourceSheet` |
 | `FILE_CHOOSER` | `RibbonExternalCommandGuiAcceptanceTest.robotEscapeAndCancelCloseTheFileOpenChooserWithoutOpeningAProject` |
 | `WINDOW_SHELL` | `ApplicationCloseGuiAcceptanceTest.closingTheApplicationWindowLeavesOnlyTheProjectFile` |
 
