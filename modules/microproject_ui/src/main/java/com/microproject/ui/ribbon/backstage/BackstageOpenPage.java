@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon.backstage;
 
+import java.util.Date;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -34,9 +35,6 @@ import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -57,6 +55,7 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 
+import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.util.MarkupEscape;
@@ -70,7 +69,6 @@ public final class BackstageOpenPage extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private static final int LOCATION_WIDTH = 200;
 	private static final int FOLDER_MAX_CHARS = 58;
-	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
 	static final String NAME_PREFIX = "officeBackstageOpen";
 
 	private final JList<RecentProjectStore.Entry> recentList;
@@ -246,7 +244,7 @@ public final class BackstageOpenPage extends JPanel {
 			String name = MarkupEscape.escapeHtml(entry.path().getFileName().toString());
 			String fullFolder = entry.path().getParent() == null ? "" : entry.path().getParent().toString();
 			String folder = MarkupEscape.escapeHtml(truncateMiddle(fullFolder.replace('\\', '/'), FOLDER_MAX_CHARS));
-			String date = DATE.format(Instant.ofEpochMilli(entry.lastOpened()).atZone(ZoneId.systemDefault()));
+			String date = ScheduleDateDisplay.clockDateTime(new Date(entry.lastOpened()));
 			String modified = MarkupEscape.escapeHtml(label.apply("lastModified").replace("{0}", date));
 			String dimColor = toHex(MicroProjectTheme.tokens().disabledForeground());
 			setText("<html><div style='line-height:1.2'><b>" + name + "</b></div>"
