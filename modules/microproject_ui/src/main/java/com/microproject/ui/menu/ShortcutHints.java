@@ -23,17 +23,23 @@
  */
 package com.microproject.ui.menu;
 
+import com.microproject.preference.GlobalPreferences;
+import com.microproject.preference.GlobalPreferences.ScreenTipStyle;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.util.MarkupEscape;
 import java.awt.Font;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import javax.swing.InputMap;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.KeyStroke;
 import javax.swing.UIManager;
@@ -65,7 +71,39 @@ public final class ShortcutHints {
 		.thenComparingInt(key -> describe(key).length())
 		.thenComparing(ShortcutHints::describe);
 
+	private static final String TIP_PROPERTY = "MicroProject.screenTip";
+	/** Controls whose tips follow the ScreenTip style; weak, so a closed window is not kept. EDT only. */
+	private static final WeakHashMap<JComponent, Boolean> BOUND = new WeakHashMap<>();
+
 	private ShortcutHints() {
+	}
+
+	/** Gives {@code control} a tip that is rebuilt whenever the ScreenTip style changes. */
+	public static void bind(JComponent control, Supplier<String> tip) {
+		boolean first = control.getClientProperty(TIP_PROPERTY) == null;
+		control.putClientProperty(TIP_PROPERTY, tip);
+		BOUND.put(control, Boolean.TRUE);
+		if (first) {
+			// A command Action can push its description onto the control later.
+			control.addPropertyChangeListener(JComponent.TOOL_TIP_TEXT_KEY, event -> {
+				if (event.getNewValue() != null && GlobalPreferences.screenTipStyle() == ScreenTipStyle.NONE)
+					((JComponent) event.getSource()).setToolTipText(null);
+			});
+		}
+		control.setToolTipText(tip.get());
+	}
+
+	/** A tip that is only a label: shown as it is, unless ScreenTips are off. */
+	public static String labelTip(String label) {
+		return GlobalPreferences.screenTipStyle() == ScreenTipStyle.NONE ? null : label;
+	}
+
+	/** Rebuilds the tips of every bound control, in all windows and in popups not currently shown. */
+	public static void refreshScreenTips() {
+		for (JComponent control : new ArrayList<>(BOUND.keySet())) {
+			if (control.getClientProperty(TIP_PROPERTY) instanceof Supplier<?> tip)
+				control.setToolTipText((String) tip.get());
+		}
 	}
 
 	/**
@@ -148,12 +186,14 @@ public final class ShortcutHints {
 	/**
 	 * The screen tip as HTML: the bold name followed by the shortcut in parentheses, then the
 	 * description. Missing parts are left out, and so is a description that only repeats the name.
-	 * The key is as bold as the name so that it is noticed.
+	 * The key is as bold as the name so that it is noticed. The ScreenTip style is decided here: it can
+	 * leave out the description, or suppress the tip.
 	 */
 	public static String screenTip(String name, KeyStroke key, String description) {
 		String title = trimmed(name);
-		String detail = trimmed(description);
-		if (title == null && detail == null)
+		ScreenTipStyle style = GlobalPreferences.screenTipStyle();
+		String detail = style == ScreenTipStyle.DESCRIPTION ? trimmed(description) : null;
+		if (style == ScreenTipStyle.NONE || title == null && detail == null)
 			return null;
 		if (title == null)
 			return "<html>" + paragraph(detail, "", 0) + "</html>";

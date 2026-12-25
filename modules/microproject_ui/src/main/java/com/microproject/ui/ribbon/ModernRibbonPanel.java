@@ -1888,7 +1888,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		button.setName("microProjectRibbonTabOverflow");
 		button.putClientProperty(TAB_OVERFLOW_PROPERTY, Boolean.TRUE);
 		button.setFont(theme.tabFont());
-		button.setToolTipText(UsabilityStrings.text("chrome.ribbonMoreTabs"));
+		com.microproject.ui.menu.ShortcutHints.bind(button,
+			() -> com.microproject.ui.menu.ShortcutHints.labelTip(UsabilityStrings.text("chrome.ribbonMoreTabs")));
 		button.getAccessibleContext().setAccessibleName(UsabilityStrings.text("chrome.ribbonMoreTabs"));
 		button.getAccessibleContext().setAccessibleDescription(UsabilityStrings.text("chrome.ribbonMoreTabsDescription"));
 		theme.styleTabButton(button);
