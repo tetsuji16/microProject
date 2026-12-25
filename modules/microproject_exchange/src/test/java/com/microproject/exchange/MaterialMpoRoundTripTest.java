@@ -382,7 +382,7 @@ class MaterialMpoRoundTripTest {
 	}
 
 	@Test
-	void unsupportedVariableMaterialNeverReplacesAnExistingArchiveOrCreatesAnother(@TempDir Path dir) throws Exception {
+	void unsupportedMaterialNeverReplacesAnExistingArchiveOrCreatesAnother(@TempDir Path dir) throws Exception {
 		Project project = laborProject();
 		addMaterial(project, 12.34D);
 		Path original = dir.resolve("fixed.mpo");
@@ -390,14 +390,14 @@ class MaterialMpoRoundTripTest {
 		byte[] verified = Files.readAllBytes(original);
 
 		Assignment assignment = assignment(task(project), MATERIAL);
-		assignment.setRateUnit(TimeUnit.HOURS);
-		assertTrue(assignment.isTemporal());
+		// A material resource has no overtime, so a rate for it has nowhere to go.
+		assignment.getResource().setOvertimeRate(new Rate(5.0D, TimeUnit.NON_TEMPORAL));
 		Path fresh = dir.resolve("unsupported.mpo");
 		for (Path destination : List.of(original, fresh)) {
 			IOException failure = assertThrows(IOException.class, () -> save(project, destination));
 			Throwable cause = failure;
 			while (cause.getCause() != null) cause = cause.getCause();
-			assertEquals("MPO cannot preserve this material assignment's quantity or schedule", cause.getMessage());
+			assertEquals("MPO cannot preserve this material cost rate", cause.getMessage());
 		}
 		assertArrayEquals(verified, Files.readAllBytes(original));
 		assertFalse(Files.exists(fresh));
