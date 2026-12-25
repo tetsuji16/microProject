@@ -232,8 +232,8 @@ class ResourceLevelingServiceTest {
 		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(fixture.project,
 			List.of(fixture.resource), options);
 		assertTrue(plan.changes().isEmpty());
-		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason().contains("priority 1000")));
-		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason().contains("In-progress")));
+		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason() == ResourceLevelingService.ConflictReason.PRIORITY_1000));
+		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason() == ResourceLevelingService.ConflictReason.IN_PROGRESS));
 	}
 
 	/**
@@ -778,7 +778,7 @@ class ResourceLevelingServiceTest {
 			ResourceLevelingService.Sensitivity.HOUR);
 		assertTrue(plan.changes().isEmpty());
 		assertTrue(plan.unresolved().stream().anyMatch(conflict ->
-			conflict.reason().equals("No later capacity boundary was found")), () -> plan.unresolved().toString());
+			conflict.reason() == ResourceLevelingService.ConflictReason.NO_LATER_CAPACITY), () -> plan.unresolved().toString());
 	}
 
 	private ResourceLevelingService.Plan previewAt(ResourceLevelingService service, Fixture fixture,
@@ -1252,7 +1252,7 @@ class ResourceLevelingServiceTest {
 				ResourceLevelingService.Order.ID_ONLY, false, Long.MIN_VALUE, Long.MAX_VALUE));
 
 		assertFalse(plan.isComplete());
-		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason().contains("priority 1000")));
+		assertTrue(plan.unresolved().stream().anyMatch(value -> value.reason() == ResourceLevelingService.ConflictReason.PRIORITY_1000));
 	}
 
 	@Test

@@ -1285,7 +1285,7 @@ public class MspImporter {
 		if (raw == null || !raw.explicitUnassignedResource() || !java.util.Objects.equals(raw.work(), 0L) || !java.util.Objects.equals(raw.actualWork(), 0L)
 				|| !java.util.Objects.equals(raw.remainingWork(), 0L) || raw.intervals().isEmpty()) return false;
 		boolean shape = source.getResourceAssignments().size() == 1 && !source.getSummary()
-			&& source.getStart() != null && source.getFinish() != null && !task.isManuallyScheduled()
+			&& source.getStart() != null && source.getFinish() != null
 			&& (row.getActualStart() == null || row.getActualStart().equals(source.getStart()))
 			&& (row.getActualFinish() == null || row.getActualFinish().equals(source.getFinish()))
 			&& absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK))

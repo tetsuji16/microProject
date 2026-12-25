@@ -204,7 +204,8 @@ final class RibbonBandFactory {
 		String commandId = band.getDialogLauncherId();
 		String label = strings.apply(commandId + ".text");
 		String name = label == null ? commandId : label;
-		String tip = com.microproject.ui.menu.ShortcutHints.commandTip(strings, commandId, commandSource.getShortcut(commandId));
+		java.util.function.Supplier<String> tip = () -> com.microproject.ui.menu.ShortcutHints.commandTip(strings, commandId,
+			commandSource.getShortcut(commandId));
 		// The command Action fires a ShortDescription change (null) once it is bound, which makes the button
 		// clear its tooltip; the launcher keeps its label-derived tip independent of the Action.
 		JButton launcher = new JButton(commandSource.createAction(commandId)) {
@@ -213,14 +214,14 @@ final class RibbonBandFactory {
 			@Override
 			public String getToolTipText() {
 				String own = super.getToolTipText();
-				return own == null ? tip : own;
+				return own == null ? tip.get() : own;
 			}
 		};
 		launcher.setHideActionText(true);
 		launcher.setText(null);
 		launcher.setIcon(new DialogLauncherIcon());
 		launcher.setName(ModernRibbonPanel.DIALOG_LAUNCHER_NAME_PREFIX + band.getId());
-		launcher.setToolTipText(tip);
+		com.microproject.ui.menu.ShortcutHints.bind(launcher, tip);
 		javax.swing.ToolTipManager.sharedInstance().registerComponent(launcher); // stays registered when the Action clears the tip
 		launcher.getAccessibleContext().setAccessibleName(name);
 		launcher.setActionCommand(commandId);
@@ -307,7 +308,8 @@ final class RibbonBandFactory {
 		trigger.setText("\u25BC");
 		String showGroupCommands = java.text.MessageFormat.format(
 			UsabilityStrings.text("chrome.ribbonShowGroupCommands"), band.getTitle());
-		trigger.setToolTipText(showGroupCommands);
+		com.microproject.ui.menu.ShortcutHints.bind(trigger,
+			() -> com.microproject.ui.menu.ShortcutHints.labelTip(showGroupCommands));
 		trigger.getAccessibleContext().setAccessibleName(band.getTitle());
 		trigger.getAccessibleContext().setAccessibleDescription(showGroupCommands);
 		band.getButtons().stream()
@@ -500,7 +502,8 @@ final class RibbonBandFactory {
 
 	private AbstractButton buildOverflowButton(SwingRibbonModel.RibbonBand band, List<SwingRibbonModel.RibbonButton> specifications) {
 		JButton overflow = new JButton("…");
-		overflow.setToolTipText(band.getTitle());
+		com.microproject.ui.menu.ShortcutHints.bind(overflow,
+			() -> com.microproject.ui.menu.ShortcutHints.labelTip(band.getTitle()));
 		overflow.getAccessibleContext().setAccessibleName(band.getTitle());
 		theme.styleSmallButton(overflow);
 		// This disclosure is a navigation stop, even when its commands no longer fit.
@@ -555,8 +558,8 @@ final class RibbonBandFactory {
 		if (text != null || strings.apply(buttonId + ".tooltip") != null) {
 			// The key shown is the one registered for the command, never a separately
 			// maintained string, so the screen tip cannot disagree with the binding.
-			button.setToolTipText(com.microproject.ui.menu.ShortcutHints.commandTip(strings, buttonId,
-				commandSource.getShortcut(buttonId)));
+			com.microproject.ui.menu.ShortcutHints.bind(button, () -> com.microproject.ui.menu.ShortcutHints.commandTip(
+				strings, buttonId, commandSource.getShortcut(buttonId)));
 		}
 		button.setAlignmentY(Component.TOP_ALIGNMENT);
 		button.putClientProperty("JComponent.titleBarCaption", Boolean.FALSE);
