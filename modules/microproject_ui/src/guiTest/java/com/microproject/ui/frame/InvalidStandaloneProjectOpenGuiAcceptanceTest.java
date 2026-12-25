@@ -27,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.i18n.Messages;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -91,8 +92,8 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 		Dialog dialog = findErrorDialog();
 		String text = dialogText(dialog);
 		assertTrue(text.contains(invalidFile.toString()), text);
-		assertTrue(text.contains("invalid or could not be imported"), text);
-		assertTrue(text.contains("already open were not changed"), text);
+		assertTrue(text.contains(Messages.format("Message.projectInvalid", invalidFile.toString())), text);
+		assertTrue(text.contains(Messages.getString("Message.projectsUnchanged")), text);
 		assertSame(original[0], graphicManager.getCurrentFrame());
 		assertEquals(1, frameManager[0].getAllFrames().size());
 
@@ -212,7 +213,7 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 
 	private static Dialog findErrorDialog() {
 		for (Window candidate : Window.getWindows())
-			if (candidate instanceof Dialog dialog && dialog.isShowing() && dialogText(dialog).contains("already open were not changed")) return dialog;
+			if (candidate instanceof Dialog dialog && dialog.isShowing() && dialogText(dialog).contains(Messages.getString("Message.projectsUnchanged"))) return dialog;
 		return null;
 	}
 

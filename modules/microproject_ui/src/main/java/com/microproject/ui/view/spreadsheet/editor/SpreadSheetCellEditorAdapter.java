@@ -92,6 +92,8 @@ public class SpreadSheetCellEditorAdapter implements TableCellEditor {
 		
 		JComponent component=(JComponent)editor.getTableCellEditorComponent(table,value,isSelected,row,column);
 		CellUtility.setAppearance(table,value,isSelected,true,row,column,component);
+		if (component instanceof javax.swing.JTextField field)
+			CellUtility.alignEditorText(field);
 		
 		if (table instanceof SpreadSheet){
 			JComponent edit = (component instanceof DateEditor.ExtDateField) ? ((DateEditor.ExtDateField)component).getTextField() : component;
@@ -142,7 +144,7 @@ public class SpreadSheetCellEditorAdapter implements TableCellEditor {
 		com.microproject.field.Field field = viewField.apply(column);
 		if (field == null)
 			field = modelField.apply(column);
-		return field != null && (field.isDuration() || "Field.duration".equals(field.getId()));
+		return field != null && isDurationText(field);
 	}
 
 	protected boolean isComposing(InputMethodEvent event) {
@@ -194,7 +196,7 @@ public class SpreadSheetCellEditorAdapter implements TableCellEditor {
 		if (editingTable != null && editingTable.getModel() instanceof SpreadSheetModel model) {
 			int viewColumn = editingTable.getEditingColumn();
 			com.microproject.field.Field field = viewColumn < 0 ? null : model.getFieldInViewColumn(viewColumn);
-			if (field != null && (field.isDuration() || "Field.duration".equals(field.getId()))
+			if (field != null && isDurationText(field)
 					&& activeEditorComponent instanceof JTextComponent text) {
 				try {
 					return parseDuration(text.getText());
@@ -205,6 +207,11 @@ public class SpreadSheetCellEditorAdapter implements TableCellEditor {
 		}
 		Object value=editor.getCellEditorValue();
 		return value;
+	}
+
+	/** Work fields are flagged as durations too, but their text is work: the wrapped editor parses it (#3193). */
+	private static boolean isDurationText(com.microproject.field.Field field) {
+		return !field.isWork() && (field.isDuration() || "Field.duration".equals(field.getId()));
 	}
 
 	private Object parseDuration(String text) throws java.text.ParseException {

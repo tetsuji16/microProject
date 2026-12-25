@@ -257,6 +257,11 @@
       html { scroll-behavior: auto; }
       .btn { transition: none; }
     }
+    .mpp-link { display: inline-block; margin-top: 16px; padding: 9px 18px; color: #fff; font-weight: 700; background: #2348a1; border: 1px solid #99baff; border-radius: 24px; }
+    .mpp-link:hover, .mpp-link:focus-visible { background: #16377c; text-decoration: underline; }
+    .mpp-alpha { scroll-margin-top: 90px; width: min(1160px, calc(100% - 40px)); margin: 24px auto; padding: clamp(20px, 4vw, 36px); background: #eef3ff; border: 1px solid #a9bfff; border-radius: 22px; }
+    .mpp-alpha h2 { margin: 0; color: #1c4fd6; }
+    .mpp-alpha p { margin: 8px 0 0; }
   </style>
 </head>
 <body>
@@ -294,11 +299,13 @@
           <a class="btn btn-ghost" href="https://github.com/sponsors/tetsuji16"><svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.4 2.4.4.6 1.2.6 1.6 0 .8-1.2 2.2-2.4 4.4-2.4 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg>開発を支援する</a>
         </div>
         <p class="hero-note">無料（MIT ライセンス）· Java ランタイム同梱 · アカウント登録不要 · <a href="#download">Linux / macOS 版</a></p>
+        <a class="mpp-link" href="#mpp-alpha">MPP読み書き（α版）　開いて編集し、別名で保存 →</a>
         <div class="shot">
           <img src="images/site-gantt-ja.png" width="1440" height="880" alt="microProject で商業ビル建設の計画を開いた画面。上に Office 風のリボン、左にタスク表、右に依存関係でつながった Gantt チャートが並んでいる。">
         </div>
       </div>
     </section>
+    <section class="mpp-alpha" id="mpp-alpha" aria-labelledby="mpp-alpha-title"><h2 id="mpp-alpha-title">MPP読み書き（α版）</h2><p>開発版では Microsoft Project の MPP を開いて編集し、「名前を付けて保存」から新しい MPP14 ファイルに書き出せます。標準の保存形式は MPO です。原本を残してください。</p><p>旧形式のビューの一部を変換し、進行中の分割タスクや区間ごとの超過作業も書き出せます。</p><p>MPXJ による再読み込みを検証しています。Microsoft Project 本体での動作は未確認です。日程や書式が変わる場合があります。</p></section>
 
     <section class="block" id="demo" aria-labelledby="demo-title">
       <div class="wrap">
@@ -350,7 +357,7 @@
           <div class="fact"><b>無料</b><span>MIT ライセンスのオープンソース</span></div>
           <div class="fact"><b>Windows · Linux · macOS</b><span>3 つの OS 向けに配布</span></div>
           <div class="fact"><b>すぐ使える</b><span>Java ランタイム同梱</span></div>
-          <div class="fact"><b>.mpo</b><span>ネイティブ形式。MPP も開ける</span></div>
+          <div class="fact"><b>MPP読み書き（α版）</b><span>編集して新しい MPP14 に書き出し</span></div>
         </div>
       </div>
     </section>
@@ -449,7 +456,7 @@
           <table class="formats">
             <tbody>
               <tr><th><code>.mpo</code></th><td>microProject のネイティブ形式で、標準の保存形式です。以前の版で保存したファイルも開けます。</td></tr>
-              <tr><th><code>.mpp</code></th><td>Microsoft Project ファイルを開けます（MPP での保存は対象外です。<code>.mpo</code> で保存してください）。</td></tr>
+              <tr><th><code>.mpp</code></th><td>MPPの読み書きはα版です。受け取った MPP を開いて編集し、「名前を付けて保存」から Microsoft Project MPP14 を選び、別名でコピーを書き出せます。日程・割り当て・書式が変わる場合があります。Microsoft Project での再読込は未検証です。原本を残し、作業用には <code>.mpo</code> を保存してください。</td></tr>
               <tr><th>Project XML / XLSX</th><td>開いて保存できます。</td></tr>
               <tr><th>MPX</th><td>開けます。</td></tr>
               <tr><th><code>.pod</code></th><td>旧形式のファイルを開けます（読み込みのみ）。開いたあとは <code>.mpo</code> で保存してください。</td></tr>

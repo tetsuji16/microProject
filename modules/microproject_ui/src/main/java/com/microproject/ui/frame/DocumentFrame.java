@@ -360,6 +360,7 @@ public class DocumentFrame extends NamedFrame implements
 		add(statusBar, BorderLayout.SOUTH);
 		updateStatusBarZoom();
 		refreshStatusBarViews();
+		statusBar.showNewTaskMode(project);
 
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
@@ -2112,6 +2113,8 @@ public class DocumentFrame extends NamedFrame implements
 				if (embedded != null) embedded.refreshProjectView();
 			});
 		}
+		if (objectEvent.getObject() == project)
+			statusBar.showNewTaskMode(project);
 		if (objectEvent.getObject() instanceof Project && objectEvent.isUpdate()) { //Only for projects
 			if (objectEvent.getField() == Configuration.getFieldFromId("Field.name")) {
 				getGraphicManager().setTabNameAndTitle(this,project);

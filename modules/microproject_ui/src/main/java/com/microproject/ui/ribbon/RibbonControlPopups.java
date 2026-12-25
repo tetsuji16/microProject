@@ -469,8 +469,8 @@ final class RibbonControlPopups {
 			} else {
 				cell.setText(itemText == null ? itemId : itemText);
 			}
-			cell.setToolTipText(com.microproject.ui.menu.ShortcutHints.screenTip(itemText == null ? itemId : itemText,
-				commandSource.getShortcut(itemId), null));
+			com.microproject.ui.menu.ShortcutHints.bind(cell, () -> com.microproject.ui.menu.ShortcutHints.screenTip(
+				itemText == null ? itemId : itemText, commandSource.getShortcut(itemId), null));
 			cell.setFont(controlFont());
 			cell.setFocusable(false);
 			cell.addActionListener(event -> {
@@ -558,7 +558,8 @@ final class RibbonControlPopups {
 			item.setText(itemText == null ? itemId : itemText);
 			javax.swing.KeyStroke shortcut = commandSource.getShortcut(itemId);
 			if (text.apply(itemId + ".tooltip") != null || shortcut != null) {
-				item.setToolTipText(com.microproject.ui.menu.ShortcutHints.commandTip(text, itemId, shortcut));
+				com.microproject.ui.menu.ShortcutHints.bind(item,
+					() -> com.microproject.ui.menu.ShortcutHints.commandTip(text, itemId, shortcut));
 			}
 			item.setActionCommand(itemId);
 			item.setName(popup.getName() + "." + itemId);

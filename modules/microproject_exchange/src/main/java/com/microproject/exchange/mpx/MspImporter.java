@@ -141,6 +141,7 @@ public class MspImporter {
 		});
 	}
 	private final List<ImportedAssignmentScheduleDelays> importedAssignmentScheduleDelays = new ArrayList<>();
+	private com.microproject.exchange.mpp.Mpp14SourceData mppSource;
 	private boolean importTaskWorkSplits = true;
 	private boolean importMspdiUnassignedWork = true;
 
@@ -215,6 +216,7 @@ public class MspImporter {
 		importResourcePool(project);
 		progress.updateProgress(0.5f, "Resources converted");
 		importTasks(project);
+		importWarnings.addAll(state.drainImportWarnings());
 		progress.updateProgress(0.7f, "Tasks converted");
 		importDependencies(project);
 		progress.updateProgress(0.8f, "Dependencies converted");
@@ -229,6 +231,17 @@ public class MspImporter {
 		restoreImportedAssignmentScheduleDelays();
 		state.validatePostSchedule();
 
+		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
+			if (mppSource != null) mppSource.attach(project);
+			com.microproject.exchange.mpp.MppDocumentFields.capture(project, mpxProjectFile.getProjectProperties());
+			com.microproject.exchange.mpp.MppAssignmentFields.capturePlaceholders(project, mpxProjectFile);
+			for (var source : mpxProjectFile.getResources()) {
+				var resource = state.getResource(source);
+				if (resource != null && resource != ResourceImpl.getUnassignedInstance()) {
+					com.microproject.exchange.mpp.MppResourceFields.capture(project, resource, source);
+				}
+			}
+		}
 		progress.updateProgress(1f, "Completed");
 		return project;
 	}
@@ -290,6 +303,14 @@ public class MspImporter {
 
 			reader = createReader(effectiveExtension);
 			mpxProjectFile = readProjectFile(prepareProjectStream(new ByteArrayInputStream(data)));
+			if (reader instanceof MPPReader && java.util.Arrays.asList(9, 12, 14).contains(mpxProjectFile.getProjectProperties().getMppFileType())) {
+				try {
+					mppSource = com.microproject.exchange.mpp.Mpp14SourceData.read(data, mpxProjectFile);
+				} catch (java.io.IOException | RuntimeException ex) {
+					// Optional data only: a damaged stream must not stop the project from opening.
+					importWarnings.add("Cannot retain optional MPP view and work streams: " + ex.getMessage());
+				}
+			}
 			state.setMpxProjectFile(mpxProjectFile);
 		}
 	}
@@ -324,6 +345,7 @@ public class MspImporter {
 
 	private void resetRawMspdiInputState() {
 		importWarnings.clear();
+		mppSource = null;
 		nativeLinkOnly = Map.of();
 		rawProjectBoundary = MspdiProjectBoundary.Declarations.NONE;
 		mpxProjectFile = null;
@@ -1068,6 +1090,18 @@ public class MspImporter {
 		importTaskSnapshots(mpxTask, task);
 		if (importTaskWorkSplits && task instanceof NormalTask normalTask)
 			MpxTaskConverter.importWorkSplits(mpxTask, normalTask, state);
+		// Preserve the dates recorded in MPP when a single continuous work range
+		// is recalculated against a different imported calendar.
+		if (Integer.valueOf(9).equals(mpxProjectFile.getProjectProperties().getMppFileType())
+				&& task instanceof NormalTask imported && mpxTask.getStart() != null && mpxTask.getFinish() != null
+				&& mpxTask.getWorkSplits() != null && mpxTask.getWorkSplits().size() == 1) {
+			long start = com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(mpxTask.getStart());
+			long finish = com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(mpxTask.getFinish());
+			state.addPostScheduleValidation(() -> {
+				imported.getCurrentSchedule().setStart(start);
+				imported.getCurrentSchedule().setFinish(finish);
+			});
+		}
 		importAssignments(mpxTask, task);
 		matchDefaultAssignmentToImportedDuration(mpxTask, task);
 		// MS Project stores task % complete separately from assignment % work
@@ -1251,7 +1285,7 @@ public class MspImporter {
 		if (raw == null || !raw.explicitUnassignedResource() || !java.util.Objects.equals(raw.work(), 0L) || !java.util.Objects.equals(raw.actualWork(), 0L)
 				|| !java.util.Objects.equals(raw.remainingWork(), 0L) || raw.intervals().isEmpty()) return false;
 		boolean shape = source.getResourceAssignments().size() == 1 && !source.getSummary()
-			&& source.getStart() != null && source.getFinish() != null && !task.isManuallyScheduled()
+			&& source.getStart() != null && source.getFinish() != null
 			&& (row.getActualStart() == null || row.getActualStart().equals(source.getStart()))
 			&& (row.getActualFinish() == null || row.getActualFinish().equals(source.getFinish()))
 			&& absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK))

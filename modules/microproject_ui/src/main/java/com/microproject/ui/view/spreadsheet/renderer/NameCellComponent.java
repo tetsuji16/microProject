@@ -37,7 +37,6 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTable;
-import javax.swing.JTextField;
 import javax.swing.text.JTextComponent;
 
 import com.microproject.model.format.SheetTextStyles;
@@ -206,6 +205,8 @@ public class NameCellComponent extends JPanel {
 		} else {
 			setLeaf(node.isVoid());
 		}
+		// Read the UI font each time: these components live outside the component tree, so a font change never reaches them.
+		setFont(FlatUiSupport.uiFont());
 		FontManager.setComponentFont(model.getCellProperties(node), this);
 		TaskFontStyle.apply(this, node.getNode() == null ? null : node.getNode().getImpl(), isSelected,
 			SheetTextStyles.resolve(node.getNode() == null ? null : node.getNode().getImpl()));
@@ -235,38 +236,23 @@ public class NameCellComponent extends JPanel {
 
 
 	protected static NameCellComponent rendererComponent;
-	protected static NameCellComponent editorComponent;
-	protected static Font savedRendererFont,savedEditorFont;
-	protected static NameCellComponent getUninitializedComponent(boolean hasFocus){
-		if (hasFocus){
-			if (editorComponent==null){
-				JComponent textComponent=new JTextField();
-				editorComponent=new NameCellComponent(textComponent);
-				savedEditorFont=editorComponent.getFont();
-				textComponent.setBorder(null);
-				editorComponent.init();
-			}else editorComponent.setFont(savedEditorFont);
-			return editorComponent;
-		}else{
-			if (rendererComponent==null){
-				JComponent textComponent=new WrappedCellLabel();
-				rendererComponent=new NameCellComponent(textComponent);
-				savedRendererFont=FlatUiSupport.uiFont();
-				textComponent.setBorder(null);
-				rendererComponent.init();
-			}else rendererComponent.setFont(savedRendererFont);
-			((WrappedCellLabel) rendererComponent.getTextComponent()).setWrapping(false);
-			return rendererComponent;
-
+	private static NameCellComponent getRendererComponent(){
+		if (rendererComponent==null){
+			JComponent textComponent=new WrappedCellLabel();
+			rendererComponent=new NameCellComponent(textComponent);
+			textComponent.setBorder(null);
+			rendererComponent.init();
 		}
+		((WrappedCellLabel) rendererComponent.getTextComponent()).setWrapping(false);
+		return rendererComponent;
 	}
 
 	public static NameCellComponent getComponent(JTable table, Object value,
 			boolean isSelected, boolean hasFocus, int row, int column) {
-		NameCellComponent component = getUninitializedComponent(false);
+		NameCellComponent component = getRendererComponent();
 
 		component.setOffline(false);
-		CellUtility.setRendererAppearance(table, isSelected, hasFocus, row, column, component);
+		CellUtility.setAppearance(table, isSelected, hasFocus, row, column, component);
 		// row-grid overlay is applied centrally in CellUtility.setAppearance (issue #349)
 		CommonSpreadSheetModel model = (CommonSpreadSheetModel) table.getModel();
 		component.setupNode(model, model.getNode(row), value, isSelected);

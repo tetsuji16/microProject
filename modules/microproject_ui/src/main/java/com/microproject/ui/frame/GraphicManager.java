@@ -577,16 +577,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 		String fileName = child.getFileName();
 		if (fileName == null || fileName.isBlank()) {
-			Alert.warn("The linked project has no file location to refresh.");
+			Alert.warn(Messages.getString("Message.linkedNoFileToRefresh"));
 			return false;
 		}
 		ProjectMergeService.ApplyResult result = projectMergeService()
 				.applyExternalTaskUpdates(child, fileName, java.util.Collections.emptySet());
 		if (result.hasLoadFailure()) {
 			reference.setLoadStatus(subprojectLoadStatus(result.getLoadStatus()));
-			Alert.warn("The linked project could not be refreshed (" + result.getLoadStatus()
-					+ ")." + externalLoadFailureDetail(result.getLoadFailure())
-					+ " Its existing master projection remains available.");
+			Alert.warn(loadFailureWarning("Message.linkedRefreshFailed", result.getLoadStatus(), result.getLoadFailure()));
 			return false;
 		}
 		if (result.hasChanges()) {
@@ -637,11 +635,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private UnsavedSubprojectRefreshDecision chooseUnsavedSubprojectRefreshDecision(Project child) {
 		if (GraphicsEnvironment.isHeadless())
 			return UnsavedSubprojectRefreshDecision.CANCEL;
-		Object[] options = { "Save", "Discard", "Cancel" };
+		Object[] options = { Messages.getString("Message.linkedUnsavedSave"), Messages.getString("Message.linkedUnsavedDiscard"),
+			Messages.getString("ButtonText.Cancel") };
 		int choice = PopupDialogSupport.showOptionDialog(getFrame(),
-				"The linked project '" + linkedProjectDisplayName(child)
-						+ "' has unsaved changes. Save them, discard them and reload from disk, or cancel refresh.",
-				"Refresh Linked Project", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+				Messages.format("Message.linkedUnsaved", linkedProjectDisplayName(child)),
+				Messages.getString("Message.linkedUnsavedTitle"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
 				null, options, options[2], JOptionPane.CLOSED_OPTION);
 		if (choice == 0)
 			return UnsavedSubprojectRefreshDecision.SAVE;
@@ -657,13 +655,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return project.getName();
 		if (project.getFileName() != null && !project.getFileName().isBlank())
 			return new File(project.getFileName()).getName();
-		return "Untitled";
+		return Messages.getString("Text.Untitled");
 	}
 
 	private boolean saveLinkedSubproject(Project child) {
 		String fileName = child.getFileName();
 		if (fileName == null || fileName.isBlank()) {
-			Alert.warn("The linked project has no file location to save.");
+			Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
 			return false;
 		}
 		// Refresh is initiated on the EDT.  The generic synchronous save job
@@ -673,14 +671,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// cannot be saved in place (POD, MPP, workbook exports) are reachable here
 		// because such a child can be edited while open; refuse rather than hang.
 		if (ProjectFilePolicies.requiresSaveAs(fileName)) {
-			Alert.warn("The linked project is in a format that cannot be saved in place. Save it as an MPO file first. Refresh was cancelled and its in-memory edits were retained.");
+			Alert.warn(Messages.getString("Message.linkedSaveNeedsMpo"));
 			return false;
 		}
 		var result = new ProjectPortCoordinator().saveProject(
 				ProjectFilePolicies.resolveSaveImporter(fileName), child, Path.of(fileName));
 		if (!result.succeeded()) {
 			logger.warning("Unable to save linked project: " + result.diagnostics());
-			Alert.warn("The linked project could not be saved. Refresh was cancelled and its in-memory edits were retained.");
+			Alert.warn(Messages.getString("Message.linkedSaveFailed"));
 			return false;
 		}
 		return true;
@@ -692,14 +690,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		ProjectMergeService.ExternalProjectLoadResult load = new ProjectMergeService().loadExternalProjectResult(fileName);
 		if (!load.isSuccess()) {
 			reference.setLoadStatus(subprojectLoadStatus(load.getStatus()));
-			Alert.warn("The linked project could not be reloaded (" + load.getStatus()
-					+ ")." + externalLoadFailureDetail(load.getCause())
-					+ " Its unsaved edits and master projection were retained.");
+			Alert.warn(loadFailureWarning("Message.linkedReloadFailed", load.getStatus(), load.getCause()));
 			return false;
 		}
 		DocumentFrame sourceFrame = getFrameForProject(child);
 		if (!ProjectFactory.getInstance().replaceOpenSubproject(master, reference, load.getProject())) {
-			Alert.warn("The linked project could not be replaced safely. Its unsaved edits were retained.");
+			Alert.warn(Messages.getString("Message.linkedReplaceFailed"));
 			return false;
 		}
 		load.getProject().markSaved();
@@ -723,6 +719,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (status == ProjectMergeService.LoadStatus.ACCESS_DENIED)
 			return SubProj.LoadStatus.ACCESS_DENIED;
 		return SubProj.LoadStatus.UNAVAILABLE;
+	}
+
+	/** The load status stays in the log; the user reads a plain reason for it. */
+	static String loadFailureWarning(String key, ProjectMergeService.LoadStatus status, Throwable cause) {
+		logger.log(Level.WARNING, "Linked or external project load failed ({0})", status);
+		return FailureDetail.paragraphs(Messages.getString(key),
+			Messages.getString("Message.externalLoadReason." + status.name()), externalLoadFailureDetail(cause));
 	}
 
 	static String externalLoadFailureDetail(Throwable cause) {
@@ -752,18 +755,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		try {
 			replacement = new File(replacementFile).getCanonicalFile();
 		} catch (java.io.IOException exception) {
-			Alert.error("The selected replacement project path is invalid.");
+			Alert.error(Messages.getString("Message.replacementPathInvalid"));
 			return false;
 		}
 		if (!replacement.isFile()) {
-			Alert.error("The selected replacement project file does not exist.");
+			Alert.error(Messages.getString("Message.replacementFileMissing"));
 			return false;
 		}
 		String canonicalPath = replacement.getPath();
 		if (FilePathUtils.sameFileIdentity(master.getFileName(), canonicalPath)
 				|| (!FilePathUtils.sameFileIdentity(reference.getSubprojectFile(), canonicalPath)
 						&& master.getSubprojectHandler().hasSubprojectReference(canonicalPath))) {
-			Alert.error("The selected project is already referenced by this master project.");
+			Alert.error(Messages.getString("Message.replacementAlreadyReferenced"));
 			return false;
 		}
 		long localId = SessionFactory.getInstance().getLocalSession().registerProjectFile(canonicalPath);
@@ -1081,8 +1084,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					if (result.getLoadStatus() == ProjectMergeService.LoadStatus.TRANSIENT_FAILURE && frame != null) {
 						frame.statusBar.setMessage(Messages.getString("StatusBar.ExternalRefreshRetrying"));
 					} else {
-						Alert.warn("The external project could not be refreshed (" + result.getLoadStatus()
-							+ "). The change remains pending; retry or save a copy.");
+						Alert.warn(loadFailureWarning("Message.externalRefreshFailed", result.getLoadStatus(), null));
 					}
 				}
 				return;
@@ -5346,7 +5348,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			form.setName("Resource Pool " + project_suffix_count++);
 			form.setResourcePoolProject(true);
 			doNewProjectDialog2(form);
-			Alert.warn("Save the new resource-pool project, then choose Use Resource Pool from each sharer project.");
+			Alert.warn(Messages.getString("Message.resourcePoolSaveFirst"));
 		}
 	}
 
@@ -7125,6 +7127,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_EXPAND, expandAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), ACTION_COLLAPSE, collapseAction);
+		// Microsoft Project: Alt+Shift+numpad * shows all tasks, that is, opens every outline level.
+		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_MULTIPLY, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), "ExpandAllOutlineLevels",
+			new SpreadSheetDispatchAction("ExpandAllOutlineLevels") {
+				private static final long serialVersionUID = 1L;
+				@Override protected void runOnSpreadSheet(SpreadSheet sheet) {
+					sheet.expandAllOutlineLevels();
+				}
+			});
 		// Microsoft Project: select the active column with Ctrl+Space or row with Shift+Space.
 		putShortcut(inputMap, actionMap, KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "SelectColumn",
 			new SheetSelectionShortcut("SelectColumn", true, this::selectionShortcutSheet));

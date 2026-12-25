@@ -23,18 +23,34 @@
  *******************************************************************************/
 package com.microproject.ui.frame;
 
+import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.FontMetrics;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.Calendar;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.function.IntFunction;
 
+import javax.swing.AbstractAction;
+import javax.swing.ButtonGroup;
+import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
+import javax.swing.KeyStroke;
+import javax.swing.MenuElement;
+import javax.swing.MenuSelectionManager;
 import javax.swing.border.EmptyBorder;
 
+import com.microproject.configuration.Configuration;
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
 import com.microproject.timescale.TimeScale;
 import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
@@ -42,8 +58,8 @@ import com.microproject.ui.view.views.BaseView;
 
 /**
  * Slim status bar at the bottom of a document frame, mirroring the essential
- * MS Project status bar: the current timescale zoom level and the number of
- * selected tasks.
+ * MS Project status bar: how new tasks are scheduled, the current timescale zoom
+ * level and the number of selected tasks.
  */
 public class DocumentStatusBar extends JPanel {
 	private static final long serialVersionUID = 1L;
@@ -55,22 +71,117 @@ public class DocumentStatusBar extends JPanel {
 		"status.taskGuide", "Add tasks → Set dependencies → Check CCPM"));
 	private final JLabel taskCellExtensionLabel = new JLabel(Messages.getString("StatusBar.ExtendTaskSelection"));
 
+	private final JButton newTaskModeButton = createNewTaskModeButton();
+	private final JPanel items = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 2));
+	private transient Project project;
+
 	public DocumentStatusBar() {
-		setLayout(new FlowLayout(FlowLayout.LEFT, 16, 2));
+		setLayout(new BorderLayout());
 		setBorder(new EmptyBorder(1, 6, 1, 6));
-		add(zoomLabel);
-		add(selectionLabel);
-		add(modeLabel);
+		items.setOpaque(false);
+		add(items, BorderLayout.CENTER);
+		// First and of constant width, so that no other text change moves it.
+		items.add(newTaskModeButton);
+		items.add(zoomLabel);
+		items.add(selectionLabel);
+		items.add(modeLabel);
 		taskGuide.setName("emptyProjectTaskGuide");
 		taskGuide.setFocusable(false);
 		taskGuide.setVisible(false);
 		// Keep the document notice in its original slot when F8 toggles.
 		taskCellExtensionLabel.setVisible(false);
-		add(taskGuide);
-		add(taskCellExtensionLabel);
+		items.add(taskGuide);
+		items.add(taskCellExtensionLabel);
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
+	}
+
+	/** Shows how new tasks of the project are scheduled; called again whenever the project changes. */
+	void showNewTaskMode(Project project) {
+		this.project = project;
+		newTaskModeButton.setVisible(project != null);
+		if (project == null) return;
+		newTaskModeButton.setText(formatNewTaskMode(project.isNewTasksManual()));
+		newTaskModeButton.setEnabled(!project.isReadOnly());
+		String tooltip = Messages.getString(project.isReadOnly()
+			? "StatusBar.NewTasks.ReadOnlyTooltip" : "StatusBar.NewTasks.Tooltip");
+		newTaskModeButton.setToolTipText(tooltip);
+		newTaskModeButton.getAccessibleContext().setAccessibleName(newTaskModeButton.getText());
+		newTaskModeButton.getAccessibleContext().setAccessibleDescription(tooltip);
+		newTaskModeButton.revalidate();
+	}
+
+	/** The left-aligned group, in display order. */
+	JPanel items() { return items; }
+
+	JButton newTaskModeButton() { return newTaskModeButton; }
+
+	JPopupMenu newTaskModeMenu() {
+		JPopupMenu menu = new JPopupMenu();
+		ButtonGroup group = new ButtonGroup();
+		for (boolean manual : new boolean[] { true, false }) {
+			JRadioButtonMenuItem item = new JRadioButtonMenuItem(modeName(manual),
+				project != null && project.isNewTasksManual() == manual);
+			item.addActionListener(event -> changeNewTaskMode(manual));
+			group.add(item);
+			menu.add(item);
+		}
+		return menu;
+	}
+
+	/** Writes through the same field as Project Information, so both routes behave alike. */
+	private void changeNewTaskMode(boolean manual) {
+		if (project == null || project.isReadOnly()) return;
+		Configuration.getFieldFromId("Field.newTasksManual").setValue(project, this, Boolean.valueOf(manual));
+		showNewTaskMode(project);
+	}
+
+	private void showNewTaskModeMenu() {
+		if (!newTaskModeButton.isShowing()) return;
+		JPopupMenu menu = newTaskModeMenu();
+		menu.show(newTaskModeButton, 0, -menu.getPreferredSize().height);
+		// Start on the current choice so the arrow keys work straight away.
+		for (java.awt.Component item : menu.getComponents()) {
+			if (item instanceof JRadioButtonMenuItem choice && choice.isSelected())
+				MenuSelectionManager.defaultManager().setSelectedPath(new MenuElement[] { menu, choice });
+		}
+	}
+
+	private JButton createNewTaskModeButton() {
+		JButton button = new JButton() {
+			/** Reserves the width of the longer mode name. */
+			@Override public Dimension getPreferredSize() {
+				Dimension size = super.getPreferredSize();
+				FontMetrics metrics = getFontMetrics(getFont());
+				int widest = Math.max(metrics.stringWidth(formatNewTaskMode(true)),
+					metrics.stringWidth(formatNewTaskMode(false)));
+				size.width += Math.max(0, widest - metrics.stringWidth(getText()));
+				return size;
+			}
+		};
+		button.setName("newTaskMode");
+		button.setVisible(false);
+		button.putClientProperty("JButton.buttonType", "toolBarButton");
+		// A mouse click keeps the focus in the sheet; Tab still reaches the button.
+		button.setRequestFocusEnabled(false);
+		button.addActionListener(event -> showNewTaskModeMenu());
+		button.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openMenu");
+		button.getActionMap().put("openMenu", new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) {
+				button.doClick(0);
+			}
+		});
+		return button;
+	}
+
+	private static String modeName(boolean manual) {
+		return Messages.getString(manual ? "TaskMode.manual" : "TaskMode.auto");
+	}
+
+	static String formatNewTaskMode(boolean manual) {
+		return MessageFormat.format(Messages.getString("StatusBar.NewTasks"), modeName(manual));
 	}
 
 	void showTaskGuide(boolean visible) {
