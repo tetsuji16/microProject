@@ -210,16 +210,43 @@ public class BackstageChoicePage extends JPanel {
 	 * its whole text as its minimum width, which is what pushed the right side of a section out of view.
 	 */
 	static JLabel description(String text, String name) {
-		return description(text, name, DESCRIPTION_WIDTH);
-	}
-
-	/** A description for a section that has room for wider lines; {@code width} is in HTML pixels. */
-	static JLabel description(String text, String name, int width) {
-		JLabel description = new JLabel("<html><div style='width:" + width + "px'>"
-				+ com.microproject.util.MarkupEscape.escapeHtml(text) + "</div></html>");
+		JLabel description = new JLabel(descriptionHtml(text, DESCRIPTION_WIDTH));
 		description.setName(name);
 		description.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
 		return description;
+	}
+
+	/**
+	 * A description for a section that has room for wider lines: it wraps at {@code width} HTML pixels,
+	 * and earlier when the section is narrower than that.
+	 */
+	static JLabel description(String text, String name, int width) {
+		JLabel description = new JLabel(descriptionHtml(text, width)) {
+			private static final long serialVersionUID = 1L;
+			private int wrap = width;
+
+			@Override public void setBounds(int x, int y, int w, int h) {
+				super.setBounds(x, y, w, h);
+				int fitting = Math.min(width, w * 3 / 4);
+				if (w > 0 && fitting != wrap) {
+					wrap = fitting;
+					setText(descriptionHtml(text, wrap));
+					revalidate();
+				}
+			}
+
+			@Override public Dimension getMinimumSize() {
+				return new Dimension(DESCRIPTION_WIDTH, getPreferredSize().height);
+			}
+		};
+		description.setName(name);
+		description.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
+		return description;
+	}
+
+	private static String descriptionHtml(String text, int width) {
+		return "<html><div style='width:" + width + "px'>"
+				+ com.microproject.util.MarkupEscape.escapeHtml(text) + "</div></html>";
 	}
 
 	/**

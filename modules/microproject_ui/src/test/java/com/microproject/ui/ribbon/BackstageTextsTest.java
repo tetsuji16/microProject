@@ -83,6 +83,24 @@ class BackstageTextsTest {
 	}
 
 	@Test
+	void exportDescriptionStaysWholeInANarrowWindow() throws Exception {
+		ResourceBundle menu = bundle(Locale.JAPAN);
+		SwingUtilities.invokeAndWait(() -> {
+			JButton pdf = new JButton();
+			pdf.setActionCommand("RibbonPDF");
+			BackstageExportPage page = new BackstageExportPage(pdf, null, null,
+					key -> menu.containsKey(key) ? menu.getString(key) : key);
+			layOut(page, 1100, 600);
+			layOut(page, 340, 600);
+			JLabel description = (JLabel) named(page, "officeBackstageExportPdfDescription");
+			assertTrue(description.getWidth() >= description.getPreferredSize().width,
+					"cut off at the right: " + description.getWidth());
+			assertTrue(description.getHeight() >= description.getPreferredSize().height,
+					"cut off at the bottom: " + description.getHeight());
+		});
+	}
+
+	@Test
 	void emptyRecentListMessageSitsRightUnderTheHeading() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			BackstageHomePage page = new BackstageHomePage(new JButton(), List.of(), entry -> { }, key -> key);
