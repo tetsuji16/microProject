@@ -265,6 +265,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final Path workspaceRoot;
 
 	protected GlobalPreferences preferences=null;
+	private ViewBarVisibility viewBarVisibility;
+	private Runnable viewBarListener;
 
 	private ArrayList<CommandInfo> history=new ArrayList<>();
 
@@ -425,6 +427,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// must never route a later project-open event into an emptied workspace.
 		frameManager = null;
 		MANAGER_REGISTRY.remove(this);
+		if (viewBarListener != null) {
+			viewBarVisibility.removeListener(viewBarListener);
+			viewBarListener = null;
+		}
 		if (MANAGER_REGISTRY.isEmpty())
 			getLafManager().clean();
 
@@ -2268,6 +2274,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_ARRANGE_ALL, new ArrangeAllAction());
 		actionsMap.addHandler(ACTION_SWITCH_WINDOWS, new SwitchWindowsAction());
 		actionsMap.addHandler(ACTION_TEAM_PLANNER, new TeamPlannerAction());
+		actionsMap.addHandler(ACTION_VIEW_BAR, new ViewBarAction());
+		followViewBarVisibility();
 		actionsMap.addHandler(ACTION_RECENT_REPORTS, new RecentReportsAction());
 
 
@@ -5578,6 +5586,31 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** View > Team Planner: shows the Team Planner view. */
+	/** View > Gantt Chart > View Bar: shows or hides the view icons in every open window. */
+	public class ViewBarAction extends MenuActionsMap.GlobalMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			setMeAsLastGraphicManager();
+			ViewBarVisibility visibility = ViewBarVisibility.shared();
+			visibility.setVisible(!visibility.isVisible());
+			// Swing flips a check item before it calls the Action.
+			syncViewBarToggle();
+		}
+	}
+
+	private void followViewBarVisibility() {
+		if (viewBarListener == null) {
+			viewBarVisibility = ViewBarVisibility.shared();
+			viewBarListener = this::syncViewBarToggle;
+			viewBarVisibility.addListener(viewBarListener);
+		}
+		syncViewBarToggle();
+	}
+
+	private void syncViewBarToggle() {
+		getMenuManager().setActionSelected(ACTION_VIEW_BAR, ViewBarVisibility.shared().isVisible());
+	}
+
 	public class TeamPlannerAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent event) {

@@ -150,6 +150,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | ID | 操作ユースケース | 合格条件 |
 |---|---|---|
 | RibbonGantt / RibbonTrackingGantt | ガント／トラッキングガントを表示 | 選択ビューが表示される |
+| RibbonViewBar | 表示タブの「ガント チャート」の▼の一番下「ビュー バー」を選び、もう一度選ぶ | 左端のビューのアイコン列が表示／非表示になり、チェックが状態と合う |
 | RibbonTaskSheet | タスクシート（チャートなしのタスク表）を表示 | ガントチャートが折りたたまれ、タスク表のみが表示される |
 | RibbonNetwork / RibbonWBS | ネットワーク／WBSを表示 | グラフまたはWBSが描画される |
 | RibbonResources / RibbonRBS | リソース／RBSを表示 | 選択ビューが表示される |
