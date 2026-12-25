@@ -23,7 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.frame;
 
-import static com.microproject.util.IdentityCollections.addIdentity;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -145,13 +144,7 @@ final class ResourceLevelingCommands {
 	private RibbonCommandResult applyResourceLevelingPlan(CommandId command, ResourceLevelingService.Plan plan,
 		List<Long> selectedIds, List<Node> selectedNodes, SelectionSnapshot selectionSnapshot) {
 		// Level Assignments stores delays/splits on assignments, so a plan can mutate without any task-level change.
-		List<Task> affectedTasks = new ArrayList<>();
-		plan.changes().stream().map(ResourceLevelingService.Change::task).forEach(task -> addIdentity(affectedTasks, task));
-		plan.splits().stream().map(ResourceLevelingService.Split::task).forEach(task -> addIdentity(affectedTasks, task));
-		plan.assignmentChanges().stream().map(ResourceLevelingService.AssignmentChange::assignment)
-			.map(com.microproject.model.assignment.Assignment::getTask).forEach(task -> addIdentity(affectedTasks, task));
-		plan.assignmentSplits().stream().map(ResourceLevelingService.AssignmentSplit::assignment)
-			.map(com.microproject.model.assignment.Assignment::getTask).forEach(task -> addIdentity(affectedTasks, task));
+		List<Task> affectedTasks = plan.affectedTasks();
 		List<Long> affectedIds = affectedTasks.stream().map(Task::getUniqueId)
 			.filter(java.util.Objects::nonNull).distinct().toList();
 		if (!plan.hasChanges()) {

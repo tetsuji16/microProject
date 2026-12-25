@@ -247,6 +247,15 @@ public final class ResourceLevelingService {
 		public List<Conflict> unresolved() {
 			return unresolved;
 		}
+		/** Every task the plan moves or splits, directly or through an assignment, without repeats. */
+		public List<Task> affectedTasks() {
+			Set<Task> tasks = new LinkedHashSet<>();
+			changes.forEach(change -> tasks.add(change.task()));
+			splits.forEach(split -> tasks.add(split.task()));
+			assignmentChanges.forEach(change -> tasks.add(change.assignment().getTask()));
+			assignmentSplits.forEach(split -> tasks.add(split.assignment().getTask()));
+			return List.copyOf(tasks);
+		}
 		public List<Split> splits() { return splits; }
 		public List<AssignmentSplit> assignmentSplits() { return assignmentSplits; }
 		public List<AssignmentChange> assignmentChanges() { return assignmentChanges; }

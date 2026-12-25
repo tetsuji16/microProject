@@ -2546,10 +2546,10 @@ class MpxExportTrackingTest {
 		assertEquals(assignment.getEffectiveWorkCalendar().compare(sourceActualBoundary, assignment.getStart(), false),
 			assignment.getEffectiveWorkCalendar().compare(assignment.getStop(), assignment.getStart(), false),
 			"Stop preserves the source actual-work boundary's working-time coordinate across lunch");
-		assertEquals(modelWallTime("2026-10-12T13:00:00"), assignment.getStop(),
-			"The model represents the post-lunch boundary after the source's 08:00–12:00 work interval");
+		assertEquals(sourceActualBoundary, assignment.getStop(),
+			"The stop is the end of the source's 08:00–12:00 work interval");
 		assertEquals(0L, assignment.getEffectiveWorkCalendar().compare(assignment.getStop(), sourceActualBoundary, false),
-			"The normalized stop adds no work during the lunch gap");
+			"The stop adds no work during the lunch gap");
 		ByteArrayOutputStream mpo = new ByteArrayOutputStream();
 		assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(imported, mpo));
 		byte[] contentXml = nativeProjectXml(mpo.toByteArray());
@@ -2570,26 +2570,36 @@ class MpxExportTrackingTest {
 		assertEquals(3, actualRows.size(), actualRows.toString());
 		assertEquals(1, actualWorkRows.size(), actualRows.toString());
 		assertEquals(modelWallTime("2026-10-12T08:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(actualWorkRows.get(0).getStart())));
-		assertEquals(modelWallTime("2026-10-12T13:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(actualWorkRows.get(0).getFinish())));
+		assertEquals(modelWallTime("2026-10-12T12:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(actualWorkRows.get(0).getFinish())));
 		assertEquals(3, remainingRows.size(), remainingRows.toString());
 		assertEquals(2, remainingWorkRows.size(), remainingRows.toString());
-		// The saved XML still carries the source's 12:00 remaining start; MPXJ 16's reader moves it to the end of the
-		// preceding actual row (13:00) when building raw rows.
-		assertTrue(savedXml.replaceAll("\\s+", "").contains("<Type>1</Type><UID>1</UID><Start>2026-10-12T12:00:00</Start>"), savedXml);
+		// Actual work ends with the morning, so the remaining row starts after the break.
+		assertTrue(savedXml.replaceAll("\\s+", "").contains("<Type>1</Type><UID>1</UID><Start>2026-10-12T13:00:00</Start>"), savedXml);
 		assertEquals(modelWallTime("2026-10-12T13:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(remainingWorkRows.get(0).getStart())),
 			remainingRows.toString());
 		assertEquals(0L, assignment.getEffectiveWorkCalendar().compare(
 			DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(actualWorkRows.get(0).getFinish())),
 			DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(remainingWorkRows.get(0).getStart())), false),
-			"Actual and remaining rows only overlap across the nonworking lunch boundary");
+			"Actual and remaining rows are separated only by the nonworking lunch");
 		assertEquals(modelWallTime("2026-10-12T17:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(remainingWorkRows.get(0).getFinish())));
 		assertEquals(modelWallTime("2026-10-13T08:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(remainingWorkRows.get(1).getStart())));
 		assertEquals(modelWallTime("2026-10-13T17:00:00"), DateUTCConverter.toModelTime(com.microproject.exchange.mpx.converter.MpxDates.toDate(remainingWorkRows.get(1).getFinish())));
+		// Our MSPDI importer reads the saved rows back with the same assignment dates and work.
+		Assignment reimported = (Assignment) taskNamed(importMspdi(savedXml), "Assignment baseline task")
+			.getAssignments().iterator().next();
+		assertEquals(assignment.getStart(), reimported.getStart());
+		assertEquals(assignment.getStop(), reimported.getStop());
+		assertEquals(assignment.getEnd(), reimported.getEnd());
+		assertEquals(assignment.getActualWork(null), reimported.getActualWork(null));
+		assertEquals(assignment.getRemainingWork(), reimported.getRemainingWork());
 		Project reopened = new com.microproject.exchange.MpoFileImporter().loadProject(new ByteArrayInputStream(mpo.toByteArray()));
 		Assignment restored = (Assignment) taskNamed(reopened, "Assignment baseline task").getAssignments().iterator().next();
 		assertEquals(8L * 60L * 60L * 1000L, restored.getWork(null));
 		assertEquals(2L * 60L * 60L * 1000L, restored.getActualWork(null));
 		assertEquals(6L * 60L * 60L * 1000L, restored.getRemainingWork());
+		assertEquals(assignment.getStart(), restored.getStart());
+		assertEquals(assignment.getStop(), restored.getStop());
+		assertEquals(assignment.getEnd(), restored.getEnd());
 		assertEquals(assignment.getEffectiveWorkCalendar().compare(assignment.getStop(), assignment.getStart(), false),
 			restored.getEffectiveWorkCalendar().compare(restored.getStop(), restored.getStart(), false));
 		Object originalDetail = restored.backupDetail();

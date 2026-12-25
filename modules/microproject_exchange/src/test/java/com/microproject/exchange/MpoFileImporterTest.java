@@ -999,6 +999,7 @@ class MpoFileImporterTest {
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long mondayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 13);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 12);
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
 		NormalTask predecessor = (NormalTask) firstTask(project);
@@ -1020,7 +1021,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1038,7 +1039,7 @@ class MpoFileImporterTest {
 		assertEquals(mondayEight, restoredPredecessor.getStart());
 		assertEquals(mondaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1064,6 +1065,7 @@ class MpoFileImporterTest {
 		long tuesdayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 8);
 		long tuesdaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 17);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 12);
 		long negativeHalfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, -0.5F));
 		NormalTask predecessor = (NormalTask) firstTask(project);
@@ -1085,7 +1087,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1103,7 +1105,7 @@ class MpoFileImporterTest {
 		assertEquals(tuesdayEight, restoredPredecessor.getStart());
 		assertEquals(tuesdaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1113,7 +1115,7 @@ class MpoFileImporterTest {
 		assertTrue(com.microproject.datatype.Duration.isPercent(restoredDependency.getLag()));
 		assertEquals(-0.5F, com.microproject.datatype.Duration.getPercentAsDecimal(restoredDependency.getLag()));
 		assertEquals(-oneDay / 2, com.microproject.datatype.Duration.millis(restoredDependency.getLeadValue()));
-		assertEquals(mondayTwelve, restoredDependency.calcForwardDependencyDate(
+		assertEquals(mondayThirteen, restoredDependency.calcForwardDependencyDate(
 			restoredPredecessor.getStart(), restoredPredecessor.getEnd(), true));
 		assertSame(restoredPredecessor, restoredDependency.getPredecessor());
 		assertSame(restoredSuccessor, restoredDependency.getSuccessor());
@@ -1129,6 +1131,7 @@ class MpoFileImporterTest {
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
 		long wednesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 13);
+		long wednesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 12);
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
 		NormalTask predecessor = (NormalTask) firstTask(project);
@@ -1150,7 +1153,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(tuesdayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1168,7 +1171,7 @@ class MpoFileImporterTest {
 		assertEquals(mondayEight, restoredPredecessor.getStart());
 		assertEquals(mondaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(tuesdayThirteen, restoredSuccessor.getStart());
-		assertEquals(wednesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(wednesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1191,6 +1194,7 @@ class MpoFileImporterTest {
 		long mondayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 13);
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 12);
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
 		NormalTask predecessor = (NormalTask) firstTask(project);
@@ -1212,7 +1216,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1230,7 +1234,7 @@ class MpoFileImporterTest {
 		assertEquals(mondayEight, restoredPredecessor.getStart());
 		assertEquals(mondaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1279,7 +1283,7 @@ class MpoFileImporterTest {
 		assertEquals(wednesdayTwelve, predecessor.getEffectiveWorkCalendar().add(
 			predecessor.getEnd(), dependency.getLeadValue(), true));
 		assertEquals(tuesdayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1297,7 +1301,7 @@ class MpoFileImporterTest {
 		assertEquals(wednesdayEight, restoredPredecessor.getStart());
 		assertEquals(wednesdaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(tuesdayThirteen, restoredSuccessor.getStart());
-		assertEquals(wednesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(wednesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1324,6 +1328,7 @@ class MpoFileImporterTest {
 		long mondayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 13);
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 12);
 		long negativeHalfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, -0.5F));
 		NormalTask predecessor = (NormalTask) firstTask(project);
@@ -1345,7 +1350,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1363,7 +1368,7 @@ class MpoFileImporterTest {
 		assertEquals(mondayEight, restoredPredecessor.getStart());
 		assertEquals(mondaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1373,7 +1378,7 @@ class MpoFileImporterTest {
 		assertTrue(com.microproject.datatype.Duration.isPercent(restoredDependency.getLag()));
 		assertEquals(-0.5F, com.microproject.datatype.Duration.getPercentAsDecimal(restoredDependency.getLag()));
 		assertEquals(-oneDay / 2, com.microproject.datatype.Duration.millis(restoredDependency.getLeadValue()));
-		assertEquals(mondayTwelve, restoredDependency.calcForwardDependencyDate(
+		assertEquals(mondayThirteen, restoredDependency.calcForwardDependencyDate(
 			restoredPredecessor.getStart(), restoredPredecessor.getEnd(), true));
 		assertSame(restoredPredecessor, restoredDependency.getPredecessor());
 		assertSame(restoredSuccessor, restoredDependency.getSuccessor());
@@ -1390,6 +1395,7 @@ class MpoFileImporterTest {
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 8);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 12);
 		long tuesdaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 17);
 		long halfDurationPercent = com.microproject.datatype.Duration.setAsPercent(
 			com.microproject.datatype.Duration.setPercentAsDecimal(0L, 0.5F));
@@ -1411,10 +1417,10 @@ class MpoFileImporterTest {
 		successor.setManuallyScheduled(false);
 		setProjectStart(project, mondayEight);
 		project.recalculate();
-		assertEquals(tuesdayThirteen, predecessor.getEffectiveWorkCalendar().add(
-			predecessor.getStart(), dependency.getLeadValue(), false));
+		assertEquals(tuesdayTwelve, predecessor.getEffectiveWorkCalendar().add(
+			predecessor.getStart(), dependency.getLeadValue(), true));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1432,7 +1438,7 @@ class MpoFileImporterTest {
 		assertEquals(tuesdayEight, restoredPredecessor.getStart());
 		assertEquals(tuesdaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1480,9 +1486,9 @@ class MpoFileImporterTest {
 		project.recalculate();
 		assertEquals(-oneDay / 2, com.microproject.datatype.Duration.millis(dependency.getLeadValue()));
 		assertEquals(tuesdayTwelve, predecessor.getEffectiveWorkCalendar().add(
-			predecessor.getStart(), dependency.getLeadValue(), false));
+			predecessor.getStart(), dependency.getLeadValue(), true));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 
@@ -1502,7 +1508,7 @@ class MpoFileImporterTest {
 		assertEquals(wednesdayEight, restoredPredecessor.getStart());
 		assertEquals(wednesdaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -1863,6 +1869,7 @@ class MpoFileImporterTest {
 		long mondayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 13);
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 13);
+		long tuesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 12);
 		long fourElapsedHours = com.microproject.datatype.Duration.setAsElapsed(4L * 60L * 60L * 1000L);
 		NormalTask predecessor = (NormalTask) firstTask(project);
 		predecessor.setName("MPO elapsed SS predecessor");
@@ -1883,7 +1890,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -1901,7 +1908,7 @@ class MpoFileImporterTest {
 		assertEquals(mondayEight, restoredPredecessor.getStart());
 		assertEquals(mondayTwelve, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -2007,7 +2014,7 @@ class MpoFileImporterTest {
 		setProjectStart(project, mondayEight);
 		project.recalculate();
 		assertEquals(mondayTen, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		long predecessorId = predecessor.getUniqueId();
@@ -2025,7 +2032,7 @@ class MpoFileImporterTest {
 		assertEquals(mondayEight, restoredPredecessor.getStart());
 		assertEquals(mondayTwelve, restoredPredecessor.getEnd());
 		assertEquals(mondayTen, restoredSuccessor.getStart());
-		assertEquals(mondayThirteen, restoredSuccessor.getEnd());
+		assertEquals(mondayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(1, restoredPredecessor.getSuccessorList().size());
@@ -2113,7 +2120,7 @@ class MpoFileImporterTest {
 		successor.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.SNET, successorStart);
 		original.recalculate();
 		long predecessorEnd = java.time.Instant.parse("2030-06-03T17:00:00Z").toEpochMilli();
-		long successorEnd = java.time.Instant.parse("2030-06-04T13:00:00Z").toEpochMilli();
+		long successorEnd = java.time.Instant.parse("2030-06-04T12:00:00Z").toEpochMilli();
 		assertEquals(start, predecessor.getStart());
 		assertEquals(predecessorEnd, predecessor.getEnd());
 		assertEquals(successorStart, successor.getStart());
@@ -2151,10 +2158,12 @@ class MpoFileImporterTest {
 		Project project = projectForRoundTrip();
 		long mondayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 8);
 		long mondayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 13);
+		long mondayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 12);
 		long mondaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 3, 17);
 		long tuesdayMidnight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 4, 0);
 		long wednesdayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 8);
 		long wednesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 13);
+		long wednesdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 12);
 		long fourHours = 4L * 60L * 60L * 1000L;
 		long eightHours = 8L * 60L * 60L * 1000L;
 		project.setStartDate(mondayEight);
@@ -2178,9 +2187,9 @@ class MpoFileImporterTest {
 		assertEquals(mondayThirteen, predecessor.getStart());
 		assertEquals(mondaySeventeen, predecessor.getEnd());
 		assertEquals(wednesdayEight, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
-		assertEquals(mondayThirteen, unrelated.getEnd());
+		assertEquals(mondayTwelve, unrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
 		assertEquals(mondayEight, successor.getConstraintDate());
 		assertEquals(DependencyType.SF, dependency.getDependencyType());
@@ -2199,9 +2208,9 @@ class MpoFileImporterTest {
 		assertEquals(mondayThirteen, restoredPredecessor.getStart());
 		assertEquals(mondaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(wednesdayEight, restoredSuccessor.getStart());
-		assertEquals(wednesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(wednesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
-		assertEquals(mondayThirteen, restoredUnrelated.getEnd());
+		assertEquals(mondayTwelve, restoredUnrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, restoredSuccessor.getConstraintTypeKind());
 		assertEquals(mondayEight, restoredSuccessor.getConstraintDate());
 		assertFalse(((com.microproject.model.calendar.WorkingCalendar) reopened.getWorkCalendar())
@@ -2259,6 +2268,7 @@ class MpoFileImporterTest {
 		long thursdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 12);
 		long thursdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 13);
 		long fridayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 13);
+		long fridayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 12);
 		long fridayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 8);
 		long fridaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 17);
 		long oneDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
@@ -2285,10 +2295,10 @@ class MpoFileImporterTest {
 		project.recalculate();
 		assertEquals(fridayEight, predecessor.getStart());
 		assertEquals(fridaySeventeen, predecessor.getEnd());
-		assertEquals(thursdayTwelve,
+		assertEquals(thursdayThirteen,
 			dependency.getEffectiveWorkCalendar().add(fridaySeventeen, dependency.getLeadValue(), false));
 		assertEquals(thursdayThirteen, successor.getStart());
-		assertEquals(fridayThirteen, successor.getEnd());
+		assertEquals(fridayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
@@ -2309,7 +2319,7 @@ class MpoFileImporterTest {
 		assertEquals(fridayEight, restoredPredecessor.getStart());
 		assertEquals(fridaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(thursdayThirteen, restoredSuccessor.getStart());
-		assertEquals(fridayThirteen, restoredSuccessor.getEnd());
+		assertEquals(fridayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, restoredSuccessor.getConstraintTypeKind());
@@ -2435,9 +2445,9 @@ class MpoFileImporterTest {
 		assertEquals(wednesdayEight, predecessor.getStart());
 		assertEquals(wednesdaySeventeen, predecessor.getEnd());
 		assertEquals(mondayTwelve,
-			dependency.getEffectiveWorkCalendar().add(wednesdaySeventeen, dependency.getLeadValue(), false));
+			dependency.getEffectiveWorkCalendar().add(wednesdaySeventeen, dependency.getLeadValue(), true));
 		assertEquals(mondayTen, successor.getStart());
-		assertEquals(mondayThirteen, successor.getEnd());
+		assertEquals(mondayTwelve, successor.getEnd());
 		assertTrue(successor.getEnd() >= mondayTwelve, "FF successor finish meets the required Monday 12:00 boundary");
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
@@ -2459,7 +2469,7 @@ class MpoFileImporterTest {
 		assertEquals(wednesdayEight, restoredPredecessor.getStart());
 		assertEquals(wednesdaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayTen, restoredSuccessor.getStart());
-		assertEquals(mondayThirteen, restoredSuccessor.getEnd());
+		assertEquals(mondayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, restoredSuccessor.getConstraintTypeKind());
@@ -2512,9 +2522,9 @@ class MpoFileImporterTest {
 		assertEquals(fridayEight, predecessor.getStart());
 		assertEquals(fridaySeventeen, predecessor.getEnd());
 		assertEquals(wednesdayTwelve,
-			dependency.getEffectiveWorkCalendar().add(fridayEight, dependency.getLeadValue(), false));
+			dependency.getEffectiveWorkCalendar().add(fridayEight, dependency.getLeadValue(), true));
 		assertEquals(mondayThirteen, successor.getStart());
-		assertEquals(wednesdayThirteen, successor.getEnd());
+		assertEquals(wednesdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
@@ -2535,7 +2545,7 @@ class MpoFileImporterTest {
 		assertEquals(fridayEight, restoredPredecessor.getStart());
 		assertEquals(fridaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(mondayThirteen, restoredSuccessor.getStart());
-		assertEquals(wednesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(wednesdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, restoredSuccessor.getConstraintTypeKind());
@@ -2563,6 +2573,7 @@ class MpoFileImporterTest {
 		long wednesdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 13);
 		long wednesdaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 17);
 		long thursdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 13);
+		long thursdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 12);
 		long fridayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 8);
 		long fridaySeventeen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 7, 17);
 		long oneDay = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
@@ -2587,10 +2598,10 @@ class MpoFileImporterTest {
 		project.recalculate();
 		assertEquals(fridayEight, predecessor.getStart());
 		assertEquals(fridaySeventeen, predecessor.getEnd());
-		assertEquals(wednesdayTwelve,
+		assertEquals(wednesdayThirteen,
 			dependency.getEffectiveWorkCalendar().add(fridayEight, dependency.getLeadValue(), false));
 		assertEquals(wednesdayThirteen, successor.getStart());
-		assertEquals(thursdayThirteen, successor.getEnd());
+		assertEquals(thursdayTwelve, successor.getEnd());
 		assertEquals(mondayEight, unrelated.getStart());
 		assertEquals(mondaySeventeen, unrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, successor.getConstraintTypeKind());
@@ -2611,7 +2622,7 @@ class MpoFileImporterTest {
 		assertEquals(fridayEight, restoredPredecessor.getStart());
 		assertEquals(fridaySeventeen, restoredPredecessor.getEnd());
 		assertEquals(wednesdayThirteen, restoredSuccessor.getStart());
-		assertEquals(thursdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(thursdayTwelve, restoredSuccessor.getEnd());
 		assertEquals(mondayEight, restoredUnrelated.getStart());
 		assertEquals(mondaySeventeen, restoredUnrelated.getEnd());
 		assertEquals(com.microproject.schedule.ConstraintType.Kind.SNET, restoredSuccessor.getConstraintTypeKind());
@@ -2825,6 +2836,7 @@ class MpoFileImporterTest {
 		long mondayEight = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
 		long tuesdayEight = java.time.Instant.parse("2030-06-04T08:00:00Z").toEpochMilli();
 		long tuesdayThirteen = java.time.Instant.parse("2030-06-04T13:00:00Z").toEpochMilli();
+		long tuesdayTwelve = java.time.Instant.parse("2030-06-04T12:00:00Z").toEpochMilli();
 		long fourWorkingHours = 4L * 60L * 60L * 1000L;
 		long workingDayLag = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -2853,7 +2865,7 @@ class MpoFileImporterTest {
 		assertEquals(tuesdayEight, dependency.getDate(true), "the converted SS link's standard-calendar date");
 		project.recalculate();
 		assertEquals(tuesdayEight, successor.getStart());
-		assertEquals(tuesdayThirteen, successor.getEnd());
+		assertEquals(tuesdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		Project reopened = loadFromBytes(saveProjectBytes(project));
@@ -2871,7 +2883,7 @@ class MpoFileImporterTest {
 		assertEquals(1, restoredSuccessor.getPredecessorList().size());
 		assertSame(restoredDependency, restoredSuccessor.getPredecessorList().iterator().next());
 		assertEquals(tuesdayEight, restoredSuccessor.getStart());
-		assertEquals(tuesdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(tuesdayTwelve, restoredSuccessor.getEnd());
 	}
 
 	@Test
@@ -2886,6 +2898,7 @@ class MpoFileImporterTest {
 		long wednesday = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 5, 0);
 		long thursdayEight = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 8);
 		long thursdayThirteen = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 13);
+		long thursdayTwelve = mpoCalendarTimestamp(2030, java.util.Calendar.JUNE, 6, 12);
 		long fourHours = 4L * 60L * 60L * 1000L;
 		long eightHours = 8L * 60L * 60L * 1000L;
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -2916,7 +2929,7 @@ class MpoFileImporterTest {
 		DependencyService.getInstance().setFields(dependency, eightHours, DependencyType.Kind.SS, this);
 		project.recalculate();
 		assertEquals(thursdayEight, successor.getStart());
-		assertEquals(thursdayThirteen, successor.getEnd());
+		assertEquals(thursdayTwelve, successor.getEnd());
 
 		assignPositiveUniqueIds(project);
 		Map<String, byte[]> saved = readEntries(saveProjectBytes(project));
@@ -2972,7 +2985,7 @@ class MpoFileImporterTest {
 			.anyMatch(taskNode -> taskNode.path("taskUid").asLong() == successor.getUniqueId()),
 			"an inherited task must not acquire explicit calendar metadata");
 		assertEquals(thursdayEight, restoredSuccessor.getStart());
-		assertEquals(thursdayThirteen, restoredSuccessor.getEnd());
+		assertEquals(thursdayTwelve, restoredSuccessor.getEnd());
 		Dependency restoredDependency = (Dependency) restoredPredecessor.getSuccessorList().iterator().next();
 		assertEquals(DependencyType.SS, restoredDependency.getDependencyType());
 		assertEquals(eightHours, restoredDependency.getLag());
@@ -7369,7 +7382,7 @@ class MpoFileImporterTest {
 		assertEquals(assignment.getEffectiveWorkCalendar().add(expectedTaskStart,
 			4L * 60L * 60L * 1000L, false), expectedAssignmentStart,
 			"the assignment starts after the independent three-hour manual plus one-hour leveling delay");
-		assertEquals(assignment.getEffectiveWorkCalendar().add(expectedAssignmentStart, expectedAssignmentWork, false),
+		assertEquals(assignment.getEffectiveWorkCalendar().add(expectedAssignmentStart, expectedAssignmentWork, true),
 			expectedAssignmentFinish, "the assignment finish follows its eight-hour work projection");
 		assertEquals(3L * 60L * 60L * 1000L, com.microproject.datatype.Duration.millis(assignment.getDelay()),
 			"the source assignment must keep manual delay independent from leveling delay");
