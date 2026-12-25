@@ -572,12 +572,14 @@ class DocumentStatusBarTest {
 				DocumentStatusBar bar = fx.frame.statusBar;
 				String warning = "The linked project could not be opened. ".repeat(10).trim();
 				javax.swing.JLabel message = bar.historyFeedbackLabel();
-				bar.setMessage("short");
-				layout(bar, 700);
+				bar.setMessage("The project was saved.");
+				// Fonts differ between systems, so the width comes from the texts themselves.
+				int width = bar.getPreferredSize().width;
+				layout(bar, width);
 				int left = message.getX();
 				assertNull(message.getToolTipText(), "a message that fits needs no tooltip");
 				bar.setMessage(warning);
-				layout(bar, 700);
+				layout(bar, width);
 				assertEquals(left, message.getX(), "the left items keep their place");
 				assertTrue(message.getWidth() > 0 && message.getY() >= 0 && message.getY() < bar.items().getHeight(),
 					"the warning stays on the one row " + message.getBounds());
@@ -592,7 +594,7 @@ class DocumentStatusBarTest {
 					assertTrue(bar.items().getX() + bar.items().getWidth() <= bounds.x, id);
 				}
 				// Narrower still, the other texts give way too, so nothing runs under the buttons.
-				layout(bar, 620);
+				layout(bar, width - 80);
 				assertTrue(message.getX() + message.getWidth() <= bar.items().getWidth(),
 					message.getBounds() + " " + bar.items().getWidth());
 			});
