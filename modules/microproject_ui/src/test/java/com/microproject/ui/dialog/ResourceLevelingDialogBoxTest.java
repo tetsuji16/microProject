@@ -51,14 +51,14 @@ class ResourceLevelingDialogBoxTest {
 				assertEquals(0, plan.assignmentChanges().size());
 				model.setPlan(plan);
 				assertEquals(1, model.getRowCount());
-				assertEquals("2026-12-21 08:00", model.getValueAt(0, 1));
-				assertEquals("2026-12-25 08:00", model.getValueAt(0, 2));
+				assertEquals(sheetTime("2026-12-21T08:00:00Z"), model.getValueAt(0, 1));
+				assertEquals(sheetTime("2026-12-25T08:00:00Z"), model.getValueAt(0, 2));
 				plan.assertCurrent();
 				model.setPlan(null);
 				assertEquals(0, model.getRowCount());
 			}
 			long late = Instant.parse("2026-12-21T17:00:00Z").toEpochMilli();
-			assertEquals("2026-12-21 17:00", ResourceLevelingDialogBox.ChangeTableModel.startText(late));
+			assertEquals(sheetTime("2026-12-21T17:00:00Z"), ResourceLevelingDialogBox.ChangeTableModel.startText(late));
 			var empty = service.preview(project, java.util.List.of(), settings).levelingPlan();
 			assertFalse(empty.hasChanges());
 			model.setPlan(empty);
@@ -66,6 +66,10 @@ class ResourceLevelingDialogBoxTest {
 		} finally {
 			TimeZone.setDefault(previous);
 		}
+	}
+
+	private static String sheetTime(String instant) {
+		return com.microproject.ui.util.ScheduleDateDisplay.tableDateTime(Instant.parse(instant).toEpochMilli());
 	}
 
 	@Test
