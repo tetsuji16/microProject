@@ -236,6 +236,7 @@ public class MspImporter {
 		if (!state.isNativeMpoSnapshot()) {
 			keepResourceAmounts();
 			state.validatePostSchedule();
+			warnOvertimeNotKept();
 		}
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
@@ -289,6 +290,21 @@ public class MspImporter {
 		if (lost.isEmpty()) return;
 		String warning = MessageFormat.format(Messages.getString("Message.resourceAmountsNotImported"),
 			String.join(", ", lost));
+		importWarnings.add(warning);
+		Alert.warn(warning);
+	}
+
+	private void warnOvertimeNotKept() {
+		if (!state.getIgnoredOvertime().isEmpty())
+			Alert.warn(MpxImportState.ignoredOvertimeWarning(state.getIgnoredOvertime()));
+		MpxAssignmentConverter converter = new MpxAssignmentConverter();
+		List<String> names = importedAssignmentScheduleDelays.stream()
+			.filter(imported -> state.isOvertimeNotKept(imported.target())
+				|| converter.overtimeChanged(imported.source(), imported.target(), state))
+			.map(imported -> imported.target().getTask().getName() + " (" + imported.target().getResource().getName() + ")")
+			.toList();
+		if (names.isEmpty()) return;
+		String warning = MessageFormat.format(Messages.getString("Message.overtimeNotKept"), String.join(", ", names));
 		importWarnings.add(warning);
 		Alert.warn(warning);
 	}
@@ -664,6 +680,21 @@ public class MspImporter {
 			if (customContour) {
 				for (org.w3c.dom.Element row : xmlDirectChildren(assignment, "TimephasedData", namespace)) {
 					String rawType = xmlChildText(row, "Type", namespace);
+					if ("3".equals(rawType)) {
+						// Actual overtime by period only helps to take it out of the other rows; a bad row is skipped.
+						String value = xmlChildText(row, "Value", namespace);
+						String from = xmlChildText(row, "Start", namespace);
+						String to = xmlChildText(row, "Finish", namespace);
+						Long stated = parseMspdiDuration(xmlChildText(assignment, "OvertimeWork", namespace));
+						if (stated != null && stated > 0L && value != null && from != null && to != null) {
+							long start = parseMspdiWallTime(from);
+							long finish = parseMspdiWallTime(to);
+							long rowWork = parseMspdiDuration(value);
+							if (finish > start && rowWork > 0L)
+								intervals.add(new MpxImportState.RawMspdiWorkInterval(3, start, finish, rowWork));
+						}
+						continue;
+					}
 					if (!"1".equals(rawType) && !"2".equals(rawType)) continue;
 					if (!"2".equals(xmlChildText(row, "Unit", namespace)))
 						throw new IllegalArgumentException("Custom MSPDI work rows require per-day units");
