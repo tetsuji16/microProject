@@ -30,6 +30,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.text.SimpleDateFormat;
+import java.time.YearMonth;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -244,8 +245,6 @@ public class JXXMonthView extends JComponent {
 
 	private String[] _daysOfTheWeek;
 
-	private static String[] _monthsOfTheYear;
-
 	private Dimension _dim = new Dimension();
 
 	private Rectangle _bounds = new Rectangle();
@@ -306,12 +305,6 @@ public class JXXMonthView extends JComponent {
 		_cal.set(Calendar.MONTH, _cal.getMinimum(Calendar.MONTH));
 		_cal.set(Calendar.DAY_OF_MONTH, _cal
 				.getActualMinimum(Calendar.DAY_OF_MONTH));
-		_monthsOfTheYear = new String[MONTHS_IN_YEAR];
-		SimpleDateFormat fullMonthNameFormatter = dateFormatInstance("MMMM");
-		for (int i = 0; i < MONTHS_IN_YEAR; i++) {
-			_monthsOfTheYear[i] = fullMonthNameFormatter.format(_cal.getTime());
-			_cal.add(Calendar.MONTH, 1);
-		}
 
 		setOpaque(true);
 		setBackground(Color.WHITE);
@@ -961,7 +954,8 @@ public class JXXMonthView extends JComponent {
 		_cal.set(Calendar.DAY_OF_MONTH, _cal
 				.getActualMinimum(Calendar.DAY_OF_MONTH));
 		for (int i = 0; i < _cal.getMaximum(Calendar.MONTH); i++) {
-			String monthTitle = _monthsOfTheYear[i] + " " + _cal.get(Calendar.YEAR);
+			String monthTitle = YearMonthText.format(YearMonth.of(_cal.get(Calendar.YEAR), i + 1),
+					Locale.getDefault(Locale.Category.FORMAT));
 			currWidth = fm.stringWidth(getCalendarMonthTitle(_cal.getTimeInMillis(), monthTitle));
 			if (currWidth > longestMonthWidth) {
 				longestMonthWidth = currWidth;
@@ -1249,8 +1243,9 @@ public class JXXMonthView extends JComponent {
 			}
 
 			for (int column = 0; column < _numCalCols; column++) {
-				String monthName = _monthsOfTheYear[_cal.get(Calendar.MONTH)];
-				monthName = monthName + " " + _cal.get(Calendar.YEAR);
+				String monthName = YearMonthText.format(
+						YearMonth.of(_cal.get(Calendar.YEAR), _cal.get(Calendar.MONTH) + 1),
+						Locale.getDefault(Locale.Category.FORMAT));
 				monthName = getCalendarMonthTitle(_cal.getTimeInMillis(), monthName);
 
 				_bounds.x = _ltr ? x : x - _calendarWidth;
