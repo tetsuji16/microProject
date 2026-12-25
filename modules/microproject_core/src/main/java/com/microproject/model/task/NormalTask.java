@@ -2288,6 +2288,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	 * propagated to the parents follows from the kind of move that was applied, in this fixed order.
 	 */
 	private void finishIntervalMove(Object eventSource, TaskIntervalMove.Kind kind) {
+		if (isManuallyScheduled() && kind != TaskIntervalMove.Kind.ASSIGNMENT_DRAG)
+			setManualDates(getStart(), getEnd());
 		if (kind.invalidatesDependents())
 			markAllDependentTasksAsNeedingRecalculation(true);
 		if (kind.recalculates())
@@ -2331,7 +2333,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				break;
 			case LEAF_SCHEDULE:
 				setCurrentScheduleStart(plan.start());
-				setDuration(Duration.setAsEstimated(cal.compare(plan.end(), plan.start(), false), estimated));
+				applyIntervalDuration(Duration.setAsEstimated(cal.compare(plan.end(), plan.start(), false), estimated));
 				setCurrentScheduleFinish(plan.end());
 				break;
 			case TASK_SHIFT:
@@ -2352,6 +2354,18 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		finishIntervalMove(eventSource, plan.kind());
 	}
 
+	/** The enclosing interval command owns rollback and publication; do not emit an intermediate
+	 * duration pulse before its final scheduling pass. Direct model calls keep the normal duration
+	 * transaction. */
+	private void applyIntervalDuration(long duration) {
+		if (getProject() != null && getProject().getMutationState().hasActiveScopeForCurrentThread()) {
+			requireEditableSchedule();
+			applyDurationForBatch(duration);
+		} else {
+			setDuration(duration);
+		}
+	}
+
 	/**
 	 * Applies a drag of one segment of a split task. The segments after the dragged one follow a resized
 	 * end by working time, every segment keeps its own work, and the gaps are rebuilt between the
@@ -2366,7 +2380,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			return false;
 		long duration = getDurationMillis() + result.workChange();
 		setCurrentScheduleStart(result.start());
-		setDuration(Duration.setAsEstimated(duration, estimated));
+		applyIntervalDuration(Duration.setAsEstimated(duration, estimated));
 		applySplitIntervals(TaskSplitIntervalSet.of(result.gaps(), java.util.List.of(), java.util.List.of()));
 		setCurrentScheduleFinish(result.finish());
 		return true;
@@ -2431,7 +2445,13 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			getCurrentSchedule().setFinish(updatedFinish);
 		}
 		setDirty(true);
-		getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
+		if (!levelingGenerated && getEnd() != originalEnd) {
+			if (isManuallyScheduled()) setManualDates(getStart(), getEnd());
+			markAllDependentTasksAsNeedingRecalculation(true);
+			recalculate(eventSource);
+		} else {
+			getProject().fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE, this);
+		}
 
 	}
 
@@ -3057,6 +3077,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		TaskBackup backup=new TaskBackup();
 		backup.snapshot=snapshotBackup;
 		backup.estimated = estimated;
+		backup.manuallyScheduled = isManuallyScheduled();
+		backup.constraintType = constraintType;
+		backup.manualStart = manualStart;
+		backup.manualFinish = manualFinish;
 		backup.durationDisplayUnit = durationDisplayUnit;
 		backup.snapshotDurationDisplayUnit = snapshot == null ? TimeUnit.NONE : snapshot.getDurationDisplayUnit();
 		backup.taskSplitIntervals = new ArrayList<>(taskSplitIntervals);
@@ -3095,6 +3119,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		importedUnassignedWork = b.importedUnassignedWork;
 		TaskSnapshotBackup.restore(snapshot, b.snapshot);
 		if (snapshot == getCurrentSnapshot()) {
+			restoreManualSchedulingState(b.manuallyScheduled, b.manualStart, b.manualFinish);
+			constraintType = b.constraintType;
 			estimated = b.estimated;
 			durationDisplayUnit = b.durationDisplayUnit;
 			snapshot.setDurationDisplayUnit(b.snapshotDurationDisplayUnit);
@@ -3106,7 +3132,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				currentSchedule.initSerialized(this,TaskSchedule.Kind.CURRENT);
 			}
 		}
-		if (!isChild) recalculate(source); //to send update event
+		if (!isChild) {
+			if (com.microproject.undo.EditSupport.isUndoEditSource(source))
+				markAllDependentTasksAsNeedingRecalculation(true);
+			recalculate(source); // send update event and resolve replayed dates
+		}
 	}
 
 	private static abstract class ResultClosure implements Consumer<Object>{

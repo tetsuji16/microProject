@@ -25,6 +25,8 @@ package com.microproject.schedule;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.association.Association;
@@ -32,6 +34,7 @@ import com.microproject.schedule.IntervalConsumer;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.undo.EditSupport;
@@ -161,6 +164,21 @@ public class ScheduleService {
 		return setInterval(eventSource, schedule, start, end, interval, undoableEditSupport, beforeEditDetailBackup, null);
 	}
 
+	/** Snapshot of all dates and calculation generations a dependency closure may change. */
+	private record IntervalRollback(ProjectTaskSnapshot snapshot, Map<Task, Integer> calculationStates) {
+		static IntervalRollback capture(Project project) {
+			return new IntervalRollback(ProjectTaskSnapshot.captureWithScheduling(project),
+				ProjectTaskSnapshot.captureCalculationStates(project));
+		}
+		void restore(Project project, Object source) {
+			restore(project, source, () -> {});
+		}
+		void restore(Project project, Object source, Runnable restorePreparedDetail) {
+			snapshot.restoreExact(project, source, restorePreparedDetail);
+			if (!snapshot.includesSchedulingState()) calculationStates.forEach(Task::setCalculationStateCount);
+		}
+	}
+
 	/**
 	 * Applies an interval edit using a detail snapshot captured before any related
 	 * constraint preparation. Gantt start drags may temporarily set a constraint
@@ -168,6 +186,7 @@ public class ScheduleService {
 	 * mutations. A null {@code request} is an edit with no gesture (undo replay, direct
 	 * model calls); the task then derives the operation from the dates.
 	 */
+
 	public boolean setInterval(Object eventSource, Schedule schedule, long start, long end, ScheduleInterval interval,
 			EditSupport undoableEditSupport, Object beforeEditDetailBackup, IntervalDragRequest request) {
 		if (isReadOnly(schedule))
@@ -185,14 +204,17 @@ public class ScheduleService {
 			final long targetStart = start;
 			final long targetEnd = end;
 			final Object editDetail = detailBackup;
-			Object rollbackDetail = editDetail != null ? editDetail : task.backupDetail();
-			boolean taskDirty = task.isDirty();
-			Project.DirtyState projectDirty = project.captureDirtyState();
 			runAtomicIntervalEdit(project, schedule, eventSource, targetStart, targetEnd, interval, editDetail,
 				undoableEditSupport, request, () -> {
-					task.restoreDetail(eventSource, rollbackDetail, false);
-					task.setDirty(taskDirty);
-					project.restoreDirtyState(projectDirty);
+					IntervalRollback rollback = IntervalRollback.capture(project);
+					return () -> {
+						rollback.restore(project, eventSource, () -> {
+							// A supplied snapshot predates only the caller's constraint preparation.
+							// Restore its authored details before, never after, the engine checkpoint.
+							if (beforeEditDetailBackup != null)
+								task.restoreDetail(eventSource, beforeEditDetailBackup, true);
+						});
+					};
 				});
 			return true;
 		}
@@ -201,18 +223,16 @@ public class ScheduleService {
 			final long targetStart = start;
 			final long targetEnd = end;
 			final Object editDetail = detailBackup;
-			Object assignmentRollbackDetail = editDetail != null ? editDetail : assignment.backupDetail();
-			Object taskRollbackDetail = task.backupDetail();
-			boolean assignmentDirty = assignment.isDirty();
-			boolean taskDirty = task.isDirty();
-			Project.DirtyState projectDirty = project.captureDirtyState();
 			runAtomicIntervalEdit(project, schedule, eventSource, targetStart, targetEnd, interval, editDetail,
 				undoableEditSupport, null, () -> {
-					task.restoreDetail(eventSource, taskRollbackDetail, false);
-					assignment.restoreDetail(eventSource, assignmentRollbackDetail, false);
-					assignment.setDirty(assignmentDirty);
-					task.setDirty(taskDirty);
-					project.restoreDirtyState(projectDirty);
+					IntervalRollback rollback = IntervalRollback.capture(project);
+					boolean assignmentDirty = assignment.isDirty();
+					return () -> {
+						rollback.restore(project, eventSource, () -> {
+							if (beforeEditDetailBackup != null) assignment.restoreDetail(beforeEditDetailBackup);
+						});
+						assignment.setDirty(assignmentDirty);
+					};
 				});
 			return true;
 		}
@@ -242,8 +262,9 @@ public class ScheduleService {
 
 	private void runAtomicIntervalEdit(Project project, Schedule schedule, Object eventSource, long start, long end,
 			ScheduleInterval interval, Object editDetail, EditSupport undoableEditSupport, IntervalDragRequest request,
-			Runnable rollback) {
+			Supplier<Runnable> rollbackFactory) {
 		project.runAtomicModelCommand(markApplied -> {
+			Runnable rollback = rollbackFactory.get();
 			try {
 				markApplied.run();
 				applyInterval(schedule, eventSource, start, end, interval, request);
@@ -287,23 +308,22 @@ public class ScheduleService {
 		long roundedTo = DateTime.hourFloor(to);
 		if (!levelingGenerated && schedule instanceof NormalTask task) {
 			Project project = task.getProject();
-			boolean taskDirty = task.isDirty();
-			Project.DirtyState projectDirty = project.captureDirtyState();
 			return project.runAtomicModelCommand(markApplied -> {
+				IntervalRollback rollback = IntervalRollback.capture(project);
 				try {
 					markApplied.run();
 					task.split(eventSource, roundedFrom, roundedTo);
 					boolean changed = didSplitChangeSchedule(task, detailBackup, intervalsBefore);
 					if (!changed && detailBackup != null)
-						task.restoreDetail(eventSource, detailBackup, false);
+						// No visible or authored split changed; restoring the detail must not
+						// run a new scheduling pass or manufacture a committed observer event.
+						task.restoreDetail(eventSource, detailBackup, true);
 					if (changed && recordUndo)
 						undoableEditSupport.postEdit(new SplitEdit(task, detailBackup, from, to, eventSource));
 					return changed;
 				} catch (RuntimeException | Error failure) {
 					try {
-						task.restoreDetail(eventSource, detailBackup, false);
-						task.setDirty(taskDirty);
-						project.restoreDirtyState(projectDirty);
+						rollback.restore(project, eventSource);
 					} catch (RuntimeException | Error rollbackFailure) {
 						failure.addSuppressed(rollbackFailure);
 					}
@@ -315,10 +335,9 @@ public class ScheduleService {
 				&& assignment.getTask() instanceof NormalTask task) {
 			Project project = task.getProject();
 			Object taskDetailBackup = task.backupDetail();
-			boolean assignmentDirty = assignment.isDirty();
-			boolean taskDirty = task.isDirty();
-			Project.DirtyState projectDirty = project.captureDirtyState();
 			return project.runAtomicModelCommand(markApplied -> {
+				IntervalRollback rollback = IntervalRollback.capture(project);
+				boolean assignmentDirty = assignment.isDirty();
 				try {
 					markApplied.run();
 					applyOrdinarySplit(assignment, eventSource, roundedFrom, roundedTo);
@@ -332,11 +351,8 @@ public class ScheduleService {
 					return changed;
 				} catch (RuntimeException | Error failure) {
 					try {
-						assignment.restoreDetail(eventSource, detailBackup, false);
-						task.restoreDetail(eventSource, taskDetailBackup, false);
+						rollback.restore(project, eventSource);
 						assignment.setDirty(assignmentDirty);
-						task.setDirty(taskDirty);
-						project.restoreDirtyState(projectDirty);
 					} catch (RuntimeException | Error rollbackFailure) {
 						failure.addSuppressed(rollbackFailure);
 					}

@@ -195,7 +195,8 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 			this.project = project;
 			this.before = before;
 			this.beforeCalculationStates = beforeCalculationStates;
-			this.after = ProjectTaskSnapshot.capture(project);
+			this.after = before.includesSchedulingState()
+				? ProjectTaskSnapshot.captureWithScheduling(project) : ProjectTaskSnapshot.capture(project);
 			this.afterCalculationStates = afterCalculationStates;
 			this.source = source;
 			this.exactRestore = exactRestore;

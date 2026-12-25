@@ -58,7 +58,7 @@ final class TaskIntervalMove {
 
 		/** The kinds whose result must be resolved together with dependencies right away. */
 		boolean recalculates() {
-			return this == MILESTONE || this == TASK_SHIFT || this == ASSIGNMENT_DRAG;
+			return this != NO_CHANGE;
 		}
 	}
 

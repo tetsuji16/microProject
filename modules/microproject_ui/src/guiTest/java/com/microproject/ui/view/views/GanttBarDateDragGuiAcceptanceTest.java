@@ -6,6 +6,8 @@
 package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -995,12 +997,15 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	@ParameterizedTest(name = "physical {0} then keyboard history without another click")
-	@ValueSource(strings = { "move", "finish", "link" })
+	@ValueSource(strings = { "move", "finish", "finish-manual", "link" })
 	void robotGanttGestureImmediatelyReplaysHistoryWithoutRefocusing(String gesture) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		var workingDay = DateTime.calendarInstance(2026, java.util.Calendar.JUNE, 8);
 		setStandardTime(workingDay, 8);
 		Fixture fixture = createFixture(DependencyType.FS, !gesture.equals("link"), false, workingDay.getTimeInMillis());
+		boolean finish = gesture.startsWith("finish");
+		boolean manual = gesture.equals("finish-manual");
+		if (manual) SwingUtilities.invokeAndWait(() -> fixture.predecessor.setManuallyScheduled(true));
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt keyboard history");
 		// Keep the before and after dates visible even if dragging scrolls the pane at its edge.
 		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1450, 650));
@@ -1011,9 +1016,9 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long initialEnd = readHistoryState(fixture.predecessor::getEnd);
 		long initialSuccessor = readHistoryState(fixture.successor::getStart);
 		long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
-		long requestedFinish = gesture.equals("finish")
+		long requestedFinish = finish
 			? fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, true) : initialEnd;
-		if (gesture.equals("finish")) {
+		if (finish) {
 			// A finish uses the earlier boundary (Friday 17:00), not the next work start on Monday.
 			// The fixture is Monday 08:00 through Wednesday 17:00, with no holiday or DST change.
 			assertEquals(utc("2026-06-08T08:00:00Z"), initialStart, "fixture initial Start");
@@ -1025,7 +1030,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		}
 		SwingUtilities.invokeAndWait(() -> {
 			var view = (GanttView) document.getActiveTopView();
-			if (gesture.equals("finish")) {
+			if (finish) {
 				// This is interior resize/history coverage, not the separate edge auto-scroll journey.
 				// Give even a 1024 px desktop enough calendar room for both drag-scroll margins.
 				view.setDividerLocation(0.5d);
@@ -1033,7 +1038,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 			}
 			if (view.canZoomOut()) view.zoomOut();
 		});
-		if (gesture.equals("finish")) {
+		if (finish) {
 			showTaskBarInViewport(fixture, initialStart, Math.max(requestedFinish, initialEnd + 3L * 86_400_000L),
 				GRAPH_DRAG_SCROLL_RECT_MARGIN + 8);
 		} else {
@@ -1046,6 +1051,22 @@ class GanttBarDateDragGuiAcceptanceTest {
 		if (!gesture.equals("link"))
 			assertFalse(fill.equals(robot.getPixelColor(center.x, center.y + gantt.getRowHeight() * 2)),
 				"the tested bar center must not sample the background");
+		Point successorOriginal = null;
+		java.awt.Color successorFill = null;
+		if (finish) {
+			Rectangle successorBar = barBounds(fixture, fixture.successor);
+			successorOriginal = new Point(successorBar.x + successorBar.width / 2, successorBar.y + successorBar.height / 2);
+			assertScreenPointInGanttViewport(fixture, successorOriginal, "original successor paint");
+			successorFill = robot.getPixelColor(successorOriginal.x, successorOriginal.y);
+			assertFalse(successorFill.equals(robot.getPixelColor(successorOriginal.x, successorOriginal.y + gantt.getRowHeight() * 2)),
+				"the successor probe must contain actual bar paint");
+		}
+		var observedScheduleFacts = new java.util.ArrayList<List<Long>>();
+		com.microproject.schedule.ScheduleEventListener observer = event -> {
+			if (com.microproject.schedule.ScheduleEvent.SCHEDULE.equals(event.getType()))
+				observedScheduleFacts.add(List.of(event.getPublicationRevision(), fixture.predecessor.getEnd(), fixture.successor.getStart()));
+		};
+		SwingUtilities.invokeAndWait(() -> fixture.project.addScheduleListener(observer));
 		long extensionProbeDate = 0;
 		LinkPaintProbe linkPaint = null;
 		if (gesture.equals("link")) {
@@ -1053,7 +1074,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 			linkPaint = createLinkPaintProbe(center, destination);
 			assertLinkPaint(robot, linkPaint, false, "before link");
 			drag(robot, center, new Point(destination.x + destination.width / 2, destination.y + destination.height / 2));
-		} else if (gesture.equals("finish")) {
+		} else if (finish) {
 			extensionProbeDate = initialEnd + (requestedFinish - initialEnd) / 2;
 			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "before resize");
 			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
@@ -1095,6 +1116,14 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long editedEnd = readHistoryState(fixture.predecessor::getEnd);
 		long editedSuccessor = readHistoryState(fixture.successor::getStart);
 		Point endPointer = java.awt.MouseInfo.getPointerInfo().getLocation();
+		SwingUtilities.invokeAndWait(() -> fixture.project.removeScheduleListener(observer));
+		if (!gesture.equals("link")) {
+			System.out.println("HISTORY-SCHEDULE-FACTS " + gesture + " " + observedScheduleFacts);
+			assertEquals(1, observedScheduleFacts.size(), "one final schedule publication for an interior unconstrained or already-resolved drag");
+			assertEquals(List.of(editedEnd, editedSuccessor), observedScheduleFacts.getFirst().subList(1, 3),
+				"the observer must see the fully calculated dates, not an intermediate state");
+		}
+		Point successorEdited = null;
 		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "link drag");
 		long originalOnly = 0, movedOnly = 0;
 		if (gesture.equals("move")) {
@@ -1104,9 +1133,22 @@ class GanttBarDateDragGuiAcceptanceTest {
 			movedOnly = movedOnlyStart + (editedEnd - movedOnlyStart) / 2;
 			assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "drag");
 		}
-		if (gesture.equals("finish")) {
+		if (finish) {
 			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
 			assertEquals(requestedFinish, editedEnd, "interior resize must commit the intended two-workday finish");
+			assertEquals(utc("2026-06-11T08:00:00Z"), initialSuccessor, "fixture initial FS successor");
+			assertEquals(DependencyType.Kind.FS, fixture.dependency.getDependencyKind());
+			assertEquals(0L, fixture.dependency.getLag());
+			assertFalse(readHistoryState(fixture.successor::isManuallyScheduled));
+			assertEquals(com.microproject.schedule.ConstraintType.Kind.ASAP, readHistoryState(fixture.successor::getConstraintTypeKind));
+			assertEquals(manual, readHistoryState(fixture.predecessor::isManuallyScheduled));
+			assertEquals(utc("2026-06-15T08:00:00Z"), editedSuccessor,
+				"automatic FS successor must move to Monday immediately, without a click or project recalc");
+			assertRenderedBarMatchesTask(fixture, fixture.successor);
+			Rectangle successorBar = barBounds(fixture, fixture.successor);
+			successorEdited = new Point(successorBar.x + successorBar.width / 2, successorBar.y + successorBar.height / 2);
+			assertScreenPointInGanttViewport(fixture, successorEdited, "edited successor paint");
+			assertSuccessorPaint(robot, successorFill, successorOriginal, successorEdited, true, "resize");
 			System.out.println("HISTORY-FINISH-COMMIT initial=" + initialStart + ".." + initialEnd
 				+ " edited=" + editedStart + ".." + editedEnd + " requested=" + requestedFinish
 				+ " successor=" + initialSuccessor + "/" + editedSuccessor);
@@ -1123,8 +1165,10 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
 		if (linkPaint != null) assertLinkPaint(robot, linkPaint, false, "Undo");
 		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, false, "Undo");
-		if (gesture.equals("finish"))
+		if (finish) {
 			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "Undo");
+			assertSuccessorPaint(robot, successorFill, successorOriginal, successorEdited, false, "Undo");
+		}
 		sendPhysicalHistoryKey(robot, KeyEvent.VK_Y);
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> !controller.canRedo()
 			&& fixture.predecessor.getStart() == editedStart && fixture.predecessor.getEnd() == editedEnd
@@ -1134,10 +1178,45 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertRenderedBarMatchesTask(fixture, fixture.successor);
 		if (linkPaint != null) assertLinkPaint(robot, linkPaint, true, "Redo");
 		if (gesture.equals("move")) assertMovePaint(robot, fixture, fill, originalOnly, movedOnly, true, "Redo");
-		if (gesture.equals("finish"))
+		if (finish) {
 			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "Redo");
+			assertSuccessorPaint(robot, successorFill, successorOriginal, successorEdited, true, "Redo");
+		}
 		assertEquals(endPointer, java.awt.MouseInfo.getPointerInfo().getLocation(),
 			"the pointer must remain fixed through both keyboard operations");
+		if (finish) {
+			// Save the already computed model, without another mouse click or a manual recalculate.
+			MpoFileImporter importer = new MpoFileImporter();
+			ByteArrayOutputStream saved = new ByteArrayOutputStream();
+			assertTrue(importer.saveProject(fixture.project, saved));
+			Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+			assertNotNull(reopened);
+			NormalTask reopenedPred = (NormalTask) reopened.findByUniqueId(fixture.predecessor.getUniqueId());
+			NormalTask reopenedSucc = (NormalTask) reopened.findByUniqueId(fixture.successor.getUniqueId());
+			assertNotNull(reopenedPred);
+			assertNotNull(reopenedSucc);
+			assertEquals(editedStart, reopenedPred.getStart());
+			assertEquals(requestedFinish, reopenedPred.getEnd());
+			assertEquals(manual, reopenedPred.isManuallyScheduled());
+			assertEquals(utc("2026-06-15T08:00:00Z"), reopenedSucc.getStart());
+			assertEquals(1, reopenedSucc.getPredecessorList().size());
+			Dependency link = (Dependency) reopenedSucc.getPredecessorList().iterator().next();
+			assertSame(reopenedPred, link.getPredecessor());
+			assertEquals(DependencyType.Kind.FS, link.getDependencyKind());
+			assertEquals(0L, link.getLag());
+			reopened.recalculate();
+			assertEquals(requestedFinish, reopenedPred.getEnd());
+			assertEquals(utc("2026-06-15T08:00:00Z"), reopenedSucc.getStart());
+		}
+	}
+
+	private static void assertSuccessorPaint(Robot robot, java.awt.Color fill, Point original, Point edited,
+			boolean moved, String step) {
+		robot.waitForIdle();
+		assertEquals(!moved, matchesHistoryBarFill(fill, robot.getPixelColor(original.x, original.y)),
+			step + " original successor bar ink");
+		assertEquals(moved, matchesHistoryBarFill(fill, robot.getPixelColor(edited.x, edited.y)),
+			step + " new successor bar ink");
 	}
 
 	private record LinkPaintProbe(javax.swing.JViewport viewport, Point viewPosition, Rectangle strip,
@@ -1363,6 +1442,13 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertTrue(viewportScreenBounds((javax.swing.JViewport) SwingUtilities.getAncestorOfClass(
 			javax.swing.JViewport.class, gantt)).contains(dragEnd),
 			"the physical destination must remain in the Gantt viewport: " + dragEnd);
+		List<List<Long>> scheduleFacts = new ArrayList<>();
+		com.microproject.schedule.ScheduleEventListener observer = event -> {
+			if (com.microproject.schedule.ScheduleEvent.SCHEDULE.equals(event.getType()))
+				scheduleFacts.add(List.of(event.getPublicationRevision(), fixture.successor.getStart(),
+					fixture.successor.getEnd(), fixture.successor.getConstraintDate()));
+		};
+		SwingUtilities.invokeAndWait(() -> fixture.project.addScheduleListener(observer));
 		dragWholeBar(robot, fixture.successor, dragStart, dragEnd);
 
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "later successor drag");
@@ -1370,6 +1456,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 			"Gantt must commit the physically requested move of an automatically scheduled successor; requestedStart="
 				+ targetStart + " actualStart=" + fixture.successor.getStart() + " originalStart=" + originalStart
 				+ " press=" + dragStart + " release=" + dragEnd);
+		SwingUtilities.invokeAndWait(() -> fixture.project.removeScheduleListener(observer));
+		assertFinalConstraintPublication(fixture, scheduleFacts, "later drag");
 		assertDependencyBoundary(fixture, dependencyType);
 		assertEquals(duration, fixture.successor.getDuration(), "whole-bar move must preserve duration");
 		assertTrue(fixture.successor.getPredecessorList().contains(fixture.dependency),
@@ -1414,8 +1502,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 			"second drag must request an endpoint before the dependency boundary: mapped="
 				+ taskDateAt(beforeBoundary) + " boundary=" + dependencyBoundary + " target=" + requestedEarlierCenter
 				+ " point=" + beforeBoundary + " currentCenter=" + currentCenterDate);
+		scheduleFacts.clear();
+		SwingUtilities.invokeAndWait(() -> fixture.project.addScheduleListener(observer));
 		dragWholeBar(robot, fixture.successor, currentBarCenter, beforeBoundary);
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "earlier successor drag");
+		SwingUtilities.invokeAndWait(() -> fixture.project.removeScheduleListener(observer));
+		assertFinalConstraintPublication(fixture, scheduleFacts, "earlier drag");
 		assertDependencyBoundary(fixture, dependencyType);
 		assertTrue(fixture.successor.getStart() < movedLaterStart,
 			"a backward drag before the valid boundary must move earlier than the later valid drag");
@@ -1439,6 +1531,17 @@ class GanttBarDateDragGuiAcceptanceTest {
 		assertEquals(dependencyType, reopenedLink.getDependencyType(), "MPO reload must preserve the dependency type");
 		NormalTask reopenedPredecessor = (NormalTask) reopenedLink.getPredecessor();
 		assertTrue(reopenedPredecessor.getSuccessorList().contains(reopenedLink), "MPO reload must preserve reciprocal link ownership");
+	}
+
+	private void assertFinalConstraintPublication(Fixture fixture, List<List<Long>> facts, String step) {
+		assertFalse(facts.isEmpty(), step + " must publish its calculated schedule");
+		List<Long> expected = List.of(fixture.project.getMutationState().revision(), fixture.successor.getStart(),
+			fixture.successor.getEnd(), fixture.successor.getConstraintDate());
+		assertEquals(fixture.successor.getStart(), fixture.successor.getConstraintDate(),
+			step + " must pin the fully resolved date");
+		System.out.println("CONSTRAINT-PUBLICATION " + step + " " + facts);
+		assertTrue(facts.stream().allMatch(expected::equals),
+			step + " must never publish a tentative date, constraint, or revision: " + facts + " expected " + expected);
 	}
 
 	@Test

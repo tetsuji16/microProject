@@ -876,9 +876,8 @@ public class GanttInteractor extends GraphInteractor{
 		ConstraintType.Kind originalConstraintType = task.getConstraintTypeKind();
 		long originalConstraintDate = task.getConstraintDate();
 		Project project = task.getProject();
-		ProjectTaskSnapshot beforeProjectState = project == null ? null : ProjectTaskSnapshot.capture(project);
-		Map<Task, Integer> beforeCalculationStates = undoSupport == null ? Map.of()
-			: ProjectTaskSnapshot.captureCalculationStates(project);
+		ProjectTaskSnapshot beforeProjectState = project == null ? null : ProjectTaskSnapshot.captureWithScheduling(project);
+		Map<Task, Integer> beforeCalculationStates = ProjectTaskSnapshot.captureCalculationStates(project);
 		long requestedConstraintDate = getRequestedConstraintDate(start, end);
 		boolean preparedConstraint = false;
 		boolean scheduleChanged = false;
@@ -889,13 +888,18 @@ public class GanttInteractor extends GraphInteractor{
 			if (!scheduleChanged)
 				scheduleChanged = didScheduleChange(schedule, task, originalScheduleStart, originalScheduleEnd, originalTaskStart, originalTaskEnd);
 			if (scheduleChanged) {
-				applyConstraintAfterDrag(task, targetConstraintType, getConstraintDateForDrag(task));
-				// The requested SNET constraint and the moved interval must be
-				// resolved together with incoming dependency constraints. Without
-				// this pass, moving a linked task earlier commits dates that violate
-				// its predecessor even though the dependency remains attached.
-				if (project != null)
-					project.recalculate();
+				long resolvedDate = getConstraintDateForDrag(task);
+				boolean resolvedConstraint = task.getConstraintTypeKind() == targetConstraintType
+					&& task.getConstraintDate() == resolvedDate;
+				// A NormalTask interval is now calculated by the core command while the requested
+				// constraint is in place. If its resolved start is already the authored date, a
+				// second identical project pass and notification would be redundant. When a link
+				// forces a different start, keep the existing policy: pin that resolved date and
+				// calculate again, before TaskCommandGateway publishes the outer transaction.
+				if (!resolvedConstraint || !(schedule instanceof com.microproject.model.task.NormalTask && schedule == task)) {
+					applyConstraintAfterDrag(task, targetConstraintType, resolvedDate);
+					if (project != null) project.recalculate();
+				}
 				if (project != null && undoSupport != null)
 					ScheduleEdit.postExactProjectSnapshotEdit(project, beforeProjectState, beforeCalculationStates,
 						ProjectTaskSnapshot.captureCalculationStates(project), this);
@@ -904,7 +908,11 @@ public class GanttInteractor extends GraphInteractor{
 			}
 		} catch (RuntimeException | Error failure) {
 			if (beforeProjectState != null) {
-				try { beforeProjectState.restore(project, this); }
+				try {
+					beforeProjectState.restoreExact(project, this);
+					if (!beforeProjectState.includesSchedulingState())
+						beforeCalculationStates.forEach(Task::setCalculationStateCount);
+				}
 				catch (RuntimeException | Error rollbackFailure) { failure.addSuppressed(rollbackFailure); }
 			} else if (preparedConstraint) {
 				task.setScheduleConstraint(originalConstraintTypeCode, originalConstraintDate);

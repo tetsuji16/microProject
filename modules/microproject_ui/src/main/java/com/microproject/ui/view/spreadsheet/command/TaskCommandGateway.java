@@ -1144,14 +1144,14 @@ public final class TaskCommandGateway {
 			return TaskCommandResult.of(TaskCommandResult.Status.NO_CHANGE);
 		if (!CollaborationHelper.tryLockNodes(null, List.of(node), lockParent, "edit"))
 			return new TaskCommandResult(TaskCommandResult.Status.LOCKED, "collaboration-lock-denied");
-		ProjectTaskSnapshot before = ProjectTaskSnapshot.capture(project);
+		ProjectTaskSnapshot before = ProjectTaskSnapshot.captureWithScheduling(project);
 		progress.markApplied();
 		try {
 			return TaskCommandResult.of(mutation.getAsBoolean()
 				? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.NO_CHANGE);
 		} catch (RuntimeException | Error failure) {
 			try {
-				before.restore(project, lockParent == null ? TaskCommandGateway.class : lockParent);
+				before.restoreExact(project, lockParent == null ? TaskCommandGateway.class : lockParent);
 			} catch (Throwable restoreFailure) {
 				if (restoreFailure != failure) failure.addSuppressed(restoreFailure);
 			}
