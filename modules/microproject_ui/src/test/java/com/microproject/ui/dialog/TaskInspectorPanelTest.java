@@ -110,7 +110,7 @@ class TaskInspectorPanelTest {
 		assertEquals(start, task.getStart());
 		assertEquals(finish, task.getEnd());
 
-		DateFormat reference = DateFormat.getDateTimeInstance();
+		DateFormat reference = com.microproject.util.DateTime.withPlainSpaces(DateFormat.getDateTimeInstance());
 		reference.setTimeZone(TimeZone.getTimeZone("UTC"));
 		String startText = reference.format(new Date(start));
 		String finishText = reference.format(new Date(finish));

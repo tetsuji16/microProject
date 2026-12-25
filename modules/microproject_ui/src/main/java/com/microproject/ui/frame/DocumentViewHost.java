@@ -438,6 +438,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.getGraphicManager().setEnabledDocumentMenuActions(true);
 			frame.getGraphicManager().updateRibbonContext(frame.getRibbonContextViewId());
 		}
+		frame.fireViewChanged();
 		frame.showWaitCursor(false);
 //this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
 
@@ -486,6 +487,7 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.refreshUndoButtons();
 		frame.refreshStatusBarViews();
 		trackBottomPaneFocus(view instanceof ChartView);
+		frame.fireViewChanged();
 		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
 			frame.attachReportDetailGanttSelection(view.getSpreadSheet());
 
@@ -529,6 +531,7 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.refreshUndoButtons();
 		frame.refreshStatusBarViews();
 		trackBottomPaneFocus(false);
+		frame.fireViewChanged();
 	}
 
 	private void trackBottomPaneFocus(boolean histogramActive) {

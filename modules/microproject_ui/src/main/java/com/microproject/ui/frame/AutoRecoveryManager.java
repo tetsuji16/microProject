@@ -62,6 +62,7 @@ import com.microproject.session.LocalSession;
 import com.microproject.session.SaveOptions;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
+import com.microproject.util.DateTime;
 import com.microproject.util.UiDispatch;
 import com.microproject.ui.util.PopupDialogSupport;
 
@@ -301,8 +302,8 @@ final class AutoRecoveryManager implements AutoSaveControl {
 	}
 
 	static String formatSavedAt(Instant savedAt, Locale locale, ZoneId zone) {
-		return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-			.withLocale(locale).withZone(zone).format(savedAt);
+		return DateTime.withPlainSpaces(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+			.withLocale(locale).withZone(zone).format(savedAt));
 	}
 
 	record OfferCandidate(AutoRecoveryStore.Entry entry, AutoRecoveryStore.OfferLease lease) { }

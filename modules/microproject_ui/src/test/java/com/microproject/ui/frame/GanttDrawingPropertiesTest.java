@@ -43,4 +43,25 @@ class GanttDrawingPropertiesTest {
 		assertEquals(0xffff0000, project.getGanttDrawings().find(drawing.id()).lineColor());
 		assertFalse(GanttDrawingCommand.applyColors(project, 9999, 1, 2), "a missing drawing is not an error");
 	}
+
+	@Test
+	void aCollaborativeProjectKeepsItsColors(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) {
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("props-shared", undo), undo);
+		project.initialize(false, false);
+		var task = project.createScriptedTask();
+		project.recalculate();
+		var drawing = project.getGanttDrawings().add(project, GanttDrawing.Kind.RECTANGLE, task.getUniqueId(),
+				GanttDrawing.AnchorSide.START, 10, 8, 30, 12, 0xff000000, 0xff00ff00, "");
+		var session = new com.microproject.collaboration.CollaborationSession(project,
+				folder.resolve("shared.mpo").toString(), "alice");
+		project.setCollaborationSession(session);
+		try {
+			assertFalse(GanttDrawingCommand.applyColors(project, drawing.id(), 0xffff0000, 0));
+			assertEquals(drawing, project.getGanttDrawings().find(drawing.id()));
+		} finally {
+			project.setCollaborationSession(null);
+			session.stop();
+		}
+	}
 }
