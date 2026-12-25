@@ -351,6 +351,9 @@ final class MpoTaskExtensionsJson {
 			ObjectNode node = JSON.createObjectNode();
 			writeExactCustomValues(node, resource.getCustomFields());
 			writeExactMaximumUnits(node, resource);
+			// MSPDI has no element for the RBS code, and writes the external ID only as the resource UID.
+			if (resource.getRbsCode() != null && !resource.getRbsCode().isEmpty()) node.put("rbsCode", resource.getRbsCode());
+			if (resource.getExternalId() > 0L) node.put("externalId", resource.getExternalId());
 			if (node.isEmpty()) continue;
 			Long serializedId = serializedResourceIds.get(Long.valueOf(resource.getUniqueId()));
 			if (serializedId == null) throw new IOException("Missing serialized resource identity for exact values");
@@ -401,10 +404,17 @@ final class MpoTaskExtensionsJson {
 						throw new IOException("Invalid MPO resource maximum units");
 					units.put(Integer.valueOf(index), Double.valueOf(value.doubleValue()));
 				});
+				JsonNode rbsCode = node.get("rbsCode");
+				JsonNode externalId = node.get("externalId");
+				if (rbsCode != null && !rbsCode.isTextual()
+						|| externalId != null && (!externalId.isIntegralNumber() || !externalId.canConvertToLong()))
+					throw new IOException("Invalid MPO resource identity values");
 				ResourceImpl resource = resources.get(id);
 				if (resource == null) continue;
 				boolean wasDirty = resource.isDirty();
 				custom.accept(resource.getCustomFields());
+				if (rbsCode != null) resource.setRbsCode(rbsCode.textValue());
+				if (externalId != null) resource.setExternalId(externalId.longValue());
 				int row = 0;
 				for (Object value : resource.getAvailabilityTable().getList()) {
 					Availability availability = (Availability) value;

@@ -177,6 +177,8 @@ public class MpxAssignmentConverter {
 					assignment.forceUnits(mpxAssignment.getUnits().doubleValue() / 100.0D);
 			}
 		restoreScheduleDelays(mpxAssignment, assignment, state);
+		if (mpxAssignment.getCostRateTableIndex() != 0)
+			assignment.setCostRateIndex(mpxAssignment.getCostRateTableIndex());
 		if (restoreNativeStandardActualPrefix) {
 			// On a standard shaped contour, setting RemainingWork after ActualWork
 			// converts the prefix to a personal contour. Reinstalling the standard
