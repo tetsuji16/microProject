@@ -232,7 +232,7 @@ class ScreenReviewGuiAcceptanceTest {
 				unknown.add(key.replace('\t', ' ') + " (" + finding.detail() + ")");
 			}
 			try {
-				if (VARIANT.equals("review")) ImageIO.write(picture.image(), "png", directory.resolve(name + ".png").toFile());
+				ImageIO.write(picture.image(), "png", directory.resolve(name + ".png").toFile());
 				if (!fresh.isEmpty()) {
 					Graphics2D graphics = picture.image().createGraphics();
 					graphics.setColor(Color.RED);
