@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.views;
 
+import java.awt.Component;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
@@ -32,6 +33,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
+import java.util.function.BooleanSupplier;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -120,6 +122,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private ComponentAdapter workspaceRestoreLayoutListener;
 	private boolean workspaceRestoreLayoutPending;
 	private long initialProjectFitGeneration;
+	/** True from the initial fit until the user changes the scale or position. */
+	private boolean followProjectRange;
+	private int followedScaleIndex = -1;
+	private boolean refitPending;
 	private final MouseAdapter initialFitNavigationListener = new MouseAdapter() {
 		@Override public void mousePressed(MouseEvent event) { cancelInitialProjectFit(); }
 	};
@@ -206,6 +212,9 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			removeWorkspaceRestoreLayoutListener();
 			ScrollPaneSynchronizer.setUserNavigationCallback(ganttScrollPane, null);
 			ganttScrollPane.getHorizontalScrollBar().removeAdjustmentListener(initialFitAdjustmentListener);
+			ganttScrollPane.getHorizontalScrollBar().removeMouseListener(initialFitNavigationListener);
+			for (Component arrow : ganttScrollPane.getHorizontalScrollBar().getComponents())
+				arrow.removeMouseListener(initialFitNavigationListener);
 		}
 		if (gantt != null) gantt.removeMouseListener(initialFitNavigationListener);
 		if (columnHeaderHeightBinding != null) {
@@ -301,6 +310,10 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		ganttScrollPane = new ScaledScrollPane(gantt, coord, documentFrame, spreadSheet.getRowHeight());
 		ScrollPaneSynchronizer.setUserNavigationCallback(ganttScrollPane, this::cancelInitialProjectFit);
 		ganttScrollPane.getHorizontalScrollBar().addAdjustmentListener(initialFitAdjustmentListener);
+		// Arrow and track clicks do not report an adjusting value, so watch the presses too.
+		ganttScrollPane.getHorizontalScrollBar().addMouseListener(initialFitNavigationListener);
+		for (Component arrow : ganttScrollPane.getHorizontalScrollBar().getComponents())
+			arrow.addMouseListener(initialFitNavigationListener);
 		gantt.addMouseListener(initialFitNavigationListener);
 		ganttScrollPane.preserveLeftDateOnWidthResize();
 		ganttScrollPane.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
@@ -336,6 +349,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (ganttScrollPane == null)
 			return;
 		cancelInitialProjectFit();
+		followProjectRange = true;
 		initialProjectFitListener = new ComponentAdapter() {
 			@Override public void componentResized(ComponentEvent event) { requestSplitHierarchyValidation(); }
 		};
@@ -385,13 +399,41 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	private void tryInitialProjectFit() {
 		long generation = initialProjectFitGeneration;
-		if (initialProjectFitListener != null && ganttScrollPane != null
-				&& SelectedTasksTimescaleZoom.zoomProject(project, coord, ganttScrollPane,
-						() -> generation == initialProjectFitGeneration))
+		if (initialProjectFitListener != null && fitWholeProject(() -> generation == initialProjectFitGeneration))
 			removeInitialProjectFitListener();
 	}
 
+	private boolean fitWholeProject(BooleanSupplier stillValid) {
+		if (ganttScrollPane == null || !SelectedTasksTimescaleZoom.zoomProject(project, coord, ganttScrollPane,
+				gantt::barLabelRightEdge, stillValid))
+			return false;
+		followedScaleIndex = getScale();
+		return true;
+	}
+
+	/** Coalesces schedule changes into one check that runs after the chart has taken them in. */
+	private void requestProjectRefit() {
+		if (!followProjectRange || refitPending || initialProjectFitListener != null)
+			return;
+		refitPending = true;
+		SwingUtilities.invokeLater(() -> {
+			refitPending = false;
+			if (!followProjectRange || ganttScrollPane == null || gantt == null)
+				return;
+			// The scale is shared with other views; a change made there is the user's choice too.
+			if (getScale() != followedScaleIndex) {
+				cancelInitialProjectFit();
+				return;
+			}
+			if (SelectedTasksTimescaleZoom.isProjectVisible(project, coord, ganttScrollPane, gantt::barLabelRightEdge))
+				return;
+			long generation = initialProjectFitGeneration;
+			fitWholeProject(() -> generation == initialProjectFitGeneration);
+		});
+	}
+
 	private void cancelInitialProjectFit() {
+		followProjectRange = false;
 		initialProjectFitGeneration++;
 		removeInitialProjectFitListener();
 	}
@@ -467,6 +509,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			if (eventType == ScheduleEvent.SCHEDULE) {
 				if (gantt != null) gantt.durationFeedback().clear();
 				refreshTaskPath();
+				requestProjectRefit();
 			}
 			// Schedule replay can restore the bar geometry without changing the projected rows.
 			// In that case the row cache does not request a paint, and the old bar remains
@@ -718,6 +761,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (coord == null)
 			return;
 		int boundedScale = ScrollPaneSynchronizer.clampTargetScaleIndex(scaleIndex, getScaleCount());
+		if (boundedScale != getScale())
+			cancelInitialProjectFit();
 		if (gantt != null && ScrollPaneSynchronizer.zoomToScale(gantt, boundedScale, selectedTaskStart())) {
 			return;
 		}
@@ -1000,7 +1045,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	}
 	public void zoomToProject() {
 		cancelInitialProjectFit();
-		SelectedTasksTimescaleZoom.zoomProject(project, coord, ganttScrollPane);
+		fitWholeProject(() -> true);
 	}
 	public SelectedTasksTimescaleZoom.DateRange getVisibleDateRange() {
 		return SelectedTasksTimescaleZoom.visibleRange(coord, ganttScrollPane);
