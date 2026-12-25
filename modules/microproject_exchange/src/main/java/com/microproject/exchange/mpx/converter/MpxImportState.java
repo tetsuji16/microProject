@@ -61,7 +61,19 @@ public class MpxImportState {
 	private final java.util.List<String> importWarnings = new java.util.ArrayList<>();
 
 	/** Records a value of the file that this import could not keep. */
+	/** XML assignments that declare a consumption per time; MPXJ also reports one where the file says nothing. */
+	private java.util.Set<Long> variableRateAssignments = java.util.Set.of();
+	public void setVariableRateAssignments(java.util.Set<Long> ids) { variableRateAssignments = ids; }
+	public boolean declaresVariableRate(Long assignmentId) { return variableRateAssignments.contains(assignmentId); }
 	public void addImportWarning(String warning) { importWarnings.add(warning); }
+	/** Amounts of the file that could not be kept, each named once; they are reported together. */
+	private final java.util.Set<String> lostAmounts = new java.util.LinkedHashSet<>();
+	public void addLostAmount(String lost) { lostAmounts.add(lost); }
+	public java.util.List<String> drainLostAmounts() {
+		var result = java.util.List.copyOf(lostAmounts);
+		lostAmounts.clear();
+		return result;
+	}
 	public java.util.List<String> drainImportWarnings() {
 		var result = java.util.List.copyOf(importWarnings);
 		importWarnings.clear();

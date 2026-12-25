@@ -34,6 +34,24 @@ final class CostResourceAmounts {
 	private CostResourceAmounts() {
 	}
 
+	/** Returns the material assignments whose cost differs from the file's, named like those of {@link #apply}. */
+	static List<String> differingMaterials(List<Imported> assignments) {
+		List<String> differing = new ArrayList<>();
+		for (Imported row : assignments) {
+			Assignment assignment = row.target();
+			if (!(assignment.getResource() instanceof ResourceImpl resource)
+					|| resource.getResourceTypeKind() != ResourceType.Kind.MATERIAL)
+				continue;
+			// A file without a cost has nothing to compare with.
+			double cost = amount(row.source().getCost());
+			double actual = amount(row.source().getActualCost());
+			if (row.source().getCost() != null && Math.abs(assignment.getCost(null) - cost) >= CENT
+					|| row.source().getActualCost() != null && Math.abs(assignment.getActualCost(null) - actual) >= CENT)
+				differing.add(name(assignment) + cost + " / " + actual);
+		}
+		return differing;
+	}
+
 	/** Returns the assignments whose amounts could not be kept, as "task (resource): cost / actual cost". */
 	static List<String> apply(List<Imported> assignments) {
 		Map<ResourceImpl, List<Imported>> byResource = new LinkedHashMap<>();
@@ -62,8 +80,11 @@ final class CostResourceAmounts {
 		// The actual cost follows the progress the file gives; progress is never changed to fit an amount.
 		if (Math.abs(assignment.getCost(null) - cost) >= CENT
 				|| Math.abs(assignment.getActualCost(null) - actual) >= CENT)
-			warnings.add(assignment.getTask().getName() + " (" + assignment.getResource().getName() + "): " + cost
-				+ " / " + actual);
+			warnings.add(name(assignment) + cost + " / " + actual);
+	}
+
+	private static String name(Assignment assignment) {
+		return assignment.getTask().getName() + " (" + assignment.getResource().getName() + "): ";
 	}
 
 	private static boolean hasRate(ResourceImpl resource) {
