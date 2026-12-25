@@ -236,6 +236,8 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 	}
 
 	public Component getComponent(Object value, GraphicNode node,Field field,SpreadSheetParams params){
+		// Start from the current UI font; this renderer instance is reused and outside the component tree.
+		setFont(FlatUiSupport.uiFont());
 		Component component=getTableCellRendererComponent(null, value, false, false, -1, -1);
 	    //set font here since it's not set in getTableCellRendererComponent
 		FontManager.setComponentFont(params.getFieldArray().getCellStyle().getCellFormat(node),component);

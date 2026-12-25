@@ -27,6 +27,8 @@ import java.awt.Component;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -42,6 +44,8 @@ import com.microproject.util.Alert;
 import com.microproject.ui.util.PopupDialogSupport;
 
 public final class CollaborationHelper {
+	private static final Logger logger = Logger.getLogger(CollaborationHelper.class.getName());
+
 	private CollaborationHelper() {
 	}
 
@@ -130,8 +134,8 @@ public final class CollaborationHelper {
 		try {
 			blockedTask = session.tryAcquireTasks(tasks);
 		} catch (CollaborationLockUnavailableException e) {
-			SwingUtilities.invokeLater(() -> Alert.warn(
-					"Cannot " + actionLabel + " because the collaboration lock is busy. Please try again.", parent));
+			logger.log(Level.FINE, "Collaboration lock busy; refused: {0}", actionLabel);
+			SwingUtilities.invokeLater(() -> Alert.warn(Messages.getString("Collaboration.LockBusy"), parent));
 			return false;
 		}
 		if (blockedTask == null) {
@@ -140,10 +144,10 @@ public final class CollaborationHelper {
 		String warning;
 		try {
 			String owner = session.describeLockOwner(blockedTask);
-			warning = "Cannot " + actionLabel + " task \"" + blockedTask.getName()
-					+ "\" because it is locked by " + owner + ".";
+			logger.log(Level.FINE, "Task locked by another user; refused: {0}", actionLabel);
+			warning = Messages.format("Collaboration.TaskNotChangedLocked", blockedTask.getName(), owner);
 		} catch (CollaborationLockUnavailableException e) {
-			warning = "Cannot " + actionLabel + " because the collaboration lock is busy. Please try again.";
+			warning = Messages.getString("Collaboration.LockBusy");
 		}
 		String finalWarning = warning;
 		// Let the command return its semantic REJECTED outcome before the modal

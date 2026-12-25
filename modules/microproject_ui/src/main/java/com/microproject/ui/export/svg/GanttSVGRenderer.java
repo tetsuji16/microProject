@@ -29,6 +29,7 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.util.List;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.gantt.GanttRenderer;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.views.GanttRowHeight;
@@ -36,7 +37,6 @@ import com.microproject.ui.view.views.RowHeights;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParamsImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheetRenderer;
-import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
@@ -158,7 +158,7 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		if (drawGantt){
 			g.translate(ganttX,0);
 			if (ganttPrintBounds!=null) g.setClip(new Rectangle(ganttPrintBounds.x,0,ganttPrintBounds.width,rowH));
-			TimeScaleComponent.paintTimeScale(g,params,FontManager.getOfflineDefaultFont());
+			TimeScaleComponent.paintTimeScale(g,params,FlatUiSupport.uiFont());
 			if (ganttPrintBounds!=null) g.setClip(null);
 			g.translate(0, ganttY+params.getConfiguration().getColumnHeaderHeight());
 			if (ganttPrintBounds==null) ganttRenderer.paint(g,null);

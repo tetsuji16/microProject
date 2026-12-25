@@ -156,7 +156,8 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 		com.microproject.util.UiDispatch.setDispatcher(new com.microproject.ui.util.SwingUiDispatcher());
 		DesktopSession session = context.getParent().map(parent -> parent.getStore(SESSION_NAMESPACE)
 			.get(SESSION_LEASE, DesktopSession.class)).orElse(null);
-		if (session != null && session.monitor() != null) {
+		// A window in front disturbs only a test that uses the mouse, the keyboard or a picture of the desktop.
+		if (session != null && session.monitor() != null && !context.getRequiredTestClass().isAnnotationPresent(WithoutDesktop.class)) {
 			long overlapMark = GuiDesktopSessionCoordinator.beginRobotTest(session.monitor());
 			context.getStore(ExtensionContext.Namespace.create(GuiEnvironmentExtension.class, context.getUniqueId()))
 				.put(OVERLAP_MARK, overlapMark);

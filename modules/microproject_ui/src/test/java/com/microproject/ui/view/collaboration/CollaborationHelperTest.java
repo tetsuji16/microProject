@@ -22,6 +22,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.i18n.Messages;
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.collaboration.CollaborationLockUnavailableException;
 import com.microproject.model.resource.ResourcePool;
@@ -83,7 +84,7 @@ class CollaborationHelperTest {
 
 		assertEquals(1, warningCount.get(), "one rejected command should queue one warning");
 		assertTrue(onEdt.get(), "the alert presenter must be invoked on the EDT");
-		assertEquals("Cannot assign task \"Locked task\" because it is locked by another user.", actualMessage.get());
+		assertEquals(Messages.format("Collaboration.TaskNotChangedLocked", "Locked task", "another user"), actualMessage.get());
 		assertSame(parent, actualParent.get());
 	}
 
@@ -113,7 +114,7 @@ class CollaborationHelperTest {
 
 		assertFalse(CollaborationHelper.tryLockObject(project, task, null, "edit"));
 		assertTrue(warningShown.await(2, TimeUnit.SECONDS), "the lock-busy warning presenter was not invoked");
-		assertEquals("Cannot edit because the collaboration lock is busy. Please try again.", actualMessage.get());
+		assertEquals(Messages.getString("Collaboration.LockBusy"), actualMessage.get());
 	}
 
 	private static final class RejectingCollaborationSession extends CollaborationSession {
