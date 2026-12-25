@@ -97,11 +97,28 @@ public final class ViewCatalog {
 		new Entry(MenuActionConstants.ACTION_DELEGATE_TASKS, MenuActionConstants.ACTION_TEAM_PLANNER,
 			"RibbonTeamPlanner", "view.teamPlanner", "RibbonTeamPlanner.text"));
 
+	private static final List<Entry> STATUS_BAR = List.of(
+		entry(MenuActionConstants.ACTION_GANTT),
+		entry(MenuActionConstants.ACTION_TASK_USAGE_DETAIL),
+		entry(MenuActionConstants.ACTION_DELEGATE_TASKS),
+		entry(MenuActionConstants.ACTION_RESOURCES),
+		new Entry(MenuActionConstants.ACTION_REPORT, MenuActionConstants.ACTION_REPORT,
+			"RibbonReport", "statusBar.report", "RibbonReport.text"));
+
+	private static Entry entry(String viewId) {
+		return VIEW_BAR.stream().filter(entry -> entry.viewId().equals(viewId)).findFirst().orElseThrow();
+	}
+
 	private ViewCatalog() {
 	}
 
 	/** The View Bar entries in their fixed order. */
 	public static List<Entry> viewBar() {
 		return VIEW_BAR;
+	}
+
+	/** The views offered at the right end of the status bar, in their fixed order. */
+	public static List<Entry> statusBar() {
+		return STATUS_BAR;
 	}
 }
