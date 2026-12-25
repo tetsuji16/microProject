@@ -155,7 +155,16 @@ public class MpxAssignmentConverter {
 		// work after the stop (a Project MPP9 split task at 100% doubled its work).
 		boolean completeCustomWorkPlan = customWorkContour && customWorkPlan != null
 			&& sourceRemainingWork == 0L && sourceActualWork > 0L;
-		if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan) {
+		// Units are written with four decimals, so the span rebuilt for finished work can hold slightly less than
+		// the actual work. Setting that actual work on the span would discard all of it (#3278).
+		boolean completeStandardWork = !customWorkContour && sourceRemainingWork == 0L
+			&& mpxAssignment.getActualFinish() != null && sourceActualWork > assignment.getWork(null);
+		if (completeStandardWork) {
+			assignment.setPercentComplete(1D);
+			if (sourceActualWork - assignment.getWork(null)
+					> 1_000L + (long) (assignment.getDurationMillis() * 0.00005D))
+				state.addImportWarning("Actual work exceeds the finished span of assignment " + mpxAssignment.getUniqueID());
+		} else if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan) {
 			assignment.setActualWork(sourceActualWork, null);
 			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		}
