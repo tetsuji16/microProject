@@ -1011,11 +1011,34 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long initialEnd = readHistoryState(fixture.predecessor::getEnd);
 		long initialSuccessor = readHistoryState(fixture.successor::getStart);
 		long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		long requestedFinish = gesture.equals("finish")
+			? fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, true) : initialEnd;
+		if (gesture.equals("finish")) {
+			// A finish uses the earlier boundary (Friday 17:00), not the next work start on Monday.
+			// The fixture is Monday 08:00 through Wednesday 17:00, with no holiday or DST change.
+			assertEquals(utc("2026-06-08T08:00:00Z"), initialStart, "fixture initial Start");
+			assertEquals(utc("2026-06-10T17:00:00Z"), initialEnd, "fixture initial Finish");
+			assertEquals(utc("2026-06-12T17:00:00Z"), requestedFinish, "fixture intended Finish");
+			assertEquals(initialEnd + 2L * 86_400_000L, requestedFinish, "fixture finish must advance two weekdays");
+			assertEquals(2L * duration, fixture.predecessor.getEffectiveWorkCalendar()
+				.compare(requestedFinish, initialEnd, false), "fixture finish must extend by exactly two working days");
+		}
 		SwingUtilities.invokeAndWait(() -> {
 			var view = (GanttView) document.getActiveTopView();
+			if (gesture.equals("finish")) {
+				// This is interior resize/history coverage, not the separate edge auto-scroll journey.
+				// Give even a 1024 px desktop enough calendar room for both drag-scroll margins.
+				view.setDividerLocation(0.5d);
+				projectWindow.validate();
+			}
 			if (view.canZoomOut()) view.zoomOut();
 		});
-		showTaskBarInViewport(fixture, initialStart, initialEnd + 3L * 86_400_000L);
+		if (gesture.equals("finish")) {
+			showTaskBarInViewport(fixture, initialStart, Math.max(requestedFinish, initialEnd + 3L * 86_400_000L),
+				GRAPH_DRAG_SCROLL_RECT_MARGIN + 8);
+		} else {
+			showTaskBarInViewport(fixture, initialStart, initialEnd + 3L * 86_400_000L);
+		}
 		Rectangle bar = barBounds(fixture, fixture.predecessor);
 		Point center = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
 		robot.waitForIdle();
@@ -1031,11 +1054,34 @@ class GanttBarDateDragGuiAcceptanceTest {
 			assertLinkPaint(robot, linkPaint, false, "before link");
 			drag(robot, center, new Point(destination.x + destination.width / 2, destination.y + destination.height / 2));
 		} else if (gesture.equals("finish")) {
-			long later = fixture.predecessor.getEffectiveWorkCalendar().add(initialEnd, 2L * duration, false);
-			extensionProbeDate = initialEnd + (later - initialEnd) / 2;
+			extensionProbeDate = initialEnd + (requestedFinish - initialEnd) / 2;
 			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, false, "before resize");
 			Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
-			drag(robot, handle, screenPointForTaskDate(fixture, later));
+			assertTaskBarHit(fixture, handle);
+			assertResizeCursor(robot, handle, Cursor.E_RESIZE_CURSOR, "finish history resize");
+			// The cursor can hit slightly within the trailing edge. Express the drag as the desired
+			// time delta from that actual physical press, rather than pretending it hit the exact date pixel.
+			int delta = readHistoryState(() -> (int)Math.round(gantt.getCoord().toW(requestedFinish - initialEnd)));
+			Point destination = new Point(handle.x + delta, handle.y);
+			assertTrue(delta >= desktopDragThresholdPixels(), "resize must exceed the desktop drag threshold");
+			assertScreenPointInGanttViewport(fixture, handle, "finish resize handle");
+			assertScreenPointInGanttViewport(fixture, destination, "finish resize destination");
+			assertNoHorizontalDragAutoScroll(handle, "finish resize handle");
+			assertNoHorizontalDragAutoScroll(destination, "finish resize destination");
+			long mappedDelta = taskDateAt(destination) - taskDateAt(handle);
+			long pixelDuration = readHistoryState(() -> Math.max(1L, Math.round(gantt.getCoord().toDuration(1.0d))));
+			assertTrue(Math.abs(mappedDelta - (requestedFinish - initialEnd)) <= pixelDuration,
+				"physical resize must map to the requested calendar delta within one rendered pixel");
+			javax.swing.JViewport viewport = readHistoryState(() -> (javax.swing.JViewport)
+				SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));
+			int priorX = viewportViewPosition(viewport).x;
+			drag(robot, handle, destination);
+			int afterX = viewportViewPosition(viewport).x;
+			System.out.println("HISTORY-FINISH-GESTURE handle=" + handle + " destination=" + destination
+				+ " viewport=" + viewportScreenBounds(viewport) + " viewX=" + priorX + "/" + afterX
+				+ " requestedDelta=" + (requestedFinish - initialEnd) + " mappedDelta=" + mappedDelta
+				+ " pixelDuration=" + pixelDuration);
+			assertEquals(priorX, afterX, "interior finish resize must not move the horizontal viewport");
 		} else {
 			int delta = (int) Math.round(gantt.getCoord().toW(3L * 86_400_000L));
 			dragWholeBar(robot, fixture.predecessor, center, new Point(center.x + delta, center.y));
@@ -1060,6 +1106,10 @@ class GanttBarDateDragGuiAcceptanceTest {
 		}
 		if (gesture.equals("finish")) {
 			assertEquals(initialStart, editedStart, "finish resize must preserve the start");
+			assertEquals(requestedFinish, editedEnd, "interior resize must commit the intended two-workday finish");
+			System.out.println("HISTORY-FINISH-COMMIT initial=" + initialStart + ".." + initialEnd
+				+ " edited=" + editedStart + ".." + editedEnd + " requested=" + requestedFinish
+				+ " successor=" + initialSuccessor + "/" + editedSuccessor);
 			assertTrue(editedEnd > extensionProbeDate, "finish resize must extend past the sampled date");
 			assertBarInkAtDate(robot, fixture, fill, extensionProbeDate, true, "resize");
 		}
@@ -2524,6 +2574,10 @@ class GanttBarDateDragGuiAcceptanceTest {
 	}
 
 	private void showTaskBarInViewport(Fixture fixture, long requiredStart, long requiredEnd) throws Exception {
+		showTaskBarInViewport(fixture, requiredStart, requiredEnd, 0);
+	}
+
+	private void showTaskBarInViewport(Fixture fixture, long requiredStart, long requiredEnd, int margin) throws Exception {
 		javax.swing.JViewport viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(
 			javax.swing.JViewport.class, gantt);
 		javax.swing.JScrollPane scrollPane = (javax.swing.JScrollPane) SwingUtilities.getAncestorOfClass(
@@ -2537,17 +2591,22 @@ class GanttBarDateDragGuiAcceptanceTest {
 			int contentEnd = Math.max((int)Math.round(gantt.getCoord().toX(fixture.predecessor.getEnd())),
 				(int)Math.round(gantt.getCoord().toX(requiredEnd)));
 			int visibleWidth = viewport.getExtentSize().width;
-			if (contentEnd - contentStart > visibleWidth - 4)
+			if (contentEnd - contentStart > visibleWidth - 4 - 2 * margin)
 				throw new AssertionError("the gesture date range is wider than the visible Gantt viewport: start="
-					+ contentStart + " end=" + contentEnd + " width=" + visibleWidth);
+					+ contentStart + " end=" + contentEnd + " width=" + visibleWidth + " margin=" + margin);
 			javax.swing.JScrollBar horizontal = scrollPane.getHorizontalScrollBar();
-			int gestureCenter = (int)Math.round(gantt.getCoord().toX(requiredStart));
+			int gestureCenter = margin == 0 ? (int)Math.round(gantt.getCoord().toX(requiredStart))
+				: contentStart + (contentEnd - contentStart) / 2;
 			int centeredViewStart = gestureCenter - visibleWidth / 2;
 			horizontal.setValue(Math.max(horizontal.getMinimum(), Math.min(horizontal.getMaximum()
 				- horizontal.getVisibleAmount(), centeredViewStart)));
 		});
 		GuiAcceptanceSupport.await(() -> isTaskAndGestureRangeVisible(viewport, fixture, requiredStart, requiredEnd),
 			"the full task bar and requested gesture date range must fit in the Gantt viewport");
+		if (margin > 0) {
+			assertNoHorizontalDragAutoScroll(screenPointForTaskDate(fixture, requiredStart), "gesture envelope start");
+			assertNoHorizontalDragAutoScroll(screenPointForTaskDate(fixture, requiredEnd), "gesture envelope end");
+		}
 	}
 
 	private boolean isTaskAndGestureRangeVisible(javax.swing.JViewport viewport, Fixture fixture,
@@ -3094,6 +3153,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 		if (stage.equals("04-new-task-after-Enter")) {
 			assertFalse(highlight.equals(name), "Enter must advance beyond the newly committed task");
 			assertFalse(highlight.equals(chart), "the no-longer-selected task must lose its band");
+			assertFalse(chartBackgroundHistogram(robot, c).containsKey(highlight.getRGB()),
+				"the no-longer-selected task must lose its visible band across the probe");
 			return;
 		}
 		assertEquals(highlight, name, "left Name selection must remain visible");
@@ -3104,16 +3165,42 @@ class GanttBarDateDragGuiAcceptanceTest {
 				&& sheet.getSelectedColumnCount() == (mouse ? sheet.getColumnCount() : 1)),
 				"keyboard should select Name only; mouse should select the full empty table row: " + stage);
 			assertEquals(mouse, highlight.equals(duration), "only mouse row selection also highlights Duration: " + stage);
+			assertTrue(readHistoryState(() -> row > 0 && !cache.nodeAt(row - 1).isVoid()
+				&& !sheet.isRowSelected(row - 1)), "calendar background control must be an unselected real task");
 			Point control = physicalChartProbe(sheet,row - 1,col);
-			assertEquals(robot.getPixelColor(control.x,control.y), chart,
-				"blank insert row must not paint a calendar selection band");
+			assertEquals(control.x, c.x, "calendar texture probes must cover the same date columns");
+			var expectedColors = chartBackgroundHistogram(robot, control);
+			var actualColors = chartBackgroundHistogram(robot, c);
+			System.out.println("INSERT-HISTOGRAM " + stage + " real-control=" + expectedColors + " blank=" + actualColors);
+			assertFalse(expectedColors.containsKey(highlight.getRGB()), "real unselected control must have no band");
+			assertFalse(actualColors.containsKey(highlight.getRGB()), "blank insert must not paint a calendar selection band");
+			assertEquals(expectedColors, actualColors,
+				"blank insert and unselected real task must retain the same-date calendar background colors");
 		} else {
 			assertTrue(readHistoryState(() -> !cache.nodeAt(row).isVoid() && sheet.isRowSelected(row)),
 				"the selected row must contain a real task");
 			assertEquals(highlight, duration, "real-task selection still spans the task table row");
 			assertEquals(highlight, chart, "real-task selection still spans the calendar row");
+			assertTrue(chartBackgroundHistogram(robot, c).getOrDefault(highlight.getRGB(), 0) >= 32,
+				"real-task selection must visibly fill most of the same calendar probe, not just one pixel");
 		}
 
+	}
+
+	/** The nonworking-day DOT_LINE texture repeats every four pixels in both axes. An 8-by-8
+	 * interior patch covers complete repeats regardless of row parity (a single pixel does not). */
+	private java.util.Map<Integer, Integer> chartBackgroundHistogram(Robot robot, Point center) throws Exception {
+		Rectangle sample = new Rectangle(center.x - 4, center.y - 4, 8, 8);
+		javax.swing.JViewport viewport = readHistoryState(() -> (javax.swing.JViewport)
+			SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));
+		assertTrue(viewportScreenBounds(viewport).contains(sample), "calendar probe patch must be inside live viewport");
+		assertTrue(readHistoryState(gantt::getRowHeight) > 8, "calendar probe patch must fit within a row");
+		BufferedImage image = robot.createScreenCapture(sample);
+		java.util.Map<Integer, Integer> histogram = new java.util.TreeMap<>();
+		for (int y = 0; y < image.getHeight(); y++)
+			for (int x = 0; x < image.getWidth(); x++)
+				histogram.merge(image.getRGB(x, y), 1, Integer::sum);
+		return histogram;
 	}
 
 	private Point physicalSheetProbe(SpreadSheet sheet, int row, int col) throws Exception {
