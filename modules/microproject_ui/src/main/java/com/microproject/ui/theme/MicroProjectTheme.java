@@ -155,6 +155,14 @@ public final class MicroProjectTheme {
 		put("OptionPane.messageArea.background", tokens.dialogBackground());
 		put("OptionPane.buttonArea.background", tokens.dialogBackground());
 		put("OptionPane.border", new BorderUIResource(dialogBorder));
+		// Text is measured at 100% and drawn at the display scale; these leave room for the difference.
+		for (Class<?> ui : new Class<?>[] { ScaledLabelUI.class, ScaledTextFieldUI.class,
+				ScaledFormattedTextFieldUI.class }) {
+			String id = ui == ScaledLabelUI.class ? "LabelUI"
+					: ui == ScaledTextFieldUI.class ? "TextFieldUI" : "FormattedTextFieldUI";
+			put(id, ui.getName());
+			put(ui.getName(), ui);
+		}
 		put("Table.background", tokens.spreadsheetBodyBackground());
 		put("Table.foreground", tokens.tableForeground());
 		put("Table.selectionBackground", tokens.spreadsheetRangeSelectionBackground());
