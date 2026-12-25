@@ -178,6 +178,11 @@ public class SpreadSheetParamsImpl extends GanttParamsImpl implements SpreadShee
 		}
 		colPageInfo.add(new PageInfo(start,current-1,x,w));
 
+		if (cache.getSize()==0) {
+			// A table with no rows still prints one page with its headings and footer.
+			rowPageInfo.add(new PageInfo(0,-1,0,0));
+			return;
+		}
 		var heights = getRowHeights();
 		if (heights.hasAutomaticHeights()) {
 			int limit = Math.max(1, printBounds.height - configuration.getColumnHeaderHeight()

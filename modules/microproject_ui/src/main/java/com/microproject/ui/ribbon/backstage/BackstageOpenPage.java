@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.ribbon.backstage;
 
+import java.util.Date;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -34,9 +35,6 @@ import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -57,6 +55,7 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 
+import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.util.MarkupEscape;
@@ -70,7 +69,6 @@ public final class BackstageOpenPage extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private static final int LOCATION_WIDTH = 200;
 	private static final int FOLDER_MAX_CHARS = 58;
-	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
 	static final String NAME_PREFIX = "officeBackstageOpen";
 
 	private final JList<RecentProjectStore.Entry> recentList;
@@ -94,7 +92,7 @@ public final class BackstageOpenPage extends JPanel {
 		Objects.requireNonNull(label, "label");
 
 		JPanel locations = createLocations(recentItemsButton, browseButton, label);
-		JPanel recent = recentProjectsPanel(entries, openAction, label, NAME_PREFIX, label.apply("recentItems"));
+		JPanel recent = recentProjectsPanel(entries, openAction, label, NAME_PREFIX, label.apply("FileBackstage.open.recentItems"));
 		this.recentList = findRecentList(recent);
 		this.emptyMessage = findEmptyMessage(recent, NAME_PREFIX);
 
@@ -135,7 +133,7 @@ public final class BackstageOpenPage extends JPanel {
 		locations.setLayout(new BoxLayout(locations, BoxLayout.Y_AXIS));
 		locations.setOpaque(false);
 		locations.setPreferredSize(new Dimension(LOCATION_WIDTH, 0));
-		JLabel heading = new JLabel(label.apply("location"));
+		JLabel heading = new JLabel(label.apply("FileBackstage.open.location"));
 		heading.setName("officeBackstageOpenLocationHeading");
 		heading.setAlignmentX(Component.LEFT_ALIGNMENT);
 		heading.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
@@ -170,9 +168,9 @@ public final class BackstageOpenPage extends JPanel {
 		heading.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
 		recent.add(heading, BorderLayout.NORTH);
 		if (entries.isEmpty()) {
-			JLabel empty = new JLabel(label.apply("empty"));
+			JLabel empty = new JLabel(label.apply("FileBackstage.open.empty"));
 			empty.setName(namePrefix + "Empty");
-			empty.setBorder(BorderFactory.createEmptyBorder(24, 0, 0, 0));
+			empty.setVerticalAlignment(SwingConstants.TOP);
 			recent.add(empty, BorderLayout.CENTER);
 		} else {
 			JList<RecentProjectStore.Entry> list = new JList<>(entries.toArray(RecentProjectStore.Entry[]::new));
@@ -246,8 +244,8 @@ public final class BackstageOpenPage extends JPanel {
 			String name = MarkupEscape.escapeHtml(entry.path().getFileName().toString());
 			String fullFolder = entry.path().getParent() == null ? "" : entry.path().getParent().toString();
 			String folder = MarkupEscape.escapeHtml(truncateMiddle(fullFolder.replace('\\', '/'), FOLDER_MAX_CHARS));
-			String date = DATE.format(Instant.ofEpochMilli(entry.lastOpened()).atZone(ZoneId.systemDefault()));
-			String modified = MarkupEscape.escapeHtml(label.apply("lastModified").replace("{0}", date));
+			String date = ScheduleDateDisplay.clockDateTime(new Date(entry.lastOpened()));
+			String modified = MarkupEscape.escapeHtml(label.apply("FileBackstage.open.lastModified").replace("{0}", date));
 			String dimColor = toHex(MicroProjectTheme.tokens().disabledForeground());
 			setText("<html><div style='line-height:1.2'><b>" + name + "</b></div>"
 					+ "<div style='color:" + dimColor + ";font-size:0.85em'>" + folder + "</div>"

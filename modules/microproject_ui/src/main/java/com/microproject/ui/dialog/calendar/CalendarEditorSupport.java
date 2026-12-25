@@ -9,13 +9,14 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
 
+import javax.swing.JFormattedTextField;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
-import javax.swing.SpinnerDateModel;
 
 import com.microproject.model.calendar.WorkRangeException;
 import com.microproject.model.calendar.WorkingHours;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.util.ProjectDateSpinner;
 import com.microproject.util.DateTime;
 
 /** Date and time-of-day helpers shared by the calendar exception and work-week editors. */
@@ -24,8 +25,10 @@ final class CalendarEditorSupport {
 	}
 
 	static JSpinner dateSpinner(Date value) {
-		JSpinner spinner = new JSpinner(new SpinnerDateModel(value, null, null, Calendar.DAY_OF_MONTH));
-		spinner.setEditor(new JSpinner.DateEditor(spinner, "yyyy-MM-dd"));
+		// Calendar dates are read on the project clock, so they are typed and shown on it too.
+		JSpinner spinner = ProjectDateSpinner.create(value.getTime());
+		((JSpinner.DateEditor) spinner.getEditor()).getTextField()
+				.setFocusLostBehavior(JFormattedTextField.COMMIT_OR_REVERT);
 		return spinner;
 	}
 

@@ -99,6 +99,8 @@ public final class BackstageAccountPage extends JPanel {
 		JPanel rows = new JPanel(new GridBagLayout());
 		rows.setName(NAME_PREFIX + "ProductRows");
 		rows.setOpaque(false);
+		// The same edge as the heading and buttons; BoxLayout offsets children whose alignments differ.
+		rows.setAlignmentX(Component.LEFT_ALIGNMENT);
 		GridBagConstraints nameConstraints = new GridBagConstraints();
 		nameConstraints.gridx = 0;
 		nameConstraints.gridy = 0;

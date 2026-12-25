@@ -90,6 +90,34 @@ class PageSetupSettingsTransactionTest {
 		}
 	}
 
+	/** Issue #3228: the preview toolbar and the check boxes keep one part and agree with each other. */
+	@Test
+	void theToolbarAndTheCheckBoxesAlwaysKeepOnePartAndAgree() throws Exception {
+		SwingUtilities.invokeAndWait(() -> withLocalSettings(settings(1, 3, letterLandscape()), () -> {
+			GraphPageable document = document();
+			var params = document.getRenderer().getParams();
+			params.setSupportLeftAndRightParts(true);
+			PageSetup setup = PageSetup.getInstance(document);
+			setup.createContentPanel(true);
+			// Every step of this walk is one click: B = toolbar, C = check box; L = table, R = chart.
+			for (String click : "BL BR BR CL CR CR BL CL BR CR BL BL CL BR".split(" ")) {
+				boolean table = click.charAt(1) == 'L';
+				if (click.charAt(0) == 'B') {
+					document.setPartVisible(table,
+							!(table ? params.isLeftPartVisible() : params.isRightPartVisible()));
+					setup.showPartSelection();
+				} else {
+					(table ? setup.printSpreadSheet : setup.printGantt).doClick(0);
+				}
+				assertTrue(params.isLeftPartVisible() || params.isRightPartVisible(), click);
+				assertEquals(params.isLeftPartVisible(), setup.printSpreadSheet.isSelected(), click);
+				assertEquals(params.isRightPartVisible(), setup.printGantt.isSelected(), click);
+				assertEquals(params.isLeftPartVisible(), document.isShowSpreadsheet(), click);
+				assertEquals(params.isRightPartVisible(), document.isShowGantt(), click);
+			}
+		}));
+	}
+
 	@ParameterizedTest(name = "preview panel = {0}")
 	@ValueSource(booleans = { false, true })
 	void paperSelectorRetainsItsPreferredWidthWhenWiderThanTheDimensionFields(boolean previewPanel) throws Exception {

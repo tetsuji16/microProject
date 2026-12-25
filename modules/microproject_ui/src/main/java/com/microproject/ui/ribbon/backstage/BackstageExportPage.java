@@ -36,7 +36,7 @@ import javax.swing.SwingConstants;
 import com.microproject.ui.layout.GridBagSupport;
 
 /**
- * Office-style Backstage "Export" page.  The left list separates the PDF/XPS
+ * Office-style Backstage "Export" page.  The left list separates the PDF
  * document action from the other file types; both sections remain attached so
  * every export command stays physically discoverable.  Only commands supplied
  * by the caller are shown, so no unsupported format or POD export is added.
@@ -44,6 +44,8 @@ import com.microproject.ui.layout.GridBagSupport;
 public final class BackstageExportPage extends BackstageChoicePage {
 	private static final long serialVersionUID = 1L;
 	private static final int DETAIL_WIDTH = 460;
+	/** Swing draws an HTML pixel about 1.3 screen pixels wide, so this fills the command buttons' width. */
+	private static final int DESCRIPTION_WIDTH = DETAIL_WIDTH * 3 / 4;
 
 	/**
 	 * @param pdfButton existing PDF export command control
@@ -64,7 +66,8 @@ public final class BackstageExportPage extends BackstageChoicePage {
 	private static JComponent pdfSection(AbstractButton pdfButton, Function<String, String> label) {
 		JPanel panel = panel("officeBackstageExportPdf");
 		JComponent description = BackstageChoicePage.description(
-				label.apply("FileBackstage.export.pdfDescription"), "officeBackstageExportPdfDescription");
+				label.apply("FileBackstage.export.pdfDescription"), "officeBackstageExportPdfDescription",
+				DESCRIPTION_WIDTH);
 		add(panel, description, 0);
 		JLabel caption = new JLabel(label.apply("FileBackstage.export.description.RibbonPDF"));
 		caption.setName("officeBackstageExportPdfCaption");
@@ -81,7 +84,8 @@ public final class BackstageExportPage extends BackstageChoicePage {
 			Function<String, String> label) {
 		JPanel panel = panel("officeBackstageExportChangeType");
 		JComponent description = BackstageChoicePage.description(
-				label.apply("FileBackstage.export.changeTypeDescription"), "officeBackstageExportChangeTypeDescription");
+				label.apply("FileBackstage.export.changeTypeDescription"), "officeBackstageExportChangeTypeDescription",
+				DESCRIPTION_WIDTH);
 		add(panel, description, 0);
 		int row = 1;
 		for (AbstractButton command : new AbstractButton[] { exportButton, importButton }) {

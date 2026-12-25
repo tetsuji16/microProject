@@ -204,6 +204,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	public Integer getDefaultTaskBarColor() { return defaultTaskBarColor; }
 
+	String getDefaultMilestoneShape() { return defaultMilestoneShape; }
+
 	public DisplayedBarColors resolveDisplayedBarColors(Task task) {
 		if (task == null)
 			return new DisplayedBarColors(BarColorField.DEFAULT_BAR_RGB, BarColorField.DEFAULT_BAR_RGB,
@@ -213,9 +215,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Color endpoint = format != null && GanttBarSupport.shouldUseUniformEndpointColor(format)
 				? middle
 				: palette.getAccentColor(format, middle, task);
-		GanttBarFormatOverrides.BarFormat individual = graphInfo instanceof Gantt gantt
-				&& GanttBarSupport.isIndividuallyFormattable(format)
-				? gantt.getBarFormat(task)
+		GanttBarFormatOverrides.BarFormat individual = GanttBarSupport.isIndividuallyFormattable(format)
+				? individualFormat(task)
 				: GanttBarFormatOverrides.BarFormat.automatic();
 		return new DisplayedBarColors(
 				individual.getStartRgb() == null ? endpoint.getRGB() & 0x00FFFFFF : individual.getStartRgb(),
@@ -251,8 +252,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 		Integer configuredRgb = defaultTaskBarColor;
 		Color criticalColor = palette.getCriticalTaskColor();
-		if (graphInfo instanceof Gantt gantt && gantt.getBarColorScheme().getTaskColor() != null) {
-			GanttBarColorScheme scheme = gantt.getBarColorScheme();
+		GanttBarColorScheme scheme = viewSettings().barColorScheme();
+		if (scheme.getTaskColor() != null) {
 			configuredRgb = Integer.valueOf(scheme.getTaskColor().getRGB() & 0x00ffffff);
 			criticalColor = scheme.getCriticalColor();
 		}
@@ -285,11 +286,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	/** Colour forced by this Gantt's Task Path or Late Tasks display, or null when none applies. */
 	private Color resolveViewHighlightColor(Object impl) {
-		if (!(graphInfo instanceof Gantt gantt) || !(impl instanceof Task task))
+		if (!(impl instanceof Task task))
 			return null;
-		if (gantt.getTaskPathKind() != null && gantt.getTaskPathTasks().contains(task))
-			return taskPathColor(gantt.getTaskPathKind());
-		if (gantt.isLateTasksVisible() && isLate(impl))
+		GanttViewSettings settings = viewSettings();
+		if (settings.taskPathKind() != null && settings.taskPathTasks().contains(task))
+			return taskPathColor(settings.taskPathKind());
+		if (settings.lateTasksVisible() && isLate(impl))
 			return lateTaskColor();
 		return null;
 	}
@@ -301,7 +303,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	private boolean isCriticalTask(Object impl) {
 		if (!(impl instanceof Task task)) return false;
-		if (task.isCritical() && (!(graphInfo instanceof Gantt gantt) || gantt.isCriticalTasksVisible())) return true;
+		if (task.isCritical() && viewSettings().criticalTasksVisible()) return true;
 		// Resource-constrained CCPM edges are not part of the legacy
 		// critical-path flag.  Prefer the document's shared CCPM analysis
 		// snapshot, so Gantt, network and buffer status expose one chain.
@@ -345,11 +347,21 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	private GanttBarFormatOverrides.BarFormat getIndividualBarFormat(GraphicNode node, BarFormat format) {
 		Object impl = getNodeImpl(node);
-		if (!(graphInfo instanceof Gantt gantt)
-				|| !(impl instanceof Task task)
+		if (!(impl instanceof Task task)
 				|| !GanttBarSupport.isIndividuallyFormattable(format))
 			return GanttBarFormatOverrides.BarFormat.automatic();
-		return gantt.getBarFormat(task);
+		return individualFormat(task);
+	}
+
+	private GanttBarFormatOverrides.BarFormat individualFormat(Task task) {
+		Project project = graphInfo instanceof GanttParams params ? params.getBaselineProject() : null;
+		return project == null ? GanttBarFormatOverrides.BarFormat.automatic()
+				: project.getGanttBarFormatOverrides().get(viewSettings().formatViewName(), task.getUniqueId());
+	}
+
+	/** Every formatting choice of the chart, the same for the screen and for paper. */
+	private GanttViewSettings viewSettings() {
+		return graphInfo instanceof GanttParams params ? params.getViewSettings() : GanttViewSettings.DEFAULT;
 	}
 
 	private Color resolveEndpointColor(GraphicNode node, BarFormat format, Color defaultColor, boolean start) {
@@ -392,7 +404,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	/** A compact current-schedule band leaves a visible gap above the existing baseline lane.
 	 * Keep the same date extents, centre line and pointer target in both layouts. */
 	private Rectangle2D trackingPaintBounds(Rectangle2D body) {
-		if (!(graphInfo instanceof Gantt chart) || !chart.isTrackingBarStyle()) return body;
+		if (!viewSettings().trackingBarStyle()) return body;
 		double height = Math.min(body.getHeight(), Math.max(3d, body.getHeight() * 0.65d));
 		return new Rectangle2D.Double(body.getX(), body.getCenterY() - height / 2d, body.getWidth(), height);
 	}
@@ -782,20 +794,23 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int annotationOffset = config.getGanttBarAnnotationXOffset();
 			if (measureToX != null) {
 				annotationRenderedForNode = true;
+				int textWidth = Math.min(fontMetrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth));
 				// The painter also keeps 4 pixels clear at the right edge of the chart.
-				measuredRightEdge = Math.max(measuredRightEdge, Math.ceil(x1) + annotationOffset + 4
-						+ Math.min(fontMetrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth)));
+				measuredRightEdge = Math.max(measuredRightEdge, 4 + textWidth + GanttRendererSupport.clearOfPoints(
+						(int)Math.ceil(x1) + annotationOffset, textWidth, progressLinePoints(measureToX), PROGRESS_LINE_POINT_SIZE, false));
 				return;
 			}
 			Rectangle clipBounds = g2.getClipBounds();
 			if (clipBounds == null)
 				clipBounds = ((GanttParams)graphInfo).getGanttBounds();
 			int estimatedWidth = fontMetrics.stringWidth(s);
-			String annotationPosition = graphInfo instanceof Gantt gantt ? gantt.getAnnotationPosition() : null;
+			String annotationPosition = viewSettings().annotationPosition();
 			GanttRendererSupport.AnnotationLayout layout = GanttRendererSupport.resolveAnnotationLayout(
 					clipBounds, x0, x1, annotationOffset, estimatedWidth, annotationPosition);
 			if (layout == null)
 				return;
+			layout = GanttRendererSupport.clearOfPoints(layout, x0, estimatedWidth, progressLinePoints(coord::toX),
+					PROGRESS_LINE_POINT_SIZE);
 			int x = layout.x;
 			int availableWidth = layout.availableWidth;
 			String clipped = GanttRendererSupport.clipAnnotationText(fontMetrics, s, availableWidth);
@@ -829,6 +844,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			g2.setColor(oldColor);
 		}
 
+		/** Where the points of the progress lines are in the row of the node; they are painted after the label. */
+		private double[] progressLinePoints(DoubleUnaryOperator toX) {
+			if (!shouldIncludeInProgressLine(node)) return new double[0];
+			Task task = (Task)node.getNode().getImpl();
+			return progressLineReferenceDates().stream()
+				.mapToDouble(date -> toX.applyAsDouble(GanttProgress.progressLineDate(task, date))).sorted().toArray();
+		}
+
 		private Object getAnnotationValue(Field field) {
 			Object value=field.getValue(node.getNode(),graphInfo.getCache().getModel(),null);
 			if (value!=null) return value;
@@ -837,15 +860,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 
 		private Field resolveAnnotationField(BarFormat format) {
-			if (graphInfo instanceof Gantt) {
-				Gantt gantt = (Gantt) graphInfo;
-				if (gantt.isAnnotationHidden()) {
-					return null;
-				}
-				String fieldId = gantt.getAnnotationFieldId();
-				if (fieldId != null) {
-					return Configuration.getFieldFromId(fieldId);
-				}
+			if (viewSettings().isAnnotationHidden()) {
+				return null;
+			}
+			String fieldId = viewSettings().annotationFieldId();
+			if (fieldId != null) {
+				return Configuration.getFieldFromId(fieldId);
 			}
 			return format == null ? null : format.getField();
 		}
@@ -957,6 +977,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 	}
 
+	/** The colour between the dashes: the component's own on screen, the chart's on paper. */
+	private Color lineBackground(Graphics2D g2) {
+		return container != null ? g2.getBackground() : palette.getChartBackground();
+	}
+
 	private PredefinedPaint linePattern(int style, Color foreground, Color background) {
 		PredefinedPaint pattern = style == 7 ? PredefinedPaint.DOT_LINE2
 			: style == 6 ? PredefinedPaint.DOT_LINE : style == 5 ? PredefinedPaint.DASH_LINE
@@ -1063,8 +1088,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	 */
 	double barLabelRightEdge(int clipWidth, DoubleUnaryOperator toX) {
 		BarStyles barStyles = graphInfo.getBarStyles();
-		if (barStyles == null || graphInfo.getCache() == null || graphInfo instanceof Gantt gantt
-				&& GlobalPreferences.GANTT_BAR_TEXT_POSITION_LEFT.equals(gantt.getAnnotationPosition()))
+		if (barStyles == null || graphInfo.getCache() == null
+				|| GlobalPreferences.GANTT_BAR_TEXT_POSITION_LEFT.equals(viewSettings().annotationPosition()))
 			return Double.NEGATIVE_INFINITY;
 		Graphics2D g2 = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
 		try {
@@ -1103,7 +1128,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Color oldColor = g2.getColor();
 		try {
 			enablePaintHints(g2);
-			g2.setColor(graphInfo instanceof Gantt gantt ? gantt.getGridLineColor() : palette.getGridLine());
+			Color custom = viewSettings().gridLineColor();
+			g2.setColor(custom != null ? custom : palette.getGridLine());
 			int y = params.getRowHeights().yOf(row + 1) - 1;
 			g2.drawLine(bounds.x, y, bounds.x + bounds.width, y);
 		} finally {
@@ -1272,7 +1298,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	 * start to the current start) of the Gantt Chart Format tab; both are view-local overlays.
 	 */
 	private void paintSlackAndSlippage(Graphics2D g2, RevisionedProjectionIndex projection) {
-		if (!(graphInfo instanceof Gantt gantt) || (!gantt.isSlackVisible() && !gantt.isSlippageVisible()))
+		GanttViewSettings settings = viewSettings();
+		if (!settings.slackVisible() && !settings.slippageVisible())
 			return;
 		CoordinatesConverter coord = ((GanttParams) graphInfo).getCoord();
 		if (coord == null)
@@ -1289,7 +1316,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				continue;
 			double top = ((GanttParams) graphInfo).getRowHeights().contentYOf(row) + config.getGanttBarYOffset();
 			double centre = top + barHeight / 2.0d;
-			if (gantt.isSlackVisible() && !node.isSummary() && !task.isMilestone() && task.getEnd() > 0L
+			if (settings.slackVisible() && !node.isSummary() && !task.isMilestone() && task.getEnd() > 0L
 					&& task.getLateFinish() > task.getEnd()) {
 				double x0 = coord.toX(task.getEnd());
 				double x1 = coord.toX(task.getLateFinish());
@@ -1297,7 +1324,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				g2.setColor(SLACK_COLOR);
 				g2.fill(new Rectangle2D.Double(x0, centre - height / 2.0d, Math.max(1.0d, x1 - x0), height));
 			}
-			if (gantt.isSlippageVisible() && task instanceof NormalTask normal && !node.isSummary()) {
+			if (settings.slippageVisible() && task instanceof NormalTask normal && !node.isSummary()) {
 				long baselineStart = normal.getBaselineStartOrZero();
 				if (baselineStart > 0L && task.getStart() > 0L && baselineStart != task.getStart()) {
 					double x0 = coord.toX(baselineStart);
@@ -1320,24 +1347,27 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private static final Color SLIPPAGE_EARLY_COLOR = new Color(0x3C9A4F);
 	private static final Stroke SLIPPAGE_STROKE = new BasicStroke(1.5f);
 
-	private void paintProgressLine(Graphics2D g2, RevisionedProjectionIndex projection) {
-		if (!(graphInfo instanceof Gantt))
-			return;
-
-		Gantt gantt = (Gantt) graphInfo;
-		CoordinatesConverter coord = ((GanttParams) graphInfo).getCoord();
+	/** The dates of the progress lines on the visible part of the chart; empty when none are shown. */
+	private java.util.List<Long> progressLineReferenceDates() {
+		if (!(graphInfo instanceof GanttParams params) || !viewSettings().progressLineEnabled())
+			return java.util.List.of();
+		CoordinatesConverter coord = params.getCoord();
 		if (coord == null)
-			return;
+			return java.util.List.of();
 		Project project = coord.getProject();
 		com.microproject.model.task.ProgressLineSettings settings = project.getProgressLineSettings();
-		java.awt.Rectangle visibleChart = gantt.getVisibleRect();
+		// Paper shows the whole chart, so its recurring lines cover the whole date range.
+		java.awt.Rectangle visibleChart = params.getVisibleChartBounds();
+		if (visibleChart == null) visibleChart = new java.awt.Rectangle();
 		long visibleStart = visibleChart.width > 0 ? (long) coord.toTime(visibleChart.x) : coord.getOrigin();
 		long visibleEnd = visibleChart.width > 0
 			? (long) coord.toTime(visibleChart.x + visibleChart.width) : coord.getEnd();
-		java.util.List<Long> referenceDates = !gantt.isProgressLineEnabled()
-			? java.util.List.of()
-			: settings == null ? java.util.List.of(Long.valueOf(project.getStatusDate()))
-				: GanttProgress.progressLineReferenceDates(project, settings, visibleStart, visibleEnd);
+		return settings == null ? java.util.List.of(Long.valueOf(project.getStatusDate()))
+			: GanttProgress.progressLineReferenceDates(project, settings, visibleStart, visibleEnd);
+	}
+
+	private void paintProgressLine(Graphics2D g2, RevisionedProjectionIndex projection) {
+		java.util.List<Long> referenceDates = progressLineReferenceDates();
 		if (referenceDates.isEmpty())
 			return;
 
@@ -1527,40 +1557,38 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				}
 			}
 
-		if (container!=null){
+		// The date and timescale lines belong to the chart, so paper gets them too.
 
 //Slow with with Java >6
 
-			//project start
-			int projectStartX=(int)Math.round(coord.toX(project.getStart()));
-			GanttParams lineParams = graphInfo instanceof GanttParams ? (GanttParams) graphInfo : null;
-			if (lineParams == null || lineParams.isProjectStartLineVisible()) {
-				paintVerticalMarkerLine(g2, bounds, projectStartX,
-					linePattern(lineParams == null ? 5 : lineParams.getProjectLineStyle(),
-						lineParams != null && lineParams.getProjectLineColor() != null ? lineParams.getProjectLineColor() : palette.getProjectLineColor(), g2.getBackground()));
-			}
-			paintTimescaleGridLines(g2, bounds, coord);
-
-			//project start
-			long statusDate = project.getStatusDate();
-			if (statusDate != 0 && (lineParams == null || lineParams.isStatusDateLineVisible())) {
-				int statusDateX=(int)Math.round(coord.toX(statusDate));
-				paintVerticalMarkerLine(g2, bounds, statusDateX,
-						linePattern(lineParams == null ? 7 : lineParams.getStatusDateLineStyle(),
-							lineParams != null && lineParams.getStatusDateLineColor() != null ? lineParams.getStatusDateLineColor() : palette.getStatusDateLineColor(), g2.getBackground()));
-			}
-			long currentDate = project.getCurrentDate();
-			if (currentDate != 0 && (lineParams == null || lineParams.isCurrentDateLineVisible())) {
-				int currentDateX = (int)Math.round(coord.toX(currentDate));
-				paintVerticalMarkerLine(g2, bounds, currentDateX,
-					linePattern(lineParams == null ? 7 : lineParams.getCurrentDateLineStyle(), lineParams != null && lineParams.getCurrentDateLineColor() != null ? lineParams.getCurrentDateLineColor() : palette.getProjectLineColor(), g2.getBackground()));
-			}
-
-
-			if (oldColor!=null) g2.setColor(oldColor);
-			if (oldPaint!=null) g2.setPaint(oldPaint);
-
+		//project start
+		int projectStartX=(int)Math.round(coord.toX(project.getStart()));
+		GanttParams lineParams = graphInfo instanceof GanttParams ? (GanttParams) graphInfo : null;
+		if (lineParams == null || lineParams.isProjectStartLineVisible()) {
+			paintVerticalMarkerLine(g2, bounds, projectStartX,
+				linePattern(lineParams == null ? 5 : lineParams.getProjectLineStyle(),
+					lineParams != null && lineParams.getProjectLineColor() != null ? lineParams.getProjectLineColor() : palette.getProjectLineColor(), lineBackground(g2)));
 		}
+		paintTimescaleGridLines(g2, bounds, coord);
+
+		//project start
+		long statusDate = project.getStatusDate();
+		if (statusDate != 0 && (lineParams == null || lineParams.isStatusDateLineVisible())) {
+			int statusDateX=(int)Math.round(coord.toX(statusDate));
+			paintVerticalMarkerLine(g2, bounds, statusDateX,
+					linePattern(lineParams == null ? 7 : lineParams.getStatusDateLineStyle(),
+						lineParams != null && lineParams.getStatusDateLineColor() != null ? lineParams.getStatusDateLineColor() : palette.getStatusDateLineColor(), lineBackground(g2)));
+		}
+		long currentDate = project.getCurrentDate();
+		if (currentDate != 0 && (lineParams == null || lineParams.isCurrentDateLineVisible())) {
+			int currentDateX = (int)Math.round(coord.toX(currentDate));
+			paintVerticalMarkerLine(g2, bounds, currentDateX,
+				linePattern(lineParams == null ? 7 : lineParams.getCurrentDateLineStyle(), lineParams != null && lineParams.getCurrentDateLineColor() != null ? lineParams.getCurrentDateLineColor() : palette.getProjectLineColor(), lineBackground(g2)));
+		}
+
+
+		if (oldColor!=null) g2.setColor(oldColor);
+		if (oldPaint!=null) g2.setPaint(oldPaint);
 	}
 
 	private void drawNonWorking(Graphics2D g2,long startNonworking,long endNonWorking,CoordinatesConverter coord, Rectangle bounds,boolean userScale2){
@@ -1570,7 +1598,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		g2.fillRect((int)Math.round(coord.toX(startNonworking)), bounds.y, (int)Math.round(coord.toW(endNonWorking-startNonworking)), bounds.height);
 		if (params != null && params.isNonWorkingBoundaryVisible()) {
 			Color color = params.getNonWorkingBoundaryColor() == null ? palette.getGridLine() : params.getNonWorkingBoundaryColor();
-			PredefinedPaint paint = linePattern(params.getNonWorkingBoundaryStyle(), color, g2.getBackground());
+			PredefinedPaint paint = linePattern(params.getNonWorkingBoundaryStyle(), color, lineBackground(g2));
 			paintVerticalMarkerLine(g2, bounds, (int)Math.round(coord.toX(startNonworking)), paint);
 			paintVerticalMarkerLine(g2, bounds, (int)Math.round(coord.toX(endNonWorking)), paint);
 		}
@@ -1592,7 +1620,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private void paintTimescaleLayer(Graphics2D g2, Rectangle bounds, CoordinatesConverter coord, boolean major,
 			int style, Color color) {
 		TimeIterator iterator = coord.getTimeIterator(bounds.getX(), bounds.getMaxX(), major);
-		PredefinedPaint paint = linePattern(style, color, g2.getBackground());
+		PredefinedPaint paint = linePattern(style, color, lineBackground(g2));
 		while (iterator.hasNext()) {
 			TimeInterval interval = iterator.next();
 			paintVerticalMarkerLine(g2, bounds, (int)Math.round(coord.toX(interval.getStart())), paint);

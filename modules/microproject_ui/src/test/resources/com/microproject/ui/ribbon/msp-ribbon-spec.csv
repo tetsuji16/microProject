@@ -110,7 +110,7 @@ Report,Reports,Visual Reports,RibbonVisualReports,REQUIRED,S25
 Project,Properties,Project Information,RibbonProjectInformation,REQUIRED,S17
 Project,Properties,Change Working Time,RibbonChangeWorkingTime,REQUIRED,S17
 Project,Properties,Calendar Options,RibbonCalendarOptions,REQUIRED,S17
-Project,Properties,Projects Dialog,RibbonProjectsDialog,EXTENSION,local open-projects overview; no desktop MSP command
+Project,Properties,Projects,RibbonProjectsDialog,EXTENSION,local open-projects overview; no desktop MSP command
 Project,Properties,Links Between Projects,RibbonLinksBetweenProjects,REQUIRED,S29
 Project,Properties,WBS Define Code,RibbonDefineWbs,REQUIRED,S35
 Project,Schedule,Move Project,RibbonMoveProject,REQUIRED,S17
