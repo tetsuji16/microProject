@@ -84,6 +84,80 @@ public final class GuiDesktopSessionCoordinator {
 		}
 	}
 
+	/** A keyboard targets a native foreground window even if it covers none of the test's pixels. */
+	record KeyboardForeground(long hwnd, long pid) { }
+
+	static void requireKeyboardOwner(long expectedPid, KeyboardForeground actual) {
+		if (actual.hwnd() == 0 || actual.pid() <= 0)
+			throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: no native keyboard foreground hwnd/PID"
+				+ " foregroundPid=" + actual.pid() + " hwnd=0x" + Long.toHexString(actual.hwnd()) + " expectedPid=" + expectedPid);
+		if (actual.pid() != expectedPid)
+			throw new DesktopContendedException("GUI_ENVIRONMENT_CONTENDED: Robot key press blocked before dispatch. "
+				+ "foregroundPid=" + actual.pid() + " hwnd=0x" + Long.toHexString(actual.hwnd())
+				+ " expectedPid=" + expectedPid);
+	}
+
+	/** Snapshot immediately before sending a physical key; Windows-only, not the asynchronous overlap monitor. */
+	static KeyboardForeground windowsKeyboardForeground() {
+		try {
+			return WindowsKeyboardForeground.read();
+		} catch (LinkageError failure) {
+			throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: cannot initialize native keyboard foreground probe", failure);
+		}
+	}
+
+	/** Downcall handles are created once, not loaded anew for each key of a string. */
+	private static final class WindowsKeyboardForeground {
+		private static final java.lang.foreign.SymbolLookup USER32 = java.lang.foreign.SymbolLookup.libraryLookup(
+			"user32.dll", java.lang.foreign.Arena.global());
+		private static final java.lang.foreign.Linker LINKER = java.lang.foreign.Linker.nativeLinker();
+		private static final java.lang.foreign.AddressLayout PTR = java.lang.foreign.ValueLayout.ADDRESS;
+		private static final java.lang.foreign.ValueLayout.OfInt I32 = java.lang.foreign.ValueLayout.JAVA_INT;
+		private static final java.lang.invoke.MethodHandle GET_FOREGROUND = LINKER.downcallHandle(
+			USER32.find("GetForegroundWindow").orElseThrow(), java.lang.foreign.FunctionDescriptor.of(PTR));
+		private static final java.lang.invoke.MethodHandle GET_OWNER = LINKER.downcallHandle(
+			USER32.find("GetWindowThreadProcessId").orElseThrow(), java.lang.foreign.FunctionDescriptor.of(I32, PTR, PTR));
+
+		private static KeyboardForeground read() {
+			try (var arena = java.lang.foreign.Arena.ofConfined()) {
+				var window = (java.lang.foreign.MemorySegment) GET_FOREGROUND.invokeExact();
+				if (window.address() == 0) return new KeyboardForeground(0, 0);
+				var pid = arena.allocate(I32);
+				int thread = (int) GET_OWNER.invokeExact(window, pid);
+				var latest = (java.lang.foreign.MemorySegment) GET_FOREGROUND.invokeExact();
+				if (latest.address() != window.address())
+					throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: keyboard foreground changed during ownership lookup"
+						+ " before=0x" + Long.toHexString(window.address()) + " after=0x" + Long.toHexString(latest.address()));
+				return new KeyboardForeground(window.address(), thread == 0 ? 0 : Integer.toUnsignedLong(pid.get(I32, 0)));
+			} catch (IllegalStateException failure) {
+				throw failure;
+			} catch (Throwable failure) {
+				throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: cannot query native keyboard foreground", failure);
+			}
+		}
+	}
+
+	static void verifyDesktopBeforeRobotKeyPress(int keycode) {
+		verifyDesktopBeforeRobotInput();
+		if (activeRobotTest == null) return; // Linux/direct JUnit has no Windows desktop monitor
+		try {
+			requireKeyboardOwner(ProcessHandle.current().pid(), windowsKeyboardForeground());
+		} catch (RuntimeException failure) {
+			var keyboard = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+			java.awt.Window window = keyboard.getFocusedWindow();
+			java.awt.Component owner = keyboard.getFocusOwner();
+			String diagnostic = failure.getMessage() + " targetPid=" + ProcessHandle.current().pid() + " key=" + java.awt.event.KeyEvent.getKeyText(keycode)
+				+ " javaFocusedWindow=" + (window == null ? "none" : window.getClass().getName())
+				+ " javaFocusOwner=" + (owner == null ? "none" : owner.getClass().getName());
+			try { markEnvironmentContended(diagnostic); }
+			catch (IOException markerFailure) { failure.addSuppressed(markerFailure); }
+			RuntimeException classified = failure instanceof DesktopContendedException
+				? new DesktopContendedException(diagnostic) : new IllegalStateException(diagnostic, failure);
+			if (classified instanceof DesktopContendedException) classified.initCause(failure);
+			throw classified;
+		}
+	}
+
 	static void markEnvironmentContended(Path marker, String evidence) throws IOException {
 		if (marker == null) return;
 		Path parent = marker.toAbsolutePath().getParent();

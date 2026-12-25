@@ -932,9 +932,13 @@ try {
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.resetSelectedTabAndResetAllRestoreOnlyTheirOwnScope',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.exportResetImportAndApplyRestoreTheCustomization',
       'com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest.robotSwitchesBetweenTwoOpenProjectsWithoutMixingFrames',
-      'com.microproject.ui.frame.NetworkCalendarRibbonGuiAcceptanceTest.networkAndCalendarFormatTabsActOnTheirViews'
+      'com.microproject.ui.frame.NetworkCalendarRibbonGuiAcceptanceTest.networkAndCalendarFormatTabsActOnTheirViews',
+      'com.microproject.ui.testsupport.GuiFailureCaptureGuiAcceptanceTest.nativeKeyboardGuardAcceptsOwnedInputAndRejectsNonOverlappingForeground',
+      'com.microproject.ui.dialog.DateFieldDialogsGuiAcceptanceTest.calendarOpensMovesAndChoosesWithTheKeyboard',
+      'com.microproject.ui.dialog.WelcomeDialogButtonsGuiAcceptanceTest.createIsTheDefaultButtonAndEveryChoiceReachesTheForm',
+      'com.microproject.ui.dialog.DependencyDialogsGuiAcceptanceTest.licenseHasOnlyCloseAndEscapeClosesIt'
     )
-    Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, task-table Ctrl+F1 / Help, locale/format, legacy POD, and document-owned dialogs / Save As (Japanese 100%).'
+    Write-Host 'GUI acceptance additional smoke coverage: Gantt Escape / Timeline, Gantt annotation, task-table Ctrl+F1 / Help, locale/format, legacy POD, document-owned dialogs / Save As, and native keyboard foreground ownership (Japanese 100%).'
     $supplementalArgs = @(
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'

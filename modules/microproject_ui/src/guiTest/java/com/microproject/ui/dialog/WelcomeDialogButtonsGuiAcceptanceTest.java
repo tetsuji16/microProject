@@ -80,8 +80,10 @@ class WelcomeDialogButtonsGuiAcceptanceTest {
 		Robot robot = new GuiRobot();
 		for (String choice : List.of("create", "open", "template")) {
 			if (!choice.equals("create")) open(this::welcome);
-			SwingUtilities.invokeAndWait(() -> (choice.equals("create") ? welcomeDialog().createProject : choice.equals("open")
-				? welcomeDialog().openProject : button("welcome.createTemplate")).requestFocusInWindow());
+			JButton focus = choice.equals("create") ? welcomeDialog().createProject : choice.equals("open")
+				? welcomeDialog().openProject : button("welcome.createTemplate");
+			SwingUtilities.invokeAndWait(focus::requestFocusInWindow);
+			GuiAcceptanceSupport.await(focus::isFocusOwner, choice + " did not acquire keyboard focus");
 			robot.waitForIdle();
 			// Enter presses the focused button, not always the default one.
 			robot.keyPress(KeyEvent.VK_ENTER);
