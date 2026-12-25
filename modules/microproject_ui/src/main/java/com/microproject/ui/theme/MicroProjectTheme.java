@@ -169,6 +169,7 @@ public final class MicroProjectTheme {
 		put("Table.selectionForeground", tokens.tableSelectionForeground());
 		put("Table.alternateRowColor", tokens.spreadsheetBodyBackground());
 		put("Table.gridColor", tokens.spreadsheetGridColor());
+		put("Table.columnSelection", new ColumnSelectionIcon());
 		// Lists and trees sit beside tables in the same panes, so they share their colors.
 		for (String component : new String[] { "List", "Tree" }) {
 			put(component + ".background", tokens.spreadsheetBodyBackground());

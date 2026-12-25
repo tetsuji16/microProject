@@ -134,8 +134,9 @@ class GanttCriticalBarOutlineTest {
 				gantt.setCache(cache);
 				gantt.setRowHeight(ROW);
 				gantt.setCoord(new com.microproject.ui.view.timescale.CoordinatesConverter(project));
-				// The project start line is drawn in the same red as the default outline.
+				// The project start and current date lines are drawn in the same red as the default outline.
 				gantt.setProjectStartLineVisible(false);
+				gantt.setCurrentDateLineVisible(false);
 				setup.accept(gantt);
 				cache.update();
 				BufferedImage image = new BufferedImage(800, ROW * 2, BufferedImage.TYPE_INT_RGB);

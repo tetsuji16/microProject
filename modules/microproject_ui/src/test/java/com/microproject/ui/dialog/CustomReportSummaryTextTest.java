@@ -67,7 +67,9 @@ class CustomReportSummaryTextTest {
 	@Test
 	void costUsesThePreferredCurrencyLikeTheSheetCells() {
 		String original = Money.getPreferredCurrencyCode();
+		Locale locale = Locale.getDefault();
 		try {
+			Locale.setDefault(Locale.US);
 			Money.setPreferredCurrencyCode("USD");
 			String text = CustomReportDialogBox.summaryText(2, 1234.5D, 0L, DurationDefaults.PRODUCT_DEFAULTS);
 			String sheetCost = Money.formatCurrency(1234.5D, false);
@@ -75,7 +77,28 @@ class CustomReportSummaryTextTest {
 			assertTrue(text.contains(Currency.getInstance("USD").getSymbol()), text);
 		} finally {
 			Money.setPreferredCurrencyCode(original);
+			Locale.setDefault(locale);
 		}
+	}
+
+	@Test
+	void summaryLineFollowsTheDisplayLanguageAndNumber() {
+		Locale locale = Locale.getDefault();
+		try {
+			Locale.setDefault(Locale.US);
+			assertTrue(summaryLine(1).startsWith("1 task  |  Cost: "), summaryLine(1));
+			assertTrue(summaryLine(2).startsWith("2 tasks  |  Cost: "), summaryLine(2));
+			assertTrue(summaryLine(0).startsWith("0 tasks  |  Cost: "), summaryLine(0));
+			Locale.setDefault(Locale.JAPAN);
+			assertTrue(summaryLine(9).startsWith("タスク 9 件  |  コスト: "), summaryLine(9));
+			assertTrue(summaryLine(9).contains("  |  作業時間: "), summaryLine(9));
+		} finally {
+			Locale.setDefault(locale);
+		}
+	}
+
+	private static String summaryLine(int count) {
+		return CustomReportDialogBox.summaryText(count, 0.0D, 0L, DurationDefaults.PRODUCT_DEFAULTS);
 	}
 
 	private static String shown(String english) {
