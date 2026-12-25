@@ -3603,6 +3603,26 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return result[0];
 	}
 
+	/** Returning to the Gantt shows the resources of its selected task in the open chart without another click. */
+	@Test
+	void robotResourceGraphFollowsTheSelectionOfTheReturnedUpperView() throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		ChartView graph = manager.getCurrentFrame().getHistogramView();
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
+			"the graph did not show the resource of the selected task");
+		int divider = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
+		activateUpperView(com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES, fixture.robot());
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().getMainView().setDividerLocation(divider));
+		fixture.robot().waitForIdle();
+		SpreadSheet resources = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(fixture.robot(), window, resources, rowForResource(resources, fixture.second()), 1);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"the graph did not follow the Resource Sheet selection");
+		activateUpperView(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, fixture.robot());
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())
+			&& !isResourceSelected(graph, fixture.second())), "the graph kept the resource of the other view");
+	}
+
 	@Test
 	void robotResourceGraphFitsCompactPaneAndKeepsManualDivider() throws Exception {
 		checkBottomViewSelectionAndLegend(819, 576, true);
