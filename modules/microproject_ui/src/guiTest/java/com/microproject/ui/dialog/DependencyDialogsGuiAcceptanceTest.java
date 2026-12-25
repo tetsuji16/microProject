@@ -105,6 +105,8 @@ class DependencyDialogsGuiAcceptanceTest {
 			showing(showing(dialog, ButtonPanel.class).get(0), JButton.class).stream().map(JButton::getText).toList()));
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(60);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, ((javax.swing.JDialog) dialog).getContentPane(),
+			robot, true, "License Escape keyboard fixture");
 		GuiAcceptanceSupport.await(() -> {
 			var owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 			return dialog.isFocused() && owner != null && SwingUtilities.isDescendingFrom(owner, dialog);

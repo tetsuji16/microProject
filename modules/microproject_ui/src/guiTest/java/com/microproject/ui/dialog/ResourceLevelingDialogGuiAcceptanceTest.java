@@ -208,6 +208,8 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 			SwingUtilities.invokeAndWait(() -> unresolved.set(findUnresolved(dialog).table));
 			AbstractButton show = findButton(dialog, UsabilityStrings.text("leveling.showResource"));
 			Robot robot = app.robot();
+			GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getContentPane(), robot, true,
+				"Resource leveling unresolved-table keyboard fixture");
 			SwingUtilities.invokeAndWait(() -> {
 				assertTrue(!show.isEnabled(), "no row is selected yet");
 				unresolved.get().requestFocusInWindow();

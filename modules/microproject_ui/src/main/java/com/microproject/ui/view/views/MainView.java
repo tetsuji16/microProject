@@ -80,7 +80,11 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 		Component bottom = getBottomComponent();
 		if (bottom != null) {
 			setDividerSize(defaultDividerSize);
-			placeDivider(bottom);
+			// A chart that stayed open is not a new bottom pane. Keep its
+			// existing (possibly user-selected or restored) divider position.
+			if (!(bottom instanceof ChartView chart && chart.minimumBottomLegendHeight() > 0
+					&& getDividerLocation() > 0))
+				placeDivider(bottom);
 		}
 		if (top instanceof SplittedView splitView)
 			splitView.setParentView(this);
@@ -103,11 +107,12 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 		Component top = getTopComponent();
 		if (top != null) {
 			setDividerSize(defaultDividerSize);
-			placeDivider(bottom);
 		}
 		if (bottom instanceof SplittedView splitView)
 			splitView.setParentView(this);
 		ThemeManager.refreshReattachedView(bottom);
+		if (top != null)
+			placeDivider(bottom);
 		setBottomComponent(bottom);
 		revalidate();
 		repaint();
@@ -122,13 +127,15 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     
     
 
-	/** A task form opens tall enough for its tables, but never takes more than half of the height. */
+	/** Give forms and resource legends the room they need at initial placement, without hiding the top view. */
 	private void placeDivider(Component bottom) {
 		setDividerLocation(defaultDividerLocation);
 		int available = getHeight() - getDividerSize();
-		if (bottom instanceof TaskFormView && available > 0) {
-			int formTop = available - bottom.getPreferredSize().height;
-			setDividerLocation(Math.max(available / 2, Math.min(getDividerLocation(), formTop)));
+		int required = bottom instanceof TaskFormView ? bottom.getPreferredSize().height
+				: bottom instanceof ChartView chart ? chart.minimumBottomLegendHeight() : 0;
+		if (required > 0 && available > 0) {
+			int bottomTop = available - required;
+			setDividerLocation(Math.max(available / 2, Math.min(getDividerLocation(), bottomTop)));
 		}
 	}
 

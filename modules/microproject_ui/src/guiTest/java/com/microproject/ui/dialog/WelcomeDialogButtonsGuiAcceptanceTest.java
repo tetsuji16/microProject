@@ -80,6 +80,8 @@ class WelcomeDialogButtonsGuiAcceptanceTest {
 		Robot robot = new GuiRobot();
 		for (String choice : List.of("create", "open", "template")) {
 			if (!choice.equals("create")) open(this::welcome);
+			GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, ((javax.swing.JDialog) dialog).getContentPane(),
+				robot, true, "Welcome " + choice + " keyboard fixture");
 			JButton focus = choice.equals("create") ? welcomeDialog().createProject : choice.equals("open")
 				? welcomeDialog().openProject : button("welcome.createTemplate");
 			SwingUtilities.invokeAndWait(focus::requestFocusInWindow);
