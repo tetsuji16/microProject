@@ -42,6 +42,7 @@ import javax.swing.JLabel;
 import javax.swing.ListSelectionModel;
 import javax.swing.event.ListSelectionEvent;
 
+import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkWeek;
 import com.microproject.model.calendar.WorkWeekPeriod;
@@ -71,8 +72,8 @@ final class WorkWeekEditorPanel extends JPanel {
 		edit.setName("workWeekDetailsButton");
 		remove.setName("workWeekRemoveButton");
 		periods.setCellRenderer((list, value, index, selected, focus) -> {
-			String start = DateTime.dateFormatInstance("yyyy-MM-dd").format(new Date(value.getStart()));
-			String end = DateTime.dateFormatInstance("yyyy-MM-dd").format(new Date(value.getEnd()));
+			String start = ScheduleDateDisplay.tableDate(value.getStart());
+			String end = ScheduleDateDisplay.tableDate(value.getEnd());
 			JLabel label = (JLabel) new DefaultListCellRenderer()
 				.getListCellRendererComponent(list, value, index, selected, focus);
 			label.setText(value.getName() + "  (" + start + " – " + end + ")");

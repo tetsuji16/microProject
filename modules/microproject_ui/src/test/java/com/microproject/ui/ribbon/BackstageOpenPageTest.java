@@ -20,8 +20,6 @@ import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -348,7 +346,6 @@ class BackstageOpenPageTest {
 	}
 
 	private static String formattedDate() {
-		return DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
-				.format(Instant.ofEpochMilli(OPENED).atZone(ZoneId.systemDefault()));
+		return com.microproject.ui.util.ScheduleDateDisplay.clockDateTime(new java.util.Date(OPENED));
 	}
 }
