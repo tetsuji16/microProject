@@ -27,6 +27,7 @@ import java.text.MessageFormat;
 import java.time.Duration;
 import java.util.StringJoiner;
 
+import com.microproject.model.resource.ResourceLevelingService.ConflictReason;
 import com.microproject.schedule.ccpm.CriticalChainService.BufferStatus;
 import com.microproject.ui.i18n.UsabilityText;
 
@@ -39,6 +40,10 @@ public final class UsabilityStrings {
 	/** The bundle text, or {@code fallback} when the key is missing. */
 	public static String text(String key, String fallback) {
 		return UsabilityText.text(key, fallback);
+	}
+
+	public static String conflictReason(ConflictReason reason) {
+		return text("leveling.conflict." + reason.name().toLowerCase(java.util.Locale.ROOT));
 	}
 
 	public static String ccpmBufferStatus(BufferStatus status) {

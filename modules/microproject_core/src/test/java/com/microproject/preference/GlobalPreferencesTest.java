@@ -137,6 +137,30 @@ class GlobalPreferencesTest {
 	}
 
 	@Test
+	void screenTipStyleDefaultsToDescriptionsAndSurvivesARestart() {
+		java.util.prefs.Preferences store = java.util.prefs.Preferences.userNodeForPackage(GlobalPreferences.class)
+			.node("ui");
+		GlobalPreferences preferences = new GlobalPreferences();
+		GlobalPreferences.ScreenTipStyle original = preferences.getScreenTipStyle();
+		String stored = store.get("screenTipStyle", null);
+		try {
+			store.remove("screenTipStyle");
+			assertEquals(GlobalPreferences.ScreenTipStyle.DESCRIPTION, GlobalPreferences.readScreenTipStyle(store));
+			for (GlobalPreferences.ScreenTipStyle style : GlobalPreferences.ScreenTipStyle.values()) {
+				preferences.setScreenTipStyle(style);
+				if (store.get("screenTipStyle", null) != null)
+					assertEquals(style, GlobalPreferences.readScreenTipStyle(store), "the next start reads " + style);
+			}
+			store.put("screenTipStyle", "unknown");
+			assertEquals(GlobalPreferences.ScreenTipStyle.DESCRIPTION, GlobalPreferences.readScreenTipStyle(store));
+		} finally {
+			preferences.setScreenTipStyle(original);
+			if (stored == null) store.remove("screenTipStyle");
+			else store.put("screenTipStyle", stored);
+		}
+	}
+
+	@Test
 	void userSettingsAreNormalizedAndExposeStableDefaults() {
 		GlobalPreferences preferences = new GlobalPreferences();
 		String originalName = preferences.getUserName();

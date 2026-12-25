@@ -441,6 +441,7 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 	}
 
 	private long addScheduledTime(long date, long duration, boolean useSooner, boolean forward, CalendarIterator iterator) {
+		boolean addsNothing = duration == 0;
 		long currentDay = iterator.dayOf(date);
 		iterator.initialize(this, forward, currentDay);
 		WorkingHours current = iterator.getNext(currentDay);
@@ -501,11 +502,14 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 
 		long time = -1;
 		while (true) {
-			if (forward) {
-				time = current.calcTimeAtRemainingWork(-duration);
-			} else {
-				time = current.calcTimeAtWork(-duration);
-			}
+			// Forward, -duration is the work left in the day; backward, the work done in it.
+			long work = forward ? current.getDuration() + duration : -duration;
+			boolean sooner = useSooner;
+			// Adding nothing must not move back over a break, or a milestone would finish
+			// before it starts. It stays at the end of a range only if it was not past it.
+			if (addsNothing)
+				sooner = !forward || useSooner && date <= currentDay + current.calcTimeAtWork(work, true);
+			time = current.calcTimeAtWork(work, sooner);
 			if (time != -1) {
 				break;
 			}

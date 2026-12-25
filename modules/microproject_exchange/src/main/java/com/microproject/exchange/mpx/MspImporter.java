@@ -1285,7 +1285,7 @@ public class MspImporter {
 		if (raw == null || !raw.explicitUnassignedResource() || !java.util.Objects.equals(raw.work(), 0L) || !java.util.Objects.equals(raw.actualWork(), 0L)
 				|| !java.util.Objects.equals(raw.remainingWork(), 0L) || raw.intervals().isEmpty()) return false;
 		boolean shape = source.getResourceAssignments().size() == 1 && !source.getSummary()
-			&& source.getStart() != null && source.getFinish() != null && !task.isManuallyScheduled()
+			&& source.getStart() != null && source.getFinish() != null
 			&& (row.getActualStart() == null || row.getActualStart().equals(source.getStart()))
 			&& (row.getActualFinish() == null || row.getActualFinish().equals(source.getFinish()))
 			&& absentOrZeroWork(source.getCachedValue(TaskField.ACTUAL_WORK))
@@ -1662,6 +1662,30 @@ public class MspImporter {
 	 * when the original native XML explicitly supplies its compatible flat actual prefix.
 	 * Called after native calendars, schedules and split sidecars have been applied.
 	 */
+	/**
+	 * An MPO without task-schedules.json is recalculated on open. A task date that
+	 * only moved to the other side of nonworking time keeps its saved value (#3174).
+	 */
+	public void restoreSavedTaskDates() {
+		for (org.mpxj.Task source : mpxProjectFile.getTasks()) {
+			if (!(state.getTask(source) instanceof NormalTask task)
+					|| source.getStart() == null || source.getFinish() == null) continue;
+			long start = savedIfSameWorkingInstant(task, task.getStart(), MpxDates.toModelWallTime(source.getStart()));
+			long finish = savedIfSameWorkingInstant(task, task.getEnd(), MpxDates.toModelWallTime(source.getFinish()));
+			if (start != task.getStart() || finish != task.getEnd()) task.restoreMpoDates(start, finish);
+		}
+	}
+
+	/** The assignments' calendars are the ones that scheduled the task. */
+	private static long savedIfSameWorkingInstant(NormalTask task, long calculated, long saved) {
+		if (task.getAssignments().isEmpty() && task.getEffectiveWorkCalendar().compare(saved, calculated, false) != 0)
+			return calculated;
+		for (Object assignment : task.getAssignments())
+			if (((Assignment) assignment).getEffectiveWorkCalendar().compare(saved, calculated, false) != 0)
+				return calculated;
+		return saved;
+	}
+
 	public void restoreNativeImplicitActuals() {
 		if (importMspdiUnassignedWork || mpxProjectFile == null || !state.isMspdi()) return;
 		var defaults = MpxUtils.timeUnitDefaults(mpxProjectFile);

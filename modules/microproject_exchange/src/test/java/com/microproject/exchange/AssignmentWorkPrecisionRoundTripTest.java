@@ -547,7 +547,7 @@ class AssignmentWorkPrecisionRoundTripTest {
 		Configuration.getFieldFromId("Field.work").setText(assignment, "2", null);
 		assertEquals(7_200_000L, assignment.getWork(null));
 		assignment.setWork(3L, null);
-		assertEquals(10_800_000L, assignment.getWork(null), "the legacy setter still accepts naked hours");
+		assertEquals(3L, assignment.getWork(null), "the setter takes milliseconds; only typed text is read as hours");
 		Configuration.getFieldFromId("Field.remainingWork").setText(assignment, "4", null);
 		assertEquals(14_400_000L, assignment.getRemainingWork());
 	}

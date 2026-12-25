@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.TimeZone;
@@ -112,6 +113,174 @@ class ResourceLevelingDialogBoxTest {
 		assertEquals(model.getValueAt(row, 1), model.getValueAt(row, 2));
 		assertEquals("8" + UsabilityStrings.text("ccpm.summary.hour"), model.getValueAt(row, 3));
 		assertEquals("Engineer", model.getValueAt(row, 4));
+	}
+
+	@Test
+	void unresolvedPanelListsResourceTaskAndReasonAndHidesWhenEmpty() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var plan = new ResourceLevelingService().preview(project, null,
+			new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false, true,
+				Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
+		assertFalse(plan.unresolved().isEmpty());
+		var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
+		assertFalse(panel.isVisible());
+
+		panel.setPlan(plan);
+
+		assertTrue(panel.isVisible());
+		assertEquals(plan.unresolved().size(), panel.model.getRowCount());
+		var first = plan.unresolved().getFirst();
+		assertEquals("Shared", panel.model.getValueAt(0, 0));
+		assertEquals(first.task().getName(), panel.model.getValueAt(0, 1));
+		assertEquals(UsabilityStrings.conflictReason(first.reason()), panel.model.getValueAt(0, 2));
+		assertTrue(panel.heading.getText().contains(String.valueOf(plan.unresolved().size())));
+		assertEquals(panel.heading.getText(), panel.table.getAccessibleContext().getAccessibleName());
+
+		var complete = new ResourceLevelingService().preview(project, java.util.List.of(),
+			new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false,
+				Long.MIN_VALUE, Long.MAX_VALUE));
+		assertTrue(complete.unresolved().isEmpty());
+		panel.setPlan(complete);
+		assertFalse(panel.isVisible());
+		panel.setPlan(plan);
+		panel.setPlan(null);
+		assertFalse(panel.isVisible());
+
+		var model = new ResourceLevelingDialogBox.UnresolvedTableModel();
+		model.setConflicts(java.util.List.of(new ResourceLevelingService.Conflict(null, null,
+			ResourceLevelingService.ConflictReason.STILL_OVERALLOCATED)));
+		assertEquals("\u2014", model.getValueAt(0, 0));
+		assertEquals("\u2014", model.getValueAt(0, 1));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", "_ja" })
+	void everyConflictReasonHasEnglishAndJapaneseText(String suffix) throws Exception {
+		var bundle = new java.util.Properties();
+		try (var reader = new java.io.InputStreamReader(ResourceLevelingDialogBox.class
+				.getResourceAsStream("usability" + suffix + ".properties"), java.nio.charset.StandardCharsets.UTF_8)) {
+			bundle.load(reader);
+		}
+		for (var reason : ResourceLevelingService.ConflictReason.values())
+			assertLabel(bundle, "leveling.conflict.", reason, suffix);
+		for (var value : ResourceLevelingService.Order.values()) assertLabel(bundle, "leveling.order.", value, suffix);
+		for (var value : ResourceLevelingService.Sensitivity.values()) assertLabel(bundle, "leveling.sensitivity.", value, suffix);
+	}
+
+	private static void assertLabel(java.util.Properties bundle, String prefix, Enum<?> value, String suffix) {
+		String key = prefix + value.name().toLowerCase(java.util.Locale.ROOT);
+		assertTrue(bundle.containsKey(key), key + " in usability" + suffix);
+		assertFalse(bundle.getProperty(key).isBlank(), key);
+		assertFalse(bundle.getProperty(key).equals(value.name()), key);
+	}
+
+	@Test
+	void comboItemsShowLabelsInsteadOfEnumNames() {
+		assertNoEnumNames("leveling.order.", ResourceLevelingService.Order.values());
+		assertNoEnumNames("leveling.sensitivity.", ResourceLevelingService.Sensitivity.values());
+	}
+
+	private static <E extends Enum<E>> void assertNoEnumNames(String prefix, E[] values) {
+		var renderer = ResourceLevelingDialogBox.<E>enumRenderer(prefix);
+		var list = new javax.swing.JList<>(values);
+		for (E value : values) {
+			var item = (javax.swing.JLabel) renderer.getListCellRendererComponent(list, value, 0, false, false);
+			assertFalse(item.getText().equals(value.name()), item.getText());
+			assertFalse(item.getText().startsWith(prefix), item.getText());
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void applyResultReportsCountsAndSurvivesTheNextPreview(boolean criticalChain) {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(criticalChain);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		var plan = service.preview(project, null, settings).levelingPlan();
+		assertFalse(session.result.isVisible());
+
+		assertTrue(session.apply(plan, criticalChain, null, settings, () -> true));
+		service.preview(project, null, settings);
+
+		assertTrue(session.result.isVisible());
+		String text = session.result.getText();
+		assertTrue(text.startsWith(java.text.MessageFormat.format(UsabilityStrings.text("leveling.applied"), 1, 0)), text);
+		assertEquals(criticalChain, text.contains(UsabilityStrings.text("ccpm.applied.baseline")), text);
+		if (criticalChain) {
+			long buffer = service.findBaseline(project).projectBufferMillis();
+			assertTrue(buffer > 0L);
+			assertTrue(text.contains(UsabilityStrings.ccpmDuration(buffer)), text);
+		}
+		assertFalse(session.result.getAccessibleContext().getAccessibleName().isBlank());
+		session.result.hideResult();
+		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void applyResultNamesTheConflictsLeftAndOmitsAMissingBuffer() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var plan = new CriticalChainService().preview(project, null, settings(false)).levelingPlan();
+		assertFalse(plan.unresolved().isEmpty());
+
+		String text = ResourceLevelingDialogBox.resultText(plan, 0L, true);
+
+		assertTrue(text.contains(java.text.MessageFormat.format(UsabilityStrings.text("leveling.applied.unresolved"),
+			plan.unresolved().size())), text);
+		assertTrue(text.endsWith(UsabilityStrings.text("ccpm.applied.baseline")), text);
+	}
+
+	@Test
+	void declinedOrFailedApplyShowsNoResult() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(false);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var incomplete = service.preview(project, null, settings).levelingPlan();
+		assertFalse(incomplete.isComplete());
+		session.result.showResult("earlier");
+		assertFalse(session.apply(incomplete, false, null, settings, () -> false));
+		assertFalse(session.result.isVisible());
+
+		var disabled = settings(false);
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+			() -> session.apply(incomplete, true, null, disabled, () -> true));
+		assertFalse(session.result.isVisible());
+	}
+
+	@Test
+	void clearingAsksFirstAndCancelKeepsTheBaselineAndDelays() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		var service = new CriticalChainService();
+		var settings = settings(true);
+		var session = new ResourceLevelingDialogBox.ApplySession(project, service);
+		assertTrue(session.apply(service.preview(project, null, settings).levelingPlan(), true, null, settings, () -> true));
+		var starts = project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList();
+		var previous = ResourceLevelingDialogBox.clearConfirmation;
+		try {
+			ResourceLevelingDialogBox.clearConfirmation = parent -> false;
+			assertFalse(session.clear(null));
+			assertTrue(service.findBaseline(project) != null);
+			assertEquals(starts, project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList());
+			assertTrue(session.result.isVisible());
+
+			ResourceLevelingDialogBox.clearConfirmation = parent -> true;
+			assertTrue(session.clear(null));
+			assertNull(service.findBaseline(project));
+			assertFalse(starts.equals(project.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList()));
+			assertFalse(session.result.isVisible());
+		} finally {
+			ResourceLevelingDialogBox.clearConfirmation = previous;
+		}
+	}
+
+	private static CriticalChainService.Settings settings(boolean criticalChain) {
+		var settings = new CriticalChainService.Settings();
+		settings.setEnabled(criticalChain);
+		return settings;
 	}
 
 	/** "First" (priority 900) and a one-day "Second" compete for one resource from the same start. */

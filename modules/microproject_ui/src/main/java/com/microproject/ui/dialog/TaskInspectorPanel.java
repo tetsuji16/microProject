@@ -5,8 +5,10 @@
 package com.microproject.ui.dialog;
 
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
-import java.text.DateFormatSymbols;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,7 +25,11 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
+import javax.swing.ToolTipManager;
+import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.text.View;
 
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.assignment.Assignment;
@@ -34,11 +40,12 @@ import com.microproject.model.task.ScheduleDiagnosticsService;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.util.ScheduleDateDisplay;
+import com.microproject.ui.util.WorkingHoursDisplay;
 
 /** Read-only, selection-following schedule facts for the selected task. */
 public final class TaskInspectorPanel extends JPanel {
 	private static final long serialVersionUID = 1L;
-	private final JPanel content = new JPanel();
+	private final JPanel content = new WidthTrackingPanel();
 	private final JLabel title = new JLabel(Messages.getString("TaskInspector.SelectTask"), SwingConstants.LEADING);
 	private final Consumer<Task> navigate;
 	private final Consumer<Task> makeAutomatic;
@@ -93,8 +100,9 @@ public final class TaskInspectorPanel extends JPanel {
 		section(Messages.getString("TaskInspector.Predecessors"), predecessorPanel(selected));
 		section(Messages.getString("TaskInspector.Subtasks"), subtasks(selected));
 		section(Messages.getString("TaskInspector.Calendar"), calendar(selected));
-		JPanel mode = new JPanel(new FlowLayout(FlowLayout.LEADING, 4, 0));
-			mode.add(new JLabel(Messages.getString(selected.isManuallyScheduled()
+		JPanel mode = new JPanel();
+		mode.setLayout(new BoxLayout(mode, BoxLayout.Y_AXIS));
+		mode.add(new JLabel(Messages.getString(selected.isManuallyScheduled()
 				? "TaskInspector.ManualMode" : "TaskInspector.AutomaticMode")));
 		if (selected.isManuallyScheduled()) {
 			JButton automatic = new JButton(Messages.getString("TaskInspector.Automatic"));
@@ -103,13 +111,15 @@ public final class TaskInspectorPanel extends JPanel {
 			mode.add(automatic);
 		}
 		section(Messages.getString("TaskInspector.SchedulingMode"), mode);
-		JCheckBox indicators = new JCheckBox(Messages.getString("TaskInspector.ShowIndicators"), !selected.isIgnoreWarnings());
+		JCheckBox indicators = new WrappingCheckBox(Messages.getString("TaskInspector.ShowIndicators"), !selected.isIgnoreWarnings());
 		indicators.setName("taskInspectorShowIndicators");
 		indicators.setEnabled(canIgnoreWarnings.test(selected));
 		indicators.addActionListener(event -> {
 			setIgnoreWarnings.accept(selected, !indicators.isSelected());
 			indicators.setSelected(!selected.isIgnoreWarnings());
 		});
+		indicators.setBorder(BorderFactory.createEmptyBorder(2, 0, 4, 0));
+		indicators.setAlignmentX(Component.LEFT_ALIGNMENT);
 		content.add(indicators);
 		section(Messages.getString("TaskInspector.Refresh"), Messages.getString("TaskInspector.RefreshGuidance"));
 		String diagnostics = new ScheduleDiagnosticsService().diagnose(selected).stream()
@@ -140,7 +150,7 @@ public final class TaskInspectorPanel extends JPanel {
 			Task predecessor = (Task) dependency.getPredecessor();
 			String identity = isAmbiguous(selected, predecessor) ? identity(selected, predecessor) : null;
 			String shown = identity == null ? predecessor.getName() : predecessor.getName() + " (" + identity + ")";
-			JButton link = new JButton(format("TaskInspector.PredecessorValue", shown,
+			JButton link = new ShrinkingButton(format("TaskInspector.PredecessorValue", shown,
 				dependency.getDependencyKind(), formatDuration(selected, dependency.getLeadValue())));
 			if (identity != null) {
 				String full = predecessor.getName() + " (" + identity + ")";
@@ -213,18 +223,9 @@ public final class TaskInspectorPanel extends JPanel {
 	private String calendar(Task selected) {
 		var calendar = selected.getEffectiveWorkCalendar();
 		if (calendar == null) return Messages.getString("TaskInspector.ProjectCalendar");
-		String[] days = new DateFormatSymbols().getShortWeekdays();
-		StringBuilder details = new StringBuilder(calendar.getName());
-		if (calendar instanceof WorkingCalendar workingCalendar) {
-			for (int day = 0; day < 7; day++) {
-				var workDay = workingCalendar.getDerivedWeekDay(day);
-				String hours = workDay == null ? Messages.getString("TaskInspector.Inherit")
-					: workDay.getWorkingHours() == null || !workDay.getWorkingHours().hasHours()
-						? Messages.getString("TaskInspector.Nonworking") : workDay.getWorkingHours().toString();
-				details.append("\n").append(days[day + 1]).append(": ").append(hours);
-			}
-		}
-		return details.toString();
+		if (calendar instanceof WorkingCalendar workingCalendar)
+			return calendar.getName() + "\n" + WorkingHoursDisplay.week(workingCalendar::getDerivedWeekDay);
+		return calendar.getName();
 	}
 
 	private static String summaryConstraint(Task selected) {
@@ -266,11 +267,71 @@ public final class TaskInspectorPanel extends JPanel {
 		section(heading, body);
 	}
 
-	private void section(String heading, java.awt.Component body) {
-		JPanel block = new JPanel(new BorderLayout(0, 3));
+	private void section(String heading, Component body) {
+		JPanel block = new JPanel(new BorderLayout(0, 3)) {
+			// The blocks keep their own height; spare height stays below the last one.
+			@Override public Dimension getMaximumSize() {
+				return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+			}
+		};
 		block.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
 		block.add(new JLabel(heading), BorderLayout.NORTH);
 		block.add(body, BorderLayout.CENTER);
+		block.setAlignmentX(Component.LEFT_ALIGNMENT);
 		content.add(block);
+	}
+
+	/** Follows the width of the scroll pane, so that the texts wrap instead of running out of sight. */
+	private static final class WidthTrackingPanel extends JPanel implements Scrollable {
+		private static final long serialVersionUID = 1L;
+
+		@Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+		@Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 16; }
+		@Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) { return visible.height; }
+		@Override public boolean getScrollableTracksViewportWidth() { return true; }
+		@Override public boolean getScrollableTracksViewportHeight() {
+			return getParent() instanceof javax.swing.JViewport viewport && viewport.getHeight() > getPreferredSize().height;
+		}
+	}
+
+	/** A button that may get narrower than its text; the tool tip then shows the whole text. */
+	private static final class ShrinkingButton extends JButton {
+		private static final long serialVersionUID = 1L;
+
+		ShrinkingButton(String text) {
+			super(text);
+			ToolTipManager.sharedInstance().registerComponent(this);
+		}
+
+		@Override public Dimension getMinimumSize() { return new Dimension(0, getPreferredSize().height); }
+
+		@Override public String getToolTipText(MouseEvent event) {
+			String tip = super.getToolTipText(event);
+			return tip == null && getWidth() < getPreferredSize().width ? getText() : tip;
+		}
+	}
+
+	/** A check box whose text wraps to the width that it gets instead of being cut off. */
+	private static final class WrappingCheckBox extends JCheckBox {
+		private static final long serialVersionUID = 1L;
+
+		WrappingCheckBox(String text, boolean selected) {
+			super("<html>" + text + "</html>", selected);
+			getAccessibleContext().setAccessibleName(text);
+		}
+
+		@Override public Dimension getPreferredSize() {
+			if (!(getClientProperty(BasicHTML.propertyKey) instanceof View view)) return super.getPreferredSize();
+			view.setSize(view.getPreferredSpan(View.X_AXIS), 0);
+			Dimension size = super.getPreferredSize();
+			int available = getParent() == null ? 0 : getParent().getWidth();
+			if (available <= 0 || size.width <= available) return size;
+			view.setSize(available - (size.width - view.getPreferredSpan(View.X_AXIS)), 0);
+			int height = (int) Math.ceil(view.getPreferredSpan(View.Y_AXIS)) + getInsets().top + getInsets().bottom;
+			return new Dimension(available, Math.max(size.height, height));
+		}
+
+		@Override public Dimension getMinimumSize() { return new Dimension(0, getPreferredSize().height); }
+		@Override public Dimension getMaximumSize() { return getPreferredSize(); }
 	}
 }

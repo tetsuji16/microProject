@@ -105,7 +105,7 @@ public class MicrosoftImporter extends FileImporter {
 	}
 
 	/** Completes native-only hydration after the archive has restored the effective schedules. */
-	void restoreNativeAssignmentSchedules(java.util.Set<Long> historicalTaskIds) {
+	void restoreNativeAssignmentSchedules(java.util.Set<Long> historicalTaskIds, boolean keepSavedTaskDates) {
 		MspImporter importer = embeddedSnapshotImporter;
 		embeddedSnapshotImporter = null;
 		if (importer != null) {
@@ -114,6 +114,7 @@ public class MicrosoftImporter extends FileImporter {
 			importer.restoreNativeStandardAssignmentActuals();
 			importer.restoreLegacyAggregates();
 			if (!historicalTaskIds.isEmpty()) importer.restoreHistoricalFlatRows(historicalTaskIds);
+			if (keepSavedTaskDates) importer.restoreSavedTaskDates();
 		}
 	}
 

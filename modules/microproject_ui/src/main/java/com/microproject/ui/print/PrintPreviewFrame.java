@@ -280,12 +280,20 @@ public class PrintPreviewFrame extends FlatLafFrame implements  ProjectMenuActio
 		public void actionPerformed(ActionEvent arg0) {
 			upperPage();
 		}
+		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
+		protected boolean allowed(boolean enable){
+			return !isReport(); // A report is one column of pages: nothing is above or below.
+		}
 	}
 	public class DownAction extends MenuActionsMap.GlobalMenuAction {
 		private static final long serialVersionUID = -2729237719860139270L;
 
 		public void actionPerformed(ActionEvent arg0) {
 			lowerPage();
+		}
+		protected boolean needsDocument() {return true;} //otherwise allowed won't be checked
+		protected boolean allowed(boolean enable){
+			return !isReport(); // A report is one column of pages: nothing is above or below.
 		}
 	}
 	public class FirstAction extends MenuActionsMap.GlobalMenuAction {
