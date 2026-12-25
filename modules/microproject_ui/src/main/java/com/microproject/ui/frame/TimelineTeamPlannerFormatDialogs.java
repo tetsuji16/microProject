@@ -6,7 +6,6 @@
 package com.microproject.ui.frame;
 
 import java.text.ParseException;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.List;
@@ -18,13 +17,11 @@ import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JFormattedTextField;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.ListSelectionModel;
-import javax.swing.SpinnerDateModel;
 import javax.swing.SpinnerNumberModel;
 
 import com.microproject.ui.dialog.CalendarViewSettings.TextStyle;
@@ -32,7 +29,7 @@ import com.microproject.ui.dialog.TimelineViewSettings;
 import com.microproject.ui.frame.NetworkCalendarFormatDialogs.OptionPanel;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Task;
-import com.microproject.ui.util.ScheduleDateDisplay;
+import com.microproject.ui.util.ProjectDateSpinner;
 
 /**
  * Option panels of the Timeline and Team Planner Format tabs (text styles, date range, text lines,
@@ -93,8 +90,8 @@ final class TimelineTeamPlannerFormatDialogs {
 		long start = fixed ? settings.getRangeStart() : shownRange[0];
 		long finish = fixed ? settings.getRangeEnd() : shownRange[1];
 		JCheckBox auto = new JCheckBox(text.apply("FormatDialog.dateRangeAuto"), !fixed);
-		JSpinner startSpinner = projectDateSpinner(start);
-		JSpinner finishSpinner = projectDateSpinner(finish);
+		JSpinner startSpinner = ProjectDateSpinner.create(start);
+		JSpinner finishSpinner = ProjectDateSpinner.create(finish);
 		startSpinner.getAccessibleContext().setAccessibleName(text.apply("FormatDialog.dateRangeStart"));
 		finishSpinner.getAccessibleContext().setAccessibleName(text.apply("FormatDialog.dateRangeFinish"));
 		startSpinner.setEnabled(fixed);
@@ -129,31 +126,6 @@ final class TimelineTeamPlannerFormatDialogs {
 			settings.setDateRange(from, to > from ? to : from + DAY);
 		};
 		return panel;
-	}
-
-	private static JSpinner projectDateSpinner(long value) {
-		JSpinner spinner = new JSpinner(new SpinnerDateModel(new Date(value), null, null, Calendar.DAY_OF_MONTH) {
-			private static final long serialVersionUID = 1L;
-
-			@Override public Object getNextValue() { return step(1); }
-			@Override public Object getPreviousValue() { return step(-1); }
-
-			private Date step(int amount) {
-				// SpinnerDateModel defaults to the JVM's local calendar, even if its editor uses UTC.
-				var date = ScheduleDateDisplay.atProjectClock(getDate().getTime());
-				return Date.from(switch (getCalendarField()) {
-					case Calendar.YEAR -> date.plusYears(amount).toInstant();
-					case Calendar.MONTH -> date.plusMonths(amount).toInstant();
-					default -> date.plusDays(amount).toInstant();
-				});
-			}
-		});
-		JSpinner.DateEditor editor = new JSpinner.DateEditor(spinner, "yyyy-MM-dd");
-		ScheduleDateDisplay.inPlanZone(editor.getFormat()).setLenient(false);
-		editor.getTextField().setFocusLostBehavior(JFormattedTextField.PERSIST);
-		editor.getTextField().setValue(spinner.getValue());
-		spinner.setEditor(editor);
-		return spinner;
 	}
 
 	private static void commitProjectDate(JSpinner spinner, boolean commitUnchanged) throws ParseException {

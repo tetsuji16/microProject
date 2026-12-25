@@ -882,6 +882,12 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	 * palette colors and any individual overrides. UI previews must use this
 	 * instead of a fixed fallback color.
 	 */
+	/** Rightmost pixel the labels right of the bars need when times map to x through {@code toX}. */
+	public double barLabelRightEdge(int clipWidth, java.util.function.DoubleUnaryOperator toX) {
+		return getUI() instanceof GanttUI ganttUi
+				? ganttUi.getGanttRenderer().barLabelRightEdge(clipWidth, toX) : Double.NEGATIVE_INFINITY;
+	}
+
 	public GanttRenderer.DisplayedBarColors getDisplayedBarColors(Task task) {
 		if (getUI() instanceof GanttUI ganttUi)
 			return ganttUi.getGanttRenderer().resolveDisplayedBarColors(task);

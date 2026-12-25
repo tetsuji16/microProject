@@ -39,6 +39,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.i18n.Messages;
 import com.microproject.application.AutoRecoveryStore;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.Init;
@@ -343,7 +344,7 @@ class NewMpoAutoSaveReopenSaveGuiAcceptanceTest {
 				if (dialog == null) return false;
 				StringBuilder text = new StringBuilder();
 				collectText(dialog.getContentPane(), text);
-				if (!text.toString().contains("collaboration lock is busy")) return false;
+				if (!text.toString().contains(Messages.getString("Collaboration.LockBusy"))) return false;
 				javax.swing.JButton button = firstButton(dialog.getContentPane());
 				assertNotNull(button, "the lock warning has no button");
 				button.doClick();

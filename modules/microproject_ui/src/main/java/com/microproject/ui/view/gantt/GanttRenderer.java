@@ -37,7 +37,9 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
 import java.io.Serializable;
+import java.util.function.DoubleUnaryOperator;
 import java.util.SortedSet;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -55,6 +57,7 @@ import java.util.logging.Logger;
 import javax.swing.JComponent;
 
 
+import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.view.link_routing.GanttLinkRouting;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.TaskFontStyle;
@@ -725,6 +728,10 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		private transient Font cachedPlainFont;
 		Set<String> renderedAnnotationKeys;
 		boolean annotationRenderedForNode;
+		/** Set to measure the labels against another time scale instead of painting them. */
+		private transient DoubleUnaryOperator measureToX;
+		private int measureClipWidth;
+		private double measuredRightEdge = Double.NEGATIVE_INFINITY;
 
 		public void initialize(Graphics2D g2, GraphicNode node, int row) {
 			this.g2 = g2;
@@ -767,12 +774,19 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				s = PrivacyDisplayMode.annotationText(task, field.getId(), s);
 			if (s==null||s.trim().length()==0) return;
 			int y=yrow+config.getGanttBarYOffset();
-			double x0=coord.toX(node.getStart());
-			double x1=coord.toX(node.getEnd());
+			double x0=measureToX == null ? coord.toX(node.getStart()) : measureToX.applyAsDouble(node.getStart());
+			double x1=measureToX == null ? coord.toX(node.getEnd()) : measureToX.applyAsDouble(node.getEnd());
 			x1=CoordinatesConverter.adaptSmallBarEndX(x0,x1,node,config);
 
 			int h=config.getGanttBarHeight();
 			int annotationOffset = config.getGanttBarAnnotationXOffset();
+			if (measureToX != null) {
+				annotationRenderedForNode = true;
+				// The painter also keeps 4 pixels clear at the right edge of the chart.
+				measuredRightEdge = Math.max(measuredRightEdge, Math.ceil(x1) + annotationOffset + 4
+						+ Math.min(fontMetrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth)));
+				return;
+			}
 			Rectangle clipBounds = g2.getClipBounds();
 			if (clipBounds == null)
 				clipBounds = ((GanttParams)graphInfo).getGanttBounds();
@@ -1041,6 +1055,34 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		enablePaintHints(g2);
 		annotationRenderer.initialize(g2,node,row);
 		barStyles.apply(node.getNode().getImpl(),annotationRenderer,false,true,false, false);
+	}
+
+	/**
+	 * Rightmost chart pixel the labels right of the bars need when times map to x
+	 * through {@code toX}; negative infinity when no label sits there.
+	 */
+	double barLabelRightEdge(int clipWidth, DoubleUnaryOperator toX) {
+		BarStyles barStyles = graphInfo.getBarStyles();
+		if (barStyles == null || graphInfo.getCache() == null || graphInfo instanceof Gantt gantt
+				&& GlobalPreferences.GANTT_BAR_TEXT_POSITION_LEFT.equals(gantt.getAnnotationPosition()))
+			return Double.NEGATIVE_INFINITY;
+		Graphics2D g2 = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+		try {
+			enablePaintHints(g2);
+			AnnotationRenderer measure = new AnnotationRenderer();
+			measure.measureToX = toX;
+			measure.measureClipWidth = clipWidth;
+			var projection = currentProjection();
+			for (int row = 0; row < projection.size(); row++) {
+				GraphicNode node = projection.nodeAt(row);
+				if (!node.isSchedule()) continue;
+				measure.initialize(g2, node, row);
+				barStyles.apply(node.getNode().getImpl(), measure, false, true, false, false);
+			}
+			return measure.measuredRightEdge;
+		} finally {
+			g2.dispose();
+		}
 	}
 
 	public void paintHorizontalLine(Graphics2D g2,GraphicNode node){
@@ -1567,15 +1609,14 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		savedBaselines = null;
 
 		Rectangle clipBounds = g2.getClipBounds();
-		Rectangle svgClip=clipBounds;
-		if (clipBounds==null){
+		Shape savedClip=g2.getClip();
+		if (visibleBounds!=null){
+			clipBounds=visibleBounds;
+			g2.clip(clipBounds);
+		} else if (clipBounds==null){
 			clipBounds=((GanttParams)getGraphInfo()).getGanttBounds();
 			//start at O,O because it's already translated
-			if (visibleBounds==null) clipBounds=new Rectangle(0,1,clipBounds.width,clipBounds.height-2);//1 pixel offset needed for edge
-			else {
-				clipBounds=visibleBounds;
-				g2.setClip(clipBounds);
-			}
+			clipBounds=new Rectangle(0,1,clipBounds.width,clipBounds.height-2);//1 pixel offset needed for edge
 		}
 
 		paintChartBackground(g2, clipBounds);
@@ -1645,7 +1686,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		GanttDrawingLayer.paint(g2, ((GanttParams) graphInfo).getCoord(), projection,
 				((GanttParams) graphInfo).getDrawingPreviewId(), ((GanttParams) graphInfo).getDrawingPreviewDelta());
 
-		if (visibleBounds!=null) g2.setClip(svgClip);
+		if (visibleBounds!=null) g2.setClip(savedClip);
 
 	}
 

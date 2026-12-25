@@ -29,7 +29,6 @@ import java.util.Locale;
 
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
-import javax.swing.JLabel;
 import javax.swing.JTextField;
 
 import org.junit.jupiter.api.AfterEach;
@@ -760,8 +759,7 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 	}
 
 	private static String statusMessage(DocumentFrame frame) {
-		Component[] components = frame.statusBar.getComponents();
-		return components.length > 2 && components[2] instanceof JLabel label ? label.getText() : "";
+		return frame.statusBar.historyFeedbackLabel().getText();
 	}
 
 	/**
