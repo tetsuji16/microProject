@@ -210,7 +210,12 @@ public class BackstageChoicePage extends JPanel {
 	 * its whole text as its minimum width, which is what pushed the right side of a section out of view.
 	 */
 	static JLabel description(String text, String name) {
-		JLabel description = new JLabel("<html><div style='width:" + DESCRIPTION_WIDTH + "px'>"
+		return description(text, name, DESCRIPTION_WIDTH);
+	}
+
+	/** A description for a section that has room for wider lines; {@code width} is in HTML pixels. */
+	static JLabel description(String text, String name, int width) {
+		JLabel description = new JLabel("<html><div style='width:" + width + "px'>"
 				+ com.microproject.util.MarkupEscape.escapeHtml(text) + "</div></html>");
 		description.setName(name);
 		description.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));

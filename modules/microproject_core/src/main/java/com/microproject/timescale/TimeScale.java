@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
+import com.microproject.contrib.calendar.YearMonthText;
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
 
@@ -159,11 +160,11 @@ public class TimeScale {
 	 * natural compact Japanese labels for the built-in patterns.
 	 */
 	private String localizedPattern(String pattern) {
+		if ("MMM y".equals(pattern)) return YearMonthText.shortPattern(formatterLocale);
 		if (pattern == null || !"ja".equals(formatterLocale.getLanguage())) return pattern;
 		return switch (pattern) {
 		case "E d MMM" -> "E d";
-		case "d MMM yy" -> "M月d日 yy年";
-		case "MMM y" -> "M月 y年";
+		case "d MMM yy" -> "yy年M月d日";
 		case "MMM" -> "M月";
 		default -> pattern;
 		};

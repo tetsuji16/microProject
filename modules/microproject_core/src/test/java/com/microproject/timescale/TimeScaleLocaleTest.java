@@ -31,7 +31,7 @@ class TimeScaleLocaleTest {
 		long date = DateTime.calendarInstance(2026, Calendar.SEPTEMBER, 10).getTimeInMillis();
 
 		assertEquals("木 10", scale.getText1(date));
-		assertEquals("9月 2026年", scale.getText2(date));
+		assertEquals("2026年9月", scale.getText2(date));
 	}
 
 	@Test
@@ -43,7 +43,18 @@ class TimeScaleLocaleTest {
 
 		Locale.setDefault(Locale.JAPAN);
 		assertEquals("木 10", scale.getText1(date));
-		assertEquals("9月 2026年", scale.getText2(date));
+		assertEquals("2026年9月", scale.getText2(date));
+	}
+
+	@Test
+	void headingsWithAYearFollowTheLanguagesOrder() {
+		long date = DateTime.calendarInstance(2026, Calendar.DECEMBER, 10).getTimeInMillis();
+		Locale.setDefault(Locale.JAPAN);
+		assertEquals("2026年12月", scale("dd", "MMM y").getText2(date));
+		assertEquals("26年12月10日", scale("dd", "d MMM yy").getText2(date));
+		Locale.setDefault(Locale.US);
+		assertEquals("Dec 2026", scale("dd", "MMM y").getText2(date));
+		assertEquals("10 Dec 26", scale("dd", "d MMM yy").getText2(date));
 	}
 
 	@Test
