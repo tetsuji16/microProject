@@ -133,13 +133,16 @@ class NormalTaskResourceNamesTest {
 		long stop = task.getStop();
 		long finish = task.getEnd();
 		double progress = task.getPercentComplete();
+		assertEquals(actualHours / 80D, progress);
+		// The recorded work stays, so its share of the new duration is what is complete (#3359).
+		double assignedProgress = (double) actualHours / durationHours;
 		edit(task, "Field.resourceNames", "Alpha[" + percent + "%]");
 		var assigned = task.findAssignment(resource);
 		for (int cycle = 0; cycle < 3; cycle++) {
 			assertSame(assigned, task.getAssignments().getFirst());
 			assertSame(assigned, resource.findAssignment(task));
 			assertEquals(percent / 100D, assigned.getUnits());
-			assertWork(task, actualHours, durationHours, stop, progress);
+			assertWork(task, actualHours, durationHours, stop, assignedProgress);
 			if (cycle == 2) break;
 			undo.undo();
 			project.recalculate();

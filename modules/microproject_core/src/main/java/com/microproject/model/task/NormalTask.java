@@ -2969,7 +2969,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setActualWork(long actualWork, FieldContext context) {
 		requireEditableSchedule();
-		double durationPercentComplete = getPercentComplete();
+		// Actual work moves the duration progress too, so no earlier percentage is kept over the assignments (#3359).
+		importedPercentComplete = null;
+		importedPercentWorkComplete = null;
 
 		if (FieldContext.hasInterval(context)) {
 			for (Association association : getAssignments()) {
@@ -2979,53 +2981,99 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		} else {
 			long workValue = Duration.millis(actualWork);
 			long totalWork = Duration.millis(getWork(null));
-			if (workValue <= totalWork) {
+			if (workValue == 0L) {
+				setPercentComplete(0.0D); // also takes back the actual duration the task recorded
+			} else if (workValue <= totalWork) {
 				double percentWorkComplete = totalWork == 0L ? 0.0D : ((double) workValue) / totalWork;
 				updateAssignmentPercentComplete(percentWorkComplete);
 			} else {
-				// The finished assignments give the duration progress, so the earlier one is not put back.
-				importedPercentComplete = null;
-				importedPercentWorkComplete = null;
 				raiseWorkToActualWork(workValue, totalWork);
-				return;
 			}
 		}
-		setImportedPercentComplete(durationPercentComplete);
 	}
 
 	/** Shares actual work above the work among the work assignments, which raises their work to it (#3299). */
 	private void raiseWorkToActualWork(long actualWork, long totalWork) {
+		List<Assignment> workAssignments = workAssignments();
+		long[] weights = new long[workAssignments.size()];
+		for (int index = 0; index < weights.length; index++)
+			weights[index] = Duration.millis(workAssignments.get(index).getWork(null));
+		long[] shares = shareInProportion(actualWork, weights, totalWork);
+		for (int index = 0; index < shares.length; index++)
+			if (shares[index] > 0L)
+				workAssignments.get(index).setActualWork(shares[index], null);
+	}
+
+	private List<Assignment> workAssignments() {
 		List<Assignment> workAssignments = new ArrayList<>();
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
 			if (assignment.getResource().getResourceTypeKind() == ResourceType.Kind.WORK)
 				workAssignments.add(assignment);
 		}
+		return workAssignments;
+	}
+
+	/** Divides work in proportion to the weights, or equally when their total is zero. */
+	private static long[] shareInProportion(long work, long[] weights, long totalWeight) {
+		long[] shares = new long[weights.length];
 		long assigned = 0L;
-		long[] shares = new long[workAssignments.size()];
 		for (int index = 0; index < shares.length; index++) {
-			long work = Duration.millis(workAssignments.get(index).getWork(null));
-			shares[index] = totalWork == 0L ? actualWork / shares.length
-				: (long) (actualWork * ((double) work / totalWork));
+			shares[index] = totalWeight == 0L ? work / shares.length
+				: (long) (work * ((double) weights[index] / totalWeight));
 			assigned += shares[index];
 		}
 		// The remainder of the truncation goes to the first assignment that takes a share.
 		for (int index = 0; index < shares.length; index++)
-			if (shares[index] > 0L || totalWork == 0L) {
-				shares[index] += actualWork - assigned;
+			if (shares[index] > 0L || totalWeight == 0L) {
+				shares[index] += work - assigned;
 				break;
 			}
-		for (int index = 0; index < shares.length; index++)
-			if (shares[index] > 0L)
-				workAssignments.get(index).setActualWork(shares[index], null);
+		return shares;
 	}
 
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
 		return false;
 	}
 
+	/**
+	 * Remaining work keeps the actual work and changes the work, divided among the work assignments as on an
+	 * assignment row (#3373). A period edit still records the difference as actual work of that period.
+	 */
 	public void setRemainingWork(long remainingWork, FieldContext fieldContext) {
-		setActualWork(getWork(fieldContext) - Duration.millis(remainingWork), fieldContext);
+		if (FieldContext.hasInterval(fieldContext)) {
+			setActualWork(getWork(fieldContext) - Duration.millis(remainingWork), fieldContext);
+			return;
+		}
+		requireEditableSchedule();
+		List<Assignment> workAssignments = workAssignments();
+		if (workAssignments.isEmpty()) {
+			setWork(getActualWork(null) + Duration.millis(remainingWork));
+			return;
+		}
+		importedPercentComplete = null;
+		importedPercentWorkComplete = null;
+		importedUnassignedWork = null;
+		long[] current = new long[workAssignments.size()];
+		long[] weights = new long[current.length];
+		long totalRemaining = 0L;
+		for (int index = 0; index < current.length; index++) {
+			Assignment assignment = workAssignments.get(index);
+			current[index] = Duration.millis(assignment.getWork(null)) - Duration.millis(assignment.getActualWork(null));
+			weights[index] = current[index];
+			totalRemaining += current[index];
+		}
+		// A completed task has nothing remaining to take the proportion from, so the work decides it.
+		if (totalRemaining == 0L)
+			for (int index = 0; index < weights.length; index++) {
+				weights[index] = Duration.millis(workAssignments.get(index).getWork(null));
+				totalRemaining += weights[index];
+			}
+		long[] shares = shareInProportion(Duration.millis(remainingWork), weights, totalRemaining);
+		for (int index = 0; index < shares.length; index++)
+			// An unchanged completed assignment is left alone: writing zero again would reset its units.
+			if (shares[index] != current[index])
+				workAssignments.get(index).setRemainingWork(shares[index], null);
 	}
 
 	public boolean isReadOnlyRemainingWork(FieldContext fieldContext) {
