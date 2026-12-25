@@ -88,11 +88,15 @@ public final class GuiDesktopSessionCoordinator {
 	record KeyboardForeground(long hwnd, long pid) { }
 
 	static void requireKeyboardOwner(long expectedPid, KeyboardForeground actual) {
+		requireNativeOwner(expectedPid, actual, "Robot key press");
+	}
+
+	static void requireNativeOwner(long expectedPid, KeyboardForeground actual, String action) {
 		if (actual.hwnd() == 0 || actual.pid() <= 0)
-			throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: no native keyboard foreground hwnd/PID"
+			throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: no native window hwnd/PID for " + action
 				+ " foregroundPid=" + actual.pid() + " hwnd=0x" + Long.toHexString(actual.hwnd()) + " expectedPid=" + expectedPid);
 		if (actual.pid() != expectedPid)
-			throw new DesktopContendedException("GUI_ENVIRONMENT_CONTENDED: Robot key press blocked before dispatch. "
+			throw new DesktopContendedException("GUI_ENVIRONMENT_CONTENDED: " + action + " blocked before dispatch. "
 				+ "foregroundPid=" + actual.pid() + " hwnd=0x" + Long.toHexString(actual.hwnd())
 				+ " expectedPid=" + expectedPid);
 	}
@@ -106,6 +110,11 @@ public final class GuiDesktopSessionCoordinator {
 		}
 	}
 
+	/** A focus handoff can be observed in progress. Only activation readiness may await it. */
+	private static final class ForegroundTransitionException extends IllegalStateException {
+		ForegroundTransitionException(String message) { super(message); }
+	}
+
 	/** Downcall handles are created once, not loaded anew for each key of a string. */
 	private static final class WindowsKeyboardForeground {
 		private static final java.lang.foreign.SymbolLookup USER32 = java.lang.foreign.SymbolLookup.libraryLookup(
@@ -117,23 +126,87 @@ public final class GuiDesktopSessionCoordinator {
 			USER32.find("GetForegroundWindow").orElseThrow(), java.lang.foreign.FunctionDescriptor.of(PTR));
 		private static final java.lang.invoke.MethodHandle GET_OWNER = LINKER.downcallHandle(
 			USER32.find("GetWindowThreadProcessId").orElseThrow(), java.lang.foreign.FunctionDescriptor.of(I32, PTR, PTR));
+		private static final java.lang.invoke.MethodHandle GET_CURSOR = LINKER.downcallHandle(
+			USER32.find("GetCursorPos").orElseThrow(), java.lang.foreign.FunctionDescriptor.of(I32, PTR));
+		// Win64 POINT is two 32-bit integers passed by value. Read the actual native cursor
+		// so the hit test does not guess the conversion from AWT logical to device pixels.
+		private static final java.lang.invoke.MethodHandle WINDOW_AT_POINT = LINKER.downcallHandle(
+			USER32.find("WindowFromPoint").orElseThrow(),
+			java.lang.foreign.FunctionDescriptor.of(PTR, java.lang.foreign.ValueLayout.JAVA_LONG));
+
+		private static KeyboardForeground owner(java.lang.foreign.MemorySegment window,
+				java.lang.foreign.Arena arena) throws Throwable {
+			if (window.address() == 0) return new KeyboardForeground(0, 0);
+			var pid = arena.allocate(I32);
+			int thread = (int) GET_OWNER.invokeExact(window, pid);
+			return new KeyboardForeground(window.address(), thread == 0 ? 0 : Integer.toUnsignedLong(pid.get(I32, 0)));
+		}
+
+		private static KeyboardForeground underCursor() {
+			try (var arena = java.lang.foreign.Arena.ofConfined()) {
+				var point = arena.allocate(java.lang.foreign.ValueLayout.JAVA_LONG);
+				if ((int) GET_CURSOR.invokeExact(point) == 0)
+					throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: cannot read native cursor");
+				long packed = point.get(java.lang.foreign.ValueLayout.JAVA_LONG, 0);
+				var window = (java.lang.foreign.MemorySegment) WINDOW_AT_POINT.invokeExact(packed);
+				return owner(window, arena);
+			} catch (IllegalStateException failure) {
+				throw failure;
+			} catch (Throwable failure) {
+				throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: cannot query the native caption hit", failure);
+			}
+		}
 
 		private static KeyboardForeground read() {
 			try (var arena = java.lang.foreign.Arena.ofConfined()) {
 				var window = (java.lang.foreign.MemorySegment) GET_FOREGROUND.invokeExact();
-				if (window.address() == 0) return new KeyboardForeground(0, 0);
-				var pid = arena.allocate(I32);
-				int thread = (int) GET_OWNER.invokeExact(window, pid);
+				var identity = owner(window, arena);
 				var latest = (java.lang.foreign.MemorySegment) GET_FOREGROUND.invokeExact();
 				if (latest.address() != window.address())
-					throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: keyboard foreground changed during ownership lookup"
+					throw new ForegroundTransitionException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: keyboard foreground changed during ownership lookup"
 						+ " before=0x" + Long.toHexString(window.address()) + " after=0x" + Long.toHexString(latest.address()));
-				return new KeyboardForeground(window.address(), thread == 0 ? 0 : Integer.toUnsignedLong(pid.get(I32, 0)));
+				return identity;
 			} catch (IllegalStateException failure) {
 				throw failure;
 			} catch (Throwable failure) {
 				throw new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: cannot query native keyboard foreground", failure);
 			}
+		}
+	}
+
+	/** Refuse a caption click at a native cursor owned by another process; not an atomic HWND guarantee. */
+	static void verifyDesktopBeforeActivationClick() {
+		verifyDesktopBeforeRobotInput();
+		if (activeRobotTest == null) return;
+		try {
+			requireNativeOwner(ProcessHandle.current().pid(), WindowsKeyboardForeground.underCursor(), "Robot caption click");
+		} catch (RuntimeException failure) {
+			throw nativeInputFailure(failure, "activation caption");
+		} catch (LinkageError failure) {
+			throw nativeInputFailure(new IllegalStateException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: cannot initialize native caption hit probe",
+				failure), "activation caption");
+		}
+	}
+
+	/** During the existing activation deadline, a window may still be acquiring native focus. */
+	static boolean nativeActivationForegroundReady() {
+		if (activeRobotTest == null) return true;
+		try {
+			KeyboardForeground owner = windowsKeyboardForeground();
+			return owner.hwnd() != 0 && owner.pid() == ProcessHandle.current().pid();
+		} catch (ForegroundTransitionException pending) {
+			return false;
+		} catch (RuntimeException failure) {
+			throw nativeInputFailure(failure, "activation foreground");
+		}
+	}
+
+	static void verifyNativeActivationForeground() {
+		if (activeRobotTest == null) return;
+		try {
+			requireNativeOwner(ProcessHandle.current().pid(), windowsKeyboardForeground(), "Robot window activation");
+		} catch (RuntimeException failure) {
+			throw nativeInputFailure(failure, "activation foreground");
 		}
 	}
 
@@ -143,19 +216,23 @@ public final class GuiDesktopSessionCoordinator {
 		try {
 			requireKeyboardOwner(ProcessHandle.current().pid(), windowsKeyboardForeground());
 		} catch (RuntimeException failure) {
-			var keyboard = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
-			java.awt.Window window = keyboard.getFocusedWindow();
-			java.awt.Component owner = keyboard.getFocusOwner();
-			String diagnostic = failure.getMessage() + " targetPid=" + ProcessHandle.current().pid() + " key=" + java.awt.event.KeyEvent.getKeyText(keycode)
-				+ " javaFocusedWindow=" + (window == null ? "none" : window.getClass().getName())
-				+ " javaFocusOwner=" + (owner == null ? "none" : owner.getClass().getName());
-			try { markEnvironmentContended(diagnostic); }
-			catch (IOException markerFailure) { failure.addSuppressed(markerFailure); }
-			RuntimeException classified = failure instanceof DesktopContendedException
-				? new DesktopContendedException(diagnostic) : new IllegalStateException(diagnostic, failure);
-			if (classified instanceof DesktopContendedException) classified.initCause(failure);
-			throw classified;
+			throw nativeInputFailure(failure, "key=" + java.awt.event.KeyEvent.getKeyText(keycode));
 		}
+	}
+
+	private static RuntimeException nativeInputFailure(RuntimeException failure, String action) {
+		var keyboard = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		java.awt.Window window = keyboard.getFocusedWindow();
+		java.awt.Component owner = keyboard.getFocusOwner();
+		String diagnostic = failure.getMessage() + " targetPid=" + ProcessHandle.current().pid() + " " + action
+			+ " javaFocusedWindow=" + (window == null ? "none" : window.getClass().getName())
+			+ " javaFocusOwner=" + (owner == null ? "none" : owner.getClass().getName());
+		try { markEnvironmentContended(diagnostic); }
+		catch (IOException markerFailure) { failure.addSuppressed(markerFailure); }
+		RuntimeException classified = failure instanceof DesktopContendedException
+			? new DesktopContendedException(diagnostic) : new IllegalStateException(diagnostic, failure);
+		if (classified instanceof DesktopContendedException) classified.initCause(failure);
+		return classified;
 	}
 
 	static void markEnvironmentContended(Path marker, String evidence) throws IOException {
