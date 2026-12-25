@@ -103,12 +103,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		var work = com.microproject.model.assignment.HasTimeDistributedData.workTypes;
 		assertEquals(List.of(work[0], work[1], work[2]), onEdt(legend::getSelectedValuesList));
 		assertEquals(3, onEdt(() -> chartPanel.getChart().getXYPlot().getDataset().getSeriesCount()));
-		var target = onEdt(() -> {
-			var cell = legend.getCellBounds(1, 1);
-			var origin = legend.getLocationOnScreen();
-			cell.translate(origin.x, origin.y);
-			return cell;
-		});
+		var target = onEdt(() -> GuiAcceptanceSupport.visibleListCellOnScreen(legend, 1));
 		click(robot, target);
 		GuiAcceptanceSupport.await(() -> onEdt(() -> {
 			var data = chartPanel.getChart().getXYPlot().getDataset();
@@ -341,6 +336,52 @@ class ReportChartRibbonGuiAcceptanceTest {
 			assertEquals(1L, java.util.Arrays.stream(lowerSheet.getSelectionNodeListeners())
 					.filter(listener -> listener == frame).count());
 		});
+	}
+
+	@Test
+	void physicalListRowClicksReachNormalClippedAndOffscreenRows() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		var list = onEdt(() -> new JList<>(new String[] {"Work", "Actual Work", "Remaining Work", "Baseline Work", "Cost"}));
+		var frame = onEdt(() -> {
+			var f = new javax.swing.JFrame();
+			f.setUndecorated(true);
+			list.setFixedCellHeight(24);
+			var scroll = new javax.swing.JScrollPane(list);
+			scroll.getViewport().setPreferredSize(new java.awt.Dimension(140, 32));
+			f.setContentPane(scroll);
+			f.pack();
+			f.setLocationRelativeTo(null);
+			f.setVisible(true);
+			f.toFront();
+			list.requestFocusInWindow();
+			return f;
+		});
+		try {
+			var robot = new GuiRobot();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.isActive() && list.isFocusOwner()),
+					"list fixture did not receive desktop focus");
+			for (int index : new int[] {0, 1, 4}) {
+				var target = onEdt(() -> {
+					var cell = list.getCellBounds(index, index);
+					var viewport = list.getVisibleRect();
+					if (index == 0) assertTrue(viewport.contains(cell), "ordinary row must be fully visible");
+					if (index == 1) {
+						assertTrue(viewport.intersects(cell));
+						assertFalse(viewport.contains(cell.getCenterX(), cell.getCenterY()), "row center must be clipped");
+					}
+					if (index == 4) assertFalse(viewport.intersects(cell), "last row must start off screen");
+					var bounds = GuiAcceptanceSupport.visibleListCellOnScreen(list, index);
+					if (index != 4) assertEquals(viewport, list.getVisibleRect(), "a visible target must not scroll");
+					return bounds;
+				});
+				click(robot, target);
+				GuiAcceptanceSupport.await(() -> onEdt(list::getSelectedIndex) == index,
+						"physical click missed list row " + index);
+			}
+		} finally {
+			SwingUtilities.invokeAndWait(frame::dispose);
+		}
 	}
 
 	@Test
@@ -753,10 +794,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 			var list = ((javax.swing.plaf.basic.ComboPopup)chooser.getUI().getAccessibleChild(chooser, 0)).getList();
 			for (int i = 0; i < list.getModel().getSize(); i++)
 				if (list.getModel().getElementAt(i) instanceof com.microproject.node.transform.CommonTransformFactory opt && id.equals(opt.getId())) {
-					var cell = list.getCellBounds(i, i);
-					var origin = list.getLocationOnScreen();
-					cell.translate(origin.x, origin.y);
-					return cell;
+					return GuiAcceptanceSupport.visibleListCellOnScreen(list, i);
 				}
 			throw new AssertionError("missing filter: " + id);
 		});
