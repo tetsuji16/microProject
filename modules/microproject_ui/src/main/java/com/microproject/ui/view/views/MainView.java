@@ -58,6 +58,8 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     private Synchronizer synchronizer;
     private Runnable dividerDoubleClickHandler;
     private MouseListener dividerMouseListener;
+    /** Divider position to return to while the upper view is being exchanged above an open lower pane. */
+    private int dividerBeforeExchange;
     /**
      *  
      */
@@ -78,18 +80,23 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     	if (top==null) return;
     	
 		Component bottom = getBottomComponent();
+		// A chart that stayed open is not a new bottom pane. Keep its
+		// existing (possibly user-selected or restored) divider position.
+		int keptDivider = bottom instanceof ChartView chart && chart.minimumBottomLegendHeight() > 0
+				? dividerBeforeExchange : 0;
+		dividerBeforeExchange = 0;
 		if (bottom != null) {
 			setDividerSize(defaultDividerSize);
-			// A chart that stayed open is not a new bottom pane. Keep its
-			// existing (possibly user-selected or restored) divider position.
-			if (!(bottom instanceof ChartView chart && chart.minimumBottomLegendHeight() > 0
-					&& getDividerLocation() > 0))
+			if (keptDivider <= 0)
 				placeDivider(bottom);
 		}
 		if (top instanceof SplittedView splitView)
 			splitView.setParentView(this);
 		ThemeManager.refreshReattachedView(top);
 		setTopComponent(top);
+		// Removing the upper view moved the divider to the top edge.
+		if (keptDivider > 0)
+			setDividerLocation(keptDivider);
 		revalidate();
 		repaint();
 
@@ -141,6 +148,8 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 
     public void removeTop() {
     	removeScaledComponentsSynchro();
+        if (getTopComponent() != null && getBottomComponent() != null)
+            dividerBeforeExchange = getDividerLocation();
         setTopComponent(null);
         setDividerSize(0);
         installDividerMouseHandler();

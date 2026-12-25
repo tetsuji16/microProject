@@ -3527,6 +3527,82 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		checkBottomViewSelectionAndLegend(1600, 700, false);
 	}
 
+	/** Changing the upper view above an open chart keeps the divider, so the new table shows its rows. */
+	@Test
+	void robotUpperViewKeepsItsRowsWhenItIsChangedAboveTheResourceGraph() throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		int divider = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
+		activateUpperView(com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES, fixture.robot());
+		assertUpperRowsVisible("Resource Sheet", divider);
+		activateUpperView(com.microproject.ui.menu.MenuActionConstants.ACTION_GANTT, fixture.robot());
+		assertUpperRowsVisible("Gantt", divider);
+	}
+
+	private record UpperViewFixture(Robot robot, Resource first, Resource second) { }
+
+	private UpperViewFixture showGanttAboveResourceGraph() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		NormalTask task = createTask();
+		Project project = task.getOwningProject();
+		NormalTask other = project.createScriptedTask();
+		other.setName("Other task");
+		Resource first = project.getResourcePool().createScriptedResource();
+		first.setName("First worker");
+		Resource second = project.getResourcePool().createScriptedResource();
+		second.setName("Second worker");
+		AssignmentService.getInstance().newAssignment(task, first, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(other, second, 0.5D, 0L, this);
+		project.recalculate();
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1024, 700));
+		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "the task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
+		activateUpperView(com.microproject.ui.menu.MenuActionConstants.ACTION_HISTOGRAM, robot);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getMainView().getBottomComponent() != null,
+			"Histogram bottom view did not become visible");
+		return new UpperViewFixture(robot, first, second);
+	}
+
+	private void activateUpperView(String action, Robot robot) throws Exception {
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().activateView(action));
+		robot.waitForIdle();
+		GuiAcceptanceSupport.awaitLaidOut(window, "the changed views did not lay out");
+		robot.waitForIdle();
+		robot.delay(300);
+	}
+
+	private void assertUpperRowsVisible(String view, int divider) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+			assertTrue(sheet.getVisibleRect().height >= 3 * sheet.getRowHeight(), view + " shows no usable rows: "
+				+ sheet.getVisibleRect().height + " px, divider " + manager.getCurrentFrame().getMainView().getDividerLocation());
+			assertEquals(divider, manager.getCurrentFrame().getMainView().getDividerLocation(), view + " moved the divider");
+		});
+	}
+
+	private static int onEdtInt(java.util.function.IntSupplier value) throws Exception {
+		int[] result = new int[1];
+		SwingUtilities.invokeAndWait(() -> result[0] = value.getAsInt());
+		return result[0];
+	}
+
+	private static boolean onEdtBoolean(java.util.function.BooleanSupplier value) {
+		boolean[] result = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> result[0] = value.getAsBoolean());
+		} catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+			throw new AssertionError(e);
+		}
+		return result[0];
+	}
+
 	@Test
 	void robotResourceGraphFitsCompactPaneAndKeepsManualDivider() throws Exception {
 		checkBottomViewSelectionAndLegend(819, 576, true);
