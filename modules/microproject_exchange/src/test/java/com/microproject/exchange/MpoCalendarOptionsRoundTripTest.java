@@ -157,6 +157,16 @@ class MpoCalendarOptionsRoundTripTest {
 		assertEquals(10, reopened.getFiscalYearStartsIn());
 	}
 
+	@Test
+	void headerElementsAreReadWithoutTheProjectBody() throws Exception {
+		// The task list is large and then broken: reading it at all would fail.
+		String xml = "<Project xmlns=\"http://schemas.microsoft.com/project\"><Name>n</Name>"
+			+ "<WeekStartDay>4</WeekStartDay><Tasks>" + "<Task><WeekStartDay>6</WeekStartDay></Task>".repeat(10_000)
+			+ "<Task><";
+		assertEquals(Map.of("WeekStartDay", "4"),
+			MpoCalendarOptions.snapshot(xml.getBytes(StandardCharsets.UTF_8)));
+	}
+
 	private static Map<String, byte[]> entries(Path file) throws Exception {
 		Map<String, byte[]> entries = new LinkedHashMap<>();
 		try (var zip = new ZipInputStream(Files.newInputStream(file))) {

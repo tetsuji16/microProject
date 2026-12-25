@@ -5,7 +5,13 @@
  ******************************************************************************/
 package com.microproject.exchange;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
 
 import com.microproject.model.task.Project;
 import com.microproject.options.CalendarOption;
@@ -23,6 +29,8 @@ final class MpoCalendarOptions {
 	static final String ENTRY = "microproject/calendar-options.json";
 	private static final String WEEK_START = "WeekStartDay";
 	private static final String FISCAL_START = "FYStartDate";
+
+	private static final java.util.Set<String> BODY = java.util.Set.of("Calendars", "Tasks", "Resources", "Assignments");
 
 	private MpoCalendarOptions() {
 	}
@@ -82,18 +90,39 @@ final class MpoCalendarOptions {
 		}
 	}
 
-	private static java.util.Map<String, String> snapshot(byte[] projectXml) throws IOException {
+	/**
+	 * The two header elements of content.xml.  They precede the calendars, tasks and resources, so reading
+	 * stops there and the size of the project does not matter.
+	 */
+	static java.util.Map<String, String> snapshot(byte[] projectXml) throws IOException {
+		XMLInputFactory factory = XMLInputFactory.newFactory();
+		factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+		factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+		var values = new java.util.HashMap<String, String>();
 		try {
-			var root = MspdiProjectBoundary.parseSecureDocument(projectXml).getDocumentElement();
-			var values = new java.util.HashMap<String, String>();
-			for (String name : java.util.List.of(WEEK_START, FISCAL_START))
-				values.put(name, MspdiProjectBoundary.childText(root, name, root.getNamespaceURI()));
-			return values;
-		} catch (IOException exception) {
-			throw exception;
-		} catch (Exception exception) {
+			XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(projectXml));
+			try {
+				int depth = 0;
+				while (values.size() < 2 && reader.hasNext()) {
+					int event = reader.next();
+					if (event == XMLStreamConstants.END_ELEMENT) depth--;
+					if (event != XMLStreamConstants.START_ELEMENT) continue;
+					depth++;
+					if (depth != 2) continue;
+					String name = reader.getLocalName();
+					if (BODY.contains(name)) break;
+					if (WEEK_START.equals(name) || FISCAL_START.equals(name)) {
+						values.put(name, reader.getElementText());
+						depth--;
+					}
+				}
+			} finally {
+				reader.close();
+			}
+		} catch (XMLStreamException exception) {
 			throw new IOException("Unable to read the calendar options of content.xml", exception);
 		}
+		return values;
 	}
 
 	private static boolean flag(JsonNode root, String name) throws IOException {
