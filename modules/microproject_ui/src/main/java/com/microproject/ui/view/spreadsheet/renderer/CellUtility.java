@@ -30,11 +30,13 @@ import java.awt.Insets;
 
 import javax.swing.JComponent;
 import javax.swing.JTable;
+import javax.swing.JTextField;
+import javax.swing.SwingConstants;
+import javax.swing.UIManager;
 import javax.swing.border.AbstractBorder;
 import javax.swing.border.Border;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.model.cache.GraphicNode;
-import com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.view.configuration.CellFormat;
@@ -47,18 +49,12 @@ import com.microproject.ui.view.style.CellStyleRendering;
  */
 public class CellUtility {
 	public static void setAppearance(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column, JComponent component){
-		setAppearance(table, isSelected, hasFocus, row, column, component, false);
+		setAppearance(table, isSelected, hasFocus, row, column, component);
 	}
 
-	/** The editor keeps its normal border; only wrapped body renderers reserve stable layout space. */
-	static void setRendererAppearance(JTable table, boolean isSelected, boolean hasFocus,
+	/** Renderers and editors share this, so the content stays put whichever border a cell gets (#3135). */
+	static void setAppearance(JTable table, boolean isSelected, boolean hasFocus,
 			int row, int column, JComponent component) {
-		boolean wraps = table.getColumnModel() instanceof SpreadSheetColumnModel columns && columns.isCellWrap(column);
-		setAppearance(table, isSelected, hasFocus, row, column, component, wraps);
-	}
-
-	private static void setAppearance(JTable table, boolean isSelected, boolean hasFocus,
-			int row, int column, JComponent component, boolean wrappedRenderer) {
 		CommonSpreadSheetModel model = (CommonSpreadSheetModel) table.getModel();
 		GraphicNode node = model.getNode(row);
 		CellFormat cellFormat=model.getCellProperties(node);
@@ -94,12 +90,7 @@ public class CellUtility {
 		// name cells), whose own surface hides the table's native grid line.
 		// Applying the overlay here — after any renderer-internal border — is the
 		// single canonical place; do not re-wrap in individual renderers.
-		if (wrappedRenderer) {
-			Border visibleBorder = withRowGridOverlay(table, baseBorder);
-			component.setBorder(wrappedLayoutBorder(component, visibleBorder));
-		} else {
-			setBorderWithRowGrid(table, component, baseBorder);
-		}
+		component.setBorder(stableLayoutBorder(component, withRowGridOverlay(table, baseBorder)));
 	}
 
 	/**
@@ -107,21 +98,39 @@ public class CellUtility {
 	 * The active stroke and row-grid separator still paint their original border.
 	 * Reserve the stroke even with a theme that specifies no ordinary padding.
 	 */
-	static Border wrappedLayoutBorder(JComponent component, Border visibleBorder) {
+	static Border stableLayoutBorder(JComponent component, Border visibleBorder) {
 		Insets normal = FlatUiSupport.tableCellBorder().getBorderInsets(component);
 		Insets outline = FlatUiSupport.spreadsheetActiveCellBorder().getBorderInsets(component);
 		Insets layout = new Insets(Math.max(normal.top, outline.top), Math.max(normal.left, outline.left),
 			Math.max(normal.bottom, outline.bottom), Math.max(normal.right, outline.right));
 		if (layout.equals(visibleBorder.getBorderInsets(component))) return visibleBorder;
-		return new WrappedLayoutBorder(visibleBorder, layout);
+		return new StableLayoutBorder(visibleBorder, layout);
 	}
 
-	private static final class WrappedLayoutBorder extends AbstractBorder {
+	/**
+	 * A text field places its text differently from the label that rendered the cell. Adjust the
+	 * editor's padding so that its text stays where the renderer drew it (#3135): a text field does
+	 * not move up in a short row as a label does, so it takes only the frame's height above and
+	 * below; right-aligned, it also keeps room for the caret after the text.
+	 */
+	public static void alignEditorText(JComponent editor) {
+		Insets layout = editor.getBorder().getBorderInsets(editor);
+		Insets outline = FlatUiSupport.spreadsheetActiveCellBorder().getBorderInsets(editor);
+		layout.top = outline.top;
+		layout.bottom = outline.bottom;
+		if (editor instanceof JTextField field && field.getHorizontalAlignment() == SwingConstants.RIGHT) {
+			int caretRoom = 1 + (UIManager.get("Caret.width") instanceof Number width ? width.intValue() : 1);
+			layout.right = Math.max(0, layout.right - caretRoom);
+		}
+		editor.setBorder(new StableLayoutBorder(editor.getBorder(), layout));
+	}
+
+	private static final class StableLayoutBorder extends AbstractBorder {
 		private static final long serialVersionUID = 1L;
 		private final Border painter;
 		private final Insets layout;
 
-		private WrappedLayoutBorder(Border painter, Insets layout) {
+		private StableLayoutBorder(Border painter, Insets layout) {
 			this.painter = painter;
 			this.layout = layout;
 		}
@@ -141,15 +150,6 @@ public class CellUtility {
 		public boolean isBorderOpaque() {
 			return painter.isBorderOpaque();
 		}
-	}
-
-	/**
-	 * Applies the resolved cell border wrapped in the row-grid overlay so opaque
-	 * special-renderer surfaces (icon/name cells) still show the horizontal row
-	 * grid that the native table painting cannot draw beneath them (#349).
-	 */
-	static void setBorderWithRowGrid(JTable table, JComponent component, Border baseBorder) {
-		component.setBorder(withRowGridOverlay(table, baseBorder));
 	}
 
 	public static void setAppearance(CellFormat format, JComponent component){
@@ -191,6 +191,15 @@ public class CellUtility {
 		if (selectedCell)
 			return FlatUiSupport.tableCellBorder();
 		return FlatUiSupport.tableCellBorder();
+	}
+
+	/**
+	 * Applies the resolved cell border wrapped in the row-grid overlay so opaque
+	 * special-renderer surfaces (icon/name cells) still show the horizontal row
+	 * grid that the native table painting cannot draw beneath them (#349).
+	 */
+	static void setBorderWithRowGrid(JTable table, JComponent component, Border baseBorder) {
+		component.setBorder(withRowGridOverlay(table, baseBorder));
 	}
 
 	static Border withRowGridOverlay(JTable table, Border baseBorder) {

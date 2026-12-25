@@ -1108,7 +1108,7 @@ final class AutoRecoveryQueueAdmissionTest {
 	}
 
 	private static String status(DocumentFrame frame) {
-		return ((javax.swing.JLabel) frame.statusBar.getComponent(2)).getText();
+		return frame.statusBar.historyFeedbackLabel().getText();
 	}
 
 	private static void historyShortcut(GraphicManager desktop, boolean redo) {

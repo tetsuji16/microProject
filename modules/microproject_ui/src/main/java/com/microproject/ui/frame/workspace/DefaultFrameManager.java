@@ -162,10 +162,10 @@ public class DefaultFrameManager implements FrameManager {
 	}
 
 	private JButton createArrangementButton() {
-		JButton button = new JButton("Windows...");
+		JButton button = new JButton(Messages.getString("Message.projectWindowsButton"));
 		button.setName("windowArrangementMenu");
 		button.setMargin(new Insets(2, 7, 2, 7));
-		button.setToolTipText("Switch project windows or arrange open projects");
+		button.setToolTipText(Messages.getString("Message.projectWindowsTooltip"));
 		JPopupMenu popup = new JPopupMenu();
 		addArrangementItem(popup, "Arrange All (tile)", WindowArrangement.TILE);
 		addArrangementItem(popup, "Arrange Horizontally", WindowArrangement.HORIZONTAL);

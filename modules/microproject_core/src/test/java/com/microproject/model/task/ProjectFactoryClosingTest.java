@@ -44,6 +44,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
@@ -68,15 +69,16 @@ class ProjectFactoryClosingTest {
 
 	@Test
 	void loaderFailureDetailsAreSafeForOneLineWarnings() {
-		assertEquals(" Details: broken archive.", ProjectFactory.failureDetail(new IOException("broken\narchive")));
+		assertEquals(Messages.format("Message.failureDetails", "broken archive"),
+			ProjectFactory.failureDetail(new IOException("broken\narchive")));
 	}
 
 	@Test
 	void standaloneLoadFailuresNameTheFileAndPreserveExistingDocuments() {
 		String message = ProjectFactory.projectLoadFailureMessage("C:/plans/broken.mpo", new IOException("bad archive"));
 		assertTrue(message.contains("C:/plans/broken.mpo"));
-		assertTrue(message.contains("invalid or could not be imported"));
-		assertTrue(message.contains("already open were not changed"));
+		assertTrue(message.contains(Messages.format("Message.projectInvalid", "C:/plans/broken.mpo")));
+		assertTrue(message.contains(Messages.getString("Message.projectsUnchanged")));
 	}
 
 	@Test
