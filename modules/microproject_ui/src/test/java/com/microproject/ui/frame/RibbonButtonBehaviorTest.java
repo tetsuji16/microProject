@@ -24,6 +24,7 @@
 package com.microproject.ui.frame;
 
 import static com.microproject.ui.menu.testsupport.MenuDefinitionSupport.ribbonUiButtonIds;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,7 +60,10 @@ import javax.swing.KeyStroke;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import com.microproject.ui.dialog.BaselineDialog;
 import com.microproject.configuration.FieldDictionary;
@@ -105,6 +109,59 @@ import com.microproject.ribbon.CommandId;
 import com.microproject.ui.ribbon.ModernRibbonPanel;
 
 class RibbonButtonBehaviorTest {
+	// These headless fixtures are not registered with a real FrameManager. Own
+	// exactly their created documents and coordinators, including partial setup,
+	// rather than clearing the process-wide registry or relying on collection.
+	private final List<TestDocumentFrame> ownedFrames = new ArrayList<>();
+	private final List<RecordingGraphicManager> ownedManagers = new ArrayList<>();
+	private List<GraphicManager> managersBefore;
+	private GraphicManager activeBefore;
+
+	@BeforeEach
+	void rememberManagerOwnership() {
+		managersBefore = GraphicManager.getGraphicManagers();
+		activeBefore = GraphicManager.getInstance();
+	}
+
+	@AfterEach
+	void releaseOwnedFixtures() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			List<Executable> cleanup = new ArrayList<>();
+			for (TestDocumentFrame frame : ownedFrames.reversed()) {
+				cleanup.add(() -> {
+					try {
+						frame.cleanUp();
+						assertNull(frame.getProject(), "fixture document must release its project");
+					} finally {
+						frame.getGraphicManager().getFrameManager().removeFrame(frame);
+					}
+				});
+			}
+			// Real frame cleanup above closes only our documents' artifacts. Do
+			// not close all artifacts belonging to other managers in this JVM.
+			for (RecordingGraphicManager manager : ownedManagers.reversed())
+				cleanup.add(manager::cleanUpForWorkspaceRebuild);
+			cleanup.add(() -> assertEquals(managersBefore, GraphicManager.getGraphicManagers(),
+				"test must leave the pre-existing manager registry unchanged"));
+			cleanup.add(() -> assertSame(activeBefore, GraphicManager.getInstance(),
+				"test must restore the pre-existing active manager"));
+			try {
+				assertAll("ribbon fixture ownership", cleanup);
+			} finally {
+				ownedFrames.clear();
+				ownedManagers.clear();
+			}
+		});
+		// Drain activation callbacks without retaining the just-closed fixture.
+		SwingUtilities.invokeAndWait(() -> {});
+	}
+
+	private TestDocumentFrame createOwnedFrame(RecordingGraphicManager manager, Project project) {
+		TestDocumentFrame frame = new TestDocumentFrame(manager, project);
+		ownedFrames.add(frame);
+		return frame;
+	}
+
 	private enum Strategy {
 		ROUTE_DIALOG,
 		ROUTE_CHOOSER,
@@ -1511,7 +1568,7 @@ class RibbonButtonBehaviorTest {
 			secondProject.setName("Second Ribbon Test Project");
 			Task secondProjectTask = secondProject.createScriptedTask();
 			secondProjectTask.setName("Second Project Task");
-			TestDocumentFrame secondFrame = new TestDocumentFrame(harness.manager, secondProject);
+			TestDocumentFrame secondFrame = createOwnedFrame(harness.manager, secondProject);
 			secondFrame.activateView(MenuActionConstants.ACTION_GANTT);
 			secondFrame.setSelection(List.of(NodeFactory.getInstance().createNode(secondProjectTask)));
 			harness.selectSingle(harness.taskNode);
@@ -1994,7 +2051,7 @@ class RibbonButtonBehaviorTest {
 			TestDocumentFrame otherFrame;
 			Environment.setNewLook(true);
 			try {
-				otherFrame = new TestDocumentFrame(harness.manager, other);
+				otherFrame = createOwnedFrame(harness.manager, other);
 			} finally {
 				Environment.setNewLook(oldLook);
 			}
@@ -2096,7 +2153,7 @@ class RibbonButtonBehaviorTest {
 			Project otherProject = Project.createProject(ResourcePool.createRourcePool("Other Ribbon Test Pool", otherUndo), otherUndo);
 			boolean previousNewLook = Environment.isNewLook();
 			Environment.setNewLook(true);
-			TestDocumentFrame otherFrame = new TestDocumentFrame(harness.manager, otherProject);
+			TestDocumentFrame otherFrame = createOwnedFrame(harness.manager, otherProject);
 			Environment.setNewLook(previousNewLook);
 			harness.manager.setCurrentFrame(otherFrame);
 			harness.manager.doUndoRedo(true);
@@ -2864,7 +2921,7 @@ class RibbonButtonBehaviorTest {
 						new java.io.ByteArrayInputStream(payload.toByteArray()))) {
 					workspace = (WorkspaceSetting) in.readObject();
 				}
-				var reopened = new TestDocumentFrame(harness.manager, reloaded);
+				var reopened = createOwnedFrame(harness.manager, reloaded);
 				reopened.setActive(true);
 				reopened.activateView(MenuActionConstants.ACTION_GANTT);
 				assertTrue(reopened.getActiveBottomView() == null, "the MPO alone opens no lower pane");
@@ -2899,7 +2956,7 @@ class RibbonButtonBehaviorTest {
 			}
 	}
 
-	private static Harness newHarness() throws Exception {
+	private Harness newHarness() throws Exception {
 		AtomicReference<Harness> ref = new AtomicReference<>();
 		AtomicReference<Throwable> failure = new AtomicReference<>();
 		boolean previousNewLook = Environment.isNewLook();
@@ -2928,7 +2985,7 @@ class RibbonButtonBehaviorTest {
 		return ref.get();
 	}
 
-	private static final class Harness {
+	private final class Harness {
 		final RecordingGraphicManager manager;
 		final TestDocumentFrame frame;
 		final Project project;
@@ -2946,6 +3003,7 @@ class RibbonButtonBehaviorTest {
 
 		Harness() {
 			manager = new RecordingGraphicManager(new JPanel(), calls);
+			ownedManagers.add(manager);
 			manager.getMenuManager().createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			undoController = new DataFactoryUndoController();
 			ResourcePool pool = ResourcePool.createRourcePool("Ribbon Test Pool", undoController);
@@ -2964,7 +3022,7 @@ class RibbonButtonBehaviorTest {
 			resourceNode = NodeFactory.getInstance().createNode(resource);
 			projectNode = NodeFactory.getInstance().createNode(project);
 			assignmentNode = NodeFactory.getInstance().createNode(assignment);
-			frame = new TestDocumentFrame(manager, project);
+			frame = createOwnedFrame(manager, project);
 			manager.setCurrentFrame(frame);
 			frame.setActive(true);
 			frame.activateView(MenuActionConstants.ACTION_GANTT);
