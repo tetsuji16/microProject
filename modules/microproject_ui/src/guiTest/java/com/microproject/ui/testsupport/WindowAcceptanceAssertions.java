@@ -167,11 +167,17 @@ public final class WindowAcceptanceAssertions {
 	private static Component clickComponent(Robot robot, Component component,
 			java.util.function.Supplier<? extends Component> current, boolean expectedEnabled, int holdMillis)
 			throws Exception {
+		return clickComponent(robot, component, current, expectedEnabled, holdMillis, null);
+	}
+
+	private static Component clickComponent(Robot robot, Component component,
+			java.util.function.Supplier<? extends Component> current, boolean expectedEnabled, int holdMillis,
+			NativeButtonTrace nativeTrace) throws Exception {
 		reopenClosedRibbonGroup(robot, component);
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
 		List<JPopupMenu> popupAncestors = popupAncestors(component);
 		Point lastRobotTarget = null;
-		PointerSnapshot last = pointerSnapshot(component);
+		PointerSnapshot last = pointerSnapshot(component, nativeTrace != null);
 		PointerSnapshot initial = last;
 		PointerSnapshot previous = last;
 		List<String> observedTransitions = new ArrayList<>();
@@ -182,7 +188,7 @@ public final class WindowAcceptanceAssertions {
 				lastRobotTarget = target;
 				robot.mouseMove(target.x, target.y);
 				robot.waitForIdle();
-				last = pointerSnapshot(component);
+				last = pointerSnapshot(component, nativeTrace != null);
 				appendPointerTransition(observedTransitions, previous, last);
 				previous = last;
 				if (last.showing() && last.enabled() == expectedEnabled && isInside(last.localMouse(), last.size()))
@@ -191,7 +197,7 @@ public final class WindowAcceptanceAssertions {
 			// Fixed sleep kept: the loop re-moves the Robot pointer every pass and cannot be a pure condition wait.
 			Thread.sleep(25);
 			component = shownOrReplacement(component, current);
-			last = pointerSnapshot(component);
+			last = pointerSnapshot(component, nativeTrace != null);
 			appendPointerTransition(observedTransitions, previous, last);
 			previous = last;
 		}
@@ -212,14 +218,20 @@ public final class WindowAcceptanceAssertions {
 				+ diagnosticDetails(expectedEnabled, lastRobotTarget, popupAncestors));
 		}
 		System.out.println("[GUI_PHYSICAL_CLICK] test=" + currentTestCaller() + " target=" + last.identity()
-			+ " bounds=" + last.bounds() + " localHover=" + last.localMouse());
+			+ " bounds=" + last.bounds() + " localHover=" + last.localMouse()
+			+ (nativeTrace == null ? "" : " swingHit={" + last.nativeSwingHit() + "}"));
+		if (nativeTrace != null) nativeTrace.sample("before-press");
 		try {
 			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			if (nativeTrace != null) nativeTrace.sample("pressed");
 			if (holdMillis > 0) robot.delay(holdMillis);
+			if (nativeTrace != null) nativeTrace.sample("before-release");
 		} finally {
 			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 		}
+		if (nativeTrace != null) nativeTrace.sample("released");
 		robot.waitForIdle();
+		if (nativeTrace != null) nativeTrace.sample("after-idle");
 		robot.delay(150);
 		return component;
 	}
@@ -297,10 +309,10 @@ public final class WindowAcceptanceAssertions {
 	}
 
 	private record PointerSnapshot(boolean showing, boolean enabled, Rectangle bounds,
-		java.awt.Dimension size, Point localMouse, String identity) {
+		java.awt.Dimension size, Point localMouse, String identity, String nativeSwingHit) {
 	}
 
-	private static PointerSnapshot pointerSnapshot(Component component) throws Exception {
+	private static PointerSnapshot pointerSnapshot(Component component, boolean traceCaption) throws Exception {
 		PointerSnapshot[] result = new PointerSnapshot[1];
 		SwingUtilities.invokeAndWait(() -> {
 			boolean showing = component.isShowing();
@@ -317,9 +329,35 @@ public final class WindowAcceptanceAssertions {
 			if (component instanceof AbstractButton button)
 				identity += "[action=" + button.getActionCommand() + ",text=" + button.getText() + "]";
 			result[0] = new PointerSnapshot(showing, component.isEnabled(), bounds,
-				component.getSize(), localMouse, identity);
+				component.getSize(), localMouse, identity, traceCaption ? nativeSwingHit(component) : null);
 		});
 		return result[0];
+	}
+
+	/** Same-root Swing hit information; native ownership is measured separately. Runs only on the EDT. */
+	private static String nativeSwingHit(Component target) {
+		try {
+			javax.swing.JRootPane root = SwingUtilities.getRootPane(target);
+			if (root == null || !root.isShowing()) return "root unavailable";
+			java.awt.PointerInfo pointer = MouseInfo.getPointerInfo();
+			if (pointer == null) return "pointer unavailable";
+			Point point = pointer.getLocation();
+			SwingUtilities.convertPointFromScreen(point, root);
+			Component deepest = SwingUtilities.getDeepestComponentAt(root, point.x, point.y);
+			StringBuilder titlePath = new StringBuilder();
+			for (Component part = target; part != null; part = part.getParent()) {
+				if (titlePath.length() != 0) titlePath.append(" -> ");
+				titlePath.append(part.getClass().getName()).append(part.getBounds());
+				if (part instanceof javax.swing.JComponent swing)
+					titlePath.append("(caption=").append(swing.getClientProperty("JComponent.titleBarCaption")).append(')');
+				if (part == root) break;
+			}
+			return "pointerInRoot=" + point + " deepest=" + (deepest == null ? null : deepest.getClass().getName())
+				+ " deepestIsTarget=" + (deepest == target) + " root=" + root.getBounds()
+				+ " targetPath=" + titlePath;
+		} catch (RuntimeException unavailable) {
+			return "unavailable(" + unavailable.getClass().getSimpleName() + ")";
+		}
 	}
 
 	private static boolean isInside(Point point, java.awt.Dimension size) {
@@ -379,39 +417,70 @@ public final class WindowAcceptanceAssertions {
 	 */
 	public static void clickNativeTitleButton(Robot robot, JFrame frame, String accessibleName) throws Exception {
 		AbstractButton button = findFlatLafTitleButton(frame, accessibleName);
-		awaitNativeTitleHitSpot(robot, frame, button, accessibleName);
+		NativeHitSpot hitSpot = awaitNativeTitleHitSpot(robot, frame, button, accessibleName);
 		logNativeInputState("before " + accessibleName, button);
 		List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
 		long started = System.nanoTime();
+		var nativeTrace = new NativeButtonTrace(hitSpot.hwnd(), started);
+		// Resolve the read-only native handles before moving the actual Robot pointer.
+		nativeTrace.sample("before-hover");
+		javax.swing.ButtonModel observedModel = NetworkDiagramGuiSupport.onEdt(button::getModel);
+		javax.swing.event.ChangeListener modelListener = ignored -> {
+			if (events.size() < 60)
+				events.add("+" + elapsedMillis(started) + "ms model " + buttonModelState(observedModel));
+		};
 		java.awt.event.AWTEventListener recorder = event -> {
-			Object source = event.getSource();
-			Component component = source instanceof Component c ? c : null;
-			if (component == null || SwingUtilities.getWindowAncestor(component) != frame && component != frame) return;
-			if (events.size() >= 40) return;
-			StringBuilder line = new StringBuilder("+")
-				.append(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)).append("ms ");
+			Component component = event.getSource() instanceof Component c ? c : null;
+			if (component == null || events.size() >= 60) return;
+			java.awt.Window sourceWindow = component instanceof java.awt.Window own ? own : SwingUtilities.getWindowAncestor(component);
+			if (sourceWindow == null) return;
+			StringBuilder line = new StringBuilder("+").append(elapsedMillis(started)).append("ms ");
 			if (event instanceof java.awt.event.MouseEvent mouse) {
-				line.append(java.awt.event.MouseEvent.class.getSimpleName()).append(':').append(mouseEventName(mouse.getID()))
+				line.append("MouseEvent:").append(mouseEventName(mouse.getID()))
 					.append('@').append(component.getClass().getSimpleName()).append(component == button ? "(target)" : "")
-					.append(' ').append(mouse.getX()).append(',').append(mouse.getY());
+					.append(' ').append(mouse.getX()).append(',').append(mouse.getY())
+					.append(" screen=").append(mouse.getXOnScreen()).append(',').append(mouse.getYOnScreen())
+					.append(" button=").append(mouse.getButton()).append(" modifiers=0x").append(Integer.toHexString(mouse.getModifiersEx()));
 				if (mouse.isConsumed()) line.append(" consumed");
-			} else if (event instanceof java.awt.event.WindowEvent window) {
-				line.append("WindowEvent:").append(window.getID());
+			} else if (event instanceof java.awt.event.WindowEvent windowEvent) {
+				line.append("WindowEvent:").append(windowEvent.getID());
 			} else {
-				line.append(event.getClass().getSimpleName()).append(':').append(event.getID());
+				return;
 			}
+			line.append(" sourceWindow=").append(windowName(sourceWindow))
+				.append(" expectedWindow=").append(sourceWindow == frame)
+				.append(" targetModel=").append(buttonModelState(button.getModel()));
 			events.add(line.toString());
 		};
-		long mask = java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.WINDOW_EVENT_MASK;
-		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(recorder, mask);
+		long mask = java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.WINDOW_EVENT_MASK
+			| java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK;
+		SwingUtilities.invokeAndWait(() -> observedModel.addChangeListener(modelListener));
 		try {
-			clickComponent(robot, button, () -> button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS);
+			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(recorder, mask);
+			try {
+				clickComponent(robot, button, () -> button, true, NATIVE_TITLE_PRESS_HOLD_MILLIS, nativeTrace);
+			} finally {
+				java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(recorder);
+			}
 		} finally {
-			// clickComponent waits for the EDT after the release, so the events it caused are already recorded.
-			java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(recorder);
+			SwingUtilities.invokeAndWait(() -> observedModel.removeChangeListener(modelListener));
+			// Emit after the single press/release gesture; logging is never a pass condition or a retry.
+			nativeTrace.print(accessibleName);
+			try {
+				logNativeInputState("after " + accessibleName + " events=" + (events.isEmpty() ? "none" : String.join(" | ", events)),
+					button);
+			} catch (Exception unavailable) {
+				System.out.println("[GUI_INPUT_STATE] after trace unavailable: " + unavailable.getClass().getSimpleName());
+			}
 		}
-		logNativeInputState("after " + accessibleName + " events=" + (events.isEmpty() ? "none" : String.join(" | ", events)),
-			button);
+	}
+
+	private static long elapsedMillis(long start) {
+		return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+	}
+
+	private static String buttonModelState(javax.swing.ButtonModel model) {
+		return "armed=" + model.isArmed() + ",pressed=" + model.isPressed() + ",rollover=" + model.isRollover();
 	}
 
 	private static String mouseEventName(int id) {
@@ -486,7 +555,7 @@ public final class WindowAcceptanceAssertions {
 	 * tested against the old layout, so a click on Close can land on the caption instead (#2507).
 	 * Wait until the stored bounds hold the button's centre, and fail with both rectangles if they never do.
 	 */
-	private static void awaitNativeTitleHitSpot(Robot robot, JFrame frame, AbstractButton button, String accessibleName)
+	private static NativeHitSpot awaitNativeTitleHitSpot(Robot robot, JFrame frame, AbstractButton button, String accessibleName)
 		throws Exception {
 		String fieldName = nativeHitSpotField(accessibleName);
 		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
@@ -505,6 +574,7 @@ public final class WindowAcceptanceAssertions {
 		if (spot.available() && !spot.matches())
 			throw new AssertionError("FlatLaf did not update the native title-bar hit area for " + accessibleName
 				+ " within 5 s, so Windows would test the click against an old layout; " + spot);
+		return spot;
 	}
 
 	private static String nativeHitSpotField(String accessibleName) {
@@ -516,7 +586,7 @@ public final class WindowAcceptanceAssertions {
 
 	/** What FlatLaf's Windows window procedure would use for this button, or unavailable off Windows. */
 	private record NativeHitSpot(boolean available, Rectangle stored, Point buttonCentre, int titleBarHeight,
-		String reason) {
+		long hwnd, String reason) {
 		boolean matches() {
 			return stored != null && buttonCentre != null && stored.contains(buttonCentre);
 		}
@@ -537,14 +607,14 @@ public final class WindowAcceptanceAssertions {
 				instanceField.setAccessible(true);
 				Object border = instanceField.get(null);
 				if (border == null) {
-					result.set(new NativeHitSpot(false, null, null, 0, "no native window border"));
+					result.set(new NativeHitSpot(false, null, null, 0, 0, "no native window border"));
 					return;
 				}
 				java.lang.reflect.Field mapField = borderClass.getDeclaredField("windowsMap");
 				mapField.setAccessible(true);
 				Object wndProc = ((java.util.Map<?, ?>) mapField.get(border)).get(frame);
 				if (wndProc == null) {
-					result.set(new NativeHitSpot(false, null, null, 0, "window has no native decoration"));
+					result.set(new NativeHitSpot(false, null, null, 0, 0, "window has no native decoration"));
 					return;
 				}
 				java.lang.reflect.Field boundsField = wndProc.getClass().getDeclaredField(fieldName);
@@ -553,14 +623,147 @@ public final class WindowAcceptanceAssertions {
 				heightField.setAccessible(true);
 				Rectangle stored = (Rectangle) boundsField.get(wndProc);
 				Point centre = SwingUtilities.convertPoint(button, button.getWidth() / 2, button.getHeight() / 2, frame);
+				long hwnd = 0;
+				try {
+					var nativeHandle = wndProc.getClass().getDeclaredField("hwnd");
+					nativeHandle.setAccessible(true);
+					hwnd = nativeHandle.getLong(wndProc);
+				} catch (ReflectiveOperationException | RuntimeException unavailable) {
+					// Diagnostic handle not available; preserve the existing hit-spot assertion.
+				}
 				result.set(new NativeHitSpot(true, stored == null ? null : new Rectangle(stored), centre,
-					heightField.getInt(wndProc), null));
+					heightField.getInt(wndProc), hwnd, null));
 			} catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-				result.set(new NativeHitSpot(false, null, null, 0, unavailable.toString()));
+				result.set(new NativeHitSpot(false, null, null, 0, 0, unavailable.toString()));
 			}
 		});
 		return result.get();
 	}
+
+	/** Bounded, best-effort samples of the original gesture, no dispatched Win32 messages.
+	 * These sequential snapshots are diagnostic, not atomic proof of the native event recipient.
+	 * Probe overhead can extend the actual hold; the configured Robot delay is unchanged and
+	 * each sample reports its elapsed query time. */
+	private static final class NativeButtonTrace {
+		private final long expectedHwnd;
+		private final long started;
+		private final List<String> samples = new ArrayList<>(6);
+
+		NativeButtonTrace(long expectedHwnd, long started) {
+			this.expectedHwnd = expectedHwnd;
+			this.started = started;
+		}
+
+		void sample(String stage) {
+			String snapshot;
+			long before = elapsedMillis(started);
+			String arch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT);
+			if (!System.getProperty("os.name", "").startsWith("Windows")) {
+				snapshot = "unavailable(non-Windows)";
+			} else if (java.lang.foreign.ValueLayout.ADDRESS.byteSize() != 8
+					|| !java.util.Set.of("amd64", "x86_64", "aarch64", "arm64").contains(arch)) {
+				snapshot = "unavailable(unsupported Win64 ABI: " + arch + ")";
+			} else {
+				try {
+					snapshot = Win32ButtonProbe.read(expectedHwnd);
+				} catch (Throwable unavailable) {
+					if (unavailable instanceof Error fatal && !(fatal instanceof LinkageError)) throw fatal;
+					snapshot = "unavailable(" + unavailable.getClass().getSimpleName() + ")";
+				}
+			}
+			samples.add("+" + before + "ms " + stage + " " + snapshot + " probeMs=" + (elapsedMillis(started) - before));
+		}
+
+		void print(String button) {
+			for (String sample : samples)
+				System.out.println("[GUI_NATIVE_BUTTON_STATE] test=" + currentTestCaller() + " button=" + button + " " + sample);
+		}
+	}
+
+	/** Read-only Win64 User32 getters: actual device cursor, HWND root/PID, GUI-thread flags/capture and left-button high bit. */
+	private static final class Win32ButtonProbe {
+		private static final java.lang.foreign.SymbolLookup USER32 = java.lang.foreign.SymbolLookup.libraryLookup(
+			"user32.dll", java.lang.foreign.Arena.global());
+		private static final java.lang.foreign.Linker LINKER = java.lang.foreign.Linker.nativeLinker();
+		private static final java.lang.foreign.AddressLayout PTR = java.lang.foreign.ValueLayout.ADDRESS;
+		private static final java.lang.foreign.ValueLayout.OfInt I32 = java.lang.foreign.ValueLayout.JAVA_INT;
+		private static final java.lang.foreign.ValueLayout.OfLong I64 = java.lang.foreign.ValueLayout.JAVA_LONG;
+		private static final java.lang.foreign.ValueLayout.OfShort I16 = java.lang.foreign.ValueLayout.JAVA_SHORT;
+		private static final java.lang.invoke.MethodHandle GET_CURSOR = user32("GetCursorPos",
+			java.lang.foreign.FunctionDescriptor.of(I32, PTR));
+		private static final java.lang.invoke.MethodHandle WINDOW_AT_POINT = user32("WindowFromPoint",
+			java.lang.foreign.FunctionDescriptor.of(PTR, I64)); // Win64 POINT by value
+		private static final java.lang.invoke.MethodHandle GET_ANCESTOR = user32("GetAncestor",
+			java.lang.foreign.FunctionDescriptor.of(PTR, PTR, I32));
+		private static final java.lang.invoke.MethodHandle GET_FOREGROUND = user32("GetForegroundWindow",
+			java.lang.foreign.FunctionDescriptor.of(PTR));
+		private static final java.lang.invoke.MethodHandle GET_OWNER = user32("GetWindowThreadProcessId",
+			java.lang.foreign.FunctionDescriptor.of(I32, PTR, PTR));
+		private static final java.lang.invoke.MethodHandle GET_GUI_INFO = user32("GetGUIThreadInfo",
+			java.lang.foreign.FunctionDescriptor.of(I32, I32, PTR));
+		private static final java.lang.invoke.MethodHandle GET_ASYNC_KEY = user32("GetAsyncKeyState",
+			java.lang.foreign.FunctionDescriptor.of(I16, I32));
+
+		private static java.lang.invoke.MethodHandle user32(String name, java.lang.foreign.FunctionDescriptor descriptor) {
+			return LINKER.downcallHandle(USER32.findOrThrow(name), descriptor);
+		}
+
+		private record Owner(long hwnd, int thread, long pid) {
+			@Override public String toString() {
+				return "0x" + Long.toHexString(hwnd) + "/tid=" + Integer.toUnsignedString(thread) + "/pid=" + pid;
+			}
+		}
+
+		private static Owner owner(java.lang.foreign.MemorySegment hwnd, java.lang.foreign.Arena arena) throws Throwable {
+			if (hwnd.address() == 0) return new Owner(0, 0, 0);
+			var pid = arena.allocate(I32);
+			int thread = (int) GET_OWNER.invokeExact(hwnd, pid);
+			return new Owner(hwnd.address(), thread, thread == 0 ? 0 : Integer.toUnsignedLong(pid.get(I32, 0)));
+		}
+
+		private static String guiThreadInfo(int thread, java.lang.foreign.Arena arena) throws Throwable {
+			// GUITHREADINFO on Win64: DWORD cbSize/flags, six HWNDs, and RECT (72 bytes).
+			var info = arena.allocate(72, 8);
+			info.set(I32, 0, 72);
+			if ((int) GET_GUI_INFO.invokeExact(thread, info) == 0) return "unavailable";
+			return "flags=0x" + Integer.toHexString(info.get(I32, 4))
+				+ ",active=0x" + Long.toHexString(info.get(I64, 8))
+				+ ",focus=0x" + Long.toHexString(info.get(I64, 16))
+				+ ",capture=0x" + Long.toHexString(info.get(I64, 24))
+				+ ",menuOwner=0x" + Long.toHexString(info.get(I64, 32))
+				+ ",moveSize=0x" + Long.toHexString(info.get(I64, 40));
+		}
+
+		static String read(long expectedHwnd) throws Throwable {
+			try (var arena = java.lang.foreign.Arena.ofConfined()) {
+				// Query only VK_LBUTTON: the high bit is current physical state. The read may
+				// consume the unreliable low-bit "recent press" indicator; never interpret that bit.
+				boolean leftDown = ((short) GET_ASYNC_KEY.invokeExact(1) & 0x8000) != 0;
+				var point = arena.allocate(I64);
+				int cursorResult = (int) GET_CURSOR.invokeExact(point);
+				var foreground = (java.lang.foreign.MemorySegment) GET_FOREGROUND.invokeExact();
+				var expected = owner(java.lang.foreign.MemorySegment.ofAddress(expectedHwnd), arena);
+				var foregroundOwner = owner(foreground, arena);
+				String cursorState = "cursor=unavailable";
+				if (cursorResult != 0) {
+					var hit = (java.lang.foreign.MemorySegment) WINDOW_AT_POINT.invokeExact(point.get(I64, 0));
+					var root = (java.lang.foreign.MemorySegment) GET_ANCESTOR.invokeExact(hit, 2); // GA_ROOT
+					cursorState = "cursor=[" + point.get(I32, 0) + "," + point.get(I32, 4)
+						+ "] hit=" + owner(hit, arena) + " hitRoot=" + owner(root, arena)
+						+ " sameRoot=" + (expectedHwnd != 0 && root.address() == expectedHwnd);
+				}
+				String targetGui = expected.thread() == 0 ? "unavailable" : guiThreadInfo(expected.thread(), arena);
+				long ownPid = ProcessHandle.current().pid();
+				String expectedOwnerState = expectedHwnd == 0 ? "unknown-handle"
+					: expected.thread() == 0 || expected.pid() != ownPid ? "stale-or-foreign" : "own-process";
+				return "expected=" + expected + " expectedOwner=" + expectedOwnerState
+					+ " testPid=" + ownPid + " foreground=" + foregroundOwner
+					+ " " + cursorState + " leftDown=" + leftDown
+					+ " targetGui={" + targetGui + "} foregroundGui={" + guiThreadInfo(0, arena) + "}";
+			}
+		}
+	}
+
 
 	/**
 	 * How long a physical press on the native title bar is held before it is released. FlatLaf
