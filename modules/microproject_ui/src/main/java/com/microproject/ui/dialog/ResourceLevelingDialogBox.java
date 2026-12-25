@@ -31,7 +31,6 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.text.MessageFormat;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import javax.swing.BorderFactory;
@@ -816,7 +815,6 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		private static final long serialVersionUID = 1L;
 		private static final String[] COLUMN_KEYS = { "common.task", "leveling.currentStart",
 			"leveling.leveledStart", "leveling.delay", "common.resource" };
-		private static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 		private record Row(com.microproject.model.task.Task task, long oldStart, long projectedStart, long delay, String resource) { }
 		private List<Row> rows = List.of();
 
@@ -890,7 +888,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		}
 
 		static String startText(long start) {
-			return START_FORMAT.format(ScheduleDateDisplay.atProjectClock(start));
+			return ScheduleDateDisplay.tableDateTime(start);
 		}
 	}
 }
