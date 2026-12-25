@@ -72,6 +72,7 @@ import com.microproject.util.ClassUtils;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.DateFieldSupport;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.TextEntryShortcuts;
 import com.microproject.util.MathUtils;
 
 /**
@@ -165,8 +166,10 @@ public class ComponentFactory {
 	public static void setValueOfComponent(JComponent component, Object value, boolean readOnly) {
 		boolean isMultipleValues = ClassUtils.isMultipleValue(value);
 		component = getFieldComponent(component);
-		if (component instanceof JTextField) 
-			((JTextField)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
+		if (component instanceof JTextField textField) {
+			textField.setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
+			if (textField instanceof ValueTextField valueField) valueField.showStart();
+		}
 		else if (component instanceof JTextArea) 
 			((JTextArea)component).setText((value==null)?"":(isMultipleValues ? "" : value.toString()));
 		else if (component instanceof JCheckBox) 
@@ -326,10 +329,11 @@ public class ComponentFactory {
 				JTextArea memo = new JTextArea();
 				memo.setLineWrap(true);
 				memo.setWrapStyleWord(true);
+				TextEntryShortcuts.keepTaskCommandKeys(memo);
 				text = memo;
 				component = new JScrollPane(text);
 			} else {
-				text = new JTextField();
+				text = new ValueTextField();
 				int width = field.getTextWidth(null,null);
 				if (width != Integer.MAX_VALUE) {
 					((AbstractDocument)text.getDocument()).setDocumentFilter(new FixedSizeFilter(width));
