@@ -1400,9 +1400,40 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	/** Whether the task alone holds its gaps: it has no resource, or no assignment contour repeats them. */
 	private boolean keepsSplitGapsOnTaskOnly() {
 		if (!hasRealAssignments()) return true;
-		for (Association association : getAssignments())
-			if (!hasFlatContour((Assignment) association)) return false;
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (!hasFlatContour(assignment) && repeatsSplitGaps(assignment)) return false;
+		}
 		return true;
+	}
+
+	/**
+	 * Whether the work profile of the assignment leaves any part of the task gaps empty. An imported profile
+	 * can already contain the gaps, but a gap made on the task afterwards is only held by the task (#3337).
+	 */
+	private boolean repeatsSplitGaps(Assignment assignment) {
+		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
+		long start = getStart();
+		long gapTime = 0L;
+		for (TaskSplitInterval gap : taskSplitIntervals)
+			gapTime += calendar.compare(start + gap.endOffset(), start + gap.startOffset(), false);
+		return gapTimeMissingFromProfile(assignment, start, assignment.getStart(), taskSplitIntervals) < gapTime;
+	}
+
+	/**
+	 * Working time of the task gaps that the work profile of an assignment does not contain, so that its
+	 * finish has to be moved by that much.
+	 */
+	private long gapTimeMissingFromProfile(Assignment assignment, long taskStart, long assignmentStart,
+			List<TaskSplitInterval> gaps) {
+		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
+		long missing = 0L;
+		for (TaskSplitInterval gap : gaps) {
+			long from = calendar.compare(taskStart + gap.startOffset(), assignmentStart, false) - missing;
+			long to = from + calendar.compare(taskStart + gap.endOffset(), taskStart + gap.startOffset(), false);
+			missing += assignment.profileTimeWithWork(Math.max(0L, from), to);
+		}
+		return missing;
 	}
 
 	private boolean hasOnlyFlatContoursInsideSplit() {
@@ -2242,10 +2273,21 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			if (bySplitSpan && hasFlatContour(assignment))
 				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
 					finishAroundSplits(assignment, getStart(), getStart(), true), ahead, useSooner);
+			else if (bySplitSpan && gapTimeMissingFromProfile(assignment, getStart(), assignment.getStart(),
+					taskSplitIntervals) > 0L)
+				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
+					assignment.getEffectiveWorkCalendar().add(
+						assignment.calcOffsetFrom(getStart(), getStart(), true, true, true),
+						gapTimeMissingFromProfile(assignment, getStart(), assignment.getStart(), taskSplitIntervals), true),
+					ahead, useSooner);
 			else if (ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment))
 				offsetDate = finishAroundSplits(assignment, startDate, dependencyDate, useSooner);
-			else
+			else {
 				offsetDate = assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
+				if (ahead && startDate >= 0L && holdsSplitGaps && !hasFlatContour(assignment))
+					offsetDate = assignment.getEffectiveWorkCalendar().add(offsetDate, gapTimeMissingFromProfile(assignment,
+						startDate, assignment.computeStart(startDate, dependencyDate), splitGapsAt(startDate)), useSooner);
+			}
 			result = ahead ? Math.max(result,offsetDate) : Math.min(result,offsetDate);
 		}
 		return result;

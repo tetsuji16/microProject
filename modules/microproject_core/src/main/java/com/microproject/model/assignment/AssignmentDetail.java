@@ -493,6 +493,27 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		return resource;
 	}
 	
+	long profileTimeWithWork(long from, long to) {
+		if (to <= from) return 0L;
+		if (!hasImportedTimephasedWork()) return timeWithWork(workContour.getContourBuckets(), from, to);
+		// Actual and remaining rows share the time axis and do not overlap.
+		return Math.min(to - from, timeWithWork(importedActualWorkContour.getContourBuckets(), from, to)
+			+ timeWithWork(importedRemainingWorkContour.getContourBuckets(), from, to));
+	}
+
+	private long timeWithWork(AbstractContourBucket[] buckets, long from, long to) {
+		long duration = getDuration();
+		long position = 0L;
+		long total = 0L;
+		for (AbstractContourBucket bucket : buckets) {
+			long end = position + bucket.getBucketDuration(duration);
+			if (bucket.getUnits() > 0D) total += Math.max(0L, Math.min(to, end) - Math.max(from, position));
+			position = end;
+			if (position >= to) break;
+		}
+		return total;
+	}
+
 	AbstractContourBucket[] getContour(Object type) {
 		if ((importedAggregateWork != null || historicalFlatWork != null) && (type == HasTimeDistributedData.WORK
 				|| type == HasTimeDistributedData.ACTUAL_WORK || type == HasTimeDistributedData.REMAINING_WORK))
