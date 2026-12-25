@@ -641,6 +641,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 
 if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			restoreDurationDefaults(project, entries.get(DURATION_DEFAULTS_ENTRY));
+		MpoCalendarOptions.restore(project, entries.get(MpoCalendarOptions.ENTRY), projectXml);
 
 		// Restore explicit assignment dates after the native task schedule and calendar sidecars.
 		delegate.restoreNativeAssignmentSchedules(historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml));
@@ -1289,6 +1290,8 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			durationDefaultsNode.put("durationEnteredIn", durationDefaults.durationEnteredIn());
 			durationDefaultsNode.put("workUnit", durationDefaults.workUnit());
 			entries.put(DURATION_DEFAULTS_ENTRY, MpoFileImporter.jsonBytes(durationDefaultsNode));
+		byte[] calendarOptions = MpoCalendarOptions.capture(project, projectXml);
+		if (calendarOptions != null) entries.put(MpoCalendarOptions.ENTRY, calendarOptions);
 						entries.put(CCPM_HISTORY_ENTRY, ccpmHistoryJson(project));
 		MpoExtensions extensions = project.findTransientDocumentState(MpoExtensions.class);
 		Map<String, String> writtenPresets = project.snapshotCustomReportPresets();
@@ -1321,6 +1324,7 @@ DurationDefaults durationDefaults = project.getDurationDefaults();
 			if (MpoGanttBarFormats.ENTRY.equals(extension.getKey())) continue;
 if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 			if (MIMETYPE_ENTRY.equals(extension.getKey()) || MANIFEST_ENTRY.equals(extension.getKey()) || META_ENTRY.equals(extension.getKey()) || SETTINGS_ENTRY.equals(extension.getKey()) || CCPM_HISTORY_ENTRY.equals(extension.getKey()) || LAYOUT_ENTRY.equals(extension.getKey()) || VISIBILITY_ENTRY.equals(extension.getKey()) || TASK_SPLITS_ENTRY.equals(extension.getKey()) || TASK_LEVELING_OPTIONS_ENTRY.equals(extension.getKey()) || TASK_TEXT_STYLES_ENTRY.equals(extension.getKey()) || TASK_MARKED_ENTRY.equals(extension.getKey()) || TASK_EXACT_VALUES_ENTRY.equals(extension.getKey()) || RESOURCE_EXACT_VALUES_ENTRY.equals(extension.getKey()) || SHEET_TEXT_STYLES_ENTRY.equals(extension.getKey()) || SHEET_COLUMN_WRAPS_ENTRY.equals(extension.getKey()) || MpoProjectSummaryVisibility.ENTRY.equals(extension.getKey()) || TASK_SCHEDULES_ENTRY.equals(extension.getKey()) || BASELINE_PROFILES_ENTRY.equals(extension.getKey()) || ASSIGNMENT_LEVELING_SPLITS_ENTRY.equals(extension.getKey()) || PROJECT_ENTRY.equals(extension.getKey()) || OPERATIONS_ENTRY.equals(extension.getKey()) || TASK_IDENTITIES_ENTRY.equals(extension.getKey()) || MpoDependencyLags.ENTRY.equals(extension.getKey()) || extension.getKey().startsWith(EMBEDDED_PROJECT_PREFIX)) continue;
+			if (MpoCalendarOptions.ENTRY.equals(extension.getKey())) continue;
 			entries.put(extension.getKey(), extension.getValue().clone());
 		}
 		historicalTasks(entries.get(HISTORICAL_FLAT_ENTRY), projectXml);
