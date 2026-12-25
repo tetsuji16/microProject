@@ -39,6 +39,8 @@ import org.mpxj.FieldType;
 
 import static com.microproject.exchange.MspdiProjectBoundary.childText;
 
+import com.microproject.exchange.MspdiProjectBoundary;
+
 /** Maps the indexed custom-field types shared by task and resource imports. */
 public final class MpxCustomFieldsConverter {
 	private MpxCustomFieldsConverter() {
@@ -81,7 +83,7 @@ public final class MpxCustomFieldsConverter {
 
 	private static List<String> unsupportedAssignmentFieldIds(org.w3c.dom.Document document, String namespace) {
 		Set<String> fieldIds = new TreeSet<>();
-		org.w3c.dom.NodeList elements = document.getElementsByTagNameNS(namespace, "Assignment");
+		org.w3c.dom.NodeList elements = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Assignment"));
 		for (int i = 0; i < elements.getLength(); i++) {
 			for (org.w3c.dom.Node child = elements.item(i).getFirstChild(); child != null; child = child.getNextSibling()) {
 				if (!(child instanceof org.w3c.dom.Element extended)
@@ -115,7 +117,7 @@ public final class MpxCustomFieldsConverter {
 
 	private static void validateElements(org.w3c.dom.Document document, String namespace, String elementName,
 			Map<Integer, ValueType> supportedFields) {
-		org.w3c.dom.NodeList elements = document.getElementsByTagNameNS(namespace, elementName);
+		org.w3c.dom.NodeList elements = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, elementName));
 		for (int i = 0; i < elements.getLength(); i++) {
 			org.w3c.dom.Element element = (org.w3c.dom.Element) elements.item(i);
 			Map<Integer, String> seen = new HashMap<>();

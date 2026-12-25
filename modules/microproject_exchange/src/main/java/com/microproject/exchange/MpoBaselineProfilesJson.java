@@ -121,6 +121,7 @@ final class MpoBaselineProfilesJson {
 		java.util.ArrayList<BaselineProfilesReplacement> replacements = new java.util.ArrayList<>();
 		java.util.HashSet<String> seenSlots = new java.util.HashSet<>();
 		int profileCount = 0;
+		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		for (JsonNode taskNode : tasks) {
 			JsonNode taskUidNode = taskNode.path("taskUid");
 			JsonNode slotNode = taskNode.path("slot");
@@ -144,7 +145,7 @@ final class MpoBaselineProfilesJson {
 				throw new IOException("MPO baseline profile references an invalid task or slot");
 			String slotKey = taskUid + ":" + slot;
 			if (!seenSlots.add(slotKey)) throw new IOException("Duplicate mpo baseline profile task slot");
-			Task task = project.findByUniqueId(taskUid);
+			Task task = byUniqueId.get(Long.valueOf(taskUid));
 			if (!(task instanceof NormalTask normalTask)
 					|| !(normalTask.getSnapshot(Integer.valueOf(slot)) instanceof TaskSnapshot snapshot))
 				throw new IOException("MPO baseline profile references a missing task snapshot uid=" + taskUid

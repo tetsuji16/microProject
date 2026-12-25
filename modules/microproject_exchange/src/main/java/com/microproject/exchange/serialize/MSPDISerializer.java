@@ -695,8 +695,9 @@ public class MSPDISerializer {
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		preserveNativeMaterialRates(document, namespace, materialResources);
 		preserveWorkRates(document, namespace, data);
-		org.w3c.dom.NodeList assignmentNodes = document.getElementsByTagNameNS(namespace, "Assignment");
-		org.w3c.dom.NodeList taskNodes = document.getElementsByTagNameNS(namespace, "Task");
+		org.w3c.dom.NodeList assignmentNodes = MspdiProjectBoundary.snapshot(
+			document.getElementsByTagNameNS(namespace, "Assignment"));
+		org.w3c.dom.NodeList taskNodes = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Task"));
 		if (nativeMpo == null)
 			MspdiZeroEffortSplit.write(document, assignmentNodes, exportedAssignments);
 		preserveExactWork(taskNodes, exactWork.tasks());
@@ -743,6 +744,7 @@ public class MSPDISerializer {
 		if (!normalizedTaskTotalCosts.equals(taskBaselineTotalCosts.keySet()))
 			throw new IOException("MSPDI output omitted a task with baseline total cost");
 		Set<String> seenMaterialAssignments = new HashSet<>();
+		Map<String, Assignment> exportedByUid = exportedAssignmentsByUid();
 		for (int index = 0; index < assignmentNodes.getLength(); index++) {
 			org.w3c.dom.Element assignmentNode = (org.w3c.dom.Element) assignmentNodes.item(index);
 			String uid = childText(assignmentNode, "UID");
@@ -755,7 +757,10 @@ public class MSPDISerializer {
 			if (uid != null && timedWorkAssignments.contains(uid)) {
 				if (!normalizedTimedWork.add(uid))
 					throw new IOException("MSPDI output contains duplicate personal-contour assignment identities");
-				normalizeTimedAssignmentScalars(assignmentNode, exportedAssignment(uid));
+				Assignment source = exportedByUid.get(uid);
+				if (source == null)
+					throw new IOException("MSPDI output contains an unknown personal-contour assignment");
+				normalizeTimedAssignmentScalars(assignmentNode, source);
 				if (!normalizeTimedAssignmentWorkRows(assignmentNode, timedActualRows.get(uid),
 					timedRemainingRows.get(uid)))
 					throw new IOException("MSPDI output omitted personal-contour timephased work");
@@ -776,10 +781,11 @@ public class MSPDISerializer {
 			throw new IOException("MSPDI output omitted a personal-contour assignment");
 		if (!applied.equals(expected.keySet()))
 			throw new IOException("MSPDI output omitted an assignment with zero baseline work");
+		Map<String, List<org.w3c.dom.Element>> assignmentsByUid = assignmentsByUid(assignmentNodes, namespace);
 		for (Map.Entry<String, Map<Integer, List<ExactWorkRow>>> entry : baselineWorkRows.entrySet()) {
 			String uid = entry.getKey();
 			for (Map.Entry<Integer, List<ExactWorkRow>> slotRows : entry.getValue().entrySet()) {
-				org.w3c.dom.Element assignmentNode = findAssignment(assignmentNodes, namespace, uid);
+				org.w3c.dom.Element assignmentNode = findAssignment(assignmentsByUid, uid);
 				if (assignmentNode == null)
 					throw new IOException("MSPDI output omitted an assignment with timephased baseline work");
 				normalizeAssignmentBaselineWorkRows(document, assignmentNode, slotRows.getKey().intValue(),
@@ -794,7 +800,7 @@ public class MSPDISerializer {
 		for (Map.Entry<String, Map<Integer, List<ExactCostRow>>> entry : baselineCostRows.entrySet()) {
 			String uid = entry.getKey();
 			for (Map.Entry<Integer, List<ExactCostRow>> slotRows : entry.getValue().entrySet()) {
-				org.w3c.dom.Element assignmentNode = findAssignment(assignmentNodes, namespace, uid);
+				org.w3c.dom.Element assignmentNode = findAssignment(assignmentsByUid, uid);
 				if (assignmentNode == null)
 					throw new IOException("MSPDI output omitted an assignment with timephased baseline cost");
 				normalizeAssignmentBaselineCostRows(document, assignmentNode, slotRows.getKey().intValue(),
@@ -837,7 +843,8 @@ public class MSPDISerializer {
 			Map<String, org.mpxj.Resource> resources) throws IOException {
 		if (resources.isEmpty()) return;
 		Set<String> seen = new HashSet<>();
-		org.w3c.dom.NodeList resourceNodes = document.getElementsByTagNameNS(namespace, "Resource");
+		org.w3c.dom.NodeList resourceNodes = MspdiProjectBoundary.snapshot(
+			document.getElementsByTagNameNS(namespace, "Resource"));
 		for (int index = 0; index < resourceNodes.getLength(); index++) {
 			org.w3c.dom.Element node = (org.w3c.dom.Element) resourceNodes.item(index);
 			String uid = childText(node, "UID");
@@ -895,7 +902,7 @@ public class MSPDISerializer {
 			if (resource.getUniqueID() != null && resource.getType() != org.mpxj.ResourceType.MATERIAL)
 				resources.put(resource.getUniqueID().toString(), resource);
 		var units = data.getProjectProperties();
-		org.w3c.dom.NodeList nodes = document.getElementsByTagNameNS(namespace, "Resource");
+		org.w3c.dom.NodeList nodes = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Resource"));
 		for (int index = 0; index < nodes.getLength(); index++) {
 			org.w3c.dom.Element node = (org.w3c.dom.Element) nodes.item(index);
 			org.mpxj.Resource resource = resources.get(childText(node, "UID"));
@@ -1232,11 +1239,13 @@ public class MSPDISerializer {
 		return List.copyOf(result);
 	}
 
-	private Assignment exportedAssignment(String uid) throws IOException {
+	/** The first exported assignment of each UID. */
+	private Map<String, Assignment> exportedAssignmentsByUid() {
+		Map<String, Assignment> result = new HashMap<>();
 		for (Map.Entry<ResourceAssignment, Assignment> exported : exportedAssignments.entrySet())
-			if (exported.getKey().getUniqueID() != null && uid.equals(exported.getKey().getUniqueID().toString()))
-				return exported.getValue();
-		throw new IOException("MSPDI output contains an unknown personal-contour assignment");
+			if (exported.getKey().getUniqueID() != null)
+				result.putIfAbsent(exported.getKey().getUniqueID().toString(), exported.getValue());
+		return result;
 	}
 
 	private static void normalizeTimedAssignmentScalars(org.w3c.dom.Element assignmentNode,
@@ -1320,16 +1329,24 @@ public class MSPDISerializer {
 		return Math.floorDiv(start, 1000L) + ":" + Math.floorDiv(finish, 1000L);
 	}
 
-	private static org.w3c.dom.Element findAssignment(org.w3c.dom.NodeList assignments, String namespace,
-		String uid) throws IOException {
-		org.w3c.dom.Element match = null;
+	/** The assignment rows by UID, read once: searching the list for every UID is quadratic. */
+	private static Map<String, List<org.w3c.dom.Element>> assignmentsByUid(org.w3c.dom.NodeList assignments,
+			String namespace) {
+		Map<String, List<org.w3c.dom.Element>> result = new HashMap<>();
 		for (int index = 0; index < assignments.getLength(); index++) {
 			org.w3c.dom.Element assignment = (org.w3c.dom.Element) assignments.item(index);
-			if (!uid.equals(MspdiProjectBoundary.childText(assignment, "UID", namespace))) continue;
-			if (match != null) throw new IOException("MSPDI output contains duplicate assignment identities");
-			match = assignment;
+			result.computeIfAbsent(MspdiProjectBoundary.childText(assignment, "UID", namespace), uid -> new ArrayList<>(1))
+					.add(assignment);
 		}
-		return match;
+		return result;
+	}
+
+	private static org.w3c.dom.Element findAssignment(Map<String, List<org.w3c.dom.Element>> assignments, String uid)
+			throws IOException {
+		List<org.w3c.dom.Element> matches = assignments.get(uid);
+		if (matches == null) return null;
+		if (matches.size() > 1) throw new IOException("MSPDI output contains duplicate assignment identities");
+		return matches.getFirst();
 	}
 
 	private static void normalizeAssignmentBaselineWorkRows(org.w3c.dom.Document document,

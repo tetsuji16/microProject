@@ -129,6 +129,7 @@ final class MpoTaskSchedulesJson {
 			? readScheduleCalendar(root.path("projectCalendar"), calendarState, 0) : null;
 		calendarState.projectCalendar = projectCalendar;
 		java.util.Set<Long> seen = new java.util.HashSet<>();
+		java.util.Map<Long, Task> byUniqueId = MpoSidecarJson.tasksByUniqueId(project);
 		java.util.ArrayList<TaskScheduleSnapshot> snapshots = new java.util.ArrayList<>();
 		for (JsonNode taskNode : tasks) {
 			if (snapshots.size() >= MAX_RECORD_COUNT) throw new IOException("MPO contains too many task schedule records");
@@ -170,7 +171,7 @@ final class MpoTaskSchedulesJson {
 				durationPinnedByScheduleEdit = pinNode.booleanValue();
 			}
 			if (!seen.add(serializedId)) throw new IOException("Duplicate task schedule record in MPO");
-			Task task = project.findByUniqueId(serializedId);
+			Task task = byUniqueId.get(Long.valueOf(serializedId));
 			if (!(task instanceof NormalTask normalTask))
 				throw new IOException("MPO task schedule references an unknown task uid=" + serializedId
 					+ " found=" + (task == null ? "null" : task.getClass().getName()));

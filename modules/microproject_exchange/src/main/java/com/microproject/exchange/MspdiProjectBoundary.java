@@ -15,6 +15,7 @@ import javax.xml.parsers.ParserConfigurationException;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
 import org.mpxj.ScheduleFrom;
 
@@ -64,6 +65,25 @@ public final class MspdiProjectBoundary {
 	}
 
 	/** Text of the first direct child element with the given name and namespace, or {@code null}. */
+	/**
+	 * The matches of a live {@code getElementsByTagName} list, collected once. After any change to the document,
+	 * the live list finds item {@code i} by walking from the start again, so a loop that edits as it goes takes
+	 * quadratic time (issue #3286). Only for loops that do not add or remove elements of the listed name.
+	 */
+	public static NodeList snapshot(NodeList live) {
+		Node[] nodes = new Node[live.getLength()];
+		for (int index = 0; index < nodes.length; index++) nodes[index] = live.item(index);
+		return new NodeList() {
+			@Override public Node item(int index) {
+				return index >= 0 && index < nodes.length ? nodes[index] : null;
+			}
+
+			@Override public int getLength() {
+				return nodes.length;
+			}
+		};
+	}
+
 	public static String childText(Element parent, String name, String namespace) {
 		for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
 			if (child instanceof Element element && isNamedElement(element, name, namespace))

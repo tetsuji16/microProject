@@ -477,7 +477,7 @@ public class MspImporter {
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		List<String> droppedAssignmentFieldIds = com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
 			.validateMspdiValues(document, namespace);
-		org.w3c.dom.NodeList assignments = document.getElementsByTagNameNS(namespace, "Assignment");
+		org.w3c.dom.NodeList assignments = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Assignment"));
 		Map<Long, MpxImportState.RawMspdiAssignmentWork> result = new HashMap<>();
 		Map<Long, Map<Integer, List<MpxImportState.RawMspdiWorkInterval>>> assignmentBaselineWork = new HashMap<>();
 		Map<Long, Map<Integer, List<MpxImportState.RawMspdiCostInterval>>> assignmentBaselineCost = new HashMap<>();
@@ -488,7 +488,7 @@ public class MspImporter {
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates = new HashMap<>();
 		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments = new HashMap<>();
 		Set<Long> variableRateAssignments = new java.util.HashSet<>();
-		org.w3c.dom.NodeList resources = document.getElementsByTagNameNS(namespace, "Resource");
+		org.w3c.dom.NodeList resources = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Resource"));
 		for (int index = 0; index < resources.getLength(); index++) {
 			org.w3c.dom.Element resource = (org.w3c.dom.Element) resources.item(index);
 			String rawUid = xmlChildText(resource, "UID", namespace);
@@ -511,7 +511,7 @@ public class MspImporter {
 				&& resourceRates.put(Long.valueOf(rawUid), rates) != null)
 				throw new IllegalArgumentException("MSPDI contains duplicate resource UIDs with scalar rates");
 		}
-		org.w3c.dom.NodeList tasks = document.getElementsByTagNameNS(namespace, "Task");
+		org.w3c.dom.NodeList tasks = MspdiProjectBoundary.snapshot(document.getElementsByTagNameNS(namespace, "Task"));
 		for (int index = 0; index < tasks.getLength(); index++) {
 			org.w3c.dom.Element task = (org.w3c.dom.Element) tasks.item(index);
 			String rawUid = xmlChildText(task, "UID", namespace);
