@@ -31,6 +31,9 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.awt.print.PrinterException;
 import java.lang.reflect.RecordComponent;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -75,6 +78,7 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.DateTime;
 import com.microproject.view.configuration.GanttBarFormatOverrides;
 
 /** Issue #3227: the printed, PDF and image copy of the Gantt chart is formatted like the chart on screen. */
@@ -172,6 +176,28 @@ class GanttPrintViewSettingsTest {
 			BufferedImage before = fixture.print();
 			fixture.format(GanttBarFormatOverrides.STANDARD_VIEW);
 			assertNotEquals(0, differentPixels(before, fixture.print()));
+		});
+	}
+
+	@Test
+	void theCurrentDateLineStandsOnTodayUntilADateIsChosen() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = new Fixture();
+			fixture.project.setCurrentDate(0);
+			long today = DateTime.dayFloor(fixture.project.getStart()) + 2 * DAY;
+			fixture.project.setCurrentDateClock(Clock.fixed(Instant.ofEpochMilli(today), ZoneOffset.UTC));
+			BufferedImage unset = fixture.print();
+			fixture.gantt.setCurrentDateLineVisible(false);
+			assertNotEquals(0, differentPixels(unset, fixture.print()), "a project without a chosen date shows the line");
+			fixture.gantt.setCurrentDateLineVisible(true);
+
+			fixture.project.setCurrentDate(today + 3 * DAY);
+			BufferedImage chosen = fixture.print();
+			assertNotEquals(0, differentPixels(unset, chosen), "the line moves to the chosen date");
+
+			fixture.project.setCurrentDate(0);
+			fixture.project.setCurrentDateClock(Clock.fixed(Instant.ofEpochMilli(today + 3 * DAY), ZoneOffset.UTC));
+			assertEquals(0, differentPixels(chosen, fixture.print()), "today and the chosen day are the same place");
 		});
 	}
 
