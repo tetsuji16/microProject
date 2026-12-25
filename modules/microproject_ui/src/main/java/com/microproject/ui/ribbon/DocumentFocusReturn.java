@@ -160,7 +160,8 @@ final class DocumentFocusReturn {
 
 	/**
 	 * The menu of a collapsed group stays open after a toggle such as Bold, and closing it with Esc afterwards would leave
-	 * the focus on the ribbon.
+	 * the focus on the ribbon. A click that closes the menu chooses the next place itself; its focus change is still under
+	 * way here and must not be overtaken.
 	 */
 	private static void returnWhenMenusClose(Window window) {
 		if (!waitingForMenus.add(window)) return;
@@ -171,7 +172,8 @@ final class DocumentFocusReturn {
 				if (menus.getSelectedPath().length != 0) return;
 				menus.removeChangeListener(this);
 				waitingForMenus.remove(window);
-				SwingUtilities.invokeLater(() -> requestDocumentFocus(window));
+				if (EventQueue.getCurrentEvent() instanceof KeyEvent)
+					SwingUtilities.invokeLater(() -> requestDocumentFocus(window));
 			}
 		});
 	}

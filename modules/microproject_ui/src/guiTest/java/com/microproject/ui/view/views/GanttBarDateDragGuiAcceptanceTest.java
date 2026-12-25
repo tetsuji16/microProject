@@ -933,6 +933,12 @@ class GanttBarDateDragGuiAcceptanceTest {
 			do view.zoomOut();
 			while (view.canZoomOut() && gantt.getCoord().toW(requiredEnd - initialStart) > viewport.getExtentSize().width / 2.0);
 		});
+		// Dragging within 100 pixels of an edge scrolls the chart, so give the chart most of the window.
+		SwingUtilities.invokeAndWait(() -> {
+			var view = (GanttView) document.getActiveTopView();
+			view.setDividerLocation(view.getWidth() / 4);
+		});
+		robot.waitForIdle();
 		showTaskBarInViewport(fixture, initialStart, requiredEnd);
 		Rectangle bar = barBounds(fixture, fixture.predecessor);
 		Point center = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);

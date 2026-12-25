@@ -221,9 +221,17 @@ class ReportChartRibbonGuiAcceptanceTest {
 			return bounds;
 		});
 		click(robot, lowerCell);
-		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == lowerSheet
-				&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
-				"clicking the lower Gantt task must focus and select the real project row");
+		try {
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet() == lowerSheet
+					&& lowerSheet.isFocusOwner() && lowerSheet.getSelectedNodes().contains(taskNode)),
+					"clicking the lower Gantt task must focus and select the real project row");
+		} catch (AssertionError failure) {
+			throw new AssertionError(failure.getMessage() + onEdt(() -> "; clicked " + lowerCell + ", visible "
+					+ lowerSheet.getVisibleRect() + ", window " + window.getBounds() + ", active sheet is the lower one "
+					+ (frame.getActiveSpreadSheet() == lowerSheet) + ", focus "
+					+ java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() + ", selected "
+					+ lowerSheet.getSelectedNodes().size()), failure);
+		}
 		assertEquals(dirtyBeforeNavigation, onEdt(project::isDirty));
 		String oldName = onEdt(task::getName);
 		press(robot, java.awt.event.KeyEvent.VK_F2);
