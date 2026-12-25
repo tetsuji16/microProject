@@ -1558,7 +1558,8 @@ public class MspImporter {
 				Assignment target = imported.target();
 				int unit = target.getRate().getTimeUnit();
 				double rate = material.quantity() / com.microproject.datatype.Duration.timeUnitFactor(unit, target.getProject().getDurationDefaults());
-				if (rate != target.getUnits()) target.forceUnits(rate);
+				// Exact numeric identity, not a tolerance; canonicalize both signed zeros only for comparison.
+				if (Double.compare(rate + 0D, target.getUnits() + 0D) != 0) target.forceUnits(rate);
 				validateNativeMaterialTotals(target, state.getRawMspdiAssignmentWork(
 					Long.valueOf(imported.source().getUniqueID().longValue())));
 			}

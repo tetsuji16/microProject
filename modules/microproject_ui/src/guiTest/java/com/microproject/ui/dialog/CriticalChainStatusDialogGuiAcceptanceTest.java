@@ -245,6 +245,8 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		Project reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(saved.toByteArray()));
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		var dialog = openStatusDialog(reopened, robot);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getContentPane(), robot, true,
+			"CCPM buffer history keyboard fixture");
 		GuiAcceptanceSupport.await(() -> visibleComponentExists(dialog, CriticalChainBufferChartPanel.class),
 			"Buffer chart did not appear");
 		var chart = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()

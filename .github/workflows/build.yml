@@ -105,6 +105,7 @@ jobs:
           if-no-files-found: warn
           path: |
             modules/**/build/reports/tests/test
+            modules/**/build/reports/spotbugs
             modules/**/build/test-results/test
             build/audit/test-source-inventory.json
 
