@@ -535,9 +535,7 @@ public class MspImporter {
 			if (!materialRates.isEmpty() && rawResourceUid != null
 					&& materialRates.containsKey(Long.valueOf(rawResourceUid.trim()))) {
 				String rawQuantity = xmlChildText(assignment, "Units", namespace);
-				String fixedUnits = xmlChildText(assignment, "HasFixedRateUnits", namespace);
-				if (rawQuantity == null || (fixedUnits != null && ("0".equals(fixedUnits.trim())
-						|| "false".equalsIgnoreCase(fixedUnits.trim()))))
+				if (rawQuantity == null)
 					throw new IllegalArgumentException("MPO material requires explicit fixed Units");
 				// The XML value is the quantity. MPXJ's in-memory Units multiplies this by 100.
 				double quantity = parseFiniteDecimal(rawQuantity, "MPO material Units");

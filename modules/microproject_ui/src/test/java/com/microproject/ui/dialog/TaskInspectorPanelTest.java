@@ -47,6 +47,25 @@ class TaskInspectorPanelTest {
 	}
 
 	@Test
+	void constraintWithoutADateShowsOnlyTheConstraintName() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("inspector-undated", undo), undo);
+		project.initialize(false, false);
+		NormalTask task = new NormalTask(project);
+		task.setName("Undated");
+		project.connectTask(task);
+
+		SwingUtilities.invokeAndWait(() -> {
+			TaskInspectorPanel panel = new TaskInspectorPanel(t -> { }, t -> { }, t -> false);
+			panel.showTask(task);
+			String name = Messages.getString("ConstraintType." + task.getConstraintTypeKind());
+			String rendered = renderedText(panel);
+			assertTrue(rendered.contains(name), rendered);
+			assertTrue(!rendered.contains(name + " —"), rendered);
+		});
+	}
+
+	@Test
 	void followsSelectedTaskAndRendersScheduleCategoriesWithoutChangingModel() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("inspector", undo), undo);

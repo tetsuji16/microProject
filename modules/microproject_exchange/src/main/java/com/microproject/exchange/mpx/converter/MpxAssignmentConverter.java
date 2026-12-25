@@ -216,15 +216,16 @@ public class MpxAssignmentConverter {
 	private void fromFixedMaterial(org.mpxj.ResourceAssignment source, Assignment target,
 			Task task, Resource resource, MpxImportState state) {
 		var raw = state.getRawMpoMaterialAssignment(source.getUniqueID());
-		if (source.getVariableRateUnits() != null || raw == null
+		if (raw == null
 				|| source.getPercentageWorkComplete() != null && source.getPercentageWorkComplete().doubleValue() != 0D
 				|| toLong(source.getActualWork(), state) != 0L || toLong(source.getOvertimeWork(), state) != 0L
-				|| toLong(source.getLevelingDelay(), state) != 0L
-				|| MpxjApi.hasCustomWorkContour(source) || MpxjApi.workContourId(source) != 0)
+				|| MpxjApi.hasCustomWorkContour(source))
 			throw new IllegalArgumentException("Unsupported MPO material assignment schedule or quantity");
 		double quantity = raw.quantity();
-		if (!matchesFixedMaterialQuantity(source.getMaterial(), quantity)
-				|| !matchesFixedMaterialQuantity(source.getRemainingMaterial(), quantity))
+		// With a consumption per time, Units is the rate and Work the total it adds up to over the duration.
+		org.mpxj.TimeUnit per = source.getVariableRateUnits();
+		if (per == null && (!matchesFixedMaterialQuantity(source.getMaterial(), quantity)
+				|| !matchesFixedMaterialQuantity(source.getRemainingMaterial(), quantity)))
 			throw new IllegalArgumentException("MPO fixed material quantities disagree");
 		long start = raw.start();
 		long finish = raw.finish();
@@ -236,6 +237,12 @@ public class MpxAssignmentConverter {
 		target.setTaskAndResource(task, resource);
 		target.setNotes(source.getNotes());
 		target.initializeImportedFixedMaterial(start, finish, quantity);
+		if (per != null) {
+			int unit = MpxUtils.toProjectTimeUnit(per);
+			target.forceUnits(quantity / com.microproject.datatype.Duration.timeUnitFactor(unit));
+			target.setRateUnit(unit);
+		}
+		target.setWorkContourType(MpxjApi.workContourId(source));
 		target.setCostRateIndex(source.getCostRateTableIndex());
 		restoreScheduleDelays(source, target, state);
 		if (actualStart != 0L) {

@@ -17,7 +17,6 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import com.microproject.model.assignment.Assignment;
-import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 
@@ -48,6 +47,7 @@ final class MpoAssignmentExactValues {
 		ObjectNode root = MpoFileImporter.JSON.createObjectNode();
 		root.put("version", 1);
 		var assignments = root.putArray("assignments");
+		boolean contours = false;
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
 			for (Object value : task.getAssignments()) {
@@ -59,9 +59,8 @@ final class MpoAssignmentExactValues {
 				ObjectNode node = assignments.addObject();
 				node.put("assignmentUid", uid.intValue());
 				node.put("requestDemandType", assignment.getRequestDemandType());
-				// Material quantities and unknown work distributions have their own exact storage.
-				if (assignment.getImportedAggregateWork() != null
-						|| assignment.getResource().getResourceTypeKind() == ResourceType.Kind.MATERIAL) continue;
+				// Unknown work distributions have their own exact storage.
+				if (assignment.getImportedAggregateWork() != null) continue;
 				Assignment.StoredValues stored = assignment.storedValues();
 				node.put("xml", projection);
 				node.put("units", stored.units());
@@ -69,12 +68,20 @@ final class MpoAssignmentExactValues {
 				node.put("delay", stored.delay());
 				node.put("levelingDelay", stored.levelingDelay());
 				node.put("percentComplete", stored.percentComplete());
+				// content.xml has no place for the personal contour of a material assignment.
+				if (assignment.getResource().isMaterial() && assignment.getWorkContour().isPersonal()) {
+					MpoBaselineProfilesJson.writeContour(node.putObject("contour"), assignment.storedWorkContour());
+					contours = true;
+				}
 			}
 		}
 		// A project beyond the limits of the reader keeps the rounded values, so that it can always be reopened.
-		if (assignments.isEmpty() || assignments.size() > MpoFileImporter.MAX_RECORD_COUNT) return null;
-		byte[] bytes = MpoFileImporter.jsonBytes(root);
-		return bytes.length > MAX_BYTES ? null : bytes;
+		if (assignments.isEmpty()) return null;
+		byte[] bytes = assignments.size() > MpoFileImporter.MAX_RECORD_COUNT ? null : MpoFileImporter.jsonBytes(root);
+		if (bytes != null && bytes.length <= MAX_BYTES) return bytes;
+		// Rounded values can be left out; a contour cannot.
+		if (contours) throw new IOException("MPO cannot hold the material assignment contours of so large a project");
+		return null;
 	}
 
 	/** An older application keeps this entry without reading it, so unknown assignments are skipped. */
@@ -108,8 +115,12 @@ final class MpoAssignmentExactValues {
 				if (assignment.getRequestDemandType() != demand.intValue())
 					assignment.setRequestDemandType(demand.intValue());
 				JsonNode projection = node.get("xml");
-				if (projection != null && projection.asString().equals(current.get(uid)))
+				if (projection != null && projection.asString().equals(current.get(uid))) {
+					JsonNode contour = node.get("contour");
+					if (contour != null && assignment.getResource().isMaterial())
+						assignment.restoreStoredWorkContour(MpoBaselineProfilesJson.readContour(contour));
 					restoreValues(assignment, storedValues(node));
+				}
 				if (!wasDirty) assignment.setDirty(false);
 			}
 		} finally {

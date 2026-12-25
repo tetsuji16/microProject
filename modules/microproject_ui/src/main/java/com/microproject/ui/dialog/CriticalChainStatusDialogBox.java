@@ -352,18 +352,7 @@ public final class CriticalChainStatusDialogBox extends FlatLafDialog {
 	}
 
 	private boolean revealTask(com.microproject.model.task.Task task) {
-		var manager = com.microproject.ui.frame.GraphicManager.getInstance(owner);
-		var frame = manager == null ? null : manager.getCurrentFrame();
-		if (frame == null || frame.getProject() != project || manager.getFrame() != owner) return false;
-		var node = project.getTaskModel().search(task);
-		if (node == null || node.getImpl() != task) return false;
-		if (frame.getActiveTopView() != frame.getGanttView()) frame.activateTaskSheetView();
-		var sheet = frame.getTopSpreadSheet();
-		if (sheet == null || sheet.isEditing() || sheet.taskNodeToViewRow(node) < 0) return false;
-		sheet.restoreTaskRowSelection(java.util.List.of(node));
-		dispose();
-		SwingUtilities.invokeLater(sheet::requestFocusInWindow);
-		return true;
+		return PlanItemNavigator.revealTask(PlanItemNavigator.windowOf(owner), project, task, this::dispose);
 	}
 
 	private void showHistoryOrMessage(long request, String key) {

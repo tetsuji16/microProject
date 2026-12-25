@@ -493,6 +493,16 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		detail.percentComplete = values.percentComplete();
 	}
 
+	/** The work contour as a value, with its buckets when it is a personal one. */
+	public BaselineAssignmentProfile.Contour storedWorkContour() {
+		return BaselineAssignmentProfile.contourSnapshot(detail.getWorkContour(), detail.getDuration());
+	}
+
+	/** Puts a saved work contour back without rescheduling. */
+	public void restoreStoredWorkContour(BaselineAssignmentProfile.Contour contour) {
+		detail.setWorkContour(BaselineAssignmentProfile.restoreContour(contour));
+	}
+
 	public long getDurationMillis() {
 		return detail.getDuration();
 	}
