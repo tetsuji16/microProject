@@ -61,7 +61,8 @@ class ProjectCloseReleaseTest {
 		};
 		manager.setFrameManager((FrameManager) Proxy.newProxyInstance(FrameManager.class.getClassLoader(),
 			new Class<?>[] { FrameManager.class },
-			(proxy, method, args) -> method.getReturnType() == boolean.class ? Boolean.TRUE : null));
+			(proxy, method, args) -> method.getReturnType() == boolean.class ? Boolean.TRUE
+				: method.getReturnType() == List.class ? List.of() : null));
 		// Other tests leave managers listening to the shared factory, so this one gets its own.
 		manager.getProjectFactory().getPortfolio().removeObjectListener(manager);
 		ProjectFactory factory = ProjectFactory.createInstance();

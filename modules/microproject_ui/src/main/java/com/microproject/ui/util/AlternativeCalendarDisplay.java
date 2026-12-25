@@ -72,7 +72,8 @@ public final class AlternativeCalendarDisplay {
 		// Rebuild the localized short/timed pattern rather than retaining an era-dependent pattern.
 		Locale isoLocale = new Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("ca", "gregory").build();
 		java.text.DateFormat primary = showTime
-			? java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.DEFAULT, java.text.DateFormat.DEFAULT, isoLocale)
+			? com.microproject.util.DateTime.withPlainSpaces(
+				java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.DEFAULT, java.text.DateFormat.DEFAULT, isoLocale))
 			: java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, isoLocale);
 		primary.setCalendar(new java.util.GregorianCalendar(format.getTimeZone(), isoLocale));
 		primary.setLenient(format.isLenient());

@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 import java.util.ListIterator;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -162,6 +163,8 @@ public class DocumentFrame extends NamedFrame implements
 	private JSplitPane taskInspectorSplit;
 	private TaskInspectorPanel taskInspectorPanel;
 	protected final DocumentStatusBar statusBar = new DocumentStatusBar();
+	private final List<Runnable> viewChangeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+	private ViewBar viewBar;
 	private final javax.swing.event.TableModelListener taskGuideListener = event -> refreshTaskGuide();
 	private javax.swing.table.TableModel taskGuideModel;
 
@@ -358,6 +361,9 @@ public class DocumentFrame extends NamedFrame implements
 		taskInspectorSplit.setDividerLocation(0);
 		add(taskInspectorSplit, BorderLayout.CENTER);
 		add(statusBar, BorderLayout.SOUTH);
+		if (viewBar == null)
+			viewBar = new ViewBar(this, menuManager, ViewBarVisibility.shared());
+		add(viewBar, BorderLayout.WEST);
 		updateStatusBarZoom();
 		refreshStatusBarViews();
 		statusBar.showNewTaskMode(project);
@@ -1486,6 +1492,7 @@ public class DocumentFrame extends NamedFrame implements
 		mainView.removeTop();
 		activeTopView.onActivate(false);
 		activeTopView = null;
+		fireViewChanged();
 		toggleMinWidth();
 		refreshStatusBarViews();
 		refreshStatusBarSelection();
@@ -1494,6 +1501,30 @@ public class DocumentFrame extends NamedFrame implements
 			refreshSharedViewType();
 			getGraphicManager().setEnabledDocumentMenuActions(false);
 		}
+	}
+
+	/**
+	 * The views this window shows: the top view, and the Resource Graph while it is in the
+	 * bottom pane. Empty while no view is active.
+	 */
+	public Set<String> activeViewIds() {
+		if (activeTopView == null)
+			return Set.of();
+		return activeBottomView != null && ACTION_HISTOGRAM.equals(lastBottomButton)
+				? Set.of(getTopViewId(), ACTION_HISTOGRAM) : Set.of(getTopViewId());
+	}
+
+	/** Called on the EDT after a view is shown or closed, whichever command did it. */
+	public void addViewChangeListener(Runnable listener) {
+		viewChangeListeners.add(listener);
+	}
+
+	public void removeViewChangeListener(Runnable listener) {
+		viewChangeListeners.remove(listener);
+	}
+
+	void fireViewChanged() {
+		viewChangeListeners.forEach(Runnable::run);
 	}
 
 	// Frame-local restoration may activate views in a document that does not own the shared ribbon.
@@ -2067,6 +2098,11 @@ public class DocumentFrame extends NamedFrame implements
 		CommonSpreadSheet topSpreadSheet=getTopSpreadSheet();
 		if (topSpreadSheet!=null)
 			topSpreadSheet.finishCurrentOperations();
+		finishDrawingText();
+	}
+
+	/** Commits text still being typed into a chart drawing, also while this frame is not the active one. */
+	void finishDrawingText() {
 		if (activeTopView instanceof GanttView gantt && gantt.getGantt() != null)
 			gantt.getGantt().finishDrawingText();
 	}
@@ -2187,6 +2223,10 @@ public class DocumentFrame extends NamedFrame implements
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
 		timelineFocus.detach();
+		if (viewBar != null) {
+			viewBar.dispose();
+			viewBar = null;
+		}
 		// Native artifacts survive a view-only rebuild of the same open document.
 		getGraphicManager().closeProjectArtifactsFromFrameCleanup(project);
 		if (calendarViewDialog != null) {
