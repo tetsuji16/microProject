@@ -57,4 +57,15 @@ class MainRibbonFrameReflectionTest {
 			.map(Field::getName)
 			.anyMatch("appMenuIcon"::equals));
 	}
+
+	/** Arrange gives a window less than the minimum size on a small screen; it must not overlap (#3234). */
+	@org.junit.jupiter.api.Test
+	void theMinimumSizeGivesWayToASmallerTile() {
+		var minimum = MainRibbonFrame.MINIMUM_SIZE;
+		org.junit.jupiter.api.Assertions.assertEquals(new java.awt.Dimension(512, minimum.height),
+				MainRibbonFrame.minimumSizeFor(512, 360));
+		org.junit.jupiter.api.Assertions.assertEquals(new java.awt.Dimension(minimum.width, 288),
+				MainRibbonFrame.minimumSizeFor(819, 288));
+		org.junit.jupiter.api.Assertions.assertEquals(minimum, MainRibbonFrame.minimumSizeFor(960, 720));
+	}
 }

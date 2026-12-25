@@ -360,16 +360,21 @@ public class DefaultFrameManager implements FrameManager {
 		int[] grid = gridFor(arrangement, count);
 		if (grid == null) {
 			int offset = Math.max(24, Math.min(48, Math.min(area.width, area.height) / 12));
-			for (int i = 0; i < count; i++) windows.get(i).setBounds(area.x + i * offset, area.y + i * offset,
-					area.width - offset * (count - 1), area.height - offset * (count - 1));
+			for (int i = 0; i < count; i++) placeArranged(windows.get(i), new Rectangle(area.x + i * offset,
+					area.y + i * offset, area.width - offset * (count - 1), area.height - offset * (count - 1)));
 			currentArrangement = arrangement; return;
 		}
 		int rows = grid[0]; int columns = grid[1];
 		int width = area.width / columns; int height = area.height / rows;
-		for (int i = 0; i < count; i++) windows.get(i).setBounds(area.x + (i % columns) * width,
-				area.y + (i / columns) * height, width, height);
+		for (int i = 0; i < count; i++) placeArranged(windows.get(i), new Rectangle(area.x + (i % columns) * width,
+				area.y + (i / columns) * height, width, height));
 		flushWindowRepaints(windows);
 		currentArrangement = arrangement;
+	}
+
+	private static void placeArranged(Window window, Rectangle bounds) {
+		if (window instanceof MainRibbonFrame ribbonWindow) ribbonWindow.setArrangedBounds(bounds);
+		else window.setBounds(bounds);
 	}
 
 	private static void flushWindowRepaints(java.util.List<Window> windows) {

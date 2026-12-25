@@ -444,7 +444,10 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		// from the layout code makes both parts easier to read.
 		initControls();
 		FormLayout layout = new FormLayout("p:grow, 3dlu,100dlu:grow,5dlu, default, 5dlu", // cols //$NON-NLS-1$
-				"p, 3dlu, p, 3dlu, p, 3dlu, " + (simple ? "" : "fill:") + "p:grow, 5dlu"); // rows		 //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+				// The resource graph has no settings below the check box, so its list starts directly there:
+				// the empty rows of the other charts would cost it the height of the last series (#3234).
+				simple ? "p, 3dlu, fill:p:grow, 5dlu" //$NON-NLS-1$
+						: "p, 3dlu, p, 3dlu, p, 3dlu, fill:p:grow, 5dlu"); // rows //$NON-NLS-1$
 
 		// Create a builder that assists in adding components to the container.
 		// Wrap the panel with a standardized border.
@@ -454,8 +457,8 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 		
 		builder.addLabel(Messages.getString("ChartLegend.ResourceFilter"),		cc.xy  (1,1)); //$NON-NLS-1$
 		builder.add(filterComboBox,		cc.xy  (3,1));
-		builder.add(treeScrollPane,	cc.xywh(1,3,3,5));
-		builder.add(tracesScrollPane		,cc.xy  (5,7));
+		builder.add(treeScrollPane,	cc.xywh(1,3,3,simple ? 1 : 5));
+		builder.add(tracesScrollPane, simple ? cc.xy(5,3,CellConstraints.DEFAULT,CellConstraints.TOP) : cc.xy(5,7));
 		if (simple){
 			builder.add(selectedOnTop,				cc.xy  (5,1));
 		}else{
