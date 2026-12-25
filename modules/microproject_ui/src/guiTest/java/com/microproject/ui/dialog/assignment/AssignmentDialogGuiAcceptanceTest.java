@@ -176,7 +176,8 @@ class AssignmentDialogGuiAcceptanceTest {
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
 		assertTrue(Alert.allowPopups(), "the physical lock-warning journey requires the production popup gate");
-		project.setCollaborationSession(new RejectingCollaborationSession(project));
+		var rejectingSession = new RejectingCollaborationSession(project);
+		project.setCollaborationSession(rejectingSession);
 		logPhase("rejected-assignment-click", dialog.assignButton);
 		click(robot, bounds(dialog.assignButton));
 		robot.waitForIdle();
@@ -184,6 +185,7 @@ class AssignmentDialogGuiAcceptanceTest {
 		acknowledgeLockWarning(robot, dialog, task);
 		assertTrue(dialog.isShowing(), "the rejected assignment warning must return to the still-open Assign Resources dialog");
 		assertNull(task.findAssignment(resource), "acknowledging the lock warning must not assign the resource");
+		assertSame(rejectingSession, project.getCollaborationSession(), "acknowledging a rejection must not drop the collaboration session");
 
 		project.setCollaborationSession(null);
 		logPhase("accepted-assignment-click", dialog.assignButton);
@@ -587,6 +589,7 @@ class AssignmentDialogGuiAcceptanceTest {
 						if (!(candidate instanceof JDialog dialog) || !dialog.isShowing() || dialog.getOwner() != owner) continue;
 						for (Component component : com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog)) {
 							if (component instanceof JOptionPane optionPane) {
+								assertEquals(JOptionPane.WARNING_MESSAGE, optionPane.getMessageType());
 								Object value = optionPane.getMessage();
 								message[0] = value == null ? "null" : value.toString();
 								warning[0] = dialog;
@@ -608,8 +611,17 @@ class AssignmentDialogGuiAcceptanceTest {
 			}
 		}, "lock rejection warning did not open with a visible OK button under the assignment dialog; owner="
 				+ describeWindow(owner) + "; buttons=" + buttonState[0]);
-		assertTrue(message[0].contains(task.getName()) && message[0].contains("locked by"),
-			"unexpected lock warning text: " + message[0]);
+		boolean japanese = "ja".equals(java.util.Locale.getDefault().getLanguage());
+		String expected = japanese
+			? "タスク「" + task.getName() + "」は別のユーザーがロックしているため、変更できませんでした。"
+			: "Task “" + task.getName() + "” was not changed because it is locked by another user.";
+		assertEquals(expected, message[0], "unexpected lock warning text");
+		StringBuilder visible = new StringBuilder();
+		SwingUtilities.invokeAndWait(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(warning[0])
+			.stream().filter(javax.swing.JLabel.class::isInstance).map(javax.swing.JLabel.class::cast)
+			.filter(label -> label.isShowing() && label.getText() != null).forEach(label -> visible.append(label.getText())));
+		assertTrue(visible.toString().replaceAll("\\s+", "").contains(expected.replaceAll("\\s+", "")),
+			"lock warning must be visibly displayed: " + visible);
 		assertTrue(owner.isShowing(), "assignment dialog closed while its lock warning was open");
 		logPhase("acknowledge-lock-warning-click", acknowledge[0]);
 		click(robot, bounds(acknowledge[0]));

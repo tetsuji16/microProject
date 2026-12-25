@@ -4,7 +4,9 @@
  ******************************************************************************/
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +22,7 @@ import java.util.Locale;
 
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 
@@ -27,7 +30,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
-import com.microproject.i18n.Messages;
 import com.microproject.ui.frame.workspace.FrameManager;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -69,8 +71,10 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 		Alert.setPresenter(new SwingAlertPresenter());
 		invalidFile = Files.createTempFile("invalid-standalone-project-", ".mpo");
 		Files.writeString(invalidFile, "not a MPOF ZIP archive");
+		byte[] invalidBytes = Files.readAllBytes(invalidFile);
 
 		DocumentFrame[] original = new DocumentFrame[1];
+		boolean[] originalDirty = new boolean[1];
 		FrameManager[] frameManager = new FrameManager[1];
 		SwingUtilities.invokeAndWait(() -> {
 			window = new MainRibbonFrame("microProject — Invalid standalone-file GUI acceptance", null);
@@ -81,6 +85,7 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 			SessionFactory.getInstance().setJobQueue(manager.getJobQueue());
 			frameManager[0] = manager.getFrameManager();
 			original[0] = manager.addProjectFrame(project("Existing independent project"));
+			originalDirty[0] = original[0].getProject().needsSaving();
 			window.setSize(960, 600);
 			window.setLocationByPlatform(true);
 			window.setAlwaysOnTop(true);
@@ -91,9 +96,25 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 
 		Dialog dialog = findErrorDialog();
 		String text = dialogText(dialog);
-		assertTrue(text.contains(invalidFile.toString()), text);
-		assertTrue(text.contains(Messages.format("Message.projectInvalid", invalidFile.toString())), text);
-		assertTrue(text.contains(Messages.getString("Message.projectsUnchanged")), text);
+		var pane = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
+			.filter(JOptionPane.class::isInstance).map(JOptionPane.class::cast).findFirst().orElseThrow();
+		assertEquals(JOptionPane.ERROR_MESSAGE, pane.getMessageType());
+		String message = String.valueOf(pane.getMessage());
+		boolean japanese = "ja".equals(Locale.getDefault().getLanguage());
+		String heading = japanese
+			? "プロジェクト ファイル「" + invalidFile + "」は正しくないか、インポートできませんでした。"
+			: "The project file “" + invalidFile + "” is invalid or could not be imported.";
+		String unchanged = japanese ? "すでに開いているプロジェクトは変更されていません。"
+			: "Projects that are already open were not changed.";
+		String detail = (japanese ? "詳細: " : "Details: ") + "zip END header not found";
+		// Swing can split a long message into several labels and consume the space at a line break.
+		// Inspect the original message contract separately from the visible glyph text.
+		assertEquals(String.join("\n", heading, detail, unchanged), message,
+			"standalone error's unwrapped message must preserve its independent localized contract");
+		assertTrue(text.replaceAll("\\s+", "").contains(heading.replaceAll("\\s+", "")), text);
+		assertTrue(text.replaceAll("\\s+", "").contains(unchanged.replaceAll("\\s+", "")), text);
+		assertTrue(text.replaceAll("\\s+", "").contains(detail.replaceAll("\\s+", "")), text);
+		assertFalse(message.contains("INVALID_FILE"), message);
 		assertSame(original[0], graphicManager.getCurrentFrame());
 		assertEquals(1, frameManager[0].getAllFrames().size());
 
@@ -104,6 +125,9 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "OK did not dismiss the standalone-file error");
 		assertSame(original[0], graphicManager.getCurrentFrame());
 		assertEquals(1, frameManager[0].getAllFrames().size());
+		assertEquals("Existing independent project", original[0].getProject().getName());
+		assertEquals(originalDirty[0], original[0].getProject().needsSaving());
+		assertArrayEquals(invalidBytes, Files.readAllBytes(invalidFile));
 	}
 
 	@Test
@@ -213,15 +237,18 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 
 	private static Dialog findErrorDialog() {
 		for (Window candidate : Window.getWindows())
-			if (candidate instanceof Dialog dialog && dialog.isShowing() && dialogText(dialog).contains(Messages.getString("Message.projectsUnchanged"))) return dialog;
+			if (candidate instanceof Dialog dialog && dialog.isShowing()
+				&& com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(dialog).stream()
+					.filter(JOptionPane.class::isInstance).map(JOptionPane.class::cast)
+					.anyMatch(pane -> pane.getMessageType() == JOptionPane.ERROR_MESSAGE)) return dialog;
 		return null;
 	}
 
 	private static String dialogText(java.awt.Container container) {
 		StringBuilder text = new StringBuilder();
 		for (java.awt.Component component : container.getComponents()) {
-			if (component instanceof javax.swing.JLabel label) text.append(label.getText());
-			if (component instanceof JTextComponent componentText) text.append(componentText.getText());
+			if (component instanceof javax.swing.JLabel label && label.isShowing()) text.append(label.getText());
+			if (component instanceof JTextComponent componentText && componentText.isShowing()) text.append(componentText.getText());
 			if (component instanceof java.awt.Container child) text.append(dialogText(child));
 		}
 		return text.toString();
