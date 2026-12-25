@@ -166,7 +166,8 @@ final class ResourceLevelingCommands {
 		}
 		if (!plan.isComplete()) {
 			int answer = JOptionPane.showConfirmDialog(frame,
-				com.microproject.ui.dialog.UsabilityStrings.text("leveling.partial"),
+				java.text.MessageFormat.format(com.microproject.ui.dialog.UsabilityStrings.text("leveling.partial"),
+					plan.unresolved().size()),
 				com.microproject.ui.dialog.UsabilityStrings.text("leveling.title"),
 				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 			if (answer != JOptionPane.YES_OPTION)

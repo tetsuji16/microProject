@@ -83,7 +83,10 @@ import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.input.PopupTriggerController;
+import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.theme.ThemeManager;
+import com.microproject.ui.util.ColorLuminance;
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
@@ -357,7 +360,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	/** Row fill of the View &gt; Data Highlight; distinct from the selection colours and never part of the model. */
-	static final java.awt.Color HIGHLIGHT_BACKGROUND = new java.awt.Color(255, 235, 132);
+	static final java.awt.Color HIGHLIGHT_BACKGROUND = ThemeColor.of(FlatUiSupport::spreadsheetHighlightBackground);
 	private com.microproject.node.transform.ViewTransformer highlightSource;
 	private final Runnable highlightRepaint = () -> {
 		if (SwingUtilities.isEventDispatchThread()) repaint();
@@ -402,6 +405,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		Component prepared = super.prepareRenderer(renderer, row, column);
 		if (!isCellSelected(row, column) && isTaskRowHighlighted(row)) {
 			prepared.setBackground(HIGHLIGHT_BACKGROUND);
+			// Read-only cells and task text styles bring colours that were not chosen for this fill.
+			prepared.setForeground(ColorLuminance.readableOn(HIGHLIGHT_BACKGROUND, prepared.getForeground()));
 			if (prepared instanceof javax.swing.JComponent component) component.setOpaque(true);
 		}
 		if (wrapProject == null || !(getColumnModel() instanceof SpreadSheetColumnModel columns)
@@ -3171,6 +3176,23 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			getCache().expandNodes(getSelected(),true);
 		}
 	};
+	/** Opens every outline level. Opening a level reveals the next one, so repeat until no new closed row appears. */
+	public void expandAllOutlineLevels() {
+		finishCurrentOperations();
+		// A subproject that cannot be loaded stays closed; try each row once.
+		var tried = java.util.Collections.<Object>newSetFromMap(new java.util.IdentityHashMap<>());
+		List<GraphicNode> closed;
+		do {
+			closed = new ArrayList<>();
+			for (int row = 0; row < getCache().getSize(); row++) {
+				GraphicNode node = (GraphicNode) getCache().getElementAt(row);
+				if (node.isComposite() && node.isCollapsed() && tried.add(node.getNode()))
+					closed.add(node);
+			}
+			getCache().expandNodes(closed, true);
+		} while (!closed.isEmpty());
+	}
+
 	protected SpreadSheetAction collapseAction = new SpreadSheetAction("Spreadsheet.Action.collapse",this) {
 		public void execute() {
 			finishCurrentOperations();

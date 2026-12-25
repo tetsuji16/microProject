@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.TimeZone;
@@ -112,6 +113,82 @@ class ResourceLevelingDialogBoxTest {
 		assertEquals(model.getValueAt(row, 1), model.getValueAt(row, 2));
 		assertEquals("8" + UsabilityStrings.text("ccpm.summary.hour"), model.getValueAt(row, 3));
 		assertEquals("Engineer", model.getValueAt(row, 4));
+	}
+
+	@Test
+	void unresolvedPanelListsResourceTaskAndReasonAndHidesWhenEmpty() {
+		var project = sharedResourceProject(4L * 8L * 3_600_000L);
+		for (var task : project.getTaskList()) task.setPriority(1000);
+		var plan = new ResourceLevelingService().preview(project, null,
+			new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false, true,
+				Long.MIN_VALUE, Long.MAX_VALUE, false, ResourceLevelingService.Sensitivity.DAY, false, false));
+		assertFalse(plan.unresolved().isEmpty());
+		var panel = new ResourceLevelingDialogBox.UnresolvedPanel();
+		assertFalse(panel.isVisible());
+
+		panel.setPlan(plan);
+
+		assertTrue(panel.isVisible());
+		assertEquals(plan.unresolved().size(), panel.model.getRowCount());
+		var first = plan.unresolved().getFirst();
+		assertEquals("Shared", panel.model.getValueAt(0, 0));
+		assertEquals(first.task().getName(), panel.model.getValueAt(0, 1));
+		assertEquals(UsabilityStrings.conflictReason(first.reason()), panel.model.getValueAt(0, 2));
+		assertTrue(panel.heading.getText().contains(String.valueOf(plan.unresolved().size())));
+		assertEquals(panel.heading.getText(), panel.table.getAccessibleContext().getAccessibleName());
+
+		var complete = new ResourceLevelingService().preview(project, java.util.List.of(),
+			new ResourceLevelingService.Options(ResourceLevelingService.Order.ID_ONLY, false,
+				Long.MIN_VALUE, Long.MAX_VALUE));
+		assertTrue(complete.unresolved().isEmpty());
+		panel.setPlan(complete);
+		assertFalse(panel.isVisible());
+		panel.setPlan(plan);
+		panel.setPlan(null);
+		assertFalse(panel.isVisible());
+
+		var model = new ResourceLevelingDialogBox.UnresolvedTableModel();
+		model.setConflicts(java.util.List.of(new ResourceLevelingService.Conflict(null, null,
+			ResourceLevelingService.ConflictReason.STILL_OVERALLOCATED)));
+		assertEquals("\u2014", model.getValueAt(0, 0));
+		assertEquals("\u2014", model.getValueAt(0, 1));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", "_ja" })
+	void everyConflictReasonHasEnglishAndJapaneseText(String suffix) throws Exception {
+		var bundle = new java.util.Properties();
+		try (var reader = new java.io.InputStreamReader(ResourceLevelingDialogBox.class
+				.getResourceAsStream("usability" + suffix + ".properties"), java.nio.charset.StandardCharsets.UTF_8)) {
+			bundle.load(reader);
+		}
+		for (var reason : ResourceLevelingService.ConflictReason.values())
+			assertLabel(bundle, "leveling.conflict.", reason, suffix);
+		for (var value : ResourceLevelingService.Order.values()) assertLabel(bundle, "leveling.order.", value, suffix);
+		for (var value : ResourceLevelingService.Sensitivity.values()) assertLabel(bundle, "leveling.sensitivity.", value, suffix);
+	}
+
+	private static void assertLabel(java.util.Properties bundle, String prefix, Enum<?> value, String suffix) {
+		String key = prefix + value.name().toLowerCase(java.util.Locale.ROOT);
+		assertTrue(bundle.containsKey(key), key + " in usability" + suffix);
+		assertFalse(bundle.getProperty(key).isBlank(), key);
+		assertFalse(bundle.getProperty(key).equals(value.name()), key);
+	}
+
+	@Test
+	void comboItemsShowLabelsInsteadOfEnumNames() {
+		assertNoEnumNames("leveling.order.", ResourceLevelingService.Order.values());
+		assertNoEnumNames("leveling.sensitivity.", ResourceLevelingService.Sensitivity.values());
+	}
+
+	private static <E extends Enum<E>> void assertNoEnumNames(String prefix, E[] values) {
+		var renderer = ResourceLevelingDialogBox.<E>enumRenderer(prefix);
+		var list = new javax.swing.JList<>(values);
+		for (E value : values) {
+			var item = (javax.swing.JLabel) renderer.getListCellRendererComponent(list, value, 0, false, false);
+			assertFalse(item.getText().equals(value.name()), item.getText());
+			assertFalse(item.getText().startsWith(prefix), item.getText());
+		}
 	}
 
 	/** "First" (priority 900) and a one-day "Second" compete for one resource from the same start. */

@@ -30,6 +30,19 @@ public final class ColorLuminance {
 		return isDark(fill) ? Color.WHITE : Color.BLACK;
 	}
 
+	/** {@code text} if it reads at 4.5:1 on {@code fill}, else the nearest mix toward black or white that does. */
+	public static Color readableOn(Color fill, Color text) {
+		if (contrast(text, fill) >= 4.5)
+			return text;
+		Color end = textOn(fill);
+		for (int step = 1; step < 20; step++) {
+			Color mixed = mix(text, end, step / 20f);
+			if (contrast(mixed, fill) >= 4.5)
+				return mixed;
+		}
+		return end;
+	}
+
 	/** The WCAG contrast ratio of two colours, from 1 to 21. */
 	public static double contrast(Color first, Color second) {
 		double one = relativeLuminance(first), other = relativeLuminance(second);
