@@ -1,5 +1,7 @@
 package com.microproject.ui.frame;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -491,5 +493,151 @@ class DocumentStatusBarTest {
 
 	private static void choose(DocumentStatusBar status, boolean manual) {
 		((JRadioButtonMenuItem) status.newTaskModeMenu().getComponent(manual ? 0 : 1)).doClick(0);
+	}
+
+	/** The five views of #3142, in the order the status bar offers them. */
+	private static final java.util.List<String> VIEWS =
+		java.util.List.of("Gantt", "TaskUsageDetail", "DelegateTasks", "Resources", "Report");
+	private static final java.util.List<String> RIBBON_COMMANDS = java.util.List.of(
+		"RibbonGantt", "RibbonTaskUsageDetail", "RibbonTeamPlanner", "RibbonResources", "RibbonReport");
+
+	private static javax.swing.JToggleButton viewButton(java.awt.Container root, String viewId) {
+		for (java.awt.Component child : root.getComponents()) {
+			if (child instanceof javax.swing.JToggleButton button && ("statusBar.view." + viewId).equals(button.getName()))
+				return button;
+			if (child instanceof java.awt.Container container) {
+				javax.swing.JToggleButton found = viewButton(container, viewId);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private static java.util.Set<String> lit(DocumentStatusBar bar) {
+		java.util.Set<String> ids = new java.util.HashSet<>();
+		for (String id : VIEWS)
+			if (viewButton(bar, id).isSelected()) ids.add(id);
+		return ids;
+	}
+
+	private static void showGantt(HeadlessDocumentFixture fx) throws Exception {
+		HeadlessDocumentFixture.onEdt(() -> {
+			fx.frame.teamPlannerView = new com.microproject.ui.view.views.DockableProjectToolView(fx.project,
+				com.microproject.ui.menu.MenuActionConstants.ACTION_DELEGATE_TASKS, new javax.swing.JPanel());
+			fx.frame.activateGanttView();
+		});
+	}
+
+	private static void ribbon(HeadlessDocumentFixture fx, String commandId) throws Exception {
+		HeadlessDocumentFixture.onEdt(() -> fx.frame.getMenuManager().getToolBarFactory().getActionForId(commandId)
+			.actionPerformed(new java.awt.event.ActionEvent(new Object(), java.awt.event.ActionEvent.ACTION_PERFORMED, commandId)));
+	}
+
+	@Test
+	void eachViewButtonShowsTheViewTheRibbonShows() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			for (int i = 0; i < VIEWS.size(); i++) {
+				String id = VIEWS.get(i);
+				showGantt(fx);
+				ribbon(fx, RIBBON_COMMANDS.get(i));
+				java.util.Set<String> expected = fx.frame.activeViewIds();
+				assertTrue(expected.contains(id), id + " " + expected);
+				showGantt(fx);
+				HeadlessDocumentFixture.onEdt(() -> viewButton(fx.frame.statusBar, id).doClick(0));
+				assertEquals(expected, fx.frame.activeViewIds(), id);
+				assertEquals(java.util.Set.of(id), lit(fx.frame.statusBar), id);
+			}
+		}
+	}
+
+	@Test
+	void theViewButtonHighlightFollowsTheRibbon() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			showGantt(fx);
+			assertEquals(java.util.Set.of("Gantt"), lit(fx.frame.statusBar));
+			for (int i = VIEWS.size() - 1; i >= 0; i--) {
+				ribbon(fx, RIBBON_COMMANDS.get(i));
+				assertEquals(java.util.Set.of(VIEWS.get(i)), lit(fx.frame.statusBar), VIEWS.get(i));
+			}
+			ribbon(fx, "RibbonNetwork");
+			assertEquals(java.util.Set.of(), lit(fx.frame.statusBar));
+		}
+	}
+
+	@Test
+	void aLongWarningIsCutShortBesideTheViewButtonsAndKeptInTheTooltip() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			showGantt(fx);
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentStatusBar bar = fx.frame.statusBar;
+				String warning = "The linked project could not be opened. ".repeat(10).trim();
+				javax.swing.JLabel message = bar.historyFeedbackLabel();
+				bar.setMessage("short");
+				layout(bar, 700);
+				int left = message.getX();
+				assertNull(message.getToolTipText(), "a message that fits needs no tooltip");
+				bar.setMessage(warning);
+				layout(bar, 700);
+				assertEquals(left, message.getX(), "the left items keep their place");
+				assertTrue(message.getWidth() > 0 && message.getY() >= 0 && message.getY() < bar.items().getHeight(),
+					"the warning stays on the one row " + message.getBounds());
+				assertEquals(warning, message.getToolTipText());
+				java.awt.Rectangle text = javax.swing.SwingUtilities.convertRectangle(bar.items(), message.getBounds(), bar);
+				for (String id : VIEWS) {
+					javax.swing.JToggleButton button = viewButton(bar, id);
+					java.awt.Rectangle bounds = javax.swing.SwingUtilities.convertRectangle(button.getParent(),
+						button.getBounds(), bar);
+					assertTrue(bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= bar.getWidth(), id + bounds);
+					assertFalse(bounds.intersects(text), id);
+					assertTrue(bar.items().getX() + bar.items().getWidth() <= bounds.x, id);
+				}
+				// Narrower still, the other texts give way too, so nothing runs under the buttons.
+				layout(bar, 620);
+				assertTrue(message.getX() + message.getWidth() <= bar.items().getWidth(),
+					message.getBounds() + " " + bar.items().getWidth());
+			});
+		}
+	}
+
+	private static void layout(java.awt.Container root, int width) {
+		root.setSize(width, root.getPreferredSize().height);
+		layoutTree(root);
+	}
+
+	private static void layoutTree(java.awt.Component component) {
+		component.doLayout();
+		if (component instanceof java.awt.Container container)
+			for (java.awt.Component child : container.getComponents()) layoutTree(child);
+	}
+
+	@Test
+	void viewButtonsAreNamedInEnglishAndJapaneseAndWorkFromTheKeyboard() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			showGantt(fx);
+			java.util.List<String> keys = java.util.List.of("RibbonGantt.text", "RibbonTaskUsageDetail.text",
+				"RibbonTeamPlanner.text", "RibbonResourceViews.text", "RibbonReport.text");
+			HeadlessDocumentFixture.onEdt(() -> {
+				for (int i = 0; i < VIEWS.size(); i++) {
+					javax.swing.JToggleButton button = viewButton(fx.frame.statusBar, VIEWS.get(i));
+					String name = com.microproject.ui.menu.MenuManager.getMenuString(keys.get(i));
+					assertEquals(name, button.getToolTipText());
+					assertEquals(name, button.getAccessibleContext().getAccessibleName());
+					assertTrue(button.isFocusable() && button.getIcon() != null);
+					for (java.util.Locale locale : java.util.List.of(java.util.Locale.ROOT, java.util.Locale.JAPANESE))
+						assertFalse(java.util.ResourceBundle.getBundle("com.microproject.ui.menu.menu", locale,
+							java.util.ResourceBundle.Control.getNoFallbackControl(
+								java.util.ResourceBundle.Control.FORMAT_PROPERTIES)).getString(keys.get(i)).isBlank());
+					for (int key : new int[] { java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT,
+							java.awt.event.KeyEvent.VK_ENTER })
+						assertNotNull(button.getActionMap().get(button.getInputMap().get(
+							javax.swing.KeyStroke.getKeyStroke(key, 0))), VIEWS.get(i) + " " + key);
+				}
+				javax.swing.JToggleButton usage = viewButton(fx.frame.statusBar, "TaskUsageDetail");
+				usage.getActionMap().get(usage.getInputMap().get(
+					javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0)))
+					.actionPerformed(new java.awt.event.ActionEvent(usage, java.awt.event.ActionEvent.ACTION_PERFORMED, "enter"));
+				assertEquals(java.util.Set.of("TaskUsageDetail"), fx.frame.activeViewIds());
+			});
+		}
 	}
 }
