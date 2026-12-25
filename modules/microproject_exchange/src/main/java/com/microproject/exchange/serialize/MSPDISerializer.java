@@ -1313,8 +1313,9 @@ public class MSPDISerializer {
 		return result;
 	}
 
+	/** MSPDI dates are written to the second, so a written row is matched to its source at that precision (#3248). */
 	private static String workIntervalKey(long start, long finish) {
-		return start + ":" + finish;
+		return Math.floorDiv(start, 1000L) + ":" + Math.floorDiv(finish, 1000L);
 	}
 
 	private static org.w3c.dom.Element findAssignment(org.w3c.dom.NodeList assignments, String namespace,
