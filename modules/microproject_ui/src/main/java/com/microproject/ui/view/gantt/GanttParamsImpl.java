@@ -54,20 +54,10 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 	protected Rectangle printBounds;
 	protected boolean rightPartVisible=true,leftPartVisible=true;
 	protected int rowHeight;
-	private boolean baselineVisible = true;
 	private transient Project baselineProject;
-	protected boolean gridLinesVisible = Gantt.DEFAULT_GRID_LINES_VISIBLE;
 	protected Color gridLineColor; // null = follow the current theme
-	protected boolean timescaleMajorLineVisible;
-	protected boolean timescaleMinorLineVisible;
-	protected boolean nonWorkingBoundaryVisible;
-	protected int timescaleMajorLineStyle;
-	protected int timescaleMinorLineStyle = 7;
-	protected int nonWorkingBoundaryStyle = 7;
-	protected int currentDateLineStyle = 7;
-	protected Color timescaleMajorLineColor;
-	protected Color timescaleMinorLineColor;
-	protected Color nonWorkingBoundaryColor;
+	/** Null only after deserialisation. */
+	private transient GanttViewSettings viewSettings = GanttViewSettings.DEFAULT;
 
 	public GanttParamsImpl(){
 		configuration = GraphicConfiguration.getInstance();
@@ -192,12 +182,18 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 			}
 		}
 
-	public boolean isGridLinesVisible() {
-		return gridLinesVisible;
+	@Override
+	public GanttViewSettings getViewSettings() {
+		return viewSettings == null ? GanttViewSettings.DEFAULT : viewSettings;
+	}
+	public void setViewSettings(GanttViewSettings settings) {
+		viewSettings = java.util.Objects.requireNonNull(settings);
 	}
 
+	@Override
+	public boolean isGridLinesVisible() { return getViewSettings().gridLinesVisible(); }
 	public void setGridLinesVisible(boolean visible) {
-		this.gridLinesVisible = visible;
+		viewSettings = getViewSettings().withGridLinesVisible(visible);
 	}
 
 	public Color getGridLineColor() {
@@ -207,30 +203,10 @@ public class GanttParamsImpl implements GanttParams, Serializable,Cloneable {
 	public void setGridLineColor(Color color) {
 		this.gridLineColor = color;
 	}
-	public int getCurrentDateLineStyle() { return currentDateLineStyle; }
-	public void setCurrentDateLineStyle(int style) { currentDateLineStyle = style; }
-	public boolean isTimescaleMajorLineVisible() { return timescaleMajorLineVisible; }
-	public void setTimescaleMajorLineVisible(boolean visible) { timescaleMajorLineVisible = visible; }
-	public boolean isTimescaleMinorLineVisible() { return timescaleMinorLineVisible; }
-	public void setTimescaleMinorLineVisible(boolean visible) { timescaleMinorLineVisible = visible; }
-	public boolean isNonWorkingBoundaryVisible() { return nonWorkingBoundaryVisible; }
-	public void setNonWorkingBoundaryVisible(boolean visible) { nonWorkingBoundaryVisible = visible; }
-	public int getTimescaleMajorLineStyle() { return timescaleMajorLineStyle; }
-	public void setTimescaleMajorLineStyle(int style) { timescaleMajorLineStyle = style; }
-	public int getTimescaleMinorLineStyle() { return timescaleMinorLineStyle; }
-	public void setTimescaleMinorLineStyle(int style) { timescaleMinorLineStyle = style; }
-	public int getNonWorkingBoundaryStyle() { return nonWorkingBoundaryStyle; }
-	public void setNonWorkingBoundaryStyle(int style) { nonWorkingBoundaryStyle = style; }
-	public Color getTimescaleMajorLineColor() { return timescaleMajorLineColor; }
-	public void setTimescaleMajorLineColor(Color color) { timescaleMajorLineColor = color; }
-	public Color getTimescaleMinorLineColor() { return timescaleMinorLineColor; }
-	public void setTimescaleMinorLineColor(Color color) { timescaleMinorLineColor = color; }
-	public Color getNonWorkingBoundaryColor() { return nonWorkingBoundaryColor; }
-	public void setNonWorkingBoundaryColor(Color color) { nonWorkingBoundaryColor = color; }
 
-	@Override
-	public boolean isBaselineVisible() { return baselineVisible; }
-	public void setBaselineVisible(boolean visible) { baselineVisible = visible; }
+	public void setBaselineVisible(boolean visible) {
+		viewSettings = getViewSettings().withBaselineVisible(visible);
+	}
 	@Override
 	public Project getBaselineProject() { return baselineProject; }
 	public void setBaselineProject(Project project) { baselineProject = project; }
