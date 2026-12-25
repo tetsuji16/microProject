@@ -1,3 +1,2 @@
 # Defects that an open issue covers: variant, screen, kind, text, issue. "*" stands for everything in its column.
 # Remove the line when the issue is fixed.
-*	dialog-update-task	cut	Development of the import and export functions for older files	#3181
