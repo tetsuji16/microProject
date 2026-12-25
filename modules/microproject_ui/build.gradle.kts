@@ -78,6 +78,7 @@ tasks.test {
     // hosted Linux (#2201), macOS (#2227) and Windows (#2353), and on local machines.
     // Keep application, daemon and GUI workers unchanged.
     maxHeapSize = "768m"
+    jvmArgs("-XX:OnOutOfMemoryError=mkdir -p build/reports/tests/test; jcmd %p GC.class_histogram > build/reports/tests/test/oom-histogram.txt; jcmd %p VM.classloader_stats > build/reports/tests/test/oom-loaders.txt")
     val ciRunnerOs = providers.environmentVariable("RUNNER_OS").orNull
     val runEnvironment = if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" && ciRunnerOs != null) "$ciRunnerOs CI" else "local"
     val heapMessage = "$runEnvironment UI unit-test worker max heap: $maxHeapSize"
