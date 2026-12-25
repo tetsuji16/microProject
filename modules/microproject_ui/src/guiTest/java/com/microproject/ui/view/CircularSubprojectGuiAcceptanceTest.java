@@ -34,6 +34,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.i18n.Messages;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.model.resource.ResourcePool;
@@ -73,7 +74,7 @@ class CircularSubprojectGuiAcceptanceTest {
 		assertFalse(completed.get(), "circular insertion returned before warning the user");
 		Dialog dialog = findCycleDialog();
 		String message = dialogText(dialog);
-		assertTrue(message.contains("circular master/subproject reference"), message);
+		assertTrue(message.contains(Messages.format("Message.circularSubprojectChain", "")), message);
 		assertTrue(message.contains("Cycle master -> Cycle candidate -> Cycle master"), message);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
