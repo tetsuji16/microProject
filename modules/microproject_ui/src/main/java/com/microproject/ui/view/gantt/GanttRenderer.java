@@ -1209,7 +1209,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		return maxY >= clipMinY && minY <= clipMaxY;
 	}
 
-	private static long rowTop(RowHeights rowHeights, int row) {
+	static long rowTop(RowHeights rowHeights, int row) {
 		int count = rowHeights.getRowCount();
 		int defaultHeight = rowHeights.getDefaultHeight();
 		if (row < 0)
@@ -1683,7 +1683,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			paintAnnotation(g2,node,projection);
 		}
 		paintProgressLine(g2,projection);
-		GanttDrawingLayer.paint(g2, ((GanttParams) graphInfo).getCoord(), projection,
+		GanttDrawingLayer.paint(g2, ((GanttParams) graphInfo).getCoord(), rowHeights, projection,
 				((GanttParams) graphInfo).getDrawingPreviewId(), ((GanttParams) graphInfo).getDrawingPreviewDelta());
 
 		if (visibleBounds!=null) g2.setClip(savedClip);

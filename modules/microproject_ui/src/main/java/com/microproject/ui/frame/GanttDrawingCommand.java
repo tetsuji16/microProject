@@ -59,8 +59,11 @@ final class GanttDrawingCommand {
 			if (!initial.equals(target(manager))) return;
 			initial.chart().armDrawingGesture(kind == GanttDrawing.Kind.LINE, bounds -> {
 				if (!initial.equals(target(manager)) || initial.project().getMutationState().revision() != rev) return;
-				double offset = bounds.x - initial.chart().getCoord().toX(initial.task().getStart());
-				if (!Double.isFinite(offset)) return;
+				var origin = initial.chart().drawingOrigin(initial.task().getUniqueId(), GanttDrawing.AnchorSide.START);
+				if (origin == null) return;
+				// Offsets from the anchor, taken while the chart still looks the way the shape was dragged.
+				var offset = new java.awt.geom.Point2D.Double(bounds.x - origin.getX(), bounds.y - origin.getY());
+				if (!Double.isFinite(offset.x) || !Double.isFinite(offset.y)) return;
 				var frame = manager.getCurrentFrame();
 				if (kind == GanttDrawing.Kind.TEXT_BOX)
 					initial.chart().editDrawingText(bounds, LINE_COLOR, FILL_COLOR, manager.getMenuManager().getString("RibbonDrawTextBox.prompt"),
@@ -200,11 +203,10 @@ final class GanttDrawingCommand {
 				markApplied.run(); store.remove(project, chosen.id());
 			} else {
 				var chart = now.chart();
-				double top = chart.getRowHeights().yOf(now.row()) + 2;
 				double height = Math.max(4, Math.min(16, chart.getRowHeights().heightOf(now.row()) - 4));
 				markApplied.run();
 				project.getGanttDrawings().add(project, GanttDrawing.Kind.RECTANGLE, now.task().getUniqueId(),
-						GanttDrawing.AnchorSide.END, 6, top, 40, height, LINE_COLOR, FILL_COLOR, "");
+						GanttDrawing.AnchorSide.END, 6, 2, 40, height, LINE_COLOR, FILL_COLOR, "");
 			}
 			project.setDirty(true);
 			return true;
@@ -218,7 +220,7 @@ final class GanttDrawingCommand {
 		}
 	}
 	/** Adds one drawing as one undoable edit. The selection may have moved on while a text was typed, so it is not consulted. */
-	private static void addDrawing(GraphicManager manager, DocumentFrame frame, Target drawn, GanttDrawing.Kind kind, double offset,
+	private static void addDrawing(GraphicManager manager, DocumentFrame frame, Target drawn, GanttDrawing.Kind kind, java.awt.geom.Point2D offset,
 			java.awt.Rectangle bounds, String text) {
 		var p = drawn.project();
 		var selection = DocumentFrame.SelectionSnapshot.capture(frame.getActiveSpreadSheet(), java.util.List.of());
@@ -228,7 +230,7 @@ final class GanttDrawingCommand {
 					|| drawn.task().isReadOnly() || p.findByUniqueId(task) != drawn.task()) return false;
 			markApplied.run();
 			p.getGanttDrawings().add(p, kind, task, GanttDrawing.AnchorSide.START,
-					offset, bounds.y, bounds.width, bounds.height, LINE_COLOR, FILL_COLOR, text);
+					offset.getX(), offset.getY(), bounds.width, bounds.height, LINE_COLOR, FILL_COLOR, text);
 			p.setDirty(true);
 			return true;
 		});
