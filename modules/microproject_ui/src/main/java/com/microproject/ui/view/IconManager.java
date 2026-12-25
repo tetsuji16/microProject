@@ -36,16 +36,22 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
 import javax.swing.ImageIcon;
+import javax.swing.UIManager;
 
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.microproject.util.ClassLoaderUtils;
@@ -67,9 +73,20 @@ public class IconManager {
 	 * little contrast, so they are remapped to the ribbon icon ink; the light theme keeps the
 	 * intended colour of every asset. The ink is read from the asset itself, so a new glyph
 	 * needs no registration here.
+	 * <p>
+	 * A glyph of several colours keeps its hues: each colour that is too dark for the dark
+	 * ribbon, at rest or hovered, is mixed with white just far enough to be read there. Dark
+	 * lines drawn on a light fill are left alone, because the fill carries them.
 	 */
 	private static final double MINIMUM_RIBBON_INK_CONTRAST = 3.0;
 	private static final Pattern SVG_COLOUR = Pattern.compile("#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\\b");
+	/** Rendering size at which the parts of a glyph of several colours are told apart. */
+	private static final int SAMPLE_SIZE = 64;
+	/** A part this small is anti-aliasing where two colours meet, not a line. */
+	private static final int SMALLEST_SUNKEN_PART = 24;
+	/** A dark part reads as it is when this share of its edge lies against something lighter. */
+	private static final double BACKED_EDGE_SHARE = 0.35;
+	private static final Map<String, Set<Integer>> SUNKEN_COLOURS = new ConcurrentHashMap<>(64);
 	private static final Map<String, Integer> MONOCHROME_INKS = new ConcurrentHashMap<>(256);
 
 	/** Drops cached icons so theme-dependent rendering is rebuilt after a theme switch. */
@@ -78,6 +95,7 @@ public class IconManager {
 			icons.clear();
 		}
 		ribbonIcons.clear();
+		SUNKEN_COLOURS.clear();
 	}
 
 	public static int cachedIconCount() {
@@ -286,7 +304,7 @@ public class IconManager {
 				svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(IconManager::treeExpanderInk));
 			// Toolbars and popup menus borrow ribbon glyphs, so they follow the same dark-theme ink.
 			if (icon != null && url.getPath().contains("/images/ribbon/"))
-				icon = applyRibbonInk(icon, url);
+				icon = applyRibbonInk(icon, url, true);
 			if (icon == null)
 				icon = createImageIcon(url);
 			if (icon == null || icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {
@@ -355,27 +373,39 @@ public class IconManager {
 		if (iconName == null)
 			return null;
 		RibbonIconKey cacheKey = new RibbonIconKey(iconName, width, height);
-		return ribbonIcons.computeIfAbsent(cacheKey, key -> {
-			URL preferredUrl = width == height ? getSizeSpecificRibbonResource(iconName, width) : null;
-			if (preferredUrl == null)
-				preferredUrl = getIconResourceWithExtension(iconName, ".svg");
-			URL fallbackUrl = getIconResourceWithExtension(iconName, null);
-			ImageIcon vectorIcon = createScalableIcon(preferredUrl, width, height);
-			if (vectorIcon != null)
-				return applyRibbonInk(vectorIcon, preferredUrl);
-			BufferedImage image = createRibbonImage(preferredUrl, width, height);
-			if (image == null)
-				image = createRibbonImage(fallbackUrl, width, height);
-			return image == null ? null : applyRibbonInk(new ImageIcon(image), preferredUrl != null ? preferredUrl : fallbackUrl);
-		});
+		return ribbonIcons.computeIfAbsent(cacheKey, key -> createRibbonIcon(iconName, width, height, true));
 	}
 
-	/** Maps the light-only ink of a monochrome glyph to the dark ribbon icon ink. */
-	private static ImageIcon applyRibbonInk(ImageIcon icon, URL resource) {
+	private static ImageIcon createRibbonIcon(String iconName, int width, int height, boolean liftDarkColours) {
+		URL preferredUrl = width == height ? getSizeSpecificRibbonResource(iconName, width) : null;
+		if (preferredUrl == null)
+			preferredUrl = getIconResourceWithExtension(iconName, ".svg");
+		URL fallbackUrl = getIconResourceWithExtension(iconName, null);
+		ImageIcon vectorIcon = createScalableIcon(preferredUrl, width, height);
+		if (vectorIcon != null)
+			return applyRibbonInk(vectorIcon, preferredUrl, liftDarkColours);
+		BufferedImage image = createRibbonImage(preferredUrl, width, height);
+		if (image == null)
+			image = createRibbonImage(fallbackUrl, width, height);
+		return image == null ? null : applyRibbonInk(new ImageIcon(image), preferredUrl != null ? preferredUrl : fallbackUrl,
+			liftDarkColours);
+	}
+
+	/** Maps the light-only inks of a glyph to colours that can be read on the dark ribbon. */
+	private static ImageIcon applyRibbonInk(ImageIcon icon, URL resource, boolean liftDarkColours) {
 		if (!FlatUiSupport.isDarkTheme())
 			return icon;
 		int sourceInk = monochromeInkOf(resource);
-		if (sourceInk < 0 || ribbonContrast(sourceInk) >= MINIMUM_RIBBON_INK_CONTRAST)
+		if (sourceInk < 0) {
+			if (liftDarkColours && icon instanceof FlatSVGIcon svgIcon) {
+				Set<Integer> sunken = sunkenColoursOf(resource);
+				if (!sunken.isEmpty())
+					svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(source -> source != null
+						&& sunken.contains(source.getRGB() & 0xFFFFFF) ? liftForRibbon(source) : source));
+			}
+			return icon;
+		}
+		if (ribbonContrast(sourceInk) >= MINIMUM_RIBBON_INK_CONTRAST)
 			return icon;
 		// These glyphs are monochrome; keep their neutral ink instead of introducing a hue.
 		Color ribbonInk = FlatUiSupport.ribbonIconColor();
@@ -395,6 +425,90 @@ public class IconManager {
 			}
 		}
 		return new ImageIcon(image);
+	}
+
+	/**
+	 * The declared colours of the asset that form a part too dark for the ribbon and not drawn on
+	 * something lighter. The answer depends on the theme, so it is dropped with the icon caches.
+	 */
+	private static Set<Integer> sunkenColoursOf(URL resource) {
+		return SUNKEN_COLOURS.computeIfAbsent(resource.toExternalForm(), key -> {
+			FlatSVGIcon glyph = createScalableIcon(resource, SAMPLE_SIZE, SAMPLE_SIZE) instanceof FlatSVGIcon svg ? svg : null;
+			if (glyph == null)
+				return Set.of();
+			BufferedImage image = new BufferedImage(SAMPLE_SIZE, SAMPLE_SIZE, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D graphics = image.createGraphics();
+			glyph.paintIcon(null, graphics, 0, 0);
+			graphics.dispose();
+			return sunkenColours(image);
+		});
+	}
+
+	private static Set<Integer> sunkenColours(BufferedImage image) {
+		Set<Integer> result = new HashSet<>();
+		boolean[] seen = new boolean[SAMPLE_SIZE * SAMPLE_SIZE];
+		int[][] steps = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		for (int start = 0; start < seen.length; start++) {
+			if (seen[start] || !sunken(image, start % SAMPLE_SIZE, start / SAMPLE_SIZE))
+				continue;
+			seen[start] = true;
+			Deque<Integer> queue = new ArrayDeque<>(List.of(start));
+			Set<Integer> colours = new HashSet<>();
+			int area = 0;
+			int edge = 0;
+			int backed = 0;
+			while (!queue.isEmpty()) {
+				int at = queue.pop();
+				int x = at % SAMPLE_SIZE;
+				int y = at / SAMPLE_SIZE;
+				area++;
+				colours.add(image.getRGB(x, y) & 0xFFFFFF);
+				for (int[] step : steps) {
+					if (sunken(image, x + step[0], y + step[1])) {
+						int next = at + step[0] + step[1] * SAMPLE_SIZE;
+						if (!seen[next]) {
+							seen[next] = true;
+							queue.add(next);
+						}
+						continue;
+					}
+					edge++;
+					// Two pixels out, past the anti-aliased rim, lies what the edge is drawn on.
+					if (lighterBacking(image, x + 2 * step[0], y + 2 * step[1]))
+						backed++;
+				}
+			}
+			if (area >= SMALLEST_SUNKEN_PART && backed < edge * BACKED_EDGE_SHARE)
+				result.addAll(colours);
+		}
+		return result;
+	}
+
+	private static boolean sunken(BufferedImage image, int x, int y) {
+		if (x < 0 || y < 0 || x >= SAMPLE_SIZE || y >= SAMPLE_SIZE)
+			return false;
+		int argb = image.getRGB(x, y);
+		return (argb >>> 24) >= 200 && ribbonContrast(argb & 0xFFFFFF) < MINIMUM_RIBBON_INK_CONTRAST;
+	}
+
+	private static boolean lighterBacking(BufferedImage image, int x, int y) {
+		if (x < 0 || y < 0 || x >= SAMPLE_SIZE || y >= SAMPLE_SIZE)
+			return false;
+		int argb = image.getRGB(x, y);
+		return (argb >>> 24) >= 200 && ribbonContrast(argb & 0xFFFFFF) >= MINIMUM_RIBBON_INK_CONTRAST;
+	}
+
+	private static Color liftForRibbon(Color source) {
+		if (source == null || ribbonContrast(source.getRGB() & 0xFFFFFF) >= MINIMUM_RIBBON_INK_CONTRAST)
+			return source;
+		Color lifted = source;
+		for (int step = 1; step <= 20 && ribbonContrast(lifted.getRGB() & 0xFFFFFF) < MINIMUM_RIBBON_INK_CONTRAST; step++) {
+			double white = step / 20.0;
+			lifted = new Color((int) Math.round(source.getRed() + (255 - source.getRed()) * white),
+				(int) Math.round(source.getGreen() + (255 - source.getGreen()) * white),
+				(int) Math.round(source.getBlue() + (255 - source.getBlue()) * white), source.getAlpha());
+		}
+		return lifted;
 	}
 
 	/**
@@ -467,10 +581,18 @@ public class IconManager {
 		return Integer.parseInt(value, 16);
 	}
 
+	/** The lower of the contrasts on the ribbon at rest and under the pointer. */
 	private static double ribbonContrast(int rgb) {
-		double ink = ColorLuminance.relativeLuminance(new Color(rgb));
-		double surface = ColorLuminance.relativeLuminance(FlatUiSupport.ribbonSurfaceColor());
-		return (Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05);
+		Color ink = new Color(rgb);
+		double rest = contrast(ink, FlatUiSupport.ribbonSurfaceColor());
+		Color hover = UIManager.getColor("MicroProject.ribbonCommandHoverBackground");
+		return hover == null ? rest : Math.min(rest, contrast(ink, hover));
+	}
+
+	private static double contrast(Color left, Color right) {
+		double a = ColorLuminance.relativeLuminance(left);
+		double b = ColorLuminance.relativeLuminance(right);
+		return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 	}
 
 	private static boolean isInk(Color color, int ink) {
@@ -494,7 +616,11 @@ public class IconManager {
 	public static ImageIcon getRibbonIconDisabled(String name, int width, int height) {
 		if (name == null || width <= 0 || height <= 0)
 			return null;
-		ImageIcon source = getRibbonIcon(name, width, height);
+		String iconName = getConfiguredIconName(name);
+		if (iconName == null)
+			return null;
+		// The faded state is derived from the asset's own colours, not from the lifted ones.
+		ImageIcon source = createRibbonIcon(iconName, width, height, false);
 		if (source instanceof FlatSVGIcon svgIcon)
 			return new ScalableRibbonStateIcon(svgIcon, null);
 		BufferedImage image = source == null ? null : toBufferedImage(source.getImage());

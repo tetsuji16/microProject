@@ -241,7 +241,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	long duration;
 	boolean forward = true;
 	int priority = 500;
+	/** The current date that the user chose; 0 while the project follows today. */
 	long currentDate = 0;
+	private transient java.time.Clock currentDateClock;
 	private Map<String, Object> extraFields = null;
 	/** Project-scoped report definitions persisted with native project files. */
 	private Map<String, String> customReportPresets = new LinkedHashMap<>();
@@ -2942,11 +2944,23 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public boolean isReadOnlyFinishDate(FieldContext fieldContext) {
 		return getSchedulingAlgorithm() == null || getSchedulingAlgorithm().isForward();
 	}
+	/** The current date of the project: the chosen one, or else today, as in Microsoft Project. */
 	public final long getCurrentDate() {
-		return currentDate;
+		return currentDate != 0 ? currentDate : today();
 	}
+	/**
+	 * Today's date is not stored: choosing it, or writing the shown default back (an unchanged dialog field, an
+	 * undo), lets the project keep following today.
+	 */
 	public final void setCurrentDate(long currentDate) {
-		this.currentDate = currentDate;
+		this.currentDate = DateTime.dayFloor(currentDate) == today() ? 0 : currentDate;
+	}
+	/** Replaces the clock that tells today's date, for tests. */
+	public final void setCurrentDateClock(java.time.Clock clock) {
+		currentDateClock = clock;
+	}
+	private long today() {
+		return currentDateClock == null ? DateTime.midnightToday() : DateTime.midnightToday(currentDateClock);
 	}
 
 	public long getBaselineStart(int numBaseline) {

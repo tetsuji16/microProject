@@ -48,16 +48,16 @@ class BackstageSaveAsAndExportPageTest {
 			Map.entry("FileBackstage.saveAs.recentFolders", "Recent folders"),
 			Map.entry("FileBackstage.saveAs.empty", "No recent folders"),
 			Map.entry("FileBackstage.saveAs.description", "Choose a folder to save this project in."),
-			Map.entry("FileBackstage.saveAs.mpo", "MicroProject file (*.mpo)"),
+			Map.entry("FileBackstage.saveAs.mpo", "microProject file (*.mpo)"),
 			Map.entry("FileBackstage.saveAs.otherFormat", "Other file formats..."),
-			Map.entry("FileBackstage.export.pdfDocument", "Create PDF/XPS document"),
+			Map.entry("FileBackstage.export.pdfDocument", "Create PDF document"),
 			Map.entry("FileBackstage.export.changeType", "Change file type"),
-			Map.entry("FileBackstage.export.pdfDescription", "Create a PDF or XPS document of the current view."),
+			Map.entry("FileBackstage.export.pdfDescription", "Create a PDF document of the current view."),
 			Map.entry("FileBackstage.export.changeTypeDescription", "Save the current project in another file format."),
 			Map.entry("FileBackstage.export.description.RibbonPDF", "PDF document of the current view"),
 			Map.entry("FileBackstage.export.description.RibbonExportProject", "Export the project to another file format"),
 			Map.entry("FileBackstage.export.description.RibbonImportProject", "Open a project saved in another file format"),
-			Map.entry("FileBackstage.export.pdfAction", "Create PDF/XPS..."),
+			Map.entry("FileBackstage.export.pdfAction", "Create PDF..."),
 			Map.entry("FileBackstage.export.exportAction", "Change file type..."),
 			Map.entry("FileBackstage.export.importAction", "Open other format..."));
 
@@ -122,7 +122,7 @@ class BackstageSaveAsAndExportPageTest {
 		BackstageExportPage page = new BackstageExportPage(command("RibbonPDF"),
 				command("RibbonExportProject"), command("RibbonImportProject"), BackstageSaveAsAndExportPageTest::label);
 		List<String> texts = texts(page);
-		assertTrue(texts.contains("Create PDF/XPS document"), texts.toString());
+		assertTrue(texts.contains("Create PDF document"), texts.toString());
 		assertTrue(texts.contains("Change file type"), texts.toString());
 		for (String id : List.of("RibbonPDF", "RibbonExportProject", "RibbonImportProject"))
 			assertNotNull(named(page, "officeBackstageCommand-" + id), "missing export command " + id);

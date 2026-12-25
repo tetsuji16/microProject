@@ -279,7 +279,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	static String summaryText(int taskCount, double totalCost, long totalWorkMillis, DurationDefaults defaults) {
 		String cost = Money.formatCurrency(totalCost, false);
 		String work = DurationFormat.formatWork(totalWorkMillis, defaults);
-		return taskCount + " tasks  |  Cost: " + cost + "  |  Work: " + work;
+		return java.text.MessageFormat.format(t("customReport.summary"), taskCount, cost, work);
 	}
 
 	private ReportModel generate() {
