@@ -40,6 +40,9 @@ import com.microproject.model.resource.BookingType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
+import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 
@@ -178,6 +181,74 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		} finally {
 			ResourceLevelingDialogBox.clearConfirmation = previous;
 		}
+	}
+
+	@Test
+	@GuiJourney(InputMechanism.DIALOG_ROW_JUMP)
+	void keyboardJumpsFromAnUnresolvedRowToTheResourceSheet() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("reveal-resource-gui", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		// A scripted resource is listed in the resource sheet; priority 1000 keeps the conflict unresolved.
+		var resource = pool.createScriptedResource();
+		resource.setName("Shared resource");
+		for (String name : new String[] { "Conflict A", "Conflict B" }) {
+			NormalTask task = task(project, name, 1L);
+			task.setPriority(1000);
+			AssignmentService.getInstance().newAssignment(task, resource, 1.0, 0L,
+				ResourceLevelingDialogGuiAcceptanceTest.class);
+		}
+		project.recalculate();
+		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+			ResourceLevelingDialogBox dialog = openDialog(project, app.window());
+			AtomicReference<JTable> unresolved = new AtomicReference<>();
+			SwingUtilities.invokeAndWait(() -> unresolved.set(findUnresolved(dialog).table));
+			AbstractButton show = findButton(dialog, UsabilityStrings.text("leveling.showResource"));
+			Robot robot = app.robot();
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(!show.isEnabled(), "no row is selected yet");
+				unresolved.get().requestFocusInWindow();
+			});
+			GuiAcceptanceSupport.await(() -> onEdt(unresolved.get()::isFocusOwner), "unresolved table did not take focus");
+			press(robot, java.awt.event.KeyEvent.VK_DOWN);
+			GuiAcceptanceSupport.await(() -> onEdt(show::isEnabled), "selecting a row did not enable the jump");
+			for (int step = 0; step < 4 && !onEdt(show::isFocusOwner); step++) press(robot, java.awt.event.KeyEvent.VK_TAB);
+			assertTrue(onEdt(show::isFocusOwner), "Tab did not reach the button");
+			press(robot, java.awt.event.KeyEvent.VK_SPACE);
+			GuiAcceptanceSupport.await(() -> !onEdt(dialog::isShowing), "the dialog stayed open");
+			SwingUtilities.invokeAndWait(() -> {
+				var sheet = app.manager().getCurrentFrame().getTopSpreadSheet();
+				int expected = sheet.taskNodeToViewRow(project.getResourceModel().search(resource));
+				assertTrue(expected >= 0, "the resource sheet must be the active view");
+				org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] { expected }, sheet.getSelectedRows());
+			});
+		}
+	}
+
+	private static void press(Robot robot, int key) {
+		robot.keyPress(key);
+		robot.keyRelease(key);
+		robot.waitForIdle();
+	}
+
+	private static boolean onEdt(java.util.function.BooleanSupplier condition) {
+		boolean[] result = new boolean[1];
+		runOnEdt(() -> result[0] = condition.getAsBoolean());
+		return result[0];
+	}
+
+	private static ResourceLevelingDialogBox.UnresolvedPanel findUnresolved(java.awt.Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof ResourceLevelingDialogBox.UnresolvedPanel panel) return panel;
+			if (child instanceof java.awt.Container nested) {
+				var panel = findUnresolved(nested);
+				if (panel != null) return panel;
+			}
+		}
+		return null;
 	}
 
 	private static ResourceLevelingDialogBox.ResultText findResult(java.awt.Container parent) {

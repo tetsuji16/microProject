@@ -13,12 +13,9 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
-import java.beans.PropertyChangeListener;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -28,9 +25,7 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JToggleButton;
-import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
-import javax.swing.SwingUtilities;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
@@ -52,18 +47,10 @@ final class ViewBar extends JPanel {
 	private final transient DocumentFrame frame;
 	private final transient MenuManager menus;
 	private final transient ViewBarVisibility visibility;
-	private final List<JToggleButton> buttons = new ArrayList<>();
+	private final transient ViewButtons views;
 	private final JPanel column = new JPanel();
 	private final JScrollPane scroll;
-	private final transient Runnable viewListener = this::refresh;
 	private final transient Runnable visibilityListener = this::followVisibility;
-	/*
-	 * A view switch disables every document Action and enables it again at once. Following each
-	 * step would disable the focused button and move the keyboard focus, so only the result is read.
-	 */
-	private final transient PropertyChangeListener enabledListener = event -> {
-		if ("enabled".equals(event.getPropertyName())) SwingUtilities.invokeLater(this::refresh);
-	};
 
 	ViewBar(DocumentFrame frame, MenuManager menus, ViewBarVisibility visibility) {
 		super(new BorderLayout());
@@ -76,9 +63,16 @@ final class ViewBar extends JPanel {
 		column.setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
 		JPopupMenu popup = createPopup();
 		column.setComponentPopupMenu(popup);
-		for (ViewCatalog.Entry entry : ViewCatalog.viewBar()) {
-			JToggleButton button = createButton(entry);
-			buttons.add(button);
+		views = new ViewButtons(frame, menus, ViewCatalog.viewBar(), "viewBar.",
+				ICON_SIZE, BUTTON_WIDTH, BUTTON_HEIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN);
+		for (JToggleButton button : views.buttons()) {
+			button.setAlignmentX(CENTER_ALIGNMENT);
+			button.setInheritsPopupMenu(true);
+			button.addFocusListener(new FocusAdapter() {
+				@Override public void focusGained(FocusEvent event) {
+					column.scrollRectToVisible(button.getBounds());
+				}
+			});
 			column.add(button);
 			column.add(Box.createVerticalStrut(UIScale.scale(2)));
 		}
@@ -100,77 +94,13 @@ final class ViewBar extends JPanel {
 				revalidate();
 			}
 		});
-		for (ViewCatalog.Entry entry : ViewCatalog.viewBar()) {
-			Action action = entry.action(menus);
-			if (action != null) action.addPropertyChangeListener(enabledListener);
-		}
-		frame.addViewChangeListener(viewListener);
 		visibility.addListener(visibilityListener);
 		setVisible(visibility.isVisible());
-		refresh();
-	}
-
-	private JToggleButton createButton(ViewCatalog.Entry entry) {
-		JToggleButton button = new JToggleButton();
-		button.setName("viewBar." + entry.viewId());
-		String name = entry.name();
-		button.setToolTipText(name);
-		button.getAccessibleContext().setAccessibleName(name);
-		int size = UIScale.scale(ICON_SIZE);
-		button.setIcon(entry.icon(size, true));
-		button.setDisabledIcon(entry.icon(size, false));
-		// The active view is filled with the accent and its glyph takes the surface colour, so the
-		// two keep the contrast of the accent against the surface in either theme.
-		button.setSelectedIcon(entry.icon(size, FlatUiSupport::panelBackground));
-		button.putClientProperty("JButton.buttonType", "toolBarButton");
-		button.putClientProperty("FlatLaf.style", "toolbar.selectedBackground: $MicroProject.accentColor");
-		button.setRequestFocusEnabled(false);
-		button.setMargin(new java.awt.Insets(0, 0, 0, 0));
-		Dimension bounds = new Dimension(UIScale.scale(BUTTON_WIDTH), UIScale.scale(BUTTON_HEIGHT));
-		button.setPreferredSize(bounds);
-		button.setMinimumSize(bounds);
-		button.setMaximumSize(bounds);
-		button.setAlignmentX(CENTER_ALIGNMENT);
-		button.setInheritsPopupMenu(true);
-		button.addActionListener(event -> {
-			entry.show(frame, button);
-			// A click toggles the button itself; the active view decides what stays lit.
-			refresh();
-		});
-		button.addFocusListener(new FocusAdapter() {
-			@Override public void focusGained(FocusEvent event) {
-				column.scrollRectToVisible(button.getBounds());
-			}
-		});
-		bind(button, KeyEvent.VK_UP, "viewBar.previous", () -> focusNeighbor(button, -1));
-		bind(button, KeyEvent.VK_DOWN, "viewBar.next", () -> focusNeighbor(button, 1));
-		bind(button, KeyEvent.VK_ENTER, "viewBar.show", button::doClick);
-		return button;
-	}
-
-	private static void bind(JToggleButton button, int key, String name, Runnable task) {
-		button.getInputMap().put(KeyStroke.getKeyStroke(key, 0), name);
-		button.getActionMap().put(name, new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			@Override public void actionPerformed(ActionEvent event) {
-				task.run();
-			}
-		});
-	}
-
-	private void focusNeighbor(JToggleButton from, int step) {
-		neighbor(from, step).requestFocusInWindow();
 	}
 
 	/** The next enabled button above or below, wrapping around. */
 	JToggleButton neighbor(JToggleButton from, int step) {
-		int count = buttons.size();
-		for (int i = 1; i < count; i++) {
-			JToggleButton next = buttons.get(Math.floorMod(buttons.indexOf(from) + step * i, count));
-			if (next.isEnabled())
-				return next;
-		}
-		return from;
+		return views.neighbor(from, step);
 	}
 
 	private JPopupMenu createPopup() {
@@ -211,19 +141,9 @@ final class ViewBar extends JPanel {
 		popup.add(toggle);
 	}
 
-	private void refresh() {
-		Set<String> active = frame.activeViewIds();
-		List<ViewCatalog.Entry> entries = ViewCatalog.viewBar();
-		for (int i = 0; i < buttons.size(); i++) {
-			Action action = entries.get(i).action(menus);
-			buttons.get(i).setEnabled(action != null && action.isEnabled());
-			buttons.get(i).setSelected(active.contains(entries.get(i).viewId()));
-		}
-	}
-
 	private void followVisibility() {
 		setVisible(visibility.isVisible());
-		refresh();
+		views.refresh();
 		frame.revalidate();
 		frame.repaint();
 	}
@@ -244,11 +164,7 @@ final class ViewBar extends JPanel {
 
 	/** Detaches from the shared action and preference objects, which outlive the window. */
 	void dispose() {
-		for (ViewCatalog.Entry entry : ViewCatalog.viewBar()) {
-			Action action = entry.action(menus);
-			if (action != null) action.removePropertyChangeListener(enabledListener);
-		}
-		frame.removeViewChangeListener(viewListener);
+		views.dispose();
 		visibility.removeListener(visibilityListener);
 	}
 }

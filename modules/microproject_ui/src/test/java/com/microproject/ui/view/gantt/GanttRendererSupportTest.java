@@ -56,6 +56,24 @@ class GanttRendererSupportTest {
 	}
 
 	@Test
+	void aLabelKeepsClearOfThePointsOfTheProgressLines() {
+		var right = new GanttRendererSupport.AnnotationLayout(210, 100);
+		var left = new GanttRendererSupport.AnnotationLayout(110, 280);
+		assertEquals(210, moved(right, 150), "no progress line");
+		assertEquals(210, moved(right, 150, 180, 300), "points beside the label");
+		assertEquals(227, moved(right, 150, 220));
+		assertEquals(247, moved(right, 150, 220, 240), "the next point is in the way of the moved label");
+		assertEquals(83, GanttRendererSupport.clearOfPoints(right, 150, 30, new double[] {220}, 6).availableWidth);
+		assertEquals(210, GanttRendererSupport.clearOfPoints(new GanttRendererSupport.AnnotationLayout(210, 30), 150, 30,
+			new double[] {220}, 6).x, "no room is left at the edge of the chart");
+		assertEquals(83, moved(left, 150, 120), "a label left of the bar moves to the left");
+	}
+
+	private static int moved(GanttRendererSupport.AnnotationLayout label, double barStart, double... points) {
+		return GanttRendererSupport.clearOfPoints(label, barStart, 30, points, 6).x;
+	}
+
+	@Test
 	void individualMilestoneShapeProducesOnlyKnownShapePaths() {
 		assertNull(GanttRendererSupport.individualMilestoneShape("ARROW_UP", 12.0d, 30.0d, 20.0d));
 		assertTrue(GanttRendererSupport.individualMilestoneShape("DIAMOND", 12.0d, 30.0d, 20.0d).getBounds2D().getWidth() > 0.0d);
