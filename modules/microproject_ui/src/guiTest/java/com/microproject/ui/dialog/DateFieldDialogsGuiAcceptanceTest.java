@@ -111,6 +111,9 @@ class DateFieldDialogsGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> date.getTextField().isFocusOwner(), "the date field did not get the focus");
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(60);
+		// A dialog that Java reports as active need not be the foreground window of the desktop.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, date, robot, true, "status date dialog");
+		GuiAcceptanceSupport.await(() -> date.getTextField().isFocusOwner(), "the date field lost the focus");
 		robot.keyPress(KeyEvent.VK_ALT);
 		robot.keyPress(KeyEvent.VK_DOWN);
 		robot.keyRelease(KeyEvent.VK_DOWN);

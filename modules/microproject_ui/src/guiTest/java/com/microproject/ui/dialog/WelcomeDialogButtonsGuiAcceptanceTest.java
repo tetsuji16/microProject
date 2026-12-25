@@ -80,6 +80,9 @@ class WelcomeDialogButtonsGuiAcceptanceTest {
 		Robot robot = new GuiRobot();
 		for (String choice : List.of("create", "open", "template")) {
 			if (!choice.equals("create")) open(this::welcome);
+			// A dialog that Java reports as active need not be the foreground window of the desktop.
+			GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, welcomeDialog().getRootPane(), robot, true,
+				"welcome dialog");
 			SwingUtilities.invokeAndWait(() -> (choice.equals("create") ? welcomeDialog().createProject : choice.equals("open")
 				? welcomeDialog().openProject : button("welcome.createTemplate")).requestFocusInWindow());
 			robot.waitForIdle();

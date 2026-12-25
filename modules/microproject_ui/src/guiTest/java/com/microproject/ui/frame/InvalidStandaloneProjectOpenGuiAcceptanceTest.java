@@ -91,9 +91,10 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 
 		Dialog dialog = findErrorDialog();
 		String text = dialogText(dialog);
-		assertTrue(text.contains(invalidFile.toString()), text);
-		assertTrue(text.contains(Messages.format("Message.projectInvalid", invalidFile.toString())), text);
-		assertTrue(text.contains(Messages.getString("Message.projectsUnchanged")), text);
+		// The option pane wraps a long message at its spaces, which joins the lines without them.
+		assertContainsText(text, invalidFile.toString());
+		assertContainsText(text, Messages.format("Message.projectInvalid", invalidFile.toString()));
+		assertContainsText(text, Messages.getString("Message.projectsUnchanged"));
 		assertSame(original[0], graphicManager.getCurrentFrame());
 		assertEquals(1, frameManager[0].getAllFrames().size());
 
@@ -215,6 +216,10 @@ class InvalidStandaloneProjectOpenGuiAcceptanceTest {
 		for (Window candidate : Window.getWindows())
 			if (candidate instanceof Dialog dialog && dialog.isShowing() && dialogText(dialog).contains(Messages.getString("Message.projectsUnchanged"))) return dialog;
 		return null;
+	}
+
+	private static void assertContainsText(String shown, String expected) {
+		assertTrue(shown.replaceAll("\\s+", "").contains(expected.replaceAll("\\s+", "")), shown);
 	}
 
 	private static String dialogText(java.awt.Container container) {

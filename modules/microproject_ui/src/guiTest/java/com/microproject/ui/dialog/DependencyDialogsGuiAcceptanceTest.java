@@ -105,6 +105,9 @@ class DependencyDialogsGuiAcceptanceTest {
 			showing(showing(dialog, ButtonPanel.class).get(0), JButton.class).stream().map(JButton::getText).toList()));
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(60);
+		// A dialog that Java reports as active need not be the foreground window of the desktop.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, ((LicenseDialog) dialog).getRootPane(), robot, true,
+			"license dialog");
 		robot.keyPress(KeyEvent.VK_ESCAPE);
 		robot.keyRelease(KeyEvent.VK_ESCAPE);
 		GuiAcceptanceSupport.await(() -> !dialog.isShowing(), "Esc did not close the license");

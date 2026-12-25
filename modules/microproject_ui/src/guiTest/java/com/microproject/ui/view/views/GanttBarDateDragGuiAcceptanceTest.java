@@ -185,8 +185,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 		GanttInteractor interactor = activeInteractor[0];
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
-		projectWindow.toFront();
-		projectWindow.requestFocus();
+		// Click into the window: a window asked to the front need not be the foreground window.
+		activateGantt(robot);
 		Rectangle bar = barBounds(fixture);
 		Point barPoint = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
 		Point[] whitespace = new Point[1];
@@ -923,11 +923,17 @@ class GanttBarDateDragGuiAcceptanceTest {
 		long initialEnd = readHistoryState(fixture.predecessor::getEnd);
 		long initialSuccessor = readHistoryState(fixture.successor::getStart);
 		long duration = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		// The chart opens fitted to the project. Zoom out until a week after the finish, which covers two
+		// working days across a weekend, stays clear of the right edge: dragging there scrolls the chart.
+		long requiredEnd = initialEnd + 7L * 86_400_000L;
 		SwingUtilities.invokeAndWait(() -> {
 			var view = (GanttView) document.getActiveTopView();
-			if (view.canZoomOut()) view.zoomOut();
+			var viewport = (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt);
+			// Zooming also ends the automatic fit of the project, so it happens at least once.
+			do view.zoomOut();
+			while (view.canZoomOut() && gantt.getCoord().toW(requiredEnd - initialStart) > viewport.getExtentSize().width / 2.0);
 		});
-		showTaskBarInViewport(fixture, initialStart, initialEnd + 3L * 86_400_000L);
+		showTaskBarInViewport(fixture, initialStart, requiredEnd);
 		Rectangle bar = barBounds(fixture, fixture.predecessor);
 		Point center = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
 		robot.waitForIdle();
@@ -3017,7 +3023,8 @@ class GanttBarDateDragGuiAcceptanceTest {
 				"keyboard should select Name only; mouse should select the full empty table row: " + stage);
 			assertEquals(mouse, highlight.equals(duration), "only mouse row selection also highlights Duration: " + stage);
 			Point control = physicalChartProbe(sheet,row - 1,col);
-			assertEquals(robot.getPixelColor(control.x,control.y), chart,
+			// The non-working time of the chart is a dotted pattern, so single pixels of two rows differ.
+			assertEquals(colorsAround(robot, control), colorsAround(robot, c),
 				"blank insert row must not paint a calendar selection band");
 		} else {
 			assertTrue(readHistoryState(() -> !cache.nodeAt(row).isVoid() && sheet.isRowSelected(row)),
@@ -3035,6 +3042,14 @@ class GanttBarDateDragGuiAcceptanceTest {
 			p.translate(r.x + r.width - 10, r.y + r.height / 2);
 			return p;
 		});
+	}
+
+	private static java.util.Set<java.awt.Color> colorsAround(Robot robot, Point point) {
+		BufferedImage image = robot.createScreenCapture(new Rectangle(point.x - 4, point.y - 4, 8, 8));
+		java.util.Set<java.awt.Color> colors = new java.util.HashSet<>();
+		for (int x = 0; x < image.getWidth(); x++)
+			for (int y = 0; y < image.getHeight(); y++) colors.add(new java.awt.Color(image.getRGB(x, y)));
+		return colors;
 	}
 
 	private Point physicalChartProbe(SpreadSheet sheet, int row, int col) throws Exception {

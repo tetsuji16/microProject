@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -380,7 +381,12 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findDialog() == null, "Preferences dialog did not close after Cancel");
 
 		// Narrow width: the tab strip overflows into a menu that lists the custom tab and omits the hidden one.
-		SwingUtilities.invokeAndWait(() -> ribbonFrame.setSize(320, 300));
+		// The main window keeps a minimum width that shows every tab here. More custom tabs overflow at that
+		// width too; this window is narrowed further so that one custom tab is enough.
+		SwingUtilities.invokeAndWait(() -> {
+			ribbonFrame.setMinimumSize(new Dimension(320, 300));
+			ribbonFrame.setSize(320, 300);
+		});
 		bringToFront(ribbonFrame);
 		AbstractButton overflow = tabOverflowButton();
 		GuiAcceptanceSupport.await(overflow::isShowing, "the tab overflow control is not showing at narrow width");

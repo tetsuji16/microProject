@@ -560,12 +560,18 @@ class TaskInformationRibbonGuiAcceptanceTest {
 				&& button.getName().startsWith("microProjectRibbonTab-")).findFirst().orElseThrow();
 		click(robot, tab);
 		GuiAcceptanceSupport.await(tab::isFocusOwner, "a clicked tab keeps the focus until a command is chosen");
-		// On a wide window Bold is on the ribbon itself; the menu of a collapsed group stays open after a toggle.
+		// On a wide window Bold is on the ribbon itself. On a small screen its group is collapsed, and the
+		// menu of a collapsed group stays open after a toggle, so the user closes it with Esc.
 		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.MAXIMIZED_BOTH));
 		robot.waitForIdle();
 		robot.delay(500);
 		click(robot, findVisibleOrOverflowButton(robot, "RibbonBold"));
-		assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length, "this screen is too narrow to show Bold on the ribbon");
+		robot.waitForIdle();
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
+			press(robot, KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+				"Esc did not close the menu of the collapsed group");
+		}
 		checkFocus(robot, sheet, "Bold", problems);
 		SwingUtilities.invokeAndWait(() -> window.setExtendedState(java.awt.Frame.NORMAL));
 		robot.waitForIdle();
@@ -6877,9 +6883,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			}
 		});
 		click(robot, hide);
-		GuiAcceptanceSupport.await(() -> findDialogContainingText("locked by robot lock test") != null,
+		String expectedWarning = Messages.format("Collaboration.TaskNotChangedLocked", target.getName(), "robot lock test");
+		GuiAcceptanceSupport.await(() -> findDialogContainingText(expectedWarning) != null,
 				"locked Hide did not report the collaboration rejection to the user");
-		Dialog lockWarning = findDialogContainingText("locked by robot lock test");
+		Dialog lockWarning = findDialogContainingText(expectedWarning);
 		assertFalse(target.isHiddenTask(), "a collaborator-locked task must remain unchanged after Hide rejection");
 		assertTrue(isTaskVisible(sheet, target) && isTaskVisibleInGantt(gantt, target),
 				"a rejected Hide must preserve both table and Gantt rows");
@@ -7318,12 +7325,14 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(isTaskVisible(sheet, target) && isTaskVisibleInGantt(gantt, target),
 			"a collaboration-locked Indent shortcut changed the table or Gantt projection");
 		assertFalse(undo.canUndo(), "a collaboration-locked Indent shortcut created an undo edit");
-		Dialog lockWarning = findDialogContainingText("locked by robot shortcut lock");
-		if (lockWarning != null) {
-			press(robot, KeyEvent.VK_ENTER);
-			GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(),
-				"the hierarchy shortcut lock warning did not close after Enter");
-		}
+		String expectedWarning = Messages.format("Collaboration.TaskNotChangedLocked", target.getName(),
+				"robot shortcut lock");
+		GuiAcceptanceSupport.await(() -> findDialogContainingText(expectedWarning) != null,
+				"the hierarchy shortcut lock rejection was not reported to the user");
+		Dialog lockWarning = findDialogContainingText(expectedWarning);
+		press(robot, KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(),
+			"the hierarchy shortcut lock warning did not close after Enter");
 		project.setCollaborationSession(null);
 		click(robot, cellOnScreen(sheet, rowForTask(sheet, target), nameColumn));
 		GuiAcceptanceSupport.await(sheet::isFocusOwner, "name-cell click did not restore focus after lock rejection");
@@ -10631,10 +10640,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	private static Dialog findDialogContainingText(String expected) {
 		for (Window candidate : Window.getWindows()) {
 			if (candidate instanceof Dialog dialog && dialog.isShowing()
-					&& componentText(dialog).contains(expected))
+					// The option pane wraps a long message at its spaces, which joins the lines without them.
+				&& withoutSpaces(componentText(dialog)).contains(withoutSpaces(expected)))
 				return dialog;
 		}
 		return null;
+	}
+
+	private static String withoutSpaces(String text) {
+		return text.replaceAll("\\s+", "");
 	}
 
 	private static String componentText(java.awt.Container container) {

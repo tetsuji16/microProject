@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.collaboration.ProjectMergeService;
+import com.microproject.i18n.Messages;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.DefaultSubProj;
@@ -85,9 +86,12 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		Dialog dialog = findWarningDialog();
 		assertTrue(dialog.isShowing());
 		String warningText = dialogText(dialog);
-		assertTrue(warningText.contains("INVALID_FILE"), () -> "warning did not identify the invalid file status: title="
+		assertTrue(containsText(warningText, Messages.getString("Message.externalLoadReason.INVALID_FILE")),
+			() -> "warning did not identify the invalid file status: title="
 			+ dialog.getTitle() + ", text=" + warningText + ", tree=" + dialogTree(dialog));
-		assertTrue(warningText.contains("Details:"), () -> "warning did not include importer details: " + warningText);
+		// The details are the importer's message behind the localized label.
+		assertTrue(containsText(warningText, Messages.format("Message.failureDetails", "")),
+			() -> "warning did not include importer details: " + warningText);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
@@ -117,7 +121,7 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		assertFalse(completed.get(), "refresh returned before displaying the access-denied warning");
 		Dialog dialog = findWarningDialog();
 		String warningText = dialogText(dialog);
-		assertTrue(warningText.contains("ACCESS_DENIED"), warningText);
+		assertTrue(containsText(warningText, Messages.getString("Message.externalLoadReason.ACCESS_DENIED")), warningText);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		capture(robot, dialog, "access-denied-linked-subproject-refresh-warning.png");
@@ -175,6 +179,11 @@ class InvalidLinkedSubprojectRefreshGuiAcceptanceTest {
 		for (Window candidate : Window.getWindows())
 			if (candidate instanceof Dialog dialog && dialog.isShowing()) return dialog;
 		return null;
+	}
+
+	/** The option pane wraps a long message at its spaces, which joins the lines without them. */
+	private static boolean containsText(String shown, String expected) {
+		return shown.replaceAll("\\s+", "").contains(expected.replaceAll("\\s+", ""));
 	}
 
 	private static String dialogText(java.awt.Container container) {
