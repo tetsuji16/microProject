@@ -27,8 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -60,7 +62,7 @@ import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.timescale.TimeInterval;
 import com.microproject.undo.DataFactoryUndoController;
 
-/** Timephased work left by ordinary edits, with its rounding remainders, saves to MPO (#3248). */
+/** Timephased work left by ordinary edits, with its rounding remainders, saves to MPO and reopens (#3248, #3278). */
 class TimephasedSaveMatrixTest {
 	private static final long HOUR = 3_600_000L;
 	private int saved;
@@ -70,44 +72,54 @@ class TimephasedSaveMatrixTest {
 
 	private enum Edit { PROGRESS, FRACTIONAL_WORK, WORK_CELL, ACTUAL_CELL }
 
-	/** The writer accepts every combination; whether each one reopens is covered below for the issue's operations. */
+	/** One file per edit holds a task for every combination. */
 	@ParameterizedTest
 	@EnumSource(Edit.class)
-	void everyCombinationSaves(Edit edit) {
-		List<String> refused = new ArrayList<>();
+	void everyCombinationReopensUnchanged(Edit edit) throws Exception {
+		Fixture fixture = fixture();
+		List<String> names = new ArrayList<>();
 		for (var contour : ContourTypes.Kind.values()) {
 			if (contour == ContourTypes.Kind.CONTOURED) continue;
 			for (double units : new double[] { 1D, 1D / 3D, 2D / 3D })
 				for (double percent : new double[] { 0D, 0.33D, 0.5D, 1D })
 					for (boolean split : new boolean[] { false, true })
 						for (long delay : new long[] { 0L, 7 * HOUR / 3 }) {
-							try {
-								save(edit(edit, contour, units, percent, split, delay));
-							} catch (Exception e) {
-								refused.add(contour + " u=" + units + " p=" + percent + " split=" + split + " d=" + delay + ": " + e);
-							}
+							String name = contour + " u=" + units + " p=" + percent + " split=" + split + " d=" + delay;
+							names.add(name);
+							add(fixture, name, edit, contour, units, percent, split, delay);
 						}
 		}
-		assertEquals(List.of(), refused);
+		Project reopened = reopen(save(fixture.project()));
+
+		List<String> changed = new ArrayList<>();
+		for (String name : names) {
+			List<Long> expected = values(fixture.project(), name);
+			List<Long> actual = values(reopened, name);
+			// The model truncates RemainingWork to a millisecond apart from Work and ActualWork, so only
+			// this value may come back 1 ms away.
+			if (Math.abs(expected.get(REMAINING) - actual.get(REMAINING)) <= 1L) actual.set(REMAINING, expected.get(REMAINING));
+			if (!expected.equals(actual)) changed.add(name + ": " + expected + " -> " + actual);
+		}
+		assertEquals(List.of(), changed);
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "FRACTIONAL_WORK,PLATEAU,1,0.33", "FRACTIONAL_WORK,PLATEAU,1,0.5",
-		"WORK_CELL,FRONT_LOADED,0.3333333333333333,0", "WORK_CELL,FRONT_LOADED,0.6666666666666666,0.5",
-		"WORK_CELL,EARLY_PEAK,0.3333333333333333,0.33", "WORK_CELL,EARLY_PEAK,0.6666666666666666,0",
-		"ACTUAL_CELL,FRONT_LOADED,0.6666666666666666,0", "ACTUAL_CELL,EARLY_PEAK,0.3333333333333333,0.5" })
-	void theReportedOperationsReopenUnchanged(Edit edit, ContourTypes.Kind contour, double units, double percent)
-			throws Exception {
-		Project project = edit(edit, contour, units, percent, false, 0L);
-		var expected = values(project);
+	@CsvSource({ "Value,PT9H0M0S", "Start,1970-01-05T08:00:00" })
+	void aRowThatDisagreesWithItsAssignmentIsStillRefused(String element, String corrupted) throws Exception {
+		Fixture fixture = fixture();
+		add(fixture, "corrupt", Edit.WORK_CELL, ContourTypes.Kind.FRONT_LOADED, 1D / 3D, 0.5D, false, 0L);
+		Path file = save(fixture.project());
+		String xml = new String(MpoArchives.entries(file).get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+		int row = xml.indexOf("<TimephasedData>", xml.indexOf("<Assignment>"));
+		int from = xml.indexOf("<" + element + ">", row) + element.length() + 2;
+		int to = xml.indexOf("</" + element + ">", from);
+		Path corrupt = directory.resolve("corrupt.mpo");
+		MpoArchives.rewrite(file, corrupt, MpoFileImporter.PROJECT_ENTRY,
+			(xml.substring(0, from) + corrupted + xml.substring(to)).getBytes(StandardCharsets.UTF_8));
 
-		var reader = new MpoFileImporter();
-		reader.setProjectFactory(ProjectFactory.getInstance());
-		reader.setFileName(save(project).toString());
-		reader.importFile();
-		opened.open(reader.getProject());
-
-		assertEquals(expected, values(reader.getProject()));
+		Throwable refusal = assertThrows(Exception.class, () -> reopen(corrupt));
+		while (refusal.getCause() != null) refusal = refusal.getCause();
+		assertTrue(refusal.getMessage().startsWith("Custom MSPDI "), refusal.toString());
 	}
 
 	@ParameterizedTest
@@ -143,16 +155,24 @@ class TimephasedSaveMatrixTest {
 		return LocalDateTime.parse(value).toInstant(ZoneOffset.UTC).toEpochMilli();
 	}
 
-	private Project edit(Edit edit, ContourTypes.Kind contour, double units, double percent, boolean split, long delay)
-			throws Exception {
+	private record Fixture(Project project, ResourcePool pool) {
+	}
+
+	private Fixture fixture() {
 		var undo = new DataFactoryUndoController();
 		var pool = ResourcePool.createRourcePool("matrix", undo);
 		var project = Project.createProject(pool, undo);
 		project.initialize(false, false);
+		return new Fixture(project, pool);
+	}
+
+	private void add(Fixture fixture, String name, Edit edit, ContourTypes.Kind contour, double units,
+			double percent, boolean split, long delay) throws Exception {
+		Project project = fixture.project();
 		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
-		task.setName("matrix");
+		task.setName(name);
 		task.setDuration(5 * 8 * HOUR);
-		ResourceImpl resource = pool.newResourceInstance();
+		ResourceImpl resource = fixture.pool().newResourceInstance();
 		resource.setName("worker");
 		Configuration.getFieldFromId("Field.standardRate").setText(resource, "10/h", null);
 		Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, units, delay, this);
@@ -182,7 +202,6 @@ class TimephasedSaveMatrixTest {
 				.setText(assignment, "3h", context);
 			project.recalculate();
 		}
-		return project;
 	}
 
 	private Path save(Project project) throws Exception {
@@ -195,13 +214,25 @@ class TimephasedSaveMatrixTest {
 		return file;
 	}
 
+	private Project reopen(Path file) throws Exception {
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(file.toString());
+		reader.importFile();
+		opened.open(reader.getProject());
+		return reader.getProject();
+	}
+
+	private static final int REMAINING = 7;
+
 	/** Dates are compared to the second, the precision of the MSPDI dates inside an MPO file. */
-	private static List<Object> values(Project project) {
-		var task = (NormalTask) project.getTasks().stream().filter(t -> "matrix".equals(t.getName()))
+	private static List<Long> values(Project project, String name) {
+		var task = (NormalTask) project.getTasks().stream().filter(t -> name.equals(t.getName()))
 			.findFirst().orElseThrow();
 		var a = (Assignment) task.getRealAssignments().getFirst();
-		return List.of(task.getStart() / 1000, task.getEnd() / 1000, a.getStart() / 1000, a.getEnd() / 1000, a.getStop() / 1000,
-			Duration.millis(a.getWork(null)), Duration.millis(a.getActualWork(null)), Duration.millis(a.getRemainingWork()),
-			Math.round(a.getCost(null) * 100D), Math.round(a.getActualCost(null) * 100D));
+		return new ArrayList<>(List.of(task.getStart() / 1000, task.getEnd() / 1000, a.getStart() / 1000, a.getEnd() / 1000,
+			a.getStop() / 1000, Duration.millis(a.getWork(null)), Duration.millis(a.getActualWork(null)),
+			Duration.millis(a.getRemainingWork()), Math.round(a.getCost(null) * 100D),
+			Math.round(a.getActualCost(null) * 100D)));
 	}
 }
