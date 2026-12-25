@@ -33,6 +33,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.print.PrintService;
+import javax.swing.SwingUtilities;
 
 import com.microproject.ui.export.svg.SVGRenderer;
 import com.microproject.ui.view.graph.GraphParams;
@@ -135,6 +136,49 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 		}
 	}
 
+	/** Where the system printer job comes from; tests replace it, so they never reach a real printer. */
+	java.util.function.Supplier<PrinterJob> printerJobs=PrinterJob::getPrinterJob;
+
+	@FunctionalInterface
+	interface PrintAction {
+		void print(JobRunnable progress) throws Exception;
+	}
+
+	/** Prints on a background job, so a long printout never freezes the window, and reports why it failed. */
+	void printInBackground(PrintAction action, java.awt.Component parent) {
+		JobQueue queue=SessionFactory.getInstance().getJobQueue();
+		Job job=new Job(queue,"Printing","Printing...",true,parent);
+		job.addRunnable(new JobRunnable("Printing",1.0f){
+			public Object run() {
+				try {
+					action.print(this);
+				} catch (Exception e) {
+					logger.log(Level.WARNING, "Print job failed", e);
+					String reason=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+					SwingUtilities.invokeLater(() -> Alert.error(reason));
+				}
+				return null;
+			}
+		});
+		scheduleRetainedOutput(job, queue);
+	}
+
+	/**
+	 * Shows or hides the table ({@code table}) or the chart of a printout. One of the two always stays: hiding the
+	 * last one shows the other. The preview toolbar and the page setup both change the parts here.
+	 */
+	public void setPartVisible(boolean table, boolean visible) {
+		GraphParams params=renderer.getParams();
+		if (table) params.setLeftPartVisible(visible);
+		else params.setRightPartVisible(visible);
+		if (!params.isLeftPartVisible()&&!params.isRightPartVisible()) {
+			if (table) params.setRightPartVisible(true);
+			else params.setLeftPartVisible(true);
+		}
+		setShowSpreadsheet(params.isLeftPartVisible());
+		setShowGantt(params.isRightPartVisible());
+	}
+
 	public void print() {
 		if (printService instanceof PDFPrintService){
 			Alert.error(Messages.getString("PageSetupDialog.NotValidPrinter"));
@@ -143,7 +187,7 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 		}
 		boolean jobScheduled = false;
 		try {
-			final PrinterJob printerJob=PrinterJob.getPrinterJob();
+			final PrinterJob printerJob=printerJobs.get();
 			printerJob.setPrintService(printService);
 			setPageFormat(validatePageFormat(printerJob));
 			update();
@@ -160,29 +204,15 @@ public class GraphPageable extends PrintDocument implements ViewPrintableParams{
 			if (printerJob.printDialog()) {
 
 
-				final JobQueue jobQueue=SessionFactory.getInstance().getJobQueue();
-				Job j=new Job(jobQueue,"Printing","Printing...",true,getPrintPreviewFrame());
-				j.addRunnable(new JobRunnable("Printing",1.0f){
-					public Object run() throws Exception{
-						try {
-							ViewPrintable vp=getSafePrintable();
-							vp.setJr(this);
-							vp.setPrinterJob(printerJob);
-							vp.setPageFormat(getSafePageFormat());
-							vp.update();
-							printerJob.setPrintable(vp, vp.getPageFormat());
-							vp.setJr(this);
-							vp.setPrinterJob(printerJob);
-							printerJob.print();
-						}catch (PrinterException e) {
-							Alert.error(e.getMessage());
-						}catch (Exception e) {
-							logger.log(Level.WARNING, "Graph print job failed", e);
-						}
-						return null;
-					}
-				});
-				scheduleRetainedOutput(j, jobQueue);
+				printInBackground(progress -> {
+					ViewPrintable page=getSafePrintable();
+					page.setJr(progress);
+					page.setPrinterJob(printerJob);
+					page.setPageFormat(getSafePageFormat());
+					page.update();
+					printerJob.setPrintable(page, page.getPageFormat());
+					printerJob.print();
+				}, getPrintPreviewFrame());
 				jobScheduled = true;
 			}
 		} catch (PrinterException e) {
