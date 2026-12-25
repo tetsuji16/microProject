@@ -166,7 +166,8 @@ public class MpxAssignmentConverter {
 			if (sourceActualWork - assignment.getWork(null)
 					> 1_000L + (long) (assignment.getDurationMillis() * 0.00005D))
 				state.addImportWarning("Actual work exceeds the finished span of assignment " + mpxAssignment.getUniqueID());
-		} else if (!restoreNativeStandardActualPrefix && customWorkPlan == null) {
+		} else if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan
+				&& !(customWorkPlan != null && exceedsFlatSpan(assignment, customWorkPlan, sourceWork))) {
 			assignment.setActualWork(sourceActualWork, null);
 			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		}
@@ -218,6 +219,15 @@ public class MpxAssignmentConverter {
 		}
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
+	}
+
+	/**
+	 * Whether the timephased rows hold more work between their bounds than a flat allocation at these units
+	 * can. A provisional flat pass would then stretch the assignment past its source finish (#3278).
+	 */
+	private static boolean exceedsFlatSpan(Assignment assignment, CustomWorkPlan plan, long sourceWork) {
+		long span = assignment.getEffectiveWorkCalendar().compare(plan.finish(), plan.start(), false);
+		return sourceWork > (long) (span * assignment.getUnits()) + 1_000L;
 	}
 
 	/** Initializes identity and bounds without fabricating a work distribution. */
