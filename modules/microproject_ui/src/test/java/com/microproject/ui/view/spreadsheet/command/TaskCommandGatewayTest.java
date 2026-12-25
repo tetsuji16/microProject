@@ -886,6 +886,8 @@ class TaskCommandGatewayTest {
 		ProjectionRowKey.TaskRow row = taskRowFor(projection, fixture.task());
 		long completedThrough = fixture.task().getEffectiveWorkCalendar().add(schedule.getStart(), 4L * day, false);
 		long[] scheduleBefore = scheduleState(fixture.task());
+		List<Long> calculatedBefore = calculatedScheduleState(fixture.task());
+		int schedulerGeneration = fixture.project().getSchedulingAlgorithm().getCalculationStateCount();
 		double progressBefore = fixture.task().getPercentComplete();
 		long[] assignmentBefore = { assignment.getCompletedThrough(), assignment.getActualStart() };
 		double assignmentProgressBefore = assignment.getPercentComplete();
@@ -916,6 +918,8 @@ class TaskCommandGatewayTest {
 				}));
 			assertTrue(mutationChanged.get(), "the injected exception must follow a real progress mutation");
 			assertArrayEquals(scheduleBefore, scheduleState(fixture.task()), "schedule rollback must restore task dates and completion");
+			assertEquals(calculatedBefore, calculatedScheduleState(fixture.task()));
+			assertEquals(schedulerGeneration, fixture.project().getSchedulingAlgorithm().getCalculationStateCount());
 			assertEquals(progressBefore, fixture.task().getPercentComplete(), 0.00001d,
 				"schedule rollback must restore task progress");
 			assertArrayEquals(assignmentBefore, new long[] { assignment.getCompletedThrough(), assignment.getActualStart() },
@@ -944,6 +948,116 @@ class TaskCommandGatewayTest {
 			fixture.project().removeObjectListener(objectListener);
 			fixture.project().removeScheduleListener(scheduleListener);
 		}
+	}
+
+	/** A failure after the real inner service succeeds must also restore the outer gateway's engine state. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "RESIZE_END", "SPLIT" })
+	void gatewayFailureAfterRealLinkedScheduleMutationRestoresAllCalculatedState(String operationName) throws Exception {
+		Fixture fixture = createDependencyFixture();
+		Project project = fixture.project();
+		NormalTask first = fixture.task();
+		NormalTask second = project.getTaskList().stream().filter(task -> "Successor".equals(task.getName()))
+			.map(NormalTask.class::cast).findFirst().orElseThrow();
+		NormalTask unrelated = project.getTaskList().stream().filter(task -> "Final task".equals(task.getName()))
+			.map(NormalTask.class::cast).findFirst().orElseThrow();
+		long monday = java.time.Instant.parse("2026-06-08T08:00:00Z").toEpochMilli();
+		long wednesday = java.time.Instant.parse("2026-06-10T17:00:00Z").toEpochMilli();
+		long thursday = java.time.Instant.parse("2026-06-11T08:00:00Z").toEpochMilli();
+		long friday = java.time.Instant.parse("2026-06-12T17:00:00Z").toEpochMilli();
+		long nextMonday = java.time.Instant.parse("2026-06-15T08:00:00Z").toEpochMilli();
+		long splitFrom = java.time.Instant.parse("2026-06-09T08:00:00Z").toEpochMilli();
+		long splitTo = java.time.Instant.parse("2026-06-10T08:00:00Z").toEpochMilli();
+		long oneDay = 8L * 60L * 60L * 1000L;
+		SwingUtilities.invokeAndWait(() -> {
+			project.setStart(monday);
+			project.setStartConstraint(monday);
+			first.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.SNET, monday);
+			first.setDuration(3 * oneDay);
+			second.setDuration(oneDay);
+			unrelated.setDuration(oneDay);
+		});
+		var dependency = com.microproject.model.dependency.DependencyService.getInstance()
+			.newDependency(first, second, com.microproject.model.dependency.DependencyType.Kind.FS, 0L, this);
+		SwingUtilities.invokeAndWait(() -> {
+			project.recalculate();
+			project.getUndoController().discardAllEdits();
+			project.markSaved();
+			fixture.cache().update();
+		});
+		assertEquals(wednesday, first.getEnd());
+		assertEquals(thursday, second.getStart());
+		var projection = fixture.cache().getVisibleNodes().getProjectionIndex();
+		var row = taskRowFor(projection, first);
+		TaskScheduleEditIntent.Operation operation = TaskScheduleEditIntent.Operation.valueOf(operationName);
+		boolean split = operation == TaskScheduleEditIntent.Operation.SPLIT;
+		var intent = new TaskScheduleEditIntent(row, projection.topologyRevision(), operation,
+			first.getStart(), first.getEnd(), first.getCompletedThrough(), monday, wednesday,
+			first.getConstraintType(), first.getConstraintDate(), split ? splitFrom : monday,
+			split ? splitTo : friday, split ? splitTo : 0L);
+		List<NormalTask> tasks = List.of(first, second, unrelated);
+		tasks.forEach(task -> task.setDirty(false));
+		List<List<Long>> before = tasks.stream().map(TaskCommandGatewayTest::calculatedScheduleState).toList();
+		int generation = project.getSchedulingAlgorithm().getCalculationStateCount();
+		boolean marker = project.getSchedulingAlgorithm().getMarkerStatus();
+		long end = project.getEnd();
+		long revision = project.getMutationState().revision();
+		List<Long> dates = List.of(dependency.getDate(true), dependency.getDate(false));
+		var observed = new AtomicInteger();
+		var objectEvents = new AtomicInteger();
+		ScheduleEventListener scheduleListener = event -> observed.incrementAndGet();
+		ObjectEvent.Listener objectListener = event -> objectEvents.incrementAndGet();
+		project.addScheduleListener(scheduleListener);
+		project.addObjectListener(objectListener);
+		AtomicReference<Throwable> injected = new AtomicReference<>();
+		long[] actual = new long[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				try {
+					TaskCommandGateway.executeScheduleEdit(fixture.cache(), intent, fixture.sheet(), () -> {
+						boolean changed = split
+							? ScheduleService.getInstance().split(this, first, splitFrom, splitTo,
+								project.getUndoController().getEditSupport())
+							: ScheduleService.getInstance().setInterval(this, first, monday, friday,
+								new ScheduleInterval(monday, wednesday), project.getUndoController().getEditSupport(),
+								com.microproject.schedule.IntervalDragRequest.resize(
+									com.microproject.schedule.IntervalDragRequest.Operation.RESIZE_END,
+									com.microproject.schedule.IntervalIdentity.of(0, 1)));
+						assertTrue(changed);
+						actual[0] = second.getStart();
+						unrelated.getLateStart();
+						throw new IllegalStateException("injected after linked schedule mutation");
+					});
+				} catch (Throwable failure) {
+					injected.set(failure);
+				}
+			});
+			assertTrue(injected.get() instanceof IllegalStateException);
+			assertEquals("injected after linked schedule mutation", injected.get().getMessage());
+			assertEquals(split ? java.time.Instant.parse("2026-06-12T08:00:00Z").toEpochMilli() : nextMonday,
+				actual[0], "the failure must follow a real dependency recalculation");
+			assertEquals(before, tasks.stream().map(TaskCommandGatewayTest::calculatedScheduleState).toList());
+			assertEquals(dates, List.of(dependency.getDate(true), dependency.getDate(false)));
+			assertEquals(generation, project.getSchedulingAlgorithm().getCalculationStateCount());
+			assertEquals(marker, project.getSchedulingAlgorithm().getMarkerStatus());
+			assertEquals(end, project.getEnd());
+			assertEquals(revision, project.getMutationState().revision());
+			assertFalse(project.getUndoController().canUndo());
+			assertTrue(tasks.stream().noneMatch(NormalTask::isDirty));
+			assertEquals(0, observed.get());
+			assertEquals(0, objectEvents.get());
+		} finally {
+			project.removeScheduleListener(scheduleListener);
+			project.removeObjectListener(objectListener);
+		}
+	}
+
+	private static List<Long> calculatedScheduleState(Task task) {
+		long lateStart = task.getLateStart(); // resolve any deferred late pass before recording the generation
+		long lateFinish = task.getLateFinish();
+		return List.of(task.getStart(), task.getEnd(), task.getEarlyStart(), task.getEarlyFinish(),
+			lateStart, lateFinish, task.getTotalSlack(), task.getFreeSlack(),
+			task.isCritical() ? 1L : 0L, (long) task.getCalculationStateCount());
 	}
 
 	@Test

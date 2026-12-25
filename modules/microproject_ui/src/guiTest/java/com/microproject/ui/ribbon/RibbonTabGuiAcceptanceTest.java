@@ -1795,9 +1795,12 @@ class RibbonTabGuiAcceptanceTest {
 		captureVisibleRibbon(robot, "ribbon-tabs-overflow-focused-640.png", 0);
 		robot.keyPress(KeyEvent.VK_SPACE);
 		robot.keyRelease(KeyEvent.VK_SPACE);
-		JPopupMenu keyboardPopup = (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
-		GuiAcceptanceSupport.await(() -> keyboardPopup != null && keyboardPopup.isVisible(),
-			"Space did not open the tab overflow menu");
+		// The asynchronous key action can install the popup after Robot returns.
+		// Wait for the live property, not a snapshot that may still be null.
+		awaitTabState(() -> overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+			instanceof JPopupMenu menu && menu.isShowing(), "Space did not open the tab overflow menu");
+		JPopupMenu keyboardPopup = onEdt(() -> (JPopupMenu) overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY));
 		robot.keyPress(KeyEvent.VK_DOWN);
 		robot.keyRelease(KeyEvent.VK_DOWN);
 		AbstractButton keyboardSelectedTab = selectedOverflowTabOnEdt();
@@ -1873,20 +1876,204 @@ class RibbonTabGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> mouseRevealedTab.isSelected() && mouseRevealedTab.isShowing(),
 			"mouse selection from the overflow menu did not reveal the hidden tab: " + mouseHiddenTabId);
 
+		TabStripLayout narrowLayout = observeTabStrip(overflow, OVERFLOWING_TABS, mouseHiddenTabId);
+		assertTrue(!narrowLayout.fits(), "all contextual tabs must really overflow at the narrow width");
 		clickCommand(robot, overflow);
-		GuiAcceptanceSupport.await(reopenedPopup::isShowing, "precondition: tab overflow must be open before resize");
-		resizeWindow(1200);
-		GuiAcceptanceSupport.await(() -> !reopenedPopup.isShowing()
-			&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
-			"resizing hid the trigger but left the tab menu or its keyboard selection path active");
+		awaitTabState(reopenedPopup::isShowing, "precondition: tab overflow must be open before resize");
+		assertOverflowPartition(reopenedPopup, narrowLayout);
+		int wide = onEdt(() -> Math.min(1200,
+			GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().width - 32));
+		resizeWithinWorkArea(robot, wide);
+		TabStripLayout wideLayout = observeTabStrip(overflow, OVERFLOWING_TABS, mouseHiddenTabId);
+		assertTrue(wideLayout.capacity() > narrowLayout.capacity(), "wide layout did not gain usable tab space");
 		assertTrue(onEdt(mouseRevealedTab::isSelected), "resizing must not activate stale tab menu items");
-		GuiAcceptanceSupport.await(() -> UiComponentWalker.flatten(host).stream()
-			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-			.filter(button -> button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String)
-			.filter(button -> ribbon.isContextualTabVisible((String) button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY))
-				|| !((String) button.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)).contains("Format"))
-			.allMatch(AbstractButton::isShowing), "wide tab strip did not restore direct tab navigation");
-		assertTrue(!overflow.isShowing(), "wide tab strip kept an unnecessary overflow control visible");
+		if (!wideLayout.hidden().equals(narrowLayout.hidden())) awaitOverflowClosed(reopenedPopup);
+
+		// On a high-DPI, small physical display the entire synthetic five-contextual-tab
+		// fixture may not fit at ANY on-screen width. Check that every remaining tab is
+		// still accessible, rather than expecting an off-screen 1200-logical-pixel frame.
+		// Also exercise an actual narrow-to-wide restoration (same tabs at both widths).
+		if (!wideLayout.fits()) {
+			if (!onEdt(reopenedPopup::isShowing)) clickCommand(robot, overflow);
+			awaitTabState(reopenedPopup::isShowing, "remaining wide overflow must be accessible");
+			assertOverflowPartition(reopenedPopup, wideLayout);
+			pressEscape(robot);
+			awaitOverflowClosed(reopenedPopup);
+
+			Set<String> feasibleContexts = contextualTabsThatFitBetween(narrowLayout, wideLayout);
+			clickCommand(robot, taskTab);
+			awaitTabState(taskTab::isSelected, "Task must be active before changing test context");
+			SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(feasibleContexts));
+			resizeWithinWorkArea(robot, MINIMUM_WIDTH);
+			narrowLayout = observeTabStrip(overflow, feasibleContexts, "TaskRibbonTask");
+			assertTrue(!narrowLayout.fits(), "smaller contextual fixture must overflow at the real narrow width");
+			clickCommand(robot, overflow);
+			awaitTabState(reopenedPopup::isShowing, "smaller narrow fixture has no overflow menu");
+			assertOverflowPartition(reopenedPopup, narrowLayout);
+			resizeWithinWorkArea(robot, wide);
+			wideLayout = observeTabStrip(overflow, feasibleContexts, "TaskRibbonTask");
+			assertTrue(wideLayout.fits(), "same smaller contextual fixture must fit at the real wide width");
+			awaitOverflowClosed(reopenedPopup);
+		} else {
+			awaitOverflowClosed(reopenedPopup);
+		}
+		// The restored tab must be physically clickable without opening any menu,
+		// and the complete wide strip must stay directly accessible.
+		assertTrue(!narrowLayout.hidden().isEmpty(), "restoration fixture had no hidden tabs");
+		for (String restoredId : narrowLayout.hidden().stream().sorted().toList()) {
+			AbstractButton restoredTab = findTab(host, restoredId);
+			assertTrue(onEdt(restoredTab::isShowing), "wide restore did not expose " + restoredId);
+			clickCommand(robot, restoredTab);
+			awaitTabState(restoredTab::isSelected, "direct wide click did not select " + restoredId);
+			assertTrue(observeTabStrip(overflow, wideLayout.contextual(), restoredId).fits(),
+				"direct selection must keep all unchanged tabs fitting");
+			awaitOverflowClosed(reopenedPopup);
+		}
+		captureVisibleRibbon(robot, "ribbon-tabs-wide-restored.png", 0);
+	}
+
+	private static final Set<String> STANDARD_TAB_IDS = Set.of("FileRibbonTask", "TaskRibbonTask",
+		"ResourceRibbonTask", "ReportRibbonTask", "ProjectRibbonTask", "ViewRibbonTask", "HelpRibbonTask");
+
+	private record TabStripLayout(Set<String> contextual, Map<String, Integer> preferred,
+			Map<String, String> titles, Set<String> showing, int capacity) {
+		Set<String> expected() {
+			Set<String> ids = new java.util.HashSet<>(STANDARD_TAB_IDS);
+			ids.addAll(contextual);
+			return Set.copyOf(ids);
+		}
+		Set<String> hidden() {
+			Set<String> ids = new java.util.HashSet<>(expected());
+			ids.removeAll(showing);
+			return Set.copyOf(ids);
+		}
+		int demand(Set<String> contexts) {
+			return java.util.stream.Stream.concat(STANDARD_TAB_IDS.stream(), contexts.stream())
+				.mapToInt(preferred::get).sum();
+		}
+		boolean fits() { return demand(contextual) <= capacity; }
+	}
+
+	/** The packed child strip changes width with the shown tabs; measure the allocated,
+	 * visible content of its enclosing row instead, including its actual border insets. */
+	private TabStripLayout observeTabStrip(AbstractButton overflow, Set<String> contextual, String selected)
+			throws Exception {
+		return onEdt(() -> {
+			var strip = overflow.getParent();
+			JComponent row = (JComponent) strip.getParent();
+			assertEquals("microProjectRibbonTabRow", row.getName());
+			Rectangle visible = row.getVisibleRect();
+			Insets insets = row.getInsets();
+			int capacity = Math.min(visible.x + visible.width, row.getWidth() - insets.right)
+				- Math.max(visible.x, insets.left);
+			assertTrue(capacity > 0, "no allocated row width");
+			Map<String, Integer> preferred = new HashMap<>();
+			Map<String, String> titles = new HashMap<>();
+			Set<String> showing = new java.util.HashSet<>();
+			Set<String> selectedIds = new java.util.HashSet<>();
+			for (Component component : strip.getComponents()) {
+				if (!(component instanceof AbstractButton tab)
+						|| !(tab.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY) instanceof String id)) continue;
+				assertTrue(preferred.put(id, tab.getPreferredSize().width) == null, "duplicate tab " + id);
+				titles.put(id, tab.getText());
+				if (tab.isSelected()) selectedIds.add(id);
+				if (!tab.isShowing()) continue;
+				assertTrue(showing.add(id) && tab.isEnabled(), "unreachable or duplicate visible tab " + id);
+				assertEquals(tab.getSize(), tab.getVisibleRect().getSize(), "clipped visible tab " + id);
+				assertTrue(tab.getWidth() >= tab.getPreferredSize().width, "clipped label " + id);
+			}
+			Set<String> allIds = new java.util.HashSet<>(STANDARD_TAB_IDS);
+			allIds.addAll(OVERFLOWING_TABS);
+			// These are registered in StandardRibbon, but intentionally excluded
+			// from the five-contextual-tab fixture in this method.
+			allIds.addAll(Set.of("TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask",
+				"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask"));
+			assertEquals(allIds, preferred.keySet(), "actual strip identities differ from the test fixture");
+			TabStripLayout result = new TabStripLayout(Set.copyOf(contextual), Map.copyOf(preferred),
+				Map.copyOf(titles), Set.copyOf(showing), capacity);
+			assertTrue(result.expected().containsAll(showing), "unavailable context tab showing");
+			assertTrue(showing.contains("FileRibbonTask") && showing.contains(selected), "pinned tabs missing");
+			assertEquals(Set.of(selected), selectedIds, "active tab changed");
+			if (result.fits()) {
+				assertEquals(result.expected(), showing, "all tabs fit but not all are accessible directly");
+				assertTrue(!overflow.isShowing(), "unnecessary overflow when all labels fit");
+			} else {
+				assertTrue(overflow.isShowing() && !result.hidden().isEmpty(), "remaining tabs need an overflow route");
+			}
+			System.out.println("[RIBBON_TAB_RESTORE] frame=" + frame.getBounds()
+				+ ", row=" + capacity + ", demand=" + result.demand(contextual)
+				+ ", selected=" + selected + ", hidden=" + result.hidden());
+			return result;
+		});
+	}
+
+	private static void assertOverflowPartition(JPopupMenu popup, TabStripLayout layout) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(popup.isShowing(), "overflow must be showing");
+			Set<String> ids = new java.util.HashSet<>();
+			for (Component component : popup.getComponents()) {
+				assertTrue(component instanceof AbstractButton, "unexpected overflow component");
+				AbstractButton item = (AbstractButton) component;
+				Object key = item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY);
+				assertTrue(key instanceof String && ids.add((String) key), "unknown or duplicate overflow item " + key);
+				assertTrue(item.isShowing() && item.isEnabled(), "unreachable overflow item " + key);
+				assertEquals(layout.titles().get(key), item.getText(), "wrong overflow label for " + key);
+				assertEquals(item.getSize(), item.getVisibleRect().getSize(), "clipped overflow item " + key);
+			}
+			assertEquals(layout.hidden(), ids, "overflow must expose exactly the tabs absent from the strip");
+			Window owner = SwingUtilities.getWindowAncestor(popup.getInvoker());
+			assertNotNull(owner, "overflow must have a window owner");
+			Rectangle popupBounds = new Rectangle(popup.getLocationOnScreen(), popup.getSize());
+			assertTrue(new Rectangle(owner.getLocationOnScreen(), owner.getSize()).contains(popupBounds),
+				"overflow popup left its actual window: " + popupBounds);
+		});
+	}
+
+	private static void awaitTabState(Callable<Boolean> condition, String message) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				return onEdt(condition);
+			} catch (Exception failure) {
+				throw new IllegalStateException("tab state observation failed", failure);
+			}
+		}, message);
+	}
+
+	private static void awaitOverflowClosed(JPopupMenu popup) throws Exception {
+		awaitTabState(() -> !popup.isShowing() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"resizing left a stale tab menu or keyboard selection path active");
+	}
+
+	/** Choose a nonempty, genuine model context based on independent label widths
+	 * rather than a product visibility decision. Keep the chosen set fixed on resize. */
+	private static Set<String> contextualTabsThatFitBetween(TabStripLayout narrow, TabStripLayout wide) {
+		List<String> contextIds = OVERFLOWING_TABS.stream().sorted().toList();
+		for (int mask = 1; mask < (1 << contextIds.size()); mask++) {
+			Set<String> subset = new java.util.HashSet<>();
+			for (int index = 0; index < contextIds.size(); index++)
+				if ((mask & (1 << index)) != 0) subset.add(contextIds.get(index));
+			int demand = narrow.demand(subset);
+			if (demand > narrow.capacity() && demand <= wide.capacity()) return Set.copyOf(subset);
+		}
+		throw new AssertionError("no genuine contextual fixture can overflow narrow and fit wide: narrow="
+			+ narrow.capacity() + ", wide=" + wide.capacity() + ", labels=" + narrow.preferred());
+	}
+
+	private void resizeWithinWorkArea(Robot robot, int width) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+			assertTrue(width >= MINIMUM_WIDTH && width <= usable.width, "unattainable requested frame width");
+			frame.setBounds(usable.x + (usable.width - width) / 2,
+				usable.y + (usable.height - frame.getHeight()) / 2, width, frame.getHeight());
+			frame.validate();
+		});
+		robot.waitForIdle();
+		GuiAcceptanceSupport.awaitLaidOut(frame, "resized ribbon frame did not lay out");
+		SwingUtilities.invokeAndWait(() -> {
+			Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+			assertTrue(usable.contains(frame.getBounds()), "native frame escaped the work area: " + frame.getBounds());
+			assertEquals(width, frame.getWidth(), "native window did not attain requested on-screen width");
+		});
 	}
 
 	@Test

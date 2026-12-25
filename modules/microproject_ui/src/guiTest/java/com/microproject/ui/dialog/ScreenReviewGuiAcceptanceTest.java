@@ -114,6 +114,25 @@ class ScreenReviewGuiAcceptanceTest {
 		assertEquals(List.of(), unknown, "defects that known-findings.tsv does not list; see " + directory);
 	}
 
+	/** The text of a print preview is drawn in the colors of paper, which only hold while it is being drawn (#3253). */
+	@Test
+	void textKeepsTheColorItWasPaintedIn() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			java.awt.Color[] theme = { java.awt.Color.BLACK };
+			JComponent sheet = new JComponent() {
+				@Override protected void paintComponent(java.awt.Graphics g) {
+					g.setColor(com.microproject.ui.theme.ThemeColor.of(() -> theme[0]));
+					g.drawString("5", 10, 20);
+				}
+			};
+			sheet.setFont(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 12));
+			sheet.setSize(40, 30);
+			ScreenPicture picture = ScreenPicture.of(sheet, 1);
+			theme[0] = java.awt.Color.LIGHT_GRAY;
+			assertEquals(List.of(java.awt.Color.BLACK), picture.texts().stream().map(ScreenPicture.Text::color).toList());
+		});
+	}
+
 	/** Opens the main window without taking the focus or the mouse, because the pictures need neither. */
 	private void openWindow(ReviewProject data) {
 		UiDispatch.setDispatcher(new SwingUiDispatcher());
