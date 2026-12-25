@@ -1678,6 +1678,8 @@ public class MspImporter {
 
 	/** The assignments' calendars are the ones that scheduled the task. */
 	private static long savedIfSameWorkingInstant(NormalTask task, long calculated, long saved) {
+		if (task.getAssignments().isEmpty() && task.getEffectiveWorkCalendar().compare(saved, calculated, false) != 0)
+			return calculated;
 		for (Object assignment : task.getAssignments())
 			if (((Assignment) assignment).getEffectiveWorkCalendar().compare(saved, calculated, false) != 0)
 				return calculated;
