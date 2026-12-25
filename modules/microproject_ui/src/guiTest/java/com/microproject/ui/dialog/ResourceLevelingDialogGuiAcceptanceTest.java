@@ -228,6 +228,139 @@ class ResourceLevelingDialogGuiAcceptanceTest {
 		}
 	}
 
+	@Test
+	void reopeningSelectsTheSavedScopeAndApplyingAgainKeepsIt(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Path file = dir.resolve("scope.mpo");
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = twoResourceProject();
+			var settings = new com.microproject.schedule.ccpm.CriticalChainService.Settings();
+			settings.setEnabled(true);
+			new com.microproject.schedule.ccpm.CriticalChainService()
+				.apply(project, java.util.List.of(resourceNamed(project, "Planned")), settings);
+			try (var stream = Files.newOutputStream(file)) {
+				assertTrue(new com.microproject.exchange.MpoFileImporter().saveProject(project, stream));
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			Project reopened;
+			try (var stream = Files.newInputStream(file)) {
+				reopened = new com.microproject.exchange.MpoFileImporter().loadProject(stream);
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+			var service = new com.microproject.schedule.ccpm.CriticalChainService();
+			var before = service.findBaseline(reopened);
+			var starts = reopened.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList();
+			var dialog = laidOut(ResourceLevelingDialogBox.getCriticalChainInstance(null, reopened));
+			assertEquals(java.util.List.of("Planned"), selectedResourceNames(dialog));
+
+			findButton(dialog, UsabilityStrings.text("leveling.apply")).doClick();
+
+			var after = service.findBaseline(reopened);
+			assertEquals(before.allResources(), after.allResources());
+			assertEquals(before.resourceIds(), after.resourceIds());
+			assertEquals(before.projectBufferMillis(), after.projectBufferMillis());
+			assertEquals(starts, reopened.getTaskList().stream().map(com.microproject.model.task.Task::getStart).toList());
+		});
+	}
+
+	@Test
+	void aPlanWithoutSavedSettingsStartsWithEveryResourceSelected() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		SwingUtilities.invokeAndWait(() -> assertEquals(java.util.List.of("Planned", "Other"),
+			selectedResourceNames(laidOut(ResourceLevelingDialogBox.getInstance(null, twoResourceProject())))));
+	}
+
+	@Test
+	void theCcpmStatusTextIsShownInFullAtTheDefaultWidth() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		var previous = java.util.Locale.getDefault();
+		try {
+			for (var locale : new java.util.Locale[] { java.util.Locale.JAPAN, java.util.Locale.US }) {
+				java.util.Locale.setDefault(locale);
+				ResourceLevelingDialogBox[] dialog = new ResourceLevelingDialogBox[1];
+				Project project = newConflictProject();
+				SwingUtilities.invokeAndWait(() -> dialog[0] = laidOut(
+					ResourceLevelingDialogBox.getCriticalChainInstance(null, project)));
+				// A row that changes width asks for one more layout.
+				SwingUtilities.invokeAndWait(() -> {
+					laidOut(dialog[0]);
+					String marker = UsabilityStrings.text("ccpm.status");
+					var status = findText(dialog[0].getContentPane(), marker.substring(0, marker.indexOf('{')));
+					assertNotNull(status, "status text");
+					if (status instanceof javax.swing.JLabel label)
+						assertTrue(label.getPreferredSize().width <= label.getWidth(), locale + " clips " + label.getText());
+					else
+						assertTrue(status.getPreferredSize().height <= status.getHeight()
+							&& status.getPreferredSize().width <= status.getWidth(), locale + " clips the status text");
+					dialog[0].dispose();
+				});
+			}
+		} finally {
+			java.util.Locale.setDefault(previous);
+		}
+	}
+
+	/** Each resource has its own task, so either can be in or out of the scope. */
+	private static Project twoResourceProject() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("scope", undo);
+		pool.setLocal(true);
+		var project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		long start = java.time.Instant.parse("2026-12-21T08:00:00Z").toEpochMilli();
+		project.setStartDate(start);
+		for (String name : new String[] { "Planned", "Other" }) {
+			var resource = pool.createScriptedResource();
+			resource.setName(name);
+			var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			task.setName(name + " work");
+			task.getCurrentSchedule().setStart(start);
+			task.setDuration(8L * 3_600_000L);
+			AssignmentService.getInstance().newAssignment(task, resource, 1.0, 0L, ResourceLevelingDialogGuiAcceptanceTest.class);
+		}
+		project.recalculate();
+		return project;
+	}
+
+	private static Resource resourceNamed(Project project, String name) {
+		return project.getResourcePool().getResourceList().stream().filter(value -> name.equals(value.getName())).findFirst().orElseThrow();
+	}
+
+	private static ResourceLevelingDialogBox laidOut(ResourceLevelingDialogBox dialog) {
+		dialog.addNotify();
+		dialog.invalidate();
+		dialog.validate();
+		return dialog;
+	}
+
+	private static java.util.List<String> selectedResourceNames(java.awt.Container parent) {
+		for (var child : parent.getComponents()) {
+			if (child instanceof javax.swing.JList<?> list)
+				return list.getSelectedValuesList().stream().map(value -> ((Resource) value).getName()).toList();
+			if (child instanceof java.awt.Container nested) {
+				var names = selectedResourceNames(nested);
+				if (names != null) return names;
+			}
+		}
+		return null;
+	}
+
+	private static javax.swing.JComponent findText(java.awt.Container parent, String marker) {
+		for (var child : parent.getComponents()) {
+			if (child instanceof javax.swing.JLabel label && label.getText() != null && label.getText().contains(marker)) return label;
+			if (child instanceof javax.swing.text.JTextComponent text && text.getText().contains(marker)) return (javax.swing.JComponent) child;
+			if (child instanceof java.awt.Container nested) {
+				var found = findText(nested, marker);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
 	private static void press(Robot robot, int key) {
 		robot.keyPress(key);
 		robot.keyRelease(key);
