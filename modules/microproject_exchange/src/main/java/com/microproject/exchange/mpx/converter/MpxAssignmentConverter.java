@@ -70,6 +70,10 @@ public class MpxAssignmentConverter {
 		if (snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null) {
 			com.microproject.exchange.mpp.MppAssignmentFields.capture(task.getProject(), assignment, mpxAssignment);
 		}
+		if (resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.MATERIAL) {
+			fromExternalMaterial(mpxAssignment, assignment, task, resource, state);
+			return;
+		}
 		boolean customWorkContour = MpxjApi.hasCustomWorkContour(mpxAssignment);
 		int workContourType = customWorkContour ? 0 : MpxjApi.workContourId(mpxAssignment);
 		MpxImportState.RawMspdiAssignmentWork rawWork = customWorkContour || state.isNativeMpoSnapshot()
@@ -282,6 +286,48 @@ public class MpxAssignmentConverter {
 			else if (stop == 0L) target.setActualStart(actualStart);
 			else target.setStop(stop);
 		}
+		if (source.getUniqueID() != null)
+			target.setUniqueId(source.getUniqueID().longValue());
+	}
+
+	/**
+	 * A material assignment of another program's file. Work holds the consumed quantity, one unit an hour; with a
+	 * consumption per time, Units is that rate and is derived again from the quantity so that the cost stays.
+	 */
+	private void fromExternalMaterial(org.mpxj.ResourceAssignment source, Assignment target, Task task,
+			Resource resource, MpxImportState state) {
+		var rawWork = state.isMspdi() && source.getUniqueID() != null
+			? state.getRawMspdiAssignmentWork(Long.valueOf(source.getUniqueID().longValue())) : null;
+		double units = source.getUnits() == null ? 0D : source.getUnits().doubleValue() / 100.0D;
+		double quantity = (rawWork != null && rawWork.work() != null ? rawWork.work().longValue()
+			: toLong(source.getWork(), state)) / 3_600_000D;
+		// Units is exact where it is the quantity itself; Work is written to the second.
+		org.mpxj.TimeUnit per = state.isMspdi() && (source.getUniqueID() == null
+			|| !state.declaresVariableRate(Long.valueOf(source.getUniqueID().longValue())))
+				? null : source.getVariableRateUnits();
+		if (per == null && matchesFixedMaterialQuantity(units, quantity) || quantity <= 0D)
+			quantity = Math.max(0D, units);
+		long start = rawWork != null && rawWork.start() != null ? rawWork.start().longValue()
+			: source.getStart() == null ? task.getStart() : toLong(source.getStart());
+		long finish = rawWork != null && rawWork.finish() != null ? rawWork.finish().longValue()
+			: source.getFinish() == null ? task.getEnd() : toLong(source.getFinish());
+		target.setTaskAndResource(task, resource);
+		target.setNotes(source.getNotes());
+		target.initializeImportedFixedMaterial(start, Math.max(start, finish), quantity);
+		if (per != null && target.getDurationMillis() > 0L) {
+			target.forceUnits(quantity / target.getDurationMillis());
+			target.setRateUnit(MpxUtils.toProjectTimeUnit(per));
+		}
+		if (MpxjApi.hasCustomWorkContour(source))
+			state.addLostAmount(resource.getName() + " (" + task.getName() + "): "
+				+ com.microproject.i18n.Messages.getString("Text.materialDistribution"));
+		else
+			target.setWorkContourType(MpxjApi.workContourId(source));
+		target.setCostRateIndex(source.getCostRateTableIndex());
+		restoreScheduleDelays(source, target, state);
+		if (source.getActualFinish() != null) target.setPercentComplete(1D);
+		else if (source.getStop() != null) target.setStop(toLong(source.getStop()));
+		else if (source.getActualStart() != null) target.setActualStart(toLong(source.getActualStart()));
 		if (source.getUniqueID() != null)
 			target.setUniqueId(source.getUniqueID().longValue());
 	}
