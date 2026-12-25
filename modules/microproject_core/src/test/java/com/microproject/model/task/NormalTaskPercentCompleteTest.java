@@ -510,7 +510,7 @@ class NormalTaskPercentCompleteTest {
 	}
 
 	@Test
-	void settingActualWorkUpdatesWorkProgressWithoutChangingDurationProgress() {
+	void settingActualWorkUpdatesWorkAndDurationProgress() {
 		Project project = createProject();
 		NormalTask task = createTask(project);
 		assignWork(project, task, 8L * 60L * 60L * 1000L);
@@ -518,7 +518,7 @@ class NormalTaskPercentCompleteTest {
 		task.setActualWork(2L * 60L * 60L * 1000L, null);
 
 		assertEquals(0.25d, task.getPercentWorkComplete(), 0.00001d);
-		assertEquals(0.0d, task.getPercentComplete(), 0.00001d);
+		assertEquals(0.25d, task.getPercentComplete(), 0.00001d);
 		assertEquals(2L * 60L * 60L * 1000L, task.getActualWork(null));
 		assertEquals(6L * 60L * 60L * 1000L, task.getRemainingWork(null));
 	}

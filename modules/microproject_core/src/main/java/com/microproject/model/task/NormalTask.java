@@ -2927,7 +2927,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setActualWork(long actualWork, FieldContext context) {
 		requireEditableSchedule();
-		double durationPercentComplete = getPercentComplete();
+		// Actual work moves the duration progress too, so no earlier percentage is kept over the assignments (#3359).
+		importedPercentComplete = null;
+		importedPercentWorkComplete = null;
 
 		if (FieldContext.hasInterval(context)) {
 			for (Association association : getAssignments()) {
@@ -2937,18 +2939,15 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		} else {
 			long workValue = Duration.millis(actualWork);
 			long totalWork = Duration.millis(getWork(null));
-			if (workValue <= totalWork) {
+			if (workValue == 0L) {
+				setPercentComplete(0.0D); // also takes back the actual duration the task recorded
+			} else if (workValue <= totalWork) {
 				double percentWorkComplete = totalWork == 0L ? 0.0D : ((double) workValue) / totalWork;
 				updateAssignmentPercentComplete(percentWorkComplete);
 			} else {
-				// The finished assignments give the duration progress, so the earlier one is not put back.
-				importedPercentComplete = null;
-				importedPercentWorkComplete = null;
 				raiseWorkToActualWork(workValue, totalWork);
-				return;
 			}
 		}
-		setImportedPercentComplete(durationPercentComplete);
 	}
 
 	/** Shares actual work above the work among the work assignments, which raises their work to it (#3299). */
