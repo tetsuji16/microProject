@@ -7761,6 +7761,152 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	}
 
 	@Test
+	void ribbonLinkBusyWarningPreservesExistingEdgeAndRetries(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		Alert.setPresenter(new SwingAlertPresenter());
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("busy-link-acceptance", undo), undo);
+		project.initialize(false, false);
+		NormalTask existingFrom = project.createScriptedTask();
+		existingFrom.setName("Existing source");
+		NormalTask existingTo = project.createScriptedTask();
+		existingTo.setName("Existing destination");
+		NormalTask predecessor = project.createScriptedTask();
+		predecessor.setName("Busy link source");
+		NormalTask successor = project.createScriptedTask();
+		successor.setName("Busy link destination");
+		Dependency existing = DependencyService.getInstance().newDependency(existingFrom, existingTo, DependencyType.FS, 0L, this);
+		project.recalculate();
+		undo.clear();
+		showProject(project);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "busy-link task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		Gantt gantt = manager.getCurrentFrame().getGanttView().getGantt();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, predecessor), nameColumn(sheet));
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try {
+			click(robot, cellOnScreen(sheet, rowForTask(sheet, successor), nameColumn(sheet)));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_SHIFT);
+		}
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getSelectedImpls(false).equals(List.of(predecessor, successor)),
+			"physical Shift-click did not select exactly the intended busy-link pair");
+		String originalSelection = selectionState(sheet);
+		assertEquals(1, gantt.getModel().getCache().getEdgesSize(), "fixture must render one unrelated existing edge");
+		Path lockDocument = folder.resolve("busy-link.mpo");
+		try (var out = Files.newOutputStream(lockDocument)) {
+			assertTrue(new MpoFileImporter().saveProject(project, out));
+		}
+		var editor = new CollaborationSession(project, lockDocument.toString(), "busy link editor");
+		var originalSession = project.getCollaborationSession();
+		project.setCollaborationSession(editor);
+		// CollaborationMetadataStore's .json sidecar has a sibling .lock marker. Hold an
+		// actual OS file lock on this isolated fixture, as its EDT contention test does.
+		Path sidecar = Path.of(editor.getSidecarFileName());
+		Path marker = sidecar.resolveSibling(sidecar.getFileName().toString().replaceFirst("\\.json$", ".lock"));
+		assertNotEquals(sidecar, marker);
+		boolean dirtyBefore = project.isDirty();
+		long[] datesBefore = {predecessor.getStart(), predecessor.getEnd(), successor.getStart(), successor.getEnd(),
+			existingFrom.getStart(), existingFrom.getEnd(), existingTo.getStart(), existingTo.getEnd()};
+		try (var warnings = new OwnedWarningCounter(window)) {
+			try (var channel = java.nio.channels.FileChannel.open(marker,
+					java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+				 var held = channel.tryLock()) {
+				assertNotNull(held, "a real OS metadata lock must be held by the test");
+				AbstractButton link = findVisibleOrOverflowButton(robot, "RibbonLink");
+				GuiAcceptanceSupport.await(link::isEnabled, "Link must be enabled before metadata contention");
+				var previous = manager.getLastRibbonCommandResult();
+				click(robot, link);
+				Dialog warning = awaitVisibleCollaborationWarning(switch (Locale.getDefault().getLanguage()) {
+					case "ja" -> "共同作業のロックが使用中のため、変更できませんでした。もう一度実行してください。";
+					case "en" -> "The change was not made because the collaboration lock is busy. Please try again.";
+					default -> com.microproject.i18n.Messages.getString("Collaboration.LockBusy");
+				});
+				DialogScreenshotArtifacts.captureScreen(boundsOnScreen(warning), "ribbon-link-busy-warning");
+				assertTrue(previous != manager.getLastRibbonCommandResult(), "busy Link must publish a new command outcome");
+				assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status());
+				assertEquals("collaboration-lock-denied", manager.getLastRibbonCommandResult().reason());
+				assertTrue(successor.getPredecessorList().isEmpty(), "busy Link must not create a dependency");
+				assertSame(existing, existingTo.getPredecessorList().iterator().next(), "busy Link changed the existing dependency");
+				assertEquals(1, gantt.getModel().getCache().getEdgesSize());
+				assertArrayEquals(datesBefore, new long[] {predecessor.getStart(), predecessor.getEnd(), successor.getStart(),
+					successor.getEnd(), existingFrom.getStart(), existingFrom.getEnd(), existingTo.getStart(), existingTo.getEnd()});
+				assertFalse(undo.canUndo(), "busy Link must not create an undo edit");
+				assertEquals(dirtyBefore, project.isDirty());
+				assertEquals(originalSelection, selectionState(sheet));
+				assertTrue(editor.getLocalLocks().isEmpty(), "busy Link must not leave a borrowed task lease");
+				press(robot, KeyEvent.VK_ENTER);
+				GuiAcceptanceSupport.await(() -> !warning.isShowing(), "Enter did not acknowledge the real busy warning");
+				GuiAcceptanceSupport.await(sheet::isFocusOwner, "the table did not regain focus after the busy warning");
+				assertEquals(originalSelection, selectionState(sheet));
+				assertEquals(1, warnings.count(), "one rejected Link must open exactly one busy warning");
+			}
+			AbstractButton retry = findVisibleOrOverflowButton(robot, "RibbonLink");
+			GuiAcceptanceSupport.await(retry::isEnabled, "Link remained disabled after the OS lock was released");
+			click(robot, retry);
+			GuiAcceptanceSupport.await(() -> successor.getPredecessorList().size() == 1
+				&& gantt.getModel().getCache().getEdgesSize() == 2, "releasing contention must allow the same physical Link to succeed");
+			assertSame(existing, existingTo.getPredecessorList().iterator().next());
+			assertSame(predecessor, ((Dependency) successor.getPredecessorList().iterator().next()).getPredecessor());
+			assertEquals(java.util.Set.of(predecessor.getUniqueId(), successor.getUniqueId()), editor.getLocalLocks());
+			assertEquals(1, warnings.count(), "successful retry must not open another warning");
+		} finally {
+			project.setCollaborationSession(originalSession);
+			editor.stop();
+		}
+		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> successor.getPredecessorList().isEmpty()
+			&& gantt.getModel().getCache().getEdgesSize() == 1, "one Undo must remove only the retried link");
+		assertSame(existing, existingTo.getPredecessorList().iterator().next());
+		press(robot, KeyEvent.VK_CONTROL, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> successor.getPredecessorList().size() == 1
+			&& gantt.getModel().getCache().getEdgesSize() == 2, "one Redo must restore only the retried link");
+		assertSame(existing, existingTo.getPredecessorList().iterator().next());
+		ByteArrayOutputStream saved = new ByteArrayOutputStream();
+		MpoFileImporter importer = new MpoFileImporter();
+		assertTrue(importer.saveProject(project, saved), "the successful retry and unrelated edge must save");
+		Project reopened = importer.loadProject(new ByteArrayInputStream(saved.toByteArray()));
+		for (String[] edge : new String[][] { {"Existing source", "Existing destination"}, {"Busy link source", "Busy link destination"} }) {
+			NormalTask reloadedTarget = taskNamed(reopened, edge[1]);
+			assertEquals(1, reloadedTarget.getPredecessorList().size(), "MPO reopen must retain exactly one intended edge for " + edge[1]);
+			Dependency reloadedEdge = (Dependency) reloadedTarget.getPredecessorList().iterator().next();
+			assertEquals(edge[0], ((Task) reloadedEdge.getPredecessor()).getName());
+			assertEquals(DependencyType.Kind.FS, reloadedEdge.getDependencyKind());
+			assertEquals(0L, reloadedEdge.getLag());
+		}
+	}
+
+	/** Count actual newly opened owned warning windows; detach even on a failed test. */
+	private static final class OwnedWarningCounter implements AutoCloseable {
+		private final java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
+		private final java.awt.event.AWTEventListener listener;
+
+		OwnedWarningCounter(Window owner) {
+			listener = event -> {
+				if (event instanceof java.awt.event.WindowEvent opening
+						&& opening.getID() == java.awt.event.WindowEvent.WINDOW_OPENED
+						&& opening.getWindow() instanceof javax.swing.JDialog dialog && dialog.getOwner() == owner
+						&& UiComponentWalker.flatten(dialog).stream().anyMatch(component ->
+							component instanceof JOptionPane pane && pane.getMessageType() == JOptionPane.WARNING_MESSAGE))
+					count.incrementAndGet();
+			};
+			Toolkit.getDefaultToolkit().addAWTEventListener(listener, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+		}
+
+		int count() { return count.get(); }
+
+		@Override public void close() { Toolkit.getDefaultToolkit().removeAWTEventListener(listener); }
+	}
+
+	@Test
 	void linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		beginCommandDiagnosticCapture();
@@ -7815,6 +7961,8 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertTrue(linkOverflow[0] != null && linkOverflow[0].isShowing(),
 				"Ribbon Link must be obtained from the visible Task overflow popup");
 		String selectionBeforeLinkDispatch = spreadSheetSelectionDiagnostics(sheet);
+		String selectedBeforeRefusal = selectionState(sheet);
+		long[] datesBeforeRefusal = {predecessor.getStart(), predecessor.getEnd(), successor.getStart(), successor.getEnd()};
 		Environment.setClientSide(true);
 		Environment.setBatchMode(false);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -7828,21 +7976,27 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		var originalSession = project.getCollaborationSession();
 		RibbonCommandResult previousLinkOutcome;
 		AbstractButton retryLink;
+		var warningCounter = new OwnedWarningCounter(window);
 		try {
 			project.setCollaborationSession(editor);
 			assertTrue(peer.tryAcquireTaskLock(successor), "a separate editor must own the successor before Link");
 			assertEquals("robot link lock test", editor.describeLockOwner(successor));
 			previousLinkOutcome = manager.getLastRibbonCommandResult();
+			boolean dirtyBeforeRefusal = project.isDirty();
+			Dialog lockWarning;
 			click(robot, link);
 			try {
-				GuiAcceptanceSupport.await(() -> findDialogContainingText("locked by robot link lock test") != null,
-					"the Ribbon Link route did not show the collaboration lock rejection");
+				lockWarning = awaitTaskLockWarning(successor, "robot link lock test");
 			} catch (AssertionError failure) {
 				throw new AssertionError(failure.getMessage() + "; " + linkLockFailureDiagnostics(link, linkOverflow[0],
 					predecessor, successor, gantt, undo, previousLinkOutcome, editor, peer)
 					+ "; selectionBeforeLinkDispatch=" + selectionBeforeLinkDispatch, failure);
 			}
-			Dialog lockWarning = findDialogContainingText("locked by robot link lock test");
+			DialogScreenshotArtifacts.captureScreen(boundsOnScreen(lockWarning), "ribbon-link-task-lock-warning");
+			assertEquals(selectedBeforeRefusal, selectionState(sheet), "a lock rejection must preserve the active range");
+			assertArrayEquals(datesBeforeRefusal, new long[] {predecessor.getStart(), predecessor.getEnd(), successor.getStart(), successor.getEnd()},
+				"a lock rejection must not change scheduling dates");
+			assertEquals(dirtyBeforeRefusal, project.isDirty(), "a lock rejection must preserve document dirty state");
 			assertTrue(successor.getPredecessorList().isEmpty(), "a lock-rejected Ribbon Link must not mutate dependencies");
 			assertEquals(0, gantt.getModel().getCache().getEdgesSize(), "a lock-rejected Ribbon Link must not add a Gantt edge");
 			assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status(),
@@ -7853,6 +8007,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			assertTrue(editor.getLocalLocks().isEmpty(), "rejection must release any borrowed endpoint");
 			press(robot, KeyEvent.VK_ENTER);
 			GuiAcceptanceSupport.await(() -> !lockWarning.isShowing(), "the Ribbon Link lock warning did not close after Enter");
+			GuiAcceptanceSupport.await(sheet::isFocusOwner, "the task table did not regain focus after acknowledging the Link warning");
+			assertEquals(selectedBeforeRefusal, selectionState(sheet), "warning acknowledgement changed the active range");
+			assertEquals(1, warningCounter.count(), "one rejected Link must open exactly one warning");
 			peer.stop(); // Retry through the same active editor session after the real owner releases its lease.
 			// The modal warning can close the original overflow. Reopen it as a user would,
 			// rather than clicking an enabled but detached button from the first popup.
@@ -7871,6 +8028,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			assertEquals(java.util.Set.of(predecessor.getUniqueId(), successor.getUniqueId()), editor.getLocalLocks(),
 				"the successful retry must keep the leases for the newly linked endpoints");
 		} finally {
+			warningCounter.close();
 			project.setCollaborationSession(originalSession);
 			try { editor.stop(); } finally { peer.stop(); }
 		}
@@ -10809,6 +10967,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			case "en" -> "Task “" + target.getName() + "” was not changed because it is locked by " + lockOwner + ".";
 			default -> com.microproject.i18n.Messages.format("Collaboration.TaskNotChangedLocked", target.getName(), lockOwner);
 		};
+		return awaitVisibleCollaborationWarning(expected);
+	}
+
+	private Dialog awaitVisibleCollaborationWarning(String expected) throws Exception {
 		Dialog[] result = new Dialog[1];
 		GuiAcceptanceSupport.await(() -> {
 			try {
