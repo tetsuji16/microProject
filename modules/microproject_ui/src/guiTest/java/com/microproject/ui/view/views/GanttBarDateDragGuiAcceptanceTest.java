@@ -1681,6 +1681,42 @@ class GanttBarDateDragGuiAcceptanceTest {
 		capture(robot);
 	}
 
+	/** A short resize well inside a narrow chart must not move the dates under the pointer. */
+	@Test
+	void robotShortResizeInANarrowChartKeepsTheViewInPlace() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Gantt gestures need a desktop.");
+		Fixture fixture = createFixture(DependencyType.FS);
+		DocumentFrame document = showRibbonFixture(fixture, "Narrow chart resize");
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, 1024, 650));
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(35);
+		activateGantt(robot);
+		SwingUtilities.invokeAndWait(() -> {
+			var view = (GanttView) document.getActiveTopView();
+			view.setDividerLocation(1.0d - 300.0d / view.getWidth());
+			projectWindow.validate();
+		});
+		robot.waitForIdle();
+		javax.swing.JViewport viewport = readHistoryState(() -> (javax.swing.JViewport)
+			SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, gantt));
+		long initialEnd = readHistoryState(fixture.predecessor::getEnd);
+		int width = readHistoryState(() -> viewport.getExtentSize().width);
+		assertTrue(width >= 220 && width <= 360, "the fixture needs a narrow chart: " + width);
+		// The finish handle sits 90 px before the right edge: outside a margin that fits this chart.
+		SwingUtilities.invokeAndWait(() -> viewport.setViewPosition(new Point(
+			Math.max(0, (int) Math.round(gantt.getCoord().toX(initialEnd)) - (width - 90)), 0)));
+		robot.waitForIdle();
+		Point handle = findResizeHandle(robot, fixture, false, Cursor.E_RESIZE_CURSOR, "finish");
+		int delta = readHistoryState(() -> (int) Math.round(gantt.getCoord().toW(2L * 86_400_000L)));
+		assertTrue(delta >= desktopDragThresholdPixels(), "resize must exceed the desktop drag threshold");
+		Point before = viewportViewPosition(viewport);
+		drag(robot, handle, new Point(handle.x + delta, handle.y));
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> fixture.predecessor.getEnd() > initialEnd),
+			"the finish resize did not commit");
+		assertEquals(before, viewportViewPosition(viewport), "the chart scrolled during a resize away from its edges; width="
+			+ width + " delta=" + delta);
+	}
+
 	@Test
 	void robotDragToChartEdgeAutoScrollsAndPersistsMovedTaskDate() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
