@@ -268,6 +268,11 @@ public final class FlatUiSupport {
 		return color("TableHeader.foreground", FlatUiTheme.headerForeground());
 	}
 
+	/** Text that is less important but still read: hints, days of another month. Not for disabled components. */
+	public static Color secondaryForeground() {
+		return color("MicroProject.secondaryForeground", FlatUiTheme.labelForeground());
+	}
+
 	public static Color disabledForeground() {
 		return color("Label.disabledForeground", FlatUiTheme.disabledForeground());
 	}

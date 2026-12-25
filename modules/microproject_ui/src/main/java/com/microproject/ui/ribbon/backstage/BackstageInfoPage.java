@@ -25,7 +25,6 @@ package com.microproject.ui.ribbon.backstage;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -192,16 +191,10 @@ public final class BackstageInfoPage extends JPanel {
 		panel.setLayout(new BorderLayout(0, 10));
 		panel.setOpaque(false);
 
-		JButton link = new JButton("<html><u>" + MarkupEscape.escapeHtml(label.apply("projectInformation")) + "</u></html>");
-		link.setName("officeBackstageInfoPropertiesLink");
-		link.setContentAreaFilled(false);
-		link.setBorderPainted(false);
-		link.setFocusPainted(false);
-		link.setHorizontalAlignment(SwingConstants.LEFT);
-		link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		JButton link = BackstageLink.create(label.apply("projectInformation"), "officeBackstageInfoPropertiesLink",
+			openProjectInformation);
 		link.setFont(link.getFont().deriveFont(Font.BOLD, 16f));
 		link.setAlignmentX(Component.LEFT_ALIGNMENT);
-		if (openProjectInformation != null) link.addActionListener(event -> openProjectInformation.run());
 		panel.add(link, BorderLayout.NORTH);
 
 		JPanel rows = new JPanel(new GridBagLayout());

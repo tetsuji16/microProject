@@ -44,6 +44,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.i18n.Messages;
 import com.microproject.ui.dialog.ProjectDialog;
 import com.microproject.ui.frame.workspace.FrameHolder;
 import com.microproject.ui.frame.workspace.FrameManager;
@@ -253,8 +254,19 @@ class GraphicManagerLinkRouteTest {
 
 	@Test
 	void externalLoadFailureDetailPreservesTheImporterReasonOnOneLine() {
-		assertEquals(" Details: malformed MPO archive.",
+		assertEquals(Messages.format("Message.failureDetails", "malformed MPO archive"),
 			GraphicManager.externalLoadFailureDetail(new java.io.IOException("malformed\nMPO archive")));
+	}
+
+	@Test
+	void loadFailureWarningExplainsTheStatusWithoutItsName() {
+		for (var status : com.microproject.collaboration.ProjectMergeService.LoadStatus.values()) {
+			if (status == com.microproject.collaboration.ProjectMergeService.LoadStatus.SUCCESS) continue;
+			String warning = GraphicManager.loadFailureWarning("Message.linkedRefreshFailed", status, null);
+			assertEquals(Messages.getString("Message.linkedRefreshFailed") + "\n"
+				+ Messages.getString("Message.externalLoadReason." + status.name()), warning);
+			assertFalse(warning.contains(status.name()), warning);
+		}
 	}
 
 	@Test

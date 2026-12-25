@@ -145,7 +145,7 @@ final class GanttRendererSupport {
 		if (!barVisible && !rightLabelVisible && !leftLabelVisible)
 			return null;
 		int minX = clipBounds.x + 4;
-		int maxTextWidth = Math.max(64, Math.min(180, clipBounds.width / 5));
+		int maxTextWidth = annotationMaxWidth(clipBounds.width);
 		int rightAvailableWidth = Math.min(maxTextWidth, clipRight - preferredRightX - 4);
 		boolean leftRequested = GlobalPreferences.GANTT_BAR_TEXT_POSITION_LEFT.equals(position);
 		boolean rightRequested = GlobalPreferences.GANTT_BAR_TEXT_POSITION_RIGHT.equals(position);
@@ -160,6 +160,11 @@ final class GanttRendererSupport {
 		if (availableWidth <= 0)
 			return null;
 		return new AnnotationLayout(x, availableWidth);
+	}
+
+	/** Widest a bar label is drawn in a chart area of the given width. */
+	static int annotationMaxWidth(int clipWidth) {
+		return Math.max(64, Math.min(180, clipWidth / 5));
 	}
 
 	static String clipAnnotationText(FontMetrics fontMetrics, String text, int availableWidth) {
