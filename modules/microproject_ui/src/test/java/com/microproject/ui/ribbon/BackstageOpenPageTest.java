@@ -54,7 +54,7 @@ import com.microproject.ui.util.FlatUiSupport;
 /** Issue #1116: the Backstage Open page lists recent projects; every other page stays a card grid. */
 class BackstageOpenPageTest {
 	private static final Map<String, String> LABELS = Map.of(
-			"FileBackstage.open.location", "Open",
+			"FileBackstage.open.location", "Places",
 			"FileBackstage.open.recentItems", "Recent Items",
 			"FileBackstage.open.browse", "Browse...",
 			"FileBackstage.open.empty", "No recent files",
