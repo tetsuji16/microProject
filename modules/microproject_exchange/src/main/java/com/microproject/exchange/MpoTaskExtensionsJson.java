@@ -371,8 +371,9 @@ final class MpoTaskExtensionsJson {
 			// Whole hundredths of a percent survive MSPDI as they are.
 			if (Double.isFinite(maximum) && Double.compare(maximum, Math.rint(maximum * 10_000.0D) / 10_000.0D) != 0) {
 				if (row >= MAX_AVAILABILITY_ROWS)
-					throw new IOException("Resource " + resource.getName() + " has more than " + MAX_AVAILABILITY_ROWS
-						+ " availability rows, which an MPO file cannot hold");
+					throw new IOException("Resource " + resource.getName() + " requires exact maximum units at row " + (row + 1)
+						+ "; the MPO exact resource-values sidecar supports only the first " + MAX_AVAILABILITY_ROWS
+						+ " availability rows");
 				if (units == null) units = node.putObject("maximumUnits");
 				units.put(Integer.toString(row), maximum);
 			}

@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 import java.util.function.IntFunction;
 
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,8 @@ import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
 import com.microproject.testsupport.OpenedProjectContext;
 import com.microproject.undo.DataFactoryUndoController;
@@ -93,14 +96,48 @@ class MpoRecordLimitTest {
 
 	@Test void taskSplitsAcceptMoreIntervalsThanTheOldCount() throws Exception {
 		Project project = project(1);
-		long uid = ((NormalTask) project.getTaskList().iterator().next()).getUniqueId();
+		NormalTask task = (NormalTask) project.getTaskList().iterator().next();
+		long uid = task.getUniqueId();
 		byte[] bytes = entry("tasks", "[{\"taskUid\":" + uid + ",\"intervals\":"
 				+ array(LARGE, i -> "{\"startOffset\":" + (i * 2L + 1) + ",\"endOffset\":" + (i * 2L + 2) + "}") + "}]");
-		try {
-			MpoTaskExtensionsJson.restoreTaskSplits(project, bytes);
-		} catch (IOException failure) {
-			assertTrue(!failure.getMessage().contains("too many"), failure.getMessage());
-		}
+		MpoTaskExtensionsJson.restoreTaskSplits(project, bytes);
+		assertEquals(LARGE, task.getTaskSplitIntervals().size());
+		assertEquals(new TaskSplitInterval(1L, 2L), task.getTaskSplitIntervals().getFirst());
+		assertEquals(new TaskSplitInterval(200_001L, 200_002L), task.getTaskSplitIntervals().getLast());
+	}
+
+	/** A single otherwise ordinary task stores many small distinct gaps, avoiding a huge task graph. */
+	@Test void savedTaskSplitsBeyondOldLimitReopenExactlyAndCorruptCopyFails() throws Exception {
+		Project project = project(1);
+		NormalTask task = (NormalTask) project.getTaskList().iterator().next();
+		task.setName("100001 gaps");
+		task.setDuration(120L * 3_600_000L);
+		List<TaskSplitInterval> expected = java.util.stream.IntStream.range(0, LARGE)
+			.mapToObj(i -> new TaskSplitInterval((2L * i + 1L) * 1000L, (2L * i + 2L) * 1000L)).toList();
+		task.restoreTaskSplitIntervals(this, expected);
+		Path original = dir.resolve("large-splits.mpo");
+		write(project, original);
+		byte[] previous = Files.readAllBytes(original);
+		var sidecar = MpoFileImporter.readTree(MpoArchives.entries(original).get(MpoFileImporter.TASK_SPLITS_ENTRY));
+		var record = sidecar.path("tasks").get(0);
+		assertEquals(LARGE, record.path("intervals").size());
+		assertEquals(LARGE, record.path("manualIntervals").size());
+		NormalTask reopened = (NormalTask) read(original).getTaskOutlineIterator().next();
+		assertEquals("100001 gaps", reopened.getName());
+		assertEquals(expected, reopened.getTaskSplitIntervals());
+		assertEquals(expected, reopened.getManualTaskSplitIntervals());
+		assertEquals(List.of(), reopened.getImportedTaskSplitIntervals());
+		assertEquals(List.of(), reopened.getLevelingTaskSplitIntervals());
+		// Change only the final interval so that a large valid prefix is followed by an overlap.
+		// Repair the archive checksums, and require the semantic error rather than any load failure.
+		var finalInterval = (tools.jackson.databind.node.ObjectNode) record.path("intervals").get(LARGE - 1);
+		finalInterval.put("startOffset", 199_999_500L);
+		Path corrupt = dir.resolve("overlap.mpo");
+		MpoArchives.rewrite(original, corrupt, MpoFileImporter.TASK_SPLITS_ENTRY,
+			MpoFileImporter.jsonBytes((tools.jackson.databind.node.ObjectNode) sidecar));
+		IOException failure = assertThrows(IOException.class, () -> read(corrupt));
+		assertTrue(failure.getMessage().contains("overlap or are unsorted"), failure.getMessage());
+		assertArrayEquals(previous, Files.readAllBytes(original));
 	}
 
 	@Test void entriesBeyondWhatAFileCanHoldAreStillRefused() throws Exception {
@@ -176,6 +213,14 @@ class MpoRecordLimitTest {
 		writer.setProject(project);
 		writer.setFileName(file.toString());
 		writer.exportFile();
+	}
+
+	private Project read(Path file) throws Exception {
+		var reader = new MpoFileImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(file.toString());
+		reader.importFile();
+		return opened.open(reader.getProject());
 	}
 
 	private static String array(int count, IntFunction<String> record) {

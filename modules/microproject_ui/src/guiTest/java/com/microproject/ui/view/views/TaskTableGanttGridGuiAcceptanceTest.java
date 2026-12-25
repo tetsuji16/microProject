@@ -756,10 +756,10 @@ class TaskTableGanttGridGuiAcceptanceTest {
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
-		SwingUtilities.invokeAndWait(() -> {
-			frame.toFront();
-			frame.requestFocus();
-		});
+		// Hover and a plain wheel can reach an inactive topmost frame. Establish the
+		// native keyboard destination without clicking either tested view.
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(frame, frame.getContentPane(), robot, true,
+			"40-task table/Gantt wheel modifier fixture");
 		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing() && fixture.gantt.isShowing(),
 			"40-task table or Gantt was not visible");
 		JScrollPane ganttScroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, fixture.gantt);

@@ -26,6 +26,7 @@ package com.microproject.ui.view.style;
 import java.awt.Color;
 import java.awt.Font;
 
+import com.microproject.ui.util.FontUtil;
 import com.microproject.view.configuration.CellFormat;
 import com.microproject.view.configuration.shape.Colors;
 
@@ -51,7 +52,7 @@ public final class CellStyleRendering {
 
 	public static Font font(CellFormat format) {
 		String specification = format == null ? null : format.getFont();
-		return specification == null ? null : Font.decode(specification);
+		return specification == null ? null : FontUtil.withFallback(Font.decode(specification));
 	}
 
 	static Color color(String key) {

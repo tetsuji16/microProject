@@ -86,16 +86,17 @@ class RecurringTaskDialogGuiAcceptanceTest {
 		});
 		GuiAcceptanceSupport.await(() -> dialog != null && dialog.isShowing(),
 				"recurring-task dialog did not become visible");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getContentPane(), robot, true,
+			"Recurring Task Cancel keyboard fixture");
 		AbstractButton cancel = cancelButton(dialog);
 		AtomicBoolean cancelPressed = new AtomicBoolean();
-		cancel.addActionListener(event -> cancelPressed.set(true));
 		SwingUtilities.invokeAndWait(() -> {
-			dialog.toFront();
+			cancel.addActionListener(event -> cancelPressed.set(true));
 			cancel.requestFocusInWindow();
 		});
 		GuiAcceptanceSupport.await(cancel::isFocusOwner, "Cancel did not take keyboard focus");
-		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
-		robot.setAutoDelay(40);
 		robot.keyPress(java.awt.event.KeyEvent.VK_ENTER);
 		robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
 		robot.waitForIdle();
