@@ -454,6 +454,41 @@ class PreferencesCustomizeGuiAcceptanceTest {
 		assertTrue(after.overflowShowing(), "crowded ribbon must still offer overflowing tabs with Evidence selected");
 		assertTabPartitionAndClosePopup(crowdedTabs, after);
 
+		// With Evidence still selected, open overflow by mouse and click a different
+		// tab that is demonstrably absent from the strip. The chosen tab must become
+		// pinned while every other visible/hidden identity remains reachable exactly once.
+		String mouseTabId = prefix.getLast().id();
+		assertFalse(after.shownIds().contains(mouseTabId), "mouse target must be hidden before selection");
+		AbstractButton overflow = tabOverflowButton();
+		click(overflow);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof JPopupMenu menu && menu.isShowing()),
+			"mouse click did not open the overflow popup");
+		JPopupMenu[] openedByMouse = new JPopupMenu[1];
+		SwingUtilities.invokeAndWait(() -> openedByMouse[0] = (JPopupMenu) overflow.getClientProperty(
+			ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY));
+		JPopupMenu mousePopup = openedByMouse[0];
+		assertTabPartition(crowdedTabs, after, mousePopup);
+		AbstractButton[] mouseTarget = new AbstractButton[1];
+		SwingUtilities.invokeAndWait(() -> {
+			for (Component component : mousePopup.getComponents()) {
+				if (component instanceof AbstractButton item
+					&& mouseTabId.equals(item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY))) {
+					mouseTarget[0] = item;
+					return;
+				}
+			}
+			throw new AssertionError("overflow missing mouse target " + mouseTabId);
+		});
+		click(mouseTarget[0]);
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> !mousePopup.isShowing()
+			&& ribbonTab(mouseTabId).isShowing() && ribbonTab(mouseTabId).isSelected()
+			&& !ribbonTab(RibbonGuiEnvironment.FIXTURE_CUSTOM_TAB_ID).isSelected()),
+			"clicking " + mouseTabId + " did not dismiss overflow, expose it and replace Evidence selection");
+		TabStripState mouseSelected = tabStripState(crowdedTabs, mouseTabId);
+		assertTrue(mouseSelected.overflowShowing(), "other crowded tabs must remain reachable");
+		assertTabPartitionAndClosePopup(crowdedTabs, mouseSelected);
+
 	}
 
 	/** Independent expected tab identities: the ordinary fixture has six visible defaults, no Help,
