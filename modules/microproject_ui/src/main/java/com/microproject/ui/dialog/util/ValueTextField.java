@@ -24,6 +24,8 @@
 package com.microproject.ui.dialog.util;
 
 import java.awt.Insets;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseEvent;
 
 import javax.swing.JTextField;
@@ -37,9 +39,29 @@ final class ValueTextField extends JTextField {
 
 	ValueTextField() {
 		ToolTipManager.sharedInstance().registerComponent(this);
-		// The caret stands at the start, so the theme no longer selects the value by itself when Tab enters the field.
+		// The theme selects the value from its start to its end, and the field scrolls to the end.
 		putClientProperty(FlatClientProperties.SELECT_ALL_ON_FOCUS_POLICY,
-			FlatClientProperties.SELECT_ALL_ON_FOCUS_POLICY_ALWAYS);
+			FlatClientProperties.SELECT_ALL_ON_FOCUS_POLICY_NEVER);
+		addFocusListener(new FocusAdapter() {
+			private boolean windowLeft;
+
+			@Override
+			public void focusGained(FocusEvent event) {
+				if (!windowLeft && event.getCause() != FocusEvent.Cause.MOUSE_EVENT) selectFromEndToStart();
+				windowLeft = false;
+			}
+
+			@Override
+			public void focusLost(FocusEvent event) {
+				windowLeft = event.isTemporary();
+			}
+		});
+	}
+
+	/** Selects the whole value with the caret at the start, which keeps the start in view. */
+	private void selectFromEndToStart() {
+		setCaretPosition(getDocument().getLength());
+		moveCaretPosition(0);
 	}
 
 	/** Scrolls a new value to its start; the caret of a field in use stays where the user has it. */
