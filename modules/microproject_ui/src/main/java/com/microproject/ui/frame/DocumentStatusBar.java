@@ -23,10 +23,14 @@
  *******************************************************************************/
 package com.microproject.ui.frame;
 
+import com.microproject.ui.menu.MenuManager;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.FontMetrics;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.Calendar;
@@ -47,6 +51,8 @@ import javax.swing.MenuElement;
 import javax.swing.MenuSelectionManager;
 import javax.swing.border.EmptyBorder;
 
+import com.formdev.flatlaf.util.UIScale;
+
 import com.microproject.configuration.Configuration;
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.Resource;
@@ -63,6 +69,9 @@ import com.microproject.ui.view.views.BaseView;
  */
 public class DocumentStatusBar extends JPanel {
 	private static final long serialVersionUID = 1L;
+	private static final int VIEW_ICON_SIZE = 18;
+	private static final int VIEW_BUTTON_WIDTH = 28;
+	private static final int VIEW_BUTTON_HEIGHT = 22;
 
 	private final JLabel zoomLabel = new JLabel();
 	private final JLabel selectionLabel = new JLabel();
@@ -72,7 +81,10 @@ public class DocumentStatusBar extends JPanel {
 	private final JLabel taskCellExtensionLabel = new JLabel(Messages.getString("StatusBar.ExtendTaskSelection"));
 
 	private final JButton newTaskModeButton = createNewTaskModeButton();
-	private final JPanel items = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 2));
+	private final JPanel items = new JPanel(new ShrinkingRowLayout(
+			modeLabel, taskGuide, taskCellExtensionLabel, selectionLabel, zoomLabel));
+	private final JPanel viewButtonRow = new JPanel(new GridBagLayout());
+	private transient ViewButtons viewButtons;
 	private transient Project project;
 
 	public DocumentStatusBar() {
@@ -80,6 +92,9 @@ public class DocumentStatusBar extends JPanel {
 		setBorder(new EmptyBorder(1, 6, 1, 6));
 		items.setOpaque(false);
 		add(items, BorderLayout.CENTER);
+		viewButtonRow.setName("statusBar.views");
+		viewButtonRow.setOpaque(false);
+		add(viewButtonRow, BorderLayout.EAST);
 		// First and of constant width, so that no other text change moves it.
 		items.add(newTaskModeButton);
 		items.add(zoomLabel);
@@ -95,6 +110,24 @@ public class DocumentStatusBar extends JPanel {
 		setZoom(0, 1);
 		setSelectedCount(0);
 		setMode("StatusBar.Ready");
+	}
+
+	/** Puts the view buttons of the window at the right end. */
+	void showViewButtons(DocumentFrame frame, MenuManager menus) {
+		if (viewButtons != null) return;
+		viewButtons = new ViewButtons(frame, menus, ViewCatalog.statusBar(), "statusBar.view.",
+				VIEW_ICON_SIZE, VIEW_BUTTON_WIDTH, VIEW_BUTTON_HEIGHT, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT);
+		GridBagConstraints cell = new GridBagConstraints();
+		cell.insets = new Insets(0, UIScale.scale(2), 0, 0);
+		viewButtons.buttons().forEach(button -> viewButtonRow.add(button, cell));
+		revalidate();
+	}
+
+	void disposeViewButtons() {
+		if (viewButtons == null) return;
+		viewButtons.dispose();
+		viewButtons = null;
+		viewButtonRow.removeAll();
 	}
 
 	/** Shows how new tasks of the project are scheduled; called again whenever the project changes. */
