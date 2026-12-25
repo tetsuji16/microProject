@@ -40,13 +40,13 @@ class MpoMspdiConsolidationGoldenTest {
 	private static final Map<String, String> GOLDEN = new TreeMap<>(Map.ofEntries(
 		// The fixture has no StatusDate (NA), so the manifest carries no statusDate attribute.
 		Map.entry("mpo:META-INF/manifest.xml",
-			"fa7a15bf3ed0b080cc6802bcd534a34174ffa678a6413980741c8690b9de74a6"),
+			"b0f47719b03261c232b5b88f13bfba003b2bf84f95d560a81ee66290b3d2ca9b"),
 		Map.entry("mpo:ccpm/history.jsonl",
 			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 		Map.entry("mpo:changes/task-identities.json",
 			"002110d1d9da8da95128c8ade4ab33f62ab5a02b247bbc4a8d229a820d9a4b88"),
 		Map.entry("mpo:content.xml",
-			"2fa4c35a01f53d4e53022ec5618ea718b27aa4ca670d07ec0fb551942ff54446"),
+			"cd5d7ebf996a1d846befc41ee1ab2f717b9f9ece4a6297c8e17612a3d03dedb3"),
 		Map.entry("mpo:meta.xml",
 			"f707a5988d439d14a3dee96a86143f635ac537474fb1b92a57f9041570c4b206"),
 		Map.entry("mpo:microproject/assignment-leveling-splits.json",
@@ -55,6 +55,9 @@ class MpoMspdiConsolidationGoldenTest {
 			"9de99943b2136eef7bcbd94d6e65b5e8c87b54a2ad7f084c5f632846e168fd90"),
 		Map.entry("mpo:microproject/duration-defaults.json",
 			"4725bb85401a11877d150e37be8fda114113ea3cb83103faedb1bc55999cc60a"),
+		// The calendar options entry and the WeekStartDay element of content.xml came with #3217.
+		Map.entry("mpo:microproject/calendar-options.json",
+			"4f26a9df7252b6c675b115c008b4d4e440e5ff2504b5168888ae33e9d9c0086c"),
 		Map.entry("mpo:microproject/dependency-lags.json",
 			"0edd5dde84667546d25d14e5941c44b17e7781d81a24fd3da71fe0344c065345"),
 		Map.entry("mpo:microproject/task-leveling-options.json",
@@ -74,7 +77,7 @@ class MpoMspdiConsolidationGoldenTest {
 		Map.entry("mpo:settings.xml",
 			"d4cafce40b45ca0550508c61ad15e3441d687d23779448cf83c8f50cc7fae8b4"),
 		Map.entry("mspdi",
-			"2fa4c35a01f53d4e53022ec5618ea718b27aa4ca670d07ec0fb551942ff54446")));
+			"cd5d7ebf996a1d846befc41ee1ab2f717b9f9ece4a6297c8e17612a3d03dedb3")));
 
 	@Test
 	void mpoAndMspdiBytesAreDeterministicAndMatchGolden() throws Exception {
