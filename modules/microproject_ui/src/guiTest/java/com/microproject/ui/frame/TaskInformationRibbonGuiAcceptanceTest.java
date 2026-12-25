@@ -593,6 +593,16 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		verifyPhysicalBold(robot, sheet, task, companion, bold, false, selectedCell, problems);
 		assertEquals(MainRibbonFrame.MINIMUM_SIZE.width, window.getWidth(), "native narrowing must survive the full physical Bold operation");
 		System.out.println("RIBBON_BOLD_LAYOUT narrow width=" + window.getWidth() + " direct=false");
+		// A command chosen with the mouse inside the collapsed group, then Esc: the menu is gone, so the table gets the focus.
+		bold = findVisibleOrOverflowButton(robot, "RibbonBold");
+		click(robot, bold);
+		GuiAcceptanceSupport.await(() -> task.isFontBold(), "Bold in the collapsed group did not apply");
+		click(robot, bold);
+		GuiAcceptanceSupport.await(() -> !task.isFontBold(), "Bold in the collapsed group did not switch off");
+		press(robot, KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+			"Esc did not close the collapsed group");
+		checkFocus(robot, sheet, "Bold in a collapsed group, then Esc", problems);
 		SwingUtilities.invokeAndWait(() -> window.setBounds(normalBounds));
 		GuiAcceptanceSupport.await(() -> window.getWidth() == normalBounds.width,
 			"the window did not restore its ordinary width");
