@@ -302,6 +302,12 @@ class MpoFileImporterTest {
 		byte[] spaces = java.util.Arrays.copyOf(dates, 1024 * 1024 + extra);
 		java.util.Arrays.fill(spaces, dates.length, spaces.length, (byte) ' ');
 		MpoArchives.rewrite(saved, padded, MpoExternalPredecessors.DATES_ENTRY, spaces);
+		if (extra == 0) {
+			Path legacy = dir.resolve("legacy.mpo");
+			MpoArchives.rewrite(saved, legacy, MpoExternalPredecessors.DATES_ENTRY, null);
+			Project legacyProject = load(legacy.toFile());
+			assertEquals(1, findByName(legacyProject, "Target").getPredecessorList().size());
+		}
 		if (extra > 0) {
 			byte[] original = Files.readAllBytes(padded);
 			Project other = opened.open(projectForRoundTrip());
