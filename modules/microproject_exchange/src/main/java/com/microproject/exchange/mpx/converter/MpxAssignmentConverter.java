@@ -161,7 +161,7 @@ public class MpxAssignmentConverter {
 			if (sourceActualWork - assignment.getWork(null)
 					> 1_000L + (long) (assignment.getDurationMillis() * 0.00005D))
 				state.addImportWarning("Actual work exceeds the finished span of assignment " + mpxAssignment.getUniqueID());
-		} else if (!restoreNativeStandardActualPrefix && !completeCustomWorkPlan) {
+		} else if (!restoreNativeStandardActualPrefix && customWorkPlan == null) {
 			assignment.setActualWork(sourceActualWork, null);
 			assignment.setImportedRemainingWorkMillis(sourceRemainingWork, customWorkContour);
 		}
