@@ -45,7 +45,7 @@ public class FontUtil {
 		Font newFont=Font.decode(fontName);
 		if (newFont.getName().equals("_Default_"))
 			return font.deriveFont(newFont.getStyle(),newFont.getSize()+font.getSize()-12);
-		else return withFallback(newFont); 
+		else return withFallback(newFont);
 	}
 
 }
