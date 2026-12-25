@@ -45,6 +45,16 @@ final class Mpp14ReadBack {
 			}
 		}
 		check("binary dependencies", links, audit.links());
+		var expectedContours = new HashMap<Integer, Integer>();
+		for (var assignment : source.getResourceAssignments()) {
+			int code = Mpp14Timephased.contourCode(assignment);
+			var raw = Mpp14SourceData.assignmentFields(assignment);
+			boolean header = raw.isEmpty() ? code != 0 || !assignment.getRawTimephasedRemainingRegularWork().isEmpty()
+				: raw.containsKey(49);
+			if (header) expectedContours.put(assignment.getUniqueID(), code);
+			else if (code != 0) throw new IOException("Missing MPP14 work contour header for assignment " + assignment.getUniqueID());
+		}
+		check("binary assignment work contours", expectedContours, audit.workContours());
 		ProjectFile read;
 		try {
 			read = new MPPReader().read(new ByteArrayInputStream(bytes));
@@ -104,6 +114,9 @@ final class Mpp14ReadBack {
 				throw new IOException("MPP14 assignment mismatch for " + assignment.getUniqueID());
 			}
 			String key = "assignment " + assignment.getUniqueID();
+			// MPP's absent contour is read as the format's default FLAT.
+			var contour = assignment.getWorkContour() == null ? org.mpxj.WorkContour.FLAT : assignment.getWorkContour();
+			check(key + " work contour", contour, actual.getWorkContour());
 			checkWork(key + " actual", assignment.getRawTimephasedActualRegularWork(),
 				actual.getRawTimephasedActualRegularWork(), assignment, actual);
 			checkWork(key + " remaining", assignment.getRawTimephasedRemainingRegularWork(),

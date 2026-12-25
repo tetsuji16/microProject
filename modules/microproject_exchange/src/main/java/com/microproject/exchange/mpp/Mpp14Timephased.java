@@ -14,27 +14,49 @@ import org.mpxj.ProjectCalendar;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.TimeUnit;
 import org.mpxj.TimephasedWork;
+import org.mpxj.WorkContour;
 
 /** Encode cumulative regular work and working-time gaps using separate actual and remaining records. */
 final class Mpp14Timephased {
 	private record Block(double cumulativeWork, int elapsed) {}
+
+	// The MPP remaining-work header stores a contour code in an unsigned LE short
+	// at byte 28. MPXJ 16.12.2 reads it there even when no remaining intervals exist.
+	private static final int CONTOUR_OFFSET = 28;
+	private static final List<WorkContour> MPP_CONTOURS = List.of(WorkContour.FLAT, WorkContour.BACK_LOADED,
+		WorkContour.FRONT_LOADED, WorkContour.DOUBLE_PEAK, WorkContour.EARLY_PEAK, WorkContour.LATE_PEAK,
+		WorkContour.BELL, WorkContour.TURTLE, WorkContour.CONTOURED);
 
 	private Mpp14Timephased() {
 	}
 
 	static byte[] remaining(ResourceAssignment assignment) throws IOException {
 		var work = assignment.getRawTimephasedRemainingRegularWork();
-		if (work.isEmpty()) return null;
+		int code = contourCode(assignment);
+		if (work.isEmpty()) {
+			// Preserve the selected name without fabricating a timephased distribution.
+			// A zero-count, zero-amount header carries no work.
+			if (code == 0) return null;
+			return Mpp14Binary.buffer(44).putShort(CONTOUR_OFFSET, (short) code).array();
+		}
 		LocalDateTime start = assignment.getResume() == null ? assignment.getStart() : assignment.getResume();
 		var blocks = blocks(assignment, work, start);
 		var data = Mpp14Binary.buffer(Math.addExact(44, Math.multiplyExact(28, blocks.size())));
 		data.putShort(0, (short) blocks.size());
 		data.putDouble(16, blocks.getLast().cumulativeWork());
+		data.putShort(CONTOUR_OFFSET, (short) code);
 		data.position(44);
 		for (Block block : blocks) {
 			data.putDouble(block.cumulativeWork()).putDouble(0).putDouble(0).putInt(block.elapsed());
 		}
 		return data.array();
+	}
+
+	static int contourCode(ResourceAssignment assignment) throws IOException {
+		WorkContour contour = assignment.getWorkContour();
+		int code = contour == null ? 0 : MPP_CONTOURS.indexOf(contour);
+		if (code < 0) throw new IOException("Unsupported MPP14 work contour for assignment " + assignment.getUniqueID());
+		return code;
 	}
 
 	private static List<Block> blocks(ResourceAssignment assignment, List<TimephasedWork> work, LocalDateTime start)
