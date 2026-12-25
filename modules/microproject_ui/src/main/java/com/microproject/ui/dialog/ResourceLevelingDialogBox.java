@@ -84,6 +84,8 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 	private final ChangeTableModel changes = new ChangeTableModel();
 	private final JTable table = new JTable(changes);
 	private final UnresolvedPanel unresolved = new UnresolvedPanel();
+	private final JButton showTask = new JButton(UsabilityStrings.text("ccpm.impact.jump"));
+	private final JButton showResource = new JButton(UsabilityStrings.text("leveling.showResource"));
 	private final JLabel inputSummary;
 	private final JLabel status = new JLabel(" ");
 	private final JButton apply = new JButton(UsabilityStrings.text("leveling.apply"));
@@ -278,8 +280,11 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		for (int column = 0; column < widths.length; column++)
 			table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
 		JPanel results = new JPanel(new BorderLayout(0, 6));
-		results.add(new JScrollPane(table), BorderLayout.CENTER);
-		results.add(unresolved, BorderLayout.SOUTH);
+		JPanel tables = new JPanel(new BorderLayout(0, 6));
+		tables.add(new JScrollPane(table), BorderLayout.CENTER);
+		tables.add(unresolved, BorderLayout.SOUTH);
+		results.add(tables, BorderLayout.CENTER);
+		results.add(revealButtons(), BorderLayout.SOUTH);
 		// The column scrolls when the dialog is too short, so no option or resource disappears.
 		JScrollPane optionsScroll = new JScrollPane(options, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
 			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -338,6 +343,59 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		// which pushes the bottom-right action row off the screen; the shared sizing keeps it on it.
 		// Narrower than this the change table cuts off its dates and the option column its labels.
 		DialogSizing.applyInitialSize(this, new Dimension(900, 420), new Dimension(900, 520), getOwner());
+	}
+
+	/** The two jumps sit under the tables whose selected row they act on. */
+	private JPanel revealButtons() {
+		showTask.addActionListener(event -> reveal(selectedTask(), null));
+		showResource.addActionListener(event -> reveal(null, selectedResource()));
+		keepOneSelection(table, unresolved.table);
+		keepOneSelection(unresolved.table, table);
+		updateRevealButtons();
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
+		// Line the last button up with Close below it.
+		buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 9));
+		buttons.add(showTask);
+		buttons.add(showResource);
+		return buttons;
+	}
+
+	/** Selecting in one table clears the other, so the buttons never have two rows to choose from. */
+	private void keepOneSelection(JTable selected, JTable other) {
+		selected.getSelectionModel().addListSelectionListener(event -> {
+			if (selected.getSelectedRow() >= 0) other.clearSelection();
+			updateRevealButtons();
+		});
+	}
+
+	private void updateRevealButtons() {
+		showTask.setEnabled(selectedTask() != null);
+		showResource.setEnabled(selectedResource() != null);
+	}
+
+	private com.microproject.model.task.Task selectedTask() {
+		ResourceLevelingService.Conflict conflict = selectedConflict();
+		if (conflict != null) return conflict.task();
+		int row = table.getSelectedRow();
+		return row < 0 || row >= table.getRowCount() ? null : changes.taskAt(table.convertRowIndexToModel(row));
+	}
+
+	private Resource selectedResource() {
+		ResourceLevelingService.Conflict conflict = selectedConflict();
+		return conflict == null ? null : conflict.resource();
+	}
+
+	private ResourceLevelingService.Conflict selectedConflict() {
+		int row = unresolved.table.getSelectedRow();
+		return row < 0 || row >= unresolved.table.getRowCount() ? null
+			: unresolved.model.conflictAt(unresolved.table.convertRowIndexToModel(row));
+	}
+
+	private void reveal(com.microproject.model.task.Task task, Resource resource) {
+		PlanItemNavigator.Window window = getOwner() instanceof Frame frame ? PlanItemNavigator.windowOf(frame) : null;
+		boolean shown = task != null ? PlanItemNavigator.revealTask(window, project, task, this::dispose)
+			: PlanItemNavigator.revealResource(window, project, resource, this::dispose);
+		if (!shown) status.setText(UsabilityStrings.text("leveling.rowNotShown"));
 	}
 
 	private JPanel resourceScopePanel() {
@@ -728,6 +786,10 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 			fireTableDataChanged();
 		}
 
+		ResourceLevelingService.Conflict conflictAt(int row) {
+			return rows.get(row);
+		}
+
 		@Override public int getRowCount() {
 			return rows.size();
 		}
@@ -755,7 +817,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		private static final String[] COLUMN_KEYS = { "common.task", "leveling.currentStart",
 			"leveling.leveledStart", "leveling.delay", "common.resource" };
 		private static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-		private record Row(String taskName, long oldStart, long projectedStart, long delay, String resource) { }
+		private record Row(com.microproject.model.task.Task task, long oldStart, long projectedStart, long delay, String resource) { }
 		private List<Row> rows = List.of();
 
 		void setPlan(ResourceLevelingService.Plan plan) {
@@ -769,7 +831,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 					// The service lists a split-only task as a Change that moves nothing; its split row covers it.
 					if (change.addedDelayMillis() == 0L && change.oldStart() == change.projectedStart()
 							&& splitTasks.contains(change.task())) continue;
-					values.add(new Row(change.task().getName(), change.oldStart(), change.projectedStart(),
+					values.add(new Row(change.task(), change.oldStart(), change.projectedStart(),
 						change.addedDelayMillis(), change.limitingResource()));
 				}
 				for (ResourceLevelingService.AssignmentChange change : plan.assignmentChanges()) {
@@ -777,7 +839,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 						- com.microproject.datatype.Duration.millis(change.oldDelay());
 					long start = change.assignment().getStart();
 					long projected = change.assignment().getEffectiveWorkCalendar().add(start, delay, false);
-					values.add(new Row(change.assignment().getTask().getName(), start, projected, delay,
+					values.add(new Row(change.assignment().getTask(), start, projected, delay,
 						change.assignment().getResource().getName()));
 				}
 				// An assignment split keeps its start and inserts a working-time gap.
@@ -785,18 +847,22 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 					long start = split.assignment().getStart();
 					long gap = com.microproject.datatype.Duration.millis(
 						split.assignment().getEffectiveWorkCalendar().compare(split.to(), split.from(), false));
-					values.add(new Row(split.assignment().getTask().getName(), start, start, gap,
+					values.add(new Row(split.assignment().getTask(), start, start, gap,
 						split.limitingResource()));
 				}
 				for (ResourceLevelingService.Split split : plan.splits()) {
 					long start = split.task().getStart();
 					long gap = com.microproject.datatype.Duration.millis(
 						split.task().getEffectiveWorkCalendar().compare(split.to(), split.from(), false));
-					values.add(new Row(split.task().getName(), start, start, gap, split.limitingResource()));
+					values.add(new Row(split.task(), start, start, gap, split.limitingResource()));
 				}
 				rows = List.copyOf(values);
 			}
 			fireTableDataChanged();
+		}
+
+		com.microproject.model.task.Task taskAt(int row) {
+			return rows.get(row).task();
 		}
 
 		public int getRowCount() {
@@ -814,7 +880,7 @@ public final class ResourceLevelingDialogBox extends FlatLafDialog {
 		public Object getValueAt(int rowIndex, int columnIndex) {
 			Row change = rows.get(rowIndex);
 			return switch (columnIndex) {
-				case 0 -> change.taskName();
+				case 0 -> change.task().getName();
 				case 1 -> startText(change.oldStart());
 				case 2 -> startText(change.projectedStart());
 				case 3 -> UsabilityStrings.ccpmDuration(change.delay());
