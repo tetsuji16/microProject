@@ -41,6 +41,7 @@ import com.microproject.model.assignment.contour.AbstractContour;
 import com.microproject.model.assignment.contour.AbstractContourBucket;
 import com.microproject.model.assignment.contour.PersonalContour;
 import com.microproject.model.assignment.contour.PersonalContourBucket;
+import com.microproject.model.costing.CostRateIndex;
 import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
@@ -121,6 +122,10 @@ public class MpxAssignmentConverter {
 		// identical task date through setStart turns it into an epoch-sized delay.
 		assignment.initializeImportedBounds(assignmentStart,
 			assignmentFinish == null ? 0L : assignmentFinish.longValue());
+		// A cost resource's units have no time unit, as when the resource is assigned.
+		if (state.isNativeMpoSnapshot() && resource.getResourceTypeKind()
+				== com.microproject.model.resource.ResourceType.Kind.COST)
+			assignment.setRateUnit(com.microproject.datatype.TimeUnit.NON_TEMPORAL);
 		// MSPDI stores assignment units as a percentage (100 = 1.0 in the
 		// microProject model). Initialize date bounds first: applying nonzero units
 		// against an uninitialized assignment can derive work from the task span,
@@ -177,6 +182,10 @@ public class MpxAssignmentConverter {
 					assignment.forceUnits(mpxAssignment.getUnits().doubleValue() / 100.0D);
 			}
 		restoreScheduleDelays(mpxAssignment, assignment, state);
+		// A file with a table that does not exist still opens, with table A.
+		CostRateIndex.Kind costRateTable = CostRateIndex.Kind.fromCodeOrNull(mpxAssignment.getCostRateTableIndex());
+		if (costRateTable != null && costRateTable != CostRateIndex.Kind.A)
+			assignment.setCostRateIndex(costRateTable);
 		if (restoreNativeStandardActualPrefix) {
 			// On a standard shaped contour, setting RemainingWork after ActualWork
 			// converts the prefix to a personal contour. Reinstalling the standard

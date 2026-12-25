@@ -109,8 +109,12 @@ public class TimeScale {
 	
 	public String getText1(long t){
 		ensureFormatterLocale();
-		String r=formatter(localizedPattern(pattern1)).format(t);
-		if (trunc1>=0) {
+		String r=formatter(localizedPattern(pattern1, t)).format(t);
+		int digits = 0;
+		while (digits < r.length() && Character.isDigit(r.charAt(digits))) digits++;
+		// A month that is a number, as 10月, keeps all its digits.
+		if (trunc1>=0 && digits>0) r=r.substring(0,Math.max(trunc1,digits));
+		else if (trunc1>=0) {
 			// patch for Chinese week display
 			if (Environment.isChinese()) {
 				int len = r.length();
@@ -124,7 +128,7 @@ public class TimeScale {
 	}
 	public String getText2(long t){
 		ensureFormatterLocale();
-		String r=formatter(localizedPattern(pattern2)).format(t);
+		String r=formatter(localizedPattern(pattern2, t)).format(t);
 		if (trunc2>=0) r=r.substring(0,trunc2);
 		if (upperCase2) r=r.toUpperCase(Locale.ROOT);
 		return r;
@@ -158,13 +162,15 @@ public class TimeScale {
 	 * compact English-oriented patterns. Keep custom patterns intact, but use
 	 * natural compact Japanese labels for the built-in patterns.
 	 */
-	private String localizedPattern(String pattern) {
+	private String localizedPattern(String pattern, long time) {
 		if (pattern == null || !"ja".equals(formatterLocale.getLanguage())) return pattern;
 		return switch (pattern) {
 		case "E d MMM" -> "E d";
-		case "d MMM yy" -> "M月d日 yy年";
-		case "MMM y" -> "M月 y年";
+		case "d MMM yy" -> "yy年M月d日";
+		case "MMM y" -> "y年M月";
 		case "MMM" -> "M月";
+		case "QQ, yyyy" -> "y年第Q四半期";
+		case "LL, yyyy" -> Instant.ofEpochMilli(time).atZone(ZoneOffset.UTC).getMonthValue() <= 6 ? "y年上期" : "y年下期";
 		default -> pattern;
 		};
 	}

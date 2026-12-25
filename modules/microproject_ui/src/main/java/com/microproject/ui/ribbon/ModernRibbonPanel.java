@@ -1360,10 +1360,13 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	private AbstractButton createLargeBackstageButton(SwingRibbonModel.RibbonButton specification) {
 		AbstractButton button = bandFactory.createButton(specification, true);
 		button.setName("officeBackstageCommand-" + specification.getId());
+		String label = button.getText();
 		buttonStyler.styleActionButton(button, "large");
 		button.setHorizontalTextPosition(SwingConstants.CENTER);
 		button.setVerticalTextPosition(SwingConstants.BOTTOM);
 		button.setFont(theme.buttonFont().deriveFont(14f));
+		// The card is 220 wide with 12 of padding on each side.
+		buttonStyler.unwrapWhenFits(button, label, 196);
 		button.setOpaque(true);
 		button.setContentAreaFilled(true);
 		// The page's own color: the shared ribbon state painting leaves the button unfilled after a hover.
@@ -1399,7 +1402,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return frame == null ? null : frame.getProject();
 	}
 
-	private List<BackstageInfoPage.Property> currentBackstageProperties(Project project) {
+	List<BackstageInfoPage.Property> currentBackstageProperties(Project project) {
 		String dash = localized("FileBackstage.info.dash");
 		List<BackstageInfoPage.Property> values = new ArrayList<>();
 		if (project == null) {
@@ -1425,7 +1428,7 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		java.util.Date modified = project.getLastModificationDate();
 		boolean unsaved = project.getFileName() == null || project.getFileName().isBlank();
 		values.add(infoProperty("lastModified", unsaved || modified == null ? dash
-				: new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm").format(modified)));
+				: com.microproject.ui.util.ScheduleDateDisplay.clockDateTime(modified)));
 		return values;
 	}
 
@@ -1433,8 +1436,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 		return new BackstageInfoPage.Property(localized("FileBackstage.info." + key), value);
 	}
 
-	private static String infoDate(long millis, String dash) {
-		return millis == 0 ? dash : new java.text.SimpleDateFormat("yyyy/MM/dd").format(new java.util.Date(millis));
+	static String infoDate(long millis, String dash) {
+		return millis == 0 ? dash : com.microproject.ui.util.ScheduleDateDisplay.tableDate(millis);
 	}
 
 	/** Runs the existing Project Information command from the Info page heading link. */

@@ -337,6 +337,9 @@ public class MPXConverter {
 			if (label != null && !label.isEmpty())
 				mpxResource.setUnitOfMeasure(nativeMpo.getUnitsOfMeasure().getOrCreateByAbbreviation(label));
 		}
+		// MSPDI marks a cost resource with IsCostResource.
+		if (sourceResource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST)
+			mpxResource.setType(org.mpxj.ResourceType.COST);
 		// Validate and install the full interval table before writing any other target fields.
 		MpxResourceAvailabilityConverter.to(sourceResource.getAvailabilityTable(), mpxResource);
 		mpxResource.setName(removeInvalidChars(sourceResource.getName()));
@@ -486,8 +489,9 @@ public class MPXConverter {
 			mpxAssignment.setFinish(toMpxDate(assignment.getEnd()));
 		DurationDefaults defaults = assignment.getTask() == null || assignment.getTask().getProject() == null
 			? currentDurationDefaults() : assignment.getTask().getProject().getDurationDefaults();
-		mpxAssignment.setWork(MPXConverter.toMPXDuration(work, defaults));
-		mpxAssignment.setActualWork(MPXConverter.toMPXDuration(assignment.getActualWork(null), defaults));
+		// The work of a cost resource carries the "no time unit" mark, which MSPDI has no format for.
+		mpxAssignment.setWork(MPXConverter.toMPXDuration(Duration.millis(work), defaults));
+		mpxAssignment.setActualWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getActualWork(null)), defaults));
 		long assignmentWork = Duration.millis(assignment.getWork(null));
 		double percentWorkComplete = assignmentWork == 0L ? 0.0d
 				: ((double) Duration.millis(assignment.getActualWork(null))) / assignmentWork;
@@ -497,7 +501,7 @@ public class MPXConverter {
 		if (assignment.getActualFinish() != 0L)
 			mpxAssignment.setActualFinish(toMpxDate(assignment.getActualFinish()));
     	mpxAssignment.setUnits(MathUtils.roundToDecentPrecision(assignment.getUnits()*100.0D));
-		mpxAssignment.setRemainingWork(MPXConverter.toMPXDuration(assignment.getRemainingWork(), defaults)); //2007
+		mpxAssignment.setRemainingWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getRemainingWork()), defaults)); //2007
     	long delay = Duration.millis(assignment.getDelay());
     	if (delay != 0) {
 			mpxAssignment.setDelay(MPXConverter.toMPXDuration(assignment.getDelay(), defaults));
@@ -508,6 +512,10 @@ public class MPXConverter {
 			mpxAssignment.setLevelingDelay(MPXConverter.toMPXLevelingDelay(assignment.getLevelingDelay()));
 		}
 
+
+		// Absent means table A, as before.
+		if (assignment.getCostRateIndex() != 0)
+			mpxAssignment.setCostRateTableIndex(assignment.getCostRateIndex());
 
 		mpxAssignment.setWorkContour(MpxjApi.workContour(assignment.getWorkContourType()));
 		if (assignment.getWorkContour().isPersonal())
@@ -864,6 +872,9 @@ private static int autoId = 0;
 	}
 
 	public static org.mpxj.Rate toMPXRate(Rate rate, DurationDefaults defaults) {
+		// A rate without a time unit is an amount; MPXJ writes elapsed minutes as rate format 8, unconverted.
+		if (rate.isNonTemporal())
+			return new org.mpxj.Rate(rate.getValue(), TimeUnit.ELAPSED_MINUTES);
 		double value = rate.getValue() * Duration.timeUnitFactor(rate.getTimeUnit(), defaults);
 		return new org.mpxj.Rate(value, MpxUtils.toMpxTimeUnit(rate.getTimeUnit()));
 	}

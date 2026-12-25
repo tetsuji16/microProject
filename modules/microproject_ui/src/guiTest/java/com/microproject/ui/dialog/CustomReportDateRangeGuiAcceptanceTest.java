@@ -47,14 +47,19 @@ class CustomReportDateRangeGuiAcceptanceTest {
 		try {
 			dialog.useDateRange.setSelected(true);
 			assertEquals(List.of("Mon", "Tue", "Wed", "Thu"), names(dialog), "the first range is the whole project, " + zone);
-			assertEquals("2026-01-05", text(dialog.from), zone);
-			assertEquals("2026-01-08", text(dialog.to), zone);
+			assertEquals(sheetDate("2026-01-05"), text(dialog.from), zone);
+			assertEquals(sheetDate("2026-01-08"), text(dialog.to), zone);
 			set(dialog.from, 6);
 			set(dialog.to, 7);
 			assertEquals(List.of("Tue", "Wed"), names(dialog), zone);
 		} finally {
 			dialog.dispose();
 		}
+	}
+
+	private static String sheetDate(String day) {
+		return com.microproject.ui.util.ScheduleDateDisplay
+				.tableDate(java.time.Instant.parse(day + "T00:00:00Z").toEpochMilli());
 	}
 
 	private static void set(JSpinner spinner, int day) {

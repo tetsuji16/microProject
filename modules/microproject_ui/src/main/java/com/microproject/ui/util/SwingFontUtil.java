@@ -39,7 +39,7 @@ public final class SwingFontUtil {
 		for (Enumeration<?> keys = UIManager.getDefaults().keys(); keys.hasMoreElements();) {
 			Object key = keys.nextElement();
 			if (UIManager.get(key) instanceof FontUIResource)
-				UIManager.put(key, new FontUIResource(Font.decode(font)));
+				UIManager.put(key, new FontUIResource(FontUtil.withFallback(Font.decode(font))));
 		}
 	}
 

@@ -13,6 +13,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.geom.Line2D;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -130,6 +131,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 				: edge.kind() == CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION ? tokens.accentColor() : tokens.spreadsheetActiveCellBorder())
 			: (edge.kind() == CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT ? new Color(220, 125, 35)
 				: edge.kind() == CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION ? new Color(70, 145, 85) : new Color(55, 105, 180)));
+		Stroke oldStroke = g.getStroke();
 		g.setStroke(edge.kind() == CriticalChainGraphScene.EdgeKind.BUFFER_PROTECTION
 			? new BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_BEVEL, 1f, new float[] { 5f, 4f }, 0f) : new BasicStroke(2f));
 		int x1 = source.x() + source.width();
@@ -139,6 +141,7 @@ public final class CriticalChainGraphPanel extends JPanel {
 		g.draw(new Line2D.Double(x1, y1, x2, y2));
 		int tail = x2 >= x1 ? x2 - 8 : x2 + 8;
 		g.fillPolygon(new int[] { x2, tail, tail }, new int[] { y2, y2 - 5, y2 + 5 }, 3);
+		g.setStroke(oldStroke);
 	}
 
 	private void drawNode(Graphics2D g, CriticalChainGraphScene.Node node) {
@@ -151,13 +154,15 @@ public final class CriticalChainGraphPanel extends JPanel {
 			: (buffer ? new Color(224, 242, 227) : new Color(255, 238, 190)));
 		g.fillRoundRect(box.x(), box.y(), box.width(), box.height(), 10, 10);
 		g.setColor(dark
-			? (buffer ? tokens.accentColor() : tokens.borderColor())
+			? (buffer ? tokens.accentColor() : tokens.diagramOutlineColor())
 			: (buffer ? new Color(70, 145, 85) : new Color(170, 100, 20)));
 		g.drawRoundRect(box.x(), box.y(), box.width(), box.height(), 10, 10);
 		if (node.key().equals(selectedNodeKey)) {
 			g.setColor(dark ? tokens.spreadsheetActiveCellBorder() : new Color(30, 90, 180));
+			Stroke oldStroke = g.getStroke();
 			g.setStroke(new BasicStroke(3f));
 			g.drawRoundRect(box.x() - 2, box.y() - 2, box.width() + 4, box.height() + 4, 12, 12);
+			g.setStroke(oldStroke);
 		}
 		g.setColor(dark ? tokens.labelForeground() : Color.DARK_GRAY);
 		g.drawString(trim(node.title()), box.x() + 8, box.y() + 19);
