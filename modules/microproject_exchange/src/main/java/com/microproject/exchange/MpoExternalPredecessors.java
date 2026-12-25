@@ -200,23 +200,26 @@ public final class MpoExternalPredecessors {
 	}
 
 	/** Pins each placeholder read from this document's links to the dates saved with them. */
-	static void restoreDates(Project project, byte[] data) {
+	static void restoreDates(Project project, byte[] data) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		if (state == null || data == null || data.length > MAX_DATES_BYTES) return;
+		// Without the entry (older files) the placeholders keep the dates they were read with.
+		if (state == null || data == null) return;
+		// Going on without saved dates would silently reschedule the successors (#3345).
+		if (data.length > MAX_DATES_BYTES) throw unreadableDates(null);
 		var dates = new HashMap<String, long[]>();
 		try {
 			var root = MpoFileImporter.readTree(data);
 			if (root == null || !root.isObject() || root.path("version").intValue() != DATES_VERSION
-					|| !root.path("links").isArray()) return;
+					|| !root.path("links").isArray()) throw unreadableDates(null);
 			for (var link : root.path("links")) {
 				if (!link.path("reference").isTextual() || !link.path("start").isIntegralNumber()
-						|| !link.path("finish").isIntegralNumber()) return;
+						|| !link.path("finish").isIntegralNumber()) throw unreadableDates(null);
 				long start = link.path("start").longValue(), finish = link.path("finish").longValue();
-				if (start <= 0 || finish < start) return;
+				if (start <= 0 || finish < start) throw unreadableDates(null);
 				dates.put(link.path("reference").asText(), new long[] { start, finish });
 			}
 		} catch (IOException invalid) {
-			return;
+			throw unreadableDates(invalid);
 		}
 		for (var entry : state.references.entrySet()) {
 			long[] saved = dates.get(referenceKey(entry.getValue().file(), entry.getValue().row()));
@@ -227,6 +230,10 @@ public final class MpoExternalPredecessors {
 			placeholder.getCurrentSchedule().setEnd(saved[1]);
 			state.pinned.put(placeholder, saved.clone());
 		}
+	}
+
+	private static IOException unreadableDates(IOException cause) {
+		return new IOException(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause);
 	}
 
 	static boolean isOrphan(Project project, Task task) {
