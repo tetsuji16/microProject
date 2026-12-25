@@ -70,6 +70,8 @@ public @interface GuiJourney {
 		NESTED_MODAL_OWNER_HANDOFF,
 		/** Native or Swing file chooser for open and save. */
 		FILE_CHOOSER,
+		/** Keyboard selection of a dialog table row and the jump from it to the document sheet. */
+		DIALOG_ROW_JUMP,
 		/** Window shell operations such as caption drag and close. */
 		WINDOW_SHELL
 	}
