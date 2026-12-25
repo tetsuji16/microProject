@@ -2099,6 +2099,11 @@ public class DocumentFrame extends NamedFrame implements
 		CommonSpreadSheet topSpreadSheet=getTopSpreadSheet();
 		if (topSpreadSheet!=null)
 			topSpreadSheet.finishCurrentOperations();
+		finishDrawingText();
+	}
+
+	/** Commits text still being typed into a chart drawing, also while this frame is not the active one. */
+	void finishDrawingText() {
 		if (activeTopView instanceof GanttView gantt && gantt.getGantt() != null)
 			gantt.getGantt().finishDrawingText();
 	}

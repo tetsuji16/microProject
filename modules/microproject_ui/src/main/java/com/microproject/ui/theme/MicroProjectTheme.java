@@ -193,7 +193,11 @@ public final class MicroProjectTheme {
 		put("MicroProject.ribbonTabBorderHoverColor", color(dark, 0xA1CFC9, 0x476865));
 		put("MicroProject.ribbonTabUnderlineColor", tokens.accentColor());
 		put("MicroProject.ribbonBandSeparatorColor", color(dark, 0xD8E0EA, 0x41464D));
-		put("MicroProject.ribbonBandTitleForeground", color(dark, 0x616161, 0xC2C6CC));
+		// Hints and secondary text are read, so they need more contrast than a disabled component has.
+		Color secondary = color(dark, 0x616161, 0xC2C6CC);
+		put("MicroProject.secondaryForeground", secondary);
+		put("MicroProject.ribbonBandTitleForeground", secondary);
+		put("TextField.placeholderForeground", secondary);
 		put("MicroProject.ribbonIconColor", color(dark, 0x323130, 0xD5D8DD));
 		put("MicroProject.ribbonIconDisabledColor", color(dark, 0xA19F9D, 0x858B93));
 		put("MicroProject.ribbonCommandHoverBackground", color(dark, 0xE6F4F2, 0x263D3D));

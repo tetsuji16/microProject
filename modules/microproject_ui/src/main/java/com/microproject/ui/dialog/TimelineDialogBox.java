@@ -493,7 +493,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 				Font labelFont = styled(TimelineViewSettings.TextItem.LABEL);
 				Font dateFont = styled(TimelineViewSettings.TextItem.DATES);
 				g.setFont(labelFont);
-				if (displayedTasks().isEmpty()) { g.setColor(FlatUiSupport.disabledForeground()); g.drawString(UsabilityStrings.text("timeline.empty"), 24, 40); return; }
+				if (displayedTasks().isEmpty()) { g.setColor(FlatUiSupport.secondaryForeground()); g.drawString(UsabilityStrings.text("timeline.empty"), 24, 40); return; }
 				long[] range = axisRange();
 				long min = range[0], max = range[1];
 				int right = rightEdge(width);
@@ -515,7 +515,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 					if (settings.isShowTimescale()) paintTimescale(g, dateFont, min, max, right, axisY);
 					g.setFont(labelFont);
 					if (barTasks.isEmpty()) {
-						g.setColor(FlatUiSupport.disabledForeground());
+						g.setColor(FlatUiSupport.secondaryForeground());
 						g.drawString(UsabilityStrings.text("timeline.emptyBar"), LEFT, axisY + 28);
 					}
 					int laneIndex = 0;
