@@ -30,6 +30,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
@@ -56,8 +57,12 @@ final class ViewBar extends JPanel {
 	private final JScrollPane scroll;
 	private final transient Runnable viewListener = this::refresh;
 	private final transient Runnable visibilityListener = this::followVisibility;
+	/*
+	 * A view switch disables every document Action and enables it again at once. Following each
+	 * step would disable the focused button and move the keyboard focus, so only the result is read.
+	 */
 	private final transient PropertyChangeListener enabledListener = event -> {
-		if ("enabled".equals(event.getPropertyName())) refresh();
+		if ("enabled".equals(event.getPropertyName())) SwingUtilities.invokeLater(this::refresh);
 	};
 
 	ViewBar(DocumentFrame frame, MenuManager menus, ViewBarVisibility visibility) {

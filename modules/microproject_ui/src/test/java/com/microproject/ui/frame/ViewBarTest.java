@@ -267,6 +267,22 @@ class ViewBarTest {
 	}
 
 	@Test
+	void switchingViewsNeverDisablesAButtonWhichWouldMoveTheKeyboardFocus() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
+			reset(fx);
+			List<String> disabled = new java.util.ArrayList<>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				for (ViewCatalog.Entry entry : ViewCatalog.viewBar()) {
+					JToggleButton button = button(fx, entry.viewId());
+					button.addPropertyChangeListener("enabled", event -> disabled.add(entry.viewId()));
+				}
+				button(fx, "TaskUsageDetail").doClick(0);
+			});
+			assertEquals(List.of(), disabled);
+		}
+	}
+
+	@Test
 	void everyButtonHasAnEnglishAndJapaneseName() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("First")) {
 			for (ViewCatalog.Entry entry : ViewCatalog.viewBar()) {
