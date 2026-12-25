@@ -37,6 +37,11 @@ final class Mpp14Binary {
 		return (value + "\0").getBytes(StandardCharsets.UTF_16LE);
 	}
 
+	/** MPP14 stores times in tenths of a minute; finer parts of a time cannot be written. */
+	static LocalDateTime tick(LocalDateTime value) {
+		return value == null ? null : value.withNano(0).minusSeconds(value.getSecond() % 6);
+	}
+
 	static int timestamp(LocalDateTime value) {
 		if (value == null) {
 			return -1;

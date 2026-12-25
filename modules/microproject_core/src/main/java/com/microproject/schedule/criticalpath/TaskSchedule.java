@@ -816,7 +816,9 @@ public final class TaskSchedule implements Cloneable {
 		if (newBegin < 0) {
 			currentSchedule.setStart(-newEnd);
 			currentSchedule.setFinish(-newBegin);
-			currentSchedule.setRemainingDependencyDate(-remainingDependencyDate);
+			// Scheduled from the finish, the date of this pass bounds where the work ends. It is not a date that a
+			// predecessor pushes the remaining work of a started task to, which would split it up to its own end.
+			currentSchedule.setRemainingDependencyDate(0L);
 		} else {
 			currentSchedule.setStart(newBegin);
 			currentSchedule.setFinish(newEnd);

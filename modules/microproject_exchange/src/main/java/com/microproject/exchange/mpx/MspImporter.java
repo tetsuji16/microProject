@@ -34,6 +34,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -229,8 +230,12 @@ public class MspImporter {
 		BulkScheduleBuilder.initialize(project, false, false);
 		captureImportedBaselineFixedCostProfiles(project);
 		restoreImportedAssignmentScheduleDelays();
-		// An MPO restores its saved task dates after this import; its timephased work waits for them.
-		if (!state.isNativeMpoSnapshot()) state.validatePostSchedule();
+		// An MPO has its own rates and units, and restores its saved task dates after this import; its timephased
+		// work waits for them.
+		if (!state.isNativeMpoSnapshot()) {
+			keepResourceAmounts();
+			state.validatePostSchedule();
+		}
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
 			if (mppSource != null) mppSource.attach(project);
@@ -272,6 +277,19 @@ public class MspImporter {
 			}
 			collectImportedBaselineFixedCosts(child, slot, profiles);
 		}
+	}
+
+	private void keepResourceAmounts() {
+		var assignments = importedAssignmentScheduleDelays.stream()
+			.map(imported -> new CostResourceAmounts.Imported(imported.source(), imported.target())).toList();
+		List<String> lost = new ArrayList<>(state.drainLostAmounts());
+		lost.addAll(CostResourceAmounts.apply(assignments));
+		lost.addAll(CostResourceAmounts.differingMaterials(assignments));
+		if (lost.isEmpty()) return;
+		String warning = MessageFormat.format(Messages.getString("Message.resourceAmountsNotImported"),
+			String.join(", ", lost));
+		importWarnings.add(warning);
+		Alert.warn(warning);
 	}
 
 	/** Installs and checks the timephased work of an MPO once its saved task dates are back (#3278). */
@@ -370,6 +388,7 @@ public class MspImporter {
 		state.setRawMspdiRateRows(Map.of());
 		state.setRawMpoMaterialRates(Map.of());
 		state.setRawMpoMaterialAssignments(Map.of());
+		state.setVariableRateAssignments(Set.of());
 	}
 
 	private boolean hasDeclaredProjectBoundary() {
@@ -388,6 +407,7 @@ public class MspImporter {
 		state.setRawMspdiRateRows(rawData.rateRows());
 		state.setRawMpoMaterialRates(rawData.materialRates());
 		state.setRawMpoMaterialAssignments(rawData.materialAssignments());
+		state.setVariableRateAssignments(rawData.variableRateAssignments());
 		if (!rawData.droppedAssignmentFieldIds().isEmpty()) {
 			String warning = MessageFormat.format(Messages.getString("Message.mspdiAssignmentCustomFieldsNotImported"),
 				String.join(", ", rawData.droppedAssignmentFieldIds()));
@@ -446,7 +466,7 @@ public class MspImporter {
 		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows,
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates,
 		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments,
-		List<String> droppedAssignmentFieldIds) { }
+		Set<Long> variableRateAssignments, List<String> droppedAssignmentFieldIds) { }
 
 	private RawMspdiData parseRawMspdiData(byte[] xml)
 			throws Exception {
@@ -467,6 +487,7 @@ public class MspImporter {
 		Map<Long, Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow>> rateRows = new HashMap<>();
 		Map<Long, List<MpxImportState.RawMpoMaterialRate>> materialRates = new HashMap<>();
 		Map<Long, MpxImportState.RawMpoMaterialAssignment> materialAssignments = new HashMap<>();
+		Set<Long> variableRateAssignments = new java.util.HashSet<>();
 		org.w3c.dom.NodeList resources = document.getElementsByTagNameNS(namespace, "Resource");
 		for (int index = 0; index < resources.getLength(); index++) {
 			org.w3c.dom.Element resource = (org.w3c.dom.Element) resources.item(index);
@@ -537,6 +558,9 @@ public class MspImporter {
 			String rawAssignmentUid = xmlChildText(assignment, "UID", namespace);
 			if (rawAssignmentUid == null) continue;
 			long assignmentUid = Long.parseLong(rawAssignmentUid);
+			String fixedUnits = xmlChildText(assignment, "HasFixedRateUnits", namespace);
+			if (fixedUnits != null && ("0".equals(fixedUnits.trim()) || "false".equals(fixedUnits.trim())))
+				variableRateAssignments.add(Long.valueOf(assignmentUid));
 			String rawResourceUid = xmlChildText(assignment, "ResourceUID", namespace);
 			if (!materialRates.isEmpty() && rawResourceUid != null
 					&& materialRates.containsKey(Long.valueOf(rawResourceUid.trim()))) {
@@ -650,7 +674,8 @@ public class MspImporter {
 		}
 		return new RawMspdiData(projectBoundary, Map.copyOf(result), Map.copyOf(assignmentBaselineWork),
 			Map.copyOf(assignmentBaselineCost), Map.copyOf(assignmentBaselines), Map.copyOf(taskBaselines),
-			Map.copyOf(resourceRates), Map.copyOf(rateRows), Map.copyOf(materialRates), Map.copyOf(materialAssignments), droppedAssignmentFieldIds);
+			Map.copyOf(resourceRates), Map.copyOf(rateRows), Map.copyOf(materialRates), Map.copyOf(materialAssignments),
+			Set.copyOf(variableRateAssignments), droppedAssignmentFieldIds);
 	}
 
 	private static Map<MpxImportState.RateRowKey, MpxImportState.RawMspdiRateRow> readMspdiRateRows(

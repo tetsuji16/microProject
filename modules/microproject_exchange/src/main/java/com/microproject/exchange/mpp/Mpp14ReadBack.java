@@ -35,7 +35,7 @@ final class Mpp14ReadBack {
 			var start = task.getScheduledStart() == null ? task.getStart() : task.getScheduledStart();
 			var finish = task.getScheduledFinish() == null ? task.getFinish() : task.getScheduledFinish();
 			int progress = task.getPercentageComplete() == null ? 0 : task.getPercentageComplete().intValue();
-			check("binary schedule " + task.getUniqueID(), new Mpp14Audit.Schedule(tick(start), tick(finish), progress),
+			check("binary schedule " + task.getUniqueID(), new Mpp14Audit.Schedule(Mpp14Binary.tick(start), Mpp14Binary.tick(finish), progress),
 				audit.tasks().get(task.getUniqueID()));
 			for (var edge : task.getPredecessors()) {
 				double minutes = edge.getLag() == null ? 0 : edge.getLag()
@@ -170,10 +170,6 @@ final class Mpp14ReadBack {
 				}
 			}
 		}
-	}
-
-	private static LocalDateTime tick(LocalDateTime value) {
-		return value == null ? null : value.withNano(0).minusSeconds(value.getSecond() % 6);
 	}
 
 	private static int resourceId(Integer value) {

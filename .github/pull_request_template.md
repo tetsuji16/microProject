@@ -1,14 +1,14 @@
 ## Summary
 
 <!-- One pull request addresses one issue. Use "Closes #N", or "Refs #N" when part of the issue remains.
-2–4 small issues about the same screen or component may share one (see AGENTS.md): write "Closes #N" for each. -->
+2–4 related bugs in the same code, screen, or component share one (see AGENTS.md): write "Closes #N" for each. -->
 
 - Issue:
 - What changed and why:
 
 <!--
 Before opening this pull request (draft or not), every box below must be checked.
-The only box that may stay open is the issue's "`build` と `GUI acceptance` が通る" line.
+The only box that may stay open is the issue's "`build` が通る" or "`build` と `GUI acceptance` が通る" line.
 Run this locally before `gh pr create`; the "PR checklist" check runs the same script:
 
     python scripts/check_pr_checklist.py --body-file pr-body.md

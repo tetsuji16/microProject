@@ -45,6 +45,13 @@ class LicenseAuditMappingTest(unittest.TestCase):
 		self.assertEqual([recorded[0], self._row("modules/new")], rows)
 		self.assertEqual([], path_differences({"modules/changed", "modules/new"}, rows))
 
+	def test_a_check_of_one_folder_ignores_the_others(self):
+		recorded = [self._row("modules/contrib/listed"), self._row("modules/contrib/gone"), self._row("modules/ui/gone")]
+		tracked = {"modules/contrib/listed", "modules/contrib/new", "modules/ui/new"}
+		self.assertEqual(["not listed: modules/contrib/new", "no longer tracked: modules/contrib/gone"],
+			path_differences(tracked, recorded, "modules/contrib/"))
+		self.assertEqual(4, len(path_differences(tracked, recorded)))
+
 	def test_microproject_package_normalization_matches_legacy_package(self):
 		self.assertEqual(
 			strip_header("package com.microproject.pm; class Task {}"),

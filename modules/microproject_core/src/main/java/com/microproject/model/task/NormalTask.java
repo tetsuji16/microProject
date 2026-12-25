@@ -89,6 +89,7 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.key.HasKeyImpl;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.schedule.BarClosure;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.schedule.Schedule;
@@ -1399,9 +1400,40 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	/** Whether the task alone holds its gaps: it has no resource, or no assignment contour repeats them. */
 	private boolean keepsSplitGapsOnTaskOnly() {
 		if (!hasRealAssignments()) return true;
-		for (Association association : getAssignments())
-			if (!hasFlatContour((Assignment) association)) return false;
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (!hasFlatContour(assignment) && repeatsSplitGaps(assignment)) return false;
+		}
 		return true;
+	}
+
+	/**
+	 * Whether the work profile of the assignment leaves any part of the task gaps empty. An imported profile
+	 * can already contain the gaps, but a gap made on the task afterwards is only held by the task (#3337).
+	 */
+	private boolean repeatsSplitGaps(Assignment assignment) {
+		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
+		long start = getStart();
+		long gapTime = 0L;
+		for (TaskSplitInterval gap : taskSplitIntervals)
+			gapTime += calendar.compare(start + gap.endOffset(), start + gap.startOffset(), false);
+		return gapTimeMissingFromProfile(assignment, start, assignment.getStart(), taskSplitIntervals) < gapTime;
+	}
+
+	/**
+	 * Working time of the task gaps that the work profile of an assignment does not contain, so that its
+	 * finish has to be moved by that much.
+	 */
+	private long gapTimeMissingFromProfile(Assignment assignment, long taskStart, long assignmentStart,
+			List<TaskSplitInterval> gaps) {
+		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
+		long missing = 0L;
+		for (TaskSplitInterval gap : gaps) {
+			long from = calendar.compare(taskStart + gap.startOffset(), assignmentStart, false) - missing;
+			long to = from + calendar.compare(taskStart + gap.endOffset(), taskStart + gap.startOffset(), false);
+			missing += assignment.profileTimeWithWork(Math.max(0L, from), to);
+		}
+		return missing;
 	}
 
 	private boolean hasOnlyFlatContoursInsideSplit() {
@@ -2241,10 +2273,21 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			if (bySplitSpan && hasFlatContour(assignment))
 				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
 					finishAroundSplits(assignment, getStart(), getStart(), true), ahead, useSooner);
+			else if (bySplitSpan && gapTimeMissingFromProfile(assignment, getStart(), assignment.getStart(),
+					taskSplitIntervals) > 0L)
+				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
+					assignment.getEffectiveWorkCalendar().add(
+						assignment.calcOffsetFrom(getStart(), getStart(), true, true, true),
+						gapTimeMissingFromProfile(assignment, getStart(), assignment.getStart(), taskSplitIntervals), true),
+					ahead, useSooner);
 			else if (ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment))
 				offsetDate = finishAroundSplits(assignment, startDate, dependencyDate, useSooner);
-			else
+			else {
 				offsetDate = assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
+				if (ahead && startDate >= 0L && holdsSplitGaps && !hasFlatContour(assignment))
+					offsetDate = assignment.getEffectiveWorkCalendar().add(offsetDate, gapTimeMissingFromProfile(assignment,
+						startDate, assignment.computeStart(startDate, dependencyDate), splitGapsAt(startDate)), useSooner);
+			}
 			result = ahead ? Math.max(result,offsetDate) : Math.min(result,offsetDate);
 		}
 		return result;
@@ -2926,7 +2969,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setActualWork(long actualWork, FieldContext context) {
 		requireEditableSchedule();
-		double durationPercentComplete = getPercentComplete();
+		// Actual work moves the duration progress too, so no earlier percentage is kept over the assignments (#3359).
+		importedPercentComplete = null;
+		importedPercentWorkComplete = null;
 
 		if (FieldContext.hasInterval(context)) {
 			for (Association association : getAssignments()) {
@@ -2936,23 +2981,99 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		} else {
 			long workValue = Duration.millis(actualWork);
 			long totalWork = Duration.millis(getWork(null));
-			if (workValue <= totalWork) {
+			if (workValue == 0L) {
+				setPercentComplete(0.0D); // also takes back the actual duration the task recorded
+			} else if (workValue <= totalWork) {
 				double percentWorkComplete = totalWork == 0L ? 0.0D : ((double) workValue) / totalWork;
 				updateAssignmentPercentComplete(percentWorkComplete);
 			} else {
-				long  date = ReverseQuery.getDateAtValue(WORK, this, workValue, false);
-				setStop(date);
+				raiseWorkToActualWork(workValue, totalWork);
 			}
 		}
-		setImportedPercentComplete(durationPercentComplete);
+	}
+
+	/** Shares actual work above the work among the work assignments, which raises their work to it (#3299). */
+	private void raiseWorkToActualWork(long actualWork, long totalWork) {
+		List<Assignment> workAssignments = workAssignments();
+		long[] weights = new long[workAssignments.size()];
+		for (int index = 0; index < weights.length; index++)
+			weights[index] = Duration.millis(workAssignments.get(index).getWork(null));
+		long[] shares = shareInProportion(actualWork, weights, totalWork);
+		for (int index = 0; index < shares.length; index++)
+			if (shares[index] > 0L)
+				workAssignments.get(index).setActualWork(shares[index], null);
+	}
+
+	private List<Assignment> workAssignments() {
+		List<Assignment> workAssignments = new ArrayList<>();
+		for (Association association : getAssignments()) {
+			Assignment assignment = (Assignment) association;
+			if (assignment.getResource().getResourceTypeKind() == ResourceType.Kind.WORK)
+				workAssignments.add(assignment);
+		}
+		return workAssignments;
+	}
+
+	/** Divides work in proportion to the weights, or equally when their total is zero. */
+	private static long[] shareInProportion(long work, long[] weights, long totalWeight) {
+		long[] shares = new long[weights.length];
+		long assigned = 0L;
+		for (int index = 0; index < shares.length; index++) {
+			shares[index] = totalWeight == 0L ? work / shares.length
+				: (long) (work * ((double) weights[index] / totalWeight));
+			assigned += shares[index];
+		}
+		// The remainder of the truncation goes to the first assignment that takes a share.
+		for (int index = 0; index < shares.length; index++)
+			if (shares[index] > 0L || totalWeight == 0L) {
+				shares[index] += work - assigned;
+				break;
+			}
+		return shares;
 	}
 
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
 		return false;
 	}
 
+	/**
+	 * Remaining work keeps the actual work and changes the work, divided among the work assignments as on an
+	 * assignment row (#3373). A period edit still records the difference as actual work of that period.
+	 */
 	public void setRemainingWork(long remainingWork, FieldContext fieldContext) {
-		setActualWork(getWork(fieldContext) - Duration.millis(remainingWork), fieldContext);
+		if (FieldContext.hasInterval(fieldContext)) {
+			setActualWork(getWork(fieldContext) - Duration.millis(remainingWork), fieldContext);
+			return;
+		}
+		requireEditableSchedule();
+		List<Assignment> workAssignments = workAssignments();
+		if (workAssignments.isEmpty()) {
+			setWork(getActualWork(null) + Duration.millis(remainingWork));
+			return;
+		}
+		importedPercentComplete = null;
+		importedPercentWorkComplete = null;
+		importedUnassignedWork = null;
+		long[] current = new long[workAssignments.size()];
+		long[] weights = new long[current.length];
+		long totalRemaining = 0L;
+		for (int index = 0; index < current.length; index++) {
+			Assignment assignment = workAssignments.get(index);
+			current[index] = Duration.millis(assignment.getWork(null)) - Duration.millis(assignment.getActualWork(null));
+			weights[index] = current[index];
+			totalRemaining += current[index];
+		}
+		// A completed task has nothing remaining to take the proportion from, so the work decides it.
+		if (totalRemaining == 0L)
+			for (int index = 0; index < weights.length; index++) {
+				weights[index] = Duration.millis(workAssignments.get(index).getWork(null));
+				totalRemaining += weights[index];
+			}
+		long[] shares = shareInProportion(Duration.millis(remainingWork), weights, totalRemaining);
+		for (int index = 0; index < shares.length; index++)
+			// An unchanged completed assignment is left alone: writing zero again would reset its units.
+			if (shares[index] != current[index])
+				workAssignments.get(index).setRemainingWork(shares[index], null);
 	}
 
 	public boolean isReadOnlyRemainingWork(FieldContext fieldContext) {

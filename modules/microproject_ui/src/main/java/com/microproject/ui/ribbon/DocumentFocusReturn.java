@@ -35,7 +35,9 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.lang.ref.WeakReference;
+import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import javax.swing.AbstractButton;
@@ -43,6 +45,8 @@ import javax.swing.JPopupMenu;
 import javax.swing.JRootPane;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
+import javax.swing.event.ChangeEvent;
+import javax.swing.event.ChangeListener;
 
 import com.microproject.ui.frame.DocumentFrame;
 
@@ -53,6 +57,7 @@ import com.microproject.ui.frame.DocumentFrame;
  */
 public final class DocumentFocusReturn {
 	private static final Map<Window, WeakReference<Component>> LAST_DOCUMENT_FOCUS = new WeakHashMap<>();
+	private static final Set<Window> WAITING_FOR_MENUS = Collections.newSetFromMap(new WeakHashMap<>());
 	private static boolean installed;
 	private static WeakReference<AWTEvent> explicitlyOwnedGesture = new WeakReference<>(null);
 	private static WeakReference<Window> explicitOwnerWindow = new WeakReference<>(null);
@@ -160,14 +165,36 @@ public final class DocumentFocusReturn {
 
 	private static void requestDocumentFocus(Window window) {
 		if (!window.isShowing() || !window.isFocused()) return;
+		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0) {
+			returnWhenEscapeClosesMenus(window);
+			return;
+		}
 		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0
-				|| owner != null && !isRibbonOrBareWindow(owner)) return;
+		if (owner != null && !isRibbonOrBareWindow(owner)) return;
 		WeakReference<Component> remembered = LAST_DOCUMENT_FOCUS.get(window);
 		Component document = remembered == null ? null : remembered.get();
 		if (document != null && document.isShowing() && isDocumentComponent(document)
 				&& SwingUtilities.getWindowAncestor(document) == window)
 			document.requestFocusInWindow();
+	}
+
+	/**
+	 * A command chosen with the mouse can leave its menu open, as the toggles of a collapsed group do. When Esc then
+	 * closes the menus, the focus still has to return. A mouse press that closes them places the focus itself.
+	 */
+	private static void returnWhenEscapeClosesMenus(Window window) {
+		if (!WAITING_FOR_MENUS.add(window)) return;
+		MenuSelectionManager menus = MenuSelectionManager.defaultManager();
+		menus.addChangeListener(new ChangeListener() {
+			@Override
+			public void stateChanged(ChangeEvent event) {
+				if (menus.getSelectedPath().length != 0) return;
+				menus.removeChangeListener(this);
+				WAITING_FOR_MENUS.remove(window);
+				if (EventQueue.getCurrentEvent() instanceof KeyEvent key && key.getKeyCode() == KeyEvent.VK_ESCAPE)
+					SwingUtilities.invokeLater(() -> requestDocumentFocus(window));
+			}
+		});
 	}
 
 	/** The title-bar search and Backstage controls live outside the document;

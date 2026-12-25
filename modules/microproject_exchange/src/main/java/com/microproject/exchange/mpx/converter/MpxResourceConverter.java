@@ -28,6 +28,7 @@ import java.util.Date;
 import com.microproject.datatype.Duration;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.Rate;
+import com.microproject.i18n.Messages;
 import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.interval.InvalidValueObjectForIntervalException;
 import com.microproject.model.costing.CostRate;
@@ -52,7 +53,9 @@ public class MpxResourceConverter {
 		// Parse and validate interval and scalar availability before changing any target fields.
 		MpxResourceAvailabilityConverter.from(mpxResource, resource.getAvailabilityTable());
 		boolean material = state.isNativeMpoSnapshot() && mpxResource.getType() == org.mpxj.ResourceType.MATERIAL;
-		if (material) {
+		// A material of another program's file. Its price is brought to this model's amount per unit below.
+		boolean externalMaterial = !state.isNativeMpoSnapshot() && mpxResource.getType() == org.mpxj.ResourceType.MATERIAL;
+		if (material || externalMaterial) {
 			resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.MATERIAL);
 			if (mpxResource.getMaterialLabel() != null)
 				resource.setMaterialLabel(mpxResource.getMaterialLabel());
@@ -106,10 +109,16 @@ public class MpxResourceConverter {
 				MpxImportState.RawMspdiRateRow rawRow = state.getRawMspdiRateRow(resourceUid, tableIndex,
 					startDate == null || org.mpxj.common.LocalDateTimeHelper.START_DATE_NA.equals(sourceEntry.getStartDate())
 						? null : MpxDates.toModelWallTime(sourceEntry.getStartDate()));
-				targetEntry.setStandardRate(importedRate(resource, rawRow != null && rawRow.standardRate() != null
-					? rawRow.standardRate() : fromMpxRate(sourceEntry.getStandardRate(), defaults), defaults));
-				targetEntry.setOvertimeRate(importedRate(resource, rawRow != null && rawRow.overtimeRate() != null
-					? rawRow.overtimeRate() : fromMpxRate(sourceEntry.getOvertimeRate(), defaults), defaults));
+				Rate standard = rawRow != null && rawRow.standardRate() != null ? rawRow.standardRate()
+					: fromMpxRate(sourceEntry.getStandardRate(), defaults);
+				Rate overtime = rawRow != null && rawRow.overtimeRate() != null ? rawRow.overtimeRate()
+					: fromMpxRate(sourceEntry.getOvertimeRate(), defaults);
+				if (externalMaterial) {
+					standard = materialPrice(standard, rawRow != null && rawRow.standardRate() != null, defaults);
+					overtime = noMaterialOvertime(overtime, resource, state);
+				}
+				targetEntry.setStandardRate(importedRate(resource, standard, defaults));
+				targetEntry.setOvertimeRate(importedRate(resource, overtime, defaults));
 				if (sourceEntry.getCostPerUse() != null)
 					targetEntry.setCostPerUse(sourceEntry.getCostPerUse().doubleValue());
 				Date endDate = MpxDates.toDate(sourceEntry.getEndDate());
@@ -125,15 +134,25 @@ public class MpxResourceConverter {
 		boolean explicitMaterialTableA = material && materialRates.stream().anyMatch(row -> row.table() == 0);
 		if (rawRates != null && !explicitMaterialTableA) {
 			if (rawRates.standardRate() != null)
-				resource.setStandardRate(material ? validateNativeMaterialScalar(rawRates.standardRate(), false) : importedRate(resource, rawRates.standardRate(), defaults));
+				resource.setStandardRate(material ? validateNativeMaterialScalar(rawRates.standardRate(), false)
+					: externalMaterial ? materialPrice(rawRates.standardRate(), true, defaults)
+					: importedRate(resource, rawRates.standardRate(), defaults));
 			if (rawRates.overtimeRate() != null)
-				resource.setOvertimeRate(material ? validateNativeMaterialScalar(rawRates.overtimeRate(), true) : importedRate(resource, rawRates.overtimeRate(), defaults));
+				resource.setOvertimeRate(material ? validateNativeMaterialScalar(rawRates.overtimeRate(), true)
+					: externalMaterial ? noMaterialOvertime(rawRates.overtimeRate(), resource, state)
+					: importedRate(resource, rawRates.overtimeRate(), defaults));
 			if (rawRates.costPerUse() != null) resource.setCostPerUse(rawRates.costPerUse().doubleValue());
 		} else if (!material) {
-			if (mpxResource.getStandardRate() != null)
-				resource.setStandardRate(importedRate(resource, fromMpxRate(mpxResource.getStandardRate(), defaults), defaults));
-			if (mpxResource.getOvertimeRate() != null)
-				resource.setOvertimeRate(importedRate(resource, fromMpxRate(mpxResource.getOvertimeRate(), defaults), defaults));
+			if (mpxResource.getStandardRate() != null) {
+				Rate standard = fromMpxRate(mpxResource.getStandardRate(), defaults);
+				resource.setStandardRate(externalMaterial ? materialPrice(standard, false, defaults)
+					: importedRate(resource, standard, defaults));
+			}
+			if (mpxResource.getOvertimeRate() != null) {
+				Rate overtime = fromMpxRate(mpxResource.getOvertimeRate(), defaults);
+				resource.setOvertimeRate(externalMaterial ? noMaterialOvertime(overtime, resource, state)
+					: importedRate(resource, overtime, defaults));
+			}
 			if (mpxResource.getCostPerUse() != null)
 				resource.setCostPerUse(mpxResource.getCostPerUse().doubleValue());
 		}
@@ -189,6 +208,23 @@ public class MpxResourceConverter {
 	private static Rate importedRate(Resource resource, Rate rate, DurationDefaults defaults) {
 		return resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST
 			? rate.toUnitless(defaults) : rate;
+	}
+
+	/**
+	 * The price of one unit of a material. A file can give it as a rate per time, which a material cannot have;
+	 * the amount stays. The XML of Microsoft Project stores that amount per hour, MPXJ per the unit it names.
+	 */
+	private static Rate materialPrice(Rate rate, boolean fromXml, DurationDefaults defaults) {
+		if (rate.isNonTemporal()) return rate;
+		return fromXml ? new Rate(rate.getValue() * Duration.timeUnitFactor(com.microproject.datatype.TimeUnit.HOURS, defaults),
+			com.microproject.datatype.TimeUnit.NON_TEMPORAL) : rate.toUnitless(defaults);
+	}
+
+	/** A material has no overtime rate; a file that gives one is named to the user. */
+	private static Rate noMaterialOvertime(Rate rate, Resource resource, MpxImportState state) {
+		if (Math.abs(rate.getValue()) > 0D)
+			state.addLostAmount(resource.getName() + ": " + Messages.getString("Text.materialOvertimeRate"));
+		return new Rate(0D, com.microproject.datatype.TimeUnit.NON_TEMPORAL);
 	}
 
 	private static Rate fromMpxRate(org.mpxj.Rate rate, DurationDefaults defaults) {

@@ -4,7 +4,7 @@
 """Check that a pull request body proves every completion criterion of its issue.
 
 A pull request may leave a checkbox open only for the required CI checks
-(`build` and `GUI acceptance`), which branch protection already enforces.
+(`build`, `GUI acceptance`, or both), which branch protection already enforces.
 Every other checkbox must be checked, and every completion criterion of the
 linked issue must be copied into the body as a checked line followed by
 `→ <evidence>`.
@@ -42,9 +42,9 @@ ISSUE_LINK = re.compile(r"\b(Closes|Refs)\s+#(\d+)\b", re.IGNORECASE)
 PLACEHOLDER = re.compile(r"<(command|result|command and result|evidence|criterion copied from the issue)>", re.IGNORECASE)
 # "→ CI", "→ not run: Windows required", "→ 未実行（理由）" and the like are not evidence.
 NOT_DONE_EVIDENCE = re.compile(r"→\s*`?(CI|not run|未実行|TODO|TBD|pending)(?![A-Za-z0-9])", re.IGNORECASE)
-# The one criterion that only CI can satisfy, after normalize(): "PR の `build` と `GUI acceptance` が通る".
+# The criteria that only CI can satisfy, after normalize(): "PR の `build` と `GUI acceptance` が通る", or one of the two.
 REQUIRED_CI_LABEL = re.compile(
-	r"^(PRの)?(buildとGUIacceptance|必須チェック(buildとGUIacceptance)?)(の両方)?が(通る|成功する)[。.]?$")
+	r"^(PRの)?(build|GUIacceptance|buildとGUIacceptance|必須チェック(buildとGUIacceptance)?)(の両方)?が(通る|成功する)[。.]?$")
 # A trailing note that only tells the implementer what to write in the PR may be left out.
 PR_WRITING_NOTE = re.compile(r"\s*(\([^()]*PR[^()]*\)|（[^（）]*PR[^（）]*）)\s*[。.]?\s*$")
 

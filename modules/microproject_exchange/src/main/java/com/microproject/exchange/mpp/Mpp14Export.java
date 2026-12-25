@@ -84,7 +84,20 @@ public final class Mpp14Export {
 		data.updateStructure();
 		var summary = project.findTransientDocumentState(MppSummary.class);
 		if (summary != null) summary.restore(data);
+		useStoredTaskTimes(data);
 		return data;
+	}
+
+	/**
+	 * A calculated date can be finer than the file can hold, for example the finish of a contoured
+	 * assignment (#3339). The snapshot states the times as they will be stored, so that the read-back check
+	 * can stay exact. The project itself keeps its dates.
+	 */
+	private static void useStoredTaskTimes(org.mpxj.ProjectFile data) {
+		for (var task : data.getTasks()) {
+			task.setStart(Mpp14Binary.tick(task.getStart()));
+			task.setFinish(Mpp14Binary.tick(task.getFinish()));
+		}
 	}
 
 	private static String extension(Path path) {
