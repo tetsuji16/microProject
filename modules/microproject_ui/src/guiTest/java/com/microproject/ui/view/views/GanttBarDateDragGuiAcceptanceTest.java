@@ -162,8 +162,9 @@ class GanttBarDateDragGuiAcceptanceTest {
 			"disabled mode entry must not mutate split intervals");
 	}
 
-	@Test
-	void robotSplitCursorEndsWithEveryExitThatDoesNotSplit() throws Exception {
+	@ParameterizedTest(name = "Split entry and every cancellation at requested width {0}")
+	@ValueSource(ints = {1050, 1800})
+	void robotSplitCursorEndsWithEveryExitThatDoesNotSplit(int width) throws Exception {
 		// #1544: the split cursor must not stay on the chart after Split mode ends.
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		previousNewLook = Environment.isNewLook();
@@ -171,6 +172,7 @@ class GanttBarDateDragGuiAcceptanceTest {
 		Environment.setNewLook(true);
 		Fixture fixture = createFixture(DependencyType.FS, false);
 		DocumentFrame document = showRibbonFixture(fixture, "Gantt split cursor exit GUI acceptance");
+		SwingUtilities.invokeAndWait(() -> placeInUsableArea(projectWindow, width, 650));
 		// The document re-activates its Gantt view from a queued EDT task after it is shown; read the view
 		// on the EDT once that has run instead of racing the switch from the test thread.
 		GuiAcceptanceSupport.await(() -> onEdtValue(() -> document.getActiveTopView() instanceof GanttView),
@@ -187,6 +189,11 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.setAutoDelay(40);
 		projectWindow.toFront();
 		projectWindow.requestFocus();
+		javax.swing.JTextField search = readHistoryState(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(projectWindow).stream()
+			.filter(component -> "officeChromeSearchField".equals(component.getName()))
+			.map(component -> (javax.swing.JTextField) component).findFirst().orElseThrow());
+		com.microproject.ui.testsupport.WindowAcceptanceAssertions.clickComponent(robot, search);
+		GuiAcceptanceSupport.await(() -> onEdtValue(search::isFocusOwner), "search must own focus before invoking Split");
 		Rectangle bar = barBounds(fixture);
 		Point barPoint = new Point(bar.x + bar.width / 2, bar.y + bar.height / 2);
 		Point[] whitespace = new Point[1];
@@ -254,13 +261,93 @@ class GanttBarDateDragGuiAcceptanceTest {
 		robot.mouseMove(whitespace[0].x, whitespace[0].y);
 		robot.waitForIdle();
 		assertSplitCursor(interactor, false, "after moving to the task table and back to the chart");
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> view.getSpreadSheet().isFocusOwner()), "table should own focus");
+		enterSplitMode(robot, interactor);
+		GuiAcceptanceSupport.await(() -> onEdtValue(gantt::isFocusOwner), "Split needs chart focus after a table-originating command");
+		com.microproject.ui.testsupport.WindowAcceptanceAssertions.clickComponent(robot, search);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> search.isFocusOwner() && !interactor.isSplitMode()), "explicit search click must cancel Split");
+
 		assertEquals(List.of(), fixture.predecessor.getTaskSplitIntervals(),
 			"no exit may split the task");
 	}
 
+	@Test
+	void splitAndOrdinaryRibbonFocusStayWithTheirOwnDocument() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "desktop required");
+		previousNewLook = Environment.isNewLook();
+		environmentCaptured = true;
+		Environment.setNewLook(true);
+		Fixture fixture = createFixture(DependencyType.FS, false);
+		DocumentFrame first = showRibbonFixture(fixture, "First split focus document");
+		var firstView = readHistoryState(() -> (GanttView) first.getActiveTopView());
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		activateWindow(robot);
+		clickCell(robot, firstView.getSpreadSheet(), 0, findColumn(firstView.getSpreadSheet(), "Field.name"));
+		GuiAcceptanceSupport.await(() -> onEdtValue(firstView.getSpreadSheet()::isFocusOwner), "first table should own focus");
+
+		var undo = new DataFactoryUndoController();
+		var peer = Project.createProject(ResourcePool.createRourcePool("Peer split focus", undo), undo);
+		peer.initialize(false, false);
+		peer.createScriptedTask().setName("Peer task");
+		peer.recalculate();
+		DocumentFrame second = readHistoryState(() -> projectManager.addProjectFrame(peer));
+		var owner = readHistoryState(() -> (MainRibbonFrame) SwingUtilities.getWindowAncestor(second));
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> owner != projectWindow && second.isActive() && second.isShowing()),
+				"second document must have its own active window");
+		var peerView = readHistoryState(() -> (GanttView) second.getActiveTopView());
+		var peerSheet = peerView.getSpreadSheet();
+		SwingUtilities.invokeAndWait(() -> {
+			projectWindow.setAlwaysOnTop(false);
+			owner.setAlwaysOnTop(true);
+			owner.toFront();
+			owner.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> owner.isActive() && owner.isFocused() && peerSheet.isShowing()), "peer desktop must be ready");
+		clickCell(robot, peerSheet, 0, findColumn(peerSheet, "Field.name"));
+		GuiAcceptanceSupport.await(() -> onEdtValue(peerSheet::isFocusOwner), "peer table should own focus");
+		enterSplitMode(robot, owner, peerView.getGantt().getInteractor());
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> peerView.getGantt().isFocusOwner()
+				&& !first.isActive() && !firstView.getGantt().getInteractor().isSplitMode()),
+				"Split must own only the active peer chart");
+		SwingUtilities.invokeAndWait(() -> {
+			owner.setAlwaysOnTop(false);
+			projectWindow.setAlwaysOnTop(true);
+			projectWindow.toFront();
+			projectWindow.requestFocus();
+		});
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> projectWindow.isActive() && projectWindow.isFocused()
+				&& firstView.getSpreadSheet().isShowing()), "first desktop must be ready again");
+		clickCell(robot, firstView.getSpreadSheet(), 0, findColumn(firstView.getSpreadSheet(), "Field.name"));
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> first.isActive() && firstView.getSpreadSheet().isFocusOwner()
+				&& !peerView.getGantt().getInteractor().isSplitMode()), "switching documents must cancel the peer Split");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		try {
+			clickCell(robot, firstView.getSpreadSheet(), 1, findColumn(firstView.getSpreadSheet(), "Field.name"));
+		} finally {
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+		}
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> firstView.getSpreadSheet().getSelectedRowCount() == 2),
+				"ordinary Link command requires both task rows selected");
+		var link = RibbonGuiSupport.findVisibleOrExpand(robot, projectWindow.getRibbonPanel(), "RibbonLink");
+		RibbonGuiSupport.clickSplitPrimary(robot, link);
+		GuiAcceptanceSupport.await(() -> onEdtValue(() -> fixture.successor.getPredecessorList().size() == 1
+				&& first.isActive() && firstView.getSpreadSheet().isFocusOwner() && !peerSheet.isFocusOwner()),
+				"ordinary Link must mutate and return focus only to the current document");
+		assertTrue(readHistoryState(() -> peer.getTaskList().stream().allMatch(task -> task.getPredecessorList().isEmpty())),
+				"ordinary Link must leave the peer task untouched");
+	}
+
 	private void enterSplitMode(Robot robot, GanttInteractor interactor) throws Exception {
+		enterSplitMode(robot, projectWindow, interactor);
+	}
+
+	private void enterSplitMode(Robot robot, MainRibbonFrame owner, GanttInteractor interactor) throws Exception {
 		javax.swing.AbstractButton splitButton = RibbonGuiSupport.findVisibleOrExpand(robot,
-			projectWindow.getRibbonPanel(), "RibbonTaskSplit");
+			owner.getRibbonPanel(), "RibbonTaskSplit");
+		System.out.println("Split entry width=" + readHistoryState(owner::getWidth)
+			+ " route=" + readHistoryState(() -> SwingUtilities.getAncestorOfClass(javax.swing.JPopupMenu.class, splitButton) == null
+				? "direct ribbon" : "collapsed group"));
 		RibbonGuiSupport.clickSplitPrimary(robot, splitButton);
 		robot.waitForIdle();
 		GuiAcceptanceSupport.await(() -> onEdtValue(interactor::isSplitMode),
