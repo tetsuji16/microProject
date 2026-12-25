@@ -52,6 +52,13 @@ public class CostRateTables implements Cost, Serializable, Cloneable {
 			if (table != null) table.setMaterialResource(materialResource);
 	}
 	
+	/** Gives rates of zero no time unit, as the rates of a material or cost resource have none. */
+	public void setUnitlessZeroRates() {
+		for (CostRateTable table : costRateTableArray)
+			if (table != null)
+				for (Object row : table.getList()) ((CostRate) row).useZeroRateUnit(com.microproject.datatype.TimeUnit.NON_TEMPORAL);
+	}
+
 	String getName(int index) {
 		if (names == null) {
 			names = Settings.COST_RATE_NAMES.split(";", -1);

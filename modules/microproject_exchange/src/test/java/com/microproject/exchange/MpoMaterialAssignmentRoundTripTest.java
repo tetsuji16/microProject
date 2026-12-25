@@ -184,7 +184,6 @@ class MpoMaterialAssignmentRoundTripTest {
 	}
 
 	private void check(Project project, Path directory) throws Exception {
-		// The hours a former work resource leaves behind are not a quantity; a reopened assignment holds its units.
 		List<String> expected = state(project);
 		Project reopened = roundTrip(project, directory.resolve("first.mpo"));
 		assertEquals(String.join("\n", expected), String.join("\n", state(reopened)));
@@ -195,17 +194,14 @@ class MpoMaterialAssignmentRoundTripTest {
 	}
 
 	private static List<String> state(Project project) {
-		List<String> lines = new ArrayList<>(schedule(project).stream()
-			.map(line -> line.replaceFirst(" work=\\d+", "")).toList());
+		List<String> lines = new ArrayList<>(schedule(project));
 		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
 			NormalTask task = (NormalTask) tasks.next();
 			for (Object value : task.getAssignments()) {
 				Assignment assignment = (Assignment) value;
 				if (assignment.isDefault()) continue;
 				StringBuilder line = new StringBuilder(assignment.getResource().getName() + " per="
-					// The percentage a former work resource leaves behind says nothing about a quantity.
-					+ (assignment.getRate().getTimeUnit() == TimeUnit.PERCENT ? TimeUnit.NON_TEMPORAL
-						: assignment.getRate().getTimeUnit()) + " quantity=" + assignment.getUnits());
+					+ assignment.getRate().getTimeUnit() + " quantity=" + assignment.getUnits());
 				line.append(" contour=" + assignment.storedWorkContour());
 				Assignment baseline = assignment.getBaselineAssignment(Integer.valueOf(0), false);
 				if (baseline != null)

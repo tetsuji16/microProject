@@ -123,8 +123,7 @@ public class MpxAssignmentConverter {
 		assignment.initializeImportedBounds(assignmentStart,
 			assignmentFinish == null ? 0L : assignmentFinish.longValue());
 		// A cost resource's units have no time unit, as when the resource is assigned.
-		if (state.isNativeMpoSnapshot() && resource.getResourceTypeKind()
-				== com.microproject.model.resource.ResourceType.Kind.COST)
+		if (resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST)
 			assignment.setRateUnit(com.microproject.datatype.TimeUnit.NON_TEMPORAL);
 		// MSPDI stores assignment units as a percentage (100 = 1.0 in the
 		// microProject model). Initialize date bounds first: applying nonzero units
@@ -198,6 +197,14 @@ public class MpxAssignmentConverter {
 				assignment.setActualWork(sourceActualWork, null);
 		}
 		if (overtime != 0) assignment.setOvertimeWork(overtime);
+		// A cost resource has no work to give its assignment a span or to carry its progress, which its actual
+		// cost follows. A native file has both in assignment-exact-values.json.
+		if (!state.isNativeMpoSnapshot()
+				&& resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST) {
+			if (assignmentFinish != null) assignment.setEnd(assignmentFinish.longValue());
+			if (mpxAssignment.getActualFinish() != null) assignment.setPercentComplete(1D);
+			else if (mpxAssignment.getStop() != null) assignment.setStop(toLong(mpxAssignment.getStop()));
+		}
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
 	}

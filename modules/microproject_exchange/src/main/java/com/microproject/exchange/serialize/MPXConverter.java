@@ -498,6 +498,9 @@ public class MPXConverter {
 		mpxAssignment.setPercentageWorkComplete(percentWorkComplete * 100.0d);
 		if (assignment.getActualStart() != 0L)
 			mpxAssignment.setActualStart(toMpxDate(assignment.getActualStart()));
+		if (assignment.getResource().getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST
+				&& assignment.getActualStart() != 0L && assignment.getStop() != 0L)
+			mpxAssignment.setStop(toMpxDate(assignment.getStop()));
 		if (assignment.getActualFinish() != 0L)
 			mpxAssignment.setActualFinish(toMpxDate(assignment.getActualFinish()));
     	mpxAssignment.setUnits(MathUtils.roundToDecentPrecision(assignment.getUnits()*100.0D));

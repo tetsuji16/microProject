@@ -57,7 +57,7 @@ public class MpxResourceConverter {
 			if (mpxResource.getMaterialLabel() != null)
 				resource.setMaterialLabel(mpxResource.getMaterialLabel());
 		}
-		if (state.isNativeMpoSnapshot() && mpxResource.getType() == org.mpxj.ResourceType.COST)
+		if (mpxResource.getType() == org.mpxj.ResourceType.COST)
 			resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.COST);
 		if (mpxResource.getName() != null)
 			resource.setName(mpxResource.getName());
