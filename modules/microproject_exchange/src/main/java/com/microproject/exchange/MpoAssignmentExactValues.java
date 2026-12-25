@@ -142,7 +142,7 @@ final class MpoAssignmentExactValues {
 					JsonNode contour = node.get("contour");
 					if (contour != null && assignment.getResource().isMaterial())
 						assignment.restoreStoredWorkContour(MpoBaselineProfilesJson.readContour(contour));
-					restoreValues(assignment, storedValues(node), projection.asString());
+					restoreValues(assignment, storedValues(node), expected.ordinary());
 				}
 				if (!wasDirty) assignment.setDirty(false);
 			}
