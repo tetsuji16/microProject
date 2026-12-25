@@ -92,6 +92,8 @@ public class SpreadSheetCellEditorAdapter implements TableCellEditor {
 		
 		JComponent component=(JComponent)editor.getTableCellEditorComponent(table,value,isSelected,row,column);
 		CellUtility.setAppearance(table,value,isSelected,true,row,column,component);
+		if (component instanceof javax.swing.JTextField field)
+			CellUtility.alignEditorText(field);
 		
 		if (table instanceof SpreadSheet){
 			JComponent edit = (component instanceof DateEditor.ExtDateField) ? ((DateEditor.ExtDateField)component).getTextField() : component;
