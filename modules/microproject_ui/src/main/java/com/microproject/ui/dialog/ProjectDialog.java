@@ -392,7 +392,7 @@ public final class ProjectDialog extends FieldDialog { // extends FieldDialog fo
 		builder.append(startDateChooser);
 		builder.append(forward);
 		builder.nextLine(2);
-		builder.append(Messages.getString("Field.resourcePool"), resourcePool, 3); //$NON-NLS-1$
+		builder.append(Messages.getString("ProjectDialog.ResourcePool"), resourcePool, 3); //$NON-NLS-1$
 		builder.nextLine(2);
 
 		builder.nextLine(2);

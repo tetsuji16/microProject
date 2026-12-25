@@ -48,7 +48,7 @@ class BackstageSaveAsAndExportPageTest {
 			Map.entry("FileBackstage.saveAs.recentFolders", "Recent folders"),
 			Map.entry("FileBackstage.saveAs.empty", "No recent folders"),
 			Map.entry("FileBackstage.saveAs.description", "Choose a folder to save this project in."),
-			Map.entry("FileBackstage.saveAs.mpo", "MicroProject file (*.mpo)"),
+			Map.entry("FileBackstage.saveAs.mpo", "microProject file (*.mpo)"),
 			Map.entry("FileBackstage.saveAs.otherFormat", "Other file formats..."),
 			Map.entry("FileBackstage.export.pdfDocument", "Create PDF/XPS document"),
 			Map.entry("FileBackstage.export.changeType", "Change file type"),
