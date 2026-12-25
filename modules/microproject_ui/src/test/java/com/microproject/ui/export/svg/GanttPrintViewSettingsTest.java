@@ -161,25 +161,6 @@ class GanttPrintViewSettingsTest {
 	}
 
 	@Test
-	void everySettingHasACaseSoANewOneCannotSkipPrinting() {
-		Set<String> covered = new TreeSet<>();
-		cases().forEach(c -> covered.addAll(Arrays.asList(c.names.split(","))));
-		Set<String> declared = new TreeSet<>(Arrays.stream(GanttViewSettings.class.getRecordComponents())
-				.map(RecordComponent::getName).toList());
-		assertEquals(declared, covered);
-	}
-
-	@Test
-	void aBarFormattedByHandIsPrintedWithThatFormat() throws Exception {
-		SwingUtilities.invokeAndWait(() -> {
-			Fixture fixture = new Fixture();
-			BufferedImage before = fixture.print();
-			fixture.format(GanttBarFormatOverrides.STANDARD_VIEW);
-			assertNotEquals(0, differentPixels(before, fixture.print()));
-		});
-	}
-
-	@Test
 	void theCurrentDateLineStandsOnTodayUntilADateIsChosen() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			Fixture fixture = new Fixture();
@@ -198,6 +179,25 @@ class GanttPrintViewSettingsTest {
 			fixture.project.setCurrentDate(0);
 			fixture.project.setCurrentDateClock(Clock.fixed(Instant.ofEpochMilli(today + 3 * DAY), ZoneOffset.UTC));
 			assertEquals(0, differentPixels(chosen, fixture.print()), "today and the chosen day are the same place");
+		});
+	}
+
+	@Test
+	void everySettingHasACaseSoANewOneCannotSkipPrinting() {
+		Set<String> covered = new TreeSet<>();
+		cases().forEach(c -> covered.addAll(Arrays.asList(c.names.split(","))));
+		Set<String> declared = new TreeSet<>(Arrays.stream(GanttViewSettings.class.getRecordComponents())
+				.map(RecordComponent::getName).toList());
+		assertEquals(declared, covered);
+	}
+
+	@Test
+	void aBarFormattedByHandIsPrintedWithThatFormat() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = new Fixture();
+			BufferedImage before = fixture.print();
+			fixture.format(GanttBarFormatOverrides.STANDARD_VIEW);
+			assertNotEquals(0, differentPixels(before, fixture.print()));
 		});
 	}
 
