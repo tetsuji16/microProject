@@ -229,6 +229,8 @@ public class MspImporter {
 		BulkScheduleBuilder.initialize(project, false, false);
 		captureImportedBaselineFixedCostProfiles(project);
 		restoreImportedAssignmentScheduleDelays();
+		// A native file has its own rates and units.
+		if (!state.isNativeMpoSnapshot()) keepCostResourceAmounts();
 		state.validatePostSchedule();
 
 		if (mpxProjectFile.getProjectProperties().getMppFileType() != null) {
@@ -271,6 +273,16 @@ public class MspImporter {
 			}
 			collectImportedBaselineFixedCosts(child, slot, profiles);
 		}
+	}
+
+	private void keepCostResourceAmounts() {
+		List<String> lost = CostResourceAmounts.apply(importedAssignmentScheduleDelays.stream()
+			.map(imported -> new CostResourceAmounts.Imported(imported.source(), imported.target())).toList());
+		if (lost.isEmpty()) return;
+		String warning = MessageFormat.format(Messages.getString("Message.costResourceAmountsNotImported"),
+			String.join(", ", lost));
+		importWarnings.add(warning);
+		Alert.warn(warning);
 	}
 
 	private void restoreImportedAssignmentScheduleDelays() {
