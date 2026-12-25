@@ -58,7 +58,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.SpinnerDateModel;
 import javax.swing.table.DefaultTableModel;
 import org.jfree.chart.ChartFactory;
 import org.jfree.chart.ChartPanel;
@@ -68,6 +67,8 @@ import org.jfree.data.category.DefaultCategoryDataset;
 import org.jfree.data.gantt.TaskSeries;
 import org.jfree.data.gantt.TaskSeriesCollection;
 
+import com.microproject.ui.util.ProjectDateSpinner;
+import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.util.DateTime;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.Dictionary;
@@ -96,6 +97,7 @@ import com.microproject.ui.print.ReportPageable;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafDialog;
+import javax.swing.JFormattedTextField;
 
 /** User-configurable task report with reusable presets, preview, print, and CSV export. */
 public final class CustomReportDialogBox extends FlatLafDialog implements ScheduleEventListener {
@@ -135,9 +137,9 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private final JComboBox<Field> sort;
 	private final JTextField contains = new JTextField(14);
 	private final JCheckBox includeSummary = new JCheckBox(t("report.summary"));
-	private final JCheckBox useDateRange = new JCheckBox(t("report.dateRange"));
-	private final JSpinner from = new JSpinner(new SpinnerDateModel());
-	private final JSpinner to = new JSpinner(new SpinnerDateModel());
+	final JCheckBox useDateRange = new JCheckBox(t("report.dateRange"));
+	final JSpinner from;
+	final JSpinner to;
 	private final JComboBox<String> presets = new JComboBox<>();
 	private final DefaultTableModel previewModel = new DefaultTableModel() {
 		private static final long serialVersionUID = 1L;
@@ -161,6 +163,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		getAccessibleContext().setAccessibleDescription(t("report.accessible"));
 		PopupDialogSupport.bindEscapeToDispose(this);
 		this.project = project;
+		from = dateField(project.getStart());
+		to = dateField(Math.max(project.getStart(), project.getEnd()));
 		project.addScheduleListener(this);
 		fields = reportFields();
 		columns = new JList<>(fields.toArray(Field[]::new));
@@ -429,10 +433,24 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		return milliseconds / 3_600_000D;
 	}
 
-	private List<Task> filteredTasks() {
+	private static JSpinner dateField(long value) {
+		JSpinner spinner = ProjectDateSpinner.create(ScheduleDateDisplay.midnight(ScheduleDateDisplay.day(value)));
+		((JSpinner.DateEditor) spinner.getEditor()).getTextField().setFocusLostBehavior(JFormattedTextField.COMMIT_OR_REVERT);
+		return spinner;
+	}
+
+	private static long day(JSpinner spinner) {
+		return ScheduleDateDisplay.midnight(ScheduleDateDisplay.day(((Date) spinner.getValue()).getTime()));
+	}
+
+	/** The range includes its last day. */
+	private static long lastMoment(JSpinner spinner) {
+		return ScheduleDateDisplay.midnight(ScheduleDateDisplay.day(((Date) spinner.getValue()).getTime()).plusDays(1)) - 1;
+	}
+
+	List<Task> filteredTasks() {
 		return matchingTasks(project, (Filter) filter.getSelectedItem(), includeSummary.isSelected(),
-			contains.getText(), useDateRange.isSelected(), ((Date) from.getValue()).getTime(),
-			((Date) to.getValue()).getTime(), effectiveStatusDate());
+			contains.getText(), useDateRange.isSelected(), day(from), lastMoment(to), effectiveStatusDate());
 	}
 
 	static List<Task> matchingTasks(Project project, Filter selected, boolean includeSummary, String text,

@@ -656,7 +656,7 @@ public class PageSetup{
 	}
 	private void updateFitToHeightControl(){
 		boolean automatic=isFitHeightAutomatic();
-		fitToHeight.setToolTipText(automatic?"Automatically calculated from page width.":null);
+		fitToHeight.setToolTipText(automatic?Messages.getString("Message.fitToHeightAutomatic"):null);
 		fitToHeightLabel.setToolTipText(fitToHeight.getToolTipText());
 		JFormattedTextField textField=((JSpinner.DefaultEditor)fitToHeight.getEditor()).getTextField();
 		textField.setEditable(!automatic);

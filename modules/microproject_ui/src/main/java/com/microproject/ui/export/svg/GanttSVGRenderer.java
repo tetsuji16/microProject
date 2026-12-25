@@ -27,6 +27,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.Shape;
 import java.util.List;
 
 import com.microproject.ui.util.FlatUiSupport;
@@ -157,9 +158,11 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		}
 		if (drawGantt){
 			g.translate(ganttX,0);
-			if (ganttPrintBounds!=null) g.setClip(new Rectangle(ganttPrintBounds.x,0,ganttPrintBounds.width,rowH));
+			// The caller may show only a part of the page, as the print preview does: stay inside its clip.
+			Shape clip=g.getClip();
+			if (ganttPrintBounds!=null) g.clip(new Rectangle(ganttPrintBounds.x,0,ganttPrintBounds.width,rowH));
 			TimeScaleComponent.paintTimeScale(g,params,FlatUiSupport.uiFont());
-			if (ganttPrintBounds!=null) g.setClip(null);
+			g.setClip(clip);
 			g.translate(0, ganttY+params.getConfiguration().getColumnHeaderHeight());
 			if (ganttPrintBounds==null) ganttRenderer.paint(g,null);
 			else ganttRenderer.paint(g,new Rectangle(ganttPrintBounds.x,ganttPrintBounds.y+1,ganttPrintBounds.width,ganttPrintBounds.height-1));//1 pixel offset needed for edge

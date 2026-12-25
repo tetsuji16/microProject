@@ -55,6 +55,7 @@ import java.util.logging.Logger;
 
 import com.microproject.collaboration.CollaborationMetadataStore.Metadata;
 import com.microproject.collaboration.CollaborationMetadataStore.UserRecord;
+import com.microproject.i18n.Messages;
 import com.microproject.model.task.Project;
 import com.microproject.session.FileHelper.NativeArchiveStamp;
 import com.microproject.model.task.Task;
@@ -635,7 +636,7 @@ public class CollaborationSession {
 					markExternalMetadataChanged();
 					if (metadataChanged && !externalChangeWarned) {
 						externalChangeWarned = true;
-						String message = "This project was updated externally. Save will re-check for conflicts before writing.";
+						String message = Messages.getString("Message.externallyUpdated");
 						Consumer<String> noticeHandler = externalChangeNoticeHandler;
 						if (noticeHandler == null) {
 							logger.warning(message);
@@ -835,7 +836,7 @@ public class CollaborationSession {
 
 	public String describeLockOwner(Task task) {
 		String owner = task == null ? null : lockManager.describeOwner(task.getUniqueId());
-		return owner == null || owner.length() == 0 ? "another user" : owner;
+		return owner == null || owner.length() == 0 ? Messages.getString("Collaboration.AnotherUser") : owner;
 	}
 
 	public Task tryAcquireTasks(Iterable<Task> tasks) {
@@ -863,7 +864,7 @@ public class CollaborationSession {
 		try {
 			TaskLockManager.AcquireOutcome outcome = acquireTaskLock(task);
 			if (!outcome.acquired)
-				throw new IllegalArgumentException("Task is locked by " + describeLockOwner(task));
+				throw new IllegalArgumentException(Messages.format("Collaboration.TaskLockedBy", describeLockOwner(task)));
 			try {
 				return edit.get();
 			} finally {
@@ -885,7 +886,7 @@ public class CollaborationSession {
 		private final String owner;
 
 		private TaskEditLockedException(Task task, String owner) {
-			super("Task is locked by " + owner);
+			super(Messages.format("Collaboration.TaskLockedBy", owner));
 			this.task = task;
 			this.owner = owner;
 		}
@@ -1077,11 +1078,11 @@ public class CollaborationSession {
 		Object token = acquireOperationGate();
 		try {
 			if (stopped || lockManager.hasPendingOperations()) {
-				throw new CollaborationLockUnavailableException("A task lock operation is still in progress");
+				throw new CollaborationLockUnavailableException(Messages.getString("Collaboration.LockOperationInProgress"));
 			}
 			reconcileLostLockBaselines(lockManager.renewAll());
 			if (stopped || lockManager.hasPendingOperations()) {
-				throw new CollaborationLockUnavailableException("A task lock operation changed during external refresh");
+				throw new CollaborationLockUnavailableException(Messages.getString("Collaboration.LockOperationChanged"));
 			}
 			LostBaselineSnapshot lost = snapshotLostLockBaselines();
 			Set<Long> protectedTaskIds = new java.util.LinkedHashSet<Long>(lockManager.getLocalLocks());
@@ -1119,12 +1120,12 @@ public class CollaborationSession {
 	private Object acquireOperationGate() {
 		Object token = new Object();
 		if (stopped || closePreparation.get() != null || !operationGateToken.compareAndSet(null, token))
-			throw new CollaborationLockUnavailableException("Collaboration metadata operation is busy");
+			throw new CollaborationLockUnavailableException(Messages.getString("Collaboration.MetadataBusy"));
 		// Close admission and operation admission race independently. If the
 		// close ticket won after the first test, do not enter metadata code.
 		if (stopped || closePreparation.get() != null) {
 			releaseOperationGate(token);
-			throw new CollaborationLockUnavailableException("Collaboration session is closing");
+			throw new CollaborationLockUnavailableException(Messages.getString("Collaboration.SessionClosing"));
 		}
 		return token;
 	}

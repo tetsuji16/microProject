@@ -11,6 +11,8 @@ import java.io.IOException;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.i18n.Messages;
+
 class FailureDetailTest {
 	@Test
 	void emptyWhenThereIsNoUsableMessage() {
@@ -20,8 +22,13 @@ class FailureDetailTest {
 	}
 
 	@Test
+	void paragraphsSkipEmptySentences() {
+		assertEquals("One.\nTwo.", FailureDetail.paragraphs("One.", "", "Two."));
+	}
+
+	@Test
 	void collapsesLineBreaksAndTrimsTheMessage() {
-		assertEquals(" Details: broken archive.", FailureDetail.of(new IOException("broken\narchive")));
-		assertEquals(" Details: a b.", FailureDetail.of(new IOException(" a\r\n\r\nb ")));
+		assertEquals(Messages.format("Message.failureDetails", "broken archive"), FailureDetail.of(new IOException("broken\narchive")));
+		assertEquals(Messages.format("Message.failureDetails", "a b"), FailureDetail.of(new IOException(" a\r\n\r\nb ")));
 	}
 }

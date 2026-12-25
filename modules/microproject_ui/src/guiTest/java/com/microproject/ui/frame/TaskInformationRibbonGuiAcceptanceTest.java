@@ -2965,7 +2965,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			DocumentStatusBar status = UiComponentWalker.flatten(window).stream()
 				.filter(DocumentStatusBar.class::isInstance).map(DocumentStatusBar.class::cast)
 				.filter(DocumentStatusBar::isShowing).findFirst().orElseThrow();
-			String zoom = ((javax.swing.JLabel) status.getComponent(0)).getText();
+			String zoom = status.zoomLabel().getText();
 			assertTrue(zoom.contains(">") || zoom.contains("＞"), "status must show the hierarchy: " + zoom);
 			assertFalse(zoom.matches(".*\\([0-9]+/[0-9]+.*"), "status must omit the position: " + zoom);
 		});
@@ -8700,7 +8700,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"opening Task Inspector must preserve the Task Usage assignment row selection");
 		assertTrue(taskInspectorContainsText(Messages.getString("TaskInspector.TaskDates")),
 			"the assignment Inspector must display its task date section");
-		java.text.DateFormat projectDate = java.text.DateFormat.getDateTimeInstance();
+		java.text.DateFormat projectDate = com.microproject.util.DateTime.withPlainSpaces(java.text.DateFormat.getDateTimeInstance());
 		projectDate.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
 		String expectedInspectorDates = projectDate.format(new java.util.Date(successor.getStart())) + " – "
 			+ projectDate.format(new java.util.Date(successor.getEnd()));

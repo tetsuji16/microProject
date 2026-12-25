@@ -706,13 +706,14 @@ public class ProjectFactory {
 				requested, displayOpenConflictPath(conflict.blockingName));
 		}
 		SubProj.LoadStatus status = subprojectLoadFailureStatus(cause);
-		String file = fileName == null || fileName.isBlank() ? "The selected project" : "The project file '" + fileName + "'";
-		String message = switch (status) {
-		case ACCESS_DENIED -> file + " could not be opened because access was denied.";
-		case MISSING -> file + " could not be found.";
-		default -> file + " is invalid or could not be imported.";
+		boolean unnamed = fileName == null || fileName.isBlank();
+		String key = switch (status) {
+		case ACCESS_DENIED -> unnamed ? "Message.selectedProjectAccessDenied" : "Message.projectAccessDenied";
+		case MISSING -> unnamed ? "Message.selectedProjectNotFound" : "Message.projectNotFound";
+		default -> unnamed ? "Message.selectedProjectInvalid" : "Message.projectInvalid";
 		};
-		return message + failureDetail(cause) + " Projects that are already open were not changed.";
+		return FailureDetail.paragraphs(Messages.format(key, fileName), failureDetail(cause),
+			Messages.getString("Message.projectsUnchanged"));
 	}
 
 	private static String displayOpenConflictPath(String path) {
@@ -1083,12 +1084,13 @@ public class ProjectFactory {
 	}
 
 	private static String subprojectLoadFailureMessage(SubProj.LoadStatus status, Throwable cause) {
-		String message = switch (status) {
-		case ACCESS_DENIED -> "The linked project could not be opened because access was denied.";
-		case MISSING -> "The linked project file is missing.";
-		default -> "The linked project file is invalid or could not be imported.";
+		String key = switch (status) {
+		case ACCESS_DENIED -> "Message.linkedOpenAccessDenied";
+		case MISSING -> "Message.linkedOpenMissing";
+		default -> "Message.linkedOpenInvalid";
 		};
-		return message + failureDetail(cause) + " The master reference was kept so it can be repaired or removed.";
+		return FailureDetail.paragraphs(Messages.getString(key), failureDetail(cause),
+			Messages.getString("Message.linkedReferenceKept"));
 	}
 
 	static String failureDetail(Throwable cause) {
@@ -1098,8 +1100,8 @@ public class ProjectFactory {
 	private static String circularSubprojectReferenceMessage(Project parent, Project candidate) {
 		String chain = parent == null ? "" : parent.getSubprojectHandler().describeCircularReference(candidate);
 		return chain == null || chain.isBlank()
-				? "The selected subproject would create a circular master/subproject reference."
-				: "The selected subproject would create a circular master/subproject reference: " + chain;
+				? Messages.getString("Message.circularSubproject")
+				: Messages.format("Message.circularSubprojectChain", chain);
 	}
 
 	/**
