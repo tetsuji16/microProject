@@ -93,7 +93,7 @@ class RangeExceptionIntersectionTest {
 		Result noTaskCalendar = schedule(Holidays.RANGE, false, false);
 		assertEquals(single, range, "a Monday-Tuesday range must schedule like two single-day holidays");
 		assertEquals(single, noTaskCalendar, "an explicit task calendar must not change the result");
-		assertEquals(Instant.parse("2030-06-05T13:00:00Z").toEpochMilli(), range.end(),
+		assertEquals(Instant.parse("2030-06-05T12:00:00Z").toEpochMilli(), range.end(),
 			"the holidays push the 4 hours to Wednesday: " + Instant.ofEpochMilli(range.end()));
 		assertEquals(4L * HOUR, range.work());
 	}

@@ -123,6 +123,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 	
 	public void setCache(NodeModelCache cache, ArrayList<Field> fieldArray, CellStyle cellStyle, Function<Object, String> actionList){
 		var model = new TimeSpreadSheetModel(cache, fieldArray, cellStyle, actionList);
+		if (project != null) // typed values are read with the project's units, as in the sheet beside this one
+			model.getFieldContext().setDurationDefaultsResolver(project::getDurationDefaults);
 		setModel(model,
 				new TimeSpreadSheetColumnModel(this));
 	}
@@ -308,7 +310,8 @@ public class TimeSpreadSheet extends CommonSpreadSheet implements ScaledComponen
 		// The table converts the view column to its model column; this grid maps
 		// view column 0 to model column 1 because column 0 is the row header.
 		// Ask the table rather than repeating that offset here.
-		applyReadOnlyBackground(component, isCellEditable(row, column), isCellSelected(row, column));
+		boolean blankRow = getModel() instanceof TimeSpreadSheetModel model && model.isBlankRow(row);
+		applyReadOnlyBackground(component, blankRow || isCellEditable(row, column), isCellSelected(row, column));
 		return component;
 	}
 

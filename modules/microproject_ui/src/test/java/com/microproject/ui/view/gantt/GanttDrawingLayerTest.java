@@ -77,7 +77,7 @@ class GanttDrawingLayerTest {
 					hasGlyphs |= visible.getRGB(tx, ty) != noText.getRGB(tx, ty);
 				assertTrue(hasGlyphs, "text, not its border");
 				view.setRowHeight(80);
-				assertEquals(FILL, pixels(view::paint).getRGB(x + 10, 12), "chart top, not row midpoint");
+				assertEquals(FILL, pixels(view::paint).getRGB(x + 10, 12), "row top of the anchor task, not row midpoint");
 
 				var export = new GanttSVGRenderer();
 				export.init(project, cache, null, new ArrayList<>(), -1, true);
@@ -93,7 +93,7 @@ class GanttDrawingLayerTest {
 				int exportEnd = 40 + end - x;
 				assertEquals(EDGE, exported.getRGB(exportEnd + 12, exportY + 5), "exported zero-height line");
 				assertEquals(TEXT, exported.getRGB(40 + 90, exportY + 3), "exported text box border");
-				var lineHit = GanttDrawingLayer.hit(view.getCoord(), cache.getVisibleNodes().getProjectionIndex(),
+				var lineHit = GanttDrawingLayer.hit(view.getCoord(), view.getRowHeights(), cache.getVisibleNodes().getProjectionIndex(),
 						new java.awt.Point(end + 14, 5));
 				assertNotNull(lineHit, "zero-height line is hittable");
 				assertEquals(GanttDrawing.Kind.LINE, lineHit.kind());

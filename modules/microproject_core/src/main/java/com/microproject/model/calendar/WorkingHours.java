@@ -249,41 +249,31 @@ public class WorkingHours implements Cloneable, Serializable {
 
 
 	/**
-	 * Calculates the time of day when there is still x time left to do
-	 * @param duration The x time of work left after the return value
-	 * @return Time of day 
+	 * Calculates the time of day at which the given work has been done.
+	 * Where one range ends exactly there and another follows, both the end of the
+	 * earlier range and the start of the next one stand for that point (#3174).
+	 * @param work Work time counted from the start of the day
+	 * @param useSooner True for the end of the earlier range, false for the start of the next one
+	 * @return Time of day, or -1 if the day does not hold that much work
 	 */
-	public long calcTimeAtRemainingWork(long duration) {
-		long work = 0;
-		for (int i = workRange.length-1; i >=0; i--) {
-			if (workRange[i] != null) {
-				work += workRange[i].calcWorkingHours();
-				if (work >= duration) {
-					return (workRange[i].getStart() + (work - duration));
-				}
-			}
-		}
-		return -1; // error, return day start
-	}	
-
-
-	/**
-	 * @param duration
-	 * @return
-	 */
-	public long calcTimeAtWork(long duration) {
-		long work = 0;
+	public long calcTimeAtWork(long work, boolean useSooner) {
+		if (work < 0)
+			return -1;
+		long done = 0;
+		long end = -1;
 		for (int i =0; i <workRange.length; i++) {
 			if (workRange[i] != null) {
-				work += workRange[i].calcWorkingHours();
-				if (work >= duration) {
-					return (workRange[i].getEnd() - (work - duration));
+				long next = done + workRange[i].calcWorkingHours();
+				if (work < next || (useSooner && work == next)) {
+					return (workRange[i].getStart() + (work - done));
 				}
+				done = next;
+				end = workRange[i].getEnd();
 			}
 		}
-		return -1;//24L*60*60*1000; // error return midnight next day
-	}	
-	
+		return work == done ? end : -1; // nothing follows the last range
+	}
+
 
 	/**
 	 * Calculate how much work time is remaining after the given time. 

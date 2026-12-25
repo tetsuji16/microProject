@@ -35,6 +35,8 @@ import javax.swing.text.AbstractDocument;
 import com.microproject.ui.dialog.util.FixedSizeFilter;
 import com.microproject.ui.view.ChangeAwareTextField;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.time.TimeSpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.datatype.CanSupplyRateUnit;
 import com.microproject.datatype.DurationFormat;
@@ -99,9 +101,7 @@ public class SimpleEditor extends DefaultCellEditor   {
 			component.setHorizontalAlignment(FieldPresentation.horizontalAlignment(field));
 			if (field.isWork()) {
 				// Before the duration case below: work is a Duration too, but a bare number is in the work unit (#3193).
-				Object rowObject = model.getObjectInRow(row);
-				useFormat = rowObject instanceof CanSupplyRateUnit && ((CanSupplyRateUnit)rowObject).isMaterial()
-					? DurationFormat.getNonTemporalWorkInstance() : DurationFormat.getWorkInstance();
+				useFormat = workFormat(model.getObjectInRow(row));
 			} else if (value instanceof com.microproject.datatype.Duration || field.isDuration() || "Field.duration".equals(field.getId())
 					|| (modelField != null && (modelField.isDuration() || "Field.duration".equals(modelField.getId())))) {
 				// A few legacy task-sheet columns expose their storage type (Double)
@@ -116,6 +116,12 @@ public class SimpleEditor extends DefaultCellEditor   {
 				}
 			}
 		} else {		
+			if (table.getModel() instanceof TimeSpreadSheetModel model) {
+				// A time-phased cell's field belongs to its row, not to its column.
+				Field field = model.getFieldInRow(row);
+				if (field != null && field.isWork())
+					useFormat = workFormat(model.getNode(row).getNode().getImpl());
+			}
 			if (value == null || value instanceof String ) 
 				component.setHorizontalAlignment(JTextField.LEFT);
 			else 
@@ -125,6 +131,12 @@ public class SimpleEditor extends DefaultCellEditor   {
 		return component;
 	}
 	
+
+	/** Material work is a plain quantity; other work is read in the work unit. */
+	private static Format workFormat(Object rowObject) {
+		return rowObject instanceof CanSupplyRateUnit supplier && supplier.isMaterial()
+			? DurationFormat.getNonTemporalWorkInstance() : DurationFormat.getWorkInstance();
+	}
 
 	public Object getCellEditorValue() {
 		if (useFormat == null)
@@ -139,7 +151,8 @@ public class SimpleEditor extends DefaultCellEditor   {
 			try {
 				DurationDefaults defaults = durationDefaults();
 				if (useFormat instanceof DurationFormat durationFormat && defaults != null)
-					return durationFormat.parseObject(component.getText(), new java.text.ParsePosition(0), defaults);
+					return durationFormat.parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()),
+						new java.text.ParsePosition(0), defaults);
 				return useFormat.parseObject(com.microproject.util.FullWidthInput.normalize(component.getText()));
 			} catch (ParseException e) {
 				return null;
@@ -147,7 +160,7 @@ public class SimpleEditor extends DefaultCellEditor   {
 	}
 
 	protected DurationDefaults durationDefaults() {
-		if (cachedTable != null && cachedTable.getModel() instanceof SpreadSheetModel model
+		if (cachedTable != null && cachedTable.getModel() instanceof CommonSpreadSheetModel model
 				&& model.getFieldContext() != null)
 			return model.getFieldContext().getDurationDefaults();
 		return null;
