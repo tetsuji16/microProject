@@ -24,15 +24,28 @@
 package com.microproject.ui.util;
 
 import java.awt.Font;
+import javax.swing.text.StyleContext;
 import com.microproject.util.Environment;
 public class FontUtil {
+	private static final String JAPANESE_SAMPLE = "\u65e5\u672c\u8a9e";
+
+	/**
+	 * On Windows a font that is created by its family name draws only the characters it has. A font without Japanese,
+	 * such as Segoe UI, is turned into one that takes the missing characters from a fallback font, also after
+	 * {@code deriveFont}. macOS and Linux are unchanged.
+	 */
+	public static Font withFallback(Font font) {
+		if (font == null || !Environment.isWindows() || font.canDisplayUpTo(JAPANESE_SAMPLE) < 0) return font;
+		return StyleContext.getDefaultStyleContext().getFont(font.getName(), font.getStyle(), font.getSize());
+	}
+
 	public static Font getFont(String fontName,int type){
-		Font font=Font.decode(Environment.getFont(type));
+		Font font=withFallback(Font.decode(Environment.getFont(type)));
 		if (fontName==null) return font;
 		Font newFont=Font.decode(fontName);
 		if (newFont.getName().equals("_Default_"))
 			return font.deriveFont(newFont.getStyle(),newFont.getSize()+font.getSize()-12);
-		else return newFont; 
+		else return withFallback(newFont); 
 	}
 
 }

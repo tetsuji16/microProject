@@ -168,7 +168,7 @@ public final class FlatLafSupport {
 		}
 		Font preferred = platformDefaultFont;
 		if (family != null && !family.isBlank()) {
-			Font requested = new Font(family, Font.PLAIN, preferred.getSize());
+			Font requested = FontUtil.withFallback(new Font(family, Font.PLAIN, preferred.getSize()));
 			// The platform baseline is selected specifically for Japanese glyph
 			// coverage. A persisted user font must meet the same requirement or
 			// Swing controls (including dialogs) can render Japanese as tofu.
@@ -208,7 +208,10 @@ public final class FlatLafSupport {
 	private static Font createDefaultFont() {
 		String fontName;
 		if (Environment.isWindows()) {
-			fontName = firstDisplayable(JAPANESE_FONT_SAMPLE, JAPANESE_UI_FONT, "Yu Gothic", LEGACY_JAPANESE_UI_FONT, "Meiryo", MS_PROJECT_FONT, "SansSerif");
+			// As Microsoft Office: Segoe UI, but Yu Gothic UI in a Japanese interface.
+			fontName = Locale.getDefault().getLanguage().equals(Locale.JAPANESE.getLanguage())
+				? firstDisplayable(JAPANESE_FONT_SAMPLE, JAPANESE_UI_FONT, "Yu Gothic", LEGACY_JAPANESE_UI_FONT, "Meiryo", MS_PROJECT_FONT, "SansSerif")
+				: firstAvailable(MS_PROJECT_FONT, JAPANESE_UI_FONT, "SansSerif");
 		} else if (isMac()) {
 			fontName = firstDisplayable(JAPANESE_FONT_SAMPLE, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Hiragino Kaku Gothic Pro", "SansSerif");
 		} else if (isLinux()) {
@@ -216,7 +219,7 @@ public final class FlatLafSupport {
 		} else {
 			fontName = firstAvailable("SansSerif");
 		}
-		return fontName == null ? null : new Font(fontName, Font.PLAIN, MS_PROJECT_UI_FONT_SIZE);
+		return fontName == null ? null : FontUtil.withFallback(new Font(fontName, Font.PLAIN, MS_PROJECT_UI_FONT_SIZE));
 	}
 
 	private static void applyUIFontDefaults(Font baseFont) {
