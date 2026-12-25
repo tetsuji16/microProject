@@ -16,8 +16,10 @@ public final class ProjectTaskSnapshot {
 	private final Map<Task, TaskState> tasks;
 	private final Project.DirtyState projectDirtyState;
 	private final long projectEnd;
+	private final Runnable schedulingRollback;
 
-	private ProjectTaskSnapshot(Project project) {
+	private ProjectTaskSnapshot(Project project, Runnable schedulingRollback) {
+		this.schedulingRollback = schedulingRollback;
 		this.project = project;
 		Map<Task, TaskState> result = new IdentityHashMap<>();
 		for (Task task : project.getTaskList()) {
@@ -33,8 +35,18 @@ public final class ProjectTaskSnapshot {
 	}
 
 	public static ProjectTaskSnapshot capture(Project project) {
-		return new ProjectTaskSnapshot(java.util.Objects.requireNonNull(project, "project"));
+		return new ProjectTaskSnapshot(java.util.Objects.requireNonNull(project, "project"), null);
 	}
+
+	/** Capture both authored schedule details and exact calculated state for a date-only command. */
+	public static ProjectTaskSnapshot captureWithScheduling(Project project) {
+		java.util.Objects.requireNonNull(project, "project");
+		if (!(project.getSchedulingAlgorithm() instanceof com.microproject.schedule.criticalpath.CriticalPath scheduler))
+			return capture(project);
+		return new ProjectTaskSnapshot(project, scheduler.captureSchedulingRollback());
+	}
+
+	public boolean includesSchedulingState() { return schedulingRollback != null; }
 
 	/** Captures calculation generations for the same project-wide schedule edit. */
 	public static Map<Task, Integer> captureCalculationStates(Project project) {
@@ -45,15 +57,20 @@ public final class ProjectTaskSnapshot {
 	}
 
 	public void restore(Project project, Object eventSource) {
-		restore(project, eventSource, true);
+		restore(project, eventSource, true, () -> {});
 	}
 
 	/** Restores a previously calculated state verbatim without rescheduling it. */
 	public void restoreExact(Project project, Object eventSource) {
-		restore(project, eventSource, false);
+		restoreExact(project, eventSource, () -> {});
 	}
 
-	private void restore(Project project, Object eventSource, boolean recalculate) {
+	/** Restores caller-prepared authored details before the captured calculation state. */
+	public void restoreExact(Project project, Object eventSource, Runnable restorePreparedDetail) {
+		restore(project, eventSource, false, restorePreparedDetail);
+	}
+
+	private void restore(Project project, Object eventSource, boolean recalculate, Runnable restorePreparedDetail) {
 		for (Map.Entry<Task, TaskState> entry : tasks.entrySet()) {
 			Task task = entry.getKey();
 			TaskState state = entry.getValue();
@@ -69,9 +86,11 @@ public final class ProjectTaskSnapshot {
 			if (task instanceof NormalTask normal)
 				normal.restoreImportedPercentCompleteOverride(state.importedPercentCompleteOverride());
 		}
+		restorePreparedDetail.run();
 		if (recalculate) project.recalculate();
 		else {
-			project.setEnd(projectEnd);
+			if (schedulingRollback != null) schedulingRollback.run();
+			else project.setEnd(projectEnd);
 			project.fireScheduleChanged(eventSource, ScheduleEvent.SCHEDULE);
 		}
 		for (Map.Entry<Task, TaskState> entry : tasks.entrySet())

@@ -30,6 +30,7 @@ import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.Task;
@@ -51,6 +52,7 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	protected Object source,detailBackup,afterDetailBackup;
 	/** The gesture the edit came from; replayed on redo so that a segment of a split task is not guessed from dates. */
 	private IntervalDragRequest request;
+	private boolean restoreResolvedSource;
 	
 	/**
 	 * @param interval
@@ -72,8 +74,14 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	/** An interval edit that remembers the drag request it was applied with. */
 	public ScheduleEdit(Schedule schedule, Object detailBackup,long start,long end, ScheduleInterval interval, boolean isChild,
 			Object source, IntervalDragRequest request) {
+		this(schedule, detailBackup, start, end, interval, isChild, source, request, false);
+	}
+
+	public ScheduleEdit(Schedule schedule, Object detailBackup,long start,long end, ScheduleInterval interval, boolean isChild,
+			Object source, IntervalDragRequest request, boolean restoreResolvedSource) {
 		this(schedule, detailBackup, start, end, interval, isChild, source);
 		this.request = request;
+		this.restoreResolvedSource = restoreResolvedSource;
 	}
 
 	/** Creates one schedule edit from exact before and after detail snapshots. */
@@ -195,7 +203,8 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 			this.project = project;
 			this.before = before;
 			this.beforeCalculationStates = beforeCalculationStates;
-			this.after = ProjectTaskSnapshot.capture(project);
+			this.after = before.includesSchedulingState()
+				? ProjectTaskSnapshot.captureWithScheduling(project) : ProjectTaskSnapshot.capture(project);
 			this.afterCalculationStates = afterCalculationStates;
 			this.source = source;
 			this.exactRestore = exactRestore;
@@ -239,7 +248,10 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	}
 	public void undo() throws CannotUndoException {
 		super.undo();
-		schedule.restoreDetail(this,detailBackup,false);
+		if (restoreResolvedSource && schedule instanceof NormalTask task)
+			task.restoreResolvedIntervalDetail(this, detailBackup);
+		else
+			schedule.restoreDetail(this,detailBackup,false);
 		
 	}
 }
