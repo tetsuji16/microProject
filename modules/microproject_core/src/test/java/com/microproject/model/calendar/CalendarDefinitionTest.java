@@ -452,6 +452,32 @@ class CalendarDefinitionTest {
 		}
 	}
 
+	/** #3174: work ending with the morning finishes at noon, and the next work starts after the break. */
+	@Test
+	void workEndingAtABreakFinishesBeforeItAndTheNextWorkStartsAfterIt() throws WorkRangeException {
+		CalendarDefinition standard = standardWeekCalendar();
+		long hour = eightHours() / 8;
+		long fridayEight = timestamp(2026, Calendar.DECEMBER, 25, 8);
+		long mondayEight = timestamp(2026, Calendar.DECEMBER, 28, 8);
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 25, 12), standard.add(fridayEight, 4 * hour, true));
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 28, 12), standard.add(fridayEight, 12 * hour, true));
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 25, 13), standard.add(mondayEight, -4 * hour, false));
+
+		CalendarDefinition three = standardWeekCalendar();
+		WorkingHours ranges = new WorkingHours();
+		ranges.setInterval(0, 8 * hour, 10 * hour);
+		ranges.setInterval(1, 11 * hour, 13 * hour);
+		ranges.setInterval(2, 14 * hour, 16 * hour);
+		WorkDay friday = nonWorkingDay(0L);
+		friday.setWorkingHours(ranges);
+		three.week.setWeekDay(Calendar.FRIDAY - 1, friday);
+		three.week.updateWorkingDuration();
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 25, 10), three.add(fridayEight, 2 * hour, true));
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 25, 11), three.add(fridayEight, 2 * hour, false));
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 25, 13), three.add(fridayEight, 4 * hour, true));
+		assertEquals(timestamp(2026, Calendar.DECEMBER, 25, 14), three.add(fridayEight, 4 * hour, false));
+	}
+
 	@Test
 	void additionAgreesWithCountingDayByDayAroundWholeWeeks() throws WorkRangeException {
 		CalendarDefinition singleException = standardWeekCalendar();
@@ -492,7 +518,7 @@ class CalendarDefinitionTest {
 							long expected = countDayByDay(calendar, start, duration, useSooner);
 							long actual = calendar.add(start, duration, useSooner);
 							long mirrored = -calendar.add(-start, -duration, !useSooner);
-							if (afterLunch(actual) != afterLunch(expected) || afterLunch(mirrored) != afterLunch(expected))
+							if (actual != expected || mirrored != expected)
 								differences.add(name + " " + new java.util.Date(start).toInstant() + " " + sign * hours + "h sooner="
 									+ useSooner + ": " + new java.util.Date(actual).toInstant() + " instead of "
 									+ new java.util.Date(expected).toInstant());
@@ -501,12 +527,6 @@ class CalendarDefinitionTest {
 				}
 			}
 		}
-	}
-
-	/** No work is done between 12:00 and 13:00, so both stand for the same point of the working day. */
-	private static long afterLunch(long date) {
-		long hour = eightHours() / 8;
-		return Math.floorMod(date, 24 * hour) == 12 * hour ? date + hour : date;
 	}
 
 	/** The plain definition: walk one day at a time and use up the working hours of each day. */
