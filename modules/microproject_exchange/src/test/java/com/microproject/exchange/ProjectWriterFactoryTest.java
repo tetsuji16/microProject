@@ -5,7 +5,6 @@
  *******************************************************************************/
 package com.microproject.exchange;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,11 +14,9 @@ import org.junit.jupiter.api.Test;
 
 class ProjectWriterFactoryTest {
 	@Test
-	void mppIsNotAdvertisedOrWrittenAsAnotherFormat() {
-		assertFalse(ProjectWriterFactory.supportedFileExtensions().contains("MPP"));
-		IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-			() -> ProjectWriterFactory.forFile("plan.mpp"));
-		assertTrue(failure.getMessage().contains("Cannot write files of type: plan.mpp"));
+	void mppSelectsTheBinaryWriter() {
+		assertTrue(ProjectWriterFactory.supportedFileExtensions().contains("MPP"));
+		assertInstanceOf(com.microproject.exchange.mpp.Mpp14Writer.class, ProjectWriterFactory.forFile("plan.MpP"));
 	}
 
 	@Test

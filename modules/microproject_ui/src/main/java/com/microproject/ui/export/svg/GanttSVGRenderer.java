@@ -27,8 +27,10 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.Shape;
 import java.util.List;
 
+import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.view.gantt.GanttRenderer;
 import com.microproject.ui.view.graph.GraphParams;
 import com.microproject.ui.view.views.GanttRowHeight;
@@ -36,7 +38,6 @@ import com.microproject.ui.view.views.RowHeights;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.spreadsheet.SpreadSheetParamsImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheetRenderer;
-import com.microproject.ui.view.spreadsheet.renderer.FontManager;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.ui.print.FooterRenderer;
@@ -157,9 +158,11 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		}
 		if (drawGantt){
 			g.translate(ganttX,0);
-			if (ganttPrintBounds!=null) g.setClip(new Rectangle(ganttPrintBounds.x,0,ganttPrintBounds.width,rowH));
-			TimeScaleComponent.paintTimeScale(g,params,FontManager.getOfflineDefaultFont());
-			if (ganttPrintBounds!=null) g.setClip(null);
+			// The caller may show only a part of the page, as the print preview does: stay inside its clip.
+			Shape clip=g.getClip();
+			if (ganttPrintBounds!=null) g.clip(new Rectangle(ganttPrintBounds.x,0,ganttPrintBounds.width,rowH));
+			TimeScaleComponent.paintTimeScale(g,params,FlatUiSupport.uiFont());
+			g.setClip(clip);
 			g.translate(0, ganttY+params.getConfiguration().getColumnHeaderHeight());
 			if (ganttPrintBounds==null) ganttRenderer.paint(g,null);
 			else ganttRenderer.paint(g,new Rectangle(ganttPrintBounds.x,ganttPrintBounds.y+1,ganttPrintBounds.width,ganttPrintBounds.height-1));//1 pixel offset needed for edge

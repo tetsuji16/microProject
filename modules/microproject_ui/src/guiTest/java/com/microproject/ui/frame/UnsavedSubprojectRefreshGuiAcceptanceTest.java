@@ -35,6 +35,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.i18n.Messages;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.exchange.MpoFileImporter;
@@ -88,7 +89,7 @@ class UnsavedSubprojectRefreshGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		capture(robot, dialog);
-		clickRefreshChoice("Cancel");
+		clickRefreshChoice(Messages.getString("ButtonText.Cancel"));
 		GuiAcceptanceSupport.await(completed::get, "Cancel did not complete the refresh decision");
 
 		assertFalse(Boolean.TRUE.equals(refreshResult.get()), "Cancel must reject refresh");
@@ -123,7 +124,7 @@ class UnsavedSubprojectRefreshGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findRefreshDialog() != null || completed.get(),
 				"refresh did not show its decision dialog or complete");
 		assertTrue(!completed.get(), "Save refresh returned before prompting; child dirty=" + fixture.child.needsSaving());
-		clickRefreshChoice("Save");
+		clickRefreshChoice(Messages.getString("Message.linkedUnsavedSave"));
 		awaitCompletion(completed, "Save did not complete the refresh decision; callbackFailure="
 				+ callbackFailure.get() + "; EDT=" + edtStackTrace());
 		assertTrue(callbackFailure.get() == null, "Save refresh callback threw: " + callbackFailure.get()
@@ -154,7 +155,7 @@ class UnsavedSubprojectRefreshGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> findRefreshDialog() != null || completed.get(),
 				"refresh did not show its decision dialog or complete");
 		assertTrue(!completed.get(), "Discard refresh returned before prompting; child dirty=" + fixture.child.needsSaving());
-		clickRefreshChoice("Discard");
+		clickRefreshChoice(Messages.getString("Message.linkedUnsavedDiscard"));
 		awaitCompletion(completed, "Discard did not complete the refresh decision");
 		assertTrue(Boolean.TRUE.equals(result.get()), "Discard refresh must succeed; status="
 				+ fixture.reference.getLoadStatus() + ", file=" + fixture.reference.getSubprojectFile());
@@ -332,7 +333,7 @@ class UnsavedSubprojectRefreshGuiAcceptanceTest {
 
 	private static Dialog findRefreshDialog() {
 		for (Window candidate : Window.getWindows())
-			if (candidate instanceof Dialog dialog && dialog.isShowing() && "Refresh Linked Project".equals(dialog.getTitle()))
+			if (candidate instanceof Dialog dialog && dialog.isShowing() && Messages.getString("Message.linkedUnsavedTitle").equals(dialog.getTitle()))
 				return dialog;
 		return null;
 	}

@@ -2846,17 +2846,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			}
 		}
 
+		/** Takes milliseconds: a typed number gets its unit where DurationFormat parses it, not here (#3193). */
 		void setWork(long work, FieldContext context) {
-			setWorkMillis(enteredWorkMillis(work), context);
-		}
-
-		private long enteredWorkMillis(long work) {
-			int inputUnit = Duration.getType(work);
-			work = Duration.millis(work);
-			if (isLabor() && work < 60000 && (inputUnit == TimeUnit.NONE || inputUnit == TimeUnit.NON_TEMPORAL)) {
-				work = (long) (work * Duration.timeUnitFactor(TimeUnit.HOURS));
-			}
-			return work;
+			setWorkMillis(Duration.millis(work), context);
 		}
 
 		void setWorkMillis(long work, FieldContext context) {
@@ -2892,7 +2884,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 		void setRemainingWork(long remainingWork, FieldContext fieldContext) {
 			if (!FieldContext.hasInterval(fieldContext)) {
-				setWorkMillis(Math.addExact(getActualWork(null), enteredWorkMillis(remainingWork)), fieldContext);
+				setWorkMillis(Math.addExact(getActualWork(null), Duration.millis(remainingWork)), fieldContext);
 			} else {
 				setActualWork(getWork(fieldContext) - Duration.millis(remainingWork), fieldContext);
 			}

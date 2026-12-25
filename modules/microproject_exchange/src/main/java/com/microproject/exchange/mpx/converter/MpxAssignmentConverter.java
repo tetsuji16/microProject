@@ -66,6 +66,9 @@ public class MpxAssignmentConverter {
 			fromFixedMaterial(mpxAssignment, assignment, task, resource, state);
 			return;
 		}
+		if (snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null) {
+			com.microproject.exchange.mpp.MppAssignmentFields.capture(task.getProject(), assignment, mpxAssignment);
+		}
 		boolean customWorkContour = MpxjApi.hasCustomWorkContour(mpxAssignment);
 		int workContourType = customWorkContour ? 0 : MpxjApi.workContourId(mpxAssignment);
 		MpxImportState.RawMspdiAssignmentWork rawWork = customWorkContour || state.isNativeMpoSnapshot()
@@ -80,6 +83,20 @@ public class MpxAssignmentConverter {
 		long sourceRemainingWork = rawWork != null && rawWork.remainingWork() != null
 				? rawWork.remainingWork().longValue() : hasSourceRemainingWork ? toLong(mpxAssignment.getRemainingWork(), state)
 				: Math.max(0L, sourceWork - sourceActualWork);
+		// The domain adds overtime to its regular contour. MPP totals already include it.
+		long overtime = snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null
+			? toLong(mpxAssignment.getOvertimeWork(), state) : 0;
+		long actualOvertime = overtime == 0 ? 0 : toLong(mpxAssignment.getActualOvertimeWork(), state);
+		if (!overtimeFitsTotals(overtime, actualOvertime, sourceWork, sourceActualWork, sourceRemainingWork)) {
+			// Contradictory overtime must not stop the file from opening: keep its total work.
+			state.addImportWarning("Ignored inconsistent MPP overtime of assignment " + mpxAssignment.getUniqueID());
+			overtime = 0;
+		}
+		if (overtime != 0) {
+			sourceWork -= overtime;
+			sourceActualWork -= actualOvertime;
+			sourceRemainingWork -= overtime - actualOvertime;
+		}
 		CustomWorkPlan customWorkPlan = customWorkContour
 				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
 		assignment.setTaskAndResource(task, resource);
@@ -171,6 +188,7 @@ public class MpxAssignmentConverter {
 			else
 				assignment.setActualWork(sourceActualWork, null);
 		}
+		if (overtime != 0) assignment.setOvertimeWork(overtime);
 		if (mpxAssignment.getUniqueID() != null)
 			assignment.setUniqueId(mpxAssignment.getUniqueID().longValue());
 	}
@@ -642,5 +660,11 @@ public class MpxAssignmentConverter {
 		org.mpxj.TimeUnitDefaultsContainer defaults = state.getMpxProjectFile() == null ? null
 			: state.getMpxProjectFile().getProjectProperties();
 		return com.microproject.datatype.Duration.millis(MpxUtils.toDelayMillis(d, defaults));
+	}
+
+	/** Whether overtime can be separated from the totals that include it. */
+	static boolean overtimeFitsTotals(long overtime, long actualOvertime, long work, long actualWork, long remainingWork) {
+		return overtime == 0 || overtime > 0 && actualOvertime >= 0 && actualOvertime <= overtime
+			&& actualOvertime <= actualWork && overtime - actualOvertime <= remainingWork && overtime <= work;
 	}
 }

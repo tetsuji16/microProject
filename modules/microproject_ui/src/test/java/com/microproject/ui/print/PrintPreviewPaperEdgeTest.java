@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.print.PageFormat;
@@ -60,6 +61,55 @@ class PrintPreviewPaperEdgeTest {
 			FlatLafSupport.reapplyLookAndFeel(originalDark);
 			UIManager.setLookAndFeel(originalLookAndFeel);
 		}
+	}
+
+	/** Issue #3185: a page that is larger than its view must not paint over the frame and the scroll bars around it. */
+	@Test
+	void aPagePaintsOnlyInsideTheClipOfItsView() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			GraphPageable document = gantt();
+			try {
+				assertEquals(2, document.getNumberOfPages(), "the table and the chart");
+				for (int number = 0; number < 2; number++) assertPaintsOnlyInsideItsView(document, number);
+			} finally {
+				document.cleanUp();
+			}
+		});
+	}
+
+	private static void assertPaintsOnlyInsideItsView(GraphPageable document, int number) {
+		PageFormat format = document.getPageFormat(number);
+		int width = (int) format.getWidth(), height = (int) format.getHeight();
+		BufferedImage whole = page(document, format, number, null);
+		for (Rectangle view : List.of(new Rectangle(0, 0, width / 2, height), new Rectangle(0, 0, width, height / 6),
+				new Rectangle(width * 3 / 4, 0, width / 8, height))) {
+			BufferedImage part = page(document, format, number, view);
+			for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+				String place = "page " + number + " at " + x + "," + y + " with the view " + view;
+				if (view.contains(x, y)) assertSameToTheEye(whole.getRGB(x, y), part.getRGB(x, y), place);
+				else assertEquals(UNTOUCHED.getRGB(), part.getRGB(x, y), place);
+			}
+		}
+	}
+
+	/** The edge of a smoothed line is rounded by a few levels in another way when a clip is set. */
+	private static void assertSameToTheEye(int expected, int actual, String place) {
+		for (int shift = 0; shift < 24; shift += 8)
+			assertEquals(expected >> shift & 0xFF, actual >> shift & 0xFF, 4, place);
+	}
+
+	private static BufferedImage page(GraphPageable document, PageFormat format, int number, Rectangle view) {
+		BufferedImage image = canvas((int) format.getWidth(), (int) format.getHeight());
+		Graphics2D graphics = image.createGraphics();
+		graphics.setClip(view);
+		try {
+			document.printWithDefault(graphics, number);
+		} catch (PrinterException failure) {
+			throw new AssertionError(failure);
+		} finally {
+			graphics.dispose();
+		}
+		return image;
 	}
 
 	private static void assertFramedOnlyInPreview(GraphPageable document, int edge) {

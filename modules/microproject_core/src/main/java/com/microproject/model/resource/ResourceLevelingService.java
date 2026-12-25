@@ -144,7 +144,17 @@ public final class ResourceLevelingService {
 		}
 	}
 
-	public record Conflict(Resource resource, Task task, String reason) {
+	/** Why leveling leaves a conflict unresolved; the UI owns the wording. */
+	public enum ConflictReason {
+		PREVIEW_BOUND_EXCEEDED,
+		NO_LATER_CAPACITY,
+		INSUFFICIENT_SLACK,
+		STILL_OVERALLOCATED,
+		PRIORITY_1000,
+		IN_PROGRESS
+	}
+
+	public record Conflict(Resource resource, Task task, ConflictReason reason) {
 	}
 	public record Split(Task task, long from, long to, String limitingResource) { }
 	public record AssignmentSplit(Assignment assignment, long from, long to, String limitingResource) { }
@@ -1015,7 +1025,7 @@ public final class ResourceLevelingService {
 		for (Assignment assignment : assignments) {
 			if (exceedsBucketLimit(assignment.getStart(), assignment.getEnd(), options.sensitivity())) {
 				unresolved.add(new Conflict(resource, assignment.getTask(),
-					"Selected sensitivity exceeds the supported " + MAX_PREVIEW_PERIODS + "-period preview bound"));
+					ConflictReason.PREVIEW_BOUND_EXCEEDED));
 				return false;
 			}
 		}
@@ -1109,7 +1119,7 @@ public final class ResourceLevelingService {
 				long next = overallocated.candidateLoad() > overallocated.available() + 1D
 					? Long.MAX_VALUE : overallocated.end();
 				if (next == Long.MAX_VALUE || next <= start) {
-					unresolved.add(new Conflict(resource, task, "No later capacity boundary was found"));
+					unresolved.add(new Conflict(resource, task, ConflictReason.NO_LATER_CAPACITY));
 					break;
 				}
 				long incremental = Math.max(0L,
@@ -1120,7 +1130,7 @@ public final class ResourceLevelingService {
 				existingAdded += incremental;
 				if (options.onlyWithinAvailableSlack()
 					&& existingAdded > Math.max(0L, Duration.millis(task.getTotalSlack()))) {
-					unresolved.add(new Conflict(resource, task, "Available slack is insufficient"));
+					unresolved.add(new Conflict(resource, task, ConflictReason.INSUFFICIENT_SLACK));
 					existingAdded = levelAssignment
 						? assignmentAddedDelay.getOrDefault(assignment, 0L)
 						: addedDelay.getOrDefault(task, 0L);
@@ -1142,7 +1152,7 @@ public final class ResourceLevelingService {
 				changed = true;
 			}
 			if (proposedSplit == null && !fits && isOverallocated(start, end, assignment, resource, options.sensitivity(), scratch)) {
-				unresolved.add(new Conflict(resource, task, "Resource remains overallocated"));
+				unresolved.add(new Conflict(resource, task, ConflictReason.STILL_OVERALLOCATED));
 			}
 			if (proposedSplit == null) {
 				Scheduled scheduled = new Scheduled(assignment, task, start, end, Math.max(0D, assignment.getUnits()));
@@ -1201,11 +1211,11 @@ public final class ResourceLevelingService {
 	private static boolean canMove(Task task, Options options, long existingAdded,
 		List<Conflict> unresolved, Resource resource) {
 		if (task instanceof NormalTask normalTask && normalTask.getPriority() >= 1000) {
-			unresolved.add(new Conflict(resource, task, "Task priority 1000 prevents leveling"));
+			unresolved.add(new Conflict(resource, task, ConflictReason.PRIORITY_1000));
 			return false;
 		}
 		if (task.inProgress()) {
-			unresolved.add(new Conflict(resource, task, "In-progress tasks are not delayed"));
+			unresolved.add(new Conflict(resource, task, ConflictReason.IN_PROGRESS));
 			return false;
 		}
 		return !options.onlyWithinAvailableSlack() || existingAdded <= Math.max(0L, Duration.millis(task.getTotalSlack()));
