@@ -3771,6 +3771,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		ChartView graph = manager.getCurrentFrame().getHistogramView();
 		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
 			"the graph did not show the resource of the selected task");
+		awaitResourceGraphPeaks(graph, 1D, 0D);
 		int divider = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
 		showResourceSheet(fixture.robot());
 		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().getMainView().setDividerLocation(divider));
@@ -3779,9 +3780,80 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		clickUntilSelected(fixture.robot(), window, resources, rowForResource(resources, fixture.second()), 1);
 		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
 			"the graph did not follow the Resource Sheet selection");
+		awaitResourceGraphPeaks(graph, 0.5D, 0.5D);
 		showGantt(fixture.robot());
 		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())
 			&& !isResourceSelected(graph, fixture.second())), "the graph kept the resource of the other view");
+		awaitResourceGraphPeaks(graph, 1D, 0D);
+
+		// Keyboard movement in the restored upper table must keep the chart in sync too.
+		SpreadSheet tasks = manager.getCurrentFrame().getActiveSpreadSheet();
+		NormalTask firstTask = manager.getCurrentFrame().getProject().getTaskList().stream()
+			.filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> task.getAssignments().stream().anyMatch(assignment ->
+				((Assignment) assignment).getResource() == fixture.first())).findFirst().orElseThrow();
+		click(fixture.robot(), cellOnScreen(tasks, rowForTask(tasks, firstTask), nameColumn(tasks)));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(tasks::isFocusOwner), "task table did not receive keyboard focus");
+		fixture.robot().keyPress(KeyEvent.VK_DOWN);
+		fixture.robot().keyRelease(KeyEvent.VK_DOWN);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"the graph did not follow keyboard selection of the second task");
+		awaitResourceGraphPeaks(graph, 0.5D, 0D);
+		fixture.robot().keyPress(KeyEvent.VK_UP);
+		fixture.robot().keyRelease(KeyEvent.VK_UP);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
+			"the graph did not follow keyboard selection back to the first task");
+		awaitResourceGraphPeaks(graph, 1D, 0D);
+
+		// An empty upper selection remains empty after switching away and back.
+		SwingUtilities.invokeAndWait(tasks::clearSelection);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !isResourceSelected(graph, fixture.first())
+			&& !isResourceSelected(graph, fixture.second())), "the graph retained a resource after clearing the task selection");
+		showResourceSheet(fixture.robot());
+		showGantt(fixture.robot());
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !isResourceSelected(graph, fixture.first())
+			&& !isResourceSelected(graph, fixture.second())), "the graph retained a resource after returning to an empty selection");
+
+		// Choosing a resource explicitly in the graph survives a focus change to the ribbon.
+		javax.swing.JTree tree = UiComponentWalker.flatten(graph).stream().filter(javax.swing.JTree.class::isInstance)
+			.map(javax.swing.JTree.class::cast).findFirst().orElseThrow();
+		int secondRow = onEdtInt(() -> {
+			for (int row = 0; row < tree.getRowCount(); row++) {
+				Object node = tree.getPathForRow(row).getLastPathComponent();
+				if (node instanceof GraphicNode graphic && graphic.getNode().getImpl() == fixture.second()) return row;
+			}
+			return -1;
+		});
+		assertTrue(secondRow >= 0, "second resource is absent from the graph legend");
+		click(fixture.robot(), awaitStableVisibleTreeRow(tree, secondRow));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"the explicit graph selection did not take effect");
+		AbstractButton viewTab = findShowingButtonByText(
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(fixture.robot(), viewTab);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"a focus change lost the explicit graph selection");
+		// An active task filter survives a view round trip and the graph follows the visible task.
+		NormalTask completed = manager.getCurrentFrame().getProject().getTaskList().stream()
+			.filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> "Other task".equals(task.getName())).findFirst().orElseThrow();
+		SwingUtilities.invokeAndWait(() -> {
+			completed.setPercentComplete(1D);
+			manager.getCurrentFrame().getProject().recalculate();
+			manager.getCurrentFrame().getGanttView().getViewConfiguration().getTransform()
+				.setUserFilterId("Filter.IncompleteTasks");
+		});
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !taskIsVisible(tasks, completed)),
+			"the incomplete-task filter did not hide the completed task");
+		click(fixture.robot(), cellOnScreen(tasks, rowForTask(tasks, firstTask), nameColumn(tasks)));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
+			"the graph did not follow the selected task under the filter");
+		List<Object> beforeViews = modelFacts(manager.getCurrentFrame());
+		showResourceSheet(fixture.robot());
+		showGantt(fixture.robot());
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !taskIsVisible(tasks, completed)
+			&& isResourceSelected(graph, fixture.first())), "view changes lost the active filter or the graph selection");
+		assertEquals(beforeViews, modelFacts(manager.getCurrentFrame()), "filtered view changes must not edit the model or history");
 	}
 
 	@Test
@@ -3958,6 +4030,37 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(chosen, frame.getMainView().getDividerLocation(), "workspace restoration must preserve the user's short pane");
 	}
 
+	/** Reads the rendered chart datasets, not just the tree selection, after each view switch. */
+	private static void awaitResourceGraphPeaks(ChartView graph, double selected, double filtered) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> {
+			TimeChartPanel chart = UiComponentWalker.flatten(graph).stream().filter(TimeChartPanel.class::isInstance)
+				.map(TimeChartPanel.class::cast).findFirst().orElse(null);
+			if (chart == null) return false;
+			var plot = chart.getChart().getXYPlot();
+			double selectedPeak = Double.NaN, filteredPeak = Double.NaN;
+			for (int d = 0; d < plot.getDatasetCount(); d++) {
+				var dataset = plot.getDataset(d);
+				if (dataset == null) continue;
+				for (int series = 0; series < dataset.getSeriesCount(); series++) {
+					Object key = dataset.getSeriesKey(series);
+					if (!Item.ALLOCATED_RESOURCE.name().equals(key) && !Item.ALLOCATED_FILTERED.name().equals(key)) continue;
+					if (dataset.getItemCount(series) == 0) continue;
+					double peak = 0D;
+					for (int item = 0; item < dataset.getItemCount(series); item++)
+						peak = Math.max(peak, dataset.getYValue(series, item));
+					if (Item.ALLOCATED_RESOURCE.name().equals(key)) selectedPeak = peak;
+					else filteredPeak = peak;
+				}
+			}
+			return Math.abs(selectedPeak - selected) < 0.00001D && Math.abs(filteredPeak - filtered) < 0.00001D;
+		}), "Resource Graph datasets did not match the selected and filtered allocations: " + selected + ", " + filtered);
+	}
+	private static boolean taskIsVisible(SpreadSheet sheet, NormalTask task) {
+		CommonSpreadSheetModel model = (CommonSpreadSheetModel) sheet.getModel();
+		for (int row = 0; row < sheet.getRowCount(); row++)
+			if (model.getNode(row) != null && model.getNode(row).getNode().getImpl() == task) return true;
+		return false;
+	}
 	private static boolean isResourceSelected(ChartView graph, Resource resource) {
 		javax.swing.JTree tree = UiComponentWalker.flatten(graph).stream().filter(javax.swing.JTree.class::isInstance)
 			.map(javax.swing.JTree.class::cast).findFirst().orElse(null);
