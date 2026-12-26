@@ -38,6 +38,7 @@ import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiPhysicalRouteAdapter;
 import com.microproject.ui.testsupport.GuiProjectWindow;
+import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.menu.MenuActionConstants;
@@ -206,12 +207,10 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 		WindowAcceptanceAssertions.clickComponent(robot, button(popup, Messages.getString(filter)));
 	}
 
-	/** A narrow ribbon folds the group into a popup, so the button need not be on the screen. */
+	/** A narrow ribbon folds the group into a popup, or keeps its button off the screen. */
 	private static String filterLabel(DocumentFrame document) throws Exception {
 		var ribbon = ((MainRibbonFrame) SwingUtilities.getWindowAncestor(document)).getRibbonPanel();
-		return onEdt(() -> UiComponentWalker.flatten(ribbon).stream().filter(AbstractButton.class::isInstance)
-			.map(AbstractButton.class::cast).filter(one -> "RibbonChooseFilter".equals(one.getActionCommand())
-				|| "RibbonChooseFilter".equals(one.getName())).findFirst().orElseThrow().getText());
+		return onEdt(() -> ((AbstractButton) RibbonGuiSupport.findCommand(ribbon, "RibbonChooseFilter")).getText());
 	}
 
 	private static AbstractButton button(java.awt.Container root, String text) throws Exception {
