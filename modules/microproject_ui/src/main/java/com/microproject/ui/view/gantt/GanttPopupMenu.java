@@ -68,9 +68,9 @@ public class GanttPopupMenu extends GraphPopupMenu{
     	
     	AssignmentsMenuAction() {
     		super(Messages.getString("Gantt.Popup.showAssignments"));
-    		ViewTransformer shown = transformer();
-    		setEnabled(shown != null);
-    		setSelected(shown != null && shown.hasAssignmentRows());
+			ViewTransformer shown = transformer();
+			setEnabled(shown != null);
+			setSelected(shown != null && shown.hasAssignmentRows());
     		addActionListener(this);
     	}
         public void actionPerformed(ActionEvent e) {
