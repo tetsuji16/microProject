@@ -50,12 +50,17 @@ class TaskFormDraftTest {
         SwingUtilities.invokeAndWait(body);
         body.get();
     }
-    @Test void yearlessDeadlineUsesPrecedingTaskAndIsUndoable() throws Exception { run(f -> {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {1234567890L, -1234567890L})
+    void yearlessDeadlineUsesPrecedingTaskAndIsUndoable(long sourceUid) throws Exception { run(f -> {
         long june3 = java.time.Instant.parse("2030-06-03T17:00:00Z").toEpochMilli();
         f.task().setDeadline(june3);
-        NormalTask second = f.project().createScriptedTask();
+        NormalTask second = new NormalTask(f.project());
+        second.setUniqueId(sourceUid);
+        f.project().initializeId(second);
         second.setName("Second"); f.project().connectTask(second);
         f.project().getTaskOutlines().addToAll(second,null); f.project().recalculate();
+        assertEquals(sourceUid, second.getUniqueId(), "deterministic source identity");
         var details = new TaskFormView(f.project(), null, true); details.showSelection(f.project().getTaskModel().search(second));
         f.undo().discardAllEdits();
         long before = second.getDeadline();
@@ -71,8 +76,29 @@ class TaskFormDraftTest {
             var bytes = new java.io.ByteArrayOutputStream();
             var importer = new com.microproject.exchange.MpoFileImporter();
             assertTrue(importer.saveProject(f.project(), bytes));
-            var reopened = importer.loadProject(new java.io.ByteArrayInputStream(bytes.toByteArray()));
-            assertEquals(after, ((NormalTask)reopened.findByUniqueId(second.getUniqueId())).getDeadline());
+            // Generated local UIDs can be negative after earlier loads. The native archive maps
+            // them to stable positive MSPDI UIDs; follow that exact identity rather than assuming
+            // that a freshly minted in-memory UID is also the serialized one.
+            byte[] archive = bytes.toByteArray();
+            tools.jackson.databind.JsonNode identities = null;
+            try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(archive))) {
+                for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                    if ("changes/task-identities.json".equals(entry.getName())) {
+                        identities = new tools.jackson.databind.ObjectMapper().readTree(zip.readAllBytes());
+                        break;
+                    }
+                }
+            }
+            assertNotNull(identities, "saved task identity map");
+            var serialized = identities.get(Long.toString(second.getUniqueId()));
+            assertNotNull(serialized, "second task mapped in archive");
+            assertTrue(serialized.isIntegralNumber() && serialized.canConvertToLong(), "serialized UID");
+            assertTrue(serialized.longValue() > 0, "source UID mapped to positive serialized UID");
+            var reopened = importer.loadProject(new java.io.ByteArrayInputStream(archive));
+            var reloaded = reopened.findByUniqueId(serialized.longValue());
+            assertNotNull(reloaded, "second task resolves by serialized identity");
+            assertEquals("Second", reloaded.getName());
+            assertEquals(after, reloaded.getDeadline());
         });
     }); }
 

@@ -95,8 +95,27 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 	@Test
 	void yearlessDatesAgreeAcrossDirectPasteAndDetailsForm() throws Exception {
 		open();
-		enter(0, "Field.start", "2030/6/3");
-		enter(1, "Field.start", "6/6");
+		// Establish the reference date independently of the keyboard route under test.
+		// The earlier physical setup typed 2030/6/3 but intermittently stored 2026/02/03.
+		onEdt(() -> {
+			task(0).setStart(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+			project.recalculate();
+		});
+		assertCell(0, "Field.start", "2030/06/03");
+		clickCell(1, "Field.start");
+		key(KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> sheet.isEditing()
+			&& java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+				instanceof javax.swing.text.JTextComponent, "date editor owns keyboard focus");
+		shortcut(KeyEvent.VK_A);
+		for (char ch : "6/6".toCharArray()) {
+			key(KeyEvent.getExtendedKeyCodeForChar(ch));
+			robot.waitForIdle();
+		}
+		onEdt(() -> assertEquals("6/6", ((javax.swing.text.JTextComponent)java.awt.KeyboardFocusManager
+			.getCurrentKeyboardFocusManager().getFocusOwner()).getText(), "physical yearless draft before commit"));
+		key(KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "date commit");
 		assertCell(1, "Field.start", "2030/06/06");
 
 		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
@@ -110,12 +129,42 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> sheet.isFocusOwner() && !sheet.isEditing()
 			&& sheet.getSelection().getActiveRow() == 1
 			&& sheet.getSelection().getActiveColumn() == pasteColumn, "selected Start cell owns keyboard focus");
-		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
-			new java.awt.datatransfer.StringSelection("6/6"), null);
-		robot.keyPress(KeyEvent.VK_SHIFT);
-		shortcut(KeyEvent.VK_V);
-		robot.keyRelease(KeyEvent.VK_SHIFT);
-		GuiAcceptanceSupport.await(() -> DAY.format(new Date(task(1).getStart())).equals("2030/06/06"), "paste as values");
+		java.awt.datatransfer.Clipboard clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+		clipboard.setContents(new java.awt.datatransfer.StringSelection("6/6"), null);
+		assertEquals("6/6", clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor), "system clipboard before physical paste");
+		var invoked = new java.util.concurrent.atomic.AtomicInteger();
+		javax.swing.Action[] original = new javax.swing.Action[1];
+		Object[] actionKey = new Object[1];
+		onEdt(() -> {
+			assertEquals("2030/06/03", DAY.format((Date)sheet.getValueAt(0, pasteColumn)), "preceding cell anchor");
+			assertTrue(java.util.Arrays.equals(new int[]{1}, sheet.getSelectedRows()), "only B row selected");
+			assertTrue(java.util.Arrays.equals(new int[]{pasteColumn}, sheet.getSelectedColumns()), "only Start column selected");
+			var stroke = javax.swing.KeyStroke.getKeyStroke("shift ctrl V");
+			actionKey[0] = sheet.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(stroke);
+			assertEquals("spreadsheet.clipboardPasteValues", actionKey[0], "installed physical paste-values binding");
+			original[0] = sheet.getActionMap().get(actionKey[0]);
+			assertNotNull(original[0], "paste-values action");
+			assertTrue(original[0].isEnabled(), "paste-values enabled");
+			// Observe the command without substituting its behavior or bypassing the real key.
+			sheet.getActionMap().put(actionKey[0], new javax.swing.AbstractAction() {
+				@Override public void actionPerformed(java.awt.event.ActionEvent event) {
+					invoked.incrementAndGet();
+					original[0].actionPerformed(event);
+					System.err.println("yearless paste actual action: B=" + new Date(task(1).getStart())
+						+ ", selected=" + java.util.Arrays.toString(sheet.getSelectedRows())
+						+ " / " + java.util.Arrays.toString(sheet.getSelectedColumns()));
+				}
+			});
+		});
+		try {
+			robot.keyPress(KeyEvent.VK_SHIFT);
+			try { shortcut(KeyEvent.VK_V); } finally { robot.keyRelease(KeyEvent.VK_SHIFT); }
+			GuiAcceptanceSupport.await(() -> invoked.get() > 0, "physical Ctrl+Shift+V invokes paste-values action");
+			GuiAcceptanceSupport.await(() -> DAY.format(new Date(task(1).getStart())).equals("2030/06/06"), "paste as values");
+			assertEquals(1, invoked.get(), "physical paste dispatched once");
+		} finally {
+			onEdt(() -> sheet.getActionMap().put(actionKey[0], original[0]));
+		}
 		assertCell(1, "Field.start", "2030/06/06");
 
 		// An optional date not shown in the Entry table must still follow the preceding displayed task.
