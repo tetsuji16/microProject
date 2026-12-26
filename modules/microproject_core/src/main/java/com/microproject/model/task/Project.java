@@ -3235,6 +3235,13 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public final void setCurrentDateClock(java.time.Clock clock) {
 		currentDateClock = clock;
 	}
+	/** Capture the owning document's values before dispatching work to another thread. */
+	public final ProjectContext context() {
+		CalendarOption option = calendarOption == null ? CalendarOption.getDefaultInstance() : calendarOption;
+		return ProjectContext.capture(option, getDurationDefaults(), java.util.Locale.getDefault(),
+			currentDateClock == null ? java.time.Clock.systemDefaultZone() : currentDateClock);
+	}
+
 	private long today() {
 		return currentDateClock == null ? DateTime.midnightToday() : DateTime.midnightToday(currentDateClock);
 	}
@@ -3304,7 +3311,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		setDuration(duration);
 	}
 	public long getElapsedDuration() {
-		return Math.round(getEffectiveWorkCalendar().compare(getEnd(), getStart(),true) * CalendarOption.getInstance().getFractionOfDayThatIsWorking());
+		return Math.round(getEffectiveWorkCalendar().compare(getEnd(), getStart(),true) * context().workingDayFraction());
 	}
 
 	public long getDependencyStart() {
