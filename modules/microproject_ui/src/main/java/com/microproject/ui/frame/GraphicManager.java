@@ -126,6 +126,9 @@ import com.microproject.persistence.ResourceMappingForm;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.Node;
+import com.microproject.ui.frame.InformationSelectionResolver.InformationSelection;
+import com.microproject.ui.frame.InformationSelectionResolver.InformationSelectionKind;
+import com.microproject.ui.frame.InformationSelectionResolver.InformationTarget;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.model.DefaultNodeModel;
 import com.microproject.node.transform.CommonTransformFactory;
@@ -1502,61 +1505,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	}
 
-	private enum InformationTargetKind { TASK, RESOURCE, PROJECT }
-	private enum InformationSelectionKind { NONE, TASK, RESOURCE, ASSIGNMENT, PROJECT, OTHER, MULTIPLE, HEADER }
-
-	/** Immutable target snapshot shared by every Information entry route. */
-	private record InformationTarget(InformationTargetKind kind, Task task,
-			Resource resource, Project project, boolean assignmentResourcesTab) {
-		static InformationTarget task(Task task, boolean assignmentResourcesTab) {
-			return new InformationTarget(InformationTargetKind.TASK, task, null, null,
-				assignmentResourcesTab);
-		}
-		static InformationTarget resource(Resource resource) {
-			return new InformationTarget(InformationTargetKind.RESOURCE, null, resource,
-				null, false);
-		}
-		static InformationTarget project(Project project) {
-			return new InformationTarget(InformationTargetKind.PROJECT, null, null, project,
-				false);
-		}
-	}
-
-	/** Immutable, typed view of the one selection used by both enablement and dispatch. */
-	private record InformationSelection(InformationSelectionKind kind, Task task,
-			Resource resource, Assignment assignment, Project project) {
-		static InformationSelection empty(InformationSelectionKind kind) {
-			return new InformationSelection(kind, null, null, null, null);
-		}
-		static InformationSelection of(Object impl) {
-			if (impl instanceof Task task)
-				return new InformationSelection(InformationSelectionKind.TASK, task, null, null, null);
-			if (impl instanceof Resource resource)
-				return new InformationSelection(InformationSelectionKind.RESOURCE, null, resource, null, null);
-			if (impl instanceof Assignment assignment)
-				return new InformationSelection(InformationSelectionKind.ASSIGNMENT, null, null, assignment, null);
-			if (impl instanceof Project project)
-				return new InformationSelection(InformationSelectionKind.PROJECT, null, null, null, project);
-			return empty(InformationSelectionKind.OTHER);
-		}
-		InformationTarget targetFor(boolean allowProject, boolean allowTask, boolean allowResource,
-				boolean taskMode, boolean resourceMode) {
-			return switch (kind) {
-			case TASK -> allowTask ? InformationTarget.task(task, false) : null;
-			case ASSIGNMENT -> {
-				if (allowTask && taskMode)
-					yield InformationTarget.task(assignment.getTask(), true);
-				if (allowResource && resourceMode)
-					yield InformationTarget.resource(assignment.getResource());
-				yield null;
-			}
-			case RESOURCE -> allowResource ? InformationTarget.resource(resource) : null;
-			case PROJECT -> allowProject ? InformationTarget.project(project) : null;
-			default -> null;
-			};
-		}
-	}
-
 	/**
 	 * Resolves one selected node before ending an active cell edit.  The caller
 	 * receives an immutable model target, so ribbon focus changes and editor
@@ -1566,37 +1514,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (!isDocumentActive() || getCurrentFrame() == null)
 			return InformationSelection.empty(InformationSelectionKind.NONE);
 		DocumentFrame frame = getCurrentFrame();
-		return informationSelectionSnapshot(frame);
-	}
-
-	private InformationSelection informationSelectionSnapshot(DocumentFrame frame) {
-		if (frame == null)
-			return InformationSelection.empty(InformationSelectionKind.NONE);
-		SpreadSheet activeSheet = frame.getActiveSpreadSheet();
-		if (activeSheet != null && activeSheet.isHeaderColumnSelectionActive())
-			return InformationSelection.empty(InformationSelectionKind.HEADER);
-		if (activeSheet != null && activeSheet.getSelectedRows().length > 0) {
-			List<com.microproject.node.Node> activeSelection = activeSheet.getSelectedNodes();
-			if (activeSelection == null || activeSelection.isEmpty())
-				return InformationSelection.empty(InformationSelectionKind.NONE);
-			if (activeSelection.size() != 1)
-				return InformationSelection.empty(InformationSelectionKind.MULTIPLE);
-			Object impl = activeSelection.get(0).getImpl();
-			if (impl instanceof Task) {
-				List<com.microproject.node.Node> selectedTasks = frame.getSelectedTaskNodes(false, false);
-				if (selectedTasks.size() != 1 || selectedTasks.get(0).getImpl() != impl)
-					return InformationSelection.empty(InformationSelectionKind.NONE);
-			}
-			return InformationSelection.of(impl);
-		}
-		List<?> nodes = frame.getSelectedNodes(false);
-		if (isEmptySelection(nodes))
-			return InformationSelection.empty(InformationSelectionKind.NONE);
-		if (nodes.size() != 1)
-			return InformationSelection.empty(InformationSelectionKind.MULTIPLE);
-		if (!(nodes.get(0) instanceof Node node))
-			return InformationSelection.empty(InformationSelectionKind.NONE);
-		return InformationSelection.of(node.getImpl());
+		return InformationSelectionResolver.snapshot(frame);
 	}
 
 	/** Execution-only wrapper; enablement calls the pure snapshot directly. */
@@ -1620,7 +1538,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		BaseView activeTopView = frame == null ? null : frame.getActiveTopView();
 		boolean frameTaskType = frame == getCurrentFrame() ? taskType
 			: activeTopView != null && activeTopView.showsTasks();
-		InformationTarget target = resolveTaskInspectorTarget(informationSelectionSnapshot(frame), frameTaskType);
+		InformationTarget target = resolveTaskInspectorTarget(InformationSelectionResolver.snapshot(frame), frameTaskType);
 		return target == null ? null : target.task();
 	}
 
