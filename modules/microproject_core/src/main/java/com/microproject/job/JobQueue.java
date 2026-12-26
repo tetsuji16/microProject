@@ -59,7 +59,9 @@ public class JobQueue extends ThreadGroup{
 	}
 
 	// Admission is keyed by request name. Direct starts may share a name or bypass admission.
-	private final Set<Job> workers = new LinkedHashSet<>();
+	// A subclass can override run() without invoking Job.run(). Live threads are
+	// retained by the JVM, but the queue must not keep a finished override alive.
+	private final Set<Job> workers = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
 	void startWorker(Job job, Runnable start) {
 		synchronized (workers) {
@@ -81,6 +83,7 @@ public class JobQueue extends ThreadGroup{
 
 	public boolean hasNext(){
 		synchronized (workers) {
+			workers.removeIf(worker -> !worker.isAlive());
 			return !workers.isEmpty();
 		}
 	}
@@ -107,7 +110,8 @@ public class JobQueue extends ThreadGroup{
 		}
 		// Preserve cancellation for directly started threads that never acquired admission.
 		synchronized (workers) {
-			jobs.addAll(workers);
+			for (Job worker : workers)
+				if (worker.isAlive()) jobs.add(worker);
 		}
 		// Never call Job code while holding the admission lock.
 		for (Job job : jobs) job.cancel();
@@ -235,9 +239,8 @@ public class JobQueue extends ThreadGroup{
 			reserveAndSchedule(job, key, admitted, coalesced);
 		};
 		if (UiDispatch.isDispatchThread()) {
-			Thread resolver = new Thread(resolveAndSchedule, job.getName() + "_admission");
-			resolver.setDaemon(job.isDaemon());
-			resolver.start();
+			Thread.ofPlatform().name(job.getName() + "_admission")
+				.daemon(job.isDaemon()).start(resolveAndSchedule);
 		} else {
 			resolveAndSchedule.run();
 		}
@@ -287,9 +290,8 @@ public class JobQueue extends ThreadGroup{
 
 	private static void startAdmittedJob(Job job) {
 		if (UiDispatch.isDispatchThread()) {
-			Thread scheduler = new Thread(job::execute, job.getName() + "_scheduler");
-			scheduler.setDaemon(job.isDaemon());
-			scheduler.start();
+			Thread.ofPlatform().name(job.getName() + "_scheduler")
+				.daemon(job.isDaemon()).start(job::execute);
 		} else {
 			job.execute();
 		}
