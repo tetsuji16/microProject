@@ -321,7 +321,7 @@ class GraphicManagerLinkRouteTest {
 		ProjectDialog.Form form = new ProjectDialog.Form();
 		form.setLocal(false);
 
-		GraphicManager.configureMasterProjectForm(form);
+		NewDocumentCommands.configureMasterProjectForm(form);
 
 		assertEquals(true, form.isLocal());
 	}
