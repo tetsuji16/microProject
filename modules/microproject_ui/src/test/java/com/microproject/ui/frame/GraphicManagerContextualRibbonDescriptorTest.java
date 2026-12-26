@@ -36,6 +36,17 @@ class GraphicManagerContextualRibbonDescriptorTest {
 	}
 
 	@Test
+	void bothTaskFormsShareOneContextualTabWithoutAdvertisingTheReadOnlyResourceForm() {
+		for (String view : java.util.List.of("TaskForm", "TaskDetailsForm")) {
+			var descriptor = GraphicManager.contextualRibbonDescriptor(view);
+			assertTrue(descriptor.implemented());
+			assertEquals("TaskFormFormatRibbonTask", descriptor.tabId());
+			assertEquals("TaskFormFormat.contextualTitle", descriptor.titleKey());
+		}
+		assertFalse(GraphicManager.contextualRibbonDescriptor("ResourceForm").implemented());
+	}
+
+	@Test
 	void contextualMatrixDoesNotAdvertiseUnsupportedReportSurfaces() {
 		var expected = java.util.Map.of(
 			"Gantt", "FormatRibbonTask",

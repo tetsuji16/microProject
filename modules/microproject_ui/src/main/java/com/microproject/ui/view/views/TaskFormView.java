@@ -408,10 +408,22 @@ public final class TaskFormView extends JPanel implements BaseView {
 		updateButtonState();
 	}
 
+	/** A user-directed switch to another form must resolve the current draft before hiding it. */
+	public boolean prepareFormSwitch() {
+		if (!hasUncommittedEdits) return true;
+		if (!promptDiscardChanges("TaskForm.discardForViewSwitch")) return false;
+		load(null);
+		return true;
+	}
+
 	private boolean promptDiscardChanges() {
+		return promptDiscardChanges("TaskForm.discardChanges");
+	}
+
+	private boolean promptDiscardChanges(String promptKey) {
 		String[] options = { javax.swing.UIManager.getString("OptionPane.yesButtonText"),
 			javax.swing.UIManager.getString("OptionPane.noButtonText") };
-		return JOptionPane.showOptionDialog(this, label("TaskForm.discardChanges"),
+		return JOptionPane.showOptionDialog(this, label(promptKey),
 			label("TaskForm.discardChanges.title"), JOptionPane.YES_NO_OPTION,
 			JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
 	}

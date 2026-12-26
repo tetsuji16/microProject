@@ -159,7 +159,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.histogramView = view;
 			view.init(frame.coord);
 			view.setResourceSelectionListener(() -> SwingUtilities.invokeLater(() -> {
-				if (frame.resourceGraphFocus.isActive() && frame.activeBottomView == frame.histogramView)
+				if (frame.lowerPaneFocus.isActive() && frame.activeBottomView == frame.histogramView)
 					frame.getGraphicManager().syncGanttViewRibbonState();
 			}));
 			frame.restoreWorkspaceFor(view);
@@ -378,6 +378,13 @@ final class DocumentViewHost implements MenuActionConstants {
 			return ViewActivation.CANCELLED;
 
 		if (bottomView != null) {
+			// Both the View picker and the contextual selectors use this route.
+			if (frame.activeBottomView instanceof TaskFormView current
+					&& bottomView instanceof TaskFormView && current != bottomView
+					&& !current.prepareFormSwitch()) {
+				if (frame.ownsSharedViewControls()) frame.setBottomActionSelected(frame.lastBottomButton);
+				return ViewActivation.CANCELLED;
+			}
 			frame.activateBottomView(bottomView,viewName);
 			top = false;
 		}
@@ -441,7 +448,7 @@ final class DocumentViewHost implements MenuActionConstants {
 
 		frame.toggleMinWidth();
 		frame.lastTopButton = viewName;
-		frame.resourceGraphFocus.reset();
+		frame.lowerPaneFocus.reset();
 		frame.timelineFocus.reset();
 		frame.refreshUndoButtons();
 		frame.refreshStatusBarViews();
@@ -501,7 +508,7 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.toggleMinWidth();
 		frame.refreshUndoButtons();
 		frame.refreshStatusBarViews();
-		trackBottomPaneFocus(view instanceof ChartView);
+		trackBottomPaneFocus(view instanceof ChartView || view instanceof TaskFormView);
 		frame.fireViewChanged();
 		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
 			frame.attachReportDetailGanttSelection(view.getSpreadSheet());
@@ -549,8 +556,15 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.fireViewChanged();
 	}
 
-	private void trackBottomPaneFocus(boolean histogramActive) {
-		frame.resourceGraphFocus.track(histogramActive);
+	private void trackBottomPaneFocus(boolean contextualPane) {
+		boolean remainsActive = frame.lowerPaneFocus.isActive() && contextualPane;
+		frame.lowerPaneFocus.track(contextualPane);
+		// Switching between tracked panes changes the view identity even if the
+		// logical lower-pane focus flag did not change.
+		if (remainsActive && frame.ownsSharedViewControls()) {
+			frame.getGraphicManager().updateRibbonContext(frame.getRibbonContextViewId());
+			frame.getGraphicManager().refreshNamedFilterRibbon();
+		}
 	}
 
 	private BaseView getBottomViewForRestore(String restoreName) {

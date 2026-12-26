@@ -10,11 +10,18 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBou
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.GraphicsEnvironment;
+import java.awt.Window;
+import java.awt.event.KeyEvent;
+import java.util.List;
 import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
 import java.util.ResourceBundle;
 
+import javax.swing.AbstractButton;
+import javax.swing.JDialog;
+import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
+import javax.swing.UIManager;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Assumptions;
@@ -24,6 +31,8 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
+import com.microproject.ui.ribbon.ModernRibbonPanel;
+import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
@@ -42,6 +51,15 @@ class TaskFormFormatGuiAcceptanceTest {
 		project.recalculate();
 		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
 			window.activate();
+			onEdt(() -> {
+				var usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				window.window().setBounds(usable);
+				undo.discardAllEdits();
+				project.setDirty(false);
+				project.setGroupDirty(false);
+				return null;
+			});
+			var history = onEdt(() -> List.copyOf(undo.getEditNames()));
 			var frame = onEdt(window.manager()::getCurrentFrame);
 			var sheet = onEdt(frame::getTopSpreadSheet);
 			Rectangle cell = onEdt(() -> {
@@ -56,9 +74,7 @@ class TaskFormFormatGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedNodes().stream()
 				.anyMatch(node -> node.getImpl() == first)), "physical task selection did not reach the sheet");
 			var menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
-			var viewTab = GuiAcceptanceSupport.findShowingButtonByText(window.window(), menu.getString("ViewRibbonTask.title"));
-			click(window.robot(), screenBounds(viewTab));
-			GuiAcceptanceSupport.await(() -> onEdt(viewTab::isSelected), "View tab did not activate");
+			clickTab(window, "ViewRibbonTask", menu.getString("ViewRibbonTask.title"));
 			click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
 				&& form.isShowing() && "TaskForm".equals(form.getViewName())), "Task Form did not open");
@@ -73,6 +89,148 @@ class TaskFormFormatGuiAcceptanceTest {
 			}), "physical focus did not reach the lower form");
 			assertEquals("TaskForm", onEdt(frame::getRibbonContextViewId),
 				"the lower form, not the upper Gantt, must own the ribbon context");
+			String formTitle = menu.getString("TaskFormFormat.contextualTitle");
+			clickTab(window, "TaskFormFormatRibbonTask", formTitle);
+			assertEquals("TaskForm", onEdt(frame::getRibbonContextViewId), "ribbon focus must retain the lower-pane context");
+			assertTrue(onEdt(command(window, "RibbonTaskForm")::isSelected));
+			assertFalse(onEdt(command(window, "RibbonTaskDetailsForm")::isSelected));
+			assertNull(onEdt(() -> findField(form, "Field.deadline")), "basic form must not pretend to be the Details form");
+			// A view selector is idempotent, not a toggle that closes its pane.
+			clickCommand(window, "RibbonTaskForm");
+			assertSame(form, onEdt(frame::getActiveBottomView));
+			assertTrue(onEdt(command(window, "RibbonTaskForm")::isSelected));
+
+			// Switch through the common View action with a real, still-uncommitted draft.
+			click(window.robot(), screenBounds(field));
+			window.robot().keyPress(KeyEvent.VK_CONTROL);
+			window.robot().keyPress(KeyEvent.VK_A);
+			window.robot().keyRelease(KeyEvent.VK_A);
+			window.robot().keyRelease(KeyEvent.VK_CONTROL);
+			window.robot().keyPress(KeyEvent.VK_X);
+			window.robot().keyRelease(KeyEvent.VK_X);
+			window.robot().waitForIdle();
+			assertEquals("x", onEdt(field::getText));
+			assertEquals("Selected task", onEdt(first::getName), "typing must not commit a form draft");
+			clickCommand(window, "RibbonTaskDetailsForm");
+			answerDiscard(window, false);
+			assertSame(form, onEdt(frame::getActiveBottomView), "No must keep the current form open");
+			assertEquals("x", onEdt(field::getText), "No must keep the draft intact");
+			assertTrue(onEdt(command(window, "RibbonTaskForm")::isSelected));
+			assertFalse(onEdt(command(window, "RibbonTaskDetailsForm")::isSelected));
+			clickCommand(window, "RibbonTaskDetailsForm");
+			answerDiscard(window, true);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView details
+				&& details.isShowing() && "TaskDetailsForm".equals(details.getViewName())), "Yes must open the actual Details form");
+			var details = onEdt(() -> (TaskFormView) frame.getActiveBottomView());
+			assertNotNull(onEdt(() -> findField(details, "Field.deadline")), "Details form must expose a distinct scheduling field");
+			assertEquals("Selected task", onEdt(() -> ((JTextField) findField(details, "Field.name")).getText()));
+			assertEquals("TaskDetailsForm", onEdt(frame::getRibbonContextViewId));
+			assertTrue(onEdt(command(window, "RibbonTaskDetailsForm")::isSelected));
+			assertFalse(onEdt(command(window, "RibbonTaskForm")::isSelected));
+			clickCommand(window, "RibbonTaskDetailsForm");
+			assertSame(details, onEdt(frame::getActiveBottomView));
+			clickCommand(window, "RibbonTaskForm");
+			assertSame(form, onEdt(frame::getActiveBottomView));
+			assertEquals("Selected task", onEdt(field::getText), "discarded draft must not reappear on returning");
+			assertEquals(List.of(first.getUniqueId()), onEdt(() -> sheet.getSelectedNodes().stream()
+				.map(node -> ((NormalTask) node.getImpl()).getUniqueId()).toList()));
+
+			// The upper sheet regains context through actual mouse focus, without closing the form.
+			Rectangle upper = onEdt(() -> {
+				int row = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
+				Rectangle bounds = sheet.getCellRect(row, 1, true);
+				var origin = sheet.getLocationOnScreen();
+				bounds.translate(origin.x, origin.y);
+				return bounds;
+			});
+			click(window.robot(), upper);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "Gantt".equals(frame.getRibbonContextViewId())), "upper sheet must restore Gantt context");
+			assertSame(form, onEdt(frame::getActiveBottomView));
+			click(window.robot(), screenBounds(field));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "TaskForm".equals(frame.getRibbonContextViewId())), "return to form must restore context");
+			// Another project must not inherit the first project's logical lower-pane focus.
+			var otherUndo = new DataFactoryUndoController();
+			Project other = Project.createProject(ResourcePool.createRourcePool("Other form project", otherUndo), otherUndo);
+			other.initialize(false, false);
+			DocumentFrame second = onEdt(() -> window.manager().addProjectFrame(other));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> window.manager().getCurrentFrame() == second
+				&& second.getActiveTopView() != null), "second project did not activate");
+			assertEquals("Gantt", onEdt(second::getRibbonContextViewId));
+			assertNull(onEdt(second::getActiveBottomView));
+			window.activate();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> window.manager().getCurrentFrame() == frame), "physical first-window activation did not restore its document");
+			assertSame(form, onEdt(frame::getActiveBottomView));
+			click(window.robot(), screenBounds(field));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "TaskForm".equals(frame.getRibbonContextViewId())), "the first form must regain its own context");
+			assertEquals("Gantt", onEdt(second::getRibbonContextViewId));
+			clickTab(window, "ViewRibbonTask", menu.getString("ViewRibbonTask.title"));
+			clickCommand(window, "RibbonDetails");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null
+				&& "Gantt".equals(frame.getRibbonContextViewId())), "closing the form must retire its context");
+			clickCommand(window, "RibbonDetails");
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == form && form.isShowing()), "Details must reopen the retained form");
+			assertEquals("Selected task", onEdt(field::getText));
+			click(window.robot(), screenBounds(field));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> "TaskForm".equals(frame.getRibbonContextViewId())), "reopened form must regain context");
+			assertEquals(history, onEdt(() -> List.copyOf(undo.getEditNames())), "view changes must not create Undo edits");
+			assertFalse(onEdt(project::isGroupDirty), "view-only switches and a discarded draft must not dirty the project");
+
 		}
+	}
+
+	private static java.awt.Component findField(TaskFormView form, String name) {
+		return UiComponentWalker.flatten(form).stream().filter(c -> name.equals(c.getName())).findFirst().orElse(null);
+	}
+
+	private static AbstractButton command(GuiProjectWindow window, String id) throws Exception {
+		return RibbonGuiSupport.findVisibleOrExpand(window.robot(), window.window(), id);
+	}
+
+	private static void clickCommand(GuiProjectWindow window, String id) throws Exception {
+		click(window.robot(), screenBounds(command(window, id)));
+	}
+
+	private static void answerDiscard(GuiProjectWindow window, boolean yes) throws Exception {
+		String title = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TaskForm.discardChanges.title");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> discardDialog(title) != null), "form switch must prompt for the existing draft");
+		JDialog dialog = onEdt(() -> discardDialog(title));
+		var answer = GuiAcceptanceSupport.findShowingButtonByText(dialog,
+			UIManager.getString(yes ? "OptionPane.yesButtonText" : "OptionPane.noButtonText"));
+		click(window.robot(), screenBounds(answer));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !dialog.isShowing()), "draft prompt did not close");
+		window.robot().waitForIdle();
+	}
+
+	private static JDialog discardDialog(String title) {
+		for (Window window : Window.getWindows()) {
+			if (window instanceof JDialog dialog && dialog.isShowing() && title.equals(dialog.getTitle())) return dialog;
+		}
+		return null;
+	}
+
+	private static void clickTab(GuiProjectWindow window, String id, String title) throws Exception {
+		var host = window.window().getRibbonPanel();
+		var ribbon = (RibbonController) host.getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
+		AbstractButton direct = onEdt(() -> UiComponentWalker.flatten(host).stream()
+			.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+			.filter(b -> id.equals(b.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)) && b.isShowing())
+			.findFirst().orElse(null));
+		if (direct != null) {
+			assertEquals(title, onEdt(direct::getText));
+			click(window.robot(), screenBounds(direct));
+		} else {
+			AbstractButton overflow = onEdt(() -> UiComponentWalker.flatten(host).stream()
+				.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+				.filter(b -> Boolean.TRUE.equals(b.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_PROPERTY)) && b.isShowing())
+				.findFirst().orElseThrow(() -> new AssertionError("No visible or overflow tab: " + id)));
+			click(window.robot(), screenBounds(overflow));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
+				instanceof JPopupMenu popup && popup.isShowing()), "tab overflow did not open");
+			JPopupMenu popup = onEdt(() -> (JPopupMenu) overflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY));
+			var item = GuiAcceptanceSupport.findShowingButtonByText(popup, title);
+			assertEquals(id, onEdt(() -> item.getClientProperty(ModernRibbonPanel.TAB_ID_PROPERTY)));
+			click(window.robot(), screenBounds(item));
+		}
+		GuiAcceptanceSupport.await(() -> onEdt(() -> id.equals(ribbon.getSelectedTabId())), "tab not selected: " + id);
 	}
 }

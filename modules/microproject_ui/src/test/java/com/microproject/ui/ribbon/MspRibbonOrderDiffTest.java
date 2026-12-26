@@ -108,10 +108,8 @@ class MspRibbonOrderDiffTest {
 	private static final Map<String, String> UNRESOLVED_TABS = Map.ofEntries(
 		Map.entry("TabDeveloper",
 			OFFICE_ADDIN),
-		Map.entry("TabTaskFormViewFormat",
-			"the product has no task form lower-pane split view (only task dialogs exist), so its contextual format tab has no host view; phase 2, #1166 / #1180"),
 		Map.entry("TabResourceFormViewFormat",
-			"the product has no resource form lower-pane split view (only resource dialogs exist), so its contextual format tab has no host view; phase 2, #1166 / #1180"),
+			"the lower Resource Form is a read-only name/rate/assignment view; Resource Name Form and detail modes are not implemented; phase 2, #1166 / #1180"),
 		Map.entry("TabCompareProjects",
 			"the Compare Projects feature is not implemented yet; phase 1b, #1166"),
 		Map.entry("TabProjectScrum",
@@ -158,7 +156,8 @@ class MspRibbonOrderDiffTest {
 		Map.entry("CalendarFormatRibbonTask", "TabCalendarFormat"),
 		Map.entry("TimelineFormatRibbonTask", "TabTimelineViewFormat"),
 		Map.entry("TeamPlannerFormatRibbonTask", "TabTeamPlannerFormat"),
-		Map.entry("ResourceGraphFormatRibbonTask", "TabResourceGraphFormat"));
+		Map.entry("ResourceGraphFormatRibbonTask", "TabResourceGraphFormat"),
+		Map.entry("TaskFormFormatRibbonTask", "TabTaskFormViewFormat"));
 
 	/** Our band ("tab/band") -> the Microsoft group of the same tab it implements. */
 	private static final Map<String, String> BAND_GROUPS = Map.ofEntries(
@@ -226,7 +225,8 @@ class MspRibbonOrderDiffTest {
 		Map.entry("TeamPlannerFormatRibbonTask/TeamPlannerShowHideRibbonBand", "GroupTeamPlannerShowHide"),
 		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphFormatRibbonBand", "GroupResourceGraphFormat"),
 		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphNavigateRibbonBand", "GroupResourceGraphNavigate"),
-		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphDataRibbonBand", "GroupResourceGraphData"));
+		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphDataRibbonBand", "GroupResourceGraphData"),
+		Map.entry("TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand", "GroupTaskFormViewType"));
 
 	/**
 	 * Bands with no group of their own on that Microsoft tab. They stay, are placed after every
@@ -255,6 +255,7 @@ class MspRibbonOrderDiffTest {
 
 	/** Microsoft groups of the compared tabs that we have no band for ("tab/group"), with the reason. */
 	private static final Map<String, String> MISSING_GROUPS = Map.ofEntries(
+			Map.entry("TabTaskFormViewFormat/GroupTaskFormViewDetails", "task form detail grid modes are not implemented; #1180"),
 			Map.entry("TabReportOverview/GroupCompareProject", "Compare Projects; " + PHASE_1B),
 			Map.entry("TabReportOverview/GroupVisualReports",
 				"desktop Visual Reports and local Excel/Visio integration remain unverified"),
@@ -279,6 +280,7 @@ class MspRibbonOrderDiffTest {
 	 * with the reason. A control counts as present when it or one of its menu children is mapped.
 	 */
 	private static final Map<String, String> MISSING_CONTROLS = Map.ofEntries(
+		Map.entry("TabTaskFormViewFormat/TaskNameForm", "Task Name Form is not implemented; #1180"),
 		Map.entry("TabNetworkDiagramFormat/ProjectSummaryTaskShow", NO_PROJECT_SUMMARY),
 		Map.entry("TabCalendarFormat/ProjectSummaryTaskShow", NO_PROJECT_SUMMARY),
 		Map.entry("TabResourceGraphFormat/GraphLabel",

@@ -67,6 +67,7 @@ final class RibbonCommandCatalog {
 	private static final String TIMELINE_FORMAT = "TimelineFormatRibbonTask";
 	private static final String TEAM_PLANNER_FORMAT = "TeamPlannerFormatRibbonTask";
 	private static final String RESOURCE_GRAPH_FORMAT = "ResourceGraphFormatRibbonTask";
+	private static final String TASK_FORM_FORMAT = "TaskFormFormatRibbonTask";
 	private static final String TASK_SHEET_FORMAT = "TaskSheetFormatRibbonTask";
 	private static final String TASK_USAGE_FORMAT = "TaskUsageFormatRibbonTask";
 	private static final String RESOURCE_SHEET_FORMAT = "ResourceSheetFormatRibbonTask";
@@ -184,9 +185,10 @@ final class RibbonCommandCatalog {
 			"RibbonCCPMSettings", "RibbonCCPMClear");
 	register(result, CommandScope.VIEW, VIEW,
 			"RibbonGantt", "RibbonTrackingGantt", "RibbonTaskSheet", "RibbonNetwork", "RibbonWBS", "RibbonResources", "RibbonRBS",
-			"RibbonTimeline", "RibbonCalendarView", "RibbonProjects", "RibbonTaskUsageDetail", "RibbonResourceUsageDetail", "RibbonDetails", "RibbonDetailsViewPicker", "RibbonTaskForm", "RibbonTaskDetailsForm", "RibbonResourceForm", "RibbonReportDetailGantt", "RibbonNoTextNoSubWindow",
+			"RibbonTimeline", "RibbonCalendarView", "RibbonProjects", "RibbonTaskUsageDetail", "RibbonResourceUsageDetail", "RibbonDetails", "RibbonDetailsViewPicker", "RibbonResourceForm", "RibbonReportDetailGantt", "RibbonNoTextNoSubWindow",
 			"RibbonArrangeAll", "RibbonHighlight", "RibbonChooseFilter", "RibbonChooseSort", "RibbonChooseGroup", "RibbonZoomIn", "RibbonZoomOut", "RibbonZoomEntireProject", "RibbonZoomSelectedTasks", "RibbonCCPMNetwork", "RibbonPrivacyMask",
 			"RibbonTeamPlanner", "RibbonTimescaleGallery", "RibbonSwitchWindows", "RibbonViewBar");
+		register(result, CommandScope.VIEW, TASK_FORM_FORMAT, "RibbonTaskForm", "RibbonTaskDetailsForm");
 		register(result, CommandScope.FORMAT, FORMAT,
 			"RibbonToggleProgressLine", "RibbonLabelResourceNames", "RibbonLabelTaskName", "RibbonGridlines",
 			"RibbonToggleCriticalChain", "RibbonTimescale", "RibbonBarStyles", "RibbonTextStyles", "RibbonLayout", "RibbonGanttDrawings",

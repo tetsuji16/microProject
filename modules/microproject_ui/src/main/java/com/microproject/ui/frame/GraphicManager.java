@@ -2271,6 +2271,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return new ContextualRibbonDescriptor(topViewId, "ResourceUsageFormatRibbonTask", "ResourceUsageFormat.contextualTitle", true);
 		if (ACTION_HISTOGRAM.equals(topViewId))
 			return new ContextualRibbonDescriptor(topViewId, "ResourceGraphFormatRibbonTask", "ResourceGraphFormat.contextualTitle", true);
+		if (ACTION_TASK_FORM.equals(topViewId) || ACTION_TASK_DETAILS_FORM.equals(topViewId))
+			return new ContextualRibbonDescriptor(topViewId, "TaskFormFormatRibbonTask", "TaskFormFormat.contextualTitle", true);
 		return new ContextualRibbonDescriptor(topViewId == null ? "" : topViewId, "", "", false);
 	}
 

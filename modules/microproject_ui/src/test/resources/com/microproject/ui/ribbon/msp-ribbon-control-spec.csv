@@ -245,3 +245,5 @@ RibbonResourceGraphPrevious,PreviousResource,BUTTON,COMMAND,DOCUMENTED,ResourceG
 RibbonResourceGraphNext,NextResource,BUTTON,COMMAND,DOCUMENTED,ResourceGraphFormatRibbonTask/ResourceGraphNavigateRibbonBand,,,
 RibbonResourceGraphData,GraphViewGallery,MENU,POPUP,DOCUMENTED,ResourceGraphFormatRibbonTask/ResourceGraphDataRibbonBand,Peak Units / Work / Cumulative Work / Overallocation / Percent Allocation / Remaining Availability / Cost / Cumulative Cost / Work Availability / Unit Availability,,
 RibbonResourceGraphValues,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ResourceGraphFormatRibbonTask/ResourceGraphShowHideRibbonBand,product-only,,
+RibbonTaskForm,TaskForm,TOGGLE_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand,,,
+RibbonTaskDetailsForm,TaskDetailsForm,TOGGLE_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand,,,
