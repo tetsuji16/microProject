@@ -93,9 +93,17 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 			splitView.setParentView(this);
 		ThemeManager.refreshReattachedView(top);
 		setTopComponent(top);
-		// Removing the upper view moved the divider to the top edge.
-		if (keptDivider > 0)
+		// Removing the upper view moved the divider to the top edge. If the window is
+		// too short for the old position to leave even a row of the lower pane,
+		// share the available height instead of retaining an invisible graph.
+		if (keptDivider > 0) {
+			int available = getHeight() - getDividerSize();
+			int lowerMinimum = top instanceof BaseView view && view.getSpreadSheet() != null
+				? view.getSpreadSheet().getRowHeight() : 1;
+			if (available > 0 && available - keptDivider < lowerMinimum)
+				keptDivider = available * 2 / 3;
 			setDividerLocation(keptDivider);
+		}
 		revalidate();
 		repaint();
 

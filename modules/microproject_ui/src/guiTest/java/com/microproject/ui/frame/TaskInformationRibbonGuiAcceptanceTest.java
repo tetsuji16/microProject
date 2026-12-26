@@ -3620,6 +3620,26 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		checkViewChangesAboveLowerPanes(MainRibbonFrame.MINIMUM_SIZE.width, false);
 	}
 
+	/** A restored invalid divider at the top edge uses a visible fallback in the smallest window. */
+	@Test
+	void robotViewChangesRecoverAnInvalidDividerInTheSmallestWindow() throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		int[] requested = new int[1];
+		SwingUtilities.invokeAndWait(() -> {
+			window.setSize(MainRibbonFrame.MINIMUM_SIZE);
+			manager.getCurrentFrame().getMainView().setDividerLocation(0);
+			requested[0] = manager.getCurrentFrame().getMainView().getDividerLocation();
+		});
+		assertEquals(0, requested[0], "the fixture requested the top edge");
+		GuiAcceptanceSupport.awaitLaidOut(window, "the smallest window did not lay out");
+		showResourceSheet(fixture.robot());
+		assertCompactPanesVisible("Resource Sheet after the invalid divider fallback");
+		int fallback = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
+		assertTrue(fallback > 0, "the invalid divider must use a positive fallback");
+		showGantt(fixture.robot());
+		assertCompactPanesVisible("Gantt after the invalid divider fallback");
+		assertEquals(fallback, onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation()));
+	}
 	private void checkViewChangesAboveLowerPanes(int width, boolean documentsAndWorkspace) throws Exception {
 		UpperViewFixture fixture = showGanttAboveResourceGraph();
 		Robot robot = fixture.robot();
@@ -3731,6 +3751,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		return onEdtInt(split::getDividerLocation);
 	}
 
+	/** At minimum window height, retain a full upper row and a visible lower chart. */
+	private void assertCompactPanesVisible(String view) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var split = manager.getCurrentFrame().getMainView();
+			SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+			assertTrue(sheet.getVisibleRect().height >= sheet.getRowHeight(), view + " has no complete upper row");
+			assertTrue(split.getBottomComponent().getHeight() >= sheet.getRowHeight(), view + " hides the lower graph");
+		});
+	}
 	private void assertUpperRowsVisible(String view) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
