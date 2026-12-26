@@ -53,6 +53,7 @@ class JobQueueCriticalSectionTest {
 			job.join(5_000L);
 		}
 		assertFalse(job.isAlive());
+		assertFalse(queue.hasNext(), "a run override must not leave a completed worker registered");
 	}
 
 	@Test

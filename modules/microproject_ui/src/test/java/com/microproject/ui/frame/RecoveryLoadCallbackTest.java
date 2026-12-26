@@ -24,7 +24,7 @@ class RecoveryLoadCallbackTest {
 		var options = new AtomicReference<LoadOptions>();
 		var outcomes = new ArrayList<Project>();
 		var initialized = new ArrayList<Project>();
-		GraphicManager.loadRecoveryDocument(entry, "user", options::set, initialized::add, outcomes::add);
+		AutoRecoveryManager.loadRecoveryDocument(entry, "user", options::set, initialized::add, outcomes::add);
 		assertFalse(options.get().isSync());
 		assertFalse(options.get().shouldBindOpenedFileIdentity());
 		assertTrue(outcomes.isEmpty());
@@ -57,7 +57,7 @@ class RecoveryLoadCallbackTest {
 			Path.of("snapshot.pod"), Path.of("metadata"), false);
 		var options = new AtomicReference<LoadOptions>();
 		var outcomes = new ArrayList<Project>();
-		GraphicManager.loadRecoveryDocument(entry, "user", options::set, project -> fail("unexpected project"), outcomes::add);
+		AutoRecoveryManager.loadRecoveryDocument(entry, "user", options::set, project -> fail("unexpected project"), outcomes::add);
 		options.get().getEndSwingClosure().accept(null);
 		options.get().getEndSwingClosure().accept(null);
 		assertEquals(1, outcomes.size());
@@ -69,7 +69,7 @@ class RecoveryLoadCallbackTest {
 			Path.of("snapshot.pod"), Path.of("metadata"), false);
 		var options = new AtomicReference<LoadOptions>();
 		var outcomes = new ArrayList<Project>();
-		GraphicManager.loadRecoveryDocument(entry, "user", options::set,
+		AutoRecoveryManager.loadRecoveryDocument(entry, "user", options::set,
 			project -> { throw new IllegalStateException("injected"); }, outcomes::add);
 		Project project = Project.getDummy();
 		String oldFileName = project.getFileName();

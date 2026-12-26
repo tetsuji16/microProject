@@ -34,6 +34,37 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class TaskSheetScheduleWorkflowTest {
 	@Test
+	void dateOnlyEditsUseTheOwnerEvenWhenAnotherDocumentIsActive() {
+		var previous = com.microproject.options.CalendarOption.getInstance();
+		try {
+			Project owner = createProject();
+			Project other = createProject();
+			var settings = com.microproject.options.CalendarOption.getNewInstance();
+			settings.setDefaultStartTime(new java.util.GregorianCalendar(2030, 5, 3, 9, 30));
+			settings.setDefaultEndTime(new java.util.GregorianCalendar(2030, 5, 3, 16, 30));
+			owner.setCalendarOption(settings);
+			var otherSettings = com.microproject.options.CalendarOption.getNewInstance();
+			otherSettings.setDefaultStartTime(new java.util.GregorianCalendar(2030, 5, 3, 10, 0));
+			otherSettings.setDefaultEndTime(new java.util.GregorianCalendar(2030, 5, 3, 15, 0));
+			other.setCalendarOption(otherSettings);
+			long monday = java.time.Instant.parse("2030-06-03T00:00:00Z").toEpochMilli();
+			owner.setStartDate(monday + 8 * 3_600_000L);
+			var task = owner.createScriptedTask();
+			task.setDuration(3_600_000L);
+			owner.recalculate();
+			Project.activateCalendarOption(other);
+			TaskSheetScheduleWorkflow.applyStart(task, monday + 86_400_000L);
+			assertEquals(monday + 86_400_000L + 570 * 60_000L, task.getStart());
+			TaskSheetScheduleWorkflow.applyFinish(task, monday + 2 * 86_400_000L);
+			assertEquals(monday + 2 * 86_400_000L + 990 * 60_000L, task.getEnd());
+			task.setDeadline(monday);
+			assertEquals(monday + 990 * 60_000L, task.getDeadline());
+		} finally {
+			com.microproject.options.CalendarOption.setInstance(previous);
+		}
+	}
+
+	@Test
 	void finishEditKeepsEnteredWorkingDayWhenAnExactLinkStartsAtFractionalSecond() throws Exception {
 		for (long lagMillis : new long[]{0L, 600L}) {
 			long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();

@@ -30,13 +30,15 @@ class MSPDISerializerAtomicSaveTest {
 	Path temporaryDirectory;
 
 	@Test
-	void restoresCalendarOptionsWhenTaskExportFails() {
+	void keepsActiveCalendarDuringAndAfterFailedDependencyExport() {
 		CalendarOption previousOptions = CalendarOption.getInstance();
 		CalendarOption customOptions = CalendarOption.getNewInstance();
 		CalendarOption.setInstance(customOptions);
 		try {
-			assertThrows(IOException.class, () -> MSPDISerializer.withDefaultCalendarOptions(() -> {
-				assertSame(CalendarOption.getDefaultInstance(), CalendarOption.getInstance());
+			Project owner = testProject();
+			assertThrows(IOException.class, () -> MSPDISerializer.exportDependencies(owner, defaults -> {
+				assertSame(owner.getDurationDefaults(), defaults);
+				assertSame(customOptions, CalendarOption.getInstance());
 				throw new IOException("simulated task export failure");
 			}));
 			assertSame(customOptions, CalendarOption.getInstance());

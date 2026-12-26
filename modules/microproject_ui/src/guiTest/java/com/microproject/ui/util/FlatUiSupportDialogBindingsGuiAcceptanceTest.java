@@ -38,6 +38,41 @@ import org.junit.jupiter.api.Test;
 
 class FlatUiSupportDialogBindingsGuiAcceptanceTest {
 	@Test
+	void enterActivatesTheDefaultButtonOnceAndEscapeDisposesTheDialog() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(80);
+		JDialog[] dialog = new JDialog[1];
+		JPanel[] target = new JPanel[1];
+		AtomicInteger activations = new AtomicInteger();
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				dialog[0] = new JDialog();
+				target[0] = new JPanel();
+				target[0].setFocusable(true);
+				var button = new javax.swing.JButton("No");
+				button.addActionListener(event -> activations.incrementAndGet());
+				target[0].add(button);
+				dialog[0].setContentPane(target[0]);
+				dialog[0].getRootPane().setDefaultButton(button);
+				PopupDialogSupport.bindEscapeToDispose(dialog[0]);
+				dialog[0].setSize(360, 200);
+				dialog[0].setLocationRelativeTo(null);
+				dialog[0].setVisible(true);
+			});
+			activateDialog(robot, dialog[0], target[0]);
+			SwingUtilities.invokeAndWait(() -> assertFocused(dialog[0], target[0]));
+			press(robot, KeyEvent.VK_ENTER);
+			assertEquals(1, activations.get());
+			press(robot, KeyEvent.VK_ESCAPE);
+			SwingUtilities.invokeAndWait(() -> assertTrue(!dialog[0].isDisplayable()));
+			assertEquals(1, activations.get());
+		} finally {
+			SwingUtilities.invokeAndWait(() -> { if (dialog[0] != null) dialog[0].dispose(); });
+		}
+	}
+
+	@Test
 	void parentLookAndFeelRefreshPreservesOwnedDialogActions() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for window-tree UI refresh.");
 		JFrame[] owner = new JFrame[1];

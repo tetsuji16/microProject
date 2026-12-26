@@ -562,6 +562,9 @@ class ResourceLevelingServiceTest {
 			assertEquals(java.util.Calendar.MONDAY, week.get(java.util.Calendar.DAY_OF_WEEK));
 			assertEquals(0, week.get(java.util.Calendar.HOUR_OF_DAY));
 			option.setWeekStartsOn(java.util.Calendar.SUNDAY);
+			week.setTimeInMillis(ResourceLevelingService.periodStart(value, ResourceLevelingService.Sensitivity.WEEK,
+				java.util.Calendar.MONDAY));
+			assertEquals(java.util.Calendar.MONDAY, week.get(java.util.Calendar.DAY_OF_WEEK));
 			week.setTimeInMillis(ResourceLevelingService.periodStart(value, ResourceLevelingService.Sensitivity.WEEK));
 			assertEquals(java.util.Calendar.SUNDAY, week.get(java.util.Calendar.DAY_OF_WEEK));
 			assertEquals(0, week.get(java.util.Calendar.HOUR_OF_DAY));

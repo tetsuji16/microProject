@@ -45,7 +45,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import com.microproject.exchange.MspdiProjectBoundary;
@@ -64,7 +63,7 @@ import com.microproject.node.Node;
 import com.microproject.node.VoidNodeImpl;
 import com.microproject.node.model.NodeModelUtil;
 import com.microproject.job.JobRunnable;
-import com.microproject.options.CalendarOption;
+import com.microproject.datatype.DurationDefaults;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.calendar.WorkingCalendar;
@@ -254,8 +253,8 @@ public class MSPDISerializer {
 		taskLinker.addOutline(project.getTaskOutlineRoot());
 
     	//dependencies
-		// mpxj uses default options when importing link leads and lags
-		return withDefaultCalendarOptions(() -> {
+		// Preserve the active document's options throughout dependency export.
+		return exportDependencies(project, defaults -> {
 
 		int taskCount = 0;
 		Map<Task, org.mpxj.Task> externalTasks=new HashMap<Task, org.mpxj.Task>();
@@ -297,7 +296,7 @@ public class MSPDISerializer {
 	            	org.mpxj.Task predData=(org.mpxj.Task)taskLinker.getTransformationMap().get(pred);
 				if (predData==null)
 					predData=externalTask(projectFile,externalTasks,pred);
-				Relation rel=taskData.addPredecessor(new Relation.Builder().predecessorTask(predData).type(RelationType.getInstance(dependency.getDependencyType())).lag(MPXConverter.toMPXDependencyLag(dependency.getLag()))); //claur
+				Relation rel=taskData.addPredecessor(new Relation.Builder().predecessorTask(predData).type(RelationType.getInstance(dependency.getDependencyType())).lag(MPXConverter.toMPXDependencyLag(dependency.getLag(), defaults))); //claur
 	            }
 	            taskCount++;
     		}
@@ -307,14 +306,13 @@ public class MSPDISerializer {
 		});
     }
 
-	static <T> T withDefaultCalendarOptions(Callable<T> operation) throws Exception {
-		CalendarOption previousOptions = CalendarOption.getInstance();
-		CalendarOption.setInstance(CalendarOption.getDefaultInstance());
-		try {
-			return operation.call();
-		} finally {
-			CalendarOption.setInstance(previousOptions);
-		}
+	@FunctionalInterface
+	interface DependencyExport<T> {
+		T write(DurationDefaults defaults) throws Exception;
+	}
+
+	static <T> T exportDependencies(Project project, DependencyExport<T> operation) throws Exception {
+		return operation.write(project.getDurationDefaults());
 	}
 
 	private org.mpxj.Task externalTask(ProjectFile projectFile,Map<Task, org.mpxj.Task> externalTasks,Task task) {
@@ -560,7 +558,10 @@ public class MSPDISerializer {
 		ByteArrayOutputStream serialized = new ByteArrayOutputStream();
 		MSPDIWriter writer = new MSPDIWriter();
 		writer.setWriteTimephasedData(true);
-		writer.write(data, serialized);
+		// People may read a standalone XML file; the snapshot inside an MPO has a size limit, so it is not indented.
+		try (OutputStream target = standaloneMspdi ? serialized : new XmlIndentationFilter(serialized)) {
+			writer.write(data, target);
+		}
 		byte[] xml = normalizeMspdiData(serialized.toByteArray(),
 			zeroUnassignedTaskWorkIds(standaloneMspdi), splitWork, standaloneMspdi ? null : data,
 			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop(), data);

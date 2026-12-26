@@ -250,6 +250,7 @@ val moduleLeafRules = mapOf(
     "microproject_ui" to ModuleLeafRule(
         "com.microproject.ui",
         mapOf(
+            "theme" to listOf("com.microproject.ui.frame."),
             "util" to listOf("com.microproject.ui.dialog."),
             "i18n" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.util.")
         )
@@ -929,6 +930,16 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             }
 
             val uiLeaves = moduleLeafRules.getValue("microproject_ui").leaves
+            val themeFixture = fixtureRoot.resolve("ThemeBoundary.java")
+            themeFixture.writeText(
+                "package com.microproject.ui.theme;\n" +
+                    "import java.awt.Container;\n" +
+                    "class Bad { Object owner = com.microproject.ui.frame.GraphicManager.getInstance(); }\n"
+            )
+            require(packageLayerViolations(themeFixture, uiLeaves.getValue("theme")).single()
+                .contains("ThemeBoundary.java:3:")) {
+                "Theme code may use AWT containers but must not reach into the frame layer."
+            }
             val uiFixture = fixtureRoot.resolve("UiBoundary.java")
             uiFixture.writeText(
                 "package com.microproject.ui.util;\n" +
