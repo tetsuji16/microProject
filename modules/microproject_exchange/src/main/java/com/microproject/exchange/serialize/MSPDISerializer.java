@@ -576,7 +576,7 @@ public class MSPDISerializer {
 				if (!(value instanceof Dependency dependency)) continue;
 				long lag = dependency.getLag();
 				if (!com.microproject.datatype.Duration.isPercent(lag)) continue;
-				org.mpxj.Duration projected = MPXConverter.toMPXDependencyLag(lag);
+				org.mpxj.Duration projected = MPXConverter.toMPXDependencyLag(lag, project.getDurationDefaults());
 				if (projected.getUnits() == org.mpxj.TimeUnit.PERCENT
 						|| projected.getUnits() == org.mpxj.TimeUnit.ELAPSED_PERCENT) {
 					double percent = projected.getDuration();

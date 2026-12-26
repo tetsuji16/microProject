@@ -74,7 +74,6 @@ import com.microproject.interval.ValueObjectForInterval;
 import com.microproject.field.CustomFields;
 import com.microproject.node.VoidNodeImpl;
 import com.microproject.options.CalendarOption;
-import com.microproject.options.ScheduleOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.contour.ContourTypes;
 import com.microproject.model.costing.CostRate;
@@ -329,7 +328,7 @@ public class MPXConverter {
 
 	static void toMPXResource(Project project, ResourceImpl sourceResource, Resource mpxResource,
 			org.mpxj.ProjectFile nativeMpo) {
-		DurationDefaults defaults = project == null ? currentDurationDefaults() : project.getDurationDefaults();
+		DurationDefaults defaults = project == null ? DurationDefaults.PRODUCT_DEFAULTS : project.getDurationDefaults();
 		boolean material = nativeMpo != null && sourceResource.getResourceTypeKind()
 			== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
 		if (material) {
@@ -405,7 +404,7 @@ public class MPXConverter {
 
 
 	public static void toMpxCustomFields(CustomFields sourceFields,FieldContainer mpx, CustomFieldsMapper.Maps maps) {
-		toMpxCustomFields(sourceFields, mpx, maps, currentDurationDefaults());
+		toMpxCustomFields(sourceFields, mpx, maps, DurationDefaults.PRODUCT_DEFAULTS);
 	}
 
 	private static void toMpxCustomFields(CustomFields sourceFields, FieldContainer mpx,
@@ -489,7 +488,7 @@ public class MPXConverter {
 		if (assignment.getEnd() != 0L)
 			mpxAssignment.setFinish(toMpxDate(assignment.getEnd()));
 		DurationDefaults defaults = assignment.getTask() == null || assignment.getTask().getProject() == null
-			? currentDurationDefaults() : assignment.getTask().getProject().getDurationDefaults();
+			? DurationDefaults.PRODUCT_DEFAULTS : assignment.getTask().getProject().getDurationDefaults();
 		// The work of a cost resource carries the "no time unit" mark, which MSPDI has no format for.
 		mpxAssignment.setWork(MPXConverter.toMPXDuration(Duration.millis(work), defaults));
 		mpxAssignment.setActualWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getActualWork(null)), defaults));
@@ -886,7 +885,7 @@ private static int autoId = 0;
 		mpxTask.setNull(true);
 		// below is for mpxj 2007. These values need to be set
 		mpxTask.setCritical(false);
-		mpxTask.setTotalSlack(toMPXDuration(0, currentDurationDefaults()));
+		mpxTask.setTotalSlack(toMPXDuration(0, DurationDefaults.PRODUCT_DEFAULTS));
 
 	}
 
@@ -905,7 +904,7 @@ private static int autoId = 0;
 	}
 
 	public static org.mpxj.Rate toMPXRate(Rate rate) {
-		return toMPXRate(rate, currentDurationDefaults());
+		return toMPXRate(rate, DurationDefaults.PRODUCT_DEFAULTS);
 	}
 
 	public static org.mpxj.Rate toMPXRate(Rate rate, DurationDefaults defaults) {
@@ -917,7 +916,7 @@ private static int autoId = 0;
 	}
 
 	public static org.mpxj.Duration toMPXDuration(long duration) {
-		return toMPXDuration(duration, currentDurationDefaults());
+		return toMPXDuration(duration, DurationDefaults.PRODUCT_DEFAULTS);
 	}
 
 	public static org.mpxj.Duration toMPXDuration(long duration, DurationDefaults defaults) {
@@ -935,13 +934,9 @@ private static int autoId = 0;
 
 	}
 
-	private static DurationDefaults currentDurationDefaults() {
-		return DurationDefaults.from(CalendarOption.getInstance(), ScheduleOption.getInstance());
-	}
-
-	/** Converts a dependency lag without reinterpreting its milliseconds as the current display unit. */
+	/** Converts a lag that has no owning document; every conversion of a document passes its own units. */
 	public static org.mpxj.Duration toMPXDependencyLag(long lag) {
-		return toMPXDependencyLag(lag, currentDurationDefaults());
+		return toMPXDependencyLag(lag, DurationDefaults.PRODUCT_DEFAULTS);
 	}
 
 	static org.mpxj.Duration toMPXDependencyLag(long lag, DurationDefaults defaults) {
