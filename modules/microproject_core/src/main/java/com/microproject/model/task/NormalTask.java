@@ -62,7 +62,6 @@ import com.microproject.field.IndicatorSource;
 import com.microproject.node.Node;
 import com.microproject.node.summaries.DeepChildWalker;
 import com.microproject.options.CalculationOption;
-import com.microproject.options.CalendarOption;
 import com.microproject.options.ScheduleOption;
 import com.microproject.model.assignment.Allocation;
 import com.microproject.model.assignment.Assignment;
@@ -157,9 +156,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		currentSchedule.setStart(start);
 		currentSchedule.setFinish(start);
 
-		if (ScheduleOption.getInstance().isNewTasksStartToday())
-			setWindowEarlyStart(CalendarOption.getInstance()
-					.makeValidStart(DateTime.midnightToday(), true));
+		if (ScheduleOption.getInstance().isNewTasksStartToday()) {
+			ProjectContext context = calculationContext();
+			setWindowEarlyStart(context.makeValidStart(context.today(), true));
+		}
 	}
 
 	/**
@@ -2808,10 +2808,11 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		requireEditableSchedule();
  		long start = getStart();
  		if (start == 0) { // if the end date is entered on a new line creating the task need to set the start correctly
- 			start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(),true);
+ 			ProjectContext context = calculationContext();
+			start = context.makeValidStart(context.today(), true);
  			getCurrentSchedule().setStart(start);
  		}
- 		end = CalendarOption.getInstance().makeValidEnd(end, true);
+ 		end = calculationContext().makeValidEnd(end, true);
  		if (end < start)
  			end = start;
 		long oldEnd = getEnd();

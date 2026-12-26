@@ -64,7 +64,6 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.node.summaries.DivisionSummaryVisitor;
 import com.microproject.node.summaries.DeepChildWalker;
 import com.microproject.options.CalculationOption;
-import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.HasTimeDistributedData;
 import com.microproject.model.assignment.timesheet.UpdatesFromTimesheet;
@@ -325,6 +324,12 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 
+	/** Use the original owner for tasks projected in a master document. */
+	public final ProjectContext calculationContext() {
+		Project owner = getOwningProject() == null ? project : getOwningProject();
+		return owner == null ? ProjectContext.detached() : owner.context();
+	}
+
 	public Project getProject() {
 		return project;
 	}
@@ -449,7 +454,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 			}
 			if (getActualStart() != 0) // you can't change the start date of an in progress task
 				return;
-			start = CalendarOption.getInstance().makeValidStart(start, false);
+			start = calculationContext().makeValidStart(start, false);
 			if (start != getStart() && !Environment.isImporting()) {
 				long projectStart=getProject().getStart();
 				if (projectStart > start) {
@@ -1235,7 +1240,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		setRawConstraintType(constraintType);
 		long d = getConstraintDate(); // save off old date, it will be reused
 		if (!isDatelessConstraintType() && d < 5* WorkCalendar.MILLIS_IN_DAY) // if the constraint requires a date and there is none, set a date to today. added a bit of margin 5/5/08
-			setConstraintDate(getEffectiveWorkCalendar().adjustInsideCalendar(DateTime.midnightToday(),false));
+			setConstraintDate(getEffectiveWorkCalendar().adjustInsideCalendar(calculationContext().today(),false));
 
 	}
 
@@ -1579,7 +1584,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 
 
 	public long getElapsedDuration() {
-		return Math.round(getEffectiveWorkCalendar().compare(getEnd(), getStart(),true) * CalendarOption.getInstance().getFractionOfDayThatIsWorking());
+		return Math.round(getEffectiveWorkCalendar().compare(getEnd(), getStart(),true) * calculationContext().workingDayFraction());
 	}
 
 	public long getDeadline() {
@@ -1587,7 +1592,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 	public void setDeadline(long deadline) {
 		if (deadline != 0L)
-			deadline = CalendarOption.getInstance().makeValidEnd(deadline, false);
+			deadline = calculationContext().makeValidEnd(deadline, false);
 		this.deadline = deadline;
 	}
 	public boolean isMarkTaskAsMilestone() {

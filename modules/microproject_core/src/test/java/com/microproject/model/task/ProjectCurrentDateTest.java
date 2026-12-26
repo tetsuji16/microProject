@@ -61,6 +61,47 @@ class ProjectCurrentDateTest {
 		assertEquals(MARCH_13, project.getCurrentDate());
 	}
 
+	@Test
+	void calculationSnapshotUsesOwnerClockEvenWhenCurrentDateIsOverridden() {
+		Project tokyo = project(EVENING, "Asia/Tokyo");
+		Project utc = project(EVENING, "UTC");
+		tokyo.setCurrentDate(CHOSEN);
+		ProjectContext snapshot = tokyo.context();
+		assertEquals(MARCH_13, snapshot.today());
+		assertEquals(MARCH_13 - 86_400_000L, utc.context().today());
+		tokyo.setCurrentDateClock(Clock.fixed(EVENING, ZoneId.of("UTC")));
+		assertEquals(MARCH_13, snapshot.today());
+		assertEquals(CHOSEN, tokyo.getCurrentDate());
+	}
+
+	@Test
+	void calendarSnapshotMatchesMinutePrecisionForExplicitAndDefaultTimes() {
+		Project owner = project(EVENING, "UTC");
+		ProjectContext context = owner.context();
+		for (long value : new long[] { MARCH_13, MARCH_13 + 42_123_456L }) {
+			for (boolean force : new boolean[] { false, true }) {
+				assertEquals(owner.getCalendarOption().makeValidStart(value, force), context.makeValidStart(value, force));
+				assertEquals(owner.getCalendarOption().makeValidEnd(value, force), context.makeValidEnd(value, force));
+			}
+		}
+	}
+
+	@Test
+	void projectedTaskUsesOwningDocumentsDayLengthAndClock() {
+		Project master = project(EVENING, "UTC");
+		Project child = project(EVENING, "Asia/Tokyo");
+		master.setDurationDefaults(new com.microproject.datatype.DurationDefaults(480, 2400, 20));
+		child.setDurationDefaults(new com.microproject.datatype.DurationDefaults(360, 1800, 20));
+		NormalTask task = new NormalTask(master);
+		task.setOwningProject(child);
+		ProjectContext snapshot = task.calculationContext();
+		assertEquals(0.25, snapshot.workingDayFraction());
+		assertEquals(MARCH_13, snapshot.today());
+		task.setOwningProject(master);
+		assertEquals(1.0 / 3, task.calculationContext().workingDayFraction());
+		assertEquals(0.25, snapshot.workingDayFraction());
+	}
+
 	private static Project project(Instant now, String zone) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("current-date", undo), undo);

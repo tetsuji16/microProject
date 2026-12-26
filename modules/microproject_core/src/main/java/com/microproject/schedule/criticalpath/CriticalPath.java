@@ -56,7 +56,6 @@ import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
 import com.microproject.transaction.MultipleTransaction;
-import com.microproject.util.DateTime;
 import com.microproject.transaction.ModelMemento.CommandState;
 import com.microproject.util.Environment;
 /**
@@ -658,7 +657,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	public void initEarliestAndLatest() {
 		long date = project.getStartConstraint();
 		if (date == 0)
-			date = DateTime.midnightToday(); // this repairs empty start bug
+			date = project.context().today(); // this repairs empty start bug
 		earliestStart = latestFinish = date;
 	}
 	private synchronized void _calculate(boolean update, Task task) {
