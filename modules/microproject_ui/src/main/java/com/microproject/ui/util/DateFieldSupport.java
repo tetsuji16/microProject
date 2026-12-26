@@ -81,6 +81,16 @@ public final class DateFieldSupport {
 		return YearlessDateInputParser.parse(text, fallbackFormat, referenceDate);
 	}
 
+	/** Leave explicit dates, optional null dates and non-date fields to their existing converter. */
+	public static Object resolveYearless(Field field, String text, java.util.function.Supplier<Date> anchor) {
+		if (field == null || !field.isDate() || !YearlessDateInputParser.needsReferenceDate(text)) return text;
+		try {
+			return parseYearless(text, dateFormatFor(field), anchor.get());
+		} catch (ParseException invalid) {
+			throw new IllegalArgumentException(com.microproject.i18n.Messages.getString("Message.invalidDate"), invalid);
+		}
+	}
+
 	public static Date referenceDateFromPreviousRows(JTable table, int editingRow, int editingColumn) {
 		if (table == null || editingRow <= 0 || editingColumn < 0) {
 			return null;

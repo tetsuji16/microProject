@@ -138,6 +138,37 @@ class TaskEntryPointParityTest {
 		return new Fixture(project, sheet, List.of(a, b, c, hidden));
 	}
 
+	@org.junit.jupiter.api.Test void pastingYearlessStartUsesThePrecedingVisibleTask() throws Exception {
+		run(() -> {
+			Fixture f = createFixture(View.PLAIN, sheetFor("Field.start"), "");
+			NormalTask a = f.tasks().get(0), b = f.tasks().get(1);
+			a.setStart(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+			f.project().recalculate();
+			int row = viewRowOf(f, b), column = viewColumnOf(f, field("Field.start"));
+			f.sheet().changeSelection(row, column, false, false);
+			f.sheet().setColumnSelectionInterval(0, f.sheet().getColumnCount() - 1);
+			assertTrue(f.sheet().getSelection().isActiveCell(row, column));
+			assertTrue(NodeListTransferable.pasteString("6/6", f.sheet()));
+			assertEquals("2030-06-03T08:00:00Z", java.time.Instant.ofEpochMilli(a.getStart()).toString());
+			assertEquals(java.time.LocalDate.of(2030,6,6), java.time.Instant.ofEpochMilli(b.getStart())
+				.atZone(com.microproject.util.DateTime.calendarInstance().getTimeZone().toZoneId()).toLocalDate());
+		});
+	}
+
+	@org.junit.jupiter.api.Test void mixedDatePasteBindsReferencesBeforeItsFirstWrite() throws Exception {
+		run(() -> {
+			Fixture f = createFixture(View.PLAIN, sheetFor("Field.start"), "");
+			NormalTask a = f.tasks().get(0), b = f.tasks().get(1);
+			a.setStart(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+			f.project().recalculate();
+			int row = viewRowOf(f, a), column = viewColumnOf(f, field("Field.start"));
+			assertTrue(NodeListTransferable.pasteString("2031/6/3\n６／６", f.sheet(), row, column));
+			var zone = com.microproject.util.DateTime.calendarInstance().getTimeZone().toZoneId();
+			assertEquals(java.time.LocalDate.of(2031,6,3), java.time.Instant.ofEpochMilli(a.getStart()).atZone(zone).toLocalDate());
+			assertEquals(java.time.LocalDate.of(2030,6,6), java.time.Instant.ofEpochMilli(b.getStart()).atZone(zone).toLocalDate());
+		});
+	}
+
 	private static int viewRowOf(Fixture fixture, NormalTask task) {
 		SpreadSheet sheet = fixture.sheet();
 		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
