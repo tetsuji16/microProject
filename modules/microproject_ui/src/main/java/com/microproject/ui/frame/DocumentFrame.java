@@ -2167,7 +2167,7 @@ public class DocumentFrame extends NamedFrame implements
 
 		}
 		else if (objectEvent.getObject() instanceof GlobalPreferences && objectEvent.isUpdate()) {
-				for (ResourceInTeamFilter filter : resourcesInTeamFilters) {
+				for (ResourceInTeamFilter filter : List.copyOf(resourcesInTeamFilters)) {
 					filter.setFilterTeam(getGraphicManager().getPreferences().isShowProjectResourcesOnly());
 				}
 				ResourceInTeamFilter filter=getGraphicManager().getAssignmentDialogTransformerInitializationClosure();
@@ -2183,7 +2183,8 @@ public class DocumentFrame extends NamedFrame implements
 
 	}
 
-	private ArrayList<ResourceInTeamFilter> resourcesInTeamFilters=new ArrayList<ResourceInTeamFilter>();
+	/** The filters of the open views; a view owns its filter, so a closed one does not stay here. */
+	private final java.util.Set<ResourceInTeamFilter> resourcesInTeamFilters=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
 	public Consumer<Object> addTransformerInitializationClosure(){
 		return new Consumer<Object>() { public void accept(Object arg) {

@@ -64,7 +64,7 @@ public final class ReplaceAssignmentDialog extends AbstractDialog implements Com
 	 * may further bind the components to underlying models.
 	 */
 	protected void initControls() {
-        spreadSheetPane = new AssignmentEntryPane(this ,documentFrame.getProject(),null,true,null);
+        spreadSheetPane = new AssignmentEntryPane(this,documentFrame.getProject(),null,true,documentFrame.addTransformerInitializationClosure());
 		spreadSheetPane.setProject(documentFrame.getProject());
 		spreadSheetPane.updateTable();
         resourceName = new JLabel(Messages.format("Text.ReplaceResourceWith", resource.getName()));

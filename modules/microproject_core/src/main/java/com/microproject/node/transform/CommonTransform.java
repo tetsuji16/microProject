@@ -111,12 +111,6 @@ public abstract class CommonTransform {
     public Map<String, Object> getParametersMap() {
         return parametersMap;
     }
-    void setParameters(List<TransformParameter> parameters) {
-        this.parameters = parameters;
-    }
-    void setParametersMap(Map<String, Object> parametersMap) {
-        this.parametersMap = parametersMap;
-    }
     public void addParameter(TransformParameter parameter){
         if (parameter == null || parameter.getId() == null) {
             return;
