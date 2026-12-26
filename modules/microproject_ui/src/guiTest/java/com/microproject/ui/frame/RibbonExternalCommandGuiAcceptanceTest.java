@@ -823,7 +823,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		enterChooserPath(robot, original, true);
 		GuiAcceptanceSupport.await(() -> visibleOptionDialog() != null, "overwrite confirmation did not appear");
 		clickLegacyOption(robot, visibleOptionDialog(), "dialog.yes");
-		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(legacySampleMessage("destinationRequired")) != null,
+		GuiAcceptanceSupport.await(() -> optionOwnsKeyboard(legacySampleMessage("destinationRequired")),
 			"the repaired copy must refuse the original path even after ordinary overwrite approval");
 		assertArrayEquals(untouched, Files.readAllBytes(original));
 		assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size(), "do not publish an editable repaired model on refusal");
@@ -834,7 +834,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		clickLegacyOption(robot, visibleLegacyDialog(), "dialog.yes");
 		enterChooserPath(robot, repaired, true);
 		String success = java.text.MessageFormat.format(legacySampleMessage("saved"), directory.toRealPath().resolve(repaired.getFileName()).toString());
-		GuiAcceptanceSupport.await(() -> Files.isRegularFile(repaired) && legacyOptionWithMessage(success) != null,
+		GuiAcceptanceSupport.await(() -> Files.isRegularFile(repaired) && optionOwnsKeyboard(success),
 			"the new native copy must be saved and the exact path shown");
 		assertEquals(initialFrames, manager.getFrameManager().getAllFrames().size(), "save-only must not publish a frame");
 		assertFalse(Files.exists(directory.resolve("separate-corrected-copy.microproject-sync.json")),
@@ -926,11 +926,11 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			activateWindowForRobot(robot, false);
 			clickBackstageOpenTile(robot);
 			enterChooserPath(robot, original, false);
-			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null, "aggregate warning text missing");
+			GuiAcceptanceSupport.await(() -> optionOwnsKeyboard(warning), "aggregate warning text missing");
 			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
 			String midnightWarning = java.util.ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings")
 				.getString("midnightCalendar.warning");
-			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(midnightWarning) != null, "cross-midnight calendar warning missing");
+			GuiAcceptanceSupport.await(() -> optionOwnsKeyboard(midnightWarning), "cross-midnight calendar warning missing");
 			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
 			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(midnightWarning) == null, "calendar warning did not close");
 			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(original.toString()) != null,
@@ -951,7 +951,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			activateWindowForRobot(robot, false);
 			clickBackstageOpenTile(robot);
 			enterChooserPath(robot, copy, false);
-			GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) != null, "reopen warning text missing");
+			GuiAcceptanceSupport.await(() -> optionOwnsKeyboard(warning), "reopen warning text missing");
 			ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
 			GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(copy.toString()) != null, "copy did not reopen");
 			Project reloaded = manager.findFrameForProjectFile(copy.toString()).getProject();
@@ -1105,6 +1105,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 
 	private static String legacySampleMessage(String key) {
 		return java.util.ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings").getString("legacyCcpm." + key);
+	}
+
+	/** A showing warning is not yet the native keyboard target; Enter must wait for its focus. */
+	private static boolean optionOwnsKeyboard(String message) {
+		Window option = legacyOptionWithMessage(message);
+		return option != null && option.isFocused();
 	}
 
 	private static Window legacyOptionWithMessage(String message) {
