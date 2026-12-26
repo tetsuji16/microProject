@@ -92,7 +92,6 @@ class ScreenReviewGuiAcceptanceTest {
 			SwingUtilities.invokeAndWait(() -> openWindow(data[0]));
 			SwingUtilities.invokeAndWait(() -> {
 				if (DARK) ThemeManager.applyTheme(true);
-				window.setSize(1280, 760);
 				window.validate();
 			});
 			showViews();
@@ -143,6 +142,9 @@ class ScreenReviewGuiAcceptanceTest {
 		window.setGraphicManager(manager);
 		manager.initView();
 		manager.addProjectFrame(data.project());
+		// The first view fits the project to the size that the window has when it opens.
+		// The display of the hosted runner has no room for a larger window.
+		window.setSize(1024, 720);
 		window.setVisible(true);
 	}
 
