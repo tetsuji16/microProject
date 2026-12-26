@@ -444,13 +444,10 @@ public class CalendarService {
 		List<Runnable> projectAppliedCallbacks = new ArrayList<>(projects.size());
 		try {
 			result = runCalendarProjectCommands(projects, additionalManagers, 0, projectAppliedCallbacks, () -> {
-				for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries) {
+				for (Runnable markApplied : projectAppliedCallbacks) markApplied.run();
+				applied.set(true);
+				for (Map.Entry<WorkingCalendar, WorkingCalendar> entry : entries)
 					entry.getKey().assignFrom(taskDocument == null ? entry.getValue() : entry.getValue().makeScratchCopy());
-					if (!applied.get()) {
-						applied.set(true);
-						for (Runnable markApplied : projectAppliedCallbacks) markApplied.run();
-					}
-				}
 				for (WorkingCalendar calendar : affectedCalendars) calendar.invalidateConcreteInstance();
 				for (HasCalendar object : affectedObjects) {
 					Document document = object.invalidateCalendar();
@@ -467,6 +464,8 @@ public class CalendarService {
 			});
 		} catch (Throwable current) {
 			failure = current;
+			// The project commands took the calendars back; observers are only called after this method.
+			if (!projects.isEmpty()) applied.set(false);
 		} finally {
 			for (ResourcePool pool : orphanPools) {
 				try {

@@ -244,11 +244,14 @@ class CalendarServiceTest {
 			}
 		};
 		base.addObjectUsing(failingOwner);
-		assertThrows(CalendarService.CommittedMutationException.class, firstUndo::undo);
-		assertEquals("CalendarServiceTest-shared-base-before", base.getName(),
-			"the Undo model mutation remains committed when an owner invalidation fails");
-		assertTrue(firstUndo.canRedo(), "Undo history advances with the already committed model state");
-		assertFalse(firstUndo.canUndo());
+		long revisionBeforeFailure = first.getMutationState().revision();
+		assertThrows(IllegalStateException.class, firstUndo::undo);
+		assertEquals("CalendarServiceTest-shared-base-after", base.getName(),
+			"a failed Undo leaves the calendar as it was (#410)");
+		assertEquals(taskFinishAfter, task.getEnd());
+		assertEquals(revisionBeforeFailure, first.getMutationState().revision());
+		assertTrue(firstUndo.canUndo(), "the step stays the next Undo");
+		assertFalse(firstUndo.canRedo());
 		first.removeObjectListener(projectListener);
 		second.removeObjectListener(projectListener);
 		pool.removeObjectListener(poolListener);

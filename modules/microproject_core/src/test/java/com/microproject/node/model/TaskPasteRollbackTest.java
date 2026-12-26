@@ -66,7 +66,7 @@ class TaskPasteRollbackTest {
 	}
 
 	@Test
-	void listenerFailureAfterTheInsertionWasAnnouncedDoesNotSilentlyDetachThePastedRows() {
+	void listenerFailureDuringThePasteTakesTheRowsBack() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("paste-commit", undoController), undoController);
 		project.initialize(false, false);
@@ -89,9 +89,10 @@ class TaskPasteRollbackTest {
 		assertThrows(RuntimeException.class,
 			() -> model.paste(root, List.of(pastedNode), 0, NodeModel.NORMAL | NodeModel.UNDO));
 
-		// Observers were already told about the insertion, so the committed rows and task stay in place.
-		assertEquals(root, pastedNode.getParent());
-		assertEquals(true, project.getTaskList().contains(pasted));
+		// The views read the rows after the commit, so nothing of a paste that did not commit is on screen (#410).
+		assertNull(pastedNode.getParent());
+		assertFalse(project.getTaskList().contains(pasted));
+		assertFalse(undoController.canUndo());
 		assertEquals(depthBefore, project.getMultipleTransactionManager().getDepth());
 	}
 }

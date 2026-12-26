@@ -39,7 +39,7 @@ import com.microproject.persistence.data.DataObject;
 /**
  * Bridge of the bridge pattern
  */
-public class NodeBridge extends DefaultMutableTreeNode implements Node{
+public class NodeBridge extends DefaultMutableTreeNode implements Node, com.microproject.transaction.ModelMemento.InheritedState {
 	private static final long serialVersionUID = -1772673634118457225L;
 
 	protected boolean virtual = false;
@@ -59,6 +59,30 @@ public class NodeBridge extends DefaultMutableTreeNode implements Node{
 		this(impl);
 		this.virtual = virtual;
 	}
+
+	/** The tree links and the implementation, which the Swing superclass keeps. */
+	@Override
+	public Object[] captureInheritedState() {
+		int count = children == null ? 0 : children.size();
+		Object[] state = new Object[count + 3];
+		state[0] = parent;
+		state[1] = userObject;
+		state[2] = children;
+		for (int i = 0; i < count; i++) state[i + 3] = children.get(i);
+		return state;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public void restoreInheritedState(Object[] state) {
+		parent = (DefaultMutableTreeNode) state[0];
+		userObject = state[1];
+		children = (java.util.Vector<TreeNode>) state[2];
+		if (children == null) return;
+		children.clear();
+		for (int i = 3; i < state.length; i++) children.add((TreeNode) state[i]);
+	}
+
 	/**
 	 * @see com.microproject.node.Node#isVirtual()
 	 */

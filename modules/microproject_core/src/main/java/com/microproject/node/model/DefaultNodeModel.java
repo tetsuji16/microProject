@@ -229,13 +229,13 @@ public class DefaultNodeModel implements NodeModel {
 		if (nodes.isEmpty()) return;
 		Function<Runnable, Boolean> paste = markApplied -> {
 			boolean[] changed = {false};
+			markApplied.run();
 			hierarchy.paste(parent,nodes,position,this,actionType, accepted -> {
 				IdentityHashMap<Object, Node> preparedSearchIndex = new IdentityHashMap<>(searchIndex);
 				for (Node node : accepted) registerNodeSubtree(node, preparedSearchIndex);
 				UndoableEdit history = isUndo(actionType) ? new NodePasteEdit(this,parent,accepted,position) : null;
 				return () -> {
 					changed[0] = true;
-					markApplied.run();
 					outerCommitted.run();
 					searchIndex = preparedSearchIndex;
 					if (history != null) postEdit(history);
@@ -243,9 +243,16 @@ public class DefaultNodeModel implements NodeModel {
 			});
 			return changed[0];
 		};
-		if (dataFactory instanceof Project project && isEvent(actionType))
-			project.runPasteModelCommand(paste::apply, Boolean.TRUE::equals, result -> result);
-		else
+		if (dataFactory instanceof Project project && isEvent(actionType)) {
+			try {
+				project.runModelCommand(paste::apply, Boolean.TRUE::equals, result -> result);
+			} catch (RuntimeException | Error failure) {
+				// The outline was restored; rows that never belonged to it must not point into it.
+				for (Node node : nodes)
+					if (node.getParent() instanceof Node owner && owner.getIndex(node) < 0) node.setParent(null);
+				throw failure;
+			}
+		} else
 			paste.apply(() -> { });
 	}
 
@@ -869,11 +876,20 @@ public class DefaultNodeModel implements NodeModel {
 			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType);
 			return;
 		}
-		project.<Boolean, FieldParseException>runModelCommand(markApplied -> {
+		Project.ModelCommand<Boolean, FieldParseException> edit = markApplied -> {
+			markApplied.run();
 			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType);
 			return false; // the facts of the edit say whether anything changed
-		}, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+		};
+		if (node != null && node.getImpl() instanceof com.microproject.model.task.Task task && ROW_FIELDS.contains(field.getId()))
+			project.runRowCommand(List.of(task), edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+		else
+			project.runModelCommand(edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
 	}
+
+	/** Frequent task fields whose edit writes the task and the dates that follow from it, but no other row. */
+	private static final java.util.Set<String> ROW_FIELDS = java.util.Set.of("Field.name", "Field.notes", "Field.start",
+		"Field.finish", "Field.duration", "Field.percentComplete", "Field.priority", "Field.deadline");
 
 	private void setFieldValueWithinBoundary(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
 		ResourceImpl resource = node != null && node.getImpl() instanceof ResourceImpl direct ? direct : null;

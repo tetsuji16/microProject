@@ -417,6 +417,7 @@ public class DependencyService {
 		long oldLag=dependency.getLag();
 		int oldType=dependency.getDependencyType();
 		if (oldLag == lag && oldType == type.code()) return false;
+		context.markApplied(dependency);
 		dependency.setLag(lag);
 		try {
 			dependency.setDependencyKind(type);
@@ -429,7 +430,6 @@ public class DependencyService {
 			dependency.setDependencyType(oldType);
 			throw failure;
 		}
-		context.markApplied(dependency);
 		if (eventSource != null) dependency.fireUpdateEvent(eventSource);
 		dependency.setDirty(true);
 

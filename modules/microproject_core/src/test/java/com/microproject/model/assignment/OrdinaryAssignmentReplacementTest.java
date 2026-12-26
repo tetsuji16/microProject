@@ -524,7 +524,7 @@ class OrdinaryAssignmentReplacementTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"atomic-refusal", "atomic-success", "non-atomic-applied"})
 	void publicTransactionObserverOwnsItsOwnSelectedTaskEdit(String mode) {
-		boolean succeeds = !"atomic-refusal".equals(mode);
+		boolean succeeds = "atomic-success".equals(mode); // a command that fails after writing is taken back (#410)
 		var fixture = fixture(SchedulingType.Kind.FIXED_UNITS, 8L * HOUR);
 		var selected = createPeerTask(fixture.project, "Before");
 		var secondSource = service.newAssignment(selected, fixture.original, 1D, 0L, this);

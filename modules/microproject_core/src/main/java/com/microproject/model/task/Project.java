@@ -143,6 +143,7 @@ import com.microproject.persistence.data.DistributionData;
 import com.microproject.session.FileHelper;
 import com.microproject.i18n.Messages;
 import com.microproject.transaction.MultipleTransactionManager;
+import com.microproject.transaction.ModelMemento.CommandState;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.undo.EditSupport;
@@ -214,19 +215,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private transient ResourcePool resourcePool = null;
 	private transient SchedulingAlgorithm schedulingAlgorithm = null;
 	private transient boolean initialized = false;
-	private transient ScheduleEventManager scheduleEventManager = newScheduleEventManager();
-	private transient MultipleTransactionManager multipleTransactionManager = new MultipleTransactionManager();
-	private transient int multipleTransactionDepth;
-	private transient Map<Task, HierarchyParentUpdate> deferredHierarchyParentUpdates = new IdentityHashMap<>();
-	private transient ObjectEventManager objectEventManager = newObjectEventManager();
-	private transient ObjectSelectionEventManager objectSelectionEventManager = new ObjectSelectionEventManager();
-	private transient int eventBatchDepth;
-	private transient Thread eventBatchOwner;
+	@CommandState private transient ScheduleEventManager scheduleEventManager = newScheduleEventManager();
+	@CommandState private transient MultipleTransactionManager multipleTransactionManager = new MultipleTransactionManager();
+	@CommandState private transient int multipleTransactionDepth;
+	@CommandState private transient Map<Task, HierarchyParentUpdate> deferredHierarchyParentUpdates = new IdentityHashMap<>();
+	@CommandState private transient ObjectEventManager objectEventManager = newObjectEventManager();
+	@CommandState private transient ObjectSelectionEventManager objectSelectionEventManager = new ObjectSelectionEventManager();
+	@CommandState private transient int eventBatchDepth;
+	@CommandState private transient Thread eventBatchOwner;
 	/** True while a single notification fired outside every command runs as a command of its own. */
-	private transient boolean unbatchedPublication;
-	private transient List<AdditionalObjectEventManager> additionalEventManagers = new ArrayList<>();
-	private transient com.microproject.undo.EditSupport.Activation undoBatchActivation;
-	private transient List<EditSupport.Checkpoint> undoBatchCheckpoints = new ArrayList<>();
+	@CommandState private transient boolean unbatchedPublication;
+	@CommandState private transient List<AdditionalObjectEventManager> additionalEventManagers = new ArrayList<>();
+	@CommandState private transient com.microproject.undo.EditSupport.Activation undoBatchActivation;
+	@CommandState private transient List<EditSupport.Checkpoint> undoBatchCheckpoints = new ArrayList<>();
 
 	private transient int taskIdCounter = 0;
 	private transient boolean isGroupDirty = false;
@@ -303,7 +304,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * state type as the key, which prevents process-global registries and makes
 	 * disposal deterministic.
 	 */
-	private transient Map<Class<?>, Object> transientDocumentState;
+	@CommandState private transient Map<Class<?>, Object> transientDocumentState;
 
 	public final synchronized <T> T findTransientDocumentState(Class<T> type) {
 		if (transientDocumentState == null) return null;
@@ -371,50 +372,84 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers) throws E {
-		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null, false);
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, true, null, List.of());
 	}
 
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
 			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure) throws E {
-		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, atomicFailure, false);
+		return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers, atomicFailure, List.of());
 	}
 
-	/** Paste can restore its own changes only before its explicit commit marker. */
-	public <T, E extends Exception> T runPasteModelCommand(ModelCommand<T, E> operation,
+	/** Runs a command that writes only the given rows, what they own and the dates that follow from them. */
+	public <T, E extends Exception> T runRowCommand(Collection<?> rows, ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changed, java.util.function.UnaryOperator<T> emitted) throws E {
-		return runModelCommand(operation, changed, emitted, List.of(), false, true);
+		if (rows.isEmpty()) throw new IllegalArgumentException("a row command names its rows");
+		return runModelCommand(operation, changed, emitted, List.of(), false, rows);
+	}
+
+	/** Set when a failed command could not be taken back, so the content is neither the old nor the new state. */
+	@CommandState private transient boolean contentUncertain;
+
+	/** The document becomes read-only: it can be looked at and saved under another name, but not over its file. */
+	private void blockAfterFailedRollback(Throwable failure) {
+		contentUncertain = true;
+		logger.log(java.util.logging.Level.SEVERE, "A failed edit could not be taken back; the document is now read-only", failure);
 	}
 
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult, java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
-			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure, boolean paste) throws E {
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean restoresItself, Collection<?> targets) throws E {
 		try (var ownDirty = Task.beginIndependentAssignmentDirtyCheckpoint(this)) {
 			return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted,
-				additionalManagers, atomicFailure, ownDirty, paste);
+				additionalManagers, restoresItself, ownDirty, targets);
 		}
 	}
 
+	/**
+	 * Runs one command: validate and authorize, capture before the first write, apply, calculate, commit.
+	 *
+	 * <p>The operation calls {@code markApplied} before it writes. From there on a failure of the
+	 * operation or of the calculation puts the model, the Undo history, the dirty
+	 * flags and the revision back and announces nothing (#410). A failure of an observer comes after the
+	 * commit and is only reported.</p>
+	 */
 	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
 			java.util.function.Predicate<? super T> changedResult,
 			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
-			Collection<AdditionalObjectEventManager> additionalManagers, boolean atomicFailure,
-			Task.IndependentAssignmentDirtyCheckpoint ownDirty, boolean paste) throws E {
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean restoresItself,
+			Task.IndependentAssignmentDirtyCheckpoint ownDirty, Collection<?> targets) throws E {
 		java.util.Objects.requireNonNull(operation, "operation");
 		java.util.Objects.requireNonNull(changedResult, "changedResult");
 		java.util.Objects.requireNonNull(resultWhenEventsWereEmitted, "resultWhenEventsWereEmitted");
 		java.util.Objects.requireNonNull(additionalManagers, "additionalManagers");
 		ProjectMutationState state = getMutationState();
 		ProjectMutationState.Scope mutation = state.begin();
+		CommandRollback rollback = CommandRollback.open();
+		try {
+			return runModelCommand(operation, changedResult, resultWhenEventsWereEmitted, additionalManagers,
+				restoresItself, ownDirty, targets, mutation, rollback);
+		} finally {
+			rollback.close();
+		}
+	}
+
+	private <T, E extends Exception> T runModelCommand(ModelCommand<T, E> operation,
+			java.util.function.Predicate<? super T> changedResult,
+			java.util.function.UnaryOperator<T> resultWhenEventsWereEmitted,
+			Collection<AdditionalObjectEventManager> additionalManagers, boolean restoresItself,
+			Task.IndependentAssignmentDirtyCheckpoint ownDirty, Collection<?> targets,
+			ProjectMutationState.Scope mutation, CommandRollback rollback) throws E {
 		int depthBeforeBatch;
 		synchronized (this) {
 			depthBeforeBatch = eventBatchDepth;
 		}
 		AtomicEventCheckpoint eventCheckpoint;
 		int initialPendingEvents;
+		int position = rollback.position();
 		try {
-			eventCheckpoint = (atomicFailure || paste) ? atomicEventCheckpoint(additionalManagers) : null;
+			eventCheckpoint = atomicEventCheckpoint(additionalManagers);
 			initialPendingEvents = pendingEventCount();
 			beginEventBatch(additionalManagers);
 		} catch (RuntimeException | Error failure) {
@@ -422,36 +457,81 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			throw failure;
 		}
 		boolean[] applied = { false };
+		boolean operationDone = false;
 		T result;
-		PendingEventBatch pending;
-		try {
-			result = operation.apply(() -> applied[0] = true);
-		} catch (RuntimeException | Error failure) {
-			if (atomicFailure || (paste && !applied[0])) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
-			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
-			throw failure;
-		} catch (Exception failure) {
-			if (atomicFailure || (paste && !applied[0])) rollbackAtomicModelCommand(mutation, eventCheckpoint, failure);
-			else finishModelCommandFailure(mutation, initialPendingEvents, applied[0], failure, ownDirty);
-			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
-			throw typedFailure;
-		}
-		boolean hasFacts = pendingEventCount() > initialPendingEvents;
 		boolean changed;
 		try {
+			// This operation undoes its own failure; the capture is for a failure of the calculation after it.
+			if (restoresItself && depthBeforeBatch == 0 && !rollback.hasCaptures()) rollback.capture(this, List.of());
+			result = operation.apply(() -> {
+				if (applied[0]) return;
+				if (!restoresItself) rollback.capture(this, targets);
+				applied[0] = true;
+			});
+			operationDone = true;
+			boolean hasFacts = pendingEventCount() > initialPendingEvents;
 			if (hasFacts) result = resultWhenEventsWereEmitted.apply(result);
 			changed = changedResult.test(result) || hasFacts;
 			if (changed && !hasFacts)
 				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
+			if (changed && depthBeforeBatch == 0 && rollback.hasCaptures()) {
+				objectEventManager.settleModelListeners();
+				settleScheduleOrFail();
+			}
 		} catch (RuntimeException | Error failure) {
-			// The operation already ran; publish its facts and release the barrier.
-			finishModelCommandFailure(mutation, initialPendingEvents, true, failure, ownDirty);
+			finishFailedCommand(mutation, rollback, position, eventCheckpoint, initialPendingEvents, applied[0],
+				restoresItself && !operationDone, failure, ownDirty);
 			throw failure;
+		} catch (Exception failure) {
+			finishFailedCommand(mutation, rollback, position, eventCheckpoint, initialPendingEvents, applied[0],
+				restoresItself && !operationDone, failure, ownDirty);
+			@SuppressWarnings("unchecked") E typedFailure = (E) failure;
+			throw typedFailure;
 		}
-		pending = commitEventBatch(mutation, changed);
+		if (rollback.isOutermost() && rollback.unrepairedFailure() != null) {
+			// An inner write failed and its caller went on. Half of a command is never committed.
+			restoreCommand(mutation, rollback, 0, eventCheckpoint, rollback.unrepairedFailure());
+			return result;
+		}
+		PendingEventBatch pending = commitEventBatch(mutation, changed);
 		if (changed && ownDirty != null) ownDirty.markApplied();
 		publishEventBatch(pending);
 		return result;
+	}
+
+	private void finishFailedCommand(ProjectMutationState.Scope mutation, CommandRollback rollback, int position,
+			AtomicEventCheckpoint checkpoint, int initialPendingEvents, boolean applied, boolean restoresItself,
+			Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
+		if (restoresItself && rollback.unrepairedFailure() == null) {
+			rollbackAtomicModelCommand(mutation, checkpoint, failure);
+			return;
+		}
+		if (rollback.position() > position) {
+			restoreCommand(mutation, rollback, position, checkpoint, failure);
+			return;
+		}
+		boolean refusedBeforeWriting = !(failure instanceof RuntimeException || failure instanceof Error)
+			&& pendingEventCount() == initialPendingEvents;
+		if (applied) {
+			// The enclosing command holds the state from before its own first write. Without one the document
+			// is still being built, and a failure discards all of it.
+			if (rollback.hasCaptures() && !refusedBeforeWriting) rollback.requireOutermostRollback(failure);
+			rollbackAtomicModelCommand(mutation, checkpoint, failure);
+			return;
+		}
+		publishInterruptedPass(mutation, initialPendingEvents, failure, ownDirty);
+	}
+
+	private void restoreCommand(ProjectMutationState.Scope mutation, CommandRollback rollback, int position,
+			AtomicEventCheckpoint checkpoint, Throwable failure) {
+		try {
+			rollback.restoreSince(position);
+		} catch (RuntimeException | Error restoreFailure) {
+			if (restoreFailure != failure) failure.addSuppressed(restoreFailure);
+			for (Project document : rollback.documents(this)) document.blockAfterFailedRollback(failure);
+		}
+		if (rollback.isOutermost()) rollback.withdrawCommitted();
+		rollbackAtomicModelCommand(mutation, checkpoint, failure);
 	}
 
 	private record AtomicEventCheckpoint(int objectEvents, int scheduleEvents,
@@ -525,20 +605,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 	}
 
-	private void finishModelCommandFailure(ProjectMutationState.Scope mutation, int initialPendingEvents,
-			boolean applied, Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
+	/** A calculation or notification outside every edit stopped: the views still need the dates it did change. */
+	private void publishInterruptedPass(ProjectMutationState.Scope mutation, int initialPendingEvents,
+			Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
 		try {
-			boolean hasFacts = pendingEventCount() > initialPendingEvents;
-			if (applied && !hasFacts)
-				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
-			if (applied || hasFacts) {
+			if (pendingEventCount() > initialPendingEvents) {
 				PendingEventBatch pending = commitEventBatch(mutation, true);
 				if (ownDirty != null) ownDirty.markApplied();
-				try {
-					publishEventBatch(pending);
-				} catch (Throwable publicationFailure) {
-					failure.addSuppressed(publicationFailure);
-				}
+				publishEventBatch(pending);
 			} else {
 				try {
 					endEventBatch(false);
@@ -1278,7 +1352,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			logger.warning("error work calendar is null on project");
 	}
 
-	protected transient CopyOnWriteArrayList<ProjectListener> projectListenerList = new CopyOnWriteArrayList<>();
+	@CommandState protected transient CopyOnWriteArrayList<ProjectListener> projectListenerList = new CopyOnWriteArrayList<>();
 
 	public void addProjectListener(ProjectListener l) {
 		if (l != null)
@@ -1915,24 +1989,28 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * facts stay unreconciled; publication then offers them again and reports the failure.
 	 */
 	private void settleSchedule() {
+		try {
+			settleScheduleOrFail();
+		} catch (RuntimeException | Error failure) {
+			logger.log(java.util.logging.Level.FINE, "Schedule calculation failed before commit", failure);
+		}
+	}
+
+	private void settleScheduleOrFail() {
 		SchedulingAlgorithm scheduler = schedulingAlgorithm;
 		boolean transaction = !unbatchedPublication;
 		unbatchedPublication = false;
 		if (scheduler == null || !objectEventManager.needsScheduling(scheduler)) return;
+		int settled = 0;
+		int id = transaction ? fireMultipleTransaction(0, true) : 0;
 		try {
-			int settled = 0;
-			int id = transaction ? fireMultipleTransaction(0, true) : 0;
-			try {
-				if (transaction && multipleTransactionDepth == 1) flushDeferredHierarchyParentUpdates();
-				for (int end; (end = objectEventManager.pendingEventCount()) > settled; settled = end)
-					objectEventManager.replayForScheduling(settled, scheduler);
-			} finally {
-				if (transaction) fireMultipleTransaction(id, false);
-			}
-			objectEventManager.markReconciled(0, settled, scheduler);
-		} catch (RuntimeException | Error failure) {
-			logger.log(java.util.logging.Level.FINE, "Schedule calculation failed before commit", failure);
+			if (transaction && multipleTransactionDepth == 1) flushDeferredHierarchyParentUpdates();
+			for (int end; (end = objectEventManager.pendingEventCount()) > settled; settled = end)
+				objectEventManager.replayForScheduling(settled, scheduler);
+		} finally {
+			if (transaction) fireMultipleTransaction(id, false);
 		}
+		objectEventManager.markReconciled(0, settled, scheduler);
 	}
 
 	private synchronized void beginEventBatch(Collection<AdditionalObjectEventManager> requestedManagers) {
@@ -3550,7 +3628,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public final boolean isReadOnly() {
-		return readOnly;
+		return readOnly || contentUncertain;
 	}
 
 	/** Records a problem found while loading this project that the user should be told about. */

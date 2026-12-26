@@ -124,7 +124,8 @@ public final class ProjectMutationState {
 		if (!COORDINATOR.isHeldByCurrentThread() || CONTEXT.get() == null)
 			throw new IllegalStateException("A transaction checkpoint requires the mutation coordinator");
 		CoordinatorContext context = CONTEXT.get();
-		return new Checkpoint(context.publications.size(), new java.util.IdentityHashMap<>(context.revisions));
+		return new Checkpoint(context.publications.size(), context.completed.size(),
+			new java.util.IdentityHashMap<>(context.revisions));
 	}
 
 	/** Discards deferred publications and restores coordinated revision owners changed since a checkpoint. */
@@ -133,6 +134,7 @@ public final class ProjectMutationState {
 			throw new IllegalStateException("A transaction rollback requires the mutation coordinator");
 		CoordinatorContext context = CONTEXT.get();
 		context.publications.subList(checkpoint.publications, context.publications.size()).clear();
+		while (context.completed.size() > checkpoint.completedScopes) context.completed.removeLast().run();
 		for (var entry : context.revisions.entrySet()) {
 			Long before = checkpoint.revisions.get(entry.getKey());
 			long value = before == null ? entry.getValue().longValue() - 1L : before.longValue();
@@ -143,7 +145,7 @@ public final class ProjectMutationState {
 		context.revisionRestorers.keySet().retainAll(checkpoint.revisions.keySet());
 	}
 
-	public record Checkpoint(int publications, java.util.IdentityHashMap<Object, Long> revisions) { }
+	public record Checkpoint(int publications, int completedScopes, java.util.IdentityHashMap<Object, Long> revisions) { }
 
 	/**
 	 * Closes scopes opened in list order, innermost (last) first.  Every scope is
@@ -175,6 +177,15 @@ public final class ProjectMutationState {
 				parent.changed = true;
 				parent.authoredProgressChanged |= scope.authoredProgressChanged;
 			} else {
+				CoordinatorContext context = CONTEXT.get();
+				// Another document can still fail inside the same coordinated command.
+				if (context != null && COORDINATOR.getHoldCount() > 1) {
+					long before = revision, authoredBefore = authoredProgressRevision;
+					context.completed.add(() -> {
+						revision = before;
+						authoredProgressRevision = authoredBefore;
+					});
+				}
 				revision++;
 				if (scope.authoredProgressChanged) authoredProgressRevision++;
 			}
@@ -237,6 +248,8 @@ public final class ProjectMutationState {
 
 	private static final class CoordinatorContext {
 		private final List<Runnable> publications = new ArrayList<>();
+		/** Takes back the revision of a document that finished while the coordinator stays held. */
+		private final List<Runnable> completed = new ArrayList<>();
 		private final java.util.IdentityHashMap<Object, Long> revisions = new java.util.IdentityHashMap<>();
 		private final java.util.IdentityHashMap<Object, java.util.function.LongConsumer> revisionRestorers = new java.util.IdentityHashMap<>();
 	}

@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Set;
 
 
+import com.microproject.transaction.ModelMemento;
 import com.microproject.algorithm.ReverseQuery;
 import com.microproject.algorithm.TimeIteratorGenerator;
 import com.microproject.algorithm.buffer.CalculatedValues;
@@ -70,7 +71,7 @@ import com.microproject.model.task.Task;
  * This class is used to hold resources assigned to a project.  Currently everything delegates to the global resource's values.
  * In the future, some fields such as costs and availability should be overridable on he porject level.
  */
-public class ResourceImpl implements Resource, HasAvailability, IndicatorSource {
+public class ResourceImpl implements Resource, HasAvailability, IndicatorSource, ModelMemento.SharedAcrossDocuments {
 	static final long serialVersionUID = 9485792329492L;
 	private static ResourceImpl UNASSIGNED = null;
 	private static final AssignmentStatusMatcher IN_PROGRESS_MATCHER = new AssignmentStatusMatcher() {
@@ -107,6 +108,11 @@ public class ResourceImpl implements Resource, HasAvailability, IndicatorSource 
 	/**
 	 * @return
 	 */
+	@Override
+	public boolean isSharedAcrossDocuments() {
+		return this == UNASSIGNED;
+	}
+
 	public static Resource getUnassignedInstance() {
 		if (UNASSIGNED == null) {
 			UNASSIGNED = new ResourceImpl((EnterpriseResource) EnterpriseResource.getUnassignedInstance());

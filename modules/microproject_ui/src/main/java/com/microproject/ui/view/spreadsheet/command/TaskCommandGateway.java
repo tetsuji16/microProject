@@ -535,6 +535,7 @@ public final class TaskCommandGateway {
 				return after != before || (after != null && (after.getLag() != lagBefore || after.getDependencyKind() != typeBefore));
 			};
 			CollaborationSession session = project.getCollaborationSession();
+			markApplied.run();
 			try {
 				if (session == null)
 					return operation.apply(service, before);
@@ -551,8 +552,6 @@ public final class TaskCommandGateway {
 				throw new InvalidAssociationException(Messages.format("Message.dependencyTaskLocked", locked.task().getName(), locked.owner()));
 			} catch (CollaborationLockUnavailableException busy) {
 				throw new InvalidAssociationException(Messages.getString("Message.dependencyLockBusy"));
-			} finally {
-				if (changed.getAsBoolean()) markApplied.run();
 			}
 		}, LocalDependencyResult::changed, result -> result);
 	}
@@ -868,7 +867,6 @@ public final class TaskCommandGateway {
 					&& sameAttachedLeafPairs(edit, edit.before, parsed)) {
 				// The normal field setter still owns validation, notifications and the forward write.
 				// For in-place changes only, replace its display-text history with the raw values.
-				progress.markApplied();
 				edit.outline.setFieldValue(edit.field, edit.node, eventSource, text, context, NodeModel.EVENT);
 				var after = edit.currentDependencies();
 				if (!sameOrderedDependencyValues(edit.before, after, true))
@@ -891,7 +889,7 @@ public final class TaskCommandGateway {
 		if (model.getCache().getModel().getDataFactory() instanceof Project project && project.isReadOnly())
 			return new TaskCommandResult(TaskCommandResult.Status.REJECTED, "document-read-only");
 		validateResourceNames(node, field, value);
-		progress.markApplied();
+		// The outline announces the write itself, and knows whether it reaches more than this row.
 		model.getCache().getModel().setFieldValue(field, node, source, value, model.getFieldContext(), NodeModel.NORMAL);
 		return TaskCommandResult.of(TaskCommandResult.Status.CHANGED);
 	}
@@ -1035,7 +1033,7 @@ public final class TaskCommandGateway {
 		if (!(sheet.getModel() instanceof SpreadSheetModel sheetModel) || sheetModel.getCache() == null
 				|| !(sheetModel.getCache().getModel().getDataFactory() instanceof Project project))
 			return new TaskCommandResult(TaskCommandResult.Status.INVALID_INTENT, "task-paste-requires-project-model");
-		return project.runPasteModelCommand(markApplied ->
+		return project.runModelCommand(markApplied ->
 			executePasteInProject(sheet, intent, sheetModel, project, new MutationProgress(markApplied)),
 			result -> result.status() == TaskCommandResult.Status.CHANGED,
 			result -> result.status() == TaskCommandResult.Status.CHANGED ? result
@@ -1339,6 +1337,7 @@ public final class TaskCommandGateway {
 			Project project, MutationProgress progress, Set<Dependency> before, LinkMode mode) throws InvalidAssociationException {
 		EditSupport undoSupport = beginCompoundUndo(project, adjacentLinksToCreate(tasks));
 		boolean changed = false;
+		progress.markApplied();
 		try {
 			// The service validates before writing and restores its dependency graph on failure.
 			if (mode == LinkMode.EXPLICIT_PAIR)
@@ -1347,9 +1346,7 @@ public final class TaskCommandGateway {
 				service.connect(tasks, eventSource, null, project);
 		} finally {
 			// Inspect committed identities, not attempted tasks or the exception type.
-			// This also preserves invalidation if an observer throws after a real commit.
 			changed = tasks.stream().anyMatch(task -> hasNewIncidentDependency(service, task, before));
-			if (changed) progress.markApplied();
 			if (undoSupport != null) undoSupport.endUpdate();
 		}
 		return TaskCommandResult.of(changed ? TaskCommandResult.Status.CHANGED : TaskCommandResult.Status.NO_CHANGE);

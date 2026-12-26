@@ -1,6 +1,6 @@
 # Issue #409 — Revisioned task view updates
 
-State: READY TO CLOSE after the CI of the final slice
+State: CLOSED 2026-12-26 (PR #3394)
 Issue: https://github.com/tetsuji16/microProject/issues/409
 Contract frozen at: 2026-12-12, body and the 2026-12-02, 2026-12-03 and 2026-12-12 follow-ups
 Baseline HEAD: `cd7744141`

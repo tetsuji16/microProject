@@ -57,6 +57,7 @@ import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
 import com.microproject.transaction.MultipleTransaction;
 import com.microproject.util.DateTime;
+import com.microproject.transaction.ModelMemento.CommandState;
 import com.microproject.util.Environment;
 /**
  * The critical path calculation
@@ -70,26 +71,26 @@ public class CriticalPath implements SchedulingAlgorithm {
 	NormalTask finishSentinel;
 	NormalTask startSentinel;
 	Project project;
-	boolean suspendUpdates = false; // flag to suspend updates when multiple objects are treated
-	boolean needsReset = false; // flag to indicate that a reset is pending during suspended updates
-	private final List<Task> deferredTaskOrderRebuild = new ArrayList<>();
-	private final Set<Task> deferredTaskOrderSet = Collections.newSetFromMap(new IdentityHashMap<>());
-	private final Set<Task> deferredDependencyInvalidationSeeds = Collections.newSetFromMap(new IdentityHashMap<>());
+	@CommandState boolean suspendUpdates = false; // flag to suspend updates when multiple objects are treated
+	@CommandState boolean needsReset = false; // flag to indicate that a reset is pending during suspended updates
+	@CommandState private final List<Task> deferredTaskOrderRebuild = new ArrayList<>();
+	@CommandState private final Set<Task> deferredTaskOrderSet = Collections.newSetFromMap(new IdentityHashMap<>());
+	@CommandState private final Set<Task> deferredDependencyInvalidationSeeds = Collections.newSetFromMap(new IdentityHashMap<>());
 	/**
 	 * The single start task named by every calculation request deferred while updates
 	 * are suspended, or null.  {@link #deferredFullCalculation} is set as soon as a
 	 * request names no task or a different task, so the batch falls back to a pass
 	 * from the boundary sentinel.
 	 */
-	private Task deferredCalculationTask = null;
-	private boolean deferredFullCalculation = false;
+	@CommandState private Task deferredCalculationTask = null;
+	@CommandState private boolean deferredFullCalculation = false;
 	private final Map<Task, Dependency> startSentinelDependencyIndex = new IdentityHashMap<>();
 	private final Map<Task, Dependency> finishSentinelDependencyIndex = new IdentityHashMap<>();
 	long earliestStart;
 	long latestFinish;
 	private boolean criticalPathJustChanged = false;
 	private volatile boolean lateDatesDirty;
-	private boolean calculationInProgress;
+	@CommandState private boolean calculationInProgress;
 	private boolean lateDateAffectsCriticalPath;
 	private boolean lateDateHasReverseScheduledTasks;
 	private long lateDateFirstBoundary;

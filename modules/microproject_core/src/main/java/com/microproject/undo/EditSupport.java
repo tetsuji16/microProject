@@ -72,6 +72,41 @@ public final class EditSupport {
 		public java.util.Collection<?> editTargets() {
 			return UndoEditTargets.union(new ArrayList<>(edits));
 		}
+
+		@Override
+		public void undo() {
+			try {
+				super.undo();
+			} catch (RuntimeException | Error failure) {
+				alignChildren(false);
+				throw failure;
+			}
+		}
+
+		@Override
+		public void redo() {
+			try {
+				super.redo();
+			} catch (RuntimeException | Error failure) {
+				alignChildren(true);
+				throw failure;
+			}
+		}
+
+		/** A step that stopped halfway is taken back as one step, so all its edits have to agree. */
+		private void alignChildren(boolean done) {
+			List<UndoableEdit> children = new ArrayList<>(edits);
+			if (!done) java.util.Collections.reverse(children);
+			for (UndoableEdit child : children) {
+				if (child.canUndo() == done) continue;
+				try {
+					if (done) child.redo();
+					else child.undo();
+				} catch (RuntimeException ignored) {
+					// Only the state of the edit matters; the caller restores the model.
+				}
+			}
+		}
 	}
 
 	private static final class GuardedCommandEdit extends CommandEdit implements ReplayPreflight {
