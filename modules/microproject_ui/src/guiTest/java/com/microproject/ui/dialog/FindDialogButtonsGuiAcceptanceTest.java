@@ -52,10 +52,14 @@ class FindDialogButtonsGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Find button acceptance coverage.");
 		Field nameField = Configuration.getFieldFromId("Field.name");
 		java.util.ArrayList<Boolean> directions = new java.util.ArrayList<>();
+		java.util.ArrayList<Boolean> replacements = new java.util.ArrayList<>();
 		Searchable searchable = new Searchable() {
 			@Override public boolean findNext(SearchContext context) {
 				directions.add(context.isForward());
 				return true;
+			}
+			@Override public int replace(SearchContext context, String replacement, boolean all) {
+				replacements.add(all); return 0;
 			}
 			@Override public SearchContext createSearchContext() { return new SearchContext() { }; }
 			@Override public List<Field> getAvailableFields() { return List.of(nameField); }
@@ -111,6 +115,35 @@ class FindDialogButtonsGuiAcceptanceTest {
 				direction == 0 ? List.of(true, false, true) : List.of(true, false, true, false),
 				directions, "Enter must search once using the current direction"));
 		}
+		shiftF4(robot);
+		SwingUtilities.invokeAndWait(() -> assertEquals(List.of(true, false, true, false, false),
+			directions, "Shift+F4 with focused query must invoke find next exactly once"));
+		SwingUtilities.invokeAndWait(() -> {
+			dialog.direction.setSelectedIndex(0);
+			dialog.setReplaceMode(true);
+			dialog.pack();
+		});
+		click(robot, dialog.replaceWith);
+		GuiAcceptanceSupport.await(() -> dialog.replaceWith.isFocusOwner(),
+			"Replace field must own focus before Shift+F4");
+		shiftF4(robot);
+		SwingUtilities.invokeAndWait(() -> assertEquals(List.of(true, false, true, false, false, true),
+			directions, "Shift+F4 in Replace mode must find next, not replace"));
+		SwingUtilities.invokeAndWait(() -> assertEquals(List.of(), replacements,
+			"Shift+F4 must not modify matched values"));
+		SwingUtilities.invokeAndWait(() -> dialog.search.setText(""));
+		click(robot, dialog.search);
+		shiftF4(robot);
+		SwingUtilities.invokeAndWait(() -> assertEquals(6, directions.size(),
+			"An empty query must not invoke Find Next"));
+	}
+
+	private static void shiftF4(Robot robot) {
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_F4);
+		robot.keyRelease(KeyEvent.VK_F4);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		robot.waitForIdle();
 	}
 
 	private static void click(Robot robot, java.awt.Component component) throws Exception {
