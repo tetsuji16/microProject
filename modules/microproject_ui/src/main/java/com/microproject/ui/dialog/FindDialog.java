@@ -25,9 +25,12 @@ package com.microproject.ui.dialog;
 
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Collection;
 
+import javax.swing.AbstractAction;
 import javax.swing.ComboBoxModel;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
@@ -36,6 +39,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
@@ -278,8 +282,21 @@ public final class FindDialog extends AbstractDialog implements ObjectEvent.List
 	@Override
 	public void pack() {
 		super.pack();
-		if (next != null)
+		if (next != null) {
 			getRootPane().setDefaultButton(next);
+			// Project desktop: Shift+F4 is scoped to the open Find dialog.
+			// Reuse the Find Next button so disabled/empty-query and Replace
+			// mode behave exactly like clicking it, never like Replace.
+			var root = getRootPane();
+			root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+				KeyStroke.getKeyStroke(KeyEvent.VK_F4, InputEvent.SHIFT_DOWN_MASK), "findNext");
+			root.getActionMap().put("findNext", new AbstractAction() {
+				@Override public void actionPerformed(ActionEvent event) {
+					if (isShowing() && next.isEnabled())
+						next.doClick(0);
+				}
+			});
+		}
 	}
 
 	@Override

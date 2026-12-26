@@ -843,6 +843,21 @@ class ReportChartRibbonGuiAcceptanceTest {
 		click(robot, screenBounds(namedShown(find, "findDialogFindNext")));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet().getSelectedNodes().contains(a.getTaskModel().search(aSecond))),
 				"Find must select the rendered lower row from this document");
+		// Find Next by keyboard must advance the same live search to the
+		// second matching task, rather than just invoking a mock command.
+		var firstFind = find;
+		var queryField = onEdt(() -> com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(firstFind).stream()
+				.filter(c -> c instanceof javax.swing.JTextField && c.isShowing() && c.getName() == null)
+				.map(javax.swing.JTextField.class::cast).findFirst().orElseThrow());
+		click(robot, screenBounds(queryField));
+		GuiAcceptanceSupport.await(() -> onEdt(queryField::isFocusOwner), "Find query must own focus");
+		robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+		try { key(robot, java.awt.event.KeyEvent.VK_F4); }
+		finally { robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT); }
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveSpreadSheet().getSelectedNodes().contains(a.getTaskModel().search(nextMatch))
+				&& !frame.getActiveSpreadSheet().getSelectedNodes().contains(a.getTaskModel().search(aSecond))
+				&& manager.getCurrentFrame() == frame && firstFind.isShowing()),
+				"Shift+F4 must select the next distinct matching task in the same document");
 		click(robot, screenBounds(namedShown(find, "findDialogClose")));
 		click(robot, taskCell(frame, aFirst));
 		shortcut(robot, java.awt.event.KeyEvent.VK_G);
