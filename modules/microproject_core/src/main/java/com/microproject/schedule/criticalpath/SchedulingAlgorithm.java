@@ -25,7 +25,6 @@ package com.microproject.schedule.criticalpath;
 
 import com.microproject.document.Document;
 import com.microproject.document.ObjectEvent;
-import com.microproject.field.AlgorithmFieldUpdater;
 import com.microproject.model.task.Task;
 import com.microproject.transaction.MultipleTransaction;
 /**
@@ -75,7 +74,6 @@ public interface SchedulingAlgorithm extends ObjectEvent.Listener, HasSentinels,
 	public void addSubproject(Task subproject);
 	public void initEarliestAndLatest();
 	public void setEarliestAndLatest(long earliest, long latest);
-	AlgorithmFieldUpdater getFieldUpdater();
 
 	/**
 	 * Recomputes the project end from the finish sentinel after task schedules have been

@@ -66,7 +66,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	// The task-order list and calculation context share this monitor. Keep every entry point that
 	// mutates either one synchronized with deferred late-date reads and scheduling passes.
 	PredecessorTaskList predecessorTaskList = new PredecessorTaskList(this);
-	private CriticalPathFields fieldUpdater = null;
+	private final Set<Field> inputFields;
 	NormalTask finishSentinel;
 	NormalTask startSentinel;
 	Project project;
@@ -109,7 +109,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 	public CriticalPath(Project project) {
 		this.project = project;
 		project.setSchedulingAlgorithm(this); 
-		fieldUpdater = CriticalPathFields.getInstance(this,project);
+		inputFields = CriticalPathFields.inputFields();
 
 		startSentinel = new NormalTask(true,project); //local
 		startSentinel.setDuration(0);
@@ -738,7 +738,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 			} else if (objectEvent.isUpdate()) {
 				task = changedTask;
 				Field field = objectEvent.getField();
-				if (field != null && !fieldUpdater.inputContains(field))
+				if (field != null && !inputFields.contains(field))
 					return;
 				if (field == getConstraintTypeField()) {
 					reset();
@@ -798,7 +798,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 					return;
 			}
 			Field field = objectEvent.getField();
-			if (field != null && fieldUpdater.inputContains(field))
+			if (field != null && inputFields.contains(field))
 				calculate(true,null);
 		}
 	}
@@ -1043,9 +1043,6 @@ public class CriticalPath implements SchedulingAlgorithm {
 	}
 	public boolean isCriticalPathJustChanged() {
 		return criticalPathJustChanged;
-	}
-	public CriticalPathFields getFieldUpdater() {
-		return fieldUpdater;
 	}
 	public void setEarliestAndLatest(long earliest, long latest) {
 		this.earliestStart = earliest;
