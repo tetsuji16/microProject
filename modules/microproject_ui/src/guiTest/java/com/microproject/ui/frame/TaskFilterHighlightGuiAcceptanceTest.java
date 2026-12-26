@@ -35,7 +35,6 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.node.transform.TransformList;
-import com.microproject.node.transform.ViewConfiguration;
 import com.microproject.node.transform.ViewTransformer;
 import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
@@ -67,8 +66,6 @@ class TaskFilterHighlightGuiAcceptanceTest {
 		NormalTask b = task(project, "B open", 0.0d);
 		NormalTask c = task(project, "C done", 1.0d);
 		project.recalculate();
-		ViewTransformer shared = ViewConfiguration.getView("Gantt").getTransform();
-		String previousFilter = shared.getUserFilterId();
 		try (var window = GuiProjectWindow.open(project)) {
 			Robot robot = window.robot();
 			onEdt(() -> {
@@ -210,10 +207,6 @@ class TaskFilterHighlightGuiAcceptanceTest {
 			java.util.Map<String, String> mpoAfter = mpoEntries(project, files.resolve("after.mpo"));
 			assertEquals(mpoSettled, mpoAfter, "the saved MPO content must be identical with and without a highlight: "
 				+ differences(mpoSettled, mpoAfter));
-		} finally {
-			shared.setHighlightFilterId(ViewTransformer.FILTER_NONE_ID);
-			shared.setUserFilterId(previousFilter);
-			shared.setTaskSortSpec(TaskSortSpec.outlineDefault());
 		}
 	}
 

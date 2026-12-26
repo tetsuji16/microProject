@@ -70,7 +70,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
     protected boolean showProjectSummaryTask = false;
 
     public NodeCacheTransformer(String viewName,ReferenceNodeModelCache refCache,Consumer<Object> transformerClosure){
-        this(viewName, refCache, transformerClosure, ViewConfiguration.getView(viewName));
+        this(viewName, refCache, transformerClosure, ViewConfiguration.createLocalView(viewName));
     }
 
     public NodeCacheTransformer(String viewName, ReferenceNodeModelCache refCache,
@@ -109,6 +109,11 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
 
 	public ViewTransformer getTransformer() {
 		return transformer;
+	}
+
+	/** The filter, sort and group of this one view; another window with the same view has its own. */
+	public ViewConfiguration getViewConfiguration() {
+		return view;
 	}
 
 	public boolean isFlatTaskSort() {

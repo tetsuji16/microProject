@@ -157,7 +157,7 @@ class ResourceViewWorkspaceRestoreTest {
 				CommonSpreadSheet.Workspace savedSheet = (CommonSpreadSheet.Workspace) saved.getSpreadSheet();
 				assertEquals(anchorId, savedSheet.getScrollAnchorResourceId());
 				assertEquals(3, savedSheet.getScrollAnchorResourceOffset());
-				resetSharedSorter(target.view);
+				resetSorter(target.view);
 				assertEquals(defaultAnchorRow, rowOf(targetSheet, anchorId),
 						"Restoring into a fresh application's projection must not inherit the saved sort");
 
@@ -193,7 +193,7 @@ class ResourceViewWorkspaceRestoreTest {
 				viewport.setViewPosition(new Point(0, pixel));
 				sheet.setRowSelectionInterval(row, row);
 				ResourceView.Workspace saved = (ResourceView.Workspace) source.view.createWorkspace(SavableToWorkspace.PERSIST);
-				resetSharedSorter(target.view);
+				resetSorter(target.view);
 
 				target.view.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
 
@@ -211,15 +211,17 @@ class ResourceViewWorkspaceRestoreTest {
 		long anchorId = 910004L; // Delta close to the bottom in descending order.
 		try (Fixture source = Fixture.create(); Fixture target = Fixture.create()) {
 			SwingUtilities.invokeAndWait(() -> {
+				SpreadSheet sheet = source.view.getSpreadSheet();
+				// A sorted sheet shows no blank rows, so both views get their height with the sort on.
+				assertTrue(source.view.applySortOrder("Field.name", false));
+				assertTrue(target.view.applySortOrder("Field.name", false));
 				JViewport viewport = layoutViewport(source.view, 64);
 				JViewport targetViewport = layoutViewport(target.view, 180);
-				SpreadSheet sheet = source.view.getSpreadSheet();
-				assertTrue(source.view.applySortOrder("Field.name", false));
 				int savedY = positionAt(sheet, rowOf(sheet, anchorId), 3);
 				viewport.setViewPosition(new Point(0, savedY));
 				assertEquals(savedY, viewport.getViewPosition().y);
 				ResourceView.Workspace saved = (ResourceView.Workspace) source.view.createWorkspace(SavableToWorkspace.PERSIST);
-				resetSharedSorter(target.view);
+				resetSorter(target.view);
 
 				target.view.restoreWorkspace(saved, SavableToWorkspace.PERSIST);
 
@@ -230,9 +232,7 @@ class ResourceViewWorkspaceRestoreTest {
 		}
 	}
 
-	private static void resetSharedSorter(ResourceView target) {
-		// The transformer is shared across Resource Views in the same JVM. Reset it
-		// to the new-process default only after the source's sorted workspace is saved.
+	private static void resetSorter(ResourceView target) {
 		((ViewNodeModelCache) target.getCache()).getViewTransformer().setUserSorter(null);
 	}
 

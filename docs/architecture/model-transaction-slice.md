@@ -146,9 +146,12 @@ remains pending rather than inferred from these module tests.
 
   `CommandRollbackTest` runs 15 kinds of edits through a refused later step, a failed calculation and a
   failed Undo and Redo.
-- #411: value-only projections for the renderer were dropped on 2026-12-26. Edits and painting run on the
-  event thread, and the table and the Gantt install one revision together (#409), so a second copy of the
-  values would add state without removing a failure. What remains is that every view owns its filter, sort
-  and group; see the issue.
+- #411: every view owns its filter, sort, group and summary display (2026-12-26). `NodeCacheTransformer`
+  creates the settings with `ViewConfiguration.createLocalView`, and `DocumentFrame.topTransformConfiguration`
+  is the one place that tells the ribbon and the combo boxes which settings the active top view has. Opening
+  or activating a document writes nothing into them, and the ribbon of another window keeps its own label.
+  Value-only projections for the renderer were dropped on 2026-12-26: edits and painting run on the event
+  thread, and the table and the Gantt install one revision together (#409), so a second copy of the values
+  would add state without removing a failure. The shapes of the Gantt belong to the view already.
 - #403 remains the parent gate and still requires legacy-path removal and
   independent two-window verification after its child contracts are met.

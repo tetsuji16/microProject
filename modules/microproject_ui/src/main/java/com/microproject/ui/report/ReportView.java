@@ -179,7 +179,6 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
         }
 		int collectionType = reportDefinition.getCollectionType();
         viewName = DataSourceProvider.getViewName(collectionType);
-        documentFrame.setComboBoxesViewName(viewName); 
 
         NodeModel model = null;
         PredicatedNodeFilterIterator iterator;
@@ -212,6 +211,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 			viewer.setZoomRatio(ReportViewer.clampZoomRatio(zoomToApply.floatValue()));
 			pendingZoomRatio = null;
 		}
+		documentFrame.bindTransformControls();
 		// add new listener
 		if (cache != null) {
 		    cache.addNodeModelListener(this);
