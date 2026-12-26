@@ -15,17 +15,40 @@ jobs:
       matrix:
         include:
           - label: Information-pane-existing-name-route
-            source: 1962eb327011cfa41e8a734964fd990e532017e7
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
             filter: com.microproject.ui.frame.CellWrapGuiAcceptanceTest.informationPaneFollowsTaskAndCommitsOneUndoableName
+            exact_name: com.microproject.ui.frame.CellWrapGuiAcceptanceTest.informationPaneFollowsTaskAndCommitsOneUndoableName(Path)
             count: 1
           - label: Information-pane-dirty-view-transition
-            source: 1962eb327011cfa41e8a734964fd990e532017e7
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
             filter: com.microproject.ui.frame.CellWrapGuiAcceptanceTest.informationPaneResolvesDraftBeforeSharedGanttPresentationChanges
+            exact_name: ""
             count: 1
           - label: Information-pane-yearless-interaction
-            source: 1962eb327011cfa41e8a734964fd990e532017e7
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
             filter: com.microproject.ui.view.spreadsheet.common.YearlessDateEntryFullWindowGuiAcceptanceTest
+            exact_name: ""
             count: 2
+          - label: Tab-editor-physical
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
+            filter: com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.physicalEditorTabCommitsAndMovesWithinRowButNotDuringComposition
+            exact_name: ""
+            count: 1
+          - label: Information-checkbox-physical
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
+            filter: com.microproject.ui.ribbon.InformationCheckboxGuiAcceptanceTest
+            exact_name: ""
+            count: 3
+          - label: Find-real-document
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
+            filter: com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument
+            exact_name: ""
+            count: 1
+          - label: Task-information-constraint-history
+            source: b4981506ef9de51a74d720c4a5744434ab2afbfd
+            filter: com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.advancedConstraintTypePhysicalRouteUndoRedoAndMpoRecomputesFsSuccessor
+            exact_name: ""
+            count: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -66,13 +89,14 @@ jobs:
         env:
           TEST_FILTER: ${{ matrix.filter }}
           EXPECTED_COUNT: ${{ matrix.count }}
+          EXPECTED_EXACT_NAME: ${{ matrix.exact_name }}
         run: |
           $cases = @()
           Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -File | ForEach-Object {
             [xml]$report = Get-Content -LiteralPath $_.FullName
             $cases += @($report.testsuite.testcase)
           }
-          $matched = @($cases | Where-Object { $_.classname -eq $env:TEST_FILTER -or "$($_.classname).$($_.name)" -eq $env:TEST_FILTER -or "$($_.classname).$($_.name)" -eq "$env:TEST_FILTER()" })
+          $matched = @($cases | Where-Object { if ($env:EXPECTED_EXACT_NAME) { "$($_.classname).$($_.name)" -ceq $env:EXPECTED_EXACT_NAME } else { $_.classname -ceq $env:TEST_FILTER -or "$($_.classname).$($_.name)" -ceq $env:TEST_FILTER -or "$($_.classname).$($_.name)" -ceq "$env:TEST_FILTER()" } })
           if ($matched.Count -ne [int]$env:EXPECTED_COUNT -or @($matched | Where-Object { $_.failure -or $_.error -or $_.skipped }).Count -ne 0) {
             throw "Named physical regression did not pass with expected count: $env:TEST_FILTER; count=$($matched.Count)"
           }
