@@ -29,7 +29,7 @@ delegate to through `putCtrlAccel` / `putShortcut`.
 
 ## Conformance table
 
-Implemented in `GraphicManager.applyMicrosoftShortcuts(InputMap, ActionMap)` (root-pane,
+Implemented in `DocumentShortcuts.install(InputMap, ActionMap)` (root-pane,
 `WHEN_IN_FOCUSED_WINDOW`), which every caller reaches through `putCtrlAccel` / `putShortcut`.
 "Maps to" names the existing handler/action that already exists in the codebase, so no new
 command logic was needed — only global wiring. This is the **single** shortcut layer; the

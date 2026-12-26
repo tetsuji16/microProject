@@ -50,7 +50,7 @@ that triggers on both edges cannot open two menus.
 
 | Scope | Owner | Mechanism |
 |---|---|---|
-| Document window shortcuts | `frame/GraphicManager.java` (`applyMicrosoftShortcuts`, reached through `installDocumentShortcuts`) | document root pane `WHEN_IN_FOCUSED_WINDOW` |
+| Document window shortcuts | `frame/DocumentShortcuts.java` (`install`, reached through `GraphicManager.installDocumentShortcuts`) | document root pane `WHEN_IN_FOCUSED_WINDOW` |
 | Ribbon Alt access keys | `ribbon/ModernRibbonPanel.java` (`installTabAccessKeys` / `uninstallTabAccessKeys`) | same root pane, paired install/uninstall, Alt chords only |
 | Spreadsheet local editing | `view/spreadsheet/SpreadSheet.java` (`installClipboardPasteBindings`) | `WHEN_FOCUSED`, only the chords the root pane does not own |
 | Spreadsheet duplicate removal | `view/spreadsheet/common/CommonSpreadSheet.java` (`removeRootPaneShortcutDuplicates`, `removeAncestorShortcut`) | deletes ETable's own F2/Ctrl+C/V/Escape/outline copies so the root pane stays the only owner |
