@@ -1033,8 +1033,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		traceUi("task-information.dialog requested taskId=" + task.getId()
 			+ " existingDialog=" + (informationDialogCoordinator.hasTaskDialog())
 			+ " notes=" + notes + " resourcesTab=" + resourcesTab);
-		informationDialogCoordinator.showTask(getFrame(), getCurrentFrame(), task, notes, resourcesTab);
-		boolean visible = informationDialogCoordinator.isTaskDialogVisible();
+		boolean visible = informationDialogCoordinator.showTask(getFrame(), getCurrentFrame(), task, notes, resourcesTab);
 		if (visible) {
 			traceUi("task-information.dialog visible taskId=" + task.getId());
 		}

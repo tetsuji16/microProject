@@ -68,4 +68,59 @@ class ResourceInformationTextDraftsTest {
 		p.getUndoController().undo();assertEquals("Old",a.getName());assertEquals("",a.getInitials(),"Undo restores the blank initials");
 		p.getUndoController().redo();assertEquals("Zeta",a.getName());assertEquals("Z",a.getInitials());
 	}
+
+    @Test void checkboxDraftsPreserveUnrelatedHistoryAndApplyMultipleFieldsOnce() throws Exception {
+        var p=project(); var task=p.createScriptedTask();var peer=p.createScriptedTask(); peer.setName("Other");
+        var h=p.getUndoController();h.discardAllEdits();p.setDirty(false);p.setGroupDirty(false);
+        var drafts=new ResourceInformationTextDrafts();
+        var effort=Configuration.getFieldFromId("Field.effortDriven");
+        var ignore=Configuration.getFieldFromId("Field.ignoreResourceCalendar");
+        var ref=new com.microproject.ui.dialog.util.FieldComponentMap(task);
+        var original=(Boolean)effort.getValue(ref,null);
+        var calendar=(Boolean)ignore.getValue(ref,null);
+        assertTrue(drafts.stage(task,effort,null,original,!original));
+        assertFalse(p.needsSaving());assertFalse(h.canUndo());assertEquals(original,effort.getValue(ref,null));
+        var outline=p.getTaskOutline();
+        outline.setFieldValue(Configuration.getFieldFromId("Field.name"),outline.search(peer),this,"New peer",null,com.microproject.node.model.NodeModel.NORMAL);
+        drafts.clear();
+        assertEquals(original,effort.getValue(ref,null));assertEquals("New peer",peer.getName());
+        h.undo();assertEquals("Other",peer.getName());assertFalse(h.canUndo());
+        assertTrue(drafts.stage(task,effort,null,original,!original));assertTrue(drafts.stage(task,ignore,null,calendar,!calendar));
+        assertFalse(drafts.accept(peer,this,()->true));assertFalse(drafts.accept(task,this,()->false));assertFalse(h.canUndo());
+        assertTrue(drafts.accept(task,this,()->true));assertEquals(!original,effort.getValue(ref,null));assertEquals(!calendar,ignore.getValue(ref,null));
+        h.undo();assertFalse(h.canUndo());assertEquals(original,effort.getValue(ref,null));assertEquals(calendar,ignore.getValue(ref,null));
+        h.redo();assertEquals(!original,effort.getValue(ref,null));assertEquals(!calendar,ignore.getValue(ref,null));
+    }
+    @Test void genericAndResourceTextShareOneAcceptanceAndOneUndo() throws Exception {
+        var p=project();var person=p.getResourcePool().createScriptedResource();person.setNotes("before");var h=p.getUndoController();
+        var generic=Configuration.getFieldFromId("Field.generic");var notes=Configuration.getFieldFromId("Field.notes");
+        var ref=new com.microproject.ui.dialog.util.FieldComponentMap(person);var original=(Boolean)generic.getValue(ref,null);
+        var draft=new ResourceInformationTextDrafts();h.discardAllEdits();p.setDirty(false);p.setGroupDirty(false);
+        assertTrue(draft.stage(person,generic,null,original,!original));assertTrue(draft.stage(person,notes,null,"before","after"));
+        assertEquals(original,generic.getValue(ref,null));assertEquals("before",person.getNotes());assertFalse(p.needsSaving());
+        assertTrue(draft.accept(person,this,()->true));assertEquals(!original,generic.getValue(ref,null));assertEquals("after",person.getNotes());
+        h.undo();assertEquals(original,generic.getValue(ref,null));assertEquals("before",person.getNotes());assertFalse(h.canUndo());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void mixedTaskHistoryDoesNotAbsorbAPeerOrSplitTheAcceptedFlagBatch(boolean interleave) throws Exception {
+        var p=project();var task=p.createScriptedTask();task.setName("A");var peer=p.createScriptedTask();peer.setName("B");
+        var outline=p.getTaskOutline();var h=p.getUndoController();h.discardAllEdits();
+        Object owner=new Object();var outer=h.beginSession(owner);
+        var name=Configuration.getFieldFromId("Field.name");var effort=Configuration.getFieldFromId("Field.effortDriven");
+        var ignore=Configuration.getFieldFromId("Field.ignoreResourceCalendar");var ref=new com.microproject.ui.dialog.util.FieldComponentMap(task);
+        boolean e=(Boolean)effort.getValue(ref,null), c=(Boolean)ignore.getValue(ref,null);
+        com.microproject.undo.UndoController.enterDialogEditScope(owner);
+        try { outline.setFieldValue(name,outline.search(task),this,"Live A",null,com.microproject.node.model.NodeModel.NORMAL); }
+        finally {com.microproject.undo.UndoController.exitDialogEditScope();}
+        if(interleave) outline.setFieldValue(name,outline.search(peer),this,"Peer B",null,com.microproject.node.model.NodeModel.NORMAL);
+        var drafts=new ResourceInformationTextDrafts();
+        drafts.stage(task,effort,null,e,!e);drafts.stage(task,ignore,null,c,!c);
+        assertTrue(drafts.accept(task,owner,()->true,outer));outer.commit();
+        h.undo();assertEquals(e,effort.getValue(ref,null));assertEquals(c,ignore.getValue(ref,null));
+        assertEquals(interleave?"Peer B":"B",peer.getName());
+        assertEquals(interleave?"Live A":"A",task.getName());
+        if(interleave){h.undo();assertEquals("B",peer.getName());h.undo();assertEquals("A",task.getName());}
+        assertFalse(h.canUndo());
+    }
 }

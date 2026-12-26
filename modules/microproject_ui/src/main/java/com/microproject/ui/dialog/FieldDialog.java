@@ -155,6 +155,8 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 		}
 	}
 
+	final UndoController.Session currentEditSession() { return editSession; }
+
 	protected boolean hasEditSession() {
 		return editSession != null;
 	}
