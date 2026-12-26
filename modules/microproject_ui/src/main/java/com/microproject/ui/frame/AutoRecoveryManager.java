@@ -55,6 +55,8 @@ import javax.swing.Timer;
 
 import com.microproject.ui.shell.AutoSaveControl;
 import com.microproject.application.AutoRecoveryStore;
+import com.microproject.application.ProjectLoadWorkflow;
+import com.microproject.session.LoadOptions;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
@@ -719,5 +721,23 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			savesInProgress.remove(projectId);
 			publicationLock.notifyAll();
 		}
+	}
+	/** Complete each snapshot load once, even when initialization fails. */
+	static void loadRecoveryDocument(AutoRecoveryStore.Entry entry, String userKey,
+			java.util.function.Consumer<LoadOptions> load, java.util.function.Consumer<Project> initialize,
+			java.util.function.Consumer<Project> completed) {
+		LoadOptions options = ProjectLoadWorkflow.prepareRecoveryLoad(entry.snapshot(), userKey);
+		java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
+		options.setEndSwingClosure(result -> {
+			if (!delivered.compareAndSet(false, true)) return;
+			Project loaded = null;
+			try {
+				loaded = ProjectLoadWorkflow.initializeRecovery((Project) result, entry.originalFileName(), initialize);
+			} catch (RuntimeException ex) {
+				LOGGER.log(Level.WARNING, "Could not initialize recovered project", ex);
+			}
+			completed.accept(loaded);
+		});
+		load.accept(options);
 	}
 }
