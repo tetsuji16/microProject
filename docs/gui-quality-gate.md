@@ -348,7 +348,22 @@ them.  In particular:
   English at 100%. Broader `full` audits retain Japanese and English at 100%
   and 125%. 150% is not part of GUI acceptance: the hosted runner's
   1024x768 display leaves 683x512 at 150%, which cannot hold every scaled
-  control on screen (#1629). Those additional scale legs remain useful audit evidence but
+  control on screen (#1629). The optional focused ribbon matrix (#3500) can attempt
+  all six JA/EN x 100/125/150% combinations on an exact PR head: add the fixed
+  `keytip-matrix` or `task-form-matrix` label (or both), or place the matching
+  literal marker `<!-- ribbon-matrix:keytip -->` or `<!-- ribbon-matrix:task-form -->`
+  in the PR body before opening it or pushing its next head. Body-only edits do
+  not start new runs. Only same-repository PRs are eligible. The Task Form opt-in is
+  reserved for a PR that contains `TaskFormFormatGuiAcceptanceTest`; if that
+  class is absent, the targeted leg fails explicitly. The KeyTip label can run
+  against the existing KeyTip class independently. Without either opt-in no
+  matrix runners start. Only the corresponding existing GUI test class methods
+  run; fresh named XML receipts must report every selected method with zero
+  failures, errors or skips. Artifacts record the requested and actual Java UI
+  scale, screen bounds, and focus/window evidence. The workflow does not change
+  display resolution, resize the test desktop, retry or waive failed 150% legs.
+  A failed or unexecuted condition remains missing/failed evidence, not native MSP
+  compatibility. Those additional scale legs remain useful audit evidence but
   are not stable-release evidence requirements. A required leg that is missing
   is a gate failure, not a pass. A mutually exclusive scale Assumption is
   acceptable only when the same case is executed and passes in its designated

@@ -187,6 +187,19 @@ public final class GuiProjectWindow implements AutoCloseable {
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
+		if (Boolean.getBoolean("microproject.gui.focusedRibbonMatrix"))
+			SwingUtilities.invokeAndWait(() -> recordFocusedRibbonWindow("activate"));
+	}
+
+	/** Record actual focus and geometry, not only requested scale or runner dimensions. */
+	private void recordFocusedRibbonWindow(String stage) {
+		var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		var configuration = window.getGraphicsConfiguration();
+		System.out.println("focused-ribbon " + stage + ": active=" + window.isActive()
+			+ ", focusOwner=" + (focus == null ? "none" : focus.getClass().getName())
+			+ ", focusInWindow=" + (focus != null && SwingUtilities.isDescendingFrom(focus, window))
+			+ ", windowBounds=" + window.getBounds() + ", screenBounds=" + configuration.getBounds()
+			+ ", actualTransform=" + configuration.getDefaultTransform());
 	}
 
 	private boolean coveredByAnotherWindowUnchecked(java.awt.Point point) {
@@ -222,6 +235,7 @@ public final class GuiProjectWindow implements AutoCloseable {
 	public void close() throws Exception {
 		try {
 			SwingUtilities.invokeAndWait(() -> {
+				if (Boolean.getBoolean("microproject.gui.focusedRibbonMatrix")) recordFocusedRibbonWindow("close");
 				for (Window candidate : Window.getWindows()) {
 					if (candidate != window && candidate.isShowing() && (candidate instanceof Dialog || candidate instanceof Frame)) {
 						candidate.dispose();
