@@ -107,6 +107,29 @@ class PopupDialogSupportTest {
 		assertEquals(no, optionPane.getValue());
 	}
 
+	@Test
+	void defaultButtonAndMnemonicShareOneActionAndReleaseTheOldPane() {
+		JRootPane root = new JRootPane();
+		JButton no = new JButton("No");
+		no.setMnemonic(KeyEvent.VK_N);
+		root.setDefaultButton(no);
+		Object[] options = { no };
+		JOptionPane old = new JOptionPane();
+		int baseline = no.getActionListeners().length;
+		var detach = PopupDialogSupport.bindOptionButtons(old, options);
+		PopupDialogSupport.bindConfirmationMnemonics(root, options);
+		invoke(root, KeyEvent.VK_N);
+		assertEquals(no, old.getValue());
+		detach.run();
+		assertEquals(baseline, no.getActionListeners().length);
+		old.setValue(JOptionPane.UNINITIALIZED_VALUE);
+		JOptionPane current = new JOptionPane();
+		PopupDialogSupport.bindOptionButtons(current, options);
+		root.getDefaultButton().doClick(0);
+		assertEquals(no, current.getValue());
+		assertEquals(JOptionPane.UNINITIALIZED_VALUE, old.getValue());
+	}
+
 	private static JButton button(int mnemonic, AtomicBoolean clicked) {
 		JButton button = new JButton();
 		button.setMnemonic(mnemonic);
