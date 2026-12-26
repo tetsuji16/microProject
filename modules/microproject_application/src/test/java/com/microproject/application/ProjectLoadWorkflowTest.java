@@ -27,13 +27,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
@@ -43,10 +48,58 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.session.LocalSession;
 import com.microproject.session.LoadOptions;
+import com.microproject.util.OpenProjectFileIdentity;
 
 class ProjectLoadWorkflowTest {
 	@TempDir
 	Path temporaryDirectory;
+
+	@Test
+	void rejectsMissingAndCorruptArchivesBeforeAnySessionAccess() throws IOException {
+		Path path = temporaryDirectory.resolve("bad.mpo");
+		for (var cause : List.of(NoSuchFileException.class, ZipException.class)) {
+			var result = ProjectLoadWorkflow.prepareStandaloneOpen(path.toString(), null, false,
+					() -> fail("looked up user"), (name, identity) -> fail("registered invalid file"));
+			assertInstanceOf(cause, assertInstanceOf(ProjectLoadWorkflow.Rejected.class, result).cause());
+			Files.writeString(path, "not an archive");
+		}
+	}
+
+	@Test
+	void registersOnceWithTheOriginalSelectionAfterResolvingTheUser() throws IOException {
+		for (String name : List.of("file.mpo", "file.mpp", "file.pod")) {
+			Path path = temporaryDirectory.resolve(name);
+			try (var zip = new ZipOutputStream(Files.newOutputStream(path))) {
+				zip.putNextEntry(new ZipEntry("content.xml"));
+			}
+			String file = path.toString();
+			var selected = OpenProjectFileIdentity.capture(file);
+			for (boolean explicit : new boolean[] { false, true }) {
+				List<String> calls = new ArrayList<>();
+				var result = ProjectLoadWorkflow.prepareStandaloneOpen(file, selected, explicit,
+						() -> { calls.add("user"); return "alice"; }, (registered, identity) -> {
+							calls.add("register");
+							assertEquals(file, registered);
+							assertSame(selected, identity);
+							return 42L;
+						});
+				var options = assertInstanceOf(ProjectLoadWorkflow.Prepared.class, result).options();
+				assertEquals(List.of("user", "register"), calls);
+				assertSame(selected, options.getRequestedFileIdentity());
+				assertEquals(42L, options.getId());
+				assertEquals(explicit, options.isExplicitFileChooserOpen());
+				assertEquals(ProjectFilePolicies.resolveLoadImporter(file), options.getImporter());
+			}
+		}
+	}
+
+	@Test
+	void registrationErrorsAreNotArchiveRejections() {
+		var failure = new IllegalStateException("session unavailable");
+		assertSame(failure, assertThrows(IllegalStateException.class, () ->
+				ProjectLoadWorkflow.prepareStandaloneOpen("file.xml", null, false, () -> "alice",
+						(name, identity) -> { throw failure; })));
+	}
 
 	@Test
 	void preparesLoadOptionsForMpoCollaborationFile() {
