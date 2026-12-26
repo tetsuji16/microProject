@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.StringTokenizer;
 
+import com.microproject.node.transform.filtering.BaseFilter;
 import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.ResourceInTeamFilter;
 import com.microproject.node.transform.grouping.NodeGrouper;
@@ -368,6 +369,8 @@ public class ViewTransformer{
         hideSummaryTasks = other.hideSummaryTasks;
         if (getHiddenFilter() instanceof ResourceInTeamFilter team && other.getHiddenFilter() instanceof ResourceInTeamFilter shown)
             team.setFilterTeam(shown.isFilterTeam());
+        if (getHiddenFilter() instanceof BaseFilter && other.getHiddenFilter() instanceof BaseFilter)
+            setAssignmentRows(other.hasAssignmentRows());
         fireTransformerChanged(this);
     }
 
@@ -414,6 +417,15 @@ public class ViewTransformer{
        	if (!isShowAssignments(getHiddenGrouper())) return false;
        	if (!isShowAssignments(getUserGrouper())) return false;
     	return true;
+    }
+    /** The assignments switch of this view alone, below its tasks in the Gantt chart. */
+    public boolean hasAssignmentRows() {
+        return getHiddenFilter() != null && isShowAssignments(getHiddenFilter());
+    }
+    public void setAssignmentRows(boolean shown) {
+        if (getHiddenFilter() == null || hasAssignmentRows() == shown) return;
+        getHiddenFilter().setShowAssignments(shown);
+        fireTransformerChanged(this);
     }
     private boolean isShowAssignments(CommonTransform t){return (t==null)?true:t.isShowAssignments();}
 

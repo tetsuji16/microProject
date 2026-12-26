@@ -13,6 +13,8 @@ import javax.print.PrintService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.Task;
 import com.microproject.node.Node;
@@ -62,6 +64,27 @@ class PrintedProjectionTest {
 	}
 
 	@Test
+	void thePrintoutShowsTheAssignmentRowsOfTheChart() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("A1")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				Resource resource = fx.project.getResourcePool().createScriptedResource();
+				resource.setName("Worker");
+				AssignmentService.getInstance().newAssignment(fx.task(0), resource, 1D, 0L, this);
+				NodeModelCache chart = fx.frame.getGanttView().getCache();
+				assertEquals(List.of("A1"), names(chart));
+				fx.frame.getGanttView().getViewConfiguration().getTransform().setAssignmentRows(true);
+				assertEquals(List.of("A1", "Worker"), names(chart));
+				var document = PrintDocumentFactory.getInstance().createDocument(fx.frame, false, true, new PrintService[0], null);
+				try {
+					assertEquals(List.of("A1", "Worker"), names(document.getRenderer().getParams().getCache()));
+				} finally {
+					document.cleanUp();
+				}
+			});
+		}
+	}
+
+	@Test
 	void thePrintoutHidesTheSummaryTasksThatTheDiagramHides() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("Phase", "Step 1", "Step 2")) {
 			HeadlessDocumentFixture.onEdt(() -> {
@@ -89,6 +112,7 @@ class PrintedProjectionTest {
 			Object row = i.next().getNode().getImpl();
 			if (row instanceof Resource resource) names.add(resource.getName());
 			else if (row instanceof Task task) names.add(task.getName());
+			else if (row instanceof Assignment assignment) names.add(assignment.getResource().getName());
 		}
 		return names;
 	}

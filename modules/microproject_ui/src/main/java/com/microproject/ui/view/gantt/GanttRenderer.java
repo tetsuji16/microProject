@@ -80,8 +80,7 @@ import com.microproject.view.configuration.GanttBarFormatOverrides;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.view.configuration.TexturedShape;
 import com.microproject.view.configuration.shape.PredefinedPaint;
-import com.microproject.node.transform.TransformList;
-import com.microproject.node.transform.CommonTransform;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.model.calendar.CalendarService;
@@ -397,8 +396,9 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	}
 
 	private boolean isAssignmentRowsVisible() {
-		Object transform = TransformList.getInstance("hidden_filters").getTransform("Filter.Gantt");
-		return transform instanceof CommonTransform && ((CommonTransform) transform).isShowAssignments();
+		return graphInfo != null && graphInfo.getCache() != null
+			&& graphInfo.getCache().getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer
+			&& transformer.getTransformer().hasAssignmentRows();
 	}
 
 	/** A compact current-schedule band leaves a visible gap above the existing baseline lane.

@@ -22,6 +22,8 @@ import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.view.configuration.BarStyles;
 
@@ -67,6 +69,34 @@ class GanttAnnotationVisibilityTest {
 					"a click sends a choice; the owning view, not the popup, updates the renderer");
 			} finally {
 				gantt.cleanUp();
+			}
+		});
+	}
+
+	@Test
+	void theAssignmentsItemWorksOnItsOwnChart() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("assignment-rows-test", undo), undo);
+			var reference = NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel());
+			var chart = (ViewNodeModelCache) NodeModelCacheFactory.getInstance().createFilteredCache(reference, "Gantt", null);
+			var other = (ViewNodeModelCache) NodeModelCacheFactory.getInstance().createFilteredCache(reference, "Gantt", null);
+			var gantt = new Gantt(project, "Gantt");
+			try {
+				gantt.setBarStyles(new BarStyles());
+				gantt.setCache(chart);
+				var popup = new GanttPopupMenu(gantt.getInteractor());
+				for (boolean shown : new boolean[] { true, false }) {
+					popup.init();
+					JMenuItem item = menuItem(popup.getComponents(), "Gantt.Popup.showAssignments");
+					assertEquals(!shown, item.isSelected());
+					item.doClick(0);
+					assertEquals(shown, chart.getViewTransformer().hasAssignmentRows());
+					assertFalse(other.getViewTransformer().hasAssignmentRows(), "another chart keeps its rows");
+				}
+			} finally {
+				gantt.cleanUp();
+				reference.close();
 			}
 		});
 	}

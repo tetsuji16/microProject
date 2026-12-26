@@ -111,7 +111,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
         reference.setModel(model);
     }
 
-	/** The view transform this cache displays through; shared by every view of the same name. */
+	/** The view transform this cache displays through; no other view shares it. */
 	public com.microproject.node.transform.ViewTransformer getViewTransformer() {
 		return ((NodeCacheTransformer) visibleNodes.getTransformer()).getTransformer();
 	}
