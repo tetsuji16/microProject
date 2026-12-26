@@ -34,7 +34,7 @@ final class InformationDialogCoordinator {
 		projectDialog.setVisible(true);
 	}
 
-	void showTask(Frame owner, DocumentFrame documentFrame, Task task, boolean notes,
+	boolean showTask(Frame owner, DocumentFrame documentFrame, Task task, boolean notes,
 			boolean resourcesTab) {
 		if (taskDialog == null) {
 			TaskInformationDialog dialog = TaskInformationDialog.getInstance(owner, task, notes);
@@ -47,20 +47,26 @@ final class InformationDialogCoordinator {
 				throw exception;
 			}
 		} else {
+			if (!mayRetarget(taskDialog,documentFrame,task)) return false;
 			taskDialog.setObject(task);
 			taskDialog.updateAll();
 		}
+		if (!taskDialog.bindDocumentOwner(documentFrame,task)) return false;
 		taskDialog.setLocationRelativeTo(documentFrame);
 		if (notes)
 			taskDialog.showNotes();
 		else if (resourcesTab)
 			taskDialog.showResources();
 		taskDialog.setVisible(true);
+		return taskDialog.isVisible();
 	}
 
-	boolean isTaskDialogVisible() {
-		return taskDialog != null && taskDialog.isVisible();
-	}
+    private static boolean mayRetarget(com.microproject.ui.dialog.InformationDialog dialog, DocumentFrame frame,Object target) {
+        if (dialog.mayShowFor(frame,target)) return true;
+        dialog.toFront();
+        com.microproject.util.Alert.warn(com.microproject.i18n.Messages.getString("InformationDialog.PendingTarget"));
+        return false;
+    }
 
 	void showResource(Frame owner, DocumentFrame documentFrame, Resource resource, boolean notes) {
 		if (resourceDialog == null) {
@@ -68,10 +74,11 @@ final class InformationDialogCoordinator {
 			resourceDialog.pack();
 			resourceDialog.setModal(false);
 		} else {
+			if (!mayRetarget(resourceDialog,documentFrame,resource)) return;
 			resourceDialog.setObject(resource);
 			resourceDialog.updateAll();
 		}
-		resourceDialog.bindDocumentOwner(documentFrame,resource);
+		if (!resourceDialog.bindDocumentOwner(documentFrame,resource)) return;
 		resourceDialog.setLocationRelativeTo(documentFrame);
 		if (notes)
 			resourceDialog.showNotes();

@@ -131,6 +131,102 @@ public abstract class InformationDialog extends FieldDialog {
 		return builder.getPanel();
 	}
 	
+    // Resource text and option flags share one draft transaction, not two independent OK paths.
+    protected final ResourceInformationTextDrafts pendingFields = new ResourceInformationTextDrafts();
+    private java.lang.ref.WeakReference<com.microproject.ui.frame.DocumentFrame> documentOwner;
+    private java.lang.ref.WeakReference<com.microproject.ui.frame.DocumentFrame> selectedDocument;
+    private com.microproject.model.task.Project initialProject;
+    private com.microproject.collaboration.CollaborationSession initialSession;
+    private com.microproject.util.OpenProjectFileIdentity initialFile;
+
+    public boolean mayShowFor(com.microproject.ui.frame.DocumentFrame frame, Object target) {
+        return !pendingFields.changed() || getObject()==target && documentOwner!=null && documentOwner.get()==frame;
+    }
+
+    public boolean bindDocumentOwner(com.microproject.ui.frame.DocumentFrame frame,Object displayed) {
+        if (getObject()!=displayed || !mayShowFor(frame,displayed)) return false;
+        // The text in the focused resource control may not have reached its draft yet (#2492).
+        if (documentOwner!=null && documentOwner.get()!=frame && isVisible()
+                && (!commitPendingEdit() || pendingFields.changed())) return false;
+        documentOwner=frame==null?null:new java.lang.ref.WeakReference<>(frame);
+        return true;
+    }
+
+    @Override public void documentSelected(com.microproject.ui.frame.DocumentSelectedEvent evt) {
+        selectedDocument=new java.lang.ref.WeakReference<>(evt.getCurrent());
+        super.documentSelected(evt);
+    }
+    public boolean stageCheckbox(com.microproject.field.Field field,Object target,com.microproject.field.FieldContext context,
+            boolean displayedBefore,boolean selected) throws com.microproject.field.FieldParseException {
+        if (!(target instanceof com.microproject.model.task.Task || target instanceof com.microproject.model.resource.Resource))
+            return false;
+        if (target != getObject() || !admitDraft(target,pendingFields.changed()))
+            throw new com.microproject.field.FieldParseException(field.syntaxErrorForField());
+        return pendingFields.stage(target,field,context,displayedBefore,selected);
+    }
+    protected boolean admitDraft(Object owner,boolean checkStamp) {
+        com.microproject.model.task.Project project;
+        if (documentOwner!=null) {
+            var frame=documentOwner.get();
+            if (frame==null || frame.getGraphicManager().getCurrentFrame()!=frame) return false;
+            project=frame.getProject();
+            if (project==null || project.isReadOnly() || frame.getGraphicManager().getProjectFactory().hasPendingClose(project)) return false;
+            if (owner instanceof com.microproject.model.task.Task task && task.getProject()!=project) return false;
+            if (owner instanceof com.microproject.model.resource.ResourceImpl resource && resource.getResourcePool()!=project.getResourcePool()) return false;
+        } else {
+            // Directly hosted standalone editors have no active document frame.
+            project=owner instanceof com.microproject.model.task.Task task ? task.getProject() : null;
+        }
+        if (checkStamp && project!=null && (initialProject!=project || initialSession!=project.getCollaborationSession()
+                || !java.util.Objects.equals(initialFile,project.getOpenedFileIdentity()))) return false;
+        if (owner instanceof com.microproject.model.task.Task task) {
+            if (task.isReadOnly() || project==null || project.isReadOnly()) return false;
+            if (!com.microproject.ui.view.collaboration.CollaborationHelper.tryLockFieldTarget(
+                    new FieldComponentMap(owner),this,"edit")) return false;
+        }
+        if (project==null) return documentOwner==null;
+        if (checkStamp) return true;
+        initialProject=project; initialSession=project.getCollaborationSession(); initialFile=project.getOpenedFileIdentity(); return true;
+    }
+    @Override public void onOk() {
+        // Refuse before bind(false), which can also commit unrelated task formatting.
+        if (pendingFields.changed() && !admitDraft(getObject(),true)) {
+            com.microproject.util.Alert.warn(Messages.getString("InformationDialog.DraftConflict")); return;
+        }
+        super.onOk();
+    }
+    @Override protected boolean beforeAccept() {
+        if (!super.beforeAccept()) return false;
+        if (!pendingFields.changed()) return true;
+        Object owner=getObject();
+        if (!pendingFields.accept(owner,this,() -> getObject()==owner && admitDraft(owner,true))) {
+            com.microproject.util.Alert.warn(Messages.getString("InformationDialog.DraftConflict"));
+            return false;
+        }
+        return true;
+    }
+    @Override public void setObject(Object next) {
+        if (pendingFields != null && next != getObject() && isVisible() && pendingFields.changed()) return;
+        Object previous=getObject();
+        super.setObject(next);
+        if (previous!=getObject() && getObject()!=null && selectedDocument!=null && selectedDocument.get()!=null)
+            bindDocumentOwner(selectedDocument.get(),getObject());
+    }
+    @Override protected void onCancel() {
+        pendingFields.clear();
+        super.onCancel();
+    }
+    @Override public void setVisible(boolean visible) {
+        if (!visible && pendingFields!=null) {
+            pendingFields.clear(); initialProject=null; initialSession=null; initialFile=null;
+        }
+        super.setVisible(visible);
+    }
+    @Override protected void updateAll() {
+        super.updateAll();
+        if (pendingFields!=null) pendingFields.restore(maps);
+    }
+
 	/** Information dialogs offer OK and Cancel; all edits are applied as one undoable action on OK. */
 	@Override
 	protected boolean usesEditSession() {

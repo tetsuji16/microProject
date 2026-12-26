@@ -18,16 +18,21 @@ import com.microproject.ui.dialog.util.ComponentFactory;
 import com.microproject.ui.dialog.util.FieldComponentMap;
 import com.microproject.undo.UndoController;
 
-/** Ordinary resource-information text fields are private until OK, including focus and tab changes.
+/** Shared task/resource information drafts: option flags and ordinary resource text stay private until OK.
  * Never undo an already-published model edit merely to remove typing belonging to this dialog. */
 final class ResourceInformationTextDrafts {
 	private static final Set<String> TEXT = Set.of("Field.name","Field.notes","Field.initials","Field.group",
 		"Field.emailAddress","Field.rbsCode","Field.materialLabel");
-	private static ResourcePool poolOf(Resource owner) { return owner instanceof com.microproject.model.resource.ResourceImpl r ? r.getResourcePool() : null; }
-	private record Pending(Resource owner, ResourcePool pool, Field field, FieldContext context, Object before, String next) {
+	private static ResourcePool poolOf(Object owner) { return owner instanceof com.microproject.model.resource.ResourceImpl r ? r.getResourcePool() : null; }
+	private static com.microproject.node.model.NodeModel outlineOf(Object owner) {
+        if (owner instanceof com.microproject.model.task.Task task && task.getProject() != null) return task.getProject().getTaskOutline();
+        var pool = poolOf(owner);
+        return pool == null ? null : pool.getResourceOutline();
+    }
+    private record Pending(Object owner, com.microproject.node.model.NodeModel outline, Field field, FieldContext context, Object before, Object next) {
 		FieldComponentMap exactTarget() { return new FieldComponentMap(owner,context); }
-		boolean current(Resource live) {
-			return live == owner && poolOf(owner) == pool && pool.getResourceList().stream().anyMatch(r -> r == owner)
+		boolean current(Object live) {
+			return live == owner && outlineOf(owner) == outline && outline.search(owner) != null && outline.search(owner).getImpl() == owner
 				&& !field.isReadOnly(exactTarget(),context)
 				&& Objects.equals(before,field.getValue(exactTarget(),context));
 		}
@@ -37,8 +42,10 @@ final class ResourceInformationTextDrafts {
 	boolean supports(Field field,Object target) { return target instanceof Resource r && poolOf(r) != null && TEXT.contains(field.getId()); }
 	boolean changed() { return !edits.isEmpty(); }
 	void clear() { edits.clear(); }
-	boolean stage(Resource owner,Field field,FieldContext context,Object displayedBefore,String value) throws FieldParseException {
-		if (!supports(field,owner)) return false;
+	boolean stage(Object owner,Field field,FieldContext context,Object displayedBefore,Object value) throws FieldParseException {
+		boolean flag = (owner instanceof com.microproject.model.task.Task || owner instanceof Resource)
+                && value instanceof Boolean && field.isBoolean() && outlineOf(owner)!=null;
+        if (!flag && !supports(field,owner)) return false;
 		var ref=new FieldComponentMap(owner,context);
 		if (field.isReadOnly(ref,context)) throw new FieldParseException(field.syntaxErrorForField());
 		field.validateValue(value,context);
@@ -46,9 +53,9 @@ final class ResourceInformationTextDrafts {
 		if (previous != null && previous.owner != owner) throw new FieldParseException(field.syntaxErrorForField());
 		Object baseline=previous==null ? field.getValue(ref,context) : previous.before;
 		if (previous==null && !Objects.equals(Objects.toString(displayedBefore,""),Objects.toString(baseline,"")))
-			throw new FieldParseException(com.microproject.i18n.Messages.getString("ResourceInformationDialog.DraftConflict"));
-		if (Objects.equals(Objects.toString(baseline,""),value)) edits.remove(field.getId());
-		else edits.put(field.getId(),new Pending(owner,poolOf(owner),field,context,baseline,value));
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("InformationDialog.DraftConflict"));
+		if (Objects.equals(Objects.toString(baseline,""),Objects.toString(value,""))) edits.remove(field.getId());
+		else edits.put(field.getId(),new Pending(owner,outlineOf(owner),field,context,baseline,value));
 		return true;
 	}
 	void restore(List<FieldComponentMap> maps) {
@@ -56,7 +63,9 @@ final class ResourceInformationTextDrafts {
 			if (map.getObject()!=pending.owner) continue;
 			var component=map.existingComponent(pending.field.getId());
 			if (component==null) continue;
-			ComponentFactory.restoreDraftText(component,pending.next);
+			if (component instanceof javax.swing.JCheckBox checkbox && pending.next instanceof Boolean selected)
+                checkbox.setSelected(selected);
+            else if (pending.next instanceof String text) ComponentFactory.restoreDraftText(component,text);
 		}
 	}
 	private static final String NAME="Field.name";
@@ -73,11 +82,14 @@ final class ResourceInformationTextDrafts {
 		outline.setFieldValue(initials,node,source,filled,context,com.microproject.node.model.NodeModel.NORMAL);
 		return Objects.equals(owner.getInitials(),filled);
 	}
-	boolean accept(Resource owner, Object source, java.util.function.BooleanSupplier stillAdmitted) {
-		if (edits.isEmpty()) return true;
-		var pool=poolOf(owner);
-		if (pool==null || pool.getUndoController()==null) return false;
-		var history=pool.getUndoController();
+	boolean accept(Object owner, Object source, java.util.function.BooleanSupplier stillAdmitted) {
+		return accept(owner,source,stillAdmitted,source instanceof InformationDialog dialog ? dialog.currentEditSession() : null);
+    }
+    boolean accept(Object owner,Object source,java.util.function.BooleanSupplier stillAdmitted,UndoController.Session outer) {
+        if (edits.isEmpty()) return true;
+        var outline=outlineOf(owner);
+		if (outline==null || outline.getDataFactory()==null || outline.getDataFactory().getUndoController()==null) return false;
+		var history=outline.getDataFactory().getUndoController();
 		// Name last: a name typed over blank initials fills them, so staged initials go first (#2492).
 		var batch=edits.values().stream().sorted(java.util.Comparator.comparing(p -> NAME.equals(p.field.getId()))).toList();
 		Object token=new Object();
@@ -86,14 +98,14 @@ final class ResourceInformationTextDrafts {
 		try {
 			boolean applied=ProjectMutationState.coordinated(() -> {
 				if (!stillAdmitted.getAsBoolean() || batch.stream().anyMatch(p -> !p.current(owner))) return false;
-				var outline=pool.getResourceOutline();
+
 				var node=outline.search(owner);
 				if (node==null || node.getImpl()!=owner) return false;
 				try {
 					for (var pending:batch) {
 						if (!stillAdmitted.getAsBoolean() || !pending.current(owner)) return false;
-						if (NAME.equals(pending.field.getId()) && !edits.containsKey(INITIALS)
-								&& !fillBlankInitials(owner,outline,node,source,pending.context,pending.next)) return false;
+						if (owner instanceof Resource resource && NAME.equals(pending.field.getId()) && !edits.containsKey(INITIALS)
+								&& !fillBlankInitials(resource,outline,node,source,pending.context,(String)pending.next)) return false;
 						// The same pool-owned node-model operation used by the resource sheet. It owns
 						// revision, notifications, Undo and all projects sharing this pool.
 						outline.setFieldValue(pending.field,node,source,pending.next,pending.context,
@@ -105,7 +117,10 @@ final class ResourceInformationTextDrafts {
 			});
 			// ResourceFieldMutationService may publish edits only after the outer coordinator
 			// releases. Keep our tiny owner scope alive until normal Undo publication completes.
-			if (applied) { session.commit(); clear(); } else session.rollback();
+			if (applied) {
+				session.commitInto(outer);
+				clear();
+			} else session.rollback();
 			return applied;
 		} catch (RuntimeException failure) {
 			session.rollback(); throw failure;

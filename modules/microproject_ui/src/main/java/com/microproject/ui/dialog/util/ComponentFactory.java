@@ -494,7 +494,7 @@ public class ComponentFactory {
 		JComponent component = componentFor(field,value,readOnly, objectRef.getObject());
 		if (!readOnly) {
 			if (component instanceof JCheckBox) { //checkboxes update immediately on clicking
-				((JCheckBox)component).addItemListener(new FieldChangeListener(field,objectRef,editContext));
+				((JCheckBox)component).addActionListener(new FieldChangeListener(field,objectRef,editContext));
 			} else {
 				// Keep the access-control verifier on the combo box path so the public/restricted transition stays enforced.
 				if (isAccessControlPolicyField(field)){
