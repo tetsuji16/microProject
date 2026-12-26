@@ -73,7 +73,7 @@ public class Job extends Thread {
 		this(jobQueue,name,title,showProgress,null);
 	}
 	public Job(JobQueue jobQueue, String name,String title,boolean showProgress,Object monitorComponent) {
-		super(jobQueue, name);
+		super(name);
 		this.jobQueue=jobQueue;
 		this.title=title;
 		this.showProgess=showProgress;

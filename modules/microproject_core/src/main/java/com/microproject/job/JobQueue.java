@@ -49,13 +49,18 @@ import com.microproject.util.UiDispatch;
 /**
  *
  */
-public class JobQueue extends ThreadGroup{
+public class JobQueue {
 	private static final Logger logger = Logger.getLogger(JobQueue.class.getName());
 	public final static int MAX_PROGRESS=10000;
+	private final String name;
 	protected boolean documentBased = false;
 	public JobQueue(String name,boolean documentBased) {
-		super(name);
+		this.name = Objects.requireNonNull(name, "name");
 		this.documentBased=documentBased;
+	}
+
+	public String getName() {
+		return name;
 	}
 
 	// Admission is keyed by request name. Direct starts may share a name or bypass admission.
@@ -88,7 +93,7 @@ public class JobQueue extends ThreadGroup{
 		}
 	}
 
-	/** Returns whether a scheduled job is executing, including work dispatched off this ThreadGroup. */
+	/** Returns whether a scheduled job is executing, including work that runs outside its worker thread. */
 	public boolean hasExecutingJobs() {
 		synchronized (executingJobs) {
 			return !executingJobs.isEmpty();

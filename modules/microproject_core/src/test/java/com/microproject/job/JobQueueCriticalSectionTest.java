@@ -4,7 +4,9 @@
  *******************************************************************************/
 package com.microproject.job;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.CountDownLatch;
@@ -16,7 +18,17 @@ import org.junit.jupiter.api.Test;
 
 class JobQueueCriticalSectionTest {
 	@Test
-	void reportsScheduledExecutionsThatRunOutsideItsThreadGroup() {
+	void jobsRunInTheThreadGroupOfTheirCreator() {
+		JobQueue queue = new JobQueue("plain-queue-test", false);
+		Job job = new Job(queue, "plain", "Plain", false);
+
+		assertEquals("plain-queue-test", queue.getName());
+		assertEquals("plain", job.getName());
+		assertSame(Thread.currentThread().getThreadGroup(), job.getThreadGroup());
+	}
+
+	@Test
+	void reportsScheduledExecutionsWithoutAWorkerThread() {
 		JobQueue queue = new JobQueue("executing-job-report-test", false);
 		Job job = new Job(queue, "scheduled", "Scheduled", false);
 
@@ -28,7 +40,7 @@ class JobQueueCriticalSectionTest {
 	}
 
 	@Test
-	void cancelCancelsRunningJobsInItsThreadGroup() throws Exception {
+	void cancelCancelsRunningJobs() throws Exception {
 		JobQueue queue = new JobQueue("cancel-running-job-test", false);
 		CountDownLatch started = new CountDownLatch(1);
 		CountDownLatch finish = new CountDownLatch(1);
