@@ -177,12 +177,14 @@ class TaskFormDraftTest {
         f.name().setText("Draft");
         f.duration().setText("3d");
         int id = f.project().fireMultipleTransaction(0, true);
-        try { f.button("ok").doClick(0); }
+        try {
+            f.button("ok").doClick(0);
+            assertEquals(revision, f.project().getMutationState().revision());
+        }
         finally { f.project().fireMultipleTransaction(id, false); }
         assertEquals("Before", f.task().getName());
         assertEquals(finish, f.task().getEnd());
         assertEquals("Draft", f.name().getText());
-        assertEquals(revision, f.project().getMutationState().revision());
         assertFalse(f.undo().canUndo());
         f.button("ok").doClick(0);
         assertEquals("Draft", f.task().getName());

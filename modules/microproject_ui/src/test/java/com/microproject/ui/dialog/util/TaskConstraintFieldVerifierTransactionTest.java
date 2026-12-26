@@ -194,7 +194,7 @@ class TaskConstraintFieldVerifierTransactionTest {
 		assertEquals(state[0][5], state[1][5], "unrelated task finish remains unchanged");
 		assertEquals(state[0][6], state[1][6], "unrelated task constraint type remains unchanged");
 		assertEquals(state[0][7], state[1][7], "unrelated task constraint date remains unchanged");
-		assertEquals(state[0][8], state[1][8], "project revision remains unchanged");
+		assertEquals(state[0][8] + 2, state[1][8], "the announced edit and its restoration are one revision each");
 		assertEquals(dirty[0][0], dirty[1][0]);
 		assertEquals(dirty[0][1], dirty[1][1]);
 		assertEquals(undoRedo[0][0], undoRedo[1][0]);

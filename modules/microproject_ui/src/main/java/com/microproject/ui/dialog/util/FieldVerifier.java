@@ -190,6 +190,8 @@ public class FieldVerifier extends InputVerifier {
 		}
 		exception = null;
 		List<FieldState> priorStates = captureFieldStates();
+		com.microproject.model.task.Project owner = owningProject();
+		long priorRevision = owner == null ? 0L : owner.getMutationState().revision();
 		try {
 			if (field.hasOptions())  {
 				if (newValue == null)
@@ -271,7 +273,7 @@ public class FieldVerifier extends InputVerifier {
 				
 			}
 		} catch (FieldParseException e) {
-			rollback(priorStates, e);
+			rollback(owner, priorRevision, priorStates, e);
 			exception = e;
 			component.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
 			c.setForeground(ThemeColor.of(FlatUiSupport::errorForeground));
@@ -279,7 +281,7 @@ public class FieldVerifier extends InputVerifier {
 				parentFieldDialog.setDirtyComponent(c);
 			return false;
 		} catch (RuntimeException | Error failure) {
-			rollback(priorStates, failure);
+			rollback(owner, priorRevision, priorStates, failure);
 			throw failure;
 		}
 		if (newValue instanceof com.microproject.model.task.Project.FinishFieldValue
@@ -464,6 +466,32 @@ public class FieldVerifier extends InputVerifier {
 			states.add(new FieldState(target, field.getValue(target, context), entity, dirty, schedule));
 		}
 		return states;
+	}
+
+	private com.microproject.model.task.Project owningProject() {
+		Object object = objectRef == null ? null : objectRef.getObject();
+		return object instanceof com.microproject.model.task.Project project ? project
+			: object instanceof Task task ? task.getProject() : null;
+	}
+
+	/**
+	 * Restores the values from before the edit. When the edit was already announced, views hold its
+	 * revision, so the restored values are published as the next one (#409).
+	 */
+	private void rollback(com.microproject.model.task.Project project, long priorRevision,
+			List<FieldState> states, Throwable originalFailure) {
+		if (project == null || project.getMutationState().revision() == priorRevision) {
+			rollback(states, originalFailure);
+			return;
+		}
+		try {
+			project.runModelMutation(markApplied -> {
+				rollback(states, originalFailure);
+				return true;
+			});
+		} catch (RuntimeException | Error publicationFailure) {
+			if (publicationFailure != originalFailure) originalFailure.addSuppressed(publicationFailure);
+		}
 	}
 
 	private void rollback(List<FieldState> states, Throwable originalFailure) {

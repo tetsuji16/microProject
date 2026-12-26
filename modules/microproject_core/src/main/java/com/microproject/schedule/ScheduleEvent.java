@@ -25,6 +25,8 @@ package com.microproject.schedule;
 
 import java.util.EventObject;
 
+import com.microproject.document.DomainChangeSet;
+
 /**
  *
  */
@@ -40,6 +42,7 @@ public class ScheduleEvent extends EventObject {
 	private Integer snapshot;
 	private boolean saveSnapshot = true;
 	private long publicationRevision = -1L;
+	private DomainChangeSet changeSet;
 	/**
 	 * @param arg0
 	 */
@@ -82,6 +85,15 @@ public class ScheduleEvent extends EventObject {
 	public boolean isSaveSnapshot() {
 		return saveSnapshot;
 	}
+	/** Everything committed under this event's publication revision, or null for legacy events. */
+	public DomainChangeSet getChangeSet() {
+		return changeSet;
+	}
+
+	public void setChangeSet(DomainChangeSet changeSet) {
+		this.changeSet = changeSet;
+	}
+
 	/** Revision of the committed project publication carrying this event, or -1 for legacy events. */
 	public long getPublicationRevision() {
 		return publicationRevision;

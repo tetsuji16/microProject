@@ -75,6 +75,7 @@ public class ObjectEvent extends EventObject {
 	private NodeUndoInfo info;
 	private Field field = null;
 	private long publicationRevision = -1L;
+	private DomainChangeSet changeSet;
 	
 	public static ObjectEvent getInstance(Object source) {
 		ObjectEvent objectEvent = new ObjectEvent();
@@ -97,6 +98,16 @@ public class ObjectEvent extends EventObject {
 		info = null;
 		field = null;
 		publicationRevision = -1L;
+		changeSet = null;
+	}
+
+	/** Everything committed under this event's publication revision, or null for legacy events. */
+	public DomainChangeSet getChangeSet() {
+		return changeSet;
+	}
+
+	public void setChangeSet(DomainChangeSet changeSet) {
+		this.changeSet = changeSet;
 	}
 
 	/** Revision of the committed project publication carrying this event, or -1 for legacy events. */
@@ -118,6 +129,13 @@ public class ObjectEvent extends EventObject {
 	public interface Listener extends EventListener {
 		public void objectChanged(ObjectEvent objectEvent);
 	}	
+
+	/**
+	 * A listener that keeps part of the model in step with the facts, such as assignment rows in an
+	 * outline. It receives the facts of a command before the commit, so its changes belong to the same
+	 * revision and the same Undo step (#409). Applying a fact twice must change nothing.
+	 */
+	public interface ModelListener extends Listener { }
 	/**
 	 * @return Returns the field.
 	 */
