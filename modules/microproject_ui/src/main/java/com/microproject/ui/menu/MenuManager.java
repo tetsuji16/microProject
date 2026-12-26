@@ -161,7 +161,12 @@ public class MenuManager {
 
 	/** Re-reads the label of the ribbon drop-downs bound to {@code id}. */
 	public void refreshRibbonDropDown(String id) {
-		ribbonFactory.refreshDropDowns(id);
+		refreshRibbonDropDown(id, null);
+	}
+
+	/** Re-reads the label only in the ribbon of the given document window. */
+	public void refreshRibbonDropDown(String id, java.awt.Window window) {
+		ribbonFactory.refreshDropDowns(id, window);
 	}
 
 	public List<?> getToolButtonsFromId(String id) {

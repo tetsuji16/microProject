@@ -334,21 +334,6 @@ public class GraphicNode implements HierarchicObject<GraphicNode>{
 
 
 
-	protected double ganttShapeOffset=0,ganttShapeHeight=GraphicConfiguration.getInstance().getGanttBarHeight();;
-	public double getGanttShapeHeight() {
-		return ganttShapeHeight;
-	}
-	public void setGanttShapeHeight(double ganttShapeHeight) {
-		this.ganttShapeHeight = ganttShapeHeight;
-	}
-	public double getGanttShapeOffset() {
-		return ganttShapeOffset;
-	}
-	public void setGanttShapeOffset(double ganttShapeOffset) {
-		this.ganttShapeOffset = ganttShapeOffset;
-	}
-
-
 	protected GeneralPath pertShape=null;
 	protected GeneralPath xbsShape=null;
 	protected Point2D pertCenter=null;

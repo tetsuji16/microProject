@@ -870,7 +870,7 @@ class MicrosoftShortcutsRootPaneTest {
 		Dictionary.add(view, true);
 		try {
 			ShortcutTestFrame testFrame = allocate(ShortcutTestFrame.class);
-			testFrame.viewId = view.getName();
+			testFrame.view = view;
 			F3GraphicManager manager = new F3GraphicManager(testFrame);
 			DispatchPanel shortcutHost = new DispatchPanel();
 			InputMap inputMap = shortcutHost.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -951,7 +951,7 @@ class MicrosoftShortcutsRootPaneTest {
 
 	private static final class ShortcutTestFrame extends DocumentFrame {
 		private static final long serialVersionUID = 1L;
-		private String viewId;
+		private ViewConfiguration view;
 
 		private ShortcutTestFrame() {
 			super(null, null, "f3-shortcut-test");
@@ -959,7 +959,11 @@ class MicrosoftShortcutsRootPaneTest {
 		}
 
 		@Override String getTopViewId() {
-			return viewId;
+			return view.getName();
+		}
+
+		@Override ViewConfiguration topTransformConfiguration() {
+			return view;
 		}
 	}
 

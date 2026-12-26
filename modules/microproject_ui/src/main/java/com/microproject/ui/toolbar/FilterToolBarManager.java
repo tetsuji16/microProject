@@ -61,45 +61,18 @@ public class FilterToolBarManager implements MenuActionConstants{
 		combo.setPreferredSize(size);
 	}
 	
-	private boolean boundToDocumentView;
-
 	/** The live projection owns this state; passive activation must never replay stale controls into it. */
 	public void bindDocumentView(ViewConfiguration view) {
-		boundToDocumentView = true;
 		filtersComboBox.bindDocumentView(view);
 		sortersComboBox.bindDocumentView(view);
 		groupersComboBox.bindDocumentView(view);
 	}
 
-	public void setComboBoxesViewName(String viewName){
-		boundToDocumentView = false;
-		ViewConfiguration view=ViewConfiguration.getView(viewName);
-		filtersComboBox.setView(view);
-		sortersComboBox.setView(view);
-		groupersComboBox.setView(view);
-	}
-	
 	public void setEnabled(boolean enable) {
 		filtersComboBox.setEnabled(enable);
 		sortersComboBox.setEnabled(enable);
 		groupersComboBox.setEnabled(enable);
 	}
 	
-	public void transformBasedOnValue() {
-		if (boundToDocumentView) return;
-		filtersComboBox.transformBasedOnValue();
-		sortersComboBox.transformBasedOnValue();
-		groupersComboBox.transformBasedOnValue();
-	}
-	public void clear() {
-		if (boundToDocumentView) return;
-		if (filtersComboBox.getItemCount() > 0)
-			filtersComboBox.setSelectedIndex(0);
-		if (sortersComboBox.getItemCount() > 0)
-			sortersComboBox.setSelectedIndex(0);
-		if (groupersComboBox.getItemCount() > 0)
-			groupersComboBox.setSelectedIndex(0);
-	}
-
 }
 

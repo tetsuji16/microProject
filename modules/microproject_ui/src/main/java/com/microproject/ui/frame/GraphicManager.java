@@ -830,7 +830,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				SwingUtilities.invokeLater(this::refreshStatusDateControl);
 			}
 			if (frame.getProject() != null) {
-				if (!Environment.isPlugin()) frame.getFilterToolBarManager().transformBasedOnValue();
 				Project.activateCalendarOption(frame.getProject());
 			} else {
 				Project.activateCalendarOption(null);
@@ -889,9 +888,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getFrameManager().update();
 		if (project.getFileName() != null) recentProjectStore.recordOpened(project.getFileName());
 
-		// clear filter/grouping/sort for newly opened or created project
-		if (!Environment.isPlugin())
-			SwingUtilities.invokeLater(() -> frame.getFilterToolBarManager().clear());
 		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,frame==null || !frame.isEditingResourcePool()); //resource pool can not be opened at same time as another proj
 		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,frame==null || !frame.isEditingResourcePool());
 		return frame;
@@ -4589,18 +4585,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		setMeAsLastGraphicManager();
 		view.getTransform().setHighlightFilterId(com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+		refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
 	}
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
 	void refreshNamedFilterRibbon() {
-		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
+		refreshTransformDropDown(RIBBON_FILTER_ID);
+	}
+
+	/** The value belongs to the view of the active document, so the ribbon of another window keeps its own. */
+	private void refreshTransformDropDown(String id) {
+		DocumentFrame frame = getCurrentFrame();
+		getMenuManager().refreshRibbonDropDown(id, frame == null ? null : SwingUtilities.getWindowAncestor(frame));
 	}
 
 	private void refreshTransformDropDowns() {
 		refreshNamedFilterRibbon();
-		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
-		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+		refreshTransformDropDown(RIBBON_GROUP_ID);
+		refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
 	}
 
 	private static final String RIBBON_UNDO_ID = "RibbonTopBarUndo";
@@ -4831,7 +4833,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					return;
 				setMeAsLastGraphicManager();
 				transformer.setHighlightFilterId(factories.get(index).getId());
-				getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+				refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
 				return;
 			}
 			TransformComboBoxModel model = model(commandId);
@@ -4944,7 +4946,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				view.getTransform().setUserFilterId(
 					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
 				if (!chart)
-					frame.setComboBoxesViewName(frame.getTopViewId());
+					frame.bindTransformControls();
 			}
 			if (chart)
 				refreshNamedFilterRibbon();
