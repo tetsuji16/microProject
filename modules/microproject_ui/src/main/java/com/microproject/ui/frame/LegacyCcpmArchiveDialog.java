@@ -19,7 +19,7 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.table.DefaultTableModel;
 
-import com.microproject.exchange.LegacyCcpmAggregatePreview.Snapshot;
+import com.microproject.port.LegacySampleProvider.Snapshot;
 import com.microproject.ui.util.PopupDialogSupport;
 
 /** Lists only surviving raw values. No project, Save action, or calculations are installed. */
