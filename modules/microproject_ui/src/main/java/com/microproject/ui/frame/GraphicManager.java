@@ -39,7 +39,6 @@ import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.ToIntFunction;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
@@ -95,7 +94,6 @@ import com.microproject.ui.dialog.TaskSortOptionsPanel;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.SheetTextStylesDialog;
 import com.microproject.ui.dialog.WelcomeDialog;
-import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.dialog.assignment.TimesheetDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.document.Document;
@@ -159,7 +157,6 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PrintDocumentFactory;
 import com.microproject.session.LocalSession;
-import com.microproject.session.FileHelper;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.toolbar.TransformComboBox;
@@ -195,6 +192,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	final DocumentSaveCommands documentSave = new DocumentSaveCommands(this);
 	private final NewDocumentCommands newDocument = new NewDocumentCommands(this);
 	final DocumentCloseCommands documentClose = new DocumentCloseCommands(this);
+	private final RibbonStateSynchronizer ribbonState = new RibbonStateSynchronizer(this);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -948,7 +946,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * receives an immutable model target, so ribbon focus changes and editor
 	 * teardown cannot silently redirect the Information command.
 	 */
-	private InformationSelection informationSelectionSnapshot() {
+	InformationSelection informationSelectionSnapshot() {
 		if (!isDocumentActive() || getCurrentFrame() == null)
 			return InformationSelection.empty(InformationSelectionKind.NONE);
 		DocumentFrame frame = getCurrentFrame();
@@ -968,7 +966,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return target;
 	}
 
-	private InformationTarget resolveTaskInspectorTarget(InformationSelection selection, boolean taskMode) {
+	InformationTarget resolveTaskInspectorTarget(InformationSelection selection, boolean taskMode) {
 		return selection.targetFor(false, true, false, taskMode, false);
 	}
 
@@ -1769,11 +1767,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	private boolean isEnabledFieldAction(String action, Object obj) {
-		Field f = FieldDictionary.getInstance().getActionField(ACTION_DOCUMENTS);
-		return (obj != null && f != null && f.getValue(obj,null) != null);
-
-	}
 	private void invokeFieldAction(String action, Object obj) {
 		Field f = FieldDictionary.getInstance().getActionField(ACTION_DOCUMENTS);
 		if (f != null)
@@ -1938,7 +1931,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame != null && task != null) frame.setIgnoreWarnings(List.of(task), true);
 	}
 
-	private void syncTaskDiagnosticToggles() {
+	void syncTaskDiagnosticToggles() {
 		GlobalPreferences prefs = getPreferences();
 		getMenuManager().setActionSelected(ACTION_SHOW_TASK_WARNINGS, prefs.isShowTaskWarnings());
 		getMenuManager().setActionSelected(ACTION_SHOW_TASK_SUGGESTIONS, prefs.isShowTaskSuggestions());
@@ -2791,8 +2784,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		};
 	}
 
-	private static final ResourceGraphSettings.GraphType[] RESOURCE_GRAPH_TYPES = ResourceGraphSettings.GraphType.values();
-	private static final String[] RESOURCE_GRAPH_TYPE_ACTIONS = {
+	static final ResourceGraphSettings.GraphType[] RESOURCE_GRAPH_TYPES = ResourceGraphSettings.GraphType.values();
+	static final String[] RESOURCE_GRAPH_TYPE_ACTIONS = {
 		ACTION_RESOURCE_GRAPH_PEAK_UNITS, ACTION_RESOURCE_GRAPH_WORK, ACTION_RESOURCE_GRAPH_CUMULATIVE_WORK,
 		ACTION_RESOURCE_GRAPH_OVERALLOCATION, ACTION_RESOURCE_GRAPH_PERCENT_ALLOCATION, ACTION_RESOURCE_GRAPH_REMAINING_AVAILABILITY,
 		ACTION_RESOURCE_GRAPH_COST, ACTION_RESOURCE_GRAPH_CUMULATIVE_COST, ACTION_RESOURCE_GRAPH_WORK_AVAILABILITY,
@@ -2821,24 +2814,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			view -> view.selectAdjacentResource(-1), none));
 		actionsMap.addHandler(ACTION_RESOURCE_GRAPH_NEXT_RESOURCE, viewCommand(ACTION_RESOURCE_GRAPH_NEXT_RESOURCE, graph,
 			view -> view.selectAdjacentResource(1), none));
-	}
-
-	/** Enable and check state of the Resource Graph Format tab. */
-	private void syncResourceGraphRibbonState() {
-		ChartView graph = getActiveResourceGraphView();
-		boolean active = graph != null;
-		ResourceGraphSettings settings = active ? graph.getResourceGraphSettings() : null;
-		for (int i = 0; i < RESOURCE_GRAPH_TYPES.length; i++) {
-			getMenuManager().setActionEnabled(RESOURCE_GRAPH_TYPE_ACTIONS[i], active);
-			getMenuManager().setActionSelected(RESOURCE_GRAPH_TYPE_ACTIONS[i], active && settings.getGraphType() == RESOURCE_GRAPH_TYPES[i]);
-		}
-		getMenuManager().setActionEnabled(ACTION_RESOURCE_GRAPH_TEXT_STYLES, active);
-		getMenuManager().setActionEnabled(ACTION_RESOURCE_GRAPH_GRIDLINES, active);
-		getMenuManager().setActionEnabled(ACTION_RESOURCE_GRAPH_BAR_STYLES, active);
-		getMenuManager().setActionEnabled(ACTION_RESOURCE_GRAPH_SHOW_VALUES, active);
-		getMenuManager().setActionSelected(ACTION_RESOURCE_GRAPH_SHOW_VALUES, active && settings.isShowValues());
-		getMenuManager().setActionEnabled(ACTION_RESOURCE_GRAPH_PREVIOUS_RESOURCE, active && graph.hasAdjacentResource(-1));
-		getMenuManager().setActionEnabled(ACTION_RESOURCE_GRAPH_NEXT_RESOURCE, active && graph.hasAdjacentResource(1));
 	}
 
 	private void registerTimelineTeamPlannerFormatActions() {
@@ -2966,12 +2941,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			dialog -> dialog.getSettings().resetCategory(category), refresh));
 	}
 
-	private static boolean allDisplayedOnTimeline(com.microproject.ui.dialog.TimelineDialogBox dialog) {
+	static boolean allDisplayedOnTimeline(com.microproject.ui.dialog.TimelineDialogBox dialog) {
 		java.util.List<Task> selected = dialog.getSelectedTasks();
 		return !selected.isEmpty() && selected.stream().allMatch(Task::isDisplayOnTimeline);
 	}
 
-	private static boolean allCallouts(com.microproject.ui.dialog.TimelineDialogBox dialog) {
+	static boolean allCallouts(com.microproject.ui.dialog.TimelineDialogBox dialog) {
 		java.util.List<Task> selected = dialog.getSelectedTasks();
 		return !selected.isEmpty() && selected.stream().allMatch(task -> dialog.getSettings().isCallout(task.getUniqueId()));
 	}
@@ -3183,7 +3158,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return !enable || (isActiveGanttView() && canStartSplitOnActiveGantt());
 		}
 	}
-	private boolean canStartSplitOnActiveGantt() {
+	boolean canStartSplitOnActiveGantt() {
 		GanttView ganttView = getActiveGanttView();
 		return ganttView != null && ganttView.getGantt() != null
 			&& ganttView.getGantt().getInteractor().canStartSplitMode();
@@ -3530,7 +3505,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 	/** Task > Font group: Bold, Italic and Font Color of the selected tasks (one undoable edit each). */
-	private static final List<CommandId> TASK_ROUTED_COMMANDS = List.of(
+	static final List<CommandId> TASK_ROUTED_COMMANDS = List.of(
 		CommandId.TASK_MOVE_FORWARD_DAY, CommandId.TASK_MOVE_FORWARD_WEEK, CommandId.TASK_MOVE_FORWARD_FOUR_WEEKS,
 		CommandId.TASK_MOVE_FORWARD_CUSTOM, CommandId.TASK_MOVE_BACK_DAY, CommandId.TASK_MOVE_BACK_WEEK,
 		CommandId.TASK_MOVE_BACK_FOUR_WEEKS, CommandId.TASK_MOVE_BACK_CUSTOM, CommandId.TASK_ADD_TO_TIMELINE);
@@ -3863,8 +3838,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private static final String RIBBON_FILTER_ID = "RibbonChooseFilter";
 	private static final String RIBBON_GROUP_ID = "RibbonChooseGroup";
 	private static final String RIBBON_HIGHLIGHT_ID = "RibbonHighlight";
-	private static final String RIBBON_FONT_NAME_ID = "RibbonFontName";
-	private static final String RIBBON_FONT_SIZE_ID = "RibbonFontSize";
+	static final String RIBBON_FONT_NAME_ID = "RibbonFontName";
+	static final String RIBBON_FONT_SIZE_ID = "RibbonFontSize";
 	private static final List<Integer> FONT_SIZES = List.of(8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72);
 
 	/** Switches the View &gt; Data Highlight of the active view off; the rows and the filter are untouched. */
@@ -3890,7 +3865,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().refreshRibbonDropDown(id, frame == null ? null : SwingUtilities.getWindowAncestor(frame));
 	}
 
-	private void refreshTransformDropDowns() {
+	void refreshTransformDropDowns() {
 		refreshNamedFilterRibbon();
 		refreshTransformDropDown(RIBBON_GROUP_ID);
 		refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
@@ -4487,7 +4462,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	private SubProj selectedSubprojectReference() {
+	SubProj selectedSubprojectReference() {
 		DocumentFrame frame = getCurrentFrame();
 		return frame != null && frame.getSelectedImpl() instanceof SubProj reference ? reference : null;
 	}
@@ -4523,7 +4498,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	private static final String RIBBON_TIMESCALE_ID = "RibbonTimescaleGallery";
+	static final String RIBBON_TIMESCALE_ID = "RibbonTimescaleGallery";
 	static final String RIBBON_LOWER_VIEW_PICKER_ID = "RibbonDetailsViewPicker";
 	private static final String RIBBON_SWITCH_WINDOWS_ID = "RibbonSwitchWindows";
 	private static final String RIBBON_RECENT_REPORTS_ID = "RibbonReportRecent";
@@ -4736,57 +4711,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return frame.getEmbeddedTeamPlannerDialog();
 	}
 
-	/** Enable and check state of the Timeline Format and Team Planner Format tabs. */
-	private void syncTimelineTeamPlannerRibbonState() {
-		com.microproject.ui.dialog.TimelineDialogBox timeline = getActiveTimelineDialog();
-		com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
-		for (String action : new String[] { ACTION_TIMELINE_TEXT_STYLES, ACTION_TIMELINE_SET_DATE_RANGE, ACTION_TIMELINE_SHOW_TASK_DATES,
-				ACTION_TIMELINE_SHOW_TODAY, ACTION_TIMELINE_SHOW_TIMESCALE, ACTION_TIMELINE_SHOW_TASK_PROGRESS, ACTION_TIMELINE_VIEW_EXPAND,
-				ACTION_TIMELINE_BAR_SET_LABEL, ACTION_TIMELINE_VIEW_OVERLAPPED_TASKS_SHOW, ACTION_TIMELINE_VIEW_PAN_AND_ZOOM_SHOW,
-				ACTION_TIMELINE_VIEW_TEXT_LINE_HEIGHT, ACTION_TIMELINE_INSERT_BAR, ACTION_TIMELINE_ADD_EXISTING_TASKS,
-				ACTION_TIMELINE_INSERT_TASK, ACTION_TIMELINE_INSERT_CALLOUT, ACTION_TIMELINE_INSERT_MILESTONE,
-				ACTION_TIMELINE_COPY_FOR_EMAIL, ACTION_TIMELINE_COPY_FOR_PRESENTATION, ACTION_TIMELINE_COPY_FULL_SIZE })
-			getMenuManager().setActionEnabled(action, timeline != null);
-		boolean timelineSelection = timeline != null && !timeline.getSelectedTasks().isEmpty();
-		for (String action : new String[] { ACTION_TIMELINE_DISPLAY_ON_TIMELINE, ACTION_TIMELINE_DISPLAY_AS_CALLOUT, ACTION_TIMELINE_REMOVE_TASK })
-			getMenuManager().setActionEnabled(action, timelineSelection);
-		com.microproject.ui.dialog.TimelineViewSettings timelineSettings = timeline == null ? null : timeline.getSettings();
-		getMenuManager().setActionSelected(ACTION_TIMELINE_SHOW_TASK_DATES, timelineSettings != null && timelineSettings.isShowTaskDates());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_SHOW_TODAY, timelineSettings != null && timelineSettings.isShowToday());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_SHOW_TIMESCALE, timelineSettings != null && timelineSettings.isShowTimescale());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_SHOW_TASK_PROGRESS, timelineSettings != null && timelineSettings.isShowProgress());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_VIEW_EXPAND, timelineSettings != null && timelineSettings.isExpanded());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_BAR_SET_LABEL, timelineSettings != null && timelineSettings.isBarLabels());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_VIEW_OVERLAPPED_TASKS_SHOW, timelineSettings != null && timelineSettings.isShowOverlapped());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_VIEW_PAN_AND_ZOOM_SHOW, timelineSettings != null && timelineSettings.isShowPanZoom());
-		getMenuManager().setActionSelected(ACTION_TIMELINE_DISPLAY_ON_TIMELINE, timelineSelection && allDisplayedOnTimeline(timeline));
-		getMenuManager().setActionSelected(ACTION_TIMELINE_DISPLAY_AS_CALLOUT, timelineSelection && allCallouts(timeline));
-
-		for (String action : new String[] { ACTION_TEAM_PLANNER_OUTLINE_SHOW_ALL, ACTION_TEAM_PLANNER_OUTLINE_LEVEL1,
-				ACTION_TEAM_PLANNER_OUTLINE_LEVEL2, ACTION_TEAM_PLANNER_OUTLINE_LEVEL3, ACTION_TEAM_PLANNER_OUTLINE_LEVEL4,
-				ACTION_TEAM_PLANNER_OUTLINE_LEVEL5, ACTION_TEAM_PLANNER_OUTLINE_LEVEL6, ACTION_TEAM_PLANNER_OUTLINE_LEVEL7,
-				ACTION_TEAM_PLANNER_OUTLINE_LEVEL8, ACTION_TEAM_PLANNER_OUTLINE_LEVEL9, ACTION_TEAM_PLANNER_GRIDLINES,
-				ACTION_TEAM_PLANNER_TEXT_STYLES, ACTION_TEAM_PLANNER_TEXT_LINES, ACTION_TEAM_PLANNER_AUTO_BORDER, ACTION_TEAM_PLANNER_AUTO_FILL,
-				ACTION_TEAM_PLANNER_AUTO_RESET, ACTION_TEAM_PLANNER_MANUAL_BORDER, ACTION_TEAM_PLANNER_MANUAL_FILL,
-				ACTION_TEAM_PLANNER_MANUAL_RESET, ACTION_TEAM_PLANNER_ACTUAL_BORDER, ACTION_TEAM_PLANNER_ACTUAL_FILL,
-				ACTION_TEAM_PLANNER_ACTUAL_RESET, ACTION_TEAM_PLANNER_EXTERNAL_BORDER, ACTION_TEAM_PLANNER_EXTERNAL_FILL,
-				ACTION_TEAM_PLANNER_EXTERNAL_RESET, ACTION_TEAM_PLANNER_LATE_BORDER, ACTION_TEAM_PLANNER_LATE_FILL,
-				ACTION_TEAM_PLANNER_LATE_RESET, ACTION_TEAM_PLANNER_PREVENT_OVERALLOCATION, ACTION_TEAM_PLANNER_EXPAND_ROWS,
-				ACTION_TEAM_PLANNER_UNASSIGNED_TASKS_SHOW, ACTION_TEAM_PLANNER_UNSCHEDULED_TASKS_SHOW })
-			getMenuManager().setActionEnabled(action, planner != null);
-		boolean plannerSelection = planner != null && !planner.getSelectedTasks().isEmpty();
-		getMenuManager().setActionEnabled(ACTION_TEAM_PLANNER_SELECTED_FILL, plannerSelection);
-		getMenuManager().setActionEnabled(ACTION_TEAM_PLANNER_SELECTED_BORDER, plannerSelection);
-		com.microproject.ui.dialog.TeamPlannerViewSettings plannerSettings = planner == null ? null : planner.getSettings();
-		getMenuManager().setActionSelected(ACTION_TEAM_PLANNER_GRIDLINES, plannerSettings != null && plannerSettings.isGridlines());
-		getMenuManager().setActionSelected(ACTION_TEAM_PLANNER_PREVENT_OVERALLOCATION, plannerSettings != null && plannerSettings.isPreventOverallocation());
-		getMenuManager().setActionSelected(ACTION_TEAM_PLANNER_EXPAND_ROWS, plannerSettings != null && plannerSettings.isExpandRows());
-		getMenuManager().setActionSelected(ACTION_TEAM_PLANNER_UNASSIGNED_TASKS_SHOW, plannerSettings != null && plannerSettings.isShowUnassigned());
-		getMenuManager().setActionSelected(ACTION_TEAM_PLANNER_UNSCHEDULED_TASKS_SHOW, plannerSettings != null && plannerSettings.isShowUnscheduled());
-	}
-
 	/** The view whose summary rows/boxes the Summary Tasks command toggles: a sheet view or the Network Diagram. */
-	private BaseView getActiveSummaryTasksView() {
+	BaseView getActiveSummaryTasksView() {
 		BaseView sheet = getActiveSheetView();
 		return sheet != null ? sheet : getActiveNetworkView();
 	}
@@ -5291,215 +5217,30 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	}
 
-	Set<String> getActionSet(){
-		Set<String> actions=null;
-		DocumentFrame df=getCurrentFrame();
-		if (df!=null){
-			SpreadSheet sp=df.getActiveSpreadSheet();
-			actions=new HashSet<>();
-			if (sp!=null){
-				String[] a=sp.getActionList();
-				if (a!=null){
-					for (int i=0;i<a.length;i++) actions.add(a[i]);
-				}
-			}
-		}
-		return actions;
+	void setButtonState(Object currentImpl, Project project) {
+		ribbonState.setButtonState(currentImpl, project);
 	}
 
-	void setButtonState(Object currentImpl, Project project) {
-		Set<String> actions=getActionSet();
-		InformationSelection informationSelection = informationSelectionSnapshot();
-		boolean infoEnabled = informationSelection.targetFor(true, true, true, taskType, resourceType) != null;
-		boolean taskInfoEnabled = resolveTaskInspectorTarget(informationSelection, taskType) != null;
-		boolean resourceInfoEnabled = informationSelection.targetFor(false, false, true, taskType, resourceType) != null;
-		DocumentFrame editFrame = getCurrentFrame();
-		SpreadSheet editSheet = editFrame == null ? null : editFrame.getActiveSpreadSheet();
-		boolean hasClipboardSelection = editSheet != null && !editSheet.getSelectedNodes().isEmpty();
-		boolean hasProjectSummarySelection = editFrame != null && editFrame.hasProjectSummaryRowSelected();
-		traceUi("button-state impl=" + describeUiObject(currentImpl)
-			+ " taskInformationEnabled=" + taskInfoEnabled
-			+ " documentActive=" + isDocumentActive());
+	public void setZoomButtons() {
+		ribbonState.setZoomButtons();
+	}
 
-		boolean readOnly = !isDocumentWritable();
-		getMenuManager().setActionEnabled(ACTION_DRAWINGS, !readOnly && GanttDrawingCommand.available(this));
-		boolean drawingTarget = !readOnly && GanttDrawingCommand.available(this);
-		getMenuManager().setActionEnabled(ACTION_DRAW_RECTANGLE, drawingTarget);
-		getMenuManager().setActionEnabled(ACTION_DRAW_LINE, drawingTarget);
-		getMenuManager().setActionEnabled(ACTION_DRAW_TEXT_BOX, drawingTarget);
-		getMenuManager().setActionEnabled(ACTION_DRAWING_PROPERTIES, !readOnly && GanttDrawingCommand.propertiesAvailable(this));
-		getMenuManager().setActionEnabled(ACTION_INFORMATION,infoEnabled);
-		getMenuManager().setActionEnabled("RibbonTaskInformation", taskInfoEnabled);
-		getMenuManager().setActionEnabled("RibbonTaskInspector", taskInfoEnabled);
-		getMenuManager().setActionEnabled(ACTION_INSPECT_TASK, taskInfoEnabled);
-		getMenuManager().setActionEnabled(ACTION_SHOW_TASK_WARNINGS, isDocumentActive());
-		getMenuManager().setActionEnabled(ACTION_SHOW_TASK_SUGGESTIONS, isDocumentActive());
-		getMenuManager().setActionEnabled(ACTION_SHOW_IGNORED_PROBLEMS, getCurrentFrame() != null);
-		syncTaskDiagnosticToggles();
-		getMenuManager().setActionEnabled("RibbonResourceInformation", resourceInfoEnabled);
-		boolean assignmentInformationEnabled = getCurrentFrame() != null
-			&& getCurrentFrame().getActiveTopView() instanceof UsageDetailView
-			&& informationSelection.kind() == InformationSelectionKind.ASSIGNMENT && !readOnly;
-		getMenuManager().setActionEnabled("RibbonAssignmentInformation", assignmentInformationEnabled);
-		getMenuManager().setActionEnabled(ACTION_NOTES,infoEnabled);
-		getMenuManager().setActionEnabled(ACTION_INSERT_TASK, !readOnly && (taskType || resourceType)&&(actions==null||actions.contains(ACTION_INSERT_TASK)));
-		getMenuManager().setActionEnabled(ACTION_INSERT_RESOURCE, !readOnly && resourceType && (actions==null||actions.contains(ACTION_INSERT_RESOURCE)));
-		getMenuManager().setActionEnabled(ACTION_INSERT_RECURRING, !readOnly && taskType);
-		getMenuManager().setActionEnabled(ACTION_CUT,!readOnly && hasClipboardSelection && (actions==null||actions.contains(ACTION_CUT)));
-		getMenuManager().setActionEnabled(ACTION_COPY,hasClipboardSelection&&(actions==null||actions.contains(ACTION_COPY)));
-		getMenuManager().setActionEnabled(ACTION_PASTE,!readOnly && (actions==null||actions.contains(ACTION_PASTE)));
-		getMenuManager().setActionEnabled(ACTION_DELETE,!readOnly && !hasProjectSummarySelection
-			&& (actions==null||actions.contains(ACTION_DELETE)));
-		getMenuManager().setActionEnabled("RibbonFormatPainter", !readOnly && taskType && editFrame != null
-			&& editFrame.canStartFormatPainter());
-		boolean canFormatTaskText = !readOnly && taskType && editFrame != null && editFrame.canFormatSelectedTaskText();
-		for (String fontAction : List.of(ACTION_BOLD, ACTION_ITALIC, ACTION_FONT_COLOR,
-				ACTION_UNDERLINE, ACTION_BACKGROUND_COLOR, ACTION_FONT_NAME, ACTION_FONT_SIZE))
-			getMenuManager().setActionEnabled(fontAction, canFormatTaskText);
-		getMenuManager().setActionSelected(ACTION_BOLD, canFormatTaskText && editFrame.isSelectedTaskTextBold());
-		getMenuManager().setActionSelected(ACTION_ITALIC, canFormatTaskText && editFrame.isSelectedTaskTextItalic());
-		getMenuManager().setActionSelected(ACTION_UNDERLINE, canFormatTaskText && editFrame.isSelectedTaskTextUnderline());
-		getMenuManager().refreshRibbonDropDown(RIBBON_FONT_NAME_ID);
-		getMenuManager().refreshRibbonDropDown(RIBBON_FONT_SIZE_ID);
-		for (CommandId moveCommand : TASK_ROUTED_COMMANDS)
-			getMenuManager().setActionEnabled(moveCommand.actionId(), canFormatTaskText);
-		getMenuManager().setActionSelected(CommandId.TASK_ADD_TO_TIMELINE.actionId(),
-			canFormatTaskText && editFrame.isSelectedTaskOnTimeline());
-		// After hierarchy Undo/Redo the lead node supplied by the selection event
-		// may still describe the pre-mutation row.  Command enablement must use the
-		// same stable task selection that execution uses, not that stale singleton.
-		List<com.microproject.node.Node> selectedTaskNodes = getCurrentFrame() == null
-			? java.util.List.of() : getCurrentFrame().getSelectedTaskNodes(false, true);
-		List<com.microproject.node.Node> hierarchyTaskNodes = getCurrentFrame() == null
-			? java.util.List.of() : getCurrentFrame().getSelectedTaskNodes(true, true);
-		List<com.microproject.node.Node> pureHierarchyTaskNodes = getCurrentFrame() == null
-			? java.util.List.of() : getCurrentFrame().getSelectedTaskNodes(true, false);
-		boolean isTask = currentImpl instanceof Task || !selectedTaskNodes.isEmpty();
-		boolean isLinkedSubproject = selectedSubprojectReference() != null;
-		boolean hasEditableTaskSelection = !hierarchyTaskNodes.isEmpty();
-		boolean hasOutlineTaskSelection = getCurrentFrame() != null
-			&& getCurrentFrame().hasTaskSelection(false, 1, false);
-		boolean hasPureHierarchySelection = getCurrentFrame() != null
-			&& getCurrentFrame().hasTaskSelection(true, 1, false);
-		boolean canOutdent = pureHierarchyTaskNodes.stream().anyMatch(DocumentFrame::canOutdent);
-		// The task table owns both hierarchy commands even while its model cache is
-		// being rebuilt after an indent/undo/redo.  Consulting the transient action
-		// list here caused the ribbon and root shortcut to remain disabled although
-		// the canonical command had a valid task selection.
-		boolean hierarchyCommandsAvailable = isTask || actions == null
-			|| actions.contains(ACTION_INDENT) || actions.contains(ACTION_OUTDENT);
-		getMenuManager().setActionEnabled(ACTION_INDENT,
-				!readOnly && !hasProjectSummarySelection && hasPureHierarchySelection && hierarchyCommandsAvailable);
-		getMenuManager().setActionEnabled(ACTION_OUTDENT,
-				!readOnly && !hasProjectSummarySelection && hasPureHierarchySelection && canOutdent && hierarchyCommandsAvailable);
-		getMenuManager().setActionEnabled(ACTION_MOVE_TASK_UP,!readOnly && isTask && getCurrentFrame() != null && getCurrentFrame().canMoveSelectedTasks(-1));
-		getMenuManager().setActionEnabled(ACTION_MOVE_TASK_DOWN,!readOnly && isTask && getCurrentFrame() != null && getCurrentFrame().canMoveSelectedTasks(1));
-		getMenuManager().setActionEnabled(ACTION_EXPAND,
-				!readOnly && hasOutlineTaskSelection && (actions==null||actions.contains(ACTION_EXPAND)));
-		getMenuManager().setActionEnabled(ACTION_COLLAPSE,
-				!readOnly && hasOutlineTaskSelection && (actions==null||actions.contains(ACTION_COLLAPSE)));
-		boolean hasLinkSelection = hierarchyTaskNodes.size() >= 2;
-		getMenuManager().setActionEnabled(ACTION_LINK, !readOnly && !hasProjectSummarySelection && hasLinkSelection);
-		getMenuManager().setActionEnabled(ACTION_UNLINK, !readOnly && hasEditableTaskSelection);
-		boolean taskModeEnabled = !readOnly && taskType && hasEditableTaskSelection;
-		getMenuManager().setActionEnabled(ACTION_TASK_MODE_MANUAL, taskModeEnabled);
-		getMenuManager().setActionEnabled(ACTION_TASK_MODE_AUTOMATIC, taskModeEnabled);
-		getMenuManager().setActionEnabled(ACTION_INACTIVATE_TASK,
-			!readOnly && taskType && hasEditableTaskSelection && getCurrentFrame() != null);
-		getMenuManager().setActionEnabled(ACTION_HIDE_SELECTED_TASKS,
-				!readOnly && getCurrentFrame() != null
-					&& !getCurrentFrame().getSelectedVisibilityTaskNodes().isEmpty());
-		getMenuManager().setActionEnabled(ACTION_SHOW_ALL_TASKS,
-				!readOnly && TaskVisibilityService.hasHiddenTasks(project));
-		getMenuManager().setActionEnabled(ACTION_ASSIGN_RESOURCES, !readOnly && hasEditableTaskSelection);
-		getMenuManager().setActionEnabled(ACTION_TIMESHEET,!readOnly && project != null);
-		getMenuManager().setActionEnabled(ACTION_LEVEL_RESOURCES,!readOnly && project != null);
-		getMenuManager().setActionEnabled(ACTION_LEVEL_ALL,!readOnly && project != null);
-		getMenuManager().setActionEnabled(CommandId.RESOURCE_LEVEL_RESOURCE.actionId(), !readOnly && project != null);
-		getMenuManager().setActionEnabled(ACTION_LEVEL_SELECTION,
-			!readOnly && getCurrentFrame() != null && getCurrentFrame().hasTaskSelection(true, 1, false));
-		getMenuManager().setActionEnabled(ACTION_CLEAR_LEVEL_ALL, !readOnly && project != null);
-		getMenuManager().setActionEnabled(ACTION_CLEAR_LEVEL_SELECTION,
-			!readOnly && getCurrentFrame() != null && getCurrentFrame().hasTaskSelection(true, 1, false));
-		getMenuManager().setActionEnabled(ACTION_NEXT_OVERALLOCATION,
-			getCurrentFrame() != null && getCurrentFrame().canNavigateToNextOverallocatedTask());
-		boolean hasCcpmPlan = project != null && new com.microproject.schedule.ccpm.CriticalChainService().findBaseline(project) != null;
-		getMenuManager().setActionEnabled(ACTION_CCPM_SETTINGS,!readOnly && project != null);
-		getMenuManager().setActionEnabled(ACTION_CCPM_CLEAR,!readOnly && hasCcpmPlan);
-		getMenuManager().setActionEnabled(ACTION_CCPM_BUFFER_STATUS,project != null);
-		getMenuManager().setActionEnabled(ACTION_CCPM_NETWORK,project != null);
-		getMenuManager().setActionEnabled(ACTION_TEAM_PLANNER, project != null);
-		getMenuManager().setActionEnabled(ACTION_RECENT_REPORTS, project != null);
-		getMenuManager().setActionEnabled(ACTION_TOGGLE_CRITICAL_CHAIN,hasCcpmPlan && isActiveGanttView());
-		Action criticalChainAction = getMenuManager().getActionFromId(ACTION_TOGGLE_CRITICAL_CHAIN);
-		if (criticalChainAction != null) {
-			String criticalChainTip = hasCcpmPlan
-				? getMenuManager().getFullTipText(ACTION_TOGGLE_CRITICAL_CHAIN)
-				: com.microproject.ui.dialog.UsabilityStrings.text("ccpm.toggleUnavailable");
-			criticalChainAction.putValue(Action.SHORT_DESCRIPTION, criticalChainTip);
-			criticalChainAction.putValue(Action.LONG_DESCRIPTION, criticalChainTip);
-		}
-		getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN,
-			hasCcpmPlan && com.microproject.ui.view.gantt.CriticalChainDisplayState.isVisible(project));
-		getMenuManager().setActionEnabled(ACTION_DELEGATE_TASKS, !readOnly && hasEditableTaskSelection);
-		getMenuManager().setActionEnabled(ACTION_UPDATE_TASKS,
-				!readOnly && hasEditableTaskSelection);
-		// MSP documents Mark on Track as an operation on selected tasks. Keep its
-		// enablement aligned with the typed selection snapshot used by dispatch.
-		getMenuManager().setActionEnabled(ACTION_MARK_ON_TRACK,
-				!readOnly && taskType && hasEditableTaskSelection);
-		// Task > Schedule % Complete uses the same typed selection as Mark on Track.
-		for (String percentAction : List.of(ACTION_PERCENT_COMPLETE_0, ACTION_PERCENT_COMPLETE_25,
-				ACTION_PERCENT_COMPLETE_50, ACTION_PERCENT_COMPLETE_75, ACTION_PERCENT_COMPLETE_100))
-			getMenuManager().setActionEnabled(percentAction, !readOnly && taskType && hasEditableTaskSelection);
-		// Milestone / Summary insert at the task table selection like Insert.
-		getMenuManager().setActionEnabled(ACTION_INSERT_MILESTONE, !readOnly && taskType && getCurrentFrame() != null);
-		getMenuManager().setActionEnabled(ACTION_INSERT_SUMMARY, !readOnly && taskType && hasEditableTaskSelection);
-		getMenuManager().setActionEnabled(ACTION_CLEAR_CONTENTS, !readOnly && getCurrentFrame() != null
-				&& getCurrentFrame().getActiveSpreadSheet() != null);
-		for (String fillAction : List.of(ACTION_FILL_DOWN, ACTION_FILL_UP, ACTION_FILL_LEFT, ACTION_FILL_RIGHT))
-			getMenuManager().setActionEnabled(fillAction, !readOnly && getCurrentFrame() != null
-					&& getCurrentFrame().getActiveSpreadSheet() != null);
-		getMenuManager().setActionEnabled(ACTION_SELECT_ALL, getCurrentFrame() != null
-				&& getCurrentFrame().getActiveSpreadSheet() != null);
-		getMenuManager().setActionEnabled(ACTION_CALENDAR_OPTIONS,getCurrentFrame() != null);
-		refreshStatusDateControl(project);
+	/** Also called on selection changes that do not mutate the document. */
+	public void syncNetworkAlignmentRibbonState() {
+		ribbonState.syncNetworkAlignmentRibbonState();
+	}
 
+	void syncGanttViewRibbonState() {
+		ribbonState.syncGanttViewRibbonState();
+	}
 
-		boolean insertProject = getCurrentFrame() != null && project != null && getCurrentFrame().isCurrentRowInMainProject();
+	/** Refreshes the visible label commands only for the active chart. */
+	public void refreshGanttAnnotationRibbonState(GanttView changed) {
+		ribbonState.refreshGanttAnnotationRibbonState(changed);
+	}
 
-
-		getMenuManager().setActionEnabled(ACTION_INSERT_PROJECT,!readOnly &&insertProject);
-		getMenuManager().setActionEnabled(ACTION_REFRESH_SUBPROJECTS, project != null
-				&& project.getTasks().stream().anyMatch(SubProj.class::isInstance));
-		getMenuManager().setActionEnabled(ACTION_OPEN_SUBPROJECT, isLinkedSubproject);
-		getMenuManager().setActionEnabled(ACTION_REMOVE_SUBPROJECT, !readOnly && isLinkedSubproject);
-
-		DocumentFrame frame=getCurrentFrame();
-		getMenuManager().setActionEnabled(ACTION_SCROLL_TO_TASK,
-				frame != null && frame.hasTaskSelection(true, 1, false)
-					&& frame.canScrollToTask());
-		boolean hasDocument = getCurrentFrame() != null;
-		getMenuManager().setActionEnabled(ACTION_CHOOSE_FILTER, hasDocument);
-		getMenuManager().setActionEnabled(ACTION_HIGHLIGHT_FILTER, hasDocument);
-		getMenuManager().setActionEnabled(ACTION_CHOOSE_SORT, hasDocument);
-		getMenuManager().setActionEnabled(ACTION_CHOOSE_GROUP, hasDocument);
-		refreshTransformDropDowns();
-
-		if (getCurrentFrame() != null) {
-			getCurrentFrame().refreshUndoButtons();
-		}
-		boolean printable = getCurrentFrame()!= null && getCurrentFrame().isPrintable();
-		getMenuManager().setActionEnabled(ACTION_PRINT,printable);
-		getMenuManager().setActionEnabled(ACTION_PRINT_PREVIEW,printable);
-
-		setZoomButtons();
-
-		Field f = FieldDictionary.getInstance().getActionField(ACTION_DOCUMENTS);
-		getMenuManager().setActionVisible(ACTION_DOCUMENTS,getCurrentFrame() != null && f != null);
-		getMenuManager().setActionEnabled(ACTION_DOCUMENTS,getCurrentFrame() != null && isEnabledFieldAction(ACTION_DOCUMENTS,  getCurrentFrame().getProject()));
-
-
+	public void refreshColumnWrapRibbonState(SpreadSheet changed) {
+		ribbonState.refreshColumnWrapRibbonState(changed);
 	}
 
 	/** Keeps the ribbon control identical to MSP's "Status Date: <date>" field. */
@@ -5508,30 +5249,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		refreshStatusDateControl(frame == null ? null : frame.getProject());
 	}
 
-	private void refreshStatusDateControl(Project project) {
+	void refreshStatusDateControl(Project project) {
 		StatusDateControlUpdater.refresh(getMenuManager(), getFrame(), project);
 	}
 
-	public void setZoomButtons() {
-		DocumentFrame frame = getCurrentFrame();
-		getMenuManager().setActionEnabled(ACTION_ZOOM_IN,frame != null && frame.canZoomIn());
-		getMenuManager().setActionEnabled(ACTION_ZOOM_OUT,frame != null && frame.canZoomOut());
-		BaseView activeView = frame == null ? null : frame.getActiveTopView();
-		boolean canZoomSelection = activeView instanceof UsageDetailView usageView
-				? usageView.canZoomToSelectedTasks()
-				: activeView instanceof GanttView ganttView && ganttView.canZoomToSelectedTasks();
-		getMenuManager().setActionEnabled(ACTION_ZOOM_SELECTED_TASKS, canZoomSelection);
-		boolean canZoomProject = activeView instanceof UsageDetailView usageView
-				? usageView.canZoomToProject()
-				: activeView instanceof GanttView ganttView && ganttView.canZoomToProject();
-		getMenuManager().setActionEnabled(ACTION_ZOOM_ENTIRE_PROJECT, canZoomProject);
-		getMenuManager().refreshRibbonDropDown(RIBBON_TIMESCALE_ID);
-		getMenuManager().setActionEnabled(ACTION_SCROLL_TO_TODAY,
-				activeView instanceof GanttView ganttView && ganttView.canScrollChart());
-
-	}
-
-	private boolean isActiveGanttView() {
+	boolean isActiveGanttView() {
 		return isGanttView(getCurrentFrame());
 	}
 
@@ -5540,143 +5262,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return false;
 		String topViewId = frame.getTopViewId();
 		return ACTION_GANTT.equals(topViewId) || ACTION_TRACKING_GANTT.equals(topViewId);
-	}
-
-	/** Usage Details toggles: action id and the distribution field each one shows as a detail row. */
-	private static final String[][] USAGE_DETAIL_ACTIONS = {
-		{ ACTION_USAGE_DETAIL_WORK, "Field.work" },
-		{ ACTION_USAGE_DETAIL_ACTUAL_WORK, "Field.actualWork" },
-		{ ACTION_USAGE_DETAIL_BASELINE_WORK, "Field.baselineWork" },
-		{ ACTION_USAGE_DETAIL_CUMULATIVE_WORK, "Field.cumulativeWork" },
-		{ ACTION_USAGE_DETAIL_OVERALLOCATION, "Field.overallocation" },
-		{ ACTION_USAGE_DETAIL_REMAINING_AVAILABILITY, "Field.remainingAvailability" },
-		{ ACTION_USAGE_DETAIL_COST, "Field.cost" },
-		{ ACTION_USAGE_DETAIL_ACTUAL_COST, "Field.actualCost" }
-	};
-
-	/** Also called on selection changes that do not mutate the document. */
-	public void syncNetworkAlignmentRibbonState() {
-		PertView view = getActiveNetworkView();
-		boolean canAlign = view != null && view.canAlignSelectedBoxes();
-		for (String action : new String[] { ACTION_NETWORK_ALIGN_LEFT, ACTION_NETWORK_ALIGN_MIDDLE,
-				ACTION_NETWORK_ALIGN_RIGHT, ACTION_NETWORK_ALIGN_TOP, ACTION_NETWORK_ALIGN_BOTTOM, ACTION_NETWORK_ALIGN_CENTER }) {
-			getMenuManager().setActionEnabled(action, canAlign);
-		}
-	}
-
-	void syncGanttViewRibbonState() {
-		boolean ganttActive = isActiveGanttView();
-		getMenuManager().setActionEnabled("TaskSplit", ganttActive && canStartSplitOnActiveGantt());
-		BaseView sheetView = getActiveSheetView();
-		boolean sheetActive = sheetView != null;
-		getMenuManager().setActionEnabled(ACTION_TOGGLE_PROGRESS_LINE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_LABEL_RESOURCE_NAMES, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_LABEL_TASK_NAME, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_BAR, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_TIMESCALE, ganttActive || getActiveTeamPlannerDialog() != null);
-		getMenuManager().setActionEnabled(ACTION_GRIDLINES, ganttActive || getActiveResourceGraphView() != null);
-		getMenuManager().setActionEnabled(ACTION_SHEET_GRIDLINES, sheetActive || getActiveCalendarDialog() != null);
-		getMenuManager().setActionEnabled(ACTION_NETWORK_LAYOUT_NOW, getActiveNetworkView() != null);
-		syncNetworkAlignmentRibbonState();
-		PertView networkView = getActiveNetworkView();
-		com.microproject.ui.dialog.CalendarViewDialogBox calendarView = getActiveCalendarDialog();
-		for (String action : new String[] { ACTION_NETWORK_BOX_COLLAPSED, ACTION_NETWORK_BOX_FORMAT, ACTION_NETWORK_BOX_STYLES,
-				ACTION_NETWORK_LAYOUT_OPTIONS, ACTION_NETWORK_LINK_LABELS, ACTION_NETWORK_STRAIGHT_LINKS, ACTION_NETWORK_PROGRESS_MARKS })
-			getMenuManager().setActionEnabled(action, networkView != null);
-		for (String action : new String[] { ACTION_CALENDAR_TEXT_STYLES, ACTION_CALENDAR_BAR_STYLES, ACTION_CALENDAR_LAYOUT_NOW,
-				ACTION_CALENDAR_BEST_FIT, ACTION_CALENDAR_LAYOUT_OPTIONS, ACTION_CALENDAR_TASK_LIST })
-			getMenuManager().setActionEnabled(action, calendarView != null);
-		getMenuManager().setActionSelected(ACTION_NETWORK_BOX_COLLAPSED, networkView != null && networkView.getDisplayOptions().isCollapsed());
-		getMenuManager().setActionSelected(ACTION_NETWORK_LINK_LABELS, networkView != null && networkView.getDisplayOptions().isLinkLabels());
-		getMenuManager().setActionSelected(ACTION_NETWORK_STRAIGHT_LINKS, networkView != null && networkView.getDisplayOptions().isStraightLinks());
-		getMenuManager().setActionSelected(ACTION_NETWORK_PROGRESS_MARKS, networkView != null && networkView.getDisplayOptions().isProgressMarks());
-		getMenuManager().setActionSelected(ACTION_CALENDAR_TASK_LIST, calendarView != null && calendarView.getSettings().isTaskListVisible());
-		syncTimelineTeamPlannerRibbonState();
-		syncResourceGraphRibbonState();
-		getMenuManager().setActionEnabled(ACTION_TEXT_STYLES, ganttActive || sheetActive || getActiveTimelineDialog() != null
-			|| getActiveTeamPlannerDialog() != null || getActiveResourceGraphView() != null);
-		getMenuManager().setActionEnabled(ACTION_BAR_STYLES, ganttActive || getActiveResourceGraphView() != null);
-		getMenuManager().setActionEnabled(ACTION_LAYOUT, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_DRAWINGS, ganttActive && GanttDrawingCommand.available(this));
-		boolean ganttDrawingTarget = ganttActive && GanttDrawingCommand.available(this);
-		getMenuManager().setActionEnabled(ACTION_DRAW_RECTANGLE, ganttDrawingTarget);
-		getMenuManager().setActionEnabled(ACTION_DRAW_LINE, ganttDrawingTarget);
-		getMenuManager().setActionEnabled(ACTION_DRAW_TEXT_BOX, ganttDrawingTarget);
-		getMenuManager().setActionEnabled(ACTION_DRAWING_PROPERTIES, ganttActive && GanttDrawingCommand.propertiesAvailable(this));
-		getMenuManager().setActionEnabled(ACTION_GFMT_INSERT_COLUMN, sheetActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_HIDE_COLUMN, sheetActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_FIELD_SETTINGS, sheetActive);
-		updateColumnWrapRibbonState(sheetActive ? sheetView.getSpreadSheet() : null);
-		getMenuManager().setActionEnabled(ACTION_GFMT_ALIGN_LEFT, sheetActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_ALIGN_CENTER, sheetActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_ALIGN_RIGHT, sheetActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_FORMAT_BAR, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_CRITICAL_TASKS, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_SLACK, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_LATE_TASKS, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_BASELINE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_SLIPPAGE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_PATH_PREDECESSORS, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_PATH_DRIVING_PREDECESSORS, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_PATH_SUCCESSORS, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_PATH_DRIVEN_SUCCESSORS, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_PATH_REMOVE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_STYLE_DEFAULT, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_STYLE_BLUE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_STYLE_GREEN, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_STYLE_ORANGE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_STYLE_PURPLE, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_STYLE_GRAY, ganttActive);
-		getMenuManager().setActionEnabled(ACTION_GFMT_OUTLINE_NUMBERS, sheetActive);
-		BaseView summaryView = getActiveSummaryTasksView();
-		getMenuManager().setActionEnabled(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.supportsSummaryTasksToggle());
-		getMenuManager().setActionEnabled(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.supportsProjectSummaryTaskToggle());
-
-		updateGanttAnnotationRibbonState(ganttActive ? getCurrentFrame().getGanttView() : null);
-		updateSaveActionAvailability(false);
-		getMenuManager().setActionSelected(ACTION_GFMT_CRITICAL_TASKS, ganttActive && getCurrentFrame().getGanttView().isCriticalTasksVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_SLACK, ganttActive && getCurrentFrame().getGanttView().isSlackVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_LATE_TASKS, ganttActive && getCurrentFrame().getGanttView().isLateTasksVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_BASELINE, ganttActive && getCurrentFrame().getGanttView().isBaselineVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_SLIPPAGE, ganttActive && getCurrentFrame().getGanttView().isSlippageVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_OUTLINE_NUMBERS, sheetActive && sheetView.isOutlineNumbersVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.isSummaryTasksVisible());
-		getMenuManager().setActionSelected(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.isProjectSummaryTaskVisible());
-		UsageDetailView usageView = sheetView instanceof UsageDetailView view ? view : null;
-		for (String[] detail : USAGE_DETAIL_ACTIONS) {
-			getMenuManager().setActionEnabled(detail[0], usageView != null);
-			getMenuManager().setActionSelected(detail[0], usageView != null && usageView.isDetailFieldVisible(detail[1]));
-		}
-		getMenuManager().setActionEnabled(ACTION_USAGE_DETAILS_ADD, usageView != null);
-		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_DEFAULT, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.DEFAULT);
-		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_BLUE, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.BLUE);
-		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_GREEN, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.GREEN);
-		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_ORANGE, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.ORANGE);
-		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_PURPLE, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.PURPLE);
-		getMenuManager().setActionSelected(ACTION_GFMT_STYLE_GRAY, ganttActive && getCurrentFrame().getGanttView().getBarColorScheme() == GanttBarColorScheme.GRAY);
-	}
-	/** Refreshes the visible label commands only for the active chart. */
-	public void refreshGanttAnnotationRibbonState(GanttView changed) {
-		if (changed == getActiveGanttView()) {
-			updateGanttAnnotationRibbonState(changed);
-			updateSaveActionAvailability(false);
-		}
-	}
-
-	private void updateGanttAnnotationRibbonState(GanttView view) {
-		getMenuManager().setActionSelected(ACTION_LABEL_RESOURCE_NAMES, view != null && view.isResourceNameAnnotationSelected());
-		getMenuManager().setActionSelected(ACTION_LABEL_TASK_NAME, view != null && view.isTaskNameAnnotationSelected());
-	}
-
-	public void refreshColumnWrapRibbonState(com.microproject.ui.view.spreadsheet.SpreadSheet changed) {
-		var view = getActiveSheetView();
-		if (view != null && view.getSpreadSheet() == changed) updateColumnWrapRibbonState(changed);
-	}
-
-	private void updateColumnWrapRibbonState(com.microproject.ui.view.spreadsheet.SpreadSheet sheet) {
-		String fieldId = sheet == null ? null : sheet.getRibbonCellWrapField();
-		getMenuManager().setActionEnabled(ACTION_GFMT_WRAP_TEXT, sheet != null && sheet.canWrapColumn(fieldId));
-		getMenuManager().setActionSelected(ACTION_GFMT_WRAP_TEXT, sheet != null && sheet.isColumnCellWrap(fieldId));
 	}
 
 	/**
@@ -5711,21 +5296,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			logger.fine("UI_DEBUG " + message);
 	}
 
-	private static String describeUiObject(Object object) {
+	static String describeUiObject(Object object) {
 		return object == null ? "null" : object.getClass().getSimpleName();
 	}
 
-	private void updateSaveActionAvailability(boolean isSaving) {
-		DocumentFrame frame = getCurrentFrame();
-		Project project = frame == null ? null : frame.getProject();
-		boolean pending = project != null && !project.isReadOnly() && FileHelper.isMpoFile(project.getFileName())
-			&& project.getGanttAnnotationState().pending();
-		getMenuManager().setActionEnabled(ACTION_SAVE_PROJECT,
-			project != null && ((!isSaving && project.needsSaving()) || pending));
-	}
-
 	void refreshSaveStatus(boolean isSaving) {
-		updateSaveActionAvailability(isSaving);
+		ribbonState.updateSaveAvailability(isSaving);
 		FrameManager dm=getFrameManager();
 		if (dm!=null) dm.update(); //update project combo; it titles every window as not saving
 		setTitle(isSaving); // so the saving title of the current frame is applied last
