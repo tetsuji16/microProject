@@ -1190,40 +1190,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private void createProjectFromTemplate(String templateId) {
 		Project project = projectFactory.createProject();
 		if (project == null) return;
-		String[][] definitions = switch (templateId) {
-			case "software" -> new String[][] {
-				{UsabilityStrings.text("template.software.backlog"), "2"},
-				{UsabilityStrings.text("template.software.architecture"), "3"},
-				{UsabilityStrings.text("template.software.implementation"), "10"},
-				{UsabilityStrings.text("template.software.test"), "5"},
-				{UsabilityStrings.text("template.software.release"), "0"} };
-			case "construction" -> new String[][] {
-				{UsabilityStrings.text("template.construction.site"), "5"},
-				{UsabilityStrings.text("template.construction.foundation"), "8"},
-				{UsabilityStrings.text("template.construction.structure"), "15"},
-				{UsabilityStrings.text("template.construction.utilities"), "8"},
-				{UsabilityStrings.text("template.construction.inspection"), "0"} };
-			default -> new String[][] {
-				{UsabilityStrings.text("template.basic.planning"), "2"},
-				{UsabilityStrings.text("template.basic.execution"), "5"},
-				{UsabilityStrings.text("template.basic.review"), "2"},
-				{UsabilityStrings.text("template.basic.complete"), "0"} };
-		};
-		project.setName(switch (templateId) {
-			case "software" -> UsabilityStrings.text("template.name.software");
-			case "construction" -> UsabilityStrings.text("template.name.construction");
-			default -> UsabilityStrings.text("template.name.basic");
-		});
+		StarterProjectTemplate template = StarterProjectTemplate.forId(templateId);
+		project.setName(template.name());
 		long day = Math.round(project.getDurationDefaults().millisPerDay());
 		NormalTask previous = null;
-		for (String[] definition : definitions) {
+		for (String[] definition : template.tasks()) {
 			if (definition == null || definition.length == 0) {
 				// Malformed template row: skip instead of indexing past the array.
 				continue;
 			}
 			NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
 			task.setName(definition[0]);
-			long durationDays = templateTaskDurationDays(definition);
+			long durationDays = StarterProjectTemplate.templateTaskDurationDays(definition);
 			task.getCurrentSchedule().setStart(project.getStart());
 			task.setDuration(day * durationDays);
 			if (durationDays == 0) task.setMarkTaskAsMilestone(true);
@@ -1236,37 +1214,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// with Portfolio asynchronously, so relying on that notification here can
 		// leave the newly created project without a visible document frame.
 		registerNewProjectFrame(project);
-	}
-
-	/**
-	 * Parses a template task duration (in days) from the task definition row.
-	 * A malformed token or a short row degrades to a zero-day (milestone) task
-	 * instead of crashing template creation with an uncaught
-	 * NumberFormatException / ArrayIndexOutOfBoundsException (issue #178).
-	 */
-	static long templateTaskDurationDays(String[] definition) {
-		if (definition == null || definition.length < 2) {
-			return 0L;
-		}
-		return parseTemplateDurationDays(definition[1]);
-	}
-
-	/**
-	 * Parses a template task duration (in days) from the template definition.
-	 * A malformed token degrades to a zero-day (milestone) task instead of
-	 * crashing template creation with an uncaught NumberFormatException
-	 * (issue #178).
-	 */
-	static long parseTemplateDurationDays(String token) {
-		if (token == null) {
-			return 0L;
-		}
-		try {
-			return Long.parseLong(token);
-		} catch (NumberFormatException e) {
-			logger.log(Level.WARNING, "Ignoring malformed template task duration ''{0}''", token);
-			return 0L;
-		}
 	}
 
 	/**
