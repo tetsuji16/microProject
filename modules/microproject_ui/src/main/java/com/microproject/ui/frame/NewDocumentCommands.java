@@ -98,6 +98,7 @@ final class NewDocumentCommands {
 	}
 
 	private boolean create(ProjectDialog.Form form) {
+		if (!manager.prepareDocumentSwitch(null)) return false;
 		manager.showWaitCursor(true);
 		ResourcePool resourcePool=form.getResourcePool();
 		boolean local=form.isLocal();
@@ -168,6 +169,7 @@ final class NewDocumentCommands {
 	}
 
 	void createFromTemplate(String templateId) {
+		if (!manager.prepareDocumentSwitch(null)) return;
 		Project project = manager.projectFactory.createProject();
 		if (project == null) return;
 		StarterProjectTemplate template = StarterProjectTemplate.forId(templateId);

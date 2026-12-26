@@ -408,7 +408,7 @@ public class DocumentFrame extends NamedFrame implements
 						activateGanttView();
 					}
 				}
-				getGraphicManager().setButtonState(null,project); // disable buttons at first
+				if (ownsSharedViewControls()) getGraphicManager().setButtonState(null,project); // disable buttons for this active document only
 			});
 		}
 
@@ -1485,6 +1485,10 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public boolean activateView(String viewName) {
+		return activateViewCommand(viewName) == DocumentViewHost.ViewActivation.TOP;
+	}
+
+	DocumentViewHost.ViewActivation activateViewCommand(String viewName) {
 		return viewHost.activateView(viewName);
 	}
 
@@ -1594,19 +1598,13 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public void activateGanttView() {
-		getGanttView().setTracking(false);
-		getGanttView().setTaskSheet(false);
 		activateTopView(getGanttView(),ACTION_GANTT);
 	}
 	public void activateTrackingGanttView() {
-		getGanttView().setTracking(true);
-		getGanttView().setTaskSheet(false);
 		activateTopView(getGanttView(),ACTION_TRACKING_GANTT);
 	}
 	/** The Task Sheet is the Gantt task table with the chart collapsed. */
 	public void activateTaskSheetView() {
-		getGanttView().setTracking(false);
-		getGanttView().setTaskSheet(true);
 		activateTopView(getGanttView(),ACTION_TASK_SHEET);
 	}
 

@@ -79,13 +79,14 @@ final class DocumentOpenCommands {
 		if (fileName != null && !merge) {
 			DocumentFrame existing = manager.findFrameForProjectIdentity(requestedIdentity);
 			if (existing != null) {
-				manager.setCurrentFrame(existing);
+				if (!manager.activateDocument(existing)) return false;
 				manager.showDocumentRibbon();
 				if (afterLoad != null)
 				manager.documentGeneration.dispatchCompletion(manager.documentGeneration.current(), () -> afterLoad.accept(existing.getProject()));
 				return true;
 			}
 		}
+		if (!merge && !manager.prepareDocumentSwitch(null)) return false;
 		if (fileName==null) {
 			return manager.projectFactory.createProject() != null;
 		} else {
@@ -105,6 +106,7 @@ final class DocumentOpenCommands {
 						// completion may publish into a manager that has already been closed.
 						if (manager.frameManager == null)
 							return;
+					Object completionResult = arg0;
 					try {
 						manager.setMeAsLastGraphicManager();
 						if (arg0 instanceof Project) {
@@ -115,17 +117,24 @@ final class DocumentOpenCommands {
 							if (!loadedProject.isOpenedAsSubproject() && manager.getFrameForProject(loadedProject) == null)
 								manager.addProjectFrame(loadedProject);
 							manager.initializeCollaboration(loadedProject);
+							if (!merge && manager.getCurrentFrame() != manager.getFrameForProject(loadedProject))
+								completionResult = null; // Loaded in background; activation was not accepted.
 							if (!merge)
 								MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
 						}
 					} finally {
 						// Even a UI-side publication failure is a terminal open result.
 						if (afterLoad != null)
-							afterLoad.accept(arg0);
+							afterLoad.accept(completionResult);
 					}
 					};
 					if (completionMayFollowFrameSwitch)
 						SwingUtilities.invokeLater(completion);
+					else if (!merge)
+						manager.documentGeneration.dispatchOpenCompletion(loadGeneration, () -> {
+							DocumentFrame current = manager.getCurrentFrame();
+							return arg0 instanceof Project loaded && current != null && current.getProject() == loaded;
+						}, completion);
 					else
 						manager.documentGeneration.dispatchCompletion(loadGeneration, completion);
 				}
@@ -187,7 +196,7 @@ final class DocumentOpenCommands {
 		if (manager.cleanedUp) return false;
 		DocumentFrame existing = manager.findFrameForProjectIdentity(requestedIdentity);
 		if (existing != null) {
-			manager.setCurrentFrame(existing);
+			manager.activateDocument(existing);
 			return false; // Already open; no asynchronous work to await.
 		}
 		// Preserve the more recent explicit-chooser-only legacy sample repair route.

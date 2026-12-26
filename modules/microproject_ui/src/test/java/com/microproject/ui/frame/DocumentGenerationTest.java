@@ -43,6 +43,66 @@ class DocumentGenerationTest {
 	}
 
 	@Test
+	void standaloneOpenAcceptsOnlyItsOwnSinglePublicationIncrement() throws Exception {
+		var generation = new DocumentGeneration();
+		Object original = new Object(), loaded = new Object(), other = new Object();
+		AtomicReference<Object> owner = new AtomicReference<>(original);
+		var invoked = new AtomicBoolean();
+		SwingUtilities.invokeAndWait(() -> {
+			long token = generation.current();
+			generation.dispatchOpenCompletion(token, () -> owner.get() == loaded, () -> invoked.set(true));
+			owner.set(loaded);
+			generation.advance();
+		});
+		SwingUtilities.invokeAndWait(() -> { });
+		assertTrue(invoked.get(), "the loaded document's single publication is not stale");
+
+		invoked.set(false);
+		SwingUtilities.invokeAndWait(() -> {
+			long token = generation.current();
+			generation.dispatchOpenCompletion(token, () -> owner.get() == loaded, () -> invoked.set(true));
+			owner.set(other);
+			generation.advance();
+		});
+		SwingUtilities.invokeAndWait(() -> { });
+		assertFalse(invoked.get(), "a single unrelated switch must suppress completion");
+	}
+
+	@Test
+	void standaloneOpenRejectsOtherSwitchThenPublicationAndAwayAndBack() throws Exception {
+		for (boolean ownPublicationFirst : new boolean[]{false, true}) {
+			var generation = new DocumentGeneration();
+			Object original = new Object(), loaded = new Object(), other = new Object();
+			AtomicReference<Object> owner = new AtomicReference<>(original);
+			var invoked = new AtomicBoolean();
+			SwingUtilities.invokeAndWait(() -> {
+				long token = generation.current();
+				generation.dispatchOpenCompletion(token, () -> owner.get() == loaded, () -> invoked.set(true));
+				if (ownPublicationFirst) {
+					owner.set(loaded);
+					generation.advance();
+				}
+				owner.set(other);
+				generation.advance();
+				owner.set(loaded);
+				generation.advance();
+			});
+			SwingUtilities.invokeAndWait(() -> { });
+			assertFalse(invoked.get(), "identity alone must not resurrect stale completion");
+		}
+	}
+
+	@Test
+	void standaloneOpenWithNoOwnershipChangeDeliversTerminalCompletion() throws Exception {
+		var generation = new DocumentGeneration();
+		var invoked = new AtomicBoolean();
+		SwingUtilities.invokeAndWait(() ->
+			generation.dispatchOpenCompletion(generation.current(), () -> false, () -> invoked.set(true)));
+		SwingUtilities.invokeAndWait(() -> { });
+		assertTrue(invoked.get(), "background or failed load with unchanged owner still reaches terminal completion");
+	}
+
+	@Test
 	void realFileSaveAndLoadCompletionsDiscardAnOlderDocumentGeneration() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project source = Project.createProject(ResourcePool.createRourcePool("generation-file", undo), undo);

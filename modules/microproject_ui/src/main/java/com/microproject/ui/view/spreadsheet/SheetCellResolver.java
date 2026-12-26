@@ -278,6 +278,11 @@ public final class SheetCellResolver implements SheetCellAccess {
 		}
 	}
 
+	Object preparePasteValue(Cell cell, String text) {
+		return com.microproject.ui.util.DateFieldSupport.resolveYearless(cell.field(), text,
+			() -> com.microproject.ui.util.DateFieldSupport.referenceDateFromPreviousRows(table, cell.viewRow(), cell.viewColumn()));
+	}
+
 	/** Checks the value against the field through the model's side-effect-free path; a rejection is thrown. */
 	@Override
 	public void validate(Cell cell, Object value) {

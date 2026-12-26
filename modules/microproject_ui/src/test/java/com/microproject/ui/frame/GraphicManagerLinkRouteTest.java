@@ -461,8 +461,10 @@ class GraphicManagerLinkRouteTest {
 			@Override public DocumentFrame getFrameForProject(Project project) { return null; }
 			@Override public DocumentFrame addProjectFrame(Project project) {
 				addedProjects.add(project);
+				setCurrentFrame(childFrame); // Registration owns the one accepted activation.
 				return childFrame;
 			}
+			@Override public DocumentFrame getCurrentFrame() { return selectedFrames.isEmpty() ? null : selectedFrames.getLast(); }
 			@Override protected void setCurrentFrame(DocumentFrame frame) {
 				selectedFrames.add(frame);
 			}
@@ -493,7 +495,7 @@ class GraphicManagerLinkRouteTest {
 		List<OpenProjectFileIdentity> lookups = new ArrayList<>();
 		List<DocumentFrame> activated = new ArrayList<>();
 		GraphicManager manager = new GraphicManager(new JPanel()) {
-			@Override public DocumentFrame getCurrentFrame() { return activeFrame; }
+			@Override public DocumentFrame getCurrentFrame() { return activated.isEmpty() ? activeFrame : activated.getLast(); }
 			@Override protected void setCurrentFrame(DocumentFrame frame) { activated.add(frame); }
 		};
 		FrameManager frameManager = (FrameManager)java.lang.reflect.Proxy.newProxyInstance(

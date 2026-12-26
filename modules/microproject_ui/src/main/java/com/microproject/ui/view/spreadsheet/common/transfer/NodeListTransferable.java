@@ -284,6 +284,8 @@ public class NodeListTransferable implements Transferable {
 	public static boolean pasteString(String s,SpreadSheet spreadsheet){
 		int[] rows=spreadsheet.getSelectedRows();
 		int[] cols=spreadsheet.getSelectedColumns();
+		if (NodeListTransferHandler.isSingleActiveCellWithinWholeRowSelection(spreadsheet, rows, cols))
+			return pasteString(s, spreadsheet, rows[0], spreadsheet.getSelection().getActiveColumn());
 		if (rows.length>0&&cols.length>0){
 			int result=pasteStringIntoSelection(s,spreadsheet,rows,cols);
 			if (result==PASTE_APPLIED||result==PASTE_FAILED)

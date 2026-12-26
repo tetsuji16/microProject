@@ -54,6 +54,8 @@ import com.microproject.node.Node;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.spreadsheet.SheetNameTarget;
+import com.microproject.ui.util.DateFieldSupport;
+import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.undo.UndoController;
 import com.microproject.workspace.WorkspaceSetting;
@@ -264,11 +266,57 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return !Objects.equals(initial[index], fields[index].getText());
 	}
 
+	private java.util.Date referenceDate(Field field, FieldContext context) {
+		// Follow the owning top sheet's visible row order, even for a form-only (hidden) column.
+		SpreadSheet sheet = getTopSpreadSheet();
+		java.util.Date previous = null;
+		if (sheet != null) {
+			for (int row = 0; row < sheet.getRowCount(); row++) {
+				Node node = sheet.getNodeAtViewRow(row);
+				if (node != editingRow) continue;
+				SheetCellResolver resolver = SheetCellResolver.of(sheet);
+				var cell = resolver == null ? null : resolver.resolve(row, field);
+				if (cell != null) return DateFieldSupport.referenceDateFromPreviousRows(sheet, row, cell.viewColumn());
+				// A hidden column still follows the same grouped/filtered sheet projection and context.
+				if (!(sheet.getModel() instanceof com.microproject.ui.view.spreadsheet.SpreadSheetModel model)
+						|| model.getCache() == null) return null;
+				for (int prior = row - 1; prior >= 0; prior--) {
+					Node previousNode = sheet.getNodeAtViewRow(prior);
+					if (previousNode == null || previousNode.isVoid()) continue;
+					Object value = field.getValue(previousNode, model.getCache().getWalkersModel(), model.getFieldContext());
+					if (value instanceof java.util.Date date && !com.microproject.util.DateTime.getZeroDate().equals(date)) return date;
+				}
+				return null;
+			}
+			return null;
+		}
+		var nodes = project.getTaskModel().iterator();
+		while (nodes.hasNext()) {
+			Node node = nodes.next();
+			if (node == editingRow) return previous;
+			previous = priorDate(node, field, context, previous);
+		}
+		return null;
+	}
+
+	private java.util.Date priorDate(Node node, Field field, FieldContext context, java.util.Date previous) {
+		if (node == null || !(node.getImpl() instanceof Task)) return previous;
+		Object value = field.getValue(node, project.getTaskModel(), context);
+		return value instanceof java.util.Date date && !com.microproject.util.DateTime.getZeroDate().equals(date) ? date : previous;
+	}
+
 	private Object validateDraft(int index, Field field, FieldContext context) throws FieldParseException {
 		String text = fields[index].getText();
 		Object value = field.isBoolean() ? field.parseYesNo(text) : text;
 		// Compare durations and dates in the same units and representation
 		// used by Field.setValue, rather than comparing text to a typed value.
+		if (field.isDate()) {
+			try {
+				value = DateFieldSupport.resolveYearless(field, text, () -> referenceDate(field, context));
+			} catch (IllegalArgumentException invalid) {
+				throw new FieldParseException(invalid.getMessage(), invalid);
+			}
+		}
 		if (field.isDuration() || field.isDate())
 			value = FieldConverter.convert(value, field.getDisplayType(), context);
 		field.validateValue(value, context);

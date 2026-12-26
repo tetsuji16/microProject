@@ -170,10 +170,9 @@ final class InformationPane extends JPanel {
 		if (!dirty()) return true;
 		resolving = true;
 		try {
-			String[] choices = { text("apply"), text("discard"), text("cancel") };
-			int choice = JOptionPane.showOptionDialog(this, text("prompt"), text("title"),
-				JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
-			return resolve(choice);
+			boolean accepted = resolve(frame.getGraphicManager().chooseInformationDraft(this));
+			if (!accepted) name.requestFocusInWindow();
+			return accepted;
 		} finally {
 			resolving = false;
 		}
