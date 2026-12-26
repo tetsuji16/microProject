@@ -41,4 +41,38 @@ class JobQueuePendingCancellationTest {
         assertEquals(1, completions.get());
         assertFalse(queue.hasExecutingJobs());
     }
+
+	@Test void directWorkersWithSameNameAreIndividuallyTracked() throws Exception {
+		JobQueue queue = new JobQueue("direct", true);
+		CountDownLatch started = new CountDownLatch(2);
+		CountDownLatch release = new CountDownLatch(1);
+		class Worker extends Job {
+			Worker() { super(queue, "same", "Direct", false); }
+			@Override public void run(boolean sync) {
+				started.countDown();
+				try {
+					release.await();
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
+		}
+		Job first = new Worker();
+		Job second = new Worker();
+		try {
+			first.start();
+			second.start();
+			assertTrue(started.await(5, TimeUnit.SECONDS));
+			assertTrue(queue.hasNext());
+			queue.startNext();
+			queue.cancel();
+			assertTrue(first.isCanceled());
+			assertTrue(second.isCanceled());
+		} finally {
+			release.countDown();
+			first.join(5000);
+			second.join(5000);
+		}
+		assertFalse(queue.hasNext());
+	}
 }
