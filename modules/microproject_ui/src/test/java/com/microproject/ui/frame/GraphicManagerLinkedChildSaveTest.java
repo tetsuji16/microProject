@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -125,10 +124,9 @@ class GraphicManagerLinkedChildSaveTest {
 	private static boolean save(Project child) throws Exception {
 		GraphicManager manager = new GraphicManager(new JPanel());
 		try {
-			Method method = GraphicManager.class.getDeclaredMethod("saveLinkedSubproject", Project.class);
-			method.setAccessible(true);
+			var commands = new LinkedSubprojectCommands(manager);
 			return assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
-				var result = new FutureTask<Boolean>(() -> (boolean) method.invoke(manager, child));
+				var result = new FutureTask<Boolean>(() -> commands.saveLinkedSubproject(child));
 				SwingUtilities.invokeAndWait(result);
 				return result.get();
 			});

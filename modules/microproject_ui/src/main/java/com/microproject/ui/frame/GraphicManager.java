@@ -75,9 +75,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
-import javax.swing.undo.AbstractUndoableEdit;
-import javax.swing.undo.CannotRedoException;
-import javax.swing.undo.CannotUndoException;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
 import com.microproject.ui.shell.MicroProjectShell;
@@ -87,7 +84,6 @@ import com.microproject.configuration.FieldDictionary;
 import com.microproject.application.ProjectDocumentWorkflow;
 import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.application.ProjectFilePolicies;
-import com.microproject.application.ProjectPortCoordinator;
 import com.microproject.application.ProjectArtifactLifecycleCoordinator;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.collaboration.CollaborationMetadataStore;
@@ -161,7 +157,6 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
-import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.SubProj;
@@ -188,7 +183,6 @@ import com.microproject.util.Alert;
 import com.microproject.util.BrowserControl;
 import com.microproject.util.Environment;
 import com.microproject.util.FailureDetail;
-import com.microproject.util.FilePathUtils;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafSupport;
@@ -479,229 +473,39 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return findFrameForProjectIdentity(OpenProjectFileIdentity.capture(fileName));
 	}
 
-	private DocumentFrame findFrameForProjectIdentity(OpenProjectFileIdentity identity) {
+	DocumentFrame findFrameForProjectIdentity(OpenProjectFileIdentity identity) {
 		return frameManager == null ? null : frameManager.findFrameForProjectIdentity(identity);
 	}
 
 	/** Activates a linked subproject in its own document view without duplicating its model. */
+	/** Linked subproject commands: every route ends in {@link LinkedSubprojectCommands}. */
 	public boolean activateSubproject(SubProj reference) {
-		if (reference == null)
-			return false;
-		Project subproject = reference.getSubproject();
-		if (subproject == null && reference.getSubprojectFile() != null
-				&& !reference.getSubprojectFile().isBlank()) {
-			String linkedFile = reference.getSubprojectFile();
-			Project master = reference instanceof Task task ? task.getProject() : null;
-			OpenProjectFileIdentity requested = ProjectFactory.verifyLinkedDocumentOpen(master, reference);
-			if (requested == null || !linkedFile.equals(reference.getSubprojectFile()))
-				return false;
-			DocumentFrame existing = findFrameForProjectIdentity(requested);
-			if (existing != null) {
-				if (existing == getCurrentFrame())
-					return false;
-				setCurrentFrame(existing);
-				return true;
-			}
-			return loadLocalDocument(linkedFile, false, null, false, requested);
-		}
-		if (subproject == null)
-			return false;
-		DocumentFrame frame = getFrameForProject(subproject);
-		if (frame == null)
-			frame = addProjectFrame(subproject);
-		if (frame == null)
-			return false;
-		setCurrentFrame(frame);
-		return true;
+		return new LinkedSubprojectCommands(this).activate(reference);
 	}
 
-	/**
-	 * Removes a linked subproject from the current master without deleting the
-	 * linked file.  The model removal also detaches the materialized projection
-	 * and unregisters an in-memory child project, so a later insertion starts
-	 * from a clean reference rather than leaving orphaned projected tasks.
-	 */
 	public boolean removeLinkedSubproject(SubProj reference) {
-		if (reference == null || getCurrentFrame() == null || getCurrentFrame().getProject() == null)
-			return false;
-		Project master = getCurrentFrame().getProject();
-		Node node = master.getTaskOutline().search(reference);
-		if (node == null)
-			return false;
-		master.getTaskOutline().remove(node, NodeModel.EVENT, true);
-		master.setGroupDirty(true);
-		repaintProject(master);
-		return true;
+		return new LinkedSubprojectCommands(this).remove(reference);
 	}
 
-	/**
-	 * Refreshes one linked child only when doing so cannot discard in-memory
-	 * edits.  A closed reference is opened through the established asynchronous
-	 * loader; an open clean child receives the same safe external-file merge used
-	 * by collaboration refreshes.
-	 */
 	public boolean refreshLinkedSubproject(SubProj reference) {
-		if (reference == null || getCurrentFrame() == null || getCurrentFrame().getProject() == null)
-			return false;
-		Project master = getCurrentFrame().getProject();
-		Project child = reference.getSubproject();
-		if (child == null) {
-			String linkedFile = reference.getSubprojectFile();
-			if (linkedFile == null || linkedFile.isBlank()) {
-				reference.setLoadStatus(SubProj.LoadStatus.MISSING);
-				Alert.warn(Messages.format("Message.subprojectMissing", linkedFile));
-				return false;
-			}
-			Node node = master.getTaskOutline().search(reference);
-			return node != null && ProjectFactory.getInstance().openLinkedSubprojectFromUser(master, node, false) != null;
-		}
-		if (child.needsSaving()) {
-			UnsavedSubprojectRefreshDecision decision = chooseUnsavedSubprojectRefreshDecision(child);
-			if (decision == UnsavedSubprojectRefreshDecision.CANCEL)
-				return false;
-			if (decision == UnsavedSubprojectRefreshDecision.SAVE) {
-				if (!saveLinkedSubproject(child))
-					return false;
-			} else if (!discardLinkedSubproject(master, reference, child)) {
-				return false;
-			}
-			child = reference.getSubproject();
-			if (child == null)
-				return false;
-		}
-		String fileName = child.getFileName();
-		if (fileName == null || fileName.isBlank()) {
-			Alert.warn(Messages.getString("Message.linkedNoFileToRefresh"));
-			return false;
-		}
-		ProjectMergeService.ApplyResult result = projectMergeService()
-				.applyExternalTaskUpdates(child, fileName, java.util.Collections.emptySet());
-		if (result.hasLoadFailure()) {
-			reference.setLoadStatus(subprojectLoadStatus(result.getLoadStatus()));
-			Alert.warn(loadFailureWarning("Message.linkedRefreshFailed", result.getLoadStatus(), result.getLoadFailure()));
-			return false;
-		}
-		if (result.hasChanges()) {
-			master.fireUpdateEvent(this, reference);
-			repaintProject(master);
-		}
-		reference.setLoadStatus(SubProj.LoadStatus.OPEN);
-		return true;
+		return new LinkedSubprojectCommands(this).refresh(reference);
+	}
+
+	public boolean refreshLinkedSubprojects() {
+		return new LinkedSubprojectCommands(this).refreshAll();
+	}
+
+	public boolean locateLinkedSubproject(SubProj reference) {
+		return new LinkedSubprojectCommands(this).locate(reference);
+	}
+
+	public boolean relinkMissingSubproject(SubProj reference, String replacementFile) {
+		return new LinkedSubprojectCommands(this).relink(reference, replacementFile);
 	}
 
 	/** Factory seam for refresh recovery; production always uses the normal merge service. */
 	protected ProjectMergeService projectMergeService() {
 		return new ProjectMergeService();
-	}
-
-	/**
-	 * Refreshes each linked project of the active master.  References are
-	 * captured before refreshing because a Discard refresh can replace a child
-	 * project and its document frame.  Every iteration restores the master as
-	 * the active document, so a child frame can never redirect later refreshes.
-	 */
-	public boolean refreshLinkedSubprojects() {
-		if (getCurrentFrame() == null || getCurrentFrame().getProject() == null)
-			return false;
-		Project master = getCurrentFrame().getProject();
-		java.util.List<SubProj> references = new java.util.ArrayList<>();
-		for (Object task : master.getTasks())
-			if (task instanceof SubProj reference)
-				references.add(reference);
-		if (references.isEmpty())
-			return false;
-		DocumentFrame masterFrame = getFrameForProject(master);
-		boolean allRefreshed = true;
-		for (SubProj reference : references) {
-			if (masterFrame != null)
-				setCurrentFrame(masterFrame);
-			if (!refreshLinkedSubproject(reference))
-				allRefreshed = false;
-		}
-		if (masterFrame != null)
-			setCurrentFrame(masterFrame);
-		return allRefreshed;
-	}
-
-	private enum UnsavedSubprojectRefreshDecision { SAVE, DISCARD, CANCEL }
-
-	/** The safe default (including Escape) is Cancel; refresh must never discard edits implicitly. */
-	private UnsavedSubprojectRefreshDecision chooseUnsavedSubprojectRefreshDecision(Project child) {
-		if (GraphicsEnvironment.isHeadless())
-			return UnsavedSubprojectRefreshDecision.CANCEL;
-		Object[] options = { Messages.getString("Message.linkedUnsavedSave"), Messages.getString("Message.linkedUnsavedDiscard"),
-			Messages.getString("ButtonText.Cancel") };
-		int choice = PopupDialogSupport.showOptionDialog(getFrame(),
-				Messages.format("Message.linkedUnsaved", linkedProjectDisplayName(child)),
-				Messages.getString("Message.linkedUnsavedTitle"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
-				null, options, options[2], JOptionPane.CLOSED_OPTION);
-		if (choice == 0)
-			return UnsavedSubprojectRefreshDecision.SAVE;
-		if (choice == 1)
-			return UnsavedSubprojectRefreshDecision.DISCARD;
-		return UnsavedSubprojectRefreshDecision.CANCEL;
-	}
-
-	private static String linkedProjectDisplayName(Project project) {
-		if (project == null)
-			return "";
-		if (project.getName() != null && !project.getName().isBlank())
-			return project.getName();
-		if (project.getFileName() != null && !project.getFileName().isBlank())
-			return new File(project.getFileName()).getName();
-		return Messages.getString("Text.Untitled");
-	}
-
-	private boolean saveLinkedSubproject(Project child) {
-		var result = ProjectDocumentWorkflow.saveLinkedInPlace(child, new ProjectPortCoordinator());
-		switch (result.status()) {
-			case NO_FILE -> Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
-			case CONTENT_UNCERTAIN -> Alert.warn(Messages.format("Message.contentUncertain", child.getName()));
-			case NEEDS_SAVE_AS -> Alert.warn(Messages.getString("Message.linkedSaveNeedsMpo"));
-			case FAILED -> {
-				logger.warning("Unable to save linked project: " + result.diagnostics());
-				Alert.warn(Messages.getString("Message.linkedSaveFailed"));
-			}
-			case SAVED -> { return true; }
-		}
-		return false;
-	}
-
-	/** Replaces the complete child model, rather than merging fields, after an explicit Discard. */
-	private boolean discardLinkedSubproject(Project master, SubProj reference, Project child) {
-		String fileName = child.getFileName();
-		ProjectMergeService.ExternalProjectLoadResult load = new ProjectMergeService().loadExternalProjectResult(fileName);
-		if (!load.isSuccess()) {
-			reference.setLoadStatus(subprojectLoadStatus(load.getStatus()));
-			Alert.warn(loadFailureWarning("Message.linkedReloadFailed", load.getStatus(), load.getCause()));
-			return false;
-		}
-		DocumentFrame sourceFrame = getFrameForProject(child);
-		if (!ProjectFactory.getInstance().replaceOpenSubproject(master, reference, load.getProject())) {
-			Alert.warn(Messages.getString("Message.linkedReplaceFailed"));
-			return false;
-		}
-		load.getProject().markSaved();
-		if (sourceFrame != null) {
-			// The replacement succeeded; now discard the old view and build one bound
-			// to the newly loaded child.  Keeping the old view until this point makes
-			// a failed replacement non-destructive.
-			closeProjectFrame(child);
-			addProjectFrame(reference.getSubproject());
-		}
-		master.setGroupDirty(true);
-		repaintProject(master);
-		return true;
-	}
-
-	private static SubProj.LoadStatus subprojectLoadStatus(ProjectMergeService.LoadStatus status) {
-		if (status == ProjectMergeService.LoadStatus.NOT_FOUND)
-			return SubProj.LoadStatus.MISSING;
-		if (status == ProjectMergeService.LoadStatus.INVALID_FILE)
-			return SubProj.LoadStatus.INVALID;
-		if (status == ProjectMergeService.LoadStatus.ACCESS_DENIED)
-			return SubProj.LoadStatus.ACCESS_DENIED;
-		return SubProj.LoadStatus.UNAVAILABLE;
 	}
 
 	/** The load status stays in the log; the user reads a plain reason for it. */
@@ -713,58 +517,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	static String externalLoadFailureDetail(Throwable cause) {
 		return FailureDetail.of(cause);
-	}
-
-	/** Prompts for a replacement file and repairs a missing master reference. */
-	public boolean locateLinkedSubproject(SubProj reference) {
-		if (reference == null)
-			return false;
-		String replacement = SessionFactory.getInstance().getLocalSession()
-				.chooseFileName(false, reference.getSubprojectFile());
-		return relinkMissingSubproject(reference, replacement);
-	}
-
-	/**
-	 * Replaces only the persisted path of an unloaded subproject reference.  This
-	 * leaves the master hierarchy intact, so a failed replacement can always be
-	 * retried or removed without losing other subprojects.
-	 */
-	public boolean relinkMissingSubproject(SubProj reference, String replacementFile) {
-		if (reference == null || getCurrentFrame() == null || getCurrentFrame().getProject() == null
-				|| reference.getSubproject() != null || replacementFile == null || replacementFile.isBlank())
-			return false;
-		Project master = getCurrentFrame().getProject();
-		File replacement;
-		try {
-			replacement = new File(replacementFile).getCanonicalFile();
-		} catch (java.io.IOException exception) {
-			Alert.error(Messages.getString("Message.replacementPathInvalid"));
-			return false;
-		}
-		if (!replacement.isFile()) {
-			Alert.error(Messages.getString("Message.replacementFileMissing"));
-			return false;
-		}
-		String canonicalPath = replacement.getPath();
-		if (FilePathUtils.sameFileIdentity(master.getFileName(), canonicalPath)
-				|| (!FilePathUtils.sameFileIdentity(reference.getSubprojectFile(), canonicalPath)
-						&& master.getSubprojectHandler().hasSubprojectReference(canonicalPath))) {
-			Alert.error(Messages.getString("Message.replacementAlreadyReferenced"));
-			return false;
-		}
-		long localId = SessionFactory.getInstance().getLocalSession().registerProjectFile(canonicalPath);
-		if (localId <= 0L) {
-			Alert.error(Messages.getString("Error.projectDoesNotExist"));
-			return false;
-		}
-		Task task = (Task) reference;
-		task.setSubprojectFile(canonicalPath);
-		task.setName(replacement.getName());
-		reference.setSubprojectUniqueId(localId);
-		reference.setLoadStatus(SubProj.LoadStatus.NOT_LOADED);
-		master.setDirty(true);
-		Node node = master.getTaskOutline().search(reference);
-		return node != null && ProjectFactory.getInstance().openLinkedSubprojectFromUser(master, node, true) != null;
 	}
 
 	protected void setCurrentFrame(DocumentFrame frame){
@@ -1088,14 +840,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	private void repaintProject(Project project) {
+	void repaintProject(Project project) {
 		DocumentFrame frame = getFrameForProject(project);
 		if (frame != null) {
 			frame.repaint();
 		}
 	}
 
-	private void closeProjectFrame(Project project) {
+	void closeProjectFrame(Project project) {
 		String tabId = getTabIdForProject(project);
 		DocumentFrame frame = getFrameForProject(project);
 		if (frame!=null){
@@ -1345,7 +1097,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (project != null) addProjectFrame(project);
 	}
 
-	private static boolean refuseExternalAttachment(Project project) {
+	static boolean refuseExternalAttachment(Project project) {
 		if (!ProjectLoadWorkflow.inspection().preventsAttachment(project)) return false;
 		Alert.warn(Messages.getString("Message.externalAttachment"));
 		return true;
@@ -1360,14 +1112,14 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		doingOpenDialog = true;
 		try {
 			finishAnyOperations();
-			insertLocalSubprojects(frame, project);
+			new LinkedSubprojectCommands(this).insertFiles(frame, project);
 		} finally {
 			doingOpenDialog = false;
 		}
 	}
 
 	public void insertSubproject(final Project project, final long subprojectUniqueId,final boolean undo) {
-		insertSubproject(project, subprojectUniqueId, undo, false, null);
+		new LinkedSubprojectCommands(this).insert(project, subprojectUniqueId, undo, false, null);
 	}
 
 	/** Called by an independent project window when it receives desktop focus. */
@@ -1402,81 +1154,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				SwingUtilities.invokeLater(removeFrame);
 		}
 	}
-
-	private void insertSubproject(final Project project, final long subprojectUniqueId, final boolean undo,
-			boolean readOnly) {
-		insertSubproject(project, subprojectUniqueId, undo, readOnly, null);
-	}
-
-	private void insertSubproject(final Project project, final long subprojectUniqueId, final boolean undo,
-			boolean readOnly, String linkedFileName) {
-		if (refuseExternalAttachment(project)) return;
-		Project openedAlready = ProjectFactory.getInstance().findFromId(subprojectUniqueId);
-		if (openedAlready != null && (linkedFileName == null || linkedFileName.isBlank()
-				|| openedAlready.getOpenedFileIdentity() != null
-					&& openedAlready.getOpenedFileIdentity().equals(OpenProjectFileIdentity.capture(linkedFileName)))
-				&& refuseExternalAttachment(openedAlready)) return;
-		addHistory("insertSubproject", new Object[]{project.getName(),project.getUniqueId(),subprojectUniqueId});
-
-		if (!project.getSubprojectHandler().canInsertProject(subprojectUniqueId)) {
-			Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadySubproject")); //$NON-NLS-1$
-			return;
-		}
-		if (openedAlready != null && openedAlready.isOpenedAsSubproject()) {
-			Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadyOpenedAsSubproject")); //$NON-NLS-1$
-			return;
-		}
-		SubProj subprojectTask = project.getSubprojectHandler().createSubProj(subprojectUniqueId);
-		((Task)subprojectTask).setDirty(true);
-		project.connectTask((Task)subprojectTask);
-		if (subprojectTask instanceof DefaultSubProj localSubproject) {
-			localSubproject.setSubprojectReadOnly(readOnly);
-			if (linkedFileName != null && !linkedFileName.isBlank()) {
-				localSubproject.setSubprojectFile(linkedFileName);
-				localSubproject.setName(new java.io.File(linkedFileName).getName());
-			}
-		}
-		Node subprojectNode = getCurrentFrame().addNodeForImpl(subprojectTask,NodeModel.EVENT);
-		ProjectFactory.getInstance().openSubproject(project, subprojectNode, true);
-
-		//Undo
-		if (undo){
-			UndoController undoContoller=project.getUndoController();
-			if (undoContoller.getEditSupport()!=null){
-				undoContoller.clear();
-			}
-		}
-
-	}
-
-
-
-	protected class CreateSubprojectEdit extends AbstractUndoableEdit{
-		private static final long serialVersionUID = 1270771120330978599L;
-
-		protected Project project;
-		protected final Node subprojectNode;
-		protected long subprojectUniqueId;
-
-
-		public CreateSubprojectEdit(Project project, final Node subprojectNode, long subprojectUniqueId) {
-			super();
-			this.project = project;
-			this.subprojectNode = subprojectNode;
-			this.subprojectUniqueId = subprojectUniqueId;
-		}
-		public void redo() throws CannotRedoException {
-			super.redo();
-			insertSubproject(project, subprojectUniqueId, false);
-		}
-		public void undo() throws CannotUndoException {
-			super.undo();
-			project.getTaskOutline().remove(subprojectNode,NodeModel.EVENT);
-
-		}
-	}
-
-
 
 	private void doProjectInformationDialog() {
 		if (!isDocumentActive())
@@ -4890,7 +4567,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * changes the current frame after each file, so using the ordinary stale
 	 * completion guard would discard every callback after the first document.
 	 */
-	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
+	boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
 			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
 		return loadLocalDocument(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity, false);
 	}
@@ -5271,37 +4948,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private SubProj selectedSubprojectReference() {
 		DocumentFrame frame = getCurrentFrame();
 		return frame != null && frame.getSelectedImpl() instanceof SubProj reference ? reference : null;
-	}
-
-	private void insertLocalSubprojects(DocumentFrame origin, Project masterProject) {
-		Frame owner = origin.dialogOwner();
-		boolean visibleOwner = owner != null && owner.isShowing();
-		java.util.List<String> fileNames = visibleOwner
-			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, masterProject.getFileName(), owner)
-			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, masterProject.getFileName());
-		if (fileNames == null || fileNames.isEmpty() || getCurrentFrame() != origin || origin.getProject() != masterProject)
-			return;
-		JCheckBox readOnly = new JCheckBox(Messages.getString("Field.subprojectReadOnly"));
-		if (PopupDialogSupport.showConfirmDialog(visibleOwner ? owner : getFrame(), readOnly, Messages.getString("Text.insertProject"),
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) != JOptionPane.OK_OPTION
-				|| getCurrentFrame() != origin || origin.getProject() != masterProject)
-			return;
-		com.microproject.session.LocalSession session = SessionFactory.getInstance().getLocalSession();
-		for (String fileName : fileNames) {
-			if (FilePathUtils.sameFileIdentity(masterProject.getFileName(), fileName)
-					|| masterProject.getSubprojectHandler().hasSubprojectReference(fileName)) {
-				Alert.error(Messages.getString("GraphicManager.SelectedProjectAlreadySubproject"));
-				continue;
-			}
-			DocumentFrame selected = findFrameForProjectFile(fileName);
-			if (selected != null && refuseExternalAttachment(selected.getProject())) continue;
-			long id = session.registerProjectFile(fileName);
-			if (id <= 0L) {
-				Alert.error(Messages.getString("Error.projectDoesNotExist"));
-				continue;
-			}
-			insertSubproject(masterProject, id, true, readOnly.isSelected(), fileName);
-		}
 	}
 
 	public boolean saveLocalProject(boolean saveAs){
