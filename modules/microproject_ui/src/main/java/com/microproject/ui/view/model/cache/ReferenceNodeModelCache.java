@@ -38,6 +38,7 @@ import javax.swing.SwingUtilities;
 import com.microproject.association.AssociationList;
 import com.microproject.association.Association;
 import com.microproject.document.Document;
+import com.microproject.document.DomainChangeSet;
 import com.microproject.document.ObjectEvent;
 import com.microproject.view.configuration.GraphicConfiguration;
 import com.microproject.node.Node;
@@ -54,6 +55,7 @@ import com.microproject.schedule.ScheduleEvent;
 import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.transaction.ProjectMutationState;
 /**
  * This class lies between the SpreadSheet and the SpreadSheetModel.
  * It holds the states directly linked to the view.
@@ -71,6 +73,8 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	private boolean closed;
 	private volatile long bindingGeneration;
 	private long lastInstalledRevision = -1L;
+	/** The change set examined last, whether or not it concerned this cache. */
+	private DomainChangeSet lastExamined;
 	private final CoalescedEdtDispatch<RefreshRequest> refreshDispatch =
 			new CoalescedEdtDispatch<>(ReferenceNodeModelCache::mergeRefresh, this::runRefresh);
 	
@@ -300,6 +304,7 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	    	removeListeners();
 	    }
 		bindingGeneration++;
+		lastExamined = null;
 		this.model=model;
 	    model.getHierarchy().addHierarchyListener(this);
 	    if (document!=null) document.addObjectListener(this);
@@ -418,29 +423,29 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	
 	public void scheduleChanged(ScheduleEvent e){
 		if (!receiveEvents) return;
-		dispatchCacheRefresh(bindingGeneration, e.getPublicationRevision(), true, null);
-	}
-	
-	
-	public void objectChanged(ObjectEvent objectEvent) {
-		if (!receiveEvents) return;
-		dispatchCacheRefresh(bindingGeneration, objectEvent.getPublicationRevision(), false,
-			new ObjectChange(objectEvent.getObject(), objectEvent.getType()));
+		DomainChangeSet changeSet = e.getChangeSet();
+		dispatchCacheRefresh(new RefreshRequest(bindingGeneration, e.getPublicationRevision(), true, changeSet,
+			changeSet == null ? List.of() : changeSet.changes()));
 	}
 
-	private void dispatchCacheRefresh(long generation, long eventRevision, boolean reschedule,
-		ObjectChange objectChange) {
-		RefreshRequest request = new RefreshRequest(generation, eventRevision, reschedule, objectChange);
+
+	public void objectChanged(ObjectEvent objectEvent) {
+		if (!receiveEvents) return;
+		DomainChangeSet changeSet = objectEvent.getChangeSet();
+		dispatchCacheRefresh(new RefreshRequest(bindingGeneration, objectEvent.getPublicationRevision(),
+			changeSet != null && changeSet.scheduleChanged(), changeSet, changeSet != null ? changeSet.changes()
+				: List.of(new DomainChangeSet.Change(objectEvent.getObject(), objectEvent.getType(), objectEvent.getField()))));
+	}
+
+	private void dispatchCacheRefresh(RefreshRequest request) {
 		if (SwingUtilities.isEventDispatchThread()) runRefresh(request);
 		else refreshDispatch.submit(request);
 	}
 
 	/**
-	 * Collapses an off-EDT burst into one refresh for the newest binding generation.
-	 * The individual facts of a burst cannot be replayed after a rebind, so the merged
-	 * request drops them and re-reads the committed projection instead. A request without
-	 * a publication revision (legacy or structural event) keeps the batch unconditional,
-	 * because its facts are not covered by the installed revision.
+	 * Collapses an off-EDT burst into one refresh for the newest binding generation that accounts for
+	 * every object the burst named. A request without a publication revision (legacy or structural
+	 * event) keeps the batch unconditional, because its facts are not covered by the installed revision.
 	 */
 	private static RefreshRequest mergeRefresh(RefreshRequest pending, RefreshRequest request) {
 		// An old binding's unconditional legacy event must not bypass the new
@@ -449,47 +454,62 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 			return pending.generation() > request.generation() ? pending : request;
 		long eventRevision = pending.eventRevision() < 0 || request.eventRevision() < 0 ? -1L
 				: Math.max(pending.eventRevision(), request.eventRevision());
-		return new RefreshRequest(request.generation(), eventRevision,
-				true, null);
+		List<DomainChangeSet.Change> changes = pending.changes();
+		// Every notification of one command carries the same change set.
+		if (changes != request.changes()) {
+			changes = new ArrayList<>(changes);
+			changes.addAll(request.changes());
+		}
+		return new RefreshRequest(request.generation(), eventRevision, true, null, changes);
 	}
 
 	private void runRefresh(RefreshRequest request) {
-		long generation = request.generation();
+		if (isObsolete(request)) return;
+		if (document instanceof Project project)
+			// Read the committed model without opening a mutation scope: an edit made by one of the
+			// notified views must still commit a revision of its own.
+			ProjectMutationState.coordinated(() -> refreshProject(project, request));
+		else
+			refresh(request.changes(), request.reschedule());
+	}
+
+	private boolean isObsolete(RefreshRequest request) {
+		return closed || request.generation() != bindingGeneration || !receiveEvents;
+	}
+
+	private void refreshProject(Project project, RefreshRequest request) {
+		if (isObsolete(request)) return;
 		long eventRevision = request.eventRevision();
-		boolean reschedule = request.reschedule();
-		ObjectChange objectChange = request.objectChange();
-		if (closed || generation != bindingGeneration || !receiveEvents) return;
-		if (document instanceof Project project) {
-			try (var _ = project.getMutationState().begin()) {
-				if (closed || generation != bindingGeneration || !receiveEvents) return;
-				long revision = project.getMutationState().revision();
-				if (eventRevision >= 0 && eventRevision <= lastInstalledRevision) return;
-				ObjectChange change = objectChange;
-				boolean refreshSchedule = reschedule;
-				if (eventRevision >= 0 && eventRevision < revision) {
-					// A newer mutation committed before this callback was installed. Capture that
-					// current state as a fresh refresh; do not replay the old event facts.
-					change = null;
-					refreshSchedule = true;
-				}
-				// An unrelated object fact does not install a projection. A later fact in
-				// the same batch may still be the first one relevant to this cache.
-				if (change == null) update(refreshSchedule);
-				else if (applyObjectChange(change)) update(refreshSchedule);
-			}
-		} else if (objectChange == null) {
-			update(reschedule);
-		} else if (applyObjectChange(objectChange)) {
-			update(reschedule);
+		if (eventRevision < 0) {
+			refresh(request.changes(), request.reschedule());
+			return;
+		}
+		if (eventRevision <= lastInstalledRevision || request.changeSet() != null && request.changeSet() == lastExamined)
+			return;
+		lastExamined = request.changeSet();
+		if (eventRevision < project.getMutationState().revision()) {
+			// A newer mutation committed before this callback was installed. This refresh installs that
+			// newer state, so its own notifications will be stale: account for every row here.
+			for (GraphicNode node : nodeCache.getCache()) node.setDirty(true);
+			update(true);
+		} else {
+			refresh(request.changes(), request.reschedule());
 		}
 	}
 
-	private boolean applyObjectChange(ObjectChange change) {
+	/** Installs one projection for all changes, unless none of them concerns this cache. */
+	private void refresh(List<DomainChangeSet.Change> changes, boolean reschedule) {
+		boolean relevant = reschedule || changes.isEmpty();
+		for (DomainChangeSet.Change change : changes) relevant |= applyObjectChange(change);
+		if (relevant) update(reschedule);
+	}
+
+	private boolean applyObjectChange(DomainChangeSet.Change change) {
 		Object object=change.object();
 		if (object instanceof Dependency) {
 			Dependency dependency = ((Dependency)object);
 			if (dependency.getDocument() == document || dependency.getMasterDocument() == document) { // links can come from other projects too, but successor should be in this project
-				if (change.eventType() == ObjectEvent.CREATE) {
+				if (change.type() == ObjectEvent.CREATE) {
 					Node preNode=model.search(dependency.getPredecessor());
 					Node sucNode=model.search(dependency.getSuccessor());
 					GraphicNode preGNode=nodeCache.getElement(preNode);
@@ -501,7 +521,7 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 							return true;
 						}
 					}
-				} else if (change.eventType() == ObjectEvent.DELETE) {
+				} else if (change.type() == ObjectEvent.DELETE) {
 					GraphicDependency edge=edgeCache.getElement(dependency);
 					if (edge!=null){
 						removeEdge(edge);
@@ -520,7 +540,7 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 				(object instanceof Resource && (type&NodeModelCache.RESOURCE_TYPE)==NodeModelCache.RESOURCE_TYPE)||
 				(object instanceof Assignment && (type&NodeModelCache.ASSIGNMENT_TYPE)==NodeModelCache.ASSIGNMENT_TYPE)||
 				(object instanceof Project && (type&NodeModelCache.PROJECT_TYPE)==NodeModelCache.PROJECT_TYPE))){
-				if (object!=null&&change.eventType() != ObjectEvent.DELETE){ //because node is already deleted
+				if (object!=null&&change.type() != ObjectEvent.DELETE){ //because node is already deleted
 					Node node=model.search(object);
 					if (node !=null) {
 						for(;!node.isRoot();node=model.getParent(node)){
@@ -556,13 +576,11 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 		if (!receiveEvents || event.isConsumed()) return;
 		long generation = bindingGeneration;
 		if (document instanceof Project project && project.deferHierarchyRefresh()) return;
-		dispatchCacheRefresh(generation, -1L, false, null);
+		dispatchCacheRefresh(new RefreshRequest(generation, -1L, false, null, List.of()));
 	}
 
-	private record ObjectChange(Object object, int eventType) { }
-
 	private record RefreshRequest(long generation, long eventRevision, boolean reschedule,
-			ObjectChange objectChange) { }
+			DomainChangeSet changeSet, List<DomainChangeSet.Change> changes) { }
 	
 	
 	

@@ -70,7 +70,7 @@ remains pending rather than inferred from these module tests.
 
 - #408 still owns schedule gesture stale checks and structural paste rollback;
   these UI entry points are not moved by this slice.
-- #409 is still open. The bounded `UpdateProjectCommand` path now has a
+- #409: the bounded `UpdateProjectCommand` path now has a
   project-local mutation revision, detached event batches tagged with their
   committed revision, and a UI cache refresh path that drops stale callbacks,
   installs one revision into bound views before notifying, and rejects callbacks
@@ -109,19 +109,27 @@ remains pending rather than inferred from these module tests.
   commit failure. Other command families are not covered by these boundaries
   yet.
 
-  This is not complete revisioned publication. The cache still updates mutable
-  nodes in place. Remaining writer inventory, outside the new gateway and
-  history boundaries, includes
-  direct task/resource/project field setters and `Field.fireEvent`; hierarchy
-  mutation through `DefaultNodeModel.add/cut/paste/remove/indent/move`, direct
-  `MutableNodeHierarchy` and
-  `OutlineCollectionImpl`; schedule/actual setters in `NormalTask`; dependency,
-  assignment, and calendar services; project task create/delete and recalculation
-  paths; and linked/subproject/portfolio updates. These must move through their
-  existing command/service transaction boundaries rather than being wrapped
-  one setter at a time. A later phase must snapshot every renderer-visible
-  schedule value immutably and atomically install the same revision across
-  bound views. Reentrant publication and full writer coverage remain open.
+  Publication is now complete for a project (#409, 2026-12-26):
+
+  - **One revision, finished.** The outermost command lets the assignment rows
+    (`ObjectEvent.ModelListener`) and the scheduler consume its facts under the
+    mutation barrier, then commits. The first notification already sees the
+    calculated dates, and no schedule fact follows with revision -1.
+  - **Writers outside a command.** A fact fired without an open command runs as
+    a command of its own (`Project.publishUnbatched`), and so do `recalculate`,
+    the final end of a legacy schedule transaction, a hierarchy change and a
+    scheduler pass started by another thread. An uninitialized project (import)
+    still uses plain callbacks, because no view is bound to it yet.
+  - **Change set.** Every notification of one revision carries the same
+    `DomainChangeSet`. A cache applies all of it with the first notification,
+    installs once and drops the rest.
+  - **Lock order.** The mutation barrier is taken before the scheduler's
+    monitor. `CriticalPath` entries go through `Project.runSchedulingPass`; an
+    assertion fails a test that takes them in the other order.
+
+  `ProjectWriterInventoryTest` lists the writers and checks each of them and its
+  Undo/Redo. `TableGanttPublicationTest` checks the bound views. The cache still
+  updates mutable nodes in place; immutable values are #411.
 - #410 still needs a transaction boundary for broader task/resource/calendar,
   dependency, hierarchy, and ID-allocation cascades, plus authorization lease
   and post-commit-effect audits. One bounded slice is now in place: the

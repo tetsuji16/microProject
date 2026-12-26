@@ -58,6 +58,16 @@ public final class DeferredEventBatch<E> {
 		deferred.subList(checkpoint, deferred.size()).replaceAll(rewrite);
 	}
 
+	/** The deferred fact at a position, or null when it is no longer pending. */
+	public synchronized E pendingAt(int index) {
+		return index < 0 || index >= deferred.size() ? null : deferred.get(index);
+	}
+
+	/** Replaces one still pending fact. */
+	public synchronized void replacePendingAt(int index, E current, E replacement) {
+		if (pendingAt(index) == current && current != null) deferred.set(index, replacement);
+	}
+
 	/** Whether a deferred fact at or after {@code start} matches. */
 	public synchronized boolean anyFrom(int start, Predicate<? super E> match) {
 		for (int index = Math.max(0, start); index < deferred.size(); index++)

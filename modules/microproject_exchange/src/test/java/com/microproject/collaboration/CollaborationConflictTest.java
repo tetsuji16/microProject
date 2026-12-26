@@ -1114,7 +1114,7 @@ class CollaborationConflictTest {
 		assertEquals(List.of(revision, revision, revision), revisions);
 		assertTrue(target.isGroupDirty());
 		target.fireScheduleChanged(before, com.microproject.schedule.ScheduleEvent.SCHEDULE);
-		assertEquals(-1L, revisions.getLast());
+		assertEquals(revision + 1, revisions.getLast(), "a fact outside every command is a revision of its own (#409)");
 	}
 
 	@Test
@@ -1242,9 +1242,9 @@ class CollaborationConflictTest {
 		var target = service.loadExternalProject(original.getAbsolutePath());
 		File changed = createWorkbook("A1", "B1", 2.0, 1.0, true);
 		var first = target.getTaskList().getFirst();
-		long before = target.getMutationState().revision();
 		var second = target.getTaskList().get(1);
 		target.recalculate();
+		long before = target.getMutationState().revision();
 		assertSame(first, firstPredecessor(second).getPredecessor());
 		long oldEnd = first.getEnd();
 		long oldSuccessor = second.getStart();
@@ -1301,10 +1301,12 @@ class CollaborationConflictTest {
 			starter.join();
 		}
 		observed.clear();
+		long settled = target.getMutationState().revision(); // the legacy transaction published its own calculation
 		var retry = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
 		assertFalse(retry.hasLoadFailure());
 		assertEquals(2, retry.getUpdatedTaskCount());
-		assertTrue(observed.getFirst().startsWith((before + 1) + ":A1:"));
+		assertEquals(settled + 1, target.getMutationState().revision());
+		assertTrue(observed.getFirst().startsWith((settled + 1) + ":A1:"));
 		assertTrue(first.getEnd() > oldEnd);
 		assertEquals(expectedSuccessor, second.getStart());
 	}
@@ -1332,11 +1334,12 @@ class CollaborationConflictTest {
 			target.fireMultipleTransaction(legacy, false);
 		}
 		revisions.clear();
+		long settled = target.getMutationState().revision(); // the legacy transaction published its own calculation
 		var retry = service.applyExternalTaskUpdates(target, changed.getAbsolutePath(), Set.of());
 		assertFalse(retry.hasLoadFailure());
 		assertEquals(2, retry.getUpdatedTaskCount());
 		assertEquals("A1", target.getTaskList().getFirst().getName());
-		assertEquals(List.of(before + 1), revisions);
+		assertEquals(List.of(settled + 1), revisions);
 		assertFalse(target.isGroupDirty());
 	}
 

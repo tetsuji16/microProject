@@ -52,7 +52,7 @@ import com.microproject.undo.AssignmentDeletionEdit;
 /**
  *
  */
-public class AssignmentNodeModel extends DefaultNodeModel implements ObjectEvent.Listener{
+public class AssignmentNodeModel extends DefaultNodeModel implements ObjectEvent.ModelListener{
 	protected Document document;
 	protected boolean containsLeftObjects;
 

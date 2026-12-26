@@ -202,7 +202,8 @@ class TaskConstraintTypeFieldVerifierTransactionTest {
 	}
 
 	private static void assertState(long[] expected, long[] actual) {
-		for (int i = 0; i <= 12; i++) assertEquals(expected[i], actual[i], "state index " + i + " is restored");
+		for (int i = 0; i < 12; i++) assertEquals(expected[i], actual[i], "state index " + i + " is restored");
+		assertEquals(expected[12] + 2, actual[12], "the announced edit and its restoration are one revision each");
 	}
 
 	private static long day() { return CalendarOption.getInstance().getMillisPerDay(); }

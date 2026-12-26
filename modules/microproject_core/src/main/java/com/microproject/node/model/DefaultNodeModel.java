@@ -863,7 +863,19 @@ public class DefaultNodeModel implements NodeModel {
 
 	private static final String COMPLETE_FIELD_ID = "Field.complete";
 
+	/** One field edit, with the dates and Undo step it causes, is one command of the project. */
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
+		if (!(dataFactory instanceof Project project) || !isEvent(actionType) || FieldContext.isParseOnly(context)) {
+			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType);
+			return;
+		}
+		project.<Boolean, FieldParseException>runModelCommand(markApplied -> {
+			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType);
+			return false; // the facts of the edit say whether anything changed
+		}, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+	}
+
+	private void setFieldValueWithinBoundary(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
 		ResourceImpl resource = node != null && node.getImpl() instanceof ResourceImpl direct ? direct : null;
 		// A legacy rate repair in a dated cost table must publish to the owning resource,
 		// not whichever resource or document is currently selected.

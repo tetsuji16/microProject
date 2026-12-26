@@ -31,6 +31,7 @@ import com.microproject.undo.NodeUndoInfo;
 import com.microproject.util.DeferredEventBatch;
 import com.microproject.util.ListenerRegistry;
 import java.util.List;
+import java.util.function.Predicate;
 
 
 /**
@@ -40,6 +41,17 @@ public class ObjectEventManager {
     private final ListenerRegistry<ObjectEvent.Listener> listeners = new ListenerRegistry<>();
     private final DeferredEventBatch<EventFacts> batch = new DeferredEventBatch<>(
         "No object-event batch is active", "Invalid object-event checkpoint");
+
+    private volatile Predicate<Runnable> unbatchedPublication;
+
+    /**
+     * Installs the owner's boundary for facts fired outside its commands. The boundary runs the
+     * given notification inside a command of its own and returns true, or returns false when the
+     * calling thread already owns a batch or no command can be run yet.
+     */
+    public void setUnbatchedPublication(Predicate<Runnable> unbatchedPublication) {
+        this.unbatchedPublication = unbatchedPublication;
+    }
 
     /** Defers observer callbacks until a surrounding model transaction commits. */
     public void beginBatch() {
@@ -79,6 +91,11 @@ public class ObjectEventManager {
 
     /** Publishes detached facts with the exact revision committed with their event batch. */
     public void publishBatch(PendingBatch batch, long publicationRevision) {
+        publishBatch(batch, publicationRevision, null);
+    }
+
+    /** Publishes detached facts together with the complete change set of their command. */
+    public void publishBatch(PendingBatch batch, long publicationRevision, DomainChangeSet changeSet) {
         if (batch == null) return;
         if (!batch.publish) return;
         Throwable failure = null;
@@ -89,7 +106,8 @@ public class ObjectEventManager {
                 if (event == null) throw new IllegalStateException("Could not allocate an object event");
                 event.setField(facts.field);
                 event.setPublicationRevision(publicationRevision);
-                dispatch(event, facts.reconciledBy);
+                event.setChangeSet(changeSet);
+                dispatch(event, facts.reconciledBy, facts.followed);
             } catch (Throwable current) {
                 if (failure == null) failure = current;
                 else failure.addSuppressed(current);
@@ -120,25 +138,61 @@ public class ObjectEventManager {
         public boolean hasEvents() {
             return !events.isEmpty();
         }
+
+        /** The changed objects of this batch, in the order their facts were recorded. */
+        public List<DomainChangeSet.Change> changes() {
+            return events.stream().map(f -> new DomainChangeSet.Change(f.object, f.eventType, f.field)).toList();
+        }
     }
 
     private record EventFacts(Object source, Object object, int eventType,
-        NodeUndoInfo info, Field field, ObjectEvent.Listener reconciledBy) { }
+        NodeUndoInfo info, Field field, ObjectEvent.Listener reconciledBy, boolean followed) { }
+
+    /** Whether a deferred fact still waits for the owning scheduler. */
+    public boolean needsScheduling(ObjectEvent.Listener scheduler) {
+        return batch.anyFrom(0, f -> f.reconciledBy != scheduler);
+    }
 
     /** Replay this command's deferred facts only to the owning scheduler, outside the batch monitor. */
-    public void replayForScheduling(int checkpoint, com.microproject.schedule.criticalpath.CriticalPath scheduler) {
+    public void replayForScheduling(int checkpoint, ObjectEvent.Listener scheduler) {
         var pending = new java.util.ArrayList<EventFacts>();
         batch.rewriteAfter(checkpoint, f -> { pending.add(f); return f; });
         for (var f : pending) {
+            if (f.reconciledBy == scheduler) continue;
             var event = ObjectEvent.getInstance(f.source, f.object, f.eventType, f.info);
             event.setField(f.field);
             scheduler.objectChanged(event);
         }
     }
 
+    /**
+     * Lets the model listeners follow every deferred fact, including the facts they add themselves.
+     * Publication skips them for these facts. A fact whose listener fails stays open for publication.
+     */
+    public void settleModelListeners() {
+        var followers = listeners.snapshot().stream().filter(ObjectEvent.ModelListener.class::isInstance).toList();
+        if (followers.isEmpty()) return;
+        EventFacts f;
+        for (int next = 0; (f = batch.pendingAt(next)) != null; next++) {
+            if (f.followed) continue;
+            var event = ObjectEvent.getInstance(f.source, f.object, f.eventType, f.info);
+            event.setField(f.field);
+            for (ObjectEvent.Listener follower : followers) follower.objectChanged(event);
+            batch.replacePendingAt(next, f,
+                new EventFacts(f.source, f.object, f.eventType, f.info, f.field, f.reconciledBy, true));
+        }
+    }
+
     /** A complete pre-commit recalculation already consumed these facts for this scheduler only. */
     public void markReconciledAfter(int checkpoint, ObjectEvent.Listener scheduler) {
-        batch.rewriteAfter(checkpoint, f -> new EventFacts(f.source, f.object, f.eventType, f.info, f.field, scheduler));
+        markReconciled(checkpoint, Integer.MAX_VALUE, scheduler);
+    }
+
+    /** As {@link #markReconciledAfter}, but leaves facts recorded at or after {@code end} to their own pass. */
+    public void markReconciled(int checkpoint, int end, ObjectEvent.Listener scheduler) {
+        int[] index = { checkpoint };
+        batch.rewriteAfter(checkpoint, f -> index[0]++ >= end ? f
+            : new EventFacts(f.source, f.object, f.eventType, f.info, f.field, scheduler, f.followed));
     }
 
     // This methods allows classes to register for ObjectEvents
@@ -198,13 +252,19 @@ public class ObjectEventManager {
     }
     
     public void fire(ObjectEvent evt) {
-        boolean deferred = batch.tryDefer(() -> new EventFacts(evt.getSource(), evt.getObject(), evt.getType(),
-            evt.getInfo(), evt.getField(), null));
-        if (!deferred) dispatch(evt, null);
+        Predicate<Runnable> boundary = unbatchedPublication;
+        if (boundary == null || !boundary.test(() -> deferOrDispatch(evt))) deferOrDispatch(evt);
     }
 
-    private void dispatch(ObjectEvent evt, ObjectEvent.Listener reconciledBy) {
+    private void deferOrDispatch(ObjectEvent evt) {
+        boolean deferred = batch.tryDefer(() -> new EventFacts(evt.getSource(), evt.getObject(), evt.getType(),
+            evt.getInfo(), evt.getField(), null, false));
+        if (!deferred) dispatch(evt, null, false);
+    }
+
+    private void dispatch(ObjectEvent evt, ObjectEvent.Listener reconciledBy, boolean followed) {
         for (ObjectEvent.Listener listener : listeners.snapshot())
-            if (listener != reconciledBy) listener.objectChanged(evt);
+            if (listener != reconciledBy && !(followed && listener instanceof ObjectEvent.ModelListener))
+                listener.objectChanged(evt);
     }
 }

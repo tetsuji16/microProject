@@ -146,7 +146,7 @@ public class CriticalPath implements SchedulingAlgorithm {
 		initSentinelsFromTasks();
 		setProjectBoundaries(); // put back sentinels
 		
-		calculate(false);
+		calculate(false, null);
 	}
 	
 	
@@ -650,8 +650,8 @@ public class CriticalPath implements SchedulingAlgorithm {
 		return copy;
 	}
 
-	public synchronized void calculate(boolean update) {
-		calculate(update,null);
+	public void calculate(boolean update) {
+		project.runSchedulingPass(() -> calculate(update,null));
 	}
 	
 	public void initEarliestAndLatest() {
@@ -708,7 +708,12 @@ public class CriticalPath implements SchedulingAlgorithm {
 	/**
 	 * Respond to object create/delete events
 	 */
-	public synchronized void objectChanged(ObjectEvent objectEvent) {
+	public void objectChanged(ObjectEvent objectEvent) {
+		if (objectEvent.getSource() == this) return;
+		project.runSchedulingPass(() -> consumeObjectChange(objectEvent));
+	}
+
+	private synchronized void consumeObjectChange(ObjectEvent objectEvent) {
 		if (!project.isInitialized() && !Environment.isImporting()) {
 			// Importers can publish model events before the project initialization
 			// barrier.  The event cannot be recalculated safely yet; ignore it at
@@ -716,8 +721,6 @@ public class CriticalPath implements SchedulingAlgorithm {
 			logger.fine("Ignoring critical-path event before project initialization");
 			return;
 		}
-		if (objectEvent.getSource() == this)
-			return;
 		Object changedObject = objectEvent.getObject();
 		Task task = null;
 		if (changedObject instanceof Task changedTask) {
@@ -933,7 +936,12 @@ public class CriticalPath implements SchedulingAlgorithm {
 		startSentinel.setForward(forward);
 		finishSentinel.setForward(forward);
 	}
-	public synchronized void multipleTransaction(MultipleTransaction objectEvent) {
+	public void multipleTransaction(MultipleTransaction objectEvent) {
+		if (objectEvent.isFinalEnd()) project.runSchedulingPass(() -> consumeMultipleTransaction(objectEvent));
+		else consumeMultipleTransaction(objectEvent); // announces nothing
+	}
+
+	private synchronized void consumeMultipleTransaction(MultipleTransaction objectEvent) {
 		if (objectEvent.isFinalEnd()) {
 			suspendUpdates = false;
 			// A batch whose deferred requests all named one task, with no structural

@@ -23,9 +23,11 @@
  *******************************************************************************/
 package com.microproject.schedule;
 
+import com.microproject.document.DomainChangeSet;
 import com.microproject.util.DeferredEventBatch;
 import com.microproject.util.ListenerRegistry;
 import java.util.List;
+import java.util.function.Predicate;
 
 
 /**
@@ -47,6 +49,13 @@ public class ScheduleEventManager {
             ? new ScheduleEvent(source, ScheduleEvent.SCHEDULE, InternalPulse.RECONCILED) : event);
         if (!batch.tryDefer(() -> new ScheduleEvent(source, ScheduleEvent.SCHEDULE, new ExternalRows(List.copyOf(ids)))))
             throw new IllegalStateException("External refresh requires an active event batch");
+    }
+
+    private volatile Predicate<Runnable> unbatchedPublication;
+
+    /** See {@link com.microproject.document.ObjectEventManager#setUnbatchedPublication}. */
+    public void setUnbatchedPublication(Predicate<Runnable> unbatchedPublication) {
+        this.unbatchedPublication = unbatchedPublication;
     }
 
     /** Defers schedule observer callbacks until a surrounding model transaction commits. */
@@ -89,6 +98,12 @@ public class ScheduleEventManager {
 
     public void publishBatch(PendingBatch batch, long publicationRevision,
             java.util.function.Consumer<List<Long>> publishRows) {
+        publishBatch(batch, publicationRevision, null, publishRows);
+    }
+
+    /** Publishes detached facts together with the complete change set of their command. */
+    public void publishBatch(PendingBatch batch, long publicationRevision, DomainChangeSet changeSet,
+            java.util.function.Consumer<List<Long>> publishRows) {
         if (batch == null || !batch.publish) return;
         Throwable failure = null;
         for (EventFacts facts : batch.events) {
@@ -99,6 +114,7 @@ public class ScheduleEventManager {
                 event.setSnapshot(facts.snapshot);
                 event.setSaveSnapshot(facts.saveSnapshot);
                 event.setPublicationRevision(publicationRevision);
+                event.setChangeSet(changeSet);
                 dispatch(event);
             } catch (Throwable current) {
                 if (failure == null) failure = current;
@@ -129,6 +145,10 @@ public class ScheduleEventManager {
         public boolean isPublishable() {
             return publish;
         }
+
+        public boolean hasEvents() {
+            return !events.isEmpty();
+        }
     }
 
     private record EventFacts(Object source, String type, Object object, Integer snapshot,
@@ -158,6 +178,10 @@ public class ScheduleEventManager {
     	fire (evt);
     }
     private void fire(ScheduleEvent evt) {
+		Predicate<Runnable> boundary = unbatchedPublication;
+		if (boundary == null || !boundary.test(() -> deferOrDispatch(evt))) deferOrDispatch(evt);
+	}
+	private void deferOrDispatch(ScheduleEvent evt) {
 		if (batch.tryDefer(() -> evt)) return;
 		dispatch(evt);
 	}

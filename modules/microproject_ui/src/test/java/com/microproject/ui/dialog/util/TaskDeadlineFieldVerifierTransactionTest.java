@@ -94,7 +94,7 @@ class TaskDeadlineFieldVerifierTransactionTest {
 		assertEquals(deadlineValues[0], deadlineValues[1], "failed verifier restores the deadline");
 		assertFalse(dirtyValues[0]);
 		assertEquals(dirtyValues[0], dirtyValues[1], "failed verifier restores dirty state");
-		assertEquals(revisions[0], revisions[1]);
+		assertEquals(revisions[0] + 2, revisions[1], "the announced edit and its restoration are one revision each");
 		assertEquals(undoValues[0], undoValues[1]);
 		assertEquals(redoValues[0], redoValues[1]);
 	}

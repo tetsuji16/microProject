@@ -214,13 +214,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private transient ResourcePool resourcePool = null;
 	private transient SchedulingAlgorithm schedulingAlgorithm = null;
 	private transient boolean initialized = false;
-	private transient ScheduleEventManager scheduleEventManager = new ScheduleEventManager();
+	private transient ScheduleEventManager scheduleEventManager = newScheduleEventManager();
 	private transient MultipleTransactionManager multipleTransactionManager = new MultipleTransactionManager();
 	private transient int multipleTransactionDepth;
 	private transient Map<Task, HierarchyParentUpdate> deferredHierarchyParentUpdates = new IdentityHashMap<>();
-	private transient ObjectEventManager objectEventManager = new ObjectEventManager();
+	private transient ObjectEventManager objectEventManager = newObjectEventManager();
 	private transient ObjectSelectionEventManager objectSelectionEventManager = new ObjectSelectionEventManager();
 	private transient int eventBatchDepth;
+	private transient Thread eventBatchOwner;
+	/** True while a single notification fired outside every command runs as a command of its own. */
+	private transient boolean unbatchedPublication;
 	private transient List<AdditionalObjectEventManager> additionalEventManagers = new ArrayList<>();
 	private transient com.microproject.undo.EditSupport.Activation undoBatchActivation;
 	private transient List<EditSupport.Checkpoint> undoBatchCheckpoints = new ArrayList<>();
@@ -837,6 +840,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public Node createLocalTaskNode(Node parentNode, boolean userCreated) {
+		if (!userCreated || !canPublishUnbatched()) return createLocalTaskNodeInBatch(parentNode, userCreated);
+		Node[] created = new Node[1];
+		runModelMutation(markApplied -> {
+			created[0] = createLocalTaskNodeInBatch(parentNode, true);
+			return true;
+		});
+		return created[0];
+	}
+
+	private Node createLocalTaskNodeInBatch(Node parentNode, boolean userCreated) {
 		NormalTask task=new NormalTask(this);
 		Node childNode = NodeFactory.getInstance().createNode(task); // get a node for this task
 		connectTask(task);
@@ -1806,9 +1819,13 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public void fireScheduleChanged(Object source, String type, Object object) {
 		scheduleEventManager.fire(source,type,object);
 	}
-	/** Defers hierarchy projection refreshes into the active committed observer batch when possible. */
+	/**
+	 * Announces a hierarchy change with a committed revision: in the active observer batch, or as a
+	 * command of its own when no command is running. Only an uninitialized project returns false.
+	 */
 	public boolean deferHierarchyRefresh() {
-		if (!getMutationState().hasActiveScopeForCurrentThread()) return false;
+		if (!getMutationState().hasActiveScopeForCurrentThread())
+			return publishUnbatched(() -> scheduleEventManager.fire(this, ScheduleEvent.SCHEDULE));
 		synchronized (this) {
 			if (eventBatchDepth == 0) return false;
 			if (scheduleEventManager.pendingEventCount() == 0)
@@ -1820,6 +1837,104 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	public void beginEventBatch() {
 		beginEventBatch(List.of());
 	}
+
+	private ObjectEventManager newObjectEventManager() {
+		ObjectEventManager manager = new ObjectEventManager();
+		manager.setUnbatchedPublication(this::publishUnbatched);
+		return manager;
+	}
+
+	private ScheduleEventManager newScheduleEventManager() {
+		ScheduleEventManager manager = new ScheduleEventManager();
+		manager.setUnbatchedPublication(this::publishUnbatched);
+		return manager;
+	}
+
+	/**
+	 * Runs a scheduler entry with the mutation barrier already held. Commands take the barrier first
+	 * and the scheduler's monitor second, so a pass started anywhere else has to use the same order.
+	 */
+	public void runSchedulingPass(Runnable pass) {
+		if (!canPublishUnbatched()) {
+			pass.run();
+			return;
+		}
+		assert barrierComesFirst() : "the mutation barrier must be taken before the scheduler's monitor";
+		runModelMutation(markApplied -> {
+			unbatchedPublication = true;
+			pass.run();
+			return false;
+		});
+	}
+
+	private boolean barrierComesFirst() {
+		return com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread()
+			|| !Thread.holdsLock(this) && !Thread.holdsLock(schedulingAlgorithm);
+	}
+
+	private synchronized boolean ownsEventBatch() {
+		return eventBatchDepth > 0 && eventBatchOwner == Thread.currentThread();
+	}
+
+	/** Before initialization there is no schedule or view to keep consistent, so facts stay plain callbacks. */
+	private boolean canPublishUnbatched() {
+		return isInitialized() && schedulingAlgorithm != null && !ownsEventBatch();
+	}
+
+	/**
+	 * Gives a notification fired outside every command a revision of its own (#409). A writer that
+	 * does not use the command boundary therefore still publishes one committed state, and a view
+	 * never receives a fact whose revision it cannot compare.
+	 */
+	private boolean publishUnbatched(Runnable notification) {
+		if (!canPublishUnbatched()) return false;
+		assert barrierComesFirst() : "the mutation barrier must be taken before the scheduler's monitor";
+		runModelMutation(markApplied -> {
+			unbatchedPublication = true;
+			notification.run();
+			return true;
+		});
+		return true;
+	}
+
+	/**
+	 * Lets assignment rows follow the facts of the outermost batch before its commit. When that fails
+	 * the facts stay open; publication then offers them again and reports the failure.
+	 */
+	private void settleModelListeners() {
+		try {
+			objectEventManager.settleModelListeners();
+		} catch (RuntimeException | Error failure) {
+			logger.log(java.util.logging.Level.FINE, "A model listener failed before commit", failure);
+		}
+	}
+
+	/**
+	 * Lets the schedule consume the facts of the outermost batch while the mutation barrier is still
+	 * held, so the dates belong to the revision that announces the edit. When a calculation fails the
+	 * facts stay unreconciled; publication then offers them again and reports the failure.
+	 */
+	private void settleSchedule() {
+		SchedulingAlgorithm scheduler = schedulingAlgorithm;
+		boolean transaction = !unbatchedPublication;
+		unbatchedPublication = false;
+		if (scheduler == null || !objectEventManager.needsScheduling(scheduler)) return;
+		try {
+			int settled = 0;
+			int id = transaction ? fireMultipleTransaction(0, true) : 0;
+			try {
+				if (transaction && multipleTransactionDepth == 1) flushDeferredHierarchyParentUpdates();
+				for (int end; (end = objectEventManager.pendingEventCount()) > settled; settled = end)
+					objectEventManager.replayForScheduling(settled, scheduler);
+			} finally {
+				if (transaction) fireMultipleTransaction(id, false);
+			}
+			objectEventManager.markReconciled(0, settled, scheduler);
+		} catch (RuntimeException | Error failure) {
+			logger.log(java.util.logging.Level.FINE, "Schedule calculation failed before commit", failure);
+		}
+	}
+
 	private synchronized void beginEventBatch(Collection<AdditionalObjectEventManager> requestedManagers) {
 		int previousDepth = eventBatchDepth;
 		EditSupport.Activation previousActivation = undoBatchActivation;
@@ -1841,7 +1956,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				participant.manager().beginBatch();
 				begunAdditional.add(participant.manager());
 			}
-			eventBatchDepth++;
+			if (eventBatchDepth++ == 0) eventBatchOwner = Thread.currentThread();
 			for (AdditionalObjectEventManager participant : requestedManagers) {
 				int existingIndex = -1;
 				for (int index = 0; index < additionalEventManagers.size(); index++)
@@ -1875,6 +1990,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			if (objectBatchBegun) try { objectEventManager.endBatch(true); }
 			catch (Throwable cleanupFailure) { if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure); }
 			eventBatchDepth = previousDepth;
+			if (previousDepth == 0) eventBatchOwner = null;
 			additionalEventManagers.clear();
 			additionalEventManagers.addAll(previousAdditional);
 			undoBatchCheckpoints.clear();
@@ -1916,6 +2032,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 					additionalPublicationRevision(participant)));
 			}
 			if (--eventBatchDepth == 0) {
+				eventBatchOwner = null;
+				unbatchedPublication = false;
 				if (undoBatchActivation != null) {
 					undoGroup = undoBatchActivation.group();
 					undoBatchActivation.close();
@@ -1949,6 +2067,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 	private PendingEventBatch commitEventBatchInternal(com.microproject.transaction.ProjectMutationState.Scope mutation,
 		boolean changed) {
+		boolean outermost;
+		synchronized (this) {
+			outermost = eventBatchDepth == 1;
+		}
+		if (outermost && changed) {
+			settleModelListeners();
+			settleSchedule();
+		}
 		PendingEventBatch detached = detachEventBatch(true);
 		com.microproject.document.ObjectEventManager.PendingBatch objectEvents = detached.objectEvents();
 		com.microproject.schedule.ScheduleEventManager.PendingBatch scheduleEvents = detached.scheduleEvents();
@@ -2062,6 +2188,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		com.microproject.undo.EditSupport.Activation activation = support == null ? null
 			: support.activatePublication(batch.undoGroup());
 		Throwable failure = null;
+		com.microproject.document.DomainChangeSet changeSet = changeSetOf(batch);
 		try {
 			int schedulingTransaction = 0;
 			boolean schedulingTransactionStarted = false;
@@ -2070,7 +2197,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 					schedulingTransaction = fireMultipleTransaction(0, true);
 					schedulingTransactionStarted = true;
 				}
-				objectEventManager.publishBatch(batch.objectEvents(), batch.revision());
+				objectEventManager.publishBatch(batch.objectEvents(), batch.revision(), changeSet);
 			} catch (Throwable current) {
 				failure = current;
 			} finally {
@@ -2083,7 +2210,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				}
 			}
 			try {
-				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision(),
+				scheduleEventManager.publishBatch(batch.scheduleEvents(), batch.revision(), changeSet,
 					ids -> publishExternalRows(ids, batch.revision()));
 			} catch (Throwable current) {
 				if (failure == null) failure = current;
@@ -2110,6 +2237,14 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		if (failure instanceof RuntimeException runtime) throw runtime;
 		if (failure != null) throw new IllegalStateException("Project event publication failed", failure);
 	}
+
+	private static com.microproject.document.DomainChangeSet changeSetOf(PendingEventBatch batch) {
+		ObjectEventManager.PendingBatch objects = batch.objectEvents();
+		com.microproject.schedule.ScheduleEventManager.PendingBatch schedule = batch.scheduleEvents();
+		return new com.microproject.document.DomainChangeSet(batch.revision(),
+			objects == null ? List.of() : objects.changes(), schedule != null && schedule.hasEvents());
+	}
+
 	public record PendingEventBatch(
 		long revision,
 		com.microproject.document.ObjectEventManager.PendingBatch objectEvents,
@@ -2515,10 +2650,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	    hasKey=HasKeyImpl.deserialize(s,this);
 	    initializeFacades();
 	    tasks = new LinkedList<>();
-		objectEventManager = new ObjectEventManager();
+		objectEventManager = newObjectEventManager();
 		objectSelectionEventManager = new ObjectSelectionEventManager();
-		scheduleEventManager = new ScheduleEventManager();
+		scheduleEventManager = newScheduleEventManager();
 		eventBatchDepth = 0;
+		eventBatchOwner = null;
+		unbatchedPublication = false;
 		additionalEventManagers = new ArrayList<>();
 		undoBatchActivation = null;
 		undoBatchCheckpoints = new ArrayList<>();
@@ -2667,6 +2804,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			multipleTransactionDepth++;
 			return transactionId;
 		}
+		if (multipleTransactionDepth == 1 && canPublishUnbatched()) {
+			// The final end recalculates; take the mutation barrier before the scheduler's monitor.
+			runModelMutation(markApplied -> {
+				unbatchedPublication = true;
+				endMultipleTransaction(id);
+				return false;
+			});
+			return id;
+		}
+		return endMultipleTransaction(id);
+	}
+
+	private int endMultipleTransaction(int id) {
 		Throwable failure = null;
 		if (multipleTransactionDepth == 1) {
 			try { flushDeferredHierarchyParentUpdates(); }
@@ -4079,6 +4229,18 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public void recalculate() {
+		if (!canPublishUnbatched()) {
+			recalculateInBatch();
+			return;
+		}
+		// Take the mutation barrier before the scheduler's monitor, in the order every command uses.
+		runModelMutation(markApplied -> {
+			recalculateInBatch();
+			return true;
+		});
+	}
+
+	private void recalculateInBatch() {
 		markAllTasksAsNeedingRecalculation(true);
 		schedulingAlgorithm.reset();
 		schedulingAlgorithm.calculate(true);
