@@ -832,17 +832,12 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		} catch (AssertionError timedOut) {
 			// fall through to the diagnostic failure below
 		}
-		Thread[] active = new Thread[Math.max(8, queue.activeCount() * 2)];
-		int activeCount = queue.enumerate(active, true);
-		StringBuilder diagnostic = new StringBuilder("scheduled document jobs did not become idle; active queue threads:");
-		for (int i = 0; i < activeCount; i++) {
-			Thread thread = active[i];
-			if (thread == null) continue;
+		StringBuilder diagnostic = new StringBuilder("scheduled document jobs did not become idle; live threads:");
+		Thread.getAllStackTraces().forEach((thread, trace) -> {
 			diagnostic.append("\n").append(thread.getName()).append(" [").append(thread.getState()).append(']');
-			StackTraceElement[] trace = thread.getStackTrace();
 			for (int frame = 0; frame < Math.min(trace.length, 8); frame++)
 				diagnostic.append("\n  at ").append(trace[frame]);
-		}
+		});
 		throw new AssertionError(diagnostic.toString());
 	}
 
