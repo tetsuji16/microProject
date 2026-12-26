@@ -222,7 +222,16 @@ class TaskSheetConstraintHistoryTest {
 		assertTrue(io.saveProject(p,bytes));
 		var reopened = io.loadProject(new ByteArrayInputStream(bytes.toByteArray()));
 		Project.activateCalendarOption(reopened);
-		assertArrayEquals(expected,state(reopened.findByUniqueId(a.getUniqueId()),
-			reopened.findByUniqueId(b.getUniqueId()),reopened.findByUniqueId(c.getUniqueId())));
+		// The XML projection may remap task UIDs. Check the complete outline and
+		// its names before comparing the schedule of each of the three rows.
+		var rows = reopened.getTaskOutlineIterator();
+		Task first = rows.next();
+		Task second = rows.next();
+		Task third = rows.next();
+		assertFalse(rows.hasNext());
+		assertEquals(a.getName(), first.getName());
+		assertEquals(b.getName(), second.getName());
+		assertEquals(c.getName(), third.getName());
+		assertArrayEquals(expected, state(first, second, third));
 	}
 }
