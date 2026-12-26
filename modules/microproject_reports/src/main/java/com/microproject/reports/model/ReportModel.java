@@ -12,7 +12,14 @@ import com.microproject.field.Field;
 public record ReportModel(String title, List<Field> columns, List<List<Object>> rows,
 		int[] columnWidths, int groupColumn, List<Object> groupKeys, String projectName,
 		boolean totalRow, boolean labelValueSheet, boolean portrait, List<String> displayLabels,
-		List<Section> sections) {
+		List<Section> sections, java.util.Locale locale) {
+	public ReportModel(String title, List<Field> columns, List<List<Object>> rows, int[] columnWidths,
+			int groupColumn, List<Object> groupKeys, String projectName, boolean totalRow,
+			boolean labelValueSheet, boolean portrait, List<String> displayLabels, List<Section> sections) {
+		this(title, columns, rows, columnWidths, groupColumn, groupKeys, projectName, totalRow,
+			labelValueSheet, portrait, displayLabels, sections, java.util.Locale.getDefault());
+	}
+
 	public ReportModel(String title, List<Field> columns, List<List<Object>> rows, int[] columnWidths,
 			int groupColumn, List<Object> groupKeys, String projectName, boolean totalRow,
 			boolean labelValueSheet, boolean portrait) {
@@ -21,6 +28,7 @@ public record ReportModel(String title, List<Field> columns, List<List<Object>> 
 	}
 
 	public ReportModel {
+		java.util.Objects.requireNonNull(locale, "locale");
 		columns = List.copyOf(columns);
 		rows = rows.stream().map(row -> java.util.Collections.unmodifiableList(new java.util.ArrayList<>(row))).toList();
 		columnWidths = columnWidths.clone();
