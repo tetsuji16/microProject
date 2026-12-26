@@ -47,7 +47,8 @@ MPOF is the open, ODF-style project container for microProject.
   fixed cost. Calendars share an id only when their whole definitions are equal; a name alone never merges
   them. Reading refuses a duplicate id or definition, a reference to a missing id, an inline calendar next to
   a reference and an unreferenced definition. Version 1, which repeats the whole definition at every use,
-  remains readable. Releases that know only version 1 refuse to open a file with a version 2 entry.
+  remains readable and is still written for a project without baselines, so that earlier releases can open it.
+  Releases that know only version 1 refuse to open a file with a version 2 entry.
 - `microproject/assignment-leveling-splits.json` — generated assignment split ownership and source-contour provenance
 - `ccpm/history.jsonl` — persisted CCPM status observations and audit retractions, one JSON object per line.
   Observation entries use `kind="observation"` and stable `id`; retractions use

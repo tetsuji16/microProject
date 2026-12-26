@@ -31,7 +31,7 @@ import static com.microproject.exchange.MpoCalendarJson.*;
 /**
  * Writes and reads the baseline profile sidecar: per-slot assignment profiles, fixed-cost profiles and contours (#2576).
  * Version 2 stores each distinct calendar once in {@code calendars} and refers to it by id (#3348); version 1
- * repeats the whole calendar at every use.
+ * repeats the whole calendar at every use and is still written when there is no baseline.
  */
 final class MpoBaselineProfilesJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
@@ -68,6 +68,11 @@ final class MpoBaselineProfilesJson {
 					for (TaskSnapshot.FixedCostProfile profile : snapshot.getRolledUpFixedCostProfiles())
 						writeFixedCostProfile(fixedCostProfiles.addObject(), profile, calendars);
 				}
+			}
+			if (tasks.isEmpty()) {
+				// Nothing uses the table, so releases that know only version 1 can still open the file.
+				root.put("version", 1);
+				root.remove("calendars");
 			}
 			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {

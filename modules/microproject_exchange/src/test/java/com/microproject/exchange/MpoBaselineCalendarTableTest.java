@@ -21,9 +21,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkingCalendar;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.testsupport.OpenedProjectContext;
+import com.microproject.undo.DataFactoryUndoController;
 
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -54,6 +56,21 @@ class MpoBaselineCalendarTableTest {
 		ObjectNode root = profiles(saved);
 		assertEquals(2, root.path("version").intValue());
 		assertTrue(root.path("calendars").size() < root.path("tasks").size(), "equal calendars are stored once");
+		open(saved);
+	}
+
+	/** Releases before version 2 refuse any other version, also when the entry lists no baseline. */
+	@Test void aProjectWithoutBaselinesKeepsTheVersion1Entry() throws Exception {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("plain", undo), undo);
+		project.initialize(false, false);
+		project.setLocal(true);
+		opened.open(project);
+		project.createScriptedTask().setName("Task");
+
+		Path saved = save(project, "plain.mpo");
+
+		assertEquals(MpoFileImporter.JSON.readTree("{\"version\":1,\"tasks\":[]}"), profiles(saved));
 		open(saved);
 	}
 
