@@ -58,8 +58,34 @@ public class JobQueue extends ThreadGroup{
 		this.documentBased=documentBased;
 	}
 
+	// Admission is keyed by request name. Direct starts may share a name or bypass admission.
+	// A subclass can override run() without invoking Job.run(). Live threads are
+	// retained by the JVM, but the queue must not keep a finished override alive.
+	private final Set<Job> workers = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+	void startWorker(Job job, Runnable start) {
+		synchronized (workers) {
+			workers.add(job);
+			try {
+				start.run();
+			} catch (RuntimeException | Error failure) {
+				workers.remove(job);
+				throw failure;
+			}
+		}
+	}
+
+	void workerFinished(Job job) {
+		synchronized (workers) {
+			workers.remove(job);
+		}
+	}
+
 	public boolean hasNext(){
-		return activeCount()!=0;
+		synchronized (workers) {
+			workers.removeIf(worker -> !worker.isAlive());
+			return !workers.isEmpty();
+		}
 	}
 
 	/** Returns whether a scheduled job is executing, including work dispatched off this ThreadGroup. */
@@ -68,13 +94,8 @@ public class JobQueue extends ThreadGroup{
 			return !executingJobs.isEmpty();
 		}
 	}
+	/** Compatibility hook. Scheduling already starts each worker once. */
 	public synchronized void startNext(){
-		if (hasNext()){
-			Thread[] threads=new Thread[1];
-			if (enumerate(threads)==1){
-				threads[0].start();
-			}
-		}
 	}
 	/**
 	 * Cancel admitted work, including jobs waiting for the critical section before Thread.start().
@@ -88,10 +109,10 @@ public class JobQueue extends ThreadGroup{
 				if (!state.terminal && !state.job.isKeptOnQueueCancel()) jobs.add(state.job);
 		}
 		// Preserve cancellation for directly started threads that never acquired admission.
-		Thread[] threads = new Thread[activeCount()];
-		int count = enumerate(threads);
-		for (int i = 0; i < count; i++)
-			if (threads[i] instanceof Job job) jobs.add(job);
+		synchronized (workers) {
+			for (Job worker : workers)
+				if (worker.isAlive() && !worker.isKeptOnQueueCancel()) jobs.add(worker);
+		}
 		// Never call Job code while holding the admission lock.
 		for (Job job : jobs) job.cancel();
 	}
@@ -218,9 +239,8 @@ public class JobQueue extends ThreadGroup{
 			reserveAndSchedule(job, key, admitted, coalesced);
 		};
 		if (UiDispatch.isDispatchThread()) {
-			Thread resolver = new Thread(resolveAndSchedule, job.getName() + "_admission");
-			resolver.setDaemon(job.isDaemon());
-			resolver.start();
+			Thread.ofPlatform().name(job.getName() + "_admission")
+				.daemon(job.isDaemon()).start(resolveAndSchedule);
 		} else {
 			resolveAndSchedule.run();
 		}
@@ -270,9 +290,8 @@ public class JobQueue extends ThreadGroup{
 
 	private static void startAdmittedJob(Job job) {
 		if (UiDispatch.isDispatchThread()) {
-			Thread scheduler = new Thread(job::execute, job.getName() + "_scheduler");
-			scheduler.setDaemon(job.isDaemon());
-			scheduler.start();
+			Thread.ofPlatform().name(job.getName() + "_scheduler")
+				.daemon(job.isDaemon()).start(job::execute);
 		} else {
 			job.execute();
 		}

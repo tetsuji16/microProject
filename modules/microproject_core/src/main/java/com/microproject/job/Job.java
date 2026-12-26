@@ -390,8 +390,25 @@ public class Job extends Thread {
 				runCompletionRunnables();
 		}
 	}
+	@Override
+	public synchronized void start() {
+		if (jobQueue == null) {
+			super.start();
+			return;
+		}
+		if (getState() != State.NEW)
+			throw new IllegalThreadStateException();
+		jobQueue.startWorker(this, super::start);
+	}
+
+	@Override
 	public void run(){
-		run(false);
+		try {
+			run(false);
+		} finally {
+			if (Thread.currentThread() == this && jobQueue != null)
+				jobQueue.workerFinished(this);
+		}
 	}
 	private void runThread(final InternalRunnable runnable,final Mutex runMutex){
 		if (runnable.isCreateThread()){
