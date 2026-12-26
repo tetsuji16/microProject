@@ -27,6 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
  * Issue #3286: making the save faster must not change what it writes. The fixture was saved by the code
  * before the change: the input was itself opened and saved by it, and the expected file is its save of the input.
  * Both hold version 1 baseline profiles; what is written now is version 2 (#3348) and must expand to the same.
+ * Both also hold an indented project XML, which is now written without the indentation (#3348).
  */
 class MpoSaveOutputTest {
 	private static final Path INPUT = Path.of("testdata", "save-output-3286-input.mpo");
@@ -52,6 +53,8 @@ class MpoSaveOutputTest {
 		for (var entry : expected.entrySet()) {
 			if (entry.getKey().equals(MpoFileImporter.BASELINE_PROFILES_ENTRY))
 				assertEquals(MpoFileImporter.JSON.readTree(entry.getValue()), asVersion1(actual.get(entry.getKey())));
+			else if (entry.getKey().equals(MpoFileImporter.PROJECT_ENTRY))
+				assertEquals(MpoArchives.withoutIndentation(entry.getValue()), actual.get(entry.getKey()));
 			else assertEquals(entry.getValue(), actual.get(entry.getKey()), entry.getKey());
 		}
 	}

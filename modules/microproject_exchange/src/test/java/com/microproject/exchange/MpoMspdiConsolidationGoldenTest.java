@@ -46,8 +46,9 @@ class MpoMspdiConsolidationGoldenTest {
 			"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 		Map.entry("mpo:changes/task-identities.json",
 			"002110d1d9da8da95128c8ade4ab33f62ab5a02b247bbc4a8d229a820d9a4b88"),
+		// The indentation went with #3348; the test compares the rest with the MSPDI export, which keeps it.
 		Map.entry("mpo:content.xml",
-			"cd5d7ebf996a1d846befc41ee1ab2f717b9f9ece4a6297c8e17612a3d03dedb3"),
+			"05253bdfbb7a921876a089f9583b72eeb9f51c2aee05edb1b83eb4dd62e704c0"),
 		Map.entry("mpo:meta.xml",
 			"f707a5988d439d14a3dee96a86143f635ac537474fb1b92a57f9041570c4b206"),
 		// The exact assignment values came with #3224.
@@ -102,16 +103,14 @@ class MpoMspdiConsolidationGoldenTest {
 			"MSPDI export carries baseline work and cost timephased rows");
 
 		assertDurationOwnershipMarker(mpo);
+		assertEquals(MpoArchives.withoutIndentation(new String(withoutClock(mspdi), StandardCharsets.UTF_8)),
+			new String(withoutClock(entries(mpo).get("content.xml")), StandardCharsets.UTF_8));
 		assertEquals(GOLDEN, actual);
 	}
 
 	/** Verify the intended format change independently of simply accepting two new SHA-256 values. */
 	private static void assertDurationOwnershipMarker(byte[] mpo) throws Exception {
-		Map<String, byte[]> entries = new TreeMap<>();
-		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(mpo), StandardCharsets.UTF_8)) {
-			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
-				entries.put(entry.getName(), zip.readAllBytes());
-		}
+		Map<String, byte[]> entries = entries(mpo);
 		// The fixture's XML specifies 480 min/day, 2400 min/week, 20 days/month, days and hours.
 		String priorSidecar = "{\"version\":1,\"minutesPerDay\":480.0,\"minutesPerWeek\":2400.0,"
 			+ "\"daysPerMonth\":20.0,\"durationEnteredIn\":2,\"workUnit\":1}";
@@ -130,6 +129,15 @@ class MpoMspdiConsolidationGoldenTest {
 		// Reversing only that digest restores the complete pre-#3247 masked manifest.
 		assertEquals("4ded5a29a239aada30a1c3b193557ba4fc5fa4cbbb60cce4d8ea2f0e75f84937",
 			sha256(withoutClock(priorManifest.getBytes(StandardCharsets.UTF_8))));
+	}
+
+	private static Map<String, byte[]> entries(byte[] mpo) throws Exception {
+		Map<String, byte[]> entries = new TreeMap<>();
+		try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(mpo), StandardCharsets.UTF_8)) {
+			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
+				entries.put(entry.getName(), zip.readAllBytes());
+		}
+		return entries;
 	}
 
 	private static Map<String, String> digests(byte[] mpo, byte[] mspdi) throws Exception {

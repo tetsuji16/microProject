@@ -50,4 +50,10 @@ final class MpoArchives {
 			}
 		}
 	}
+
+	/** The XML without the white space between its tags, except inside an element that holds nothing else. */
+	static String withoutIndentation(String xml) {
+		return xml.replaceAll("(</[^<>]*>|<[^<>]*/>|<\\?[^<>]*\\?>)\\s+(?=<)", "$1")
+			.replaceAll("(<[^<>/?][^<>]*>)\\s+(?=<[^/])", "$1").strip();
+	}
 }
