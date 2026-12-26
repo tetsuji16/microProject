@@ -31,7 +31,6 @@ import com.microproject.datatype.Duration;
 import com.microproject.field.FieldContext;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.calendar.WorkCalendar;
-import com.microproject.options.CalendarOption;
 import com.microproject.schedule.ConstraintType;
 import com.microproject.undo.ScheduleEdit;
 import com.microproject.util.DateTime;
@@ -230,7 +229,7 @@ public final class TaskSheetScheduleWorkflow {
 
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
 		// a date entered without a time starts at the default start time of that day
-		long normalizedStart = calendar.adjustInsideCalendar(CalendarOption.getInstance().makeValidStart(start, false), false);
+		long normalizedStart = calendar.adjustInsideCalendar(task.calculationContext().makeValidStart(start, false), false);
 		long duration = Duration.millis(task.getDuration());
 		// Rule (documented on #1699): the start of a started task is its actual start, so a typed Start
 		// corrects the actual start and the start together and keeps the duration.  The scheduler
@@ -282,7 +281,7 @@ public final class TaskSheetScheduleWorkflow {
 		WorkCalendar calendar = task.getEffectiveWorkCalendar();
 		// a date entered without a time finishes at the default end time of that day
 		// (Project Options > Schedule > Default end time), not at midnight before it
-		long enteredFinish = CalendarOption.getInstance().makeValidEnd(DateTime.closestDate(finish), false);
+		long enteredFinish = task.calculationContext().makeValidEnd(DateTime.closestDate(finish), false);
 		// a finish entered in non-working time ends at the previous working period
 		long normalizedFinish = calendar.adjustInsideCalendar(enteredFinish, true);
 		// Document-derived compatibility rule (Microsoft Project, "Change a task duration"):
