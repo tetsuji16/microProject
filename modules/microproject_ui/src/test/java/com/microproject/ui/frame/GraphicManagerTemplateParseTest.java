@@ -36,24 +36,24 @@ class GraphicManagerTemplateParseTest {
 
 	@Test
 	void parseTemplateDurationDaysAcceptsNumericTokens() {
-		assertEquals(2L, GraphicManager.parseTemplateDurationDays("2"));
-		assertEquals(10L, GraphicManager.parseTemplateDurationDays("10"));
-		assertEquals(0L, GraphicManager.parseTemplateDurationDays("0"));
+		assertEquals(2L, StarterProjectTemplate.parseTemplateDurationDays("2"));
+		assertEquals(10L, StarterProjectTemplate.parseTemplateDurationDays("10"));
+		assertEquals(0L, StarterProjectTemplate.parseTemplateDurationDays("0"));
 	}
 
 	@Test
 	void parseTemplateDurationDaysDegradesMalformedTokensToZero() {
-		assertEquals(0L, GraphicManager.parseTemplateDurationDays("abc"));
-		assertEquals(0L, GraphicManager.parseTemplateDurationDays("2.5"));
-		assertEquals(0L, GraphicManager.parseTemplateDurationDays(""));
-		assertEquals(0L, GraphicManager.parseTemplateDurationDays(null));
+		assertEquals(0L, StarterProjectTemplate.parseTemplateDurationDays("abc"));
+		assertEquals(0L, StarterProjectTemplate.parseTemplateDurationDays("2.5"));
+		assertEquals(0L, StarterProjectTemplate.parseTemplateDurationDays(""));
+		assertEquals(0L, StarterProjectTemplate.parseTemplateDurationDays(null));
 	}
 
 	@Test
 	void templateTaskDurationDaysGuardsShortOrMissingRows() {
-		assertEquals(5L, GraphicManager.templateTaskDurationDays(new String[] {"Task", "5"}));
-		assertEquals(0L, GraphicManager.templateTaskDurationDays(new String[] {"Task"}));
-		assertEquals(0L, GraphicManager.templateTaskDurationDays(new String[] {}));
-		assertEquals(0L, GraphicManager.templateTaskDurationDays(null));
+		assertEquals(5L, StarterProjectTemplate.templateTaskDurationDays(new String[] {"Task", "5"}));
+		assertEquals(0L, StarterProjectTemplate.templateTaskDurationDays(new String[] {"Task"}));
+		assertEquals(0L, StarterProjectTemplate.templateTaskDurationDays(new String[] {}));
+		assertEquals(0L, StarterProjectTemplate.templateTaskDurationDays(null));
 	}
 }
