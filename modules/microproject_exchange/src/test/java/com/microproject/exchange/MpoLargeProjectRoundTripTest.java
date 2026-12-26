@@ -47,7 +47,7 @@ import com.microproject.undo.DataFactoryUndoController;
 
 /**
  * Issues #3348 and #3249: a whole project of 10,000 tasks with eleven baselines is saved, opened, saved under
- * another name and opened again, and every baseline still holds what plain date arithmetic says.
+ * another name, reopened, overwritten and opened again, and every baseline still holds what plain date arithmetic says.
  *
  * <p>It runs in processes of its own, because it needs more memory than the other tests get: 2 GB, what Java takes
  * by default on a computer with 8 GB.</p>
@@ -63,7 +63,7 @@ class MpoLargeProjectRoundTripTest {
 
 	@TempDir Path dir;
 
-	@Test void tenThousandTasksWithElevenBaselinesReopenUnchangedTwice() throws Exception {
+	@Test void tenThousandTasksWithElevenBaselinesSurviveSaveAsAndOverwrite() throws Exception {
 		for (Step step : Step.values()) run(step);
 	}
 
@@ -100,17 +100,21 @@ class MpoLargeProjectRoundTripTest {
 	}
 
 	/** Each step is a new process, as if the program had been closed in between. */
-	private enum Step { SAVE, OPEN_AND_SAVE_AS, OPEN_AGAIN }
+	private enum Step { SAVE, OPEN_AND_SAVE_AS, OVERWRITE, OPEN_AGAIN }
 
 	public static void main(String[] args) throws Exception {
 		Path first = Path.of(args[1], "first.mpo");
 		Path second = Path.of(args[1], "second.mpo");
 		Step step = Step.valueOf(args[0]);
 		System.out.println("MEASURED " + step);
-		Project project = step == Step.SAVE ? project() : open(step == Step.OPEN_AGAIN ? second : first);
+		Project project = step == Step.SAVE ? project() : open(step == Step.OPEN_AND_SAVE_AS ? first : second);
 		check(project);
-		if (step == Step.OPEN_AGAIN) return;
+		if (step == Step.OPEN_AGAIN) {
+			assertEquals("Overwritten plan", project.getName());
+			return;
+		}
 		Path target = step == Step.SAVE ? first : second;
+		if (step == Step.OVERWRITE) project.setName("Overwritten plan");
 		save(project, target);
 		reportSize(target);
 	}

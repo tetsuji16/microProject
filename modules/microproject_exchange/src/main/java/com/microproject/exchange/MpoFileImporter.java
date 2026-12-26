@@ -777,7 +777,12 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				? prepareExternalMerge(target, captured, operationState, links) : null;
 		MpoCapture output = captured;
 		MpoTaskValues.Replay replay = null;
-		if (merge != null) {
+		boolean appliesExternalOperations = merge != null && merge.replayOperations().stream()
+				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
+		// The capture already contains all local edits. Only materialize a second
+		// project if the validated merge has something to add to that capture.
+		if (merge != null && (appliesExternalOperations || !merge.extensions().entries.isEmpty()
+				|| merge.ganttAnnotation() != captured.ganttAnnotation().current())) {
 			// Apply concurrent operations only to an isolated candidate.  The live
 			// Project and its operation state are committed after the archive replace.
 			Project outputProject = copyOfCapture(captured);
@@ -789,17 +794,17 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			if (structural) replay = new MpoTaskValues.Replay(beforeReplay, MpoTaskValues.capture(outputProject));
 			merge.applyExtensions(outputProject);
 			outputProject.restoreGanttAnnotation(merge.ganttAnnotation());
-			operationState.operations.clear();
-			operationState.operations.addAll(merge.mergedOperations());
-			operationState.appliedOperationIds.clear();
-			operationState.appliedOperationIds.addAll(merge.appliedOperationIds());
-			operationState.json = new OperationLog().writeJsonl(operationState.documentId, operationState.operations,
-					operationState.appliedOperationIds);
 			// Merging may apply operations from a concurrent editor.  Serialize only
 			// after that merge so content.xml and the journal describe the same state.
 			output = captureModel(outputProject, MpoSidecarJson.serializeProject(outputProject));
 			if (links != null && !links.equals(MpoExternalPredecessors.signature(output)))
 				throw new MpoExternalPredecessors.Refusal("Message.saveExternalChanged");
+		}
+		if (merge != null) {
+			operationState.operations.clear();
+			operationState.operations.addAll(merge.mergedOperations());
+			operationState.appliedOperationIds.clear();
+			operationState.appliedOperationIds.addAll(merge.appliedOperationIds());
 			operationState.remapTaskIds(MpoSidecarJson.readTaskIdentities(output.entries().get(TASK_IDENTITIES_ENTRY)));
 		}
 		File temporary = createTemporaryFile(target);
@@ -843,8 +848,6 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			// The destination was never touched when moveTemporary fails.
 			if (!moved) TemporaryCleanupQueue.deleteOrEnqueue(temporary.toPath());
 		}
-		boolean appliesExternalOperations = merge != null && merge.replayOperations().stream()
-				.anyMatch(operation -> !merge.alreadyAppliedOperationIds().contains(operation.id()));
 		// Only this path was physically replaced; a later failed ACK must not change another path's baseline.
 		MpoSidecarReceipts.remember(project, target.toPath(), output.metadata().documentId(),
 			output.entries().get(MpoProjectNotes.ENTRY), output.metadata().progressLines(),
@@ -1142,6 +1145,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	protected void verifyMergeApplicability(Project source, MpoCapture captured,
 			java.util.List<OperationLog.Operation> operations,
 			java.util.Set<String> alreadyAppliedOperationIds) throws IOException {
+		if (operations.stream().allMatch(operation -> alreadyAppliedOperationIds.contains(operation.id()))) return;
 		SerializedProjectXml preflightXml = MpoSidecarJson.serializeProject(source);
 		Project preflight = copyProjectForTransaction(source, preflightXml.xml(),
 			MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml())).project();
@@ -1615,8 +1619,12 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 					.toList();
 			java.util.List<OperationLog.Operation> mergedOperations = new java.util.ArrayList<>(merged.ready());
 			mergedOperations.addAll(merged.pending());
+			// applyExtensions uses putIfAbsent. Drop already retained entries here
+			// so large baseline profiles are not held twice while staging.
+			if (baselineExtensions != null)
+				external.extensions().entries.keySet().removeAll(baselineExtensions.entries.keySet());
 			return new MpoMergePreparation(replayOperations, mergedOperations, locallyAppliedOperationIds,
-					mergedAppliedIds, external.extensions(), plan, mergedAnnotation);
+					mergedAppliedIds, external.extensions(), mergedAnnotation);
 		} catch (IllegalArgumentException exception) {
 			throw new IOException("Cannot merge conflicting mpo operation logs", exception);
 		}
