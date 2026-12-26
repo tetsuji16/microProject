@@ -193,12 +193,27 @@ class CriticalChainServiceTest {
 		first.setId(first.getId() + 100L);
 		assertThrows(IllegalStateException.class, staleId::assertCurrent);
 		var staleWeek = service.preview(fixture.project, List.of(fixture.resource)).levelingPlan();
-		CalendarOption calendarOptions = CalendarOption.getInstance();
+		CalendarOption calendarOptions = fixture.project.getCalendarOption();
 		int oldWeekStart = calendarOptions.getWeekStartsOn();
 		try {
 			calendarOptions.setWeekStartsOn(oldWeekStart == java.util.Calendar.MONDAY ? java.util.Calendar.SUNDAY : java.util.Calendar.MONDAY);
 			assertThrows(IllegalStateException.class, staleWeek::assertCurrent);
 		} finally { calendarOptions.setWeekStartsOn(oldWeekStart); }
+	}
+
+	@Test
+	void levelingPreviewRejectsAChangedCalendarRule() {
+		Fixture fixture = fixture();
+		NormalTask task = task(fixture.project, "Calendar");
+		AssignmentService.getInstance().newAssignment(task, fixture.resource, 1D, 0L, this);
+		var plan = new CriticalChainService().preview(fixture.project, List.of(fixture.resource)).levelingPlan();
+		plan.assertCurrent();
+		var calendar = (WorkingCalendar) fixture.resource.getEffectiveWorkCalendar();
+		assertTrue(calendar.getBaseCalendar() != null && calendar.getFixedId() == 0, "the edit must stay in the resource's own calendar");
+		calendar.setWeekDay(1, WorkDay.getNonWorkingDay().clone());
+		calendar.invalidate();
+		var failure = assertThrows(IllegalStateException.class, plan::assertCurrent);
+		assertTrue(failure.getMessage().contains("weekday 2"), failure.getMessage());
 	}
 
 	@Test

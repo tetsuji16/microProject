@@ -51,6 +51,7 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.TaskSplitInterval;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.model.calendar.CalendarRules;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.schedule.ScheduleService;
@@ -502,12 +503,12 @@ public final class ResourceLevelingService {
 		private final List<ResourceInput> resources;
 		private final List<AssignmentInput> assignments;
 		private final List<TaskInput> tasks;
-		private final Map<WorkCalendar, byte[]> calendars;
+		private final Map<WorkCalendar, CalendarRules> calendars;
 		private final int weekStartsOn;
 
 		private PlanSourceState(List<ProjectRevision> projectRevisions, List<ResourcePoolRevision> resourcePoolRevisions,
 			List<ResourceInput> resources,
-			List<AssignmentInput> assignments, List<TaskInput> tasks, Map<WorkCalendar, byte[]> calendars) {
+			List<AssignmentInput> assignments, List<TaskInput> tasks, Map<WorkCalendar, CalendarRules> calendars) {
 			this.projectRevisions = List.copyOf(projectRevisions);
 			this.resourcePoolRevisions = List.copyOf(resourcePoolRevisions);
 			this.resources = List.copyOf(resources);
@@ -523,7 +524,7 @@ public final class ResourceLevelingService {
 			List<ResourceInput> resourceInputs = new ArrayList<>();
 			List<AssignmentInput> assignmentInputs = new ArrayList<>();
 			List<TaskInput> taskInputs = new ArrayList<>();
-			Map<WorkCalendar, byte[]> calendars = new IdentityHashMap<>();
+			Map<WorkCalendar, CalendarRules> calendars = new IdentityHashMap<>();
 			Set<Resource> seenResources = Collections.newSetFromMap(new IdentityHashMap<>());
 			Set<Assignment> seenAssignments = Collections.newSetFromMap(new IdentityHashMap<>());
 			Set<Task> seenTasks = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -559,23 +560,8 @@ public final class ResourceLevelingService {
 				resourceInputs, assignmentInputs, taskInputs, calendars);
 		}
 
-		private static void captureCalendar(Map<WorkCalendar, byte[]> calendars, WorkCalendar calendar) {
-			if (calendar != null && !calendars.containsKey(calendar)) calendars.put(calendar, calendarRules(calendar));
-		}
-
-		/* Serialize only the effective rules, excluding mutable scheduling caches. */
-		private static byte[] calendarRules(WorkCalendar calendar) {
-			var definition = calendar.getConcreteInstance();
-			try (var bytes = new java.io.ByteArrayOutputStream(); var output = new java.io.ObjectOutputStream(bytes)) {
-				for (int day = 0; day < 7; day++) output.writeObject(definition.getWeekDay(day));
-				output.writeObject(definition.getExceptionDays());
-				output.writeObject(new ArrayList<>(definition.getWorkWeekPeriods()));
-				output.writeObject(new ArrayList<>(definition.getRecurringExceptions()));
-				output.flush();
-				return bytes.toByteArray();
-			} catch (java.io.IOException exception) {
-				throw new IllegalStateException("Unable to capture leveling calendar rules", exception);
-			}
+		private static void captureCalendar(Map<WorkCalendar, CalendarRules> calendars, WorkCalendar calendar) {
+			if (calendar != null && !calendars.containsKey(calendar)) calendars.put(calendar, CalendarRules.capture(calendar));
 		}
 
 		private int firstWeekday() {
@@ -588,9 +574,12 @@ public final class ResourceLevelingService {
 		private void assertUnchanged() {
 			if (weekStartsOn != firstWeekday())
 				throw new IllegalStateException("Leveling preview is stale because the first weekday changed");
-			for (var entry : calendars.entrySet())
-				if (!java.util.Arrays.equals(entry.getValue(), calendarRules(entry.getKey())))
-					throw new IllegalStateException("Leveling preview is stale because calendar rules changed");
+			for (var entry : calendars.entrySet()) {
+				String difference = entry.getValue().differenceFrom(CalendarRules.capture(entry.getKey()));
+				if (difference != null)
+					throw new IllegalStateException("Leveling preview is stale because calendar rules changed: "
+						+ entry.getKey().getName() + ", " + difference);
+			}
 			for (ProjectRevision revision : projectRevisions)
 				if (revision.project().getMutationState().revision() != revision.revision())
 					throw new IllegalStateException("Leveling preview is stale because the project changed");
