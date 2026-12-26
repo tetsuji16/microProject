@@ -48,7 +48,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIDefaults;
 import javax.swing.UIManager;
 
-import com.microproject.ui.frame.GraphicManager;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.FlatUiSupport;
@@ -56,13 +55,13 @@ import com.microproject.ui.util.FlatUiSupport;
 public class LafManagerImpl implements LafManager {
     private static final Logger logger = Logger.getLogger(LafManagerImpl.class.getName());
     protected static LookAndFeel plaf = null; // for substance
-    protected static GraphicManager graphicManager;
+    private final java.util.function.Supplier<Container> activeContainer;
 	private static Boolean lafOK = null;
 	private static boolean dialogButtonArrowTraversalInstalled = false;
 	private static final int BUTTON_AXIS_HORIZONTAL = 0;
 	private static final int BUTTON_AXIS_VERTICAL = 1;
-    public LafManagerImpl(GraphicManager graphicManager){
-    	LafManagerImpl.graphicManager=graphicManager;
+    public LafManagerImpl(java.util.function.Supplier<Container> activeContainer) {
+        this.activeContainer = java.util.Objects.requireNonNull(activeContainer);
     }
 
 	public void clean(){
@@ -94,7 +93,8 @@ public class LafManagerImpl implements LafManager {
 			} catch (Exception e) {
 				logger.log(Level.WARNING, "Failed to initialize look and feel", e);
 			}
-			if (graphicManager!=null) FlatUiSupport.updateComponentTreeUI(graphicManager.getContainer());
+			Container container = activeContainer.get();
+			if (container != null) FlatUiSupport.updateComponentTreeUI(container);
     	}
     	return plaf;
     }
@@ -214,7 +214,7 @@ public class LafManagerImpl implements LafManager {
 
 	public void paintComponent(Graphics g,Component component,boolean selected){
 		if (Environment.isMac()){
-			g.setColor(GraphicManager.getInstance().getLafManager().getUnselectedBackgroundColor());
+			g.setColor(getUnselectedBackgroundColor());
 			Rectangle bounds = component.getBounds();
 			g.fillRect(0, 0,bounds.width,bounds.height);
 		}
