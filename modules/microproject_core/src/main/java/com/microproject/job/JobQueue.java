@@ -344,9 +344,11 @@ public class JobQueue extends ThreadGroup{
 		}
 	}
 
-	protected Object criticalSectionMutex=new Object();
+	// Only guard state transitions. A different thread can finish the owning job.
+	private final java.util.concurrent.locks.ReentrantLock sectionLock = new java.util.concurrent.locks.ReentrantLock();
+	private final java.util.concurrent.locks.Condition sectionAvailable = sectionLock.newCondition();
 
- 	protected Job criticalSectionOwner;
+ 	protected volatile Job criticalSectionOwner;
 
 	/**
 	 * Compatibility entry point for callers compiled against the original API.
@@ -371,12 +373,13 @@ public class JobQueue extends ThreadGroup{
 	 */
 	public boolean tryBeginCriticalSection(Job job){
 		Objects.requireNonNull(job, "job");
-		synchronized (criticalSectionMutex) {
+		sectionLock.lock();
+		try {
 			while (criticalSectionOwner != null) {
 				if (job.isCanceled())
 					return false;
 				try {
-					criticalSectionMutex.wait(250L);
+					sectionAvailable.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS);
 				} catch (InterruptedException e) {
 					Thread.currentThread().interrupt();
 					return false;
@@ -387,18 +390,22 @@ public class JobQueue extends ThreadGroup{
 	 		criticalSectionOwner=job;
 			job.logBegin("Critical section");
 			return true;
+		} finally {
+			sectionLock.unlock();
 		}
 	}
 
 	public void endCriticalSection(Job job){
 		Objects.requireNonNull(job, "job");
-		synchronized (criticalSectionMutex) {
+		sectionLock.lock();
+		try {
 	 		job.logEnd("Critical section");
 			if (criticalSectionOwner==job){
 				criticalSectionOwner=null;
-				criticalSectionMutex.notifyAll();
+				sectionAvailable.signalAll();
 			}
-
+		} finally {
+			sectionLock.unlock();
 		}
  	}
 	public Object getComponent() {
