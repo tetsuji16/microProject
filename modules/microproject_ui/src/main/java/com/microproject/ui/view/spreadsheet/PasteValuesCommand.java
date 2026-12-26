@@ -54,7 +54,7 @@ public final class PasteValuesCommand {
 	private record Aim(String value, int viewRow, int viewColumn) { }
 
 	/** One value aimed at one resolved cell. */
-	private record Target(SheetCellResolver.Cell cell, String value) { }
+	private record Target(SheetCellResolver.Cell cell, String value, Object prepared) { }
 
 	private PasteValuesCommand() {
 	}
@@ -169,8 +169,12 @@ public final class PasteValuesCommand {
 				// predicate used by normal cell editing, here, before any write.
 				if (cell == null || !access.isEditable(cell))
 					ok = false;
-				else
-					targets.add(new Target(cell, aim.value()));
+				else {
+					// Resolve dates against the visible sheet before any write: sorting, filtering or another
+					// pasted date must not silently redirect an already prepared target's reference year.
+					Object prepared = access instanceof SheetCellResolver sheet ? sheet.preparePasteValue(cell, aim.value()) : aim.value();
+					targets.add(new Target(cell, aim.value(), prepared));
+				}
 			} catch (Exception e) {
 				logger.log(Level.FINE, "Failed to resolve paste cell at row {0}, col {1}",
 					new Object[] { aim.viewRow(), aim.viewColumn() });
@@ -185,7 +189,7 @@ public final class PasteValuesCommand {
 		boolean ok = true;
 		for (Target target : targets) {
 			try {
-				access.validate(target.cell(), target.value());
+				access.validate(target.cell(), target.prepared());
 			} catch (Exception e) {
 				logFailure(target, e);
 				ok = false;
@@ -198,7 +202,7 @@ public final class PasteValuesCommand {
 	private static Exception write(SheetCellAccess access, List<Target> targets) {
 		for (Target target : targets) {
 			try {
-				access.setValue(target.cell(), target.value());
+				access.setValue(target.cell(), target.prepared());
 			} catch (Exception e) {
 				logFailure(target, e);
 				return e.getCause() instanceof Exception cause ? cause : e;
