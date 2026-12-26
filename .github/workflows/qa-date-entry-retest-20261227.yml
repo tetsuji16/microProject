@@ -1,0 +1,80 @@
+name: QA exact date-entry Windows retest (no publication)
+on:
+  push:
+    branches:
+      - qa/task-sheet-date-retest-20261227
+permissions:
+  contents: read
+jobs:
+  targeted:
+    name: ${{ matrix.label }}
+    runs-on: windows-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Yearless-date-real-document
+            source: cbcd7935ce9d13154e06b80dad15944792d2c5ee
+            filter: com.microproject.ui.view.spreadsheet.common.YearlessDateEntryFullWindowGuiAcceptanceTest.yearlessDatesAgreeAcrossDirectPasteAndDetailsForm
+            count: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - name: Verify requested source
+        shell: pwsh
+        env:
+          EXPECTED: ${{ matrix.source }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -cne $env:EXPECTED) { throw "Source mismatch: $actual" }
+          Write-Host "Exact source: $actual"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Build exact desktop
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+      - name: Verify hosted preflight
+        shell: pwsh
+        run: |
+          .\.github\scripts\test-gui-gate-exit-code.ps1
+          .\.github\scripts\test-gui-desktop-monitor-lifecycle.ps1
+          .\.github\scripts\test-native-chooser-probe-trigger-retry.ps1
+          .\.github\scripts\test-hosted-warning-watcher-startup.ps1
+      - name: Run exact physical GUI regression
+        shell: pwsh
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
+        run: .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter $env:TEST_FILTER -Locale ja -Scale '1.0'
+      - name: Require exact named tests passed
+        shell: pwsh
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
+          EXPECTED_COUNT: ${{ matrix.count }}
+        run: |
+          $cases = @()
+          Get-ChildItem modules/microproject_ui/build/test-results/guiTest -Filter 'TEST-*.xml' -File | ForEach-Object {
+            [xml]$report = Get-Content -LiteralPath $_.FullName
+            $cases += @($report.testsuite.testcase)
+          }
+          $matched = @($cases | Where-Object { $_.classname -eq $env:TEST_FILTER -or "$($_.classname).$($_.name)" -eq $env:TEST_FILTER -or "$($_.classname).$($_.name)" -eq "$env:TEST_FILTER()" })
+          if ($matched.Count -ne [int]$env:EXPECTED_COUNT -or @($matched | Where-Object { $_.failure -or $_.error -or $_.skipped }).Count -ne 0) {
+            throw "Named physical regression did not pass with expected count: $env:TEST_FILTER; count=$($matched.Count)"
+          }
+          Write-Host "Verified named tests PASSED: $env:TEST_FILTER"
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-${{ matrix.label }}-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
