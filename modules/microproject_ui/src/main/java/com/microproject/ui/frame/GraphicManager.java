@@ -441,7 +441,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public LafManager getLafManager(){
 		if (lafManager==null)
-			lafManager=new LafManagerImpl(this);
+			lafManager = new LafManagerImpl(() -> {
+				GraphicManager active = GraphicManager.getInstance();
+				return active == null ? null : active.getContainer();
+			});
 		return lafManager;
 	}
 
