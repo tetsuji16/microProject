@@ -21,8 +21,10 @@ import java.io.ObjectOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import com.microproject.datatype.Duration;
 import com.microproject.options.CalendarOption;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.calendar.WorkDay;
@@ -33,6 +35,7 @@ import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
@@ -732,6 +735,137 @@ class CriticalChainServiceTest {
 		fixture.project.getUndoController().undo();
 		assertNotNull(service.findBaseline(fixture.project));
 		assertEquals(originalEnd, service.findBaseline(fixture.project).projectFinishMillis());
+	}
+
+	/** Planned and used resource buffer come from work, whether or not a weekend lies inside the dates (#3351). */
+	@ParameterizedTest
+	@ValueSource(strings = { "2030-06-03", "2030-06-07" })
+	void resourceBufferCountsWorkNotCalendarTime(String startDay) {
+		Fixture fixture = fixture();
+		NormalTask task = datedTask(fixture, startDay, "two days");
+		task.setDuration(16L * HOUR);
+		var assignment = AssignmentService.getInstance().newAssignment(task, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+		assignment.setActualWork(8L * HOUR, null);
+		fixture.project().recalculate();
+
+		assertResourceBuffer(fixture, fixture.resource(), 8L * HOUR, 4L * HOUR);
+	}
+
+	/** Each resource is charged with its own progress; units reduce work, and material has no time buffer (#3351). */
+	@Test
+	void resourceBufferUsesEachAssignmentsOwnWorkAndProgress() {
+		Fixture fixture = fixture();
+		ResourceImpl second = fixture.resource().getResourcePool().newResourceInstance();
+		second.setName("second");
+		ResourceImpl material = fixture.resource().getResourcePool().newResourceInstance();
+		material.setName("material");
+		material.setResourceType(ResourceType.MATERIAL);
+		NormalTask task = datedTask(fixture, "2030-06-03", "shared");
+		var first = AssignmentService.getInstance().newAssignment(task, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(task, material, 1D, 0L, this);
+		NormalTask partTime = datedTask(fixture, "2030-06-03", "part time");
+		AssignmentService.getInstance().newAssignment(partTime, second, 0.5D, 0L, this);
+		fixture.project().recalculate();
+		first.setActualWork(first.getWork(null), null);
+		fixture.project().recalculate();
+		long partWork = Duration.millis(partTime.getWork(null));
+
+		assertResourceBuffer(fixture, fixture.resource(), 4L * HOUR, 4L * HOUR);
+		assertResourceBuffer(fixture, second, partWork / 2, 0L);
+		assertFalse(new CriticalChainService().preview(fixture.project(), List.of(material))
+			.resourceBuffers().containsKey(Long.valueOf(material.getUniqueId())));
+	}
+
+	private void assertResourceBuffer(Fixture fixture, ResourceImpl resource, long planned, long consumed) {
+		CriticalChainService.Buffer buffer = new CriticalChainService().preview(fixture.project(), List.of(resource))
+			.resourceBuffers().get(Long.valueOf(resource.getUniqueId()));
+		assertEquals(planned, buffer.plannedMillis(), "planned");
+		assertEquals(consumed, buffer.consumedMillis(), "consumed");
+		assertEquals(planned - consumed, buffer.remainingMillis(), "remaining");
+	}
+
+	/** A delayed assignment that no longer overlaps makes no link, least of all a backwards one (#3352). */
+	@Test
+	void delayedAssignmentThatNoLongerOverlapsMakesNoResourceLink() {
+		Fixture fixture = fixture();
+		ResourceImpl other = fixture.resource().getResourcePool().newResourceInstance();
+		other.setName("other");
+		NormalTask first = datedTask(fixture, "2030-06-03", "A");
+		first.setDuration(4L * HOUR);
+		var delayed = AssignmentService.getInstance().newAssignment(first, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(first, other, 1D, 0L, this);
+		NormalTask second = datedTask(fixture, "2030-06-03", "B");
+		AssignmentService.getInstance().newAssignment(second, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+		assertEquals(List.of(first.getUniqueId()), predecessorsInPreview(fixture, second), "overlapping");
+
+		delayed.setDelay(8L * HOUR);
+		first.markTaskAsNeedingRecalculation();
+		fixture.project().recalculate();
+		assertTrue(delayed.getStart() >= second.getEnd(), "the delayed assignment starts after B");
+
+		assertEquals(List.of(), predecessorsInPreview(fixture, second), "B");
+		assertEquals(List.of(), predecessorsInPreview(fixture, first), "A");
+	}
+
+	/** Dates that overlap do not conflict when the two calendars never work at the same time (#3352). */
+	@Test
+	void assignmentsOnCalendarsWithoutCommonHoursMakeNoResourceLink() throws Exception {
+		Fixture fixture = fixture();
+		NormalTask morning = datedTask(fixture, "2030-06-03", "morning");
+		NormalTask afternoon = datedTask(fixture, "2030-06-03", "afternoon");
+		morning.setWorkCalendar(shift(8, 12));
+		afternoon.setWorkCalendar(shift(13, 17));
+		AssignmentService.getInstance().newAssignment(morning, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(afternoon, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+		assertTrue(morning.getStart() < afternoon.getEnd() && afternoon.getStart() < morning.getEnd(), "dates overlap");
+
+		assertEquals(List.of(), predecessorsInPreview(fixture, afternoon));
+		assertEquals(List.of(), predecessorsInPreview(fixture, morning));
+	}
+
+	@Test
+	void resourceSweepSkipsAnAssignmentThatIsInItsSplitGap() {
+		var split = new CriticalChainService.ResourceInterval(0, 1L, 0L, 30L,
+			List.of(new CriticalChainService.Busy(0L, 10L), new CriticalChainService.Busy(20L, 30L)));
+		var inGap = new CriticalChainService.ResourceInterval(1, 2L, 10L, 20L);
+		var late = new CriticalChainService.ResourceInterval(2, 3L, 25L, 40L);
+
+		assertEquals(List.of(new CriticalChainService.ResourceLink(0, 2, 1L, 3L)),
+			CriticalChainService.resourceLinks(new CriticalChainService.ResourceConstraints(List.of(List.of(split, inGap, late)))));
+	}
+
+	/** Material and cost resources are not occupied in time (#3352). */
+	@ParameterizedTest
+	@ValueSource(ints = { ResourceType.MATERIAL, ResourceType.WORK })
+	void onlyWorkResourcesConstrainEachOther(int type) {
+		Fixture fixture = fixture();
+		fixture.resource().setResourceType(type);
+		NormalTask first = datedTask(fixture, "2030-06-03", "A");
+		NormalTask second = datedTask(fixture, "2030-06-03", "B");
+		AssignmentService.getInstance().newAssignment(first, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, fixture.resource(), 1D, 0L, this);
+		fixture.project().recalculate();
+
+		assertEquals(type == ResourceType.WORK ? List.of(first.getUniqueId()) : List.of(),
+			predecessorsInPreview(fixture, second));
+	}
+
+	private static List<Long> predecessorsInPreview(Fixture fixture, NormalTask task) {
+		return new CriticalChainService().preview(fixture.project(), List.of(fixture.resource()))
+			.resourcePredecessors().getOrDefault(Long.valueOf(task.getUniqueId()), List.of());
+	}
+
+	private static WorkingCalendar shift(int from, int to) throws Exception {
+		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+		WorkingHours hours = new WorkingHours();
+		hours.setInterval(0, WorkingHours.hourTime(from), WorkingHours.hourTime(to));
+		WorkDay day = new WorkDay();
+		day.setWorkingHours(hours);
+		calendar.setWeekDays(day);
+		return calendar;
 	}
 
 	private Fixture fixture() {

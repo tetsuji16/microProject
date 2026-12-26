@@ -474,8 +474,8 @@ final class MpoManifest {
 			org.w3c.dom.NodeList baselines = value.getElementsByTagName("baseline");
 			if (baselines.getLength() > 0) {
 				org.w3c.dom.Element baseline = (org.w3c.dom.Element) baselines.item(0);
-				java.util.List<Long> critical = new java.util.ArrayList<>(); org.w3c.dom.NodeList ids = baseline.getElementsByTagName("id");
-				for (int i = 0; i < ids.getLength(); i++) critical.add(Long.valueOf(ids.item(i).getTextContent()));
+				// Only the ids under criticalTaskIds: the resource scope uses the same element name.
+				java.util.List<Long> critical = MpoFileImporter.xmlLongList(baseline, "criticalTaskIds");
 				java.util.List<Long> resources = MpoFileImporter.xmlLongList(baseline, "resourceIds");
 				boolean allResources = !baseline.hasAttribute("allResources") || Boolean.parseBoolean(MpoFileImporter.requiredAttribute(baseline, "allResources"));
 				service.restoreBaseline(project, MpoFileImporter.checkedBufferLengths(new CriticalChainService.Baseline(

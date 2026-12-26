@@ -379,8 +379,10 @@ public final class CriticalChainBufferChartPanel extends JPanel {
 
 	private static CriticalChainBufferHistory.Point pointFor(Project project, CriticalChainService.Buffer buffer) {
 		double progress = project == null ? 0D : clamp(project.getPercentComplete() * 100D);
+		var baseline = project == null ? null : new CriticalChainService().findBaseline(project);
 		return new CriticalChainBufferHistory.Point(Instant.now(), "unknown", "unknown", progress,
-				clamp(buffer.consumptionRatio() * 100D), zoneForValues(progress, clamp(buffer.consumptionRatio() * 100D)).name(), "");
+				clamp(buffer.consumptionRatio() * 100D), zoneForValues(progress, clamp(buffer.consumptionRatio() * 100D)).name(),
+				baseline == null ? "" : baseline.id());
 	}
 
 	/**

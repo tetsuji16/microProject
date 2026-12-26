@@ -17,6 +17,10 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+import com.microproject.model.calendar.WorkCalendar;
+import com.microproject.model.assignment.HasTimeDistributedData;
+import com.microproject.model.assignment.contour.ContourBucketIntervalGenerator;
+import com.microproject.model.assignment.contour.AbstractContourBucket;
 import com.microproject.datatype.Duration;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.assignment.Assignment;
@@ -98,6 +102,16 @@ public final class CriticalChainService {
 			List<Long> criticalTaskIds, Map<Long, Long> feedingTaskStartMillis, Map<Long, Long> feedingBufferMillis) {
 			this(projectFinishMillis, projectBufferMillis, bufferFraction, criticalTaskIds, feedingTaskStartMillis,
 				feedingBufferMillis, true, List.of());
+		}
+		/**
+		 * Identifies this applied plan in buffer observations (#3353). It is derived from the stored values,
+		 * so it survives save, reload and Undo without another field in the file.
+		 */
+		public String id() {
+			String values = projectFinishMillis + "|" + projectBufferMillis + "|" + bufferFraction + "|" + criticalTaskIds
+				+ "|" + new java.util.TreeMap<>(feedingTaskStartMillis) + "|" + new java.util.TreeMap<>(feedingBufferMillis)
+				+ "|" + allResources + "|" + resourceIds;
+			return java.util.UUID.nameUUIDFromBytes(values.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
 		}
 	}
 
@@ -295,7 +309,7 @@ public final class CriticalChainService {
 		assertUnambiguousTaskIds(project, resources);
 		ResourceLevelingService.Options options = levelingOptions(copy);
 		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(project, resources, options);
-		return new PendingAnalysis(project, copy, baseline, plan, captureResourceConstraints(project, resources, plan));
+		return new PendingAnalysis(project, copy, baseline, plan, captureResourceConstraints(project, resources));
 	}
 
 	/** Returns null for a stale result; finish on the model thread. */
@@ -311,13 +325,13 @@ public final class CriticalChainService {
 			try { pending.plan.assertCurrent(); } catch (IllegalStateException stale) { return null; }
 			Collection<? extends Resource> resources = resourcesForBaseline(project);
 			assertUnambiguousTaskIds(project, resources);
-			ResourceCapture current = captureResourceConstraints(project, resources, pending.plan);
+			ResourceCapture current = captureResourceConstraints(project, resources);
 			if (!current.constraints().equals(pending.capture.constraints())
 				|| !current.buffers().equals(pending.capture.buffers())
 				|| current.tasks().size() != pending.capture.tasks().size()) return null;
 			for (int i = 0; i < current.tasks().size(); i++)
 				if (current.tasks().get(i) != pending.capture.tasks().get(i)) return null;
-			Analysis analysis = analyze(project, pending.plan, pending.settings, resources, current, result.graph, result.buffers);
+			Analysis analysis = analyze(project, pending.plan, pending.settings, current, result.graph, result.buffers);
 			rememberAnalysis(project, analysis);
 			return analysis;
 		});
@@ -412,15 +426,17 @@ public final class CriticalChainService {
 			}
 			ResourceLevelingService.Options options = levelingOptions(settings);
 			ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(project, resources, options);
+			// The links describe the conflicts that leveling is about to remove, so read them before applying it.
+			ResourceCapture capture = captureResourceConstraints(project, resources);
 			plan.apply(editSupport);
-			Analysis analysis = analyze(project, plan, settings, resources);
+			Analysis analysis = analyze(project, plan, settings, capture);
 			boolean allResources = resources == null;
 			Baseline baseline = new Baseline(currentProjectFinish(project), analysis.projectBufferMillis(), settings.getBufferFraction(),
 				analysis.criticalTaskIds(), taskStarts(project, analysis.feedingBufferMillis().keySet()), analysis.feedingBufferMillis(),
 				allResources, allResources ? List.of() : resourceIds(resources));
 			project.removeTransientDocumentState(Baseline.class);
 			project.getOrCreateTransientDocumentState(Baseline.class, () -> baseline);
-			Analysis result = analyze(project, plan, settings, resources);
+			Analysis result = analyze(project, plan, settings, capture);
 			rememberAnalysis(project, result);
 			postStateEdit(project, editSupport, before, captureState(project));
 			return result;
@@ -553,13 +569,16 @@ public final class CriticalChainService {
 	}
 
 	private Analysis analyze(Project project, ResourceLevelingService.Plan plan, Settings settings, Collection<? extends Resource> selectedResources) {
-		ResourceCapture capture = captureResourceConstraints(project, selectedResources, plan);
-		return analyze(project, plan, settings, selectedResources, capture, resourceGraph(resourceLinks(capture.constraints())),
+		return analyze(project, plan, settings, captureResourceConstraints(project, selectedResources));
+	}
+
+	private Analysis analyze(Project project, ResourceLevelingService.Plan plan, Settings settings, ResourceCapture capture) {
+		return analyze(project, plan, settings, capture, resourceGraph(resourceLinks(capture.constraints())),
 			resourceBuffers(capture.buffers(), settings.getBufferFraction()));
 	}
 
 	private Analysis analyze(Project project, ResourceLevelingService.Plan plan, Settings settings,
-		Collection<? extends Resource> selectedResources, ResourceCapture capture, ResourceGraph graph, Map<Long, Buffer> resourceBuffers) {
+		ResourceCapture capture, ResourceGraph graph, Map<Long, Buffer> resourceBuffers) {
 		java.util.Set<Task> criticalSet = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Task, Boolean>());
 		Map<Long, Task> tasksById = LinkedHashMap.newLinkedHashMap(project.getTaskList().size());
 		for (Task task : ProjectHierarchyQueries.outline(project)) {
@@ -654,7 +673,8 @@ public final class CriticalChainService {
 		return finish == Long.MIN_VALUE ? project.getEnd() : finish;
 	}
 
-	private record BufferAssignment(long duration, double percentComplete) { }
+	/** Working time of one assignment, so nights, weekends and another assignment's progress never count (#3351). */
+	private record BufferAssignment(long work, long actualWork) { }
 	private record ResourceBufferInput(long id, List<BufferAssignment> assignments) {
 		ResourceBufferInput { assignments = List.copyOf(assignments); }
 	}
@@ -667,10 +687,8 @@ public final class CriticalChainService {
 			long consumed = 0L;
 			for (BufferAssignment assignment : resource.assignments()) {
 				if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
-				long duration = assignment.duration();
-				planned = Math.addExact(planned, duration);
-				long remaining = Math.max(0L, Math.round(duration * Math.max(0D, 1D - assignment.percentComplete())));
-				consumed = Math.addExact(consumed, Math.max(0L, duration - remaining));
+				planned = Math.addExact(planned, assignment.work());
+				consumed = Math.addExact(consumed, Math.min(assignment.work(), assignment.actualWork()));
 			}
 			long plannedBuffer = scaled(planned, fraction);
 			long consumedBuffer = Math.min(plannedBuffer, scaled(consumed, fraction));
@@ -681,29 +699,53 @@ public final class CriticalChainService {
 
 	/* These values contain no live model references. taskIndex is an identity token,
 	 * since task IDs need not be unique across linked projects. */
-	static record ResourceInterval(int taskIndex, long taskId, long start, long end) { }
+	static record ResourceInterval(int taskIndex, long taskId, long start, long end, List<Busy> work) {
+		ResourceInterval { work = List.copyOf(work); }
+		/** An assignment that works without a break from start to end. */
+		ResourceInterval(int taskIndex, long taskId, long start, long end) {
+			this(taskIndex, taskId, start, end, end > start ? List.of(new Busy(start, end)) : List.of());
+		}
+		boolean overlaps(ResourceInterval other) {
+			for (int i = 0, j = 0; i < work.size() && j < other.work.size();) {
+				Busy mine = work.get(i);
+				Busy theirs = other.work.get(j);
+				if (mine.start() < theirs.end() && theirs.start() < mine.end()) return true;
+				if (mine.end() <= theirs.end()) i++;
+				else j++;
+			}
+			return false;
+		}
+	}
+	/** A period in which an assignment has work, in time order. */
+	static record Busy(long start, long end) { }
 	static record ResourceLink(int predecessorIndex, int successorIndex, long predecessorId, long successorId) { }
-	static record ResourceConstraints(List<List<ResourceInterval>> resources) {
+	/** apart lists pairs whose dates overlap although their calendars never work at the same time. */
+	static record ResourceConstraints(List<List<ResourceInterval>> resources, Set<List<ResourceInterval>> apart) {
 		ResourceConstraints {
 			resources = resources.stream().map(List::copyOf).toList();
+			apart = Set.copyOf(apart);
+		}
+		ResourceConstraints(List<List<ResourceInterval>> resources) {
+			this(resources, Set.of());
 		}
 	}
 
 	private record ResourceCapture(ResourceConstraints constraints, List<Task> tasks, List<ResourceBufferInput> buffers) { }
 
-	private static ResourceCapture captureResourceConstraints(Project project, Collection<? extends Resource> selectedResources,
-		ResourceLevelingService.Plan plan) {
+	private static ResourceCapture captureResourceConstraints(Project project, Collection<? extends Resource> selectedResources) {
 		Collection<? extends Resource> resources = selectedResources == null ? project.getResourcePool().getResourceList() : selectedResources;
-		Map<Task, ResourceLevelingService.Change> changes = new java.util.IdentityHashMap<>();
-		for (ResourceLevelingService.Change change : plan.changes()) changes.put(change.task(), change);
 		Map<Task, Integer> taskIndices = new java.util.IdentityHashMap<>();
 		Map<Assignment, ResourceInterval> assignmentIntervals = new java.util.IdentityHashMap<>();
 		List<Task> tasks = new ArrayList<>();
 		List<List<ResourceInterval>> groups = new ArrayList<>(resources.size());
 		List<ResourceBufferInput> buffers = new ArrayList<>(resources.size());
+		Set<List<ResourceInterval>> apart = new java.util.HashSet<>();
 		for (Resource resource : resources) {
+			// Material and cost resources are not occupied in time; leveling leaves them out too (#3351, #3352).
+			if (!resource.isLabor()) continue;
 			List<ResourceInterval> intervals = new ArrayList<>(resource.getAssignments().size());
 			List<BufferAssignment> bufferAssignments = new ArrayList<>(resource.getAssignments().size());
+			Map<ResourceInterval, WorkCalendar> calendars = new java.util.IdentityHashMap<>();
 			for (Object value : resource.getAssignments()) {
 				Assignment assignment = (Assignment) value;
 				Task task = assignment.getTask();
@@ -714,20 +756,81 @@ public final class CriticalChainService {
 					taskIndices.put(task, index);
 					tasks.add(task);
 				}
-				long start = originalStart(task, changes);
 				long duration = Math.max(0L, assignment.getEnd() - assignment.getStart());
-				bufferAssignments.add(new BufferAssignment(duration, task.getPercentComplete()));
+				bufferAssignments.add(new BufferAssignment(Math.max(0L, Duration.millis(assignment.getWork(null))),
+					Math.max(0L, Duration.millis(assignment.getActualWork(null)))));
 				ResourceInterval interval = assignmentIntervals.get(assignment);
 				if (interval == null) {
-					interval = new ResourceInterval(index.intValue(), task.getUniqueId(), start, start + duration);
+					interval = new ResourceInterval(index.intValue(), task.getUniqueId(), assignment.getStart(),
+						assignment.getEnd(), busyPeriods(assignment));
 					assignmentIntervals.put(assignment, interval);
 				}
 				intervals.add(interval);
+				// Without a distribution there is no knowing which hours of the span were worked.
+				if (!hasUnknownDistribution(assignment))
+					calendars.put(interval, assignment.getEffectiveWorkCalendar());
 			}
 			groups.add(intervals);
+			addPairsWithoutCommonWorkingTime(intervals, calendars, apart);
 			buffers.add(new ResourceBufferInput(resource.getUniqueId(), bufferAssignments));
 		}
-		return new ResourceCapture(new ResourceConstraints(groups), List.copyOf(tasks), List.copyOf(buffers));
+		return new ResourceCapture(new ResourceConstraints(groups, apart), List.copyOf(tasks), List.copyOf(buffers));
+	}
+
+	/** Old files and imports may record only totals and dates; the whole span is then all there is. */
+	private static boolean hasUnknownDistribution(Assignment assignment) {
+		return assignment.hasHistoricalFlatWork() || assignment.getImportedAggregateWork() != null;
+	}
+
+	/** When the assignment really works: after its delay, without split gaps (#3352). */
+	private static List<Busy> busyPeriods(Assignment assignment) {
+		if (hasUnknownDistribution(assignment))
+			return assignment.getEnd() > assignment.getStart()
+				? List.of(new Busy(assignment.getStart(), assignment.getEnd())) : List.of();
+		List<Busy> periods = new ArrayList<>();
+		ContourBucketIntervalGenerator generator = assignment.contourGeneratorInstance(HasTimeDistributedData.WORK);
+		while (generator.hasNext() && generator.test(null)) {
+			AbstractContourBucket bucket = (AbstractContourBucket) generator.current();
+			if (bucket != null && bucket.getEffectiveUnits(assignment.getUnits()) > 0D
+				&& generator.currentStart() < generator.currentEnd())
+				periods.add(new Busy(generator.currentStart(), generator.currentEnd()));
+		}
+		return periods;
+	}
+
+	/* Periods of one calendar begin and end in working time, so only differing calendars need this check. */
+	private static void addPairsWithoutCommonWorkingTime(List<ResourceInterval> intervals,
+		Map<ResourceInterval, WorkCalendar> calendars, Set<List<ResourceInterval>> apart) {
+		if (calendars.values().stream().distinct().count() < 2) return;
+		for (ResourceInterval first : intervals) {
+			for (ResourceInterval second : intervals) {
+				WorkCalendar firstCalendar = calendars.get(first);
+				WorkCalendar secondCalendar = calendars.get(second);
+				if (firstCalendar != null && secondCalendar != null && firstCalendar != secondCalendar && first.overlaps(second)
+					&& !shareWorkingTime(first, firstCalendar, second, secondCalendar))
+					apart.add(List.of(first, second));
+			}
+		}
+	}
+
+	private static boolean shareWorkingTime(ResourceInterval first, WorkCalendar firstCalendar,
+		ResourceInterval second, WorkCalendar secondCalendar) {
+		for (Busy mine : first.work()) {
+			for (Busy theirs : second.work()) {
+				long end = Math.min(mine.end(), theirs.end());
+				long time = Math.max(mine.start(), theirs.start());
+				while (time < end) {
+					long here = firstCalendar.adjustInsideCalendar(time, false);
+					long there = secondCalendar.adjustInsideCalendar(here, false);
+					if (there == here) {
+						if (here < end) return true;
+						break;
+					}
+					time = there;
+				}
+			}
+		}
+		return false;
 	}
 
 	private record ResourceGraph(Map<Long, List<Long>> predecessors, List<Integer> taskIndices) { }
@@ -754,32 +857,27 @@ public final class CriticalChainService {
 			if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
 			List<ResourceInterval> assignments = new ArrayList<>(resource);
 			assignments.sort(java.util.Comparator.comparingLong(ResourceInterval::start).thenComparingLong(ResourceInterval::taskId));
-			java.util.Set<ResourceInterval> active = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-			PriorityQueue<ResourceInterval> byEnd = new PriorityQueue<>(java.util.Comparator.comparingLong(ResourceInterval::end)
-				.thenComparingLong(ResourceInterval::taskId));
-			PriorityQueue<ResourceInterval> byStartDescending = new PriorityQueue<>((left, right) -> {
-				int compared = Long.compare(right.start(), left.start());
-				return compared != 0 ? compared : Long.compare(right.taskId(), left.taskId());
-			});
-			for (ResourceInterval current : assignments) {
+			// Positions in start order, so the latest started assignment is looked at first.
+			java.util.TreeSet<Integer> active = new java.util.TreeSet<>();
+			PriorityQueue<Integer> byEnd = new PriorityQueue<>(java.util.Comparator.comparingLong(i -> assignments.get(i).end()));
+			for (int position = 0; position < assignments.size(); position++) {
 				if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+				ResourceInterval current = assignments.get(position);
 				if (current.end() <= current.start()) continue;
-				while (!byEnd.isEmpty() && byEnd.peek().end() <= current.start()) active.remove(byEnd.poll());
-				while (!byStartDescending.isEmpty() && !active.contains(byStartDescending.peek())) byStartDescending.poll();
-				ResourceInterval previous = byStartDescending.peek();
-				if (previous != null && previous.taskIndex() != current.taskIndex()
-					&& previous.start() < current.end() && current.start() < previous.end()) {
-					result.add(new ResourceLink(previous.taskIndex(), current.taskIndex(), previous.taskId(), current.taskId()));
+				while (!byEnd.isEmpty() && assignments.get(byEnd.peek()).end() <= current.start()) active.remove(byEnd.poll());
+				for (Integer earlier : active.descendingSet()) {
+					ResourceInterval previous = assignments.get(earlier);
+					if (!previous.overlaps(current) || snapshot.apart().contains(List.of(previous, current))) continue;
+					if (previous.taskIndex() != current.taskIndex())
+						result.add(new ResourceLink(previous.taskIndex(), current.taskIndex(), previous.taskId(), current.taskId()));
+					break;
 				}
-				active.add(current);
-				byEnd.add(current);
-				byStartDescending.add(current);
+				active.add(position);
+				byEnd.add(position);
 			}
 		}
 		return List.copyOf(result);
 	}
-
-	private static long originalStart(Task task, Map<Task, ResourceLevelingService.Change> changes) { ResourceLevelingService.Change change = changes.get(task); return change == null ? task.getStart() : change.oldStart(); }
 
 	private static Buffer buffer(long planned, long consumed) { return buffer(planned, consumed, BufferKind.PROJECT); }
 

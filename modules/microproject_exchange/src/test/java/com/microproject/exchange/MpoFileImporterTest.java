@@ -6820,6 +6820,67 @@ class MpoFileImporterTest {
 		org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> readFromBytes(zip(entries).toByteArray()));
 	}
 
+	/** Real Apply and record operations retain both plan memberships through an MPO round trip (#3353). */
+	@Test
+	void ccpmRecordedObservationsKeepAppliedPlansAcrossMpoReload() throws Exception {
+		Project project = projectForRoundTrip();
+		long start = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		project.setStart(start);
+		project.setStartConstraint(start);
+		NormalTask task = (NormalTask) firstTask(project);
+		task.setDuration(8L * 60 * 60 * 1000);
+		assignPositiveUniqueIds(project);
+		Resource resource = project.getResourcePool().newResourceInstance();
+		resource.setName("Engineer");
+		AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, null, false);
+		project.recalculate();
+		CriticalChainService service = new CriticalChainService();
+		var history = new com.microproject.schedule.ccpm.CriticalChainBufferHistoryService();
+		service.settings(project).setEnabled(true);
+		service.settings(project).setBufferFraction(0.5D);
+		service.apply(project, List.of(resource));
+		String firstId = service.findBaseline(project).id();
+		var first = new CriticalChainBufferHistory.Point(java.time.Instant.parse("2030-06-03T08:00:00Z"),
+			"planner", "Planner", 0D, 0D, "GREEN", firstId);
+		assertTrue(history.record(project, first).changed());
+		service.settings(project).setBufferFraction(0.25D);
+		service.apply(project, List.of(resource));
+		String secondId = service.findBaseline(project).id();
+		assertNotEquals(firstId, secondId);
+		var second = new CriticalChainBufferHistory.Point(java.time.Instant.parse("2030-06-03T09:00:00Z"),
+			"planner", "Planner", 0D, 0D, "GREEN", secondId);
+		assertTrue(history.record(project, second).changed());
+
+		var appliedBaseline = service.findBaseline(project);
+		assertEquals(List.of(task.getUniqueId()), appliedBaseline.criticalTaskIds());
+		assertEquals(List.of(resource.getUniqueId()), appliedBaseline.resourceIds());
+		Project loaded = loadFromBytes(saveProjectBytes(project));
+		var reloadedBaseline = service.findBaseline(loaded);
+		assertEquals(secondId, reloadedBaseline.id());
+		assertEquals(appliedBaseline.criticalTaskIds(), reloadedBaseline.criticalTaskIds());
+		assertEquals(appliedBaseline.resourceIds(), reloadedBaseline.resourceIds());
+		var restored = loaded.findTransientDocumentState(CriticalChainBufferHistory.class).points();
+		assertEquals(2, restored.size());
+		assertEquals(firstId, restored.get(0).baselineId());
+		assertEquals(secondId, restored.get(1).baselineId());
+		assertFalse(history.record(loaded, second).changed(), "same plan and values remain a duplicate after reload");
+	}
+	/** Observations name their plan by an id that the reloaded document has to reproduce (#3353). */
+	@Test
+	void ccpmAppliedPlanKeepsItsIdAcrossSaveAndReload() throws Exception {
+		Project original = projectForRoundTrip();
+		CriticalChainService service = new CriticalChainService();
+		service.settings(original).setEnabled(true);
+		var baseline = new CriticalChainService.Baseline(100L, 40L, 0.25D, List.of(3L, 1L, 2L),
+			Map.of(1L, 10L, 2L, 20L, 3L, 30L), Map.of(1L, 4L, 2L, 5L, 3L, 6L), false, List.of(7L, 5L));
+		service.restoreBaseline(original, baseline);
+
+		var reloaded = service.findBaseline(loadFromBytes(saveProjectBytes(original)));
+
+		assertEquals(baseline, reloaded);
+		assertEquals(baseline.id(), reloaded.id());
+	}
+
 	@Test
 	void ccpmBufferUsesExactPlainMillisWithoutCappingTimestampFields() throws Exception {
 		long max = 144_115_188_075_855_871L;

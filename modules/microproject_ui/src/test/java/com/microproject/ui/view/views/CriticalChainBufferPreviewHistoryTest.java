@@ -5,6 +5,9 @@
 package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.schedule.ccpm.CriticalChainBufferHistory;
+import com.microproject.schedule.ccpm.CriticalChainBufferHistoryService;
 import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.undo.DataFactoryUndoController;
 
@@ -109,6 +113,55 @@ class CriticalChainBufferPreviewHistoryTest {
 		}
 	}
 
+	/** Applying different plans records distinct observations, and Clear/Undo/Redo keeps their membership. */
+	@Test
+	void anObservationBelongsToTheAppliedPlan() {
+		Project project = newProject();
+		try {
+			long start = Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+			project.setStart(start);
+			project.setStartConstraint(start);
+			var resource = project.getResourcePool().newResourceInstance();
+			resource.setName("Engineer");
+			var task = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+			task.setName("Task");
+			task.setDuration(8L * 60 * 60 * 1000);
+			com.microproject.model.assignment.AssignmentService.getInstance()
+				.newAssignment(task, resource, 1D, 0L, this);
+			project.recalculate();
+			var service = new CriticalChainService();
+			var history = new CriticalChainBufferHistoryService();
+			assertEquals("", CriticalChainBufferChartPanel.currentPoint(project, analysis(0D).projectBuffer()).baselineId(),
+				"no applied plan");
+			service.settings(project).setEnabled(true);
+			service.settings(project).setBufferFraction(0.5D);
+			var first = service.apply(project, List.of(resource));
+			assertEquals(4L * 60 * 60 * 1000, first.projectBufferMillis());
+			var underFirst = CriticalChainBufferChartPanel.currentPoint(project, first.projectBuffer());
+			assertTrue(history.record(project, underFirst).changed());
+			assertFalse(history.record(project, CriticalChainBufferChartPanel.currentPoint(project, first.projectBuffer())).changed());
+
+			service.settings(project).setBufferFraction(0.25D);
+			var second = service.apply(project, List.of(resource));
+			assertEquals(2L * 60 * 60 * 1000, second.projectBufferMillis());
+			var underSecond = CriticalChainBufferChartPanel.currentPoint(project, second.projectBuffer());
+			assertNotEquals(underFirst.baselineId(), underSecond.baselineId());
+			assertTrue(history.record(project, underSecond).changed());
+			assertFalse(history.record(project, CriticalChainBufferChartPanel.currentPoint(project, second.projectBuffer())).changed());
+			var points = project.findTransientDocumentState(CriticalChainBufferHistory.class).points();
+			assertEquals(List.of(underFirst, underSecond), points);
+
+			service.clear(project);
+			assertNull(project.findTransientDocumentState(CriticalChainBufferHistory.class));
+			project.getUndoController().undo();
+			assertEquals(List.of(underFirst, underSecond), project.findTransientDocumentState(CriticalChainBufferHistory.class).points());
+			assertEquals(underSecond.baselineId(), service.findBaseline(project).id());
+			project.getUndoController().redo();
+			assertNull(project.findTransientDocumentState(CriticalChainBufferHistory.class));
+		} finally {
+			project.dispose();
+		}
+	}
 	private static Project newProject() {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("CCPM preview history", undo), undo);
