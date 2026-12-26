@@ -186,7 +186,7 @@ class TwoDocumentFilterTest {
 	private static void outsider(Project project, String name) {
 		ResourceImpl resource = (ResourceImpl) project.getResourcePool().createScriptedResource();
 		resource.setName(name);
-		resource.setRole(com.microproject.user.ApplicationUser.INACTIVE);
+		resource.setRole(com.microproject.user.ApplicationUser.INACTIVE);
 	}
 
 	private static List<String> resourceRows(DocumentFrame frame) throws Exception {
