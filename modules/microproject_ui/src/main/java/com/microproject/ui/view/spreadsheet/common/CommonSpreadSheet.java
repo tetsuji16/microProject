@@ -2392,10 +2392,15 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	}
 	public void setValueAt(Object value, int row, int column) {
-		reportCellWrite(() -> {
+		writeCellValue(value, row, column, error -> Alert.error(error.getMessage(), this));
+	}
+
+	/** Writes through the table's model path; a refusal goes to {@code onError} instead of being shown now. */
+	public boolean writeCellValue(Object value, int row, int column, java.util.function.Consumer<Exception> onError) {
+		return reportCellWrite(() -> {
 			super.setValueAt(value, row, column);
 			return true;
-		}, error -> Alert.error(error.getMessage(), this));
+		}, onError);
 	}
 
 	/** Records the editor's write error; a compound command can report it after its Undo unit ends. */
@@ -2487,17 +2492,16 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		finishCurrentOperations();
 		int first = all ? 0 : getCurrentRow();
 		int last = all ? getRowCount() - 1 : getCurrentRow();
-		return ReplaceCellsCommand.execute(resolver, new ReplaceCellsCommand.Host() {
+		int replaced = ReplaceCellsCommand.execute(resolver, new ReplaceCellsCommand.Host() {
 			@Override
 			public boolean accepts(SheetCellResolver.Cell cell) {
 				return context.matches(cell.node().getImpl()) && isCellEditable(cell.viewRow(), cell.viewColumn());
 			}
-
-			@Override
-			public boolean hasFailed() {
-				return getLastException() != null;
-			}
 		}, context.getField(), first, last, getRowCount(), search, replacement, context.isCaseSensitive());
+		Exception failure = resolver.takeWriteError();
+		if (failure != null)
+			Alert.error(java.util.Objects.toString(failure.getMessage(), failure.toString()), this);
+		return replaced;
 	}
 
 	public void selectObject(Object object) {

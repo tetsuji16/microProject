@@ -24,6 +24,7 @@
 package com.microproject.ui.view.spreadsheet;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
 import com.microproject.field.Field;
@@ -44,8 +45,13 @@ public interface SheetCellAccess {
 
 	Object getValue(SheetCellResolver.Cell cell);
 
-	/** Writes the value; a failure is reported to the user instead of being thrown. */
-	void setValueReportingErrors(SheetCellResolver.Cell cell, Object value);
+	/** Writes the value; returns false and keeps the reason in {@link #takeWriteError()} when refused. */
+	boolean setValueReportingErrors(SheetCellResolver.Cell cell, Object value);
+
+	/** The reason the last reported write was refused, or null; reading it clears it. */
+	default Exception takeWriteError() {
+		return null;
+	}
 
 	/** Writes a Fill target and reports whether the write succeeded; disappearance from the projection
 	 * alone must not invalidate a target with a stable model identity. */
@@ -54,6 +60,11 @@ public interface SheetCellAccess {
 	/** Applies the prepared writes under the sheet's authorization and undo unit, if available. */
 	default int applyFillBatch(List<SheetCellResolver.Cell> targets, IntSupplier write) {
 		return write.getAsInt();
+	}
+
+	/** Runs the writes as one history step, or takes them all back when refused (#3389). */
+	default boolean applyAllOrNothing(BooleanSupplier changes) {
+		return changes.getAsBoolean();
 	}
 
 	/** Checks that the value would be accepted, without writing it; a rejection is thrown to the caller. */

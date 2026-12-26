@@ -32,16 +32,14 @@ import com.microproject.field.Field;
 
 /**
  * Replace mode of the find dialog: replaces the search text in the text cells of one field. Cells that are
- * read-only or not text are left alone.
+ * read-only or not text are left alone. The replacements are one Undo step, and a cell the model refuses
+ * takes back the whole run (#3389).
  */
 public final class ReplaceCellsCommand {
 	/** What the command asks of the search context and the sheet beyond cell access. */
 	public interface Host {
 		/** True when the cell's task matches the current search and the sheet lets the cell be edited. */
 		boolean accepts(SheetCellResolver.Cell cell);
-
-		/** True when an earlier write left an error that should stop the run. */
-		boolean hasFailed();
 	}
 
 	private ReplaceCellsCommand() {
@@ -69,14 +67,18 @@ public final class ReplaceCellsCommand {
 			if (!updated.equals(current))
 				targets.add(new Replacement(cell, updated));
 		}
-		int replaced = 0;
-		for (Replacement target : targets) {
-			access.setValueReportingErrors(target.cell(), target.updated());
-			if (host.hasFailed())
-				break;
-			replaced++;
-		}
-		return replaced;
+		if (targets.isEmpty())
+			return 0;
+		int[] replaced = { 0 };
+		boolean applied = access.applyAllOrNothing(() -> {
+			for (Replacement target : targets) {
+				if (!access.setValueReportingErrors(target.cell(), target.updated()))
+					return false;
+				replaced[0]++;
+			}
+			return true;
+		});
+		return applied ? replaced[0] : 0;
 	}
 
 	public static String replaceText(String text, String search, String replacement, boolean caseSensitive) {

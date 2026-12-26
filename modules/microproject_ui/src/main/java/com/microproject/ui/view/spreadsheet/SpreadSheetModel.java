@@ -229,7 +229,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 
 	/** Clears one field of a node resolved before a multi-cell clear began; see {@link #setValueForNode}. */
 	public void clearValueForNode(Node node, Field field) {
-		writeForNode(node, field, "");
+		writeForNode(node, field, toFieldValue(field, ""));
 	}
 
 	/**

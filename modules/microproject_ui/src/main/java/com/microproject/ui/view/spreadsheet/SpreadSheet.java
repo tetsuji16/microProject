@@ -1138,7 +1138,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		SheetCellResolver resolver = SheetCellResolver.of(this);
 		FieldContext fieldContext = model.getFieldContext();
-		return ClearCellsCommand.execute(resolver, new ClearCellsCommand.Host() {
+		List<String> errors = new ArrayList<>();
+		boolean cleared = ClearCellsCommand.execute(resolver, new ClearCellsCommand.Host() {
 			@Override
 			public boolean isRealRow(SheetCellResolver.Cell cell) {
 				return !cell.node().isVoid();
@@ -1162,23 +1163,16 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			}
 
 			@Override
-			public void inUndoUnit(Runnable action) {
-				UndoController undoController = model.getCache().getModel().getUndoController();
-				if (undoController != null)
-					undoController.beginUpdate();
-				try {
-					action.run();
-				} finally {
-					if (undoController != null)
-						undoController.endUpdate();
-				}
-			}
-
-			@Override
-			public void clear(SheetCellResolver.Cell cell) {
-				model.clearValueForNode(cell.node(), cell.field());
+			public boolean clear(SheetCellResolver.Cell cell) {
+				return reportCellWrite(() -> {
+					model.clearValueForNode(cell.node(), cell.field());
+					return true;
+				}, error -> errors.add(java.util.Objects.toString(error.getMessage(), error.toString())));
 			}
 		}, rows, columns);
+		if (!errors.isEmpty())
+			Alert.error(String.join("\n", errors.stream().distinct().toList()), this);
+		return cleared;
 	}
 
 	/** Drops targets whose field rejects an empty value, so the remaining cells can still be cleared. */

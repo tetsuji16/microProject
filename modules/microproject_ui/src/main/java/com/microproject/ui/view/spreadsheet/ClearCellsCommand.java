@@ -29,7 +29,7 @@ import java.util.List;
 /**
  * Canonical cell-value clear used by Ctrl+Delete and cell Cut. It never creates a row, skips read-only and
  * already empty cells, skips cells whose field cannot be empty and clears the remaining cells, and records
- * the range as one Undo unit.
+ * the range as one Undo unit. A cell the model refuses takes back the whole range (#3389).
  */
 public final class ClearCellsCommand {
 	/** The model-side services a clear needs beyond cell access. */
@@ -46,10 +46,8 @@ public final class ClearCellsCommand {
 		/** Locks the rows of the cells for collaboration; false when the lock is refused. */
 		boolean lock(List<SheetCellResolver.Cell> cells);
 
-		/** Runs the action as a single Undo unit. */
-		void inUndoUnit(Runnable action);
-
-		void clear(SheetCellResolver.Cell cell);
+		/** Clears one cell; returns false when the model refuses it, after recording the reason for the user. */
+		boolean clear(SheetCellResolver.Cell cell);
 	}
 
 	private ClearCellsCommand() {
@@ -75,10 +73,11 @@ public final class ClearCellsCommand {
 		if (targets.isEmpty() || !host.lock(targets))
 			return false;
 		List<SheetCellResolver.Cell> toClear = targets;
-		host.inUndoUnit(() -> {
+		return access.applyAllOrNothing(() -> {
 			for (SheetCellResolver.Cell target : toClear)
-				host.clear(target);
+				if (!host.clear(target))
+					return false;
+			return true;
 		});
-		return true;
 	}
 }

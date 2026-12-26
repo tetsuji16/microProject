@@ -32,6 +32,8 @@ class BulkCellEditCommandTest {
 		final Set<String> rejecting = new HashSet<>();
 		final List<String> writes = new ArrayList<>();
 		final List<String> validated = new ArrayList<>();
+		Exception lastError;
+		int allOrNothingSteps;
 		int rows = 10;
 		int columns = 5;
 
@@ -67,9 +69,33 @@ class BulkCellEditCommandTest {
 		}
 
 		@Override
-		public void setValueReportingErrors(SheetCellResolver.Cell cell, Object value) {
-			values.put(key(cell.viewRow(), cell.viewColumn()), value);
-			writes.add(key(cell.viewRow(), cell.viewColumn()));
+		public boolean setValueReportingErrors(SheetCellResolver.Cell cell, Object value) {
+			String key = key(cell.viewRow(), cell.viewColumn());
+			if (rejecting.contains(key)) {
+				lastError = new IllegalArgumentException("rejected");
+				return false;
+			}
+			values.put(key, value);
+			writes.add(key);
+			return true;
+		}
+
+		@Override
+		public Exception takeWriteError() {
+			Exception error = lastError;
+			lastError = null;
+			return error;
+		}
+
+		@Override
+		public boolean applyAllOrNothing(BooleanSupplier changes) {
+			allOrNothingSteps++;
+			Map<String, Object> before = new HashMap<>(values);
+			if (changes.getAsBoolean())
+				return true;
+			values.clear();
+			values.putAll(before);
+			return false;
 		}
 
 		@Override
@@ -123,8 +149,8 @@ class BulkCellEditCommandTest {
 	private static final class FakeClearHost implements ClearCellsCommand.Host {
 		final FakeSheet sheet;
 		final Set<String> unclearable = new HashSet<>();
+		final Set<String> refusing = new HashSet<>();
 		boolean lockGranted = true;
-		int undoUnits;
 		final List<String> cleared = new ArrayList<>();
 
 		FakeClearHost(FakeSheet sheet) {
@@ -153,15 +179,13 @@ class BulkCellEditCommandTest {
 		}
 
 		@Override
-		public void inUndoUnit(Runnable action) {
-			undoUnits++;
-			action.run();
-		}
-
-		@Override
-		public void clear(SheetCellResolver.Cell cell) {
-			cleared.add(FakeSheet.key(cell.viewRow(), cell.viewColumn()));
-			sheet.values.remove(FakeSheet.key(cell.viewRow(), cell.viewColumn()));
+		public boolean clear(SheetCellResolver.Cell cell) {
+			String key = FakeSheet.key(cell.viewRow(), cell.viewColumn());
+			if (refusing.contains(key))
+				return false;
+			cleared.add(key);
+			sheet.values.remove(key);
+			return true;
 		}
 	}
 
@@ -173,7 +197,19 @@ class BulkCellEditCommandTest {
 		host.unclearable.add("4,1");
 		assertTrue(ClearCellsCommand.execute(sheet, host, new int[] {0, 1, 2, 3, 4, 9}, new int[] {1}));
 		assertEquals(List.of("0,1", "3,1"), host.cleared);
-		assertEquals(1, host.undoUnits);
+		assertEquals(1, sheet.allOrNothingSteps);
+	}
+
+	@Test
+	void clearTakesBackEveryCellWhenOneIsRefused() {
+		FakeSheet sheet = new FakeSheet().put(0, 1, "a").put(1, 1, "b").put(2, 1, "c");
+		FakeClearHost host = new FakeClearHost(sheet);
+		host.refusing.add("1,1");
+		assertFalse(ClearCellsCommand.execute(sheet, host, new int[] {0, 1, 2}, new int[] {1}));
+		assertEquals("a", sheet.values.get("0,1"));
+		assertEquals("b", sheet.values.get("1,1"));
+		assertEquals("c", sheet.values.get("2,1"));
+		assertEquals(1, sheet.allOrNothingSteps);
 	}
 
 	@Test
@@ -184,7 +220,7 @@ class BulkCellEditCommandTest {
 		assertFalse(ClearCellsCommand.execute(sheet, host, new int[] {}, new int[] {1}));
 		host.lockGranted = false;
 		assertFalse(ClearCellsCommand.execute(sheet, host, new int[] {0}, new int[] {1}));
-		assertEquals(0, host.undoUnits);
+		assertEquals(0, sheet.allOrNothingSteps);
 		assertEquals("a", sheet.values.get("0,1"));
 	}
 
@@ -192,39 +228,33 @@ class BulkCellEditCommandTest {
 	void replaceChangesOnlyMatchingEditableTextCellsAndCountsThem() {
 		FakeSheet sheet = new FakeSheet().put(0, 1, "a b A").put(1, 1, "none").put(2, 1, 5).put(3, 1, "a");
 		sheet.readOnly.add("3,1");
-		int[] failed = {0};
 		int replaced = ReplaceCellsCommand.execute(sheet, new ReplaceCellsCommand.Host() {
 			@Override
 			public boolean accepts(SheetCellResolver.Cell cell) {
 				return sheet.isEditable(cell);
 			}
-
-			@Override
-			public boolean hasFailed() {
-				return failed[0] > 0;
-			}
 		}, null, 0, 3, 4, "a", "X", false);
 		assertEquals(1, replaced);
 		assertEquals("X b X", sheet.values.get("0,1"));
 		assertEquals("a", sheet.values.get("3,1"));
+		assertEquals(1, sheet.allOrNothingSteps);
 	}
 
 	@Test
-	void replaceStopsAtTheFirstReportedFailure() {
+	void replaceTakesBackEverythingWhenACellIsRefused() {
 		FakeSheet sheet = new FakeSheet().put(0, 1, "a").put(1, 1, "a");
+		sheet.rejecting.add("1,1");
 		int replaced = ReplaceCellsCommand.execute(sheet, new ReplaceCellsCommand.Host() {
 			@Override
 			public boolean accepts(SheetCellResolver.Cell cell) {
 				return true;
 			}
-
-			@Override
-			public boolean hasFailed() {
-				return true;
-			}
 		}, null, 0, 1, 2, "a", "b", true);
 		assertEquals(0, replaced);
-		assertEquals(1, sheet.writes.size());
+		assertEquals("a", sheet.values.get("0,1"));
+		assertEquals("a", sheet.values.get("1,1"));
+		assertEquals(List.of("0,1"), sheet.writes);
+		assertEquals(1, sheet.allOrNothingSteps);
 	}
 
 	private static final class FakePasteHost implements PasteValuesCommand.Host {

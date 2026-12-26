@@ -1,0 +1,406 @@
+/*******************************************************************************
+ * MIT License
+ *
+ * Copyright (c) 2026 microProject
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *******************************************************************************/
+package com.microproject.ui.view.spreadsheet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.microproject.configuration.Configuration;
+import com.microproject.configuration.FieldDictionary;
+import com.microproject.field.Field;
+import com.microproject.i18n.Messages;
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.Task;
+import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
+import com.microproject.ui.view.views.SearchContext;
+import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
+import com.microproject.view.configuration.SpreadSheetCategories;
+
+/** #3389: a fill, replace or clear that any cell refuses changes nothing in the project or its history. */
+class TaskSheetBulkEditRollbackTest {
+	private static final long HOUR = 3_600_000L;
+
+	@ParameterizedTest
+	@ValueSource(ints = {1, 2, 3})
+	void aFillThatOneCellRefusesChangesNothing(int completedIndex) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, completedIndex);
+		SpreadSheet sheet = createSheet(project, "fill-" + completedIndex,
+			List.of("Field.id", "Field.name", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		History history = prepareEarlierEditAndUndo(sheet, project, undo, tasks.get(0));
+		List<String> before = state(project);
+		int[] rows = tasks.stream().mapToInt(task -> rowOf(sheet, task)).toArray();
+		int nameColumn = column(sheet, "Field.name");
+		int completeColumn = column(sheet, "Field.complete");
+
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				sheet.setRowSelectionInterval(rows[0], rows[0]);
+				for (int i = 1; i < rows.length; i++)
+					sheet.addRowSelectionInterval(rows[i], rows[i]);
+				sheet.setColumnSelectionInterval(nameColumn, completeColumn);
+				sheet.fillSelection(FillCommand.FillDirection.DOWN);
+			});
+			assertEquals(before, state(project), "values, actuals, dates and dependencies");
+			history.assertUnchanged(undo);
+			assertClean(project);
+			assertTrue(alerts.errors.stream().anyMatch(
+				error -> error.contains(Messages.getString("Message.clearCompleteNeedsProgress"))),
+				"the refusal reason is shown: " + alerts.errors);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {0, 1, 2})
+	void aClearThatOneCellRefusesChangesNothing(int completedIndex) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, completedIndex);
+		SpreadSheet sheet = createSheet(project, "clear-" + completedIndex,
+			List.of("Field.id", "Field.name", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		History history = prepareEarlierEditAndUndo(sheet, project, undo, tasks.get(3));
+		List<String> before = state(project);
+		int[] rows = tasks.subList(0, 3).stream().mapToInt(task -> rowOf(sheet, task)).toArray();
+		int[] columns = { column(sheet, "Field.name"), column(sheet, "Field.complete") };
+
+		try (Alerts alerts = new Alerts()) {
+			boolean[] cleared = { true };
+			edt(() -> cleared[0] = sheet.clearSelectedCellValues(rows, columns));
+			assertFalse(cleared[0]);
+			assertEquals(before, state(project), "values, actuals, dates and dependencies");
+			history.assertUnchanged(undo);
+			assertClean(project);
+			assertTrue(alerts.errors.stream().anyMatch(
+				error -> error.contains(Messages.getString("Message.clearCompleteNeedsProgress"))),
+				"the refusal reason is shown: " + alerts.errors);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {0, 1, 2})
+	void aReplaceThatOneCellRefusesChangesNothing(int refusedTarget) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createStarProject(undo);
+		SpreadSheet sheet = createSheet(project, "replace-" + refusedTarget,
+			List.of("Field.id", "Field.name", "Field.predecessors"));
+		List<NormalTask> tasks = tasks(project);
+		List<NormalTask> targets = List.of(tasks.get(1), tasks.get(2), tasks.get(3));
+		long sourceId = tasks.get(0).getId();
+		String replacement = Long.toString(targets.get(refusedTarget).getId());
+		Field predecessors = Configuration.getFieldFromId("Field.predecessors");
+		History history = prepareEarlierEditAndUndo(sheet, project, undo, tasks.get(0));
+		List<String> before = state(project);
+
+		try (Alerts alerts = new Alerts()) {
+			int[] replaced = { -1 };
+			edt(() -> {
+				SearchContext context = new SearchContext() { };
+				context.setField(predecessors);
+				context.setSearchValue(Long.toString(sourceId));
+				replaced[0] = sheet.replace(context, replacement, true);
+			});
+			assertEquals(0, replaced[0]);
+			assertEquals(before, state(project), "values, actuals, dates and dependencies");
+			history.assertUnchanged(undo);
+			assertClean(project);
+			assertTrue(alerts.errors.stream().anyMatch(error -> error.contains(Messages.getString("Message.cannotLinkToSummary"))
+				|| error.contains(Messages.getString("Message.cantLinkToSelf"))),
+				"the refusal reason is shown: " + alerts.errors);
+		}
+	}
+
+	@Test
+	void aReplaceThatIsAcceptedIsOneUndoStep() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createSimpleProject(undo);
+		SpreadSheet sheet = createSheet(project, "replace-undo", List.of("Field.id", "Field.name"));
+		List<NormalTask> tasks = tasks(project);
+		tasks.get(1).setName("x1");
+		tasks.get(2).setName("x2");
+		undo.clear();
+		List<String> before = List.of(tasks.get(1).getName(), tasks.get(2).getName());
+
+		edt(() -> {
+			SearchContext context = new SearchContext() { };
+			context.setField(Configuration.getFieldFromId("Field.name"));
+			context.setSearchValue("x");
+			assertEquals(2, sheet.replace(context, "y", true));
+		});
+		assertEquals(List.of("y1", "y2"), List.of(tasks.get(1).getName(), tasks.get(2).getName()));
+		assertTrue(undo.canUndo());
+		undo.undo();
+		assertEquals(before, List.of(tasks.get(1).getName(), tasks.get(2).getName()));
+		assertFalse(undo.canUndo(), "one Undo restores the whole replace");
+		undo.redo();
+		assertEquals(List.of("y1", "y2"), List.of(tasks.get(1).getName(), tasks.get(2).getName()));
+	}
+
+	private record History(boolean canUndo, boolean canRedo, List<String> undoNames, List<String> redoNames) {
+		void assertUnchanged(DataFactoryUndoController undo) {
+			assertEquals(canUndo, undo.canUndo(), "no history was added");
+			assertEquals(canRedo, undo.canRedo(), "the earlier redo is kept");
+			assertEquals(undoNames, undo.getUndoNames(5));
+			assertEquals(redoNames, undo.getRedoNames(5));
+		}
+	}
+
+	/** Keeps the sheet's state, cuts an earlier edit, undoes it so Redo exists, and cleans the dirty flags. */
+	private static History prepareEarlierEditAndUndo(SpreadSheet sheet, Project project, DataFactoryUndoController undo,
+			NormalTask task) throws Exception {
+		List<String> before = state(project);
+		int row = rowOf(sheet, task);
+		int name = column(sheet, "Field.name");
+		edt(() -> sheet.setValueAt("Earlier", row, name));
+		undo.undo();
+		assertEquals(before, state(project));
+		makeClean(project);
+		History history = new History(undo.canUndo(), undo.canRedo(), undo.getUndoNames(5), undo.getRedoNames(5));
+		assertTrue(history.canRedo(), "the undone earlier edit stays redoable");
+		return history;
+	}
+
+	private static void makeClean(Project project) {
+		project.setGroupDirty(false);
+		for (Object value : project.getTaskList()) {
+			NormalTask task = (NormalTask) value;
+			task.setDirty(false);
+			for (Object entry : task.getAssignments())
+				((Assignment) entry).setDirty(false);
+		}
+	}
+
+	private static void assertClean(Project project) {
+		assertFalse(project.isGroupDirty(), "the project keeps its unsaved state");
+		for (Object value : project.getTaskList()) {
+			NormalTask task = (NormalTask) value;
+			assertFalse(task.isDirty(), "task " + task.getName() + " keeps its unsaved state");
+			for (Object entry : task.getAssignments())
+				assertFalse(((Assignment) entry).isDirty(), "the assignment keeps its unsaved state");
+		}
+	}
+
+	private static Project createChainedProject(DataFactoryUndoController undo, int completedIndex) throws Exception {
+		Project project = createProjectWithWorker(undo, "bulk-rollback-fill");
+		NormalTask previous = null;
+		for (Object value : project.getTaskList()) {
+			NormalTask task = (NormalTask) value;
+			if (previous != null)
+				DependencyService.getInstance().newDependency(previous, task, DependencyType.Kind.FS.code(), 0L, project);
+			previous = task;
+		}
+		project.recalculate();
+		((NormalTask) project.getTaskList().get(completedIndex)).setPercentComplete(1D);
+		project.recalculate();
+		return project;
+	}
+
+	/** A is the predecessor of B, C and D, so each of their predecessor cells holds the same text. */
+	private static Project createStarProject(DataFactoryUndoController undo) throws Exception {
+		Project project = createProjectWithWorker(undo, "bulk-rollback-replace");
+		NormalTask a = (NormalTask) project.getTaskList().get(0);
+		for (int i = 1; i < project.getTaskList().size(); i++)
+			DependencyService.getInstance().newDependency(a, (NormalTask) project.getTaskList().get(i),
+				DependencyType.Kind.FS.code(), 0L, project);
+		project.recalculate();
+		a.setPercentComplete(1D);
+		project.recalculate();
+		return project;
+	}
+
+	private static Project createSimpleProject(DataFactoryUndoController undo) throws Exception {
+		Project project = createProjectWithWorker(undo, "bulk-rollback-simple");
+		project.recalculate();
+		return project;
+	}
+
+	private static Project createProjectWithWorker(DataFactoryUndoController undo, String name) throws Exception {
+		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+		project.initialize(false, false);
+		var worker = project.getResourcePool().newResourceInstance();
+		worker.setName("Worker");
+		for (String taskName : new String[] {"A", "B", "C", "D"}) {
+			NormalTask task = project.createScriptedTask();
+			task.setName(taskName);
+			AssignmentService.getInstance().newAssignment(task, worker, 1D, 0L, project);
+			task.setDuration(8L * HOUR);
+		}
+		return project;
+	}
+
+	private static List<NormalTask> tasks(Project project) {
+		List<NormalTask> tasks = new ArrayList<>();
+		for (Object value : project.getTaskList())
+			tasks.add((NormalTask) value);
+		return tasks;
+	}
+
+	private static SpreadSheet createSheet(Project project, String name, List<String> fieldIds) throws Exception {
+		SpreadSheet[] result = new SpreadSheet[1];
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = new SpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
+			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), name, null);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.taskSpreadsheetCategory,
+				"Spreadsheet.Task.entry", true);
+			FieldDictionary fields = FieldDictionary.getInstance();
+			ArrayList<Field> fieldArray = new ArrayList<>();
+			for (String id : fieldIds)
+				fieldArray.add(fields.getFieldFromId(id));
+			sheet.setFieldArray(fieldArray);
+			cache.update();
+			result[0] = sheet;
+		});
+		return result[0];
+	}
+
+	private static int column(SpreadSheet sheet, String fieldId) {
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			if (fieldId.equals(((Field) sheet.getColumnModel().getColumn(column).getIdentifier()).getId()))
+				return column;
+		throw new AssertionError("Missing column for " + fieldId);
+	}
+
+	private static int rowOf(SpreadSheet sheet, Task task) {
+		SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+		var node = sheet.getCache().getModel().search(task);
+		int modelRow = model.findGraphicNodeRow(sheet.getCache().getGraphicNode(node));
+		return sheet.convertRowIndexToView(modelRow);
+	}
+
+	private static List<String> state(Project project) {
+		List<String> result = new ArrayList<>();
+		for (Object value : project.getTaskList()) {
+			NormalTask task = (NormalTask) value;
+			result.add(task.getName() + " start=" + task.getStart() + " end=" + task.getEnd() + " actual="
+				+ task.getActualStart() + "/" + task.getActualFinish() + " %=" + task.getPercentComplete()
+				+ " work=" + task.getWork(null) + "/" + task.getActualWork(null)
+				+ " pred=" + task.getPredecessors() + " succ=" + task.getSuccessors());
+			for (Object entry : task.getAssignments()) {
+				Assignment assignment = (Assignment) entry;
+				result.add("  work=" + assignment.getWork(null) + "/" + assignment.getActualWork(null)
+					+ " start=" + assignment.getStart() + " end=" + assignment.getEnd());
+			}
+		}
+		result.add("dirty=" + project.isGroupDirty());
+		return result;
+	}
+
+	private static void edt(CheckedRunnable action) throws Exception {
+		var failure = new AtomicReference<Exception>();
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				action.run();
+			} catch (Exception exception) {
+				failure.set(exception);
+			}
+		});
+		if (failure.get() != null)
+			throw failure.get();
+	}
+
+	@FunctionalInterface
+	private interface CheckedRunnable {
+		void run() throws Exception;
+	}
+
+	private static final class Alerts implements AutoCloseable {
+		final List<String> errors = new ArrayList<>();
+		private final boolean previousClientSide;
+		private final AlertPresenter previousPresenter;
+
+		Alerts() {
+			previousClientSide = Environment.isClientSide();
+			previousPresenter = readPresenter();
+			Environment.setClientSide(true);
+			Alert.setPresenter(new AlertPresenter() {
+				@Override
+				public void warn(Object message, Object parent) {
+				}
+
+				@Override
+				public void error(Object message, Object parent) {
+					errors.add(String.valueOf(message));
+				}
+
+				@Override
+				public int confirmYesNo(Object message) {
+					return Alert.YES_OPTION;
+				}
+
+				@Override
+				public int confirm(Object message) {
+					return Alert.OK_OPTION;
+				}
+
+				@Override
+				public boolean okCancel(Object message) {
+					return true;
+				}
+
+				@Override
+				public void warnWithOnceOption(Object message, String preference, Object parent) {
+				}
+			});
+		}
+
+		@Override
+		public void close() {
+			Alert.setPresenter(previousPresenter);
+			Environment.setClientSide(previousClientSide);
+		}
+
+		private static AlertPresenter readPresenter() {
+			try {
+				var field = Alert.class.getDeclaredField("presenter");
+				field.setAccessible(true);
+				return (AlertPresenter) field.get(null);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+	}
+}
