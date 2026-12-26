@@ -126,8 +126,8 @@ public final class WelcomeDialog extends AbstractDialog {
 	 * may further bind the components to underlying models.
 	 */
 	protected void initControls() {
-		createProject = new JButton(Messages.getString("Text.createProject"),IconManager.getIcon("menu24.new"));
-		openProject = new JButton(Messages.getString("Text.openProject"),IconManager.getIcon("menu24.open"));
+		createProject = new JButton(Messages.getString("Text.createProject"),IconManager.getRibbonIcon("ribbon.new", 24, 24));
+		openProject = new JButton(Messages.getString("Text.openProject"),IconManager.getRibbonIcon("ribbon.open", 24, 24));
 		manageResources = new JButton(Messages.getString("Text.manageResources"),IconManager.getIcon("view.resources"));
 		recentProjects = new JList<>(recentStore.entries().toArray(RecentProjectStore.Entry[]::new)) {
 			private static final long serialVersionUID = 1L;
