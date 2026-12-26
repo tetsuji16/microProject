@@ -58,20 +58,17 @@ final class LinkedSubprojectCommands {
 			if (existing != null) {
 				if (existing == manager.getCurrentFrame())
 					return false;
-				manager.setCurrentFrame(existing);
-				return true;
+				return manager.activateDocument(existing);
 			}
 			return manager.loadLocalDocument(linkedFile, false, null, false, requested);
 		}
 		if (subproject == null)
 			return false;
 		DocumentFrame frame = manager.getFrameForProject(subproject);
-		if (frame == null)
-			frame = manager.addProjectFrame(subproject);
-		if (frame == null)
-			return false;
-		manager.setCurrentFrame(frame);
-		return true;
+		if (frame != null) return manager.activateDocument(frame);
+		if (!manager.prepareDocumentSwitch(null)) return false;
+		frame = manager.addProjectFrame(subproject);
+		return frame != null && manager.getCurrentFrame() == frame;
 	}
 
 	/**

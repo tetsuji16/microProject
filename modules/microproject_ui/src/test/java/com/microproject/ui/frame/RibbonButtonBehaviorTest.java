@@ -1899,9 +1899,20 @@ class RibbonButtonBehaviorTest {
 	void recentReportsReopensTheLastReportOpenedInTheSession() throws Exception {
 		Harness harness = newHarness();
 
+		// A route interception is a refusal, not an opened report. Use accepted
+		// real view activation to populate Recent, then refuse one attempted switch.
+		harness.manager.acceptViewSwitch = true;
 		harness.invoke("RibbonCharts");
+		assertEquals(List.of(MenuActionConstants.ACTION_CHARTS), harness.manager.recentReportActions);
+		harness.manager.acceptViewSwitch = false;
 		harness.invoke("RibbonReport");
+		assertEquals(List.of(MenuActionConstants.ACTION_CHARTS), harness.manager.recentReportActions);
+		harness.manager.acceptViewSwitch = true;
+		harness.invoke("RibbonReport");
+		assertEquals(List.of(MenuActionConstants.ACTION_REPORT, MenuActionConstants.ACTION_CHARTS),
+			harness.manager.recentReportActions);
 		harness.resetCalls();
+		harness.manager.acceptViewSwitch = false;
 		harness.invoke("RibbonReportRecent");
 		assertCall(harness, "view", MenuActionConstants.ACTION_REPORT);
 	}
@@ -3075,6 +3086,7 @@ class RibbonButtonBehaviorTest {
 		private final List<Call> calls;
 		private final FrameManager frameManager = new StubFrameManager();
 		private boolean interceptPaste = true;
+		private boolean acceptViewSwitch;
 		private boolean taskInformationRouteAccepted;
 		private boolean taskInformationVisible;
 		private RuntimeException taskInformationFailure;
@@ -3118,7 +3130,7 @@ class RibbonButtonBehaviorTest {
 		@Override
 		protected boolean beforeViewSwitchRoute(String viewId) {
 			calls.add(new Call("view", List.of(viewId)));
-			return false;
+			return acceptViewSwitch;
 		}
 
 		@Override

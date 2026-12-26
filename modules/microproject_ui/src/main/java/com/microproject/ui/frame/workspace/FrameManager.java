@@ -44,6 +44,8 @@ public interface FrameManager extends Serializable, SavableToWorkspace {
 
 	public void showFrame(NamedFrame frame);
 	void addFrame(NamedFrame frame);
+	/** Registers a completed document without necessarily taking active-window ownership. */
+	default void addFrame(NamedFrame frame, boolean activate) { addFrame(frame); }
 	void removeFrame(NamedFrame frame);
 	Workspace getWorkspace();
 	void activateFrame(NamedFrame frame);

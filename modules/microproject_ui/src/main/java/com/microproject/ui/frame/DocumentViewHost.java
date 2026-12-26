@@ -292,23 +292,21 @@ final class DocumentViewHost implements MenuActionConstants {
 		return frame.taskDetailsFormView;
 	}
 
-	boolean activateView(String viewName) {
+	enum ViewActivation { TOP, BOTTOM, CANCELLED }
+
+	ViewActivation activateView(String viewName) {
 		if (viewName == null || viewName.length() == 0) {
-			frame.activateGanttView();
-			return true;
+			return activateTopView(frame.getGanttView(), ACTION_GANTT) ? ViewActivation.TOP : ViewActivation.CANCELLED;
 		}
 		BaseView topView = null;
 		BaseView bottomView = null;
 		boolean top = true;
 		if (viewName.equals(ACTION_GANTT)) {
-			frame.activateGanttView();
-			return top;
+			return activateTopView(frame.getGanttView(), ACTION_GANTT) ? ViewActivation.TOP : ViewActivation.CANCELLED;
 		} else if (viewName.equals(ACTION_TRACKING_GANTT)) {
-			frame.activateTrackingGanttView();
-			return top;
+			return activateTopView(frame.getGanttView(), ACTION_TRACKING_GANTT) ? ViewActivation.TOP : ViewActivation.CANCELLED;
 		} else if (viewName.equals(ACTION_TASK_SHEET)) {
-			frame.activateTaskSheetView();
-			return top;
+			return activateTopView(frame.getGanttView(), ACTION_TASK_SHEET) ? ViewActivation.TOP : ViewActivation.CANCELLED;
 		} else if (viewName.equals(ACTION_TASK_USAGE_DETAIL))
 			topView = frame.getTaskUsageDetailView();
 		else if (viewName.equals(ACTION_RESOURCE_USAGE_DETAIL))
@@ -345,19 +343,19 @@ final class DocumentViewHost implements MenuActionConstants {
 		else if (viewName.equals(ACTION_RESOURCE_USAGE))
 			bottomView = frame.getResourceUsageView();
 		else if (viewName.equals(ACTION_REPORT_DETAIL_GANTT)) {
-			if (!frame.supportsReportDetailGantt()) return false;
+			if (!frame.supportsReportDetailGantt()) return ViewActivation.CANCELLED;
 			bottomView = reportDetailGantt();
 		}
 		else if (viewName.equals(ACTION_RESOURCE_FORM)) {
-			if (!frame.supportsResourceForm()) return false;
+			if (!frame.supportsResourceForm()) return ViewActivation.CANCELLED;
 			bottomView = resourceFormView();
 		}
 		else if (viewName.equals(ACTION_TASK_FORM)) {
-			if (!frame.supportsTaskForm()) return false;
+			if (!frame.supportsTaskForm()) return ViewActivation.CANCELLED;
 			bottomView = taskFormView();
 		}
 		else if (viewName.equals(ACTION_TASK_DETAILS_FORM)) {
-			if (!frame.supportsTaskForm()) return false;
+			if (!frame.supportsTaskForm()) return ViewActivation.CANCELLED;
 			bottomView = taskDetailsFormView();
 		}
 		else if (viewName.equals(ACTION_DETAILS)) {
@@ -376,18 +374,31 @@ final class DocumentViewHost implements MenuActionConstants {
 		else if (viewName.equals(ACTION_NO_SUB_WINDOW))
 			frame.deactivateBottomView();
 
-		if (topView != null) {
-			activateTopView(topView,viewName);
-		}
+		if (topView != null && !activateTopView(topView, viewName))
+			return ViewActivation.CANCELLED;
 
 		if (bottomView != null) {
 			frame.activateBottomView(bottomView,viewName);
 			top = false;
 		}
-		return top;
+		return top ? ViewActivation.TOP : ViewActivation.BOTTOM;
 	}
 
-	void activateTopView(BaseView view,String viewName) {
+	boolean activateTopView(BaseView view,String viewName) {
+		// Standard, Tracking and Task Sheet share one GanttView but are distinct presentations.
+		if ((frame.activeTopView != view || !viewName.equals(frame.getTopViewId()))
+				&& !frame.finishInformationEdit()) {
+			if (frame.ownsSharedViewControls()) {
+				frame.menuManager.setActionSelected(viewName, false);
+				frame.menuManager.setActionSelected(frame.getTopViewId(), true);
+			}
+			return false;
+		}
+		if (view instanceof GanttView gantt && (ACTION_GANTT.equals(viewName)
+				|| ACTION_TRACKING_GANTT.equals(viewName) || ACTION_TASK_SHEET.equals(viewName))) {
+			gantt.setTracking(ACTION_TRACKING_GANTT.equals(viewName));
+			gantt.setTaskSheet(ACTION_TASK_SHEET.equals(viewName));
+		}
 		// Report is the only top workspace allowed to host the canonical Gantt below it.
 		if (ACTION_REPORT_DETAIL_GANTT.equals(frame.lastBottomButton)
 				&& (view != frame.reportView || !ACTION_REPORT.equals(viewName)))
@@ -443,6 +454,7 @@ final class DocumentViewHost implements MenuActionConstants {
 		}
 		frame.fireViewChanged();
 		frame.showWaitCursor(false);
+		return true;
 //this doesn't have any effect		setFrameIcon(menuManager.getToolButtonFromId(viewName).getIcon());
 
 	}

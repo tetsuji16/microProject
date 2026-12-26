@@ -145,6 +145,194 @@ class CellWrapGuiAcceptanceTest {
 		verifyTaskSheetWrapText(robot, project, temp);
 	}
 
+	@Test
+	void informationPaneFollowsTaskAndCommitsOneUndoableName(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		Environment.setNewLook(true);
+		Project project = project();
+		var resource = project.getResourcePool().createScriptedResource();
+		resource.setName("Resource A");
+		project.getResourcePool().createScriptedResource().setName("Resource B");
+		showProject(project);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(55);
+		DocumentFrame doc = onEdt(manager::getCurrentFrame);
+		SpreadSheet sheet = onEdt(doc::getTopSpreadSheet);
+		click(robot, onEdt(() -> screenCell(sheet, nameColumn(sheet))));
+		NormalTask task = onEdt(() -> (NormalTask) sheet.getNodeAtViewRow(0).getImpl());
+		String before = task.getName();
+		long revision = project.getMutationState().revision();
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window, InformationPane.text("title"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(window, "informationPane.name") != null),
+			"the right pane must show the selected task");
+		var input = (javax.swing.JTextField) onEdt(() -> named(window, "informationPane.name"));
+		assertEquals(before, onEdt(input::getText));
+		SwingUtilities.invokeAndWait(() -> {
+			var split = (javax.swing.JSplitPane) doc.getMainView().getParent();
+			split.setDividerLocation(split.getDividerLocation() - 40);
+		});
+		assertEquals(revision, project.getMutationState().revision());
+		click(robot, screenBounds(input));
+		pressControlShortcut(robot, KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_X);
+		robot.keyRelease(KeyEvent.VK_X);
+		GuiAcceptanceSupport.await(() -> onEdt(doc::hasInformationDraft), "typing must only stage a draft");
+		assertEquals(before, task.getName());
+		String after = onEdt(input::getText);
+		Rectangle second = onEdt(() -> screenCell(sheet, nameColumn(sheet)));
+		second.translate(0, onEdt(() -> sheet.getRowHeight(0)));
+		click(robot, second);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> Arrays.stream(Window.getWindows())
+			.anyMatch(w -> w instanceof JDialog dialog && dialog.isShowing()
+				&& InformationPane.text("title").equals(dialog.getTitle()))), "selection must ask about the pending name");
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedRow() == 0 && input.isFocusOwner()),
+			"cancel must restore the old task and editor");
+		assertEquals(after, onEdt(input::getText));
+		assertEquals(before, task.getName());
+		click(robot, screenBounds(onEdt(() -> named(window, "informationPane.apply"))));
+		GuiAcceptanceSupport.await(() -> after.equals(task.getName()), "apply did not rename the original task");
+		click(robot, screenBounds(onEdt(() -> named(window, "informationPane.close"))));
+		click(robot, onEdt(() -> screenCell(sheet, nameColumn(sheet))));
+		pressControlShortcut(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> before.equals(task.getName()), "one Undo must restore the original name");
+		pressControlShortcut(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> after.equals(task.getName()), "Redo must restore the applied name");
+		Path file = temp.resolve("information.mpo");
+		try (var out = Files.newOutputStream(file)) {
+			assertTrue(new MpoFileImporter().saveProject(project, out));
+		}
+		try (var in = Files.newInputStream(file)) {
+			assertEquals(after, new MpoFileImporter().loadProject(in).findByUniqueId(task.getUniqueId()).getName());
+		}
+
+		SwingUtilities.invokeAndWait(doc::activateResourceView);
+		SpreadSheet resources = onEdt(doc::getTopSpreadSheet);
+		click(robot, onEdt(() -> screenCell(resources, nameColumn(resources))));
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window, InformationPane.text("title"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> input.isShowing() && "Resource A".equals(input.getText())),
+			"reopening the pane must follow the resource selection");
+		click(robot, screenBounds(input));
+		pressControlShortcut(robot, KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_B);
+		robot.keyRelease(KeyEvent.VK_B);
+		GuiAcceptanceSupport.await(() -> onEdt(doc::hasInformationDraft), "resource draft missing");
+		click(robot, screenBounds(onEdt(() -> named(window, "informationPane.discard"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> "Resource A".equals(input.getText())), "discard left stale text");
+		assertEquals("Resource A", resource.getName());
+		SwingUtilities.invokeAndWait(() -> resources.setRowSelectionInterval(0, 1));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !input.isShowing()), "multiple rows must clear the pane");
+		SwingUtilities.invokeAndWait(() -> {
+			project.setReadOnly(true);
+			resources.setRowSelectionInterval(1, 1);
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> "Resource B".equals(input.getText()) && !input.isEditable()),
+			"read-only selection must show a non-editable name");
+		SwingUtilities.invokeAndWait(resources::clearSelection);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !input.isShowing()), "empty selection must clear the pane");
+	}
+
+	@Test
+	@GuiJourney(GuiJourney.InputMechanism.RIBBON_CLICK)
+	void informationPaneResolvesDraftBeforeSharedGanttPresentationChanges() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Robot requires a desktop");
+		previousNewLook = Environment.isNewLook();
+		previousRibbonDisplayMode = RibbonDisplayPreferences.load();
+		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
+		Environment.setNewLook(true);
+		Project project = project();
+		showProject(project);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(55);
+		DocumentFrame doc = onEdt(manager::getCurrentFrame);
+		SwingUtilities.invokeAndWait(doc::activateGanttView);
+		SpreadSheet sheet = onEdt(doc::getTopSpreadSheet);
+		click(robot, onEdt(() -> screenCell(sheet, nameColumn(sheet))));
+		var node = onEdt(sheet::singleSelectedNode);
+		assertNotNull(node);
+		NormalTask task = (NormalTask) node.getImpl();
+		String before = task.getName();
+		long revision = project.getMutationState().revision();
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window, InformationPane.text("title"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(window, "informationPane.name") != null), "the right pane must show the selected task");
+		var input = (javax.swing.JTextField) onEdt(() -> named(window, "informationPane.name"));
+		click(robot, screenBounds(input));
+		pressControlShortcut(robot, KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_X);
+		robot.keyRelease(KeyEvent.VK_X);
+		GuiAcceptanceSupport.await(() -> onEdt(doc::hasInformationDraft), "typing must stage a draft");
+		String draft = onEdt(input::getText);
+		assertNotEquals(before, draft);
+		assertEquals(before, task.getName());
+		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+		AbstractButton view = GuiAcceptanceSupport.findShowingButtonByText(window, menu.getString("ViewRibbonTask.title"));
+		click(robot, screenBounds(view));
+		GuiAcceptanceSupport.await(() -> onEdt(view::isSelected), "View did not open");
+
+		for (String command : new String[]{"RibbonTrackingGantt", "RibbonTaskSheet"}) {
+			clickCommand(robot, command);
+			awaitInformationPrompt();
+			assertTrue(onEdt(doc::isStandardGanttViewActive), command);
+			assertFalse(onEdt(() -> doc.getGanttView().isTracking()), command);
+			assertFalse(onEdt(() -> doc.getGanttView().isTaskSheet()), command);
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> showingInformationPrompt() == null), "Cancel did not dismiss the prompt");
+			assertTrue(onEdt(doc::isStandardGanttViewActive), command);
+			assertSame(node, onEdt(sheet::singleSelectedNode), command);
+			assertEquals(draft, onEdt(input::getText), command);
+			assertEquals(before, task.getName(), command);
+			assertEquals(revision, project.getMutationState().revision(), command);
+		}
+		clickCommand(robot, "RibbonTrackingGantt");
+		JDialog prompt = awaitInformationPrompt();
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(prompt, InformationPane.text("apply"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> MenuActionConstants.ACTION_TRACKING_GANTT.equals(doc.getTopViewId())
+			&& doc.getGanttView().isTracking() && !doc.hasInformationDraft()), "Apply must commit then enter Tracking");
+		assertEquals(draft, task.getName());
+		assertSame(node, onEdt(sheet::singleSelectedNode));
+		long appliedRevision = project.getMutationState().revision();
+		assertTrue(appliedRevision > revision);
+		click(robot, screenBounds(input));
+		pressControlShortcut(robot, KeyEvent.VK_A);
+		robot.keyPress(KeyEvent.VK_Y);
+		robot.keyRelease(KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> onEdt(doc::hasInformationDraft), "second draft missing");
+		clickCommand(robot, "RibbonTaskSheet");
+		prompt = awaitInformationPrompt();
+		assertTrue(onEdt(() -> doc.getGanttView().isTracking() && !doc.getGanttView().isTaskSheet()));
+		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(prompt, InformationPane.text("discard"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> MenuActionConstants.ACTION_TASK_SHEET.equals(doc.getTopViewId())
+			&& doc.getGanttView().isTaskSheet() && !doc.hasInformationDraft()), "Discard must enter Task Sheet without changing name");
+		assertEquals(draft, task.getName());
+		assertEquals(appliedRevision, project.getMutationState().revision());
+		assertSame(node, onEdt(sheet::singleSelectedNode));
+	}
+
+	private static JDialog showingInformationPrompt() {
+		return Arrays.stream(Window.getWindows()).filter(w -> w instanceof JDialog dialog && dialog.isShowing()
+			&& InformationPane.text("title").equals(dialog.getTitle())).map(w -> (JDialog) w).findFirst().orElse(null);
+	}
+
+	private static JDialog awaitInformationPrompt() throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> showingInformationPrompt() != null), "view transition must resolve the pending name");
+		return onEdt(CellWrapGuiAcceptanceTest::showingInformationPrompt);
+	}
+
+	private static Component named(Container parent, String name) {
+		for (Component child : parent.getComponents()) {
+			if (name.equals(child.getName()) && child.isShowing()) return child;
+			if (child instanceof Container container) {
+				Component match = named(container, name);
+				if (match != null) return match;
+			}
+		}
+		return null;
+	}
+
 	private void verifyTaskSheetWrapText(Robot robot, Project project, Path temp) throws Exception {
 		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
 

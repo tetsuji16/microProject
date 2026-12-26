@@ -497,6 +497,26 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return FailureDetail.of(cause);
 	}
 
+	/** The pane retains the draft; the manager supplies its dialog decision. */
+	int chooseInformationDraft(Component owner) {
+		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
+		return PopupDialogSupport.showOptionDialog(owner, InformationPane.text("prompt"), InformationPane.text("title"),
+			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+	}
+
+	/** Resolve the departing document before changing ownership or publishing a new one. */
+	boolean prepareDocumentSwitch(DocumentFrame target) {
+		DocumentFrame current = getCurrentFrame();
+		return current == null || current == target || current.finishInformationEdit();
+	}
+
+	/** Requests an existing document transition and reports whether it became active. */
+	boolean activateDocument(DocumentFrame frame) {
+		if (frame == null || !prepareDocumentSwitch(frame)) return false;
+		setCurrentFrame(frame);
+		return getCurrentFrame() == frame;
+	}
+
 	protected void setCurrentFrame(DocumentFrame frame){
 		setCurrentFrame(frame, true);
 	}
@@ -504,6 +524,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	void setCurrentFrame(DocumentFrame frame, boolean requestNativeFocus){
 		if (frame instanceof DocumentFrame) {
 			DocumentFrame previousFrame = getCurrentFrame();
+			if (!prepareDocumentSwitch(frame)) {
+				getFrameManager().activateFrame(previousFrame);
+				return;
+			}
 			if (previousFrame != frame)
 				documentGeneration.advance();
 
@@ -567,26 +591,26 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame existing = getFrameForProject(project);
 		if (existing == null)
 			existing = findFrameForProjectIdentity(project.getOpenedFileIdentity());
-		if (existing != null) {
-			setCurrentFrame(existing);
-			return existing;
-		}
+		if (existing != null) return existing; // Repeated portfolio publication must not activate a canceled background document.
+		// An accepted async load may finish after another draft was started. On Cancel, register it in the background.
+		boolean activate = prepareDocumentSwitch(null);
 		String tabId = getTabIdForProject(project);
 		final DocumentFrame frame = new DocumentFrame(this,project,tabId);
 		if (frame == null) // in case of out memory error
 			return null;
-		getFrameManager().addFrame(frame);
+		getFrameManager().addFrame(frame, false); // registration is not ownership publication
 
 		setTabNameAndTitle(frame,project);
 		frame.setShowTitleBar(false);
-		getFrameManager().showFrame(frame); // show the frame
 		frame.addNamedFrameListener(this); // main frame listens to changes in selection
 
 		project.addProjectListener(frame);
 
 
-		setCurrentFrame(frame);
-		showDocumentRibbon();
+		if (activate) {
+			setCurrentFrame(frame);
+			showDocumentRibbon();
+		}
 
 		// A secondary MainRibbonFrame is created while addFrame() is running,
 		// before the project is attached to the DocumentFrame.  Refresh all
@@ -595,8 +619,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getFrameManager().update();
 		if (project.getFileName() != null) recentProjectStore.recordOpened(project.getFileName());
 
-		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,frame==null || !frame.isEditingResourcePool()); //resource pool can not be opened at same time as another proj
-		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,frame==null || !frame.isEditingResourcePool());
+		DocumentFrame current = getCurrentFrame();
+		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,current==null || !current.isEditingResourcePool());
+		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,current==null || !current.isEditingResourcePool());
 		return frame;
 	}
 
@@ -1514,6 +1539,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			executeExternalRibbonCommand("newProject", () -> {
 				DocumentFrame current = getCurrentFrame();
 				Project project = current == null ? null : current.getProject();
+				if (!prepareDocumentSwitch(null)) return;
 				finishDrawingTexts();
 				if (project != null && project.needsSaving()) {
 					int choice = PopupDialogSupport.showConfirmDialog(getFrame(),
@@ -2749,7 +2775,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
+			if (!frame.finishInformationEdit()) return;
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
+			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();
 			GanttView ganttView = frame.getGanttView();
 			if (ganttView != null) {
@@ -3282,7 +3310,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (getCurrentFrame() == null)
 				return;
-			rememberReport(viewName);
 			if (!beforeViewSwitchRoute(viewName))
 				return;
 			// Only physical Report-band chart controls are toggles. Restore,
@@ -3294,9 +3321,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				frame.deactivateBottomView();
 				setColorTheme(frame.getTopViewId());
 			} else {
+				if (frame.activateViewCommand(viewName) == DocumentViewHost.ViewActivation.CANCELLED) return;
 				setColorTheme(viewName);
-				frame.activateView(viewName);
 			}
+			rememberReport(viewName);
 			setButtonState(null,getCurrentFrame().getProject()); // disable buttons because no selection when first activated
 
 		}
@@ -4415,15 +4443,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return menuManager;
 	}
 
+	private static java.util.stream.Stream<DocumentFrame> liveDocumentFrames() {
+		return MANAGER_REGISTRY.snapshot().stream()
+			.filter(manager -> !manager.cleanedUp && manager.frameManager != null)
+			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
+	}
+
+	boolean finishInformationEdits() {
+		return liveDocumentFrames().allMatch(DocumentFrame::finishInformationEdit);
+	}
+
 	/**
 	 * Text still being typed into a chart drawing is part of its document, but is not in it yet and does not make
 	 * it dirty. Save, close and quit commit it before they look: a button or a dialog does not do so on its own.
 	 */
 	void finishDrawingTexts() {
-		for (GraphicManager manager : MANAGER_REGISTRY.snapshot())
-			if (!manager.cleanedUp && manager.frameManager != null)
-				for (DocumentFrame frame : manager.frameManager.getDocumentFrames())
-					frame.finishDrawingText();
+		liveDocumentFrames().forEach(DocumentFrame::finishDrawingText);
 	}
 
 	public void finishAnyOperations() {

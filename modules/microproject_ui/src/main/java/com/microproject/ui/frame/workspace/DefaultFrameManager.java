@@ -85,6 +85,7 @@ public class DefaultFrameManager implements FrameManager {
 	private final Map<NamedFrame, JFrame> documentWindows = new LinkedHashMap<>();
 	private final Map<Window, WindowFocusListener> documentWindowFocusListeners = new LinkedHashMap<>();
 	/** The document retained in the application's primary ribbon frame. */
+	private boolean changingProjectSelection;
 	private NamedFrame primaryFrame;
 	private Window primaryWindow;
 	private WindowFocusListener primaryWindowFocusListener;
@@ -152,16 +153,32 @@ public class DefaultFrameManager implements FrameManager {
 			projectComboBox.addActionListener(new ActionListener() {
 				public void actionPerformed(ActionEvent e) {
 					NamedFrame frame = (NamedFrame)projectComboBox.getSelectedItem();
-					if (frame == null || frame == previous)
+					if (changingProjectSelection || frame == null || frame == previous)
 						return;
-					activateFrame(frame);
-					frame.fireNamedFrameActivated(new NamedFrameEvent(frame));
+					// Let the document owner resolve the old draft before changing active frame.
+					if (frame instanceof DocumentFrame) {
+						try {
+							frame.fireNamedFrameActivated(new NamedFrameEvent(frame));
+						} finally {
+							setProjectComboSelection(previous);
+						}
+					} else {
+						activateFrame(frame);
+						frame.fireNamedFrameActivated(new NamedFrameEvent(frame));
+					}
 				}});
 			projectComboPanel.add(projectComboBox);
 			projectComboPanel.add(createArrangementButton());
 
 		}
 		return projectComboBox;
+	}
+
+	private void setProjectComboSelection(NamedFrame frame) {
+		boolean wasChanging = changingProjectSelection;
+		changingProjectSelection = true;
+		try { getProjectComboBox().setSelectedItem(frame); }
+		finally { changingProjectSelection = wasChanging; }
 	}
 
 	private JButton createArrangementButton() {
@@ -258,6 +275,7 @@ public class DefaultFrameManager implements FrameManager {
 			if (previous != null && previous != frame)
 				previous.setActive(false);
 			previous = frame;
+			setProjectComboSelection(frame);
 			frame.setActive(true);
 			if (!documentWindow.isShowing()) documentWindow.setVisible(true);
 			if (requestNativeFocus && !documentWindow.isActive()) {
@@ -269,7 +287,7 @@ public class DefaultFrameManager implements FrameManager {
 			return;
 		}
 		leaveArrangeAll();
-		getProjectComboBox().setSelectedItem(frame);
+		setProjectComboSelection(frame);
 		if (previous != null) {
 			if (documentWindows.containsKey(previous)) {
 				// A secondary desktop host stays visible when another document is
@@ -542,7 +560,14 @@ public class DefaultFrameManager implements FrameManager {
 		return null;
 	}
 	public void addFrame(NamedFrame frame) {
-		getProjectComboBox().addItem(frame);
+		addFrame(frame, true);
+	}
+
+	@Override public void addFrame(NamedFrame frame, boolean activate) {
+		boolean wasChanging = changingProjectSelection;
+		changingProjectSelection = true;
+		try { getProjectComboBox().addItem(frame); }
+		finally { changingProjectSelection = wasChanging; }
 		frame.setManager(this);
 		if (primaryFrame == null) {
 			primaryFrame = frame;
@@ -555,8 +580,9 @@ public class DefaultFrameManager implements FrameManager {
 		}
 		if (usesIndependentWindows() && frame instanceof DocumentFrame
 				&& getProjectComboBox().getItemCount() > 1)
-			createDocumentWindow(frame);
-		activateFrame(frame);
+			createDocumentWindow(frame, activate);
+		if (activate) activateFrame(frame);
+		else setProjectComboSelection(previous);
 		projectComboPanel.setVisible(true);
 
 	}
@@ -567,7 +593,7 @@ public class DefaultFrameManager implements FrameManager {
 						|| javax.swing.SwingUtilities.getWindowAncestor(container) instanceof MainRibbonFrame);
 	}
 
-	private void createDocumentWindow(NamedFrame frame) {
+	private void createDocumentWindow(NamedFrame frame, boolean show) {
 		MainRibbonFrame window = new MainRibbonFrame(describeWindow(frame), null);
 		window.setGraphicManager(graphicManager);
 		window.setWindowCloseAction(() -> graphicManager.closeDocumentWindow((DocumentFrame) frame));
@@ -582,7 +608,7 @@ public class DefaultFrameManager implements FrameManager {
 		// this ordering activateFrame() treats the secondary document as a
 		// primary child and briefly installs it in the wrong container.
 		documentWindows.put(frame, window);
-		window.setVisible(true);
+		if (show) window.setVisible(true);
 	}
 
 	private WindowFocusListener installDocumentWindowActivation(Window window, DocumentFrame frame) {
@@ -692,7 +718,10 @@ public class DefaultFrameManager implements FrameManager {
 		leaveArrangeAll();
 		boolean wasPrevious = previous == frame;
 		promoteSecondaryWindowIfNeeded(frame);
-		getProjectComboBox().removeItem(frame);
+		boolean wasChanging = changingProjectSelection;
+		changingProjectSelection = true;
+		try { getProjectComboBox().removeItem(frame); }
+		finally { changingProjectSelection = wasChanging; }
 		JFrame documentWindow = documentWindows.remove(frame);
 		if (documentWindow != null) {
 			uninstallDocumentWindowActivation(documentWindow);
