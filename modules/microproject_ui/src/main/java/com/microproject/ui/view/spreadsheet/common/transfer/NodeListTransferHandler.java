@@ -210,8 +210,9 @@ public class NodeListTransferHandler extends TransferHandler {
 		return refusal;
 	}
 
-	private boolean isSingleActiveCellWithinWholeRowSelection(SpreadSheet spreadSheet, int[] rows, int[] columns) {
-		if (spreadSheet.isRowHeaderSelectionActive()
+	static boolean isSingleActiveCellWithinWholeRowSelection(SpreadSheet spreadSheet, int[] rows, int[] columns) {
+		if (spreadSheet.isRowHeaderSelectionActive() || spreadSheet.isHeaderColumnSelectionActive()
+				|| spreadSheet.getSelection() == null || spreadSheet.getSelection().hasExplicitCellRange()
 				|| rows.length != 1
 				|| columns.length != spreadSheet.getColumnCount()) {
 			return false;
@@ -283,16 +284,7 @@ public class NodeListTransferHandler extends TransferHandler {
 					return spreadSheet.pasteNodesFromClipboard(nodes, pasteInsert);
 	        		}else if (data instanceof String){
 					if (!spreadSheet.prepareCellPaste()) return false;
-	        			int[] rows = spreadSheet.getSelectedRows();
-	        			int[] cols = spreadSheet.getSelectedColumns();
-	        			int result = NodeListTransferable.pasteStringIntoSelection((String)data, spreadSheet, rows, cols);
-	        			if (result == NodeListTransferable.PASTE_FAILED) {
-	        				return false;
-	        			}
-	        			if (result == NodeListTransferable.PASTE_NOT_APPLICABLE) {
-	        				return NodeListTransferable.pasteString((String)data,spreadSheet);
-	        			}
-	        			return true;
+					return NodeListTransferable.pasteString((String)data, spreadSheet);
 	        		}else return false;
 	            } catch (UnsupportedFlavorException | IOException e) {
 	                logger.log(Level.FINE, "Failed to import spreadsheet clipboard data", e);
