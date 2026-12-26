@@ -24,6 +24,8 @@
 package com.microproject.ui.view.spreadsheet.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Rectangle;
 import java.awt.Robot;
@@ -87,6 +89,96 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 		assertCell(2, "Field.start", "2026/11/17");
 		enter(3, "Field.start", "1/5");
 		assertCell(3, "Field.start", "2026/01/05");
+	}
+
+	/** #3369: actual keyboard and clipboard entry in one window, then the owning Details Form. */
+	@Test
+	void yearlessDatesAgreeAcrossDirectPasteAndDetailsForm() throws Exception {
+		open();
+		enter(0, "Field.start", "2030/6/3");
+		enter(1, "Field.start", "6/6");
+		assertCell(1, "Field.start", "2030/06/06");
+
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
+		clickCell(1, "Field.start");
+		GuiAcceptanceSupport.await(() -> sheet.isFocusOwner(), "focus before undo");
+		shortcut(KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> !DAY.format(new Date(task(1).getStart())).equals("2030/06/06"), "undo direct entry");
+		GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
+		clickCell(1, "Field.start");
+		int pasteColumn = col("Field.start");
+		GuiAcceptanceSupport.await(() -> sheet.isFocusOwner() && !sheet.isEditing()
+			&& sheet.getSelection().getActiveRow() == 1
+			&& sheet.getSelection().getActiveColumn() == pasteColumn, "selected Start cell owns keyboard focus");
+		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+			new java.awt.datatransfer.StringSelection("6/6"), null);
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		shortcut(KeyEvent.VK_V);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		GuiAcceptanceSupport.await(() -> DAY.format(new Date(task(1).getStart())).equals("2030/06/06"), "paste as values");
+		assertCell(1, "Field.start", "2030/06/06");
+
+		// An optional date not shown in the Entry table must still follow the preceding displayed task.
+		onEdt(() -> task(0).setDeadline(java.time.Instant.parse("2030-06-03T17:00:00Z").toEpochMilli()));
+		clickCell(1, "Field.name");
+		long[] previous = new long[1];
+		onEdt(() -> {
+			previous[0] = task(1).getDeadline();
+			window.manager().getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_DETAILS_FORM)
+				.actionPerformed(new java.awt.event.ActionEvent(sheet, java.awt.event.ActionEvent.ACTION_PERFORMED, "TaskDetailsForm"));
+		});
+		GuiAcceptanceSupport.await(() -> window.manager().getCurrentFrame().getActiveBottomView()
+			instanceof com.microproject.ui.view.views.TaskFormView, "Task Details Form opened");
+		javax.swing.JComponent[] controls = new javax.swing.JComponent[2];
+		onEdt(() -> {
+			var form = (com.microproject.ui.view.views.TaskFormView) window.manager().getCurrentFrame().getActiveBottomView();
+			controls[0] = named(form, "Field.deadline");
+			controls[1] = named(form, "TaskForm.button.ok");
+			assertNotNull(controls[0], "deadline control");
+			assertNotNull(controls[1], "form OK button");
+		});
+		GuiAcceptanceSupport.await(() -> controls[0].isShowing() && controls[1].isShowing(), "deadline and OK visible");
+		click(controls[0]);
+		shortcut(KeyEvent.VK_A);
+		type("6/6");
+		click(controls[1]);
+		GuiAcceptanceSupport.await(() -> DAY.format(new Date(task(1).getDeadline())).equals("2030/06/06"), "form deadline committed");
+		onEdt(() -> {
+			project.getUndoController().undo();
+			assertEquals(previous[0], task(1).getDeadline(), "undo form deadline");
+			project.getUndoController().redo();
+			assertEquals("2030/06/06", DAY.format(new Date(task(1).getDeadline())), "redo form deadline");
+		});
+	}
+
+	private void shortcut(int code) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		try { key(code); } finally { robot.keyRelease(KeyEvent.VK_CONTROL); }
+	}
+
+	private static javax.swing.JComponent named(java.awt.Container parent, String name) {
+		for (java.awt.Component child : parent.getComponents()) {
+			if (child instanceof javax.swing.JComponent c && name.equals(c.getName())) return c;
+			if (child instanceof java.awt.Container c) {
+				var found = named(c, name);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private void click(javax.swing.JComponent component) throws Exception {
+		java.awt.Point[] point = new java.awt.Point[1];
+		onEdt(() -> {
+			component.scrollRectToVisible(new Rectangle(0, 0, component.getWidth(), component.getHeight()));
+			java.awt.Point origin = component.getLocationOnScreen();
+			point[0] = new java.awt.Point(origin.x + component.getWidth()/2, origin.y + component.getHeight()/2);
+			assertTrue(component.isEnabled(), "enabled " + component.getName());
+		});
+		robot.mouseMove(point[0].x, point[0].y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
 	}
 
 	private void open() throws Exception {
@@ -182,7 +274,8 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
-		GuiAcceptanceSupport.await(() -> sheet.getSelection().getActiveRow() == row, "select row " + row);
+		GuiAcceptanceSupport.await(() -> sheet.getSelection().getActiveRow() == row
+			&& sheet.getSelection().getActiveColumn() == c, "select cell " + row + "," + c);
 		robot.delay(120);
 	}
 

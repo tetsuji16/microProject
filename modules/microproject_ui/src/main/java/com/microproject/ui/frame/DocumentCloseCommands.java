@@ -1,0 +1,129 @@
+/*
+ * Copyright (c) 2026 microProject
+ * Licensed under the MIT License.
+ */
+package com.microproject.ui.frame;
+
+import java.util.Iterator;
+import java.util.List;
+import javax.swing.SwingUtilities;
+
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.workspace.SavableToWorkspace;
+import com.microproject.workspace.WorkspaceSetting;
+
+/**
+ * Closes documents: the request, the frame it leaves and the recovery snapshot it no longer needs.
+ * Extracted MPO files belong to the window, so {@link GraphicManager} releases those.
+ */
+final class DocumentCloseCommands {
+	private final GraphicManager manager;
+
+	/** What the core close job asks the window before it removes a project. */
+	final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
+		@Override public boolean hasUncommittedEdit(Project project) {
+			// A warm rebuild can replace this editor owner while reusing Project.
+			// The old manager may not approve a close for the replacement's UI.
+			if (manager.cleanedUp || manager.frameManager == null || !manager.frameManager.isActive()) return true;
+			DocumentFrame frame = manager.getFrameForProject(project);
+			if (frame == null) return false;
+			SpreadSheet top = frame.getTopSpreadSheet();
+			var lowerView = frame.getActiveBottomView();
+			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
+			return (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
+		}
+		@Override public WorkspaceSetting captureWorkspace(Project project) {
+			DocumentFrame frame = manager.getFrameForProject(project);
+			return frame == null ? null : frame.createWorkspace(SavableToWorkspace.VIEW);
+		}
+	};
+
+	DocumentCloseCommands(GraphicManager manager) {
+		this.manager = manager;
+	}
+
+	void close(Project project){
+		manager.finishDrawingTexts();
+		manager.projectFactory.removeProject(project, true, true, true, closeView);
+	}
+
+	/** Routes a secondary desktop window close request through normal project close handling. */
+	void closeWindow(DocumentFrame frame) {
+		if (frame == null || frame.getProject() == null)
+			return;
+		// A secondary title-bar close can be the first command received by a
+		// manager created through an alternate startup path.  Establish the same
+		// session/job-queue context used by ribbon and menu commands before the
+		// asynchronous project-removal job is built.
+		manager.getJobQueue();
+		manager.setMeAsLastGraphicManager();
+		Project project = frame.getProject();
+		manager.finishDrawingTexts();
+		boolean unregisteredClean = !project.needsSaving()
+			&& manager.projectFactory.findFromId(project.getUniqueId()) != project;
+		close(project);
+		// A freshly constructed secondary document may not yet be registered in
+		// the portfolio.  In that case removeProject has no delete event to drive
+		// the normal frame listener, but a clean document is safe to close now.
+		if (unregisteredClean) {
+			release(project);
+			Runnable removeFrame = () -> manager.getFrameManager().removeFrame(frame);
+			if (SwingUtilities.isEventDispatchThread())
+				removeFrame.run();
+			else
+				SwingUtilities.invokeLater(removeFrame);
+		}
+	}
+
+	void removeFrame(Project project) {
+		String tabId = GraphicManager.getTabIdForProject(project);
+		DocumentFrame frame = manager.getFrameForProject(project);
+		if (frame!=null){
+			boolean activeDocumentWasClosed = false;
+
+			if (manager.getCurrentFrame() == frame){
+		    	frame.setVisible(false);
+
+				List<DocumentFrame> openFrames = manager.getOpenDocumentFrames();
+			    if (openFrames.size()<=1) {
+			    	frame.refreshViewButtons(false); // disable old buttons
+				    activeDocumentWasClosed = true;
+			        manager.setEnabledDocumentMenuActions(false);
+			    } else{
+			        DocumentFrame current;
+			        int index=0;
+			        for (Iterator<DocumentFrame> i=openFrames.iterator();i.hasNext();index++){
+			            current=i.next();
+			            if (tabId.equals(GraphicManager.getTabIdForProject(current.getProject())))
+			                break;
+			        }
+					manager.setCurrentFrame(openFrames.get((index==0)?1:index-1));
+			    }
+			}
+			project.removeProjectListener(frame);
+			frame.removeNamedFrameListener(manager); // main frame listens to changes in selection
+
+			manager.getFrameManager().removeFrame(frame);
+			if (activeDocumentWasClosed) {
+				manager.setTitle(false);
+				manager.updateRibbonContext(null);
+			}
+			frame.onClose();
+
+
+		}
+		manager.getMenuManager().setActionEnabled(GraphicManager.ACTION_OPEN_PROJECT,true); // no matter what, you can open a project after closing, since if you closed resource pool you can open after
+		manager.getMenuManager().setActionEnabled(GraphicManager.ACTION_RECENT_PROJECTS,true);
+	}
+
+	/** The close is certain only here: until the save prompt is answered the document keeps its recovery snapshot and extracted files. */
+	void release(Project project) {
+		// Recovery retirement uses the exact model, even if its ID has already been reused.
+		manager.autoRecoveryManager.discard(project);
+		// Subprojects do not always have a DocumentFrame; release their MPOF
+		// extraction ownership at the project-removal boundary as well.
+		manager.closeProjectArtifacts(project);
+	}
+}

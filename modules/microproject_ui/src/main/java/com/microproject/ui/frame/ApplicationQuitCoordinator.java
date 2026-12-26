@@ -122,7 +122,7 @@ final class ApplicationQuitCoordinator {
 			}
 		};
 		final boolean[] closeStatus = {false};
-		Job job = manager.projectFactory.getPortfolio().getRemoveAllProjectsJob(completion, false, closeStatus, manager.closeView);
+		Job job = manager.projectFactory.getPortfolio().getRemoveAllProjectsJob(completion, false, closeStatus, manager.documentClose.closeView);
 		// The final runnable confirms the portfolio/workspace fence. Consume the
 		// actual terminal callback, not a timeout or an unadmitted queue request.
 		job.addCompletionRunnable(() -> finishQuitAttempt(attempt,
