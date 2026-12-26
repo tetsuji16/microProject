@@ -1356,12 +1356,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_UNDO, new UndoAction());
 		actionsMap.addHandler(ACTION_REDO, new RedoAction());
 		actionsMap.addHandler(ACTION_CHANGE_WORKING_TIME, new ChangeWorkingTimeAction());
-		actionsMap.addHandler(ACTION_LEVEL_RESOURCES, new LevelResourcesAction());
-		actionsMap.addHandler(ACTION_LEVEL_ALL, new LevelAllAction());
-		actionsMap.addHandler(ACTION_LEVEL_SELECTION, new LevelSelectionAction());
-		actionsMap.addHandler(ACTION_CLEAR_LEVEL_ALL, new ClearLevelAllAction());
-		actionsMap.addHandler(ACTION_CLEAR_LEVEL_SELECTION, new ClearLevelSelectionAction());
-		actionsMap.addHandler(ACTION_NEXT_OVERALLOCATION, new NextOverallocationAction());
+		new TaskCommandActions(this).register();
 		actionsMap.addHandler(ACTION_USE_RESOURCE_POOL, new UseResourcePoolAction());
 		actionsMap.addHandler(ACTION_CREATE_RESOURCE_POOL, new CreateResourcePoolAction());
 		actionsMap.addHandler(ACTION_REFRESH_RESOURCE_POOL, new RefreshResourcePoolAction());
@@ -1474,9 +1469,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_BACKGROUND_COLOR, new TaskFontAction(ACTION_BACKGROUND_COLOR));
 		actionsMap.addHandler(ACTION_FONT_NAME, new TaskFontAction(ACTION_FONT_NAME));
 		actionsMap.addHandler(ACTION_FONT_SIZE, new TaskFontAction(ACTION_FONT_SIZE));
-		actionsMap.addHandler(CommandId.RESOURCE_LEVEL_RESOURCE.actionId(), new TaskRouteAction(CommandId.RESOURCE_LEVEL_RESOURCE));
-		for (CommandId moveCommand : TASK_ROUTED_COMMANDS)
-			actionsMap.addHandler(moveCommand.actionId(), new TaskRouteAction(moveCommand));
 		actionsMap.addHandler(ACTION_DELETE, new DeleteAction());
 
 		actionsMap.addHandler(ACTION_GANTT, new ViewAction(ACTION_GANTT));
@@ -2193,55 +2185,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!beforeChangeWorkingTimeRoute(getCurrentFrame().getProject(), restrict)) return;
 			if (isDocumentActive())
 				getCurrentFrame().doChangeWorkingTimeDialog(restrict);
-		}
-	}
-
-	public class LevelResourcesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doLevelResourcesDialog();
-		}
-	}
-
-	private final class LevelAllAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.RESOURCE_LEVEL_ALL));
-		}
-	}
-
-	private final class LevelSelectionAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.RESOURCE_LEVEL_SELECTION));
-		}
-	}
-
-	private final class ClearLevelAllAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.RESOURCE_CLEAR_LEVEL_ALL));
-		}
-	}
-
-	private final class ClearLevelSelectionAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.RESOURCE_CLEAR_LEVEL_SELECTION));
-		}
-	}
-
-	private final class NextOverallocationAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.NEXT_OVERALLOCATION));
 		}
 	}
 
@@ -3040,25 +2983,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 	/** Task > Font group: Bold, Italic and Font Color of the selected tasks (one undoable edit each). */
-	static final List<CommandId> TASK_ROUTED_COMMANDS = List.of(
-		CommandId.TASK_MOVE_FORWARD_DAY, CommandId.TASK_MOVE_FORWARD_WEEK, CommandId.TASK_MOVE_FORWARD_FOUR_WEEKS,
-		CommandId.TASK_MOVE_FORWARD_CUSTOM, CommandId.TASK_MOVE_BACK_DAY, CommandId.TASK_MOVE_BACK_WEEK,
-		CommandId.TASK_MOVE_BACK_FOUR_WEEKS, CommandId.TASK_MOVE_BACK_CUSTOM, CommandId.TASK_ADD_TO_TIMELINE);
-	/** Routes a ribbon command straight through the shared task-command pipeline. */
-	private final class TaskRouteAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final CommandId command;
-		TaskRouteAction(CommandId command) {
-			this.command = command;
-		}
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(command));
-			DocumentFrame frame = getCurrentFrame();
-			if (frame != null)
-				getMenuManager().setActionSelected(CommandId.TASK_ADD_TO_TIMELINE.actionId(), frame.isSelectedTaskOnTimeline());
-		}
-	}
 	public class TaskFontAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		private final String fontAction;

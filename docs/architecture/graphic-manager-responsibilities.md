@@ -11,7 +11,7 @@ lines) and 55 fields in a file of 4,963 lines. "Members" does not count fields.
 
 | # | Responsibility | Main symbols | State | Members | Lines | Destination, or reason to stay |
 |---|---|---|---|---|---|---|
-| 1 | Menu and ribbon actions | `addHandlers`, the nested `*Action` classes, recent reports, view bar | `actionsMap`, `resourceAction`, `TASK_ROUTED_COMMANDS`, `REPORT_ACTION_IDS`, `recentReportActions`, `viewBarVisibility`, `viewBarListener`, undo/redo and picker IDs | 166 | 2,199 | Move by command family (file, task, view, CCPM, resource pool) to action classes registered by `addHandlers`. Last, because the actions call rows 2–15. |
+| 1 | Menu and ribbon actions | `addHandlers`, the nested `*Action` classes, recent reports, view bar | `actionsMap`, `resourceAction`, `TASK_ROUTED_COMMANDS`, `REPORT_ACTION_IDS`, `recentReportActions`, `viewBarVisibility`, `viewBarListener`, undo/redo and picker IDs | 166 | 2,199 | Leveling, move and timeline actions moved to `TaskCommandActions` (#738). `RibbonStateSynchronizer` reads its move and timeline list. Move remaining families separately. |
 | 2 | Filter, group, sort and highlight | `SortOrderAction`, `refreshNamedFilterRibbon` | `viewTransforms`, font IDs | 2 | 50 | **Moved** (#3472): the choosers and the highlight to `ViewTransformCommands`, the contents of every ribbon list to `RibbonDropDownLists`. `SortOrderAction` moves with row 1. |
 | 3 | Chart and sheet format commands | `drawingToolAction`, `confirmNetworkFormatOptions`, `formatText`, the timescale labels | none | 8 | 80 | **Moved** to `ViewFormatCommands` (#3480), which registers every command of the Format tabs. What is left is shared with commands of row 1 and moves with them. |
 | 4 | Ribbon and command state | `setButtonState`, `syncGanttViewRibbonState`, `setZoomButtons`, `getMenuManager` | `ribbonState`, `menuManager`, `resourceType`, `taskType` | 13 | 48 | **Moved** to `RibbonStateSynchronizer` (#3471), which reads the active document of its window. A new command adds its enabled and selected rule there. |
@@ -44,6 +44,7 @@ lines) and 55 fields in a file of 4,963 lines. "Members" does not count fields.
 | Command enabled and selected state to `RibbonStateSynchronizer` (#3471) | 6,317 | 5,893 |
 | Ribbon lists to `RibbonDropDownLists`, filter, group and sort choosers to `ViewTransformCommands` (#3472) | 5,893 | 5,450 |
 | Format tab commands to `ViewFormatCommands` (#3480) | 5,450 | 4,963 |
+| Leveling, task moves and timeline registration to `TaskCommandActions` (#738), after the information pane changes in #3487 | 4,997 | 4,921 |
 
 Add a row for every unit that moves. If the file grows, write the reason here.
 
