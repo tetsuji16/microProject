@@ -112,7 +112,8 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
         offeredDefault = value == null;
         textEdited = false;
         if (value == null) {
-        	value = DateFieldSupport.defaultDateFor(field);
+			value = DateFieldSupport.defaultDateFor(field, DateFieldSupport.contextFor(
+				((SpreadSheetModel) table.getModel()).getCache().getModel().getDataFactory()));
         }
         dateField.setValue(value);
         dateField.getTextField().setSelectedTextColor(ThemeColor.of(FlatUiSupport::tableSelectionForeground));

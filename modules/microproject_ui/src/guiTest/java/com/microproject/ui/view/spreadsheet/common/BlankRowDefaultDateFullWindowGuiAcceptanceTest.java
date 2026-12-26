@@ -132,7 +132,8 @@ class BlankRowDefaultDateFullWindowGuiAcceptanceTest {
 		String[] t = new String[1];
 		onEdt(() -> {
 			SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
-			t[0] = DAY.format(DateFieldSupport.defaultDateFor(model.getFieldInViewColumn(col(fieldId))));
+			t[0] = DAY.format(DateFieldSupport.defaultDateFor(model.getFieldInViewColumn(col(fieldId)),
+				project.context()));
 		});
 		return t[0];
 	}

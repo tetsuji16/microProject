@@ -50,11 +50,20 @@ class DateFieldSupportTest {
 		Field endField = new Field();
 		endField.setEndValue(true);
 
-		Date startDate = DateFieldSupport.defaultDateFor(startField);
-		Date endDate = DateFieldSupport.defaultDateFor(endField);
+		var settings = CalendarOption.getNewInstance();
+		settings.setDefaultStartHour(10);
+		settings.setDefaultEndHour(15);
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var pool = com.microproject.model.resource.ResourcePool.createRourcePool("default-dates", undo);
+		var owner = com.microproject.model.task.Project.createProject(pool, undo);
+		owner.setCalendarOption(settings);
+		var context = DateFieldSupport.contextFor(owner);
 
-		assertEquals(new Date(CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true)), startDate);
-		assertEquals(new Date(CalendarOption.getInstance().makeValidEnd(DateTime.midnightToday(), true)), endDate);
+		Date startDate = DateFieldSupport.defaultDateFor(startField, context);
+		Date endDate = DateFieldSupport.defaultDateFor(endField, context);
+
+		assertEquals(new Date(settings.makeValidStart(DateTime.midnightToday(), true)), startDate);
+		assertEquals(new Date(settings.makeValidEnd(DateTime.midnightToday(), true)), endDate);
 	}
 
 	@Test

@@ -148,6 +148,26 @@ class RecurringTaskDialogTest {
 		assertEquals("RecurringTaskDialog.ErrorCalendar", missing.getErrorKey());
 	}
 
+	@Test
+	void usesTheDefaultTimesOfTheOwningDocument() {
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var owner = com.microproject.model.task.Project.createProject(
+			com.microproject.model.resource.ResourcePool.createRourcePool("recurring", undo), undo);
+		CalendarOption settings = CalendarOption.getNewInstance();
+		settings.setDefaultStartHour(10);
+		settings.setDefaultEndHour(15);
+		owner.setCalendarOption(settings);
+		Date first = date(2030, Calendar.JUNE, 3);
+		Date last = date(2030, Calendar.JUNE, 7);
+
+		var spec = RecurringTaskDialog.validateAndBuildSpec(new RecurringTaskDialog.SpecInput("Night", first, "2h",
+			RecurringTaskSpec.PatternType.DAILY, Collections.<Integer>emptySet(), true, last, 2),
+			owner.getDurationDefaults(), owner.context(), id -> true).getSpec();
+
+		assertEquals(settings.makeValidStart(DateTime.gmt(first), true), spec.getStart());
+		assertEquals(settings.makeValidEnd(DateTime.gmt(last), true), spec.getEndDate());
+	}
+
 	private static Date date(int year, int month, int dayOfMonth) {
 		long value = CalendarOption.getInstance().makeValidStart(
 			DateTime.calendarInstance(year, month, dayOfMonth).getTimeInMillis(),
