@@ -57,6 +57,40 @@ class JobQueueCriticalSectionTest {
 	}
 
 	@Test
+	void runningSaveSurvivesQueueCancellationAndReleasesFromWorker() throws Exception {
+		JobQueue queue = new JobQueue("rebuild", true);
+		CountDownLatch entered = new CountDownLatch(1);
+		CountDownLatch finish = new CountDownLatch(1);
+		Job save = new Job(queue, "save", "Save", false) {
+			@Override public void run() {
+				entered.countDown();
+				try {
+					finish.await(5, TimeUnit.SECONDS);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+				} finally {
+					queue.endCriticalSection(this);
+				}
+			}
+		};
+		save.setKeptOnQueueCancel(true);
+		assertTrue(queue.tryBeginCriticalSection(save));
+		queue.addExecutingJob(save);
+		try {
+			save.start();
+			assertTrue(entered.await(5, TimeUnit.SECONDS));
+			queue.cancel();
+			assertFalse(save.isCanceled());
+		} finally {
+			finish.countDown();
+			save.join(5000);
+			queue.removeExecutingJob(save);
+		}
+		assertFalse(save.isAlive());
+		assertTrue(queue.criticalSectionOwner == null);
+	}
+
+	@Test
 	void interruptedWaiterDoesNotBecomeCriticalSectionOwner() throws Exception {
 		JobQueue queue = new JobQueue("critical-section-interruption-test", false);
 		Job owner = new Job(queue, "owner", "Owner", false);
@@ -135,10 +169,8 @@ class JobQueueCriticalSectionTest {
 			scheduler.start();
 			awaitCriticalSectionWait(scheduler);
 			queue.endCriticalSection(notOwner);
-			synchronized (queue.criticalSectionMutex) {
-				assertTrue(queue.criticalSectionOwner == owner, "only the current owner can release the section");
-				assertFalse(acquired.get(), "a later job must not steal ownership");
-			}
+			assertTrue(queue.criticalSectionOwner == owner, "only the current owner can release the section");
+			assertFalse(acquired.get(), "a later job must not steal ownership");
 		} finally {
 			queue.endCriticalSection(owner);
 			scheduler.join(5_000L);
