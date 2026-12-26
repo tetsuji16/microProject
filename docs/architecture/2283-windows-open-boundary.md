@@ -4,7 +4,7 @@
 
 | 経路 | 現在の境界 | 既存証跡・残作業 |
 | --- | --- | --- |
-| File → Open → Browse | UI `GraphicManager.OpenProjectAction` → `openLocalProject`、`LocalSession.chooseFileNames` → UI のファイル選択サービス → `queueLocalProjects`（起動引数・ドロップ・OS のファイル要求も同じ `DesktopProjectOpenQueue` に入る） | #398 対応済み。 `RibbonExternalCommandGuiAcceptanceTest` の Swing と Windows ネイティブのキャンセルは、ファイルを承認した場合を検証しない。 |
+| File → Open → Browse | UI `GraphicManager.OpenProjectAction` → `DocumentOpenCommands.chooseAndOpen`、`LocalSession.chooseFileNames` → UI のファイル選択サービス → `DocumentOpenCommands.queue`（起動引数・ドロップ・OS のファイル要求も同じ `DesktopProjectOpenQueue` に入る） | #398 対応済み。 `RibbonExternalCommandGuiAcceptanceTest` の Swing と Windows ネイティブのキャンセルは、ファイルを承認した場合を検証しない。 |
 | 選択ファイル照合・受付 | UI `DesktopProjectOpenQueue` が選択時にファイルの同一性を固定し、`startQueuedProjectOpen` が `findFrameForProjectIdentity` で既存文書を確認。アプリケーションの `ProjectLoadWorkflow.prepareLoadOptions` / `preflightStandaloneFile` がロード設定と ZIP コンテナーの検査を担当。 | `ProjectLoadWorkflowTest` はコンテナー破損・正常等の単体契約を証明。既存の `findFrameForProjectIdentity`（`OpenProjectFileIdentity`）の同一ファイル判定を置き換えて重複させない。 |
 | 読込・完了 | `ProjectFactory.openProject` から LoadOptions の完了通知を受けて UI がフレーム・コラボレーション初期化・次の選択ファイルを処理。 | #740 の段階移行。 `#2569/#2631` の EDT 境界と `#2168/#2645` の旧形式メタデータを先に取り込めるよう、今は変更しない。 |
 | 配布物 | #2337 の実インストールと配布 MSI の SHA-256。 | 開発用 GUI 結果は代替証明にしない。この大規模整理自体は安定版の必須条件に追加しない。 |

@@ -38,7 +38,6 @@ import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.ToIntFunction;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -81,9 +80,7 @@ import com.microproject.ui.shell.MicroProjectShell;
 import com.microproject.ui.ribbon.RibbonDropDownSource;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.FieldDictionary;
-import com.microproject.application.ProjectDocumentWorkflow;
 import com.microproject.application.ProjectLoadWorkflow;
-import com.microproject.application.ProjectFilePolicies;
 import com.microproject.application.ProjectArtifactLifecycleCoordinator;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.collaboration.CollaborationMetadataStore;
@@ -104,7 +101,6 @@ import com.microproject.ui.dialog.assignment.TimesheetDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.document.Document;
 import com.microproject.document.ObjectEvent;
-import com.microproject.persistence.ResourceMappingForm;
 import com.microproject.field.Field;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.node.Node;
@@ -127,7 +123,6 @@ import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.ui.view.IconManager;
-import com.microproject.ui.view.collaboration.CollaborationHelper;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.frame.workspace.FrameHolder;
 import com.microproject.ui.frame.workspace.FrameManager;
@@ -169,10 +164,8 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PrintDocumentFactory;
 import com.microproject.session.CreateOptions;
-import com.microproject.session.LoadOptions;
 import com.microproject.session.LocalSession;
 import com.microproject.session.FileHelper;
-import com.microproject.session.SaveOptions;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.toolbar.TransformComboBox;
@@ -203,8 +196,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private static final String UI_DEBUG_PROPERTY = "microproject.ui.debug";
 	private RibbonCommandResult lastRibbonCommandResult;
 	private static final GraphicManagerRegistry MANAGER_REGISTRY = GraphicManagerRegistry.getInstance();
-	private final DocumentGeneration documentGeneration = new DocumentGeneration();
-	private final DesktopProjectOpenQueue desktopProjectOpens = new DesktopProjectOpenQueue(this::prepareQueuedProjectOpen);
+	final DocumentGeneration documentGeneration = new DocumentGeneration();
+	private final DocumentOpenCommands documentOpen = new DocumentOpenCommands(this);
+	final DocumentSaveCommands documentSave = new DocumentSaveCommands(this);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -217,7 +211,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return projects;
 	}
 
-	private FrameManager frameManager;
+	FrameManager frameManager;
 
 	private MenuManager menuManager;
 	MenuActionsMap actionsMap = null;
@@ -225,12 +219,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
     private final AssignmentDialogCoordinator assignmentDialogCoordinator = new AssignmentDialogCoordinator();
 	private final InformationDialogCoordinator informationDialogCoordinator = new InformationDialogCoordinator();
     private final ApplicationInfoDialogCoordinator applicationInfoDialogCoordinator = new ApplicationInfoDialogCoordinator();
-	private final ResourceMappingDialogCoordinator resourceMappingDialogCoordinator = new ResourceMappingDialogCoordinator();
+	final ResourceMappingDialogCoordinator resourceMappingDialogCoordinator = new ResourceMappingDialogCoordinator();
 	ProjectFactory projectFactory = null;
-	private final AutoRecoveryManager autoRecoveryManager;
+	final AutoRecoveryManager autoRecoveryManager;
 	private final ProjectArtifactLifecycleCoordinator projectArtifactLifecycleCoordinator = new ProjectArtifactLifecycleCoordinator();
-	private final RecentProjectStore recentProjectStore = new RecentProjectStore();
-	private Runnable afterSaveNewProject;
+	final RecentProjectStore recentProjectStore = new RecentProjectStore();
 	protected Container container;
 	protected Frame frame;
 
@@ -238,7 +231,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public static boolean badLAF = false;
 	private final ApplicationRestartCoordinator applicationRestartCoordinator = new ApplicationRestartCoordinator();
 	protected JobQueue jobQueue=null;
-	private volatile boolean cleanedUp;
+	volatile boolean cleanedUp;
 
 	/** The temporary workspace root, or null if using the default. */
 	private final Path workspaceRoot;
@@ -374,7 +367,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
-		onDesktopOpenThread(desktopProjectOpens::close);
+		documentOpen.close();
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
 		documentGeneration.advance();
@@ -523,7 +516,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		setCurrentFrame(frame, true);
 	}
 
-	private void setCurrentFrame(DocumentFrame frame, boolean requestNativeFocus){
+	void setCurrentFrame(DocumentFrame frame, boolean requestNativeFocus){
 		if (frame instanceof DocumentFrame) {
 			DocumentFrame previousFrame = getCurrentFrame();
 			if (previousFrame != frame)
@@ -622,15 +615,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return frame;
 	}
 
-	private String getCollaborationUserKey() {
+	String getCollaborationUserKey() {
 		return CollaborationUserIdentity.currentUserKey();
 	}
 
-	private void initializeCollaboration(Project project) {
+	void initializeCollaboration(Project project) {
 		initializeCollaboration(project, true);
 	}
 
-	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
+	void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
 		if (project == null || ProjectLoadWorkflow.inspection().hasLegacyAggregateCalendars(project)) {
 			return;
 		}
@@ -703,7 +696,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}));
 	}
 
-	private void persistCollaborationWorkspace(Project project) {
+	void persistCollaborationWorkspace(Project project) {
 		if (project == null) {
 			return;
 		}
@@ -960,7 +953,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * Keeps startup and document-open dialogs above the normal ribbon. The File
 	 * tab uses the same ribbon surface as every other tab.
 	 */
-	private void showDocumentRibbon() {
+	void showDocumentRibbon() {
 		if (container instanceof MainRibbonFrame ribbonFrame) ribbonFrame.showProjectRibbon();
 	}
 
@@ -1815,8 +1808,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
 					if (choice == JOptionPane.CANCEL_OPTION || choice == JOptionPane.CLOSED_OPTION) return;
 					if (choice == JOptionPane.YES_OPTION) {
-						afterSaveNewProject = GraphicManager.this::doNewProjectDialog;
-						if (!saveLocalProject(false)) afterSaveNewProject = null;
+						documentSave.saveThen(GraphicManager.this::doNewProjectDialog);
 						return;
 					}
 				}
@@ -4445,7 +4437,34 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	protected boolean loadLocalDocument(String fileName,boolean merge){
-		return loadLocalDocument(fileName, merge, null);
+		return documentOpen.load(fileName, merge, null);
+	}
+
+	boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
+			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
+		return documentOpen.load(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity);
+	}
+
+	public void openLocalProject(){
+		documentOpen.chooseAndOpen();
+	}
+
+	/** Used by launcher arguments and drag-and-drop. */
+	void openLocalProjectsSequentially(String[] fileNames) {
+		documentOpen.openSequentially(fileNames);
+	}
+
+	boolean hasDesktopOpenRequests() {
+		return documentOpen.hasReceivedRequests();
+	}
+
+	protected void saveLocalDocument(String fileName,final boolean saveAs){
+		documentSave.saveTo(fileName, saveAs);
+	}
+
+	/** Shows the local save chooser and forces the master portable format. */
+	public boolean saveMasterAsMpo() {
+		return documentSave.saveMasterAsMpo();
 	}
 	/** Clears the active view's user filter without changing project data. */
 	public class ClearFilterAction extends MenuActionsMap.DocumentMenuAction {
@@ -4550,193 +4569,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				&& frame.getProject().isSavable();
 		}
 	}
-	/**
-	 * Opens one local file and invokes {@code afterLoad} on the EDT after its load
-	 * job has reached a terminal state.  Callers that expand a multiple-file
-	 * chooser selection use this to submit the next file only after the local
-	 * loader has released its single-load critical section. False means the
-	 * request was rejected before submission and will not call {@code afterLoad}.
-	 */
-	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad){
-		return loadLocalDocument(fileName, merge, afterLoad, false, OpenProjectFileIdentity.capture(fileName));
-	}
-
-	/**
-	 * Opens a document and optionally permits its completion to advance the
-	 * active-document generation.  A sequential multi-file open deliberately
-	 * changes the current frame after each file, so using the ordinary stale
-	 * completion guard would discard every callback after the first document.
-	 */
-	boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity) {
-		return loadLocalDocument(fileName, merge, afterLoad, completionMayFollowFrameSwitch, requestedIdentity, false);
-	}
-
-	private boolean loadLocalDocument(String fileName, boolean merge, Consumer<Object> afterLoad,
-			boolean completionMayFollowFrameSwitch, OpenProjectFileIdentity requestedIdentity, boolean explicitFileChooserOpen) {
-		// A background load reports failures through Alert, whose default parent is
-		// the last active manager.  Make this manager current before scheduling the
-		// job so repeated opens from different desktop windows cannot route the
-		// error dialog to a disposed window.
-		setMeAsLastGraphicManager();
-		final long loadGeneration = documentGeneration.current();
-	addHistory("loadLocalDocument",new Object[]{fileName,merge});
-		if (fileName != null && !merge) {
-			DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
-			if (existing != null) {
-				setCurrentFrame(existing);
-				showDocumentRibbon();
-				if (afterLoad != null)
-				documentGeneration.dispatchCompletion(documentGeneration.current(), () -> afterLoad.accept(existing.getProject()));
-				return true;
-			}
-		}
-		if (fileName==null) {
-			return projectFactory.createProject() != null;
-		} else {
-			var preparation = ProjectLoadWorkflow.prepareStandaloneOpen(fileName, requestedIdentity,
-					explicitFileChooserOpen, this::getCollaborationUserKey,
-					(path, identity) -> SessionFactory.getInstance().getLocalSession().registerProjectFile(path, identity));
-			if (preparation instanceof ProjectLoadWorkflow.Rejected rejected) {
-				String message = ProjectFactory.projectLoadFailureMessage(fileName, rejected.cause());
-				SwingUtilities.invokeLater(() -> Alert.error(message));
-				return false;
-			}
-
-			LoadOptions opt = ((ProjectLoadWorkflow.Prepared) preparation).options();
-			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
-					Runnable completion = () -> {
-						// Some loads intentionally survive a project-frame switch, but no
-						// completion may publish into a manager that has already been closed.
-						if (frameManager == null)
-							return;
-					try {
-						setMeAsLastGraphicManager();
-						if (arg0 instanceof Project) {
-							Project loadedProject = (Project)arg0;
-							// The portfolio normally creates the document frame.  Keep the
-							// standalone multi-file path resilient when that notification is
-							// delivered before the frame listener is ready.
-							if (!loadedProject.isOpenedAsSubproject() && getFrameForProject(loadedProject) == null)
-								addProjectFrame(loadedProject);
-							initializeCollaboration(loadedProject);
-							if (!merge)
-								MidnightCalendarWarning.warnIfWorkingTimeCrossesMidnight(fileName);
-						}
-					} finally {
-						// Even a UI-side publication failure is a terminal open result.
-						if (afterLoad != null)
-							afterLoad.accept(arg0);
-					}
-					};
-					if (completionMayFollowFrameSwitch)
-						SwingUtilities.invokeLater(completion);
-					else
-						documentGeneration.dispatchCompletion(loadGeneration, completion);
-				}
-			});
-
-			if (merge) opt.setResourceMapping(new ResourceMappingForm(){
-				public boolean execute(){
-					if (getImportedResources().size() == 0) // don't show dialog if no resources were imported
-						return true;
-					return resourceMappingDialogCoordinator.show(this, getCurrentFrame());
-				}
-			});
-			// The asynchronous factory returns no Project at submission time.
-			// This result describes admission, not whether the document eventually loaded.
-			projectFactory.openProject(opt);
-			return true;
-		}
-	}
-
-	protected void saveLocalDocument(String fileName,final boolean saveAs){
-		addHistory("saveLocalDocument",new Object[]{fileName,saveAs});
-		final DocumentFrame frame = getCurrentFrame();
-		if (frame == null) {
-			return;
-		}
-		final Project project=frame.getProject();
-		if (projectFactory.warnIfSaveBlockedByClose(project)) return;
-		final CollaborationSession collaborationSession = project.getCollaborationSession();
-		final Runnable requestedNewProject = afterSaveNewProject;
-		SaveOptions opt = com.microproject.application.ProjectDocumentWorkflow.prepareSaveOptions(project, fileName, saveAs, true,
-			collaborationSession,
-			getCollaborationUserKey(),
-			collaborationSession == null ? null : collaborationSession.getSidecarFileName(),
-			new com.microproject.application.ProjectDocumentWorkflow.SaveCallbacks() {
-				public void persistWorkspace(Project projectToPersist) {
-					persistCollaborationWorkspace(projectToPersist);
-				}
-
-				public int resolveSaveDecision(Project projectToSave, CollaborationSession session) {
-					return CollaborationHelper.checkBeforeSave(session, getCurrentFrame());
-				}
-
-				public String chooseSaveAsCopyFileName(Project projectToSave) {
-					return chooseDocumentSaveFile(frame, projectToSave.getGuessedFileName());
-				}
-
-				public void afterExport(Project exportedProject, String exportedFileName) {
-					if (frame != null) {
-						frame.statusBar.setMessage(java.text.MessageFormat.format(
-							com.microproject.ui.dialog.UsabilityStrings.text("file.exported"), exportedFileName));
-					}
-				}
-
-				public void afterUnconfirmedSave(Project unsavedProject) {
-					if (afterSaveNewProject == requestedNewProject) afterSaveNewProject = null;
-				}
-
-				public void afterSave(Project savedProject, boolean saveAsRequested, boolean fileNameChanged, boolean collaborationEnabled) {
-					autoRecoveryManager.discard(savedProject);
-					if (getFrameForProject(savedProject) == frame)
-						frame.refreshGanttAnnotationFromProject();
-					recentProjectStore.recordOpened(savedProject.getFileName());
-					if (saveAsRequested) {
-						frame.setId(savedProject.getUniqueId()+""); //$NON-NLS-1$
-					}
-					CollaborationSession priorSession = savedProject.getCollaborationSession();
-					if (priorSession != null && (fileNameChanged || !Objects.equals(
-							priorSession.getBoundProjectFileIdentity(), savedProject.getOpenedFileIdentity()))) {
-						priorSession.stop();
-						savedProject.setCollaborationSession(null);
-					}
-					if (savedProject.getCollaborationSession() == null && getFrameForProject(savedProject) != null) {
-						// The first native save has no session yet. Keep the current view; an
-						// overwritten Save As destination may have a stale per-user workspace.
-						initializeCollaboration(savedProject, false);
-					}
-					if (savedProject.getCollaborationSession() != null) {
-						savedProject.getCollaborationSession().afterSave();
-						persistCollaborationWorkspace(savedProject);
-					}
-					refreshSaveStatus(true);
-					CollaborationSession savedSession = savedProject.getCollaborationSession();
-					if (frame != null && savedSession != null && savedSession.hasAmbiguousWorkspaceFallback()) {
-						frame.statusBar.setMessage(Messages.getString("StatusBar.WorkspaceRecoveryUnresolved"));
-					}
-					Runnable continuation = afterSaveNewProject;
-					afterSaveNewProject = null;
-					if (continuation != null) SwingUtilities.invokeLater(continuation);
-				}
-			});
-		if (opt == null) {
-			return;
-		}
-		opt.setPreSaving(getSavingClosure());
-		projectFactory.saveProject(project,opt);
-	}
-
-	private Consumer<Object> getSavingClosure() {
-		return arg0 -> {
-			if (!(arg0 instanceof Project project))
-				return;
-			DocumentFrame frame = getCurrentFrame();
-			if (frame != null && frame.getProject() == project)
-				project.setFieldArray(getCurrentFieldArray());
-		};
-	}
 
 	protected void closeProject(Project project){
 		finishDrawingTexts();
@@ -4763,62 +4595,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!projectArtifactLifecycleCoordinator.close(LocalSession.MPO_PROJECT_IMPORTER, project))
 				logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
 		});
-	}
-
-	public void openLocalProject(){
-		DocumentFrame origin = getCurrentFrame();
-		Frame owner = origin == null ? null : origin.dialogOwner();
-		// Anchor the modal picker to the originating native document window.
-		// Preserve the startup/no-document fallback used by LocalSession.
-		List<String> fileNames = owner != null && owner.isShowing()
-			? com.microproject.util.UiServices.getFileChooserProvider().chooseFileNames(false, null, owner)
-			: SessionFactory.getInstance().getLocalSession().chooseFileNames(false, null);
-		if (fileNames != null) queueLocalProjects(fileNames, true);
-	}
-
-	/** Used by launcher arguments and drag-and-drop. */
-	void openLocalProjectsSequentially(String[] fileNames) {
-		if (fileNames != null) queueLocalProjects(java.util.Arrays.asList(fileNames), false);
-	}
-
-	private void queueLocalProjects(List<String> fileNames, boolean offerLegacyRepair) {
-		List<String> paths = new ArrayList<>(fileNames);
-		onDesktopOpenThread(() -> desktopProjectOpens.submit(paths, offerLegacyRepair));
-	}
-
-	private static void onDesktopOpenThread(Runnable operation) {
-		if (SwingUtilities.isEventDispatchThread()) operation.run();
-		else SwingUtilities.invokeLater(operation);
-	}
-
-	boolean hasDesktopOpenRequests() {
-		return desktopProjectOpens.hasReceivedPaths();
-	}
-
-	private DesktopProjectOpenQueue.OpenPlan prepareQueuedProjectOpen(String fileName, boolean offerLegacyRepair) {
-		OpenProjectFileIdentity identity = OpenProjectFileIdentity.capture(fileName);
-		return new DesktopProjectOpenQueue.OpenPlan(
-			() -> FileHelper.isMpoFile(fileName) ? projectFactory.pendingFirstCloseWorkspace(identity) : null,
-			completed -> startQueuedProjectOpen(fileName, offerLegacyRepair, identity, completed));
-	}
-
-	private boolean startQueuedProjectOpen(String fileName, boolean offerLegacyRepair,
-			OpenProjectFileIdentity requestedIdentity, Runnable completed) {
-		if (cleanedUp) return false;
-		DocumentFrame existing = findFrameForProjectIdentity(requestedIdentity);
-		if (existing != null) {
-			setCurrentFrame(existing);
-			return false; // Already open; no asynchronous work to await.
-		}
-		// Preserve the more recent explicit-chooser-only legacy sample repair route.
-		if (offerLegacyRepair && LegacyCcpmDesktopRepair.offer(this,
-				new LegacyCcpmDesktopRepair.Target(fileName, requestedIdentity), target -> {
-					if (cleanedUp || target == null || !loadLocalDocument(target.path(), false,
-							ignored -> completed.run(), true, target.identity()))
-						completed.run();
-				}))
-			return true;
-		return loadLocalDocument(fileName, false, ignored -> completed.run(), true, requestedIdentity, offerLegacyRepair);
 	}
 
 	/**
@@ -4954,47 +4730,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return saveLocalProject(saveAs, null);
 	}
 
-	/**
-	 * Runs the same local save chooser, optionally starting it in a folder picked
-	 * on the Backstage Save As page.  Only the suggested path changes; the chooser
-	 * and the existing save routine remain the single save flow.
-	 */
 	boolean saveLocalProject(boolean saveAs, Path initialFolder){
-		DocumentFrame origin = getCurrentFrame();
-		Project project = origin == null ? null : origin.getProject();
-		if (project == null || projectFactory.warnIfSaveBlockedByClose(project)) return false;
-		finishDrawingTexts();
-		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
-		String fileName = project.getFileName();
-		boolean chooseSaveAs = ProjectFilePolicies.requiresSaveAs(project, saveAs);
-		if (chooseSaveAs) {
-			String suggested = ProjectFilePolicies.defaultSaveAsFileName(
-				fileName == null ? project.getGuessedFileName() : fileName);
-			suggested = saveAsInFolder(suggested, initialFolder);
-			fileName = chooseDocumentSaveFile(origin, suggested);
-		} else if (fileName == null) {
-			fileName = chooseDocumentSaveFile(origin, project.getGuessedFileName());
-		}
-		if (fileName == null || !isSameLocalSaveOwner(origin, project, wasRegistered)
-			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
-		saveLocalDocument(fileName, chooseSaveAs);
-		return true;
-	}
-
-	private static String chooseDocumentSaveFile(DocumentFrame origin, String suggested) {
-		Frame owner = origin.dialogOwner();
-		if (owner == null)
-			return SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested);
-		return com.microproject.util.UiServices.getFileChooserProvider().chooseFileName(true, suggested, owner);
-	}
-
-	private boolean isSameLocalSaveOwner(DocumentFrame origin, Project project, boolean wasRegistered) {
-		// An application-modal chooser runs a nested EDT loop. Close or window
-		// activation may replace the frame before the selected path comes back.
-		if (!cleanedUp && getCurrentFrame() == origin && origin.getProject() == project
-			&& (!wasRegistered || projectFactory.findFromId(project.getUniqueId()) == project)) return true;
-		Alert.warn(Messages.getString("Message.saveViewChanged"));
-		return false;
+		return documentSave.save(saveAs, initialFolder);
 	}
 
 	/** A Backstage folder choice arrives as an absolute directory command value. */
@@ -5018,25 +4755,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		} catch (RuntimeException invalidPath) {
 			return suggested;
 		}
-	}
-
-	/** Shows the local save chooser and forces the master portable format. */
-	public boolean saveMasterAsMpo() {
-		DocumentFrame frame = getCurrentFrame();
-		Project project = frame == null ? null : frame.getProject();
-		if (project == null || !project.isMaster() || projectFactory.warnIfSaveBlockedByClose(project)) return false;
-		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
-		String suggested = ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
-		if (suggested == null || suggested.isBlank()) suggested = project.getGuessedFileName();
-		suggested = ProjectFilePolicies.defaultSaveAsFileName(suggested);
-		if (suggested == null || suggested.isBlank()) suggested = "master.mpo";
-		if (!suggested.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) suggested += ".mpo";
-		String selected = chooseDocumentSaveFile(frame, suggested);
-		if (selected == null || selected.isBlank() || !isSameLocalSaveOwner(frame, project, wasRegistered)
-			|| projectFactory.warnIfSaveBlockedByClose(project)) return false;
-		if (!selected.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) selected += ".mpo";
-		saveLocalDocument(selected, true);
-		return true;
 	}
 
 	private static final String RIBBON_TIMESCALE_ID = "RibbonTimescaleGallery";
@@ -6545,7 +6263,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			initProject();
 		}
 		// Embedded hosts that build a view without the launcher gate are ready here.
-		if (!startupInitializationInProgress) onDesktopOpenThread(desktopProjectOpens::ready);
+		if (!startupInitializationInProgress) documentOpen.ready();
  	}
 
 	void setRestartAction(Runnable restartAction) {
@@ -6625,7 +6343,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Path effectiveRoot = workspaceRoot != null ? workspaceRoot : com.microproject.util.temporary.TemporaryRoot.defaultRoot();
 		com.microproject.application.TemporaryWorkspace.startBackgroundCleanup(effectiveRoot,
 			com.microproject.application.TemporaryWorkspace.DEFAULT_RETENTION);
-		onDesktopOpenThread(desktopProjectOpens::ready);
+		documentOpen.ready();
 	}
 
 	/**
@@ -6767,11 +6485,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	void openDesktopFiles(List<File> files) {
-		if (files != null) queueLocalProjects(files.stream().map(File::getPath).toList(), false);
+		if (files != null) documentOpen.queue(files.stream().map(File::getPath).toList(), false);
 	}
 
 	public void openFile(String fileName) {
-		if (fileName != null) queueLocalProjects(List.of(fileName), false);
+		if (fileName != null) documentOpen.queue(List.of(fileName), false);
 	}
 
 	public boolean quitApplication() throws Exception {
