@@ -236,7 +236,7 @@ final class RibbonStateSynchronizer {
 		menu().setActionEnabled(ACTION_HIGHLIGHT_FILTER, hasDocument);
 		menu().setActionEnabled(ACTION_CHOOSE_SORT, hasDocument);
 		menu().setActionEnabled(ACTION_CHOOSE_GROUP, hasDocument);
-		manager.refreshTransformDropDowns();
+		manager.viewTransforms.refreshLists();
 
 		if (manager.getCurrentFrame() != null) {
 			manager.getCurrentFrame().refreshUndoButtons();
@@ -398,8 +398,8 @@ final class RibbonStateSynchronizer {
 		menu().setActionSelected(ACTION_TIMELINE_BAR_SET_LABEL, timelineSettings != null && timelineSettings.isBarLabels());
 		menu().setActionSelected(ACTION_TIMELINE_VIEW_OVERLAPPED_TASKS_SHOW, timelineSettings != null && timelineSettings.isShowOverlapped());
 		menu().setActionSelected(ACTION_TIMELINE_VIEW_PAN_AND_ZOOM_SHOW, timelineSettings != null && timelineSettings.isShowPanZoom());
-		menu().setActionSelected(ACTION_TIMELINE_DISPLAY_ON_TIMELINE, timelineSelection && GraphicManager.allDisplayedOnTimeline(timeline));
-		menu().setActionSelected(ACTION_TIMELINE_DISPLAY_AS_CALLOUT, timelineSelection && GraphicManager.allCallouts(timeline));
+		menu().setActionSelected(ACTION_TIMELINE_DISPLAY_ON_TIMELINE, timelineSelection && ViewFormatCommands.allDisplayedOnTimeline(timeline));
+		menu().setActionSelected(ACTION_TIMELINE_DISPLAY_AS_CALLOUT, timelineSelection && ViewFormatCommands.allCallouts(timeline));
 
 		for (String action : new String[] { ACTION_TEAM_PLANNER_OUTLINE_SHOW_ALL, ACTION_TEAM_PLANNER_OUTLINE_LEVEL1,
 				ACTION_TEAM_PLANNER_OUTLINE_LEVEL2, ACTION_TEAM_PLANNER_OUTLINE_LEVEL3, ACTION_TEAM_PLANNER_OUTLINE_LEVEL4,
@@ -429,9 +429,9 @@ final class RibbonStateSynchronizer {
 		ChartView graph = manager.getActiveResourceGraphView();
 		boolean active = graph != null;
 		ResourceGraphSettings settings = active ? graph.getResourceGraphSettings() : null;
-		for (int i = 0; i < GraphicManager.RESOURCE_GRAPH_TYPES.length; i++) {
-			menu().setActionEnabled(GraphicManager.RESOURCE_GRAPH_TYPE_ACTIONS[i], active);
-			menu().setActionSelected(GraphicManager.RESOURCE_GRAPH_TYPE_ACTIONS[i], active && settings.getGraphType() == GraphicManager.RESOURCE_GRAPH_TYPES[i]);
+		for (int i = 0; i < ViewFormatCommands.RESOURCE_GRAPH_TYPES.length; i++) {
+			menu().setActionEnabled(ViewFormatCommands.RESOURCE_GRAPH_TYPE_ACTIONS[i], active);
+			menu().setActionSelected(ViewFormatCommands.RESOURCE_GRAPH_TYPE_ACTIONS[i], active && settings.getGraphType() == ViewFormatCommands.RESOURCE_GRAPH_TYPES[i]);
 		}
 		menu().setActionEnabled(ACTION_RESOURCE_GRAPH_TEXT_STYLES, active);
 		menu().setActionEnabled(ACTION_RESOURCE_GRAPH_GRIDLINES, active);
