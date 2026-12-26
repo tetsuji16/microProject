@@ -111,7 +111,7 @@ public class JobQueue extends ThreadGroup{
 		// Preserve cancellation for directly started threads that never acquired admission.
 		synchronized (workers) {
 			for (Job worker : workers)
-				if (worker.isAlive()) jobs.add(worker);
+				if (worker.isAlive() && !worker.isKeptOnQueueCancel()) jobs.add(worker);
 		}
 		// Never call Job code while holding the admission lock.
 		for (Job job : jobs) job.cancel();
