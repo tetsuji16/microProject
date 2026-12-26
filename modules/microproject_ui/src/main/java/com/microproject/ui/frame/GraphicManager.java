@@ -8032,15 +8032,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!delivered.compareAndSet(false, true)) return;
 			Project loaded = null;
 			try {
-				Project project = (Project) result;
-				if (project != null) {
-					// The snapshot does not prove the previous alias' target in this process.
-					project.setOpenedFileIdentity(null);
-					project.setFileName(entry.originalFileName());
-					project.setGroupDirty(true);
-					if (entry.originalFileName() != null) initialize.accept(project);
-					loaded = project;
-				}
+				loaded = ProjectLoadWorkflow.initializeRecovery((Project) result, entry.originalFileName(), initialize);
 			} catch (RuntimeException ex) {
 				logger.log(Level.WARNING, "Could not initialize recovered project", ex);
 			}

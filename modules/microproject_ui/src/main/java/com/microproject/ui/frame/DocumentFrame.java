@@ -138,7 +138,7 @@ import com.microproject.model.task.UpdateProjectRequest;
 import com.microproject.i18n.Messages;
 import com.microproject.timescale.TimeScale;
 import com.microproject.preference.GlobalPreferences;
-import com.microproject.session.LoadOptions;
+import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.undo.UndoController;
 import com.microproject.undo.EditListener;
 import com.microproject.undo.ProjectStartDateEdit;
@@ -2363,13 +2363,8 @@ public class DocumentFrame extends NamedFrame implements
 		workspace = ws;
 		setMainView(false);
 		if (project == null) {
-			project = ProjectFactory.getInstance().findFromId(ws.projectId);
-			if (project == null){
-				LoadOptions opt=new LoadOptions();
-				opt.setId(ws.projectId);
-				opt.setSync(true);
-				project = ProjectFactory.getInstance().openProject(opt);
-			}
+			ProjectFactory factory = ProjectFactory.getInstance();
+			project = ProjectLoadWorkflow.restoreWorkspaceProject(ws.projectId, factory::findFromId, factory::openProject);
 		}
 		coord.restoreWorkspace(ws.getCoord(), context);
 

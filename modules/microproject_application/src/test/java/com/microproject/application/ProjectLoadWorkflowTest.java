@@ -46,6 +46,7 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.model.task.Project;
 import com.microproject.session.LocalSession;
 import com.microproject.session.LoadOptions;
 import com.microproject.util.OpenProjectFileIdentity;
@@ -53,6 +54,24 @@ import com.microproject.util.OpenProjectFileIdentity;
 class ProjectLoadWorkflowTest {
 	@TempDir
 	Path temporaryDirectory;
+
+	@Test
+	void workspaceLooksUpTheOwnerBeforeOpeningAnUnregisteredIdSynchronously() {
+		var owner = Project.getDummy();
+		assertSame(owner, ProjectLoadWorkflow.restoreWorkspaceProject(17L, id -> {
+			assertEquals(17L, id);
+			return owner;
+		}, options -> fail("owner already open")));
+		List<Long> ids = new ArrayList<>();
+		assertSame(owner, ProjectLoadWorkflow.restoreWorkspaceProject(19L, id -> null, options -> {
+			assertTrue(options.isSync());
+			assertNull(options.getFileName());
+			ids.add(options.getId());
+			return owner;
+		}));
+		assertEquals(List.of(19L), ids);
+		assertNull(ProjectLoadWorkflow.restoreWorkspaceProject(20L, id -> null, options -> null));
+	}
 
 	@Test
 	void rejectsMissingAndCorruptArchivesBeforeAnySessionAccess() throws IOException {
