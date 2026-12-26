@@ -390,8 +390,8 @@ public class FieldVerifier extends InputVerifier {
 			}
 			return new java.util.Date(end);
 		}
-		com.microproject.options.CalendarOption options = com.microproject.options.CalendarOption.getInstance();
-		return new java.util.Date(field.isEndValue() ? options.makeValidEnd(time, false) : options.makeValidStart(time, false));
+		var context = com.microproject.ui.util.DateFieldSupport.contextFor(objectRef == null ? null : objectRef.getDataFactory());
+		return new java.util.Date(field.isEndValue() ? context.makeValidEnd(time, false) : context.makeValidStart(time, false));
 	}
 
 	/** Undo bookkeeping for task-sheet schedule edits; Duration posts its own edit, so nothing is added for it. */

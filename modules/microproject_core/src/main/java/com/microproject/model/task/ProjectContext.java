@@ -23,8 +23,9 @@ public record ProjectContext(DurationDefaults durationDefaults, LocalTime startT
 			calendar.getWeekStartsOn(), locale, clock);
 	}
 
-	static ProjectContext detached() {
-		CalendarOption option = CalendarOption.getInstance();
+	/** Inputs for a value that belongs to no document: the defaults, never those of the active document. */
+	public static ProjectContext detached() {
+		CalendarOption option = CalendarOption.getDefaultInstance();
 		return capture(option, DurationDefaults.PRODUCT_DEFAULTS.withCalendar(option),
 			Locale.getDefault(), Clock.systemDefaultZone());
 	}

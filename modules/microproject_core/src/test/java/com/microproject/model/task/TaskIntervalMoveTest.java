@@ -33,7 +33,6 @@ import org.junit.jupiter.api.Test;
 
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.resource.ResourcePool;
-import com.microproject.options.CalendarOption;
 import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalIdentity;
 import com.microproject.schedule.IntervalRole;
@@ -53,7 +52,7 @@ class TaskIntervalMoveTest {
 		long requested = calendar.add(start, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requested, requested, new ScheduleInterval(start, start),
-			start, start, true, false, neverConsulted(), calendar);
+			start, start, true, false, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.MILESTONE, plan.kind());
 		assertEquals(requested, plan.start());
@@ -63,7 +62,7 @@ class TaskIntervalMoveTest {
 	@Test
 	void requestingTheCurrentMilestoneStartNeedsNoUpdate() {
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), start, start, new ScheduleInterval(start, start),
-			start, start, true, false, neverConsulted(), calendar);
+			start, start, true, false, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
 	}
@@ -73,7 +72,7 @@ class TaskIntervalMoveTest {
 		long requested = calendar.add(start, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requested, requested, new ScheduleInterval(start, start),
-			start, finish, false, false, neverConsulted(), calendar);
+			start, finish, false, false, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.MILESTONE, plan.kind());
 	}
@@ -84,7 +83,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requestedStart, requestedFinish, bar, start, finish,
-			false, true, neverConsulted(), calendar);
+			false, true, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
 		assertEquals(requestedStart, plan.start());
@@ -94,7 +93,7 @@ class TaskIntervalMoveTest {
 	@Test
 	void anUnassignedLeafRequestedAtItsCurrentSpanNeedsNoUpdate() {
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), start, finish, bar, start, finish, false, true,
-			neverConsulted(), calendar);
+			neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
 	}
@@ -104,9 +103,9 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(start, -MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, bar, start, finish, false, true,
-			neverConsulted(), calendar);
+			neverConsulted(), calendar, ProjectContext.detached());
 
-		long expectedCollapse = CalendarOption.getInstance().makeValidEnd(requestedFinish, false);
+		long expectedCollapse = ProjectContext.detached().makeValidEnd(requestedFinish, false);
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
 		assertEquals(expectedCollapse, plan.start());
@@ -119,7 +118,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(start, -MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requestedStart, requestedFinish, bar, start, finish,
-			false, true, neverConsulted(), calendar);
+			false, true, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
 		assertEquals(requestedStart, plan.start());
@@ -133,7 +132,7 @@ class TaskIntervalMoveTest {
 		long shift = calendar.compare(requestedStart, start, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(move(), requestedStart, requestedFinish, bar, start, finish,
-			false, false, () -> start, calendar);
+			false, false, () -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.TASK_SHIFT, plan.kind());
 		assertEquals(calendar.add(start, shift, false), plan.start());
@@ -143,7 +142,7 @@ class TaskIntervalMoveTest {
 	@Test
 	void anAssignmentDrivenBarRequestedAtItsCurrentSpanNeedsNoUpdate() {
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, finish, bar, start, finish, false, false,
-			() -> start, calendar);
+			() -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
 	}
@@ -151,7 +150,7 @@ class TaskIntervalMoveTest {
 	@Test
 	void aZeroDurationRequestAtTheCurrentStartCollapsesTheAssignedBar() {
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, start, bar, start, finish, false, false,
-			() -> start, calendar);
+			() -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 		assertEquals(start, plan.start());
@@ -164,7 +163,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(segmentResizeEnd(1), pinnedTaskStart, requestedFinish, bar,
-			pinnedTaskStart, calendar.add(finish, 8L * MILLIS_IN_HOUR, false), false, true, true, neverConsulted(), calendar);
+			pinnedTaskStart, calendar.add(finish, 8L * MILLIS_IN_HOUR, false), false, true, true, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.SEGMENT_DRAG, plan.kind());
 		assertEquals(start, plan.start(), "the segment keeps its own start, not the pinned task start");
@@ -176,7 +175,7 @@ class TaskIntervalMoveTest {
 		long requestedStart = calendar.add(start, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeStartOf(IntervalIdentity.of(1, 3)), requestedStart, finish,
-			bar, start, finish, false, true, true, neverConsulted(), calendar);
+			bar, start, finish, false, true, true, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.SEGMENT_DRAG, plan.kind());
 		assertEquals(requestedStart, plan.start());
@@ -189,7 +188,7 @@ class TaskIntervalMoveTest {
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(IntervalDragRequest.move(IntervalIdentity.of(1, 3)),
 			requestedStart, calendar.add(finish, 100L * MILLIS_IN_HOUR, false), bar, start, finish, false, true, true,
-			neverConsulted(), calendar);
+			neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.SEGMENT_DRAG, plan.kind());
 		assertEquals(requestedStart, plan.start());
@@ -201,7 +200,7 @@ class TaskIntervalMoveTest {
 		long beforeSegment = calendar.add(start, -MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(segmentResizeEnd(1), start, beforeSegment, bar, start, finish,
-			false, true, true, neverConsulted(), calendar);
+			false, true, true, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.NO_CHANGE, plan.kind());
 	}
@@ -211,7 +210,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, bar, start, finish, false,
-			true, true, neverConsulted(), calendar);
+			true, true, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
 		assertEquals(start, plan.start());
@@ -223,7 +222,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(segmentResizeEnd(0), start, requestedFinish, bar, start, finish,
-			false, true, false, neverConsulted(), calendar);
+			false, true, false, neverConsulted(), calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.LEAF_SCHEDULE, plan.kind());
 	}
@@ -250,7 +249,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), requestedStart, requestedFinish, bar, start,
-			finish, false, false, () -> start, calendar);
+			finish, false, false, () -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 		assertEquals(start, plan.start(), "finish resize must not apply the conflicting requested start");
@@ -263,7 +262,7 @@ class TaskIntervalMoveTest {
 		long shift = calendar.compare(requestedStart, start, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeStartOf(IntervalIdentity.of(0, 2)), requestedStart,
-			finish, bar, start, finish, false, false, () -> start, calendar);
+			finish, bar, start, finish, false, false, () -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.TASK_SHIFT, plan.kind());
 		assertEquals(calendar.add(start, shift, false), plan.start());
@@ -276,7 +275,7 @@ class TaskIntervalMoveTest {
 		long requestedStart = calendar.add(laterStart, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeStartOf(new IntervalIdentity(1, IntervalRole.LAST)),
-			requestedStart, calendar.add(finish, MILLIS_IN_HOUR, false), later, start, finish, false, false, () -> start, calendar);
+			requestedStart, calendar.add(finish, MILLIS_IN_HOUR, false), later, start, finish, false, false, () -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 	}
@@ -290,7 +289,7 @@ class TaskIntervalMoveTest {
 		// The Gantt pins the start side of an end drag to the task start, not to the dragged bar's start.
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(
 			IntervalDragRequest.resize(IntervalDragRequest.Operation.RESIZE_END, new IntervalIdentity(1, IntervalRole.LAST)),
-			start, requestedFinish, later, start, finish, false, false, () -> start, calendar);
+			start, requestedFinish, later, start, finish, false, false, () -> start, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 		assertEquals(laterStart, plan.start(), "only the finish changes, so the dragged bar keeps its start");
@@ -304,7 +303,7 @@ class TaskIntervalMoveTest {
 		long requestedFinish = calendar.add(finish, MILLIS_IN_HOUR, false);
 
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(resizeEnd(), start, requestedFinish, delayedBar, start, finish,
-			false, false, () -> barStart, calendar);
+			false, false, () -> barStart, calendar, ProjectContext.detached());
 
 		assertEquals(TaskIntervalMove.Kind.ASSIGNMENT_DRAG, plan.kind());
 		assertEquals(barStart, plan.start());

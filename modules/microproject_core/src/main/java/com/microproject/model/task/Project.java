@@ -703,9 +703,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			restoreImportedDurationDefaults(importedDefaults);
 			start = calendarOption.makeValidStart(DateTime.midnightToday(), true);
 		} else if (newDefaults == null) {
-			// Legacy constructors are unchanged.
-			start = CalendarOption.getInstance().makeValidStart(DateTime.midnightToday(), true);
+			// The new document starts at its own default time, not at that of the active document.
 			calendarOption = CalendarOption.getDefaultInstance();
+			start = calendarOption.makeValidStart(DateTime.midnightToday(), true);
 			durationDefaults = DurationDefaults.from(calendarOption, ScheduleOption.getInstance());
 		} else {
 			start = newDefaults.applyClock(DateTime.midnightToday(), true);

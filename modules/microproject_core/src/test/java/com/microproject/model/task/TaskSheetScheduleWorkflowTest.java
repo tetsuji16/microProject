@@ -65,6 +65,38 @@ class TaskSheetScheduleWorkflowTest {
 	}
 
 	@Test
+	void draggedFinishWithoutATimeUsesTheOwnerEvenWhenAnotherDocumentIsActive() {
+		var previous = com.microproject.options.CalendarOption.getInstance();
+		try {
+			Project owner = createProject();
+			Project other = createProject();
+			var settings = com.microproject.options.CalendarOption.getNewInstance();
+			settings.setDefaultEndTime(new java.util.GregorianCalendar(2030, 5, 3, 16, 30));
+			owner.setCalendarOption(settings);
+			var otherSettings = com.microproject.options.CalendarOption.getNewInstance();
+			otherSettings.setDefaultEndTime(new java.util.GregorianCalendar(2030, 5, 3, 15, 0));
+			other.setCalendarOption(otherSettings);
+			long monday = java.time.Instant.parse("2030-06-03T00:00:00Z").toEpochMilli();
+			owner.setStartDate(monday + 8 * 3_600_000L);
+			NormalTask task = owner.createScriptedTask();
+			task.setDuration(3_600_000L);
+			owner.recalculate();
+			Project.activateCalendarOption(other);
+
+			long start = task.getStart();
+			long droppedDay = monday + 2 * 86_400_000L;
+			task.moveInterval(this, start, droppedDay,
+				new com.microproject.schedule.ScheduleInterval(start, task.getEnd()), false,
+				com.microproject.schedule.IntervalDragRequest.resize(
+					com.microproject.schedule.IntervalDragRequest.Operation.RESIZE_END,
+					com.microproject.schedule.IntervalIdentity.of(0, 1)));
+			assertEquals(droppedDay + 990 * 60_000L, task.getEnd());
+		} finally {
+			com.microproject.options.CalendarOption.setInstance(previous);
+		}
+	}
+
+	@Test
 	void finishEditKeepsEnteredWorkingDayWhenAnExactLinkStartsAtFractionalSecond() throws Exception {
 		for (long lagMillis : new long[]{0L, 600L}) {
 			long monday = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();

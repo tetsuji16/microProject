@@ -32,13 +32,12 @@ import javax.swing.ButtonGroup;
 import javax.swing.JComponent;
 import javax.swing.JRadioButton;
 
-import com.microproject.util.DateTime;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.ComponentFactory;
 import com.microproject.ui.dialog.util.ExtDateField;
-import com.microproject.options.CalendarOption;
+import com.microproject.model.task.ProjectContext;
 import com.microproject.i18n.Messages;
 
 /**
@@ -50,8 +49,20 @@ public class UpdateProjectDialogBox extends AbstractDialog {
 		Boolean update = Boolean.TRUE;
 		Boolean progress = Boolean.TRUE;
 		Boolean entireProject = Boolean.TRUE;
-		Date updateDate = new Date(CalendarOption.getInstance().makeValidStart(DateTime.localNow(), true));
-		Date rescheduleDate = new Date(CalendarOption.getInstance().makeValidStart(DateTime.localNow(), true));
+		private final ProjectContext context;
+		Date updateDate;
+		Date rescheduleDate;
+
+		public Form() {
+			this(ProjectContext.detached());
+		}
+
+		/** @param context the default times of the document that is updated */
+		public Form(ProjectContext context) {
+			this.context = context;
+			updateDate = new Date(context.makeValidStart(context.today(), true));
+			rescheduleDate = updateDate;
+		}
 	
 		public Date getActiveDate() {
 			return update.booleanValue() ? updateDate : rescheduleDate;
@@ -205,10 +216,10 @@ public class UpdateProjectDialogBox extends AbstractDialog {
 			if (updateDateValue == null || rescheduleDateValue == null)
 				return false;
 			long d1 = updateDateValue.getTime();
-			d1 = CalendarOption.getInstance().makeValidStart(d1, true);
+			d1 = form.context.makeValidStart(d1, true);
 			form.setUpdateDate(new Date(d1));
 			long d2 = rescheduleDateValue.getTime();
-			d2 = CalendarOption.getInstance().makeValidStart(d2, true);
+			d2 = form.context.makeValidStart(d2, true);
 			form.setRescheduleDate(new Date(d2));
 		}
 		return true;

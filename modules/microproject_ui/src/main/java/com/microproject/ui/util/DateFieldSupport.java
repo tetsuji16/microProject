@@ -31,6 +31,10 @@ import javax.swing.JTable;
 
 import com.microproject.field.Field;
 import com.microproject.field.FieldConverter;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectContext;
+import com.microproject.node.model.NodeModelDataFactory;
 import com.microproject.options.CalendarOption;
 import com.microproject.options.EditOption;
 import com.microproject.util.DateTime;
@@ -53,13 +57,21 @@ public final class DateFieldSupport {
 			CalendarOption.getInstance().isShowTimeInDates());
 	}
 
-	public static Date defaultDateFor(Field field) {
-		long date = DateTime.midnightToday();
+	/** The default times of the document that owns {@code owner}; a pool of several documents has no single one. */
+	public static ProjectContext contextFor(NodeModelDataFactory owner) {
+		if (owner instanceof Project project) return project.context();
+		if (owner instanceof ResourcePool pool && pool.getProjects().size() == 1)
+			return pool.getProjects().get(0).context();
+		return ProjectContext.detached();
+	}
+
+	public static Date defaultDateFor(Field field, ProjectContext context) {
+		long date = context.today();
 		if (field != null) {
 			if (field.isStartValue()) {
-				date = CalendarOption.getInstance().makeValidStart(date, true);
+				date = context.makeValidStart(date, true);
 			} else if (field.isEndValue()) {
-				date = CalendarOption.getInstance().makeValidEnd(date, true);
+				date = context.makeValidEnd(date, true);
 			}
 		}
 		return new Date(date);

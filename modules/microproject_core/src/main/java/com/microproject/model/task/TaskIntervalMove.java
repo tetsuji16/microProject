@@ -26,7 +26,6 @@ package com.microproject.model.task;
 import java.util.function.LongSupplier;
 
 import com.microproject.model.calendar.WorkCalendar;
-import com.microproject.options.CalendarOption;
 import com.microproject.schedule.IntervalDragRequest;
 import com.microproject.schedule.IntervalRole;
 import com.microproject.schedule.ScheduleInterval;
@@ -74,7 +73,7 @@ final class TaskIntervalMove {
 	 * segment's own edge.
 	 */
 	private static Plan planSegment(IntervalDragRequest request, long requestedStart, long requestedEnd,
-			ScheduleInterval oldInterval, WorkCalendar calendar) {
+			ScheduleInterval oldInterval, WorkCalendar calendar, ProjectContext context) {
 		long segmentStart = oldInterval.getStart();
 		long segmentEnd = oldInterval.getEnd();
 		long start = segmentStart;
@@ -85,7 +84,7 @@ final class TaskIntervalMove {
 			end = calendar.add(start, calendar.compare(segmentEnd, segmentStart, false), true);
 		}
 		case RESIZE_START -> start = calendar.adjustInsideCalendar(requestedStart, false);
-		case RESIZE_END -> end = CalendarOption.getInstance().makeValidEnd(requestedEnd, false);
+		case RESIZE_END -> end = context.makeValidEnd(requestedEnd, false);
 		}
 		// An edge dragged across the other edge would delete the segment; keep the drag as no change.
 		if (end <= start || start == segmentStart && end == segmentEnd)
@@ -99,24 +98,25 @@ final class TaskIntervalMove {
 	 */
 	static Plan plan(IntervalDragRequest request, long requestedStart, long requestedEnd, ScheduleInterval oldInterval,
 			long taskStart, long taskEnd, boolean milestone, boolean leafWithoutAssignments,
-			LongSupplier earliestAssignmentStart, WorkCalendar calendar) {
+			LongSupplier earliestAssignmentStart, WorkCalendar calendar, ProjectContext context) {
 		return plan(request, requestedStart, requestedEnd, oldInterval, taskStart, taskEnd, milestone,
-			leafWithoutAssignments, false, earliestAssignmentStart, calendar);
+			leafWithoutAssignments, false, earliestAssignmentStart, calendar, context);
 	}
 
 	/**
 	 * @param splitLeaf true when the task is a leaf without assignments that has work gaps, so the dragged
 	 *                  interval can be one segment of several. The request's interval identity says which
 	 *                  segment; an identity that is a single interval means the drag is on the whole task.
+	 * @param context the owning document's default times, for an end dropped on a day without a time
 	 */
 	static Plan plan(IntervalDragRequest request, long requestedStart, long requestedEnd, ScheduleInterval oldInterval,
 			long taskStart, long taskEnd, boolean milestone, boolean leafWithoutAssignments, boolean splitLeaf,
-			LongSupplier earliestAssignmentStart, WorkCalendar calendar) {
+			LongSupplier earliestAssignmentStart, WorkCalendar calendar, ProjectContext context) {
 		boolean requestedZeroDuration = requestedStart == requestedEnd;
 		boolean requestedCrossedInterval = requestedStart > requestedEnd;
 		boolean endIsMoving = request.operation() == IntervalDragRequest.Operation.RESIZE_END;
 		long start = calendar.adjustInsideCalendar(requestedStart, false);
-		long end = requestedZeroDuration ? start : CalendarOption.getInstance().makeValidEnd(requestedEnd, false);
+		long end = requestedZeroDuration ? start : context.makeValidEnd(requestedEnd, false);
 		if (requestedCrossedInterval) {
 			// The moving edge crossed the fixed one: the interval collapses onto the moving edge.
 			if (endIsMoving) start = end;
@@ -127,7 +127,7 @@ final class TaskIntervalMove {
 			return new Plan(Kind.MILESTONE, start, start);
 		}
 		if (leafWithoutAssignments && splitLeaf && request.interval().role() != IntervalRole.SINGLE)
-			return planSegment(request, requestedStart, requestedEnd, oldInterval, calendar);
+			return planSegment(request, requestedStart, requestedEnd, oldInterval, calendar, context);
 		if (leafWithoutAssignments) {
 			long newStart = start;
 			long newEnd = end;

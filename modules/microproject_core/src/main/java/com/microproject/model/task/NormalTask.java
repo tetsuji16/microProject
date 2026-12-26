@@ -2431,7 +2431,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		long originalStart = getStart();
 		TaskIntervalMove.Plan plan = TaskIntervalMove.plan(request, start, end, oldInterval, getStart(), getEnd(),
 			isMilestone(), !isWbsParent() && !isExternal() && !isSubproject() && !hasRealAssignments(),
-			!taskSplitIntervals.isEmpty(), this::getEarliestAssignmentStart, cal);
+			!taskSplitIntervals.isEmpty(), this::getEarliestAssignmentStart, cal, calculationContext());
 		switch (plan.kind()) {
 			case NO_CHANGE:
 				return;

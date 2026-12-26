@@ -538,7 +538,7 @@ public class DocumentFrame extends NamedFrame implements
 	RibbonCommandResult doUpdateProjectDialog(String commandId) {
 		finishAnyOperations();
 		boolean hasSelectedTasks = hasAtLeastOneTaskSelected();
-		UpdateProjectDialogBox.Form form = new UpdateProjectDialogBox.Form();
+		UpdateProjectDialogBox.Form form = new UpdateProjectDialogBox.Form(project.context());
 		java.util.Date effectiveStatusDate = new java.util.Date(project.getStatusDate());
 		form.setUpdateDate(effectiveStatusDate);
 		form.setRescheduleDate(effectiveStatusDate);
