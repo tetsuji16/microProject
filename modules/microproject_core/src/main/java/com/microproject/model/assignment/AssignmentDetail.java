@@ -1031,7 +1031,10 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	}
 
 	public long getElapsedDuration() {
-		return Math.round(getEffectiveWorkCalendar().compare(getEnd(), getStart(),true) * CalendarOption.getInstance().getFractionOfDayThatIsWorking());
+		Task owner = getTask();
+		double fraction = owner == null ? CalendarOption.getInstance().getFractionOfDayThatIsWorking()
+			: owner.calculationContext().workingDayFraction();
+		return Math.round(getEffectiveWorkCalendar().compare(getEnd(), getStart(), true) * fraction);
 	}
 	public long getRemainingDuration() {
 		return DateTime.closestDate( (getDuration() * (1.0D - percentComplete)));
