@@ -42,18 +42,26 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.microproject.configuration.Configuration;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
+import com.microproject.field.FieldParseException;
 import com.microproject.i18n.Messages;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.node.Node;
+import com.microproject.node.NodeFactory;
+import com.microproject.node.model.NodeModel;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.views.SearchContext;
+import com.microproject.undo.AllOrNothingEdit;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
@@ -276,6 +284,129 @@ class TaskSheetBulkEditRollbackTest {
 		assertFalse(undo.canUndo(), "one Undo restores the whole paste");
 		undo.redo();
 		assertEquals(pasted, values(project));
+	}
+
+	@Test
+	void aRefusedPasteOverAnInsertedProjectKeepsTheUndoOfThatProject() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController(), childUndo = new DataFactoryUndoController();
+		Project master = createProjectWithWorker(undo, "bulk-rollback-master");
+		Project child = createProjectWithWorker(childUndo, "bulk-rollback-child");
+		List<NormalTask> inserted = tasks(child);
+		inserted.get(1).setPercentComplete(1D);
+		child.recalculate();
+		DefaultSubProj row = new DefaultSubProj(master, child.getUniqueId());
+		Node node = NodeFactory.getInstance().createNode(row);
+		master.connectTask(row);
+		master.addToDefaultOutline(null, node);
+		master.getSubprojectHandler().addSubproject(child, node, true, true);
+		master.recalculate();
+		SpreadSheet sheet = createSheet(master, "bulk-rollback-master-sheet",
+			List.of("Field.id", "Field.name", "Field.percentComplete", "Field.complete"));
+		undo.clear();
+		childUndo.clear();
+		int[] rows = { rowOf(sheet, inserted.get(0)), rowOf(sheet, inserted.get(1)) };
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				select(sheet, rows, column(sheet, "Field.percentComplete"), column(sheet, "Field.complete"));
+				assertFalse(paste(sheet, "50%\tNo\n100%\tNo", true));
+			});
+			assertEquals(List.of(Messages.getString("Message.clearCompleteNeedsProgress")), alerts.errors);
+		}
+		assertEquals(0D, inserted.get(0).getPercentComplete());
+		SpreadSheet childSheet = createSheet(child, "bulk-rollback-child-sheet", List.of("Field.id", "Field.name"));
+		edt(() -> childSheet.setValueAt("New row", 0, column(childSheet, "Field.name")));
+		assertTrue(childUndo.canUndo());
+	}
+
+	@Test
+	void aRefusedPasteThatNamesANewResourceLeavesNoRowInTheResourceSheet() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createProjectWithWorker(undo, "bulk-rollback-new-resource");
+		ResourcePool pool = project.getResourcePool();
+		pool.addProject(project);
+		List<NormalTask> tasks = tasks(project);
+		tasks.get(1).setPercentComplete(1D);
+		project.recalculate();
+		SpreadSheet sheet = createSheet(project, "bulk-rollback-new-resource-tasks",
+			List.of("Field.id", "Field.name", "Field.resourceNames", "Field.complete"));
+		SpreadSheet resources = createResourceSheet(project, "bulk-rollback-resources");
+		List<Resource> before = pool.getResourceList();
+		List<String> shown = shownResources(resources);
+		int[] announced = { 0 };
+		pool.addObjectListener(event -> announced[0]++);
+		int[] rows = { rowOf(sheet, tasks.get(0)), rowOf(sheet, tasks.get(1)) };
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				select(sheet, rows, column(sheet, "Field.resourceNames"), column(sheet, "Field.complete"));
+				assertFalse(paste(sheet, "Brand new\tNo\nWorker\tNo", true));
+			});
+		}
+		assertEquals(before, pool.getResourceList());
+		assertEquals(shown, shownResources(resources));
+		assertEquals(0, announced[0], "a refused paste announces nothing");
+		edt(() -> sheet.setValueAt("Second new", rows[0], column(sheet, "Field.resourceNames")));
+		assertTrue(shownResources(resources).stream().anyMatch(row -> row.endsWith("Second new")), "an accepted name shows");
+	}
+
+	/** Keeping the state of the plan takes time, so it happens once for a paste and not once for each cell. */
+	@Test
+	void aPasteIntoTheResourceSheetIsOneCommandOfTheProject() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createProjectWithWorker(undo, "bulk-rollback-resource-paste");
+		ResourcePool pool = project.getResourcePool();
+		pool.addProject(project);
+		List<ResourceImpl> resources = List.of((ResourceImpl) pool.newResourceInstance(), (ResourceImpl) pool.newResourceInstance());
+		undo.clear();
+		long revision = project.getMutationState().revision();
+		NodeModel outline = pool.getResourceOutline();
+		assertTrue(AllOrNothingEdit.apply(outline, () -> rename(outline, resources, "New name ") && project.getMutationState().revision() == revision));
+		assertEquals(List.of("New name 0", "New name 1"), resources.stream().map(ResourceImpl::getName).toList());
+		assertEquals(revision + 1L, project.getMutationState().revision());
+		undo.undo();
+		assertEquals(List.of("", ""), resources.stream().map(ResourceImpl::getName).toList());
+		assertFalse(undo.canUndo(), "the paste is one step");
+
+		assertFalse(AllOrNothingEdit.apply(outline, () -> !rename(outline, resources, "Refused ")));
+		assertEquals(List.of("", ""), resources.stream().map(ResourceImpl::getName).toList());
+		assertTrue(undo.canRedo(), "a refused paste keeps the step that can be repeated");
+	}
+
+	private static boolean rename(NodeModel outline, List<ResourceImpl> resources, String name) {
+		try {
+			for (int i = 0; i < resources.size(); i++)
+				outline.setFieldValue(Configuration.getFieldFromId("Field.name"), NodeFactory.getInstance().createNode(resources.get(i)),
+					outline, name + i, null, NodeModel.NORMAL);
+			return true;
+		} catch (FieldParseException failure) {
+			throw new AssertionError(failure);
+		}
+	}
+
+	private static SpreadSheet createResourceSheet(Project project, String name) throws Exception {
+		SpreadSheet[] result = new SpreadSheet[1];
+		edt(() -> {
+			SpreadSheet sheet = new SpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.resourceSpreadsheetCategory);
+			NodeModelCache cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createResourceNodeModelCache(project.getResourcePool(), project.getResourceModel()), name, null);
+			SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.resourceSpreadsheetCategory,
+				"Spreadsheet.Resource.entryWorkResources", true);
+			cache.update();
+			result[0] = sheet;
+		});
+		return result[0];
+	}
+
+	private static List<String> shownResources(SpreadSheet sheet) throws Exception {
+		List<String> shown = new ArrayList<>();
+		edt(() -> {
+			SpreadSheetModel rows = (SpreadSheetModel) sheet.getModel();
+			for (int row = 0; row < rows.getRowCount(); row++) {
+				Node node = rows.getNodeForDisplayRow(row);
+				if (node != null && !node.isVoid()) shown.add(String.valueOf(node.getImpl()));
+			}
+		});
+		return shown;
 	}
 
 	private static List<String> savedAndReopened(Project project) throws Exception {

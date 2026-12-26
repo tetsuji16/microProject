@@ -107,6 +107,10 @@ public class DataFactoryUndoController extends UndoController {
 					returnToStep(next, undo);
 					throw failure;
 				}
+				// The calculation that follows can still fail and take the step back.
+				project.beforeRestore(() -> {
+					synchronized (this) { returnToStep(next, undo); }
+				});
 				return true;
 			}
 		});

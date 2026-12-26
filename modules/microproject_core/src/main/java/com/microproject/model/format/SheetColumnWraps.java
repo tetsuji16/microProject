@@ -30,7 +30,7 @@ import java.util.Set;
 import com.microproject.model.task.Project;
 
 /** Native-only body wrapping for the sheets that do not own a project task-column layout. */
-public final class SheetColumnWraps {
+public final class SheetColumnWraps implements com.microproject.transaction.ModelMemento.DocumentContent {
 	public enum View { TASK_USAGE, RESOURCE_SHEET, RESOURCE_USAGE }
 
 	private final Map<View, Set<String>> byView = new EnumMap<>(View.class);
