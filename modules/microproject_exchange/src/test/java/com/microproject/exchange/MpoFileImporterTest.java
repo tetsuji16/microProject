@@ -4612,11 +4612,7 @@ class MpoFileImporterTest {
 		assertMalformedBaselineMetadataPreservesTarget(validationTarget, baselineMapper, fractionalSlotMetadata);
 		tools.jackson.databind.node.ObjectNode invalidCalendarMetadata =
 			(tools.jackson.databind.node.ObjectNode) baselineMetadata.deepCopy();
-		tools.jackson.databind.node.ObjectNode calendarRecord =
-			(tools.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
-				.stream(invalidCalendarMetadata.path("tasks").spliterator(), false)
-				.filter(value -> value.has("fixedCostCalendar")).findFirst().orElseThrow();
-		((tools.jackson.databind.node.ObjectNode) calendarRecord.path("fixedCostCalendar")
+		((tools.jackson.databind.node.ObjectNode) invalidCalendarMetadata.path("calendars").get(0).path("calendar")
 			.path("week").get(0)).remove("defined");
 		assertMalformedBaselineMetadataPreservesTarget(validationTarget, baselineMapper, invalidCalendarMetadata);
 		org.mpxj.ProjectFile mspdi = new org.mpxj.mspdi.MSPDIReader()
@@ -4657,10 +4653,12 @@ class MpoFileImporterTest {
 			.stream(savedProfiles.spliterator(), false)
 			.filter(value -> value.path("profileUid").asLong(-1L) == secondRolledProfile.profileId())
 			.findFirst().orElseThrow();
-		assertTrue(savedFirstProfile.path("calendar").path("exceptions").findValues("start").stream()
+		assertTrue(baselineMetadata.path("calendars").get(savedFirstProfile.path("calendarRef").intValue())
+			.path("calendar").path("exceptions").findValues("start").stream()
 			.anyMatch(value -> value.longValue() == firstCalendarException),
 			"The first contributor keeps its captured calendar exception");
-		assertTrue(savedSecondProfile.path("calendar").path("exceptions").findValues("start").stream()
+		assertTrue(baselineMetadata.path("calendars").get(savedSecondProfile.path("calendarRef").intValue())
+			.path("calendar").path("exceptions").findValues("start").stream()
 			.anyMatch(value -> value.longValue() == secondCalendarException),
 			"The second contributor keeps its captured calendar exception");
 		Project reopened = loadFromBytes(savedArchive);

@@ -55,8 +55,9 @@ class MpoMspdiConsolidationGoldenTest {
 			"561e5ad76006cf3f89c25552b4ef1fe2a6d030bb491dbc22e227cbf628a03744"),
 		Map.entry("mpo:microproject/assignment-leveling-splits.json",
 			"d08651ac0d6ba728e312fd8a690ff3717bde335bf7876fe7f6677eecd5fd6171"),
+		// Version 2 with its calendar table came with #3348.
 		Map.entry("mpo:microproject/baseline-profiles.json",
-			"9de99943b2136eef7bcbd94d6e65b5e8c87b54a2ad7f084c5f632846e168fd90"),
+			"708b270cb6dddae3350084eec9fcf33cad0c71a639abd7bacd9e58143b084340"),
 		Map.entry("mpo:microproject/duration-defaults.json",
 			"3961a41cc313788170008149b48cf631b460842703b4057971a86ee9e99f1566"),
 		// The calendar options entry and the WeekStartDay element of content.xml came with #3217.

@@ -22,12 +22,17 @@ import com.microproject.model.assignment.BaselineAssignmentProfile.Contour;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.TaskSnapshot;
+import com.microproject.model.calendar.WorkingCalendar;
 import static com.microproject.exchange.MpoCalendarJson.*;
 import static com.microproject.exchange.MpoJsonValues.*;
 import static com.microproject.exchange.MpoJsonValues.*;
 import static com.microproject.exchange.MpoCalendarJson.*;
 
-/** Writes and reads the baseline profile sidecar: per-slot assignment profiles, fixed-cost profiles and contours (#2576). */
+/**
+ * Writes and reads the baseline profile sidecar: per-slot assignment profiles, fixed-cost profiles and contours (#2576).
+ * Version 2 stores each distinct calendar once in {@code calendars} and refers to it by id (#3348); version 1
+ * repeats the whole calendar at every use and is still written when there is no baseline.
+ */
 final class MpoBaselineProfilesJson {
 	private static final ObjectMapper JSON = MpoFileImporter.JSON;
 	private static final int MAX_RECORD_COUNT = MpoFileImporter.MAX_RECORD_COUNT;
@@ -40,7 +45,8 @@ final class MpoBaselineProfilesJson {
 		try {
 			JsonNode taskUidMap = MpoFileImporter.readTree(taskIdentities);
 			ObjectNode root = JSON.createObjectNode();
-			root.put("version", 1);
+			root.put("version", 2);
+			CalendarTable calendars = new CalendarTable(root.putArray("calendars"));
 			var tasks = root.putArray("tasks");
 			for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
 				Task task = (Task) iterator.next();
@@ -54,14 +60,19 @@ final class MpoBaselineProfilesJson {
 					taskNode.put("fixedCostAccrual", snapshot.getFixedCostAccrual());
 					com.microproject.model.calendar.WorkCalendar fixedCostCalendar = snapshot.getFixedCostCalendar();
 					if (fixedCostCalendar == null) fixedCostCalendar = task.getEffectiveWorkCalendar();
-					writeCalendar(taskNode.putObject("fixedCostCalendar"), fixedCostCalendar);
+					taskNode.put("fixedCostCalendarRef", calendars.reference(fixedCostCalendar));
 					var profiles = taskNode.putArray("profiles");
 					for (BaselineAssignmentProfile profile : snapshot.captureBaselineProfiles(task, slot))
-						writeBaselineProfile(profiles.addObject(), profile, resourceIdentities);
+						writeBaselineProfile(profiles.addObject(), profile, resourceIdentities, calendars);
 					var fixedCostProfiles = taskNode.putArray("rolledUpFixedCosts");
 					for (TaskSnapshot.FixedCostProfile profile : snapshot.getRolledUpFixedCostProfiles())
-						writeFixedCostProfile(fixedCostProfiles.addObject(), profile);
+						writeFixedCostProfile(fixedCostProfiles.addObject(), profile, calendars);
 				}
+			}
+			if (tasks.isEmpty()) {
+				// Nothing uses the table, so releases that know only version 1 can still open the file.
+				root.put("version", 1);
+				root.remove("calendars");
 			}
 			return MpoFileImporter.jsonBytes(root);
 		} catch (IOException exception) {
@@ -71,8 +82,8 @@ final class MpoBaselineProfilesJson {
 		}
 	}
 
-	static void writeBaselineProfile(ObjectNode node, BaselineAssignmentProfile profile,
-		java.util.Map<Long, Long> resourceIdentities) throws IOException {
+	private static void writeBaselineProfile(ObjectNode node, BaselineAssignmentProfile profile,
+		java.util.Map<Long, Long> resourceIdentities, CalendarTable calendars) throws IOException {
 		Long resourceUid = resourceIdentities.get(Long.valueOf(profile.resourceUniqueId()));
 		if (resourceUid == null) throw new IOException("Missing serialized resource identity for baseline profile");
 		node.put("profileUid", profile.profileId());
@@ -90,16 +101,17 @@ final class MpoBaselineProfilesJson {
 		node.put("overtimeWork", profile.overtimeWork());
 		writeContour(node.putObject("workContour"), profile.workContour());
 		writeContour(node.putObject("costContour"), profile.costContour());
-		writeCalendar(node.putObject("calendar"), profile.calendarCopy());
+		node.put("calendarRef", calendars.reference(profile.calendarCopy()));
 	}
 
-	static void writeFixedCostProfile(ObjectNode node, TaskSnapshot.FixedCostProfile profile) {
+	private static void writeFixedCostProfile(ObjectNode node, TaskSnapshot.FixedCostProfile profile,
+			CalendarTable calendars) {
 		node.put("cost", profile.fixedCost());
 		node.put("accrual", profile.accrualCode());
 		node.put("start", profile.start());
 		node.put("finish", profile.finish());
 		node.put("rawDuration", profile.rawDuration());
-		writeCalendar(node.putObject("calendar"), profile.calendarCopy());
+		node.put("calendarRef", calendars.reference(profile.calendarCopy()));
 	}
 
 	static void writeContour(ObjectNode node, Contour contour) {
@@ -116,8 +128,9 @@ final class MpoBaselineProfilesJson {
 		JsonNode root = MpoFileImporter.readTree(bytes);
 		JsonNode tasks = root.path("tasks");
 		int version = requiredInt(root, "version");
-		if (version != 1 || !tasks.isArray() || tasks.size() > MAX_RECORD_COUNT)
+		if (version != 1 && version != 2 || !tasks.isArray() || tasks.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo baseline profile data");
+		CalendarSource calendars = version == 1 ? new CalendarSource(null) : CalendarSource.read(root.path("calendars"));
 		java.util.ArrayList<BaselineProfilesReplacement> replacements = new java.util.ArrayList<>();
 		java.util.HashSet<String> seenSlots = new java.util.HashSet<>();
 		int profileCount = 0;
@@ -137,10 +150,11 @@ final class MpoBaselineProfilesJson {
 				throw new IOException("Invalid mpo baseline fixed-cost accrual", exception);
 			}
 			Integer fixedCostAccrual = Integer.valueOf(accrualCode);
-			com.microproject.model.calendar.WorkCalendar fixedCostCalendar = taskNode.has("fixedCostCalendar")
-				? readCalendar(taskNode.path("fixedCostCalendar")) : null;
+			com.microproject.model.calendar.WorkCalendar fixedCostCalendar =
+				version == 1 && !taskNode.has("fixedCostCalendar") ? null
+					: calendars.calendar(taskNode, "fixedCostCalendar");
 			java.util.List<TaskSnapshot.FixedCostProfile> rolledUpFixedCosts = taskNode.has("rolledUpFixedCosts")
-				? readFixedCostProfiles(taskNode.path("rolledUpFixedCosts")) : null;
+				? readFixedCostProfiles(taskNode.path("rolledUpFixedCosts"), calendars) : null;
 			if (taskUid <= 0L || slot < 0 || slot >= Snapshottable.CURRENT.intValue())
 				throw new IOException("MPO baseline profile references an invalid task or slot");
 			String slotKey = taskUid + ":" + slot;
@@ -154,7 +168,7 @@ final class MpoBaselineProfilesJson {
 			java.util.HashSet<Long> profileIds = new java.util.HashSet<>();
 			for (JsonNode profileNode : profilesNode) {
 				if (++profileCount > MAX_RECORD_COUNT) throw new IOException("MPO contains too many baseline profiles");
-				BaselineAssignmentProfile profile = readBaselineProfile(profileNode);
+				BaselineAssignmentProfile profile = readBaselineProfile(profileNode, calendars);
 				if (!profileIds.add(Long.valueOf(profile.profileId())))
 					throw new IOException("Duplicate profile identity in mpo baseline slot");
 				Resource resource = project.getResourcePool().findById(profile.resourceUniqueId());
@@ -172,6 +186,7 @@ final class MpoBaselineProfilesJson {
 			replacements.add(new BaselineProfilesReplacement(normalTask, slot, snapshot, assignments,
 				fixedCostAccrual, fixedCostCalendar, rolledUpFixedCosts));
 		}
+		calendars.requireAllUsed();
 		for (BaselineProfilesReplacement replacement : replacements)
 			replacement.snapshot().replaceBaselineRollupAssignments(replacement.task(), replacement.slot(),
 				replacement.assignments());
@@ -185,7 +200,8 @@ final class MpoBaselineProfilesJson {
 				replacement.snapshot().setPreparedRolledUpFixedCostProfiles(replacement.rolledUpFixedCosts());
 	}
 
-	static java.util.List<TaskSnapshot.FixedCostProfile> readFixedCostProfiles(JsonNode node) throws IOException {
+	private static java.util.List<TaskSnapshot.FixedCostProfile> readFixedCostProfiles(JsonNode node,
+			CalendarSource calendars) throws IOException {
 		if (!node.isArray() || node.size() > MAX_RECORD_COUNT)
 			throw new IOException("Invalid mpo rolled-up fixed-cost profiles");
 		java.util.ArrayList<TaskSnapshot.FixedCostProfile> profiles = new java.util.ArrayList<>(node.size());
@@ -197,7 +213,7 @@ final class MpoBaselineProfilesJson {
 			long start = integralLong(profile.path("start"), "start");
 			long finish = integralLong(profile.path("finish"), "finish");
 			long rawDuration = integralLong(profile.path("rawDuration"), "rawDuration");
-			com.microproject.model.calendar.WorkCalendar calendar = readCalendar(profile.path("calendar"));
+			com.microproject.model.calendar.WorkCalendar calendar = calendars.calendar(profile, "calendar");
 			try {
 				profiles.add(new TaskSnapshot.FixedCostProfile(cost.doubleValue(), accrual, start, finish,
 					rawDuration, calendar));
@@ -208,7 +224,8 @@ final class MpoBaselineProfilesJson {
 		return java.util.List.copyOf(profiles);
 	}
 
-	static BaselineAssignmentProfile readBaselineProfile(JsonNode node) throws IOException {
+	private static BaselineAssignmentProfile readBaselineProfile(JsonNode node, CalendarSource calendars)
+			throws IOException {
 		try {
 			return new BaselineAssignmentProfile(requiredNonZeroLong(node, "profileUid"),
 				requiredPositiveLong(node, "resourceUid"), requiredLong(node, "start"), requiredLong(node, "finish"),
@@ -216,7 +233,7 @@ final class MpoBaselineProfilesJson {
 				requiredFiniteDouble(node, "rate"), requiredInt(node, "rateUnit"), requiredInt(node, "requestDemandType"),
 				requiredInt(node, "costRateIndex"), requiredLong(node, "delay"), requiredLong(node, "levelingDelay"),
 				requiredLong(node, "overtimeWork"), readContour(node.path("workContour")),
-				readContour(node.path("costContour")), readCalendar(node.path("calendar")));
+				readContour(node.path("costContour")), calendars.calendar(node, "calendar"));
 		} catch (RuntimeException exception) {
 			throw new IOException("Invalid mpo baseline assignment profile", exception);
 		}
@@ -234,6 +251,73 @@ final class MpoBaselineProfilesJson {
 			buckets.add(new Bucket(integralLong(bucket.path("duration"), "duration"), bucket.path("units").doubleValue()));
 		}
 		return new Contour(type, buckets);
+	}
+
+	/**
+	 * Distinct calendar definitions of one entry. Two calendars share an id only when everything written for
+	 * them is equal; a shared name or hash is not enough, because a JSON node compares its whole content.
+	 */
+	static final class CalendarTable {
+		private final tools.jackson.databind.node.ArrayNode array;
+		private final Map<JsonNode, Integer> ids = new java.util.HashMap<>();
+
+		CalendarTable(tools.jackson.databind.node.ArrayNode array) {
+			this.array = array;
+		}
+
+		int reference(com.microproject.model.calendar.WorkCalendar calendar) {
+			ObjectNode definition = JSON.createObjectNode();
+			writeCalendar(definition, calendar);
+			Integer id = ids.get(definition);
+			if (id == null) {
+				id = Integer.valueOf(ids.size());
+				ids.put(definition, id);
+				ObjectNode item = array.addObject();
+				item.put("id", id.intValue());
+				item.set("calendar", definition);
+			}
+			return id.intValue();
+		}
+	}
+
+	/** Resolves a calendar use: inline in version 1 (no table), by id in version 2. */
+	private static final class CalendarSource {
+		private final Map<Integer, JsonNode> definitions;
+		private final java.util.Set<Integer> used = new java.util.HashSet<>();
+
+		CalendarSource(Map<Integer, JsonNode> definitions) {
+			this.definitions = definitions;
+		}
+
+		static CalendarSource read(JsonNode table) throws IOException {
+			if (!table.isArray() || table.size() > MAX_RECORD_COUNT)
+				throw new IOException("Invalid mpo baseline calendar table");
+			Map<Integer, JsonNode> definitions = new java.util.HashMap<>();
+			java.util.Set<JsonNode> seen = new java.util.HashSet<>();
+			for (JsonNode item : table) {
+				int id = integralInt(item.path("id"), "id");
+				JsonNode definition = item.path("calendar");
+				if (definitions.put(Integer.valueOf(id), definition) != null || !seen.add(definition))
+					throw new IOException("Duplicate mpo baseline calendar id=" + id);
+			}
+			return new CalendarSource(definitions);
+		}
+
+		/** A new calendar for every use, so that the histories stay independent of each other. */
+		WorkingCalendar calendar(JsonNode node, String field) throws IOException {
+			if (definitions == null) return readCalendar(node.path(field));
+			int id = integralInt(node.path(field + "Ref"), field + "Ref");
+			JsonNode definition = definitions.get(Integer.valueOf(id));
+			if (definition == null || node.has(field))
+				throw new IOException("MPO baseline profile references a missing calendar id=" + id);
+			used.add(Integer.valueOf(id));
+			return readCalendar(definition);
+		}
+
+		void requireAllUsed() throws IOException {
+			if (definitions != null && used.size() != definitions.size())
+				throw new IOException("MPO baseline calendar table has an unreferenced calendar");
+		}
 	}
 
 	private record BaselineProfilesReplacement(NormalTask task, int slot, TaskSnapshot snapshot,

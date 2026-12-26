@@ -42,6 +42,13 @@ MPOF is the open, ODF-style project container for microProject.
 - `microproject/task-text-styles.json` — per-task font family, size, color, and style flags
 - `microproject/task-schedules.json` — project/task calendar definitions and schedule fallback snapshots
 - `microproject/baseline-profiles.json` — baseline task/assignment profiles and fixed-cost calendars
+  Version 2 lists every distinct calendar once, as `calendars: [{"id": <int>, "calendar": {...}}]`, and the
+  uses refer to it: `fixedCostCalendarRef` of a task slot, and `calendarRef` of a profile and of a rolled-up
+  fixed cost. Calendars share an id only when their whole definitions are equal; a name alone never merges
+  them. Reading refuses a duplicate id or definition, a reference to a missing id, an inline calendar next to
+  a reference and an unreferenced definition. Version 1, which repeats the whole definition at every use,
+  remains readable and is still written for a project without baselines, so that earlier releases can open it.
+  Releases that know only version 1 refuse to open a file with a version 2 entry.
 - `microproject/assignment-leveling-splits.json` — generated assignment split ownership and source-contour provenance
 - `ccpm/history.jsonl` — persisted CCPM status observations and audit retractions, one JSON object per line.
   Observation entries use `kind="observation"` and stable `id`; retractions use

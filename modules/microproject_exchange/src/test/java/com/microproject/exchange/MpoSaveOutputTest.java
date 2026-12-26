@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.zip.ZipFile;
@@ -19,9 +20,13 @@ import org.junit.jupiter.api.io.TempDir;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.testsupport.OpenedProjectContext;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
 /**
  * Issue #3286: making the save faster must not change what it writes. The fixture was saved by the code
  * before the change: the input was itself opened and saved by it, and the expected file is its save of the input.
+ * Both hold version 1 baseline profiles; what is written now is version 2 (#3348) and must expand to the same.
  */
 class MpoSaveOutputTest {
 	private static final Path INPUT = Path.of("testdata", "save-output-3286-input.mpo");
@@ -44,7 +49,30 @@ class MpoSaveOutputTest {
 		Map<String, String> expected = contents(EXPECTED);
 		Map<String, String> actual = contents(saved);
 		assertEquals(expected.keySet(), actual.keySet());
-		for (var entry : expected.entrySet()) assertEquals(entry.getValue(), actual.get(entry.getKey()), entry.getKey());
+		for (var entry : expected.entrySet()) {
+			if (entry.getKey().equals(MpoFileImporter.BASELINE_PROFILES_ENTRY))
+				assertEquals(MpoFileImporter.JSON.readTree(entry.getValue()), asVersion1(actual.get(entry.getKey())));
+			else assertEquals(entry.getValue(), actual.get(entry.getKey()), entry.getKey());
+		}
+	}
+
+	/** Puts every referenced calendar back where version 1 repeats it. */
+	private static JsonNode asVersion1(String version2) throws Exception {
+		ObjectNode root = (ObjectNode) MpoFileImporter.JSON.readTree(version2);
+		assertEquals(2, root.path("version").intValue());
+		var definitions = new HashMap<Integer, JsonNode>();
+		for (JsonNode item : root.remove("calendars")) definitions.put(item.path("id").intValue(), item.path("calendar"));
+		root.put("version", 1);
+		for (JsonNode task : root.path("tasks")) {
+			inline((ObjectNode) task, "fixedCostCalendar", definitions);
+			for (JsonNode profile : task.path("profiles")) inline((ObjectNode) profile, "calendar", definitions);
+			for (JsonNode cost : task.path("rolledUpFixedCosts")) inline((ObjectNode) cost, "calendar", definitions);
+		}
+		return root;
+	}
+
+	private static void inline(ObjectNode node, String field, Map<Integer, JsonNode> definitions) {
+		node.set(field, definitions.get(node.remove(field + "Ref").intValue()));
 	}
 
 	/** Every entry except those that name the moment of saving, with the XML save stamps removed. */
