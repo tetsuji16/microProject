@@ -81,3 +81,24 @@ uses the same lookup and resource bundles.
 
 Gate: `ui.util` must not refer to `ui.dialog`. The shared `ui.i18n` package
 must not refer to either. This cuts one reciprocal edge, not every UI cycle.
+
+## microproject_ui: shared utilities and theme
+
+Measured by imports in `master 42114c945`: 58 packages, 46 of them in one
+strongly connected component. `ui.util` (224 incoming imports) and `ui.theme`
+were in it only because of the edges below. After the cuts the component has
+42 packages; `ui.util`, `ui.theme`, `ui.view.collaboration` and
+`ui.ribbon.backstage` left it.
+
+| From | To | Count | Decision |
+|---|---|---|---|
+| `util` | `frame` | 4 | **Cut.** `DesktopBrowserLauncher`, `SwingAlertPresenter` and `SwingJobQueueUiProvider` ask `GraphicManager` for the current window or document and are registered by `frame.StartupFactory` only. They moved to `ui.frame`, with the package-private `SwingJobProgressMonitor`. |
+| `theme` | `view` | 1 | **Cut.** `ThemeManager` cleared the icon cache. `view.IconManager` now compares `ThemeManager.getThemeRevision()` and drops the icons of the previous theme itself. |
+| `util` | `theme` | 4 | Keep for now. `FlatLafSupport`, `FlatUiSupport` and `FlatUiTheme` read the theme tokens. |
+| `theme` | `util` | 7 | Keep for now. The theme installs the look and feel through `FlatLafSupport` and `FlatUiSupport`. Decide where the color tokens live before cutting one side. |
+
+The other 42 packages need their own decisions: `ui.frame`, `ui.dialog` and
+the `ui.view.*` packages refer to each other in both directions.
+
+Gate: `ui.util` must not refer to `ui.dialog`, `ui.frame` or `ui.view`, and
+`ui.theme` must not refer to `ui.frame` or `ui.view`.

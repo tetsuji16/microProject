@@ -46,7 +46,6 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.TestAwait;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
@@ -177,7 +176,7 @@ class SaveAsOpenDocumentTargetGuiAcceptanceTest {
 		boolean wasClient = Environment.isClientSide();
 		Environment.setClientSide(true);
 		var previousQueueProvider = com.microproject.job.JobQueueUiServices.getProvider();
-		com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
+		com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.frame.SwingJobQueueUiProvider());
 		try {
 			Path original = folder.resolve("original-a.mpo");
 			Path output = folder.resolve("second-b.mpo");

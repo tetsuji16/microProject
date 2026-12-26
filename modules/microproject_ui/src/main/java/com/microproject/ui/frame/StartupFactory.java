@@ -40,10 +40,7 @@ import javax.swing.SwingUtilities;
 
 
 import com.microproject.ui.dialog.UpdateChecker;
-import com.microproject.ui.util.DesktopBrowserLauncher;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.util.SwingUiDispatcher;
-import com.microproject.ui.util.SwingJobQueueUiProvider;
 import com.microproject.ui.theme.LafManagerImpl;
 import com.microproject.session.SessionFactory;
 import com.microproject.util.Alert;

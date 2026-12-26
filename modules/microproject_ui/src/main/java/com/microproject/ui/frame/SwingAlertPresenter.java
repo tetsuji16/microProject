@@ -3,7 +3,7 @@
  *
  * Copyright (c) 2026 microProject
  ******************************************************************************/
-package com.microproject.ui.util;
+package com.microproject.ui.frame;
 
 import java.awt.Component;
 import java.awt.Dimension;
@@ -19,10 +19,10 @@ import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
-import com.microproject.ui.frame.GraphicManager;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
+import com.microproject.ui.util.PopupDialogSupport;
 
 /** Swing implementation for user alerts requested across application layers. */
 public final class SwingAlertPresenter implements AlertPresenter {

@@ -55,6 +55,7 @@ import javax.swing.UIManager;
 
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.microproject.util.ClassLoaderUtils;
+import com.microproject.ui.theme.ThemeManager;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
 
@@ -89,9 +90,21 @@ public class IconManager {
 	private static final Map<String, Set<Integer>> SUNKEN_COLOURS = new ConcurrentHashMap<>(64);
 	private static final Map<String, Integer> MONOCHROME_INKS = new ConcurrentHashMap<>(256);
 
-	/** Drops cached icons so theme-dependent rendering is rebuilt after a theme switch. */
+	/** The theme the cached icons were drawn for, see {@link ThemeManager#getThemeRevision()}. */
+	private static int cachedThemeRevision;
+
+	/** Icons are drawn for one theme; the first request after a switch starts over. */
+	private static void dropIconsOfPreviousTheme() {
+		synchronized (icons) {
+			if (cachedThemeRevision != ThemeManager.getThemeRevision())
+				clearCaches();
+		}
+	}
+
+	/** Drops cached icons so theme-dependent rendering is rebuilt. */
 	public static void clearCaches() {
 		synchronized (icons) {
+			cachedThemeRevision = ThemeManager.getThemeRevision();
 			icons.clear();
 		}
 		ribbonIcons.clear();
@@ -99,6 +112,7 @@ public class IconManager {
 	}
 
 	public static int cachedIconCount() {
+		dropIconsOfPreviousTheme();
 		synchronized (icons) {
 			return icons.size() + ribbonIcons.size();
 		}
@@ -292,6 +306,7 @@ public class IconManager {
 	}
 	
 	public static ImageIcon getIcon(String key) {
+		dropIconsOfPreviousTheme();
 		ImageIcon icon = icons.get(key);
 		if (icon == null) {
 			String iconName = getIconName(key);
@@ -367,6 +382,7 @@ public class IconManager {
 		return getRibbonIcon(key,48,48);
 	}
 	public static ImageIcon getRibbonIcon(String name, int width , int height) {
+		dropIconsOfPreviousTheme();
 		if (name == null || width <= 0 || height <= 0)
 			return null;
 		String iconName = getConfiguredIconName(name);

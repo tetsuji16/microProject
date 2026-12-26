@@ -50,7 +50,7 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
-import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.frame.SwingAlertPresenter;
 
 /**
  * Opens the Resource Information dialog on a resource whose availability or A cost-rate

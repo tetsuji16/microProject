@@ -44,7 +44,7 @@ import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.SubProj;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.undo.DataFactoryUndoController;
-import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.frame.SwingAlertPresenter;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 

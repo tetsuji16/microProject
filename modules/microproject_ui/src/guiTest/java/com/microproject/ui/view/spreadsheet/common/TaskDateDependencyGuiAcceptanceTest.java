@@ -70,7 +70,7 @@ import com.microproject.model.task.Project;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.undo.DataFactoryUndoController;
-import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.frame.SwingAlertPresenter;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 import com.microproject.util.DateTime;

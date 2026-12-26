@@ -55,7 +55,6 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;

@@ -43,7 +43,6 @@ import com.microproject.port.SessionImporterRegistry;
 import com.microproject.session.LocalSession;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.TestAwait;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;

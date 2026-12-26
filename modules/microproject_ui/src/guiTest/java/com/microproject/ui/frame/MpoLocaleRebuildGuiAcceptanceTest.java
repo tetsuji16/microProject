@@ -63,7 +63,6 @@ import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.testsupport.TestAwait;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;

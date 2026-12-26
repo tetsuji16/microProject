@@ -41,7 +41,6 @@ import com.microproject.options.CalendarOption;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;

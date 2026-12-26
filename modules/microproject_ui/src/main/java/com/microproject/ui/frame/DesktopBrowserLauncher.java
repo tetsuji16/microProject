@@ -21,7 +21,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.ui.util;
+package com.microproject.ui.frame;
 
 import java.awt.Desktop;
 import java.awt.GraphicsEnvironment;
@@ -37,8 +37,6 @@ import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import com.microproject.ui.frame.DocumentFrame;
-import com.microproject.ui.frame.GraphicManager;
 import com.microproject.i18n.Messages;
 import com.microproject.util.BrowserControl.BrowserLauncher;
 import com.microproject.util.ExternalLinkPolicy;

@@ -137,7 +137,7 @@ class RibbonCtrlF1GuiAcceptanceTest {
 			org.junit.jupiter.api.Assertions.assertEquals(column, sheet.getSelectedColumn());
 			org.junit.jupiter.api.Assertions.assertSame(project, manager.getCurrentFrame().getProject());
 		} finally {
-			com.microproject.util.BrowserControl.setBrowserLauncher(new com.microproject.ui.util.DesktopBrowserLauncher());
+			com.microproject.util.BrowserControl.setBrowserLauncher(new com.microproject.ui.frame.DesktopBrowserLauncher());
 		}
 	}
 

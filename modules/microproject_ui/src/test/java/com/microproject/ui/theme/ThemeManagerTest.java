@@ -92,6 +92,18 @@ class ThemeManagerTest {
 	}
 
 	@Test
+	void iconsAreRedrawnAfterASwitchAndKeptWithinOneTheme() {
+		ThemeManager.applyTheme(false);
+		var light = IconManager.getRibbonIcon("ribbon.print", 32, 32);
+		assertTrue(light != null && light == IconManager.getRibbonIcon("ribbon.print", 32, 32));
+
+		ThemeManager.applyTheme(true);
+		var dark = IconManager.getRibbonIcon("ribbon.print", 32, 32);
+		assertTrue(dark != light, "an icon drawn for the previous theme must not be reused");
+		assertTrue(dark == IconManager.getRibbonIcon("ribbon.print", 32, 32));
+	}
+
+	@Test
 	void listenersFireOncePerSwitchUntilRemoved() {
 		AtomicInteger calls = new AtomicInteger();
 		Runnable listener = calls::incrementAndGet;

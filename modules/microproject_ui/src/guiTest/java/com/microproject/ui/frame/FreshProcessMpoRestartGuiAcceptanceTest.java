@@ -59,7 +59,6 @@ import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.util.UiServices;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.i18n.Messages;
 import com.microproject.util.UiDispatch;

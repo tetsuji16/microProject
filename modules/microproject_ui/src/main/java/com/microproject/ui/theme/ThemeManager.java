@@ -37,7 +37,6 @@ import java.util.logging.Logger;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.FlatUiSupport;
 
@@ -53,7 +52,7 @@ import com.microproject.ui.util.FlatUiSupport;
 public final class ThemeManager {
 	private static final Logger logger = Logger.getLogger(ThemeManager.class.getName());
 	private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
-	private static int themeRevision;
+	private static volatile int themeRevision;
 	/** Whether the dark theme was the last one applied to a view that can be shown again later. */
 	private static final String APPLIED_DARK_PROPERTY = "MicroProject.appliedDarkTheme";
 
@@ -151,9 +150,9 @@ public final class ThemeManager {
 	}
 
 	private static void doApply(boolean dark) {
-		themeRevision++;
 		FlatLafSupport.reapplyLookAndFeel(dark);
-		IconManager.clearCaches();
+		// Caches that compare the revision must see it only once the new colours are in place.
+		themeRevision++;
 		FlatUiSupport.updateAllWindowTrees();
 		Window[] windows = Window.getWindows();
 		for (Window window : windows)
