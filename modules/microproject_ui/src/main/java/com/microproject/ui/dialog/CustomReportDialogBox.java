@@ -28,10 +28,7 @@ import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
 import java.awt.GridLayout;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -90,6 +87,8 @@ import com.microproject.util.UiServices;
 import com.microproject.ui.dialog.ReportPresetChoices.Filter;
 import com.microproject.ui.dialog.ReportPresetChoices.Group;
 import com.microproject.ui.help.HelpUtil;
+import com.microproject.application.ReportWorkflow;
+import com.microproject.reports.model.CustomReportGenerator;
 import com.microproject.reports.model.ReportCsvWriter;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.render.ReportPrintable;
@@ -150,6 +149,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private final ChartPanel chartPreview = new ChartPanel(null);
 	private final JLabel summary = new JLabel(" ");
 	private ReportTemplate selectedTemplate = ReportTemplate.TABLE;
+	private final ReportWorkflow<ReportModel> reports = new ReportWorkflow<>(ReportCsvWriter::writeCustom);
 	private ReportModel reportModel;
 
 	public CustomReportDialogBox(Frame owner, Project project) {
@@ -285,6 +285,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private ReportModel generate() {
 		List<Field> selected = columns.getSelectedValuesList();
 		if (selected.isEmpty()) {
+			reports.clear();
 			reportModel = null;
 			previewModel.setDataVector(new Object[0][0], new Object[0]);
 			chartPreview.setChart(null);
@@ -295,39 +296,14 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		List<Task> tasks = filteredTasks(); Field sortField = (Field) sort.getSelectedItem();
 		if (sortField != null) tasks.sort(Comparator.comparing(task -> safeText(sortField, task), String.CASE_INSENSITIVE_ORDER));
 		Group grouping = (Group) group.getSelectedItem();
-		boolean grouped = grouping != Group.NONE;
-		List<String> names = new ArrayList<>(selected.size() + (grouped ? 1 : 0)); if (grouped) names.add(t("report.groupColumn")); selected.forEach(field -> names.add(field.getName()));
-		previewModel.setDataVector(new Object[0][0], names.toArray());
-		List<List<Object>> reportRows = new ArrayList<>();
-		List<Object> groupKeys = new ArrayList<>();
-		TaskAggregation aggregation = aggregateTasks(tasks);
-		double totalCost = aggregation.summaryOwnFixedCost(); long totalWork = 0L;
-		for (Task task : tasks) {
-			String groupLabel = grouped ? groupValue(grouping, task) : null;
-			List<Object> row = new ArrayList<>(selected.size() + (grouped ? 1 : 0)); if (grouped) row.add(groupLabel);
-			for (Field field : selected) row.add(safeText(field, task));
-			previewModel.addRow(row.toArray());
-			reportRows.add(new ArrayList<>(row));
-			groupKeys.add(groupLabel);
-		}
-		for (Task task : aggregation.tasks()) {
-			if (task instanceof com.microproject.model.task.NormalTask normal) {
-				totalCost += normal.getCost(null);
-				totalWork += normal.getWork(null);
-			}
-		}
-		List<Field> reportColumns = new ArrayList<>();
-		if (grouped) {
-			Field groupField = new Field();
-			groupField.setName(t("report.groupColumn"));
-			reportColumns.add(groupField);
-		}
-		reportColumns.addAll(selected);
-		int[] widths = reportColumns.stream().mapToInt(field -> Math.max(60, field.getColumnWidth())).toArray();
-		ReportModel generated = new ReportModel(t("report.title"), reportColumns, reportRows, widths,
-			grouped ? 0 : -1, groupKeys, project.getName(), false, false, false);
+		var result = reports.generate(() -> CustomReportGenerator.generate(t("report.title"),
+				project.getName(), selected, tasks, grouping == Group.NONE ? null : t("report.groupColumn"),
+				task -> groupValue(grouping, task), this::safeText), CustomReportGenerator.Result::model);
+		ReportModel generated = result.model();
 		reportModel = generated;
-		summary.setText(summaryText(tasks.size(), totalCost, totalWork, project.getDurationDefaults()));
+		previewModel.setDataVector(generated.rows().stream().map(List::toArray).toArray(Object[][]::new),
+				generated.displayLabels().toArray());
+		summary.setText(summaryText(generated.rows().size(), result.totalCost(), result.totalWork(), project.getDurationDefaults()));
 		if (selectedTemplate == ReportTemplate.CHART) {
 			chartPreview.setChart(createWorkChart(tasks));
 			showChartPreview();
@@ -362,7 +338,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		double work = 0D;
 		double actualWork = 0D;
 		double remainingWork = 0D;
-		for (Task task : aggregateTasks(tasks).tasks()) {
+		for (Task task : CustomReportGenerator.aggregateTasks(tasks).tasks()) {
 			if (task instanceof com.microproject.model.task.NormalTask normal) {
 				work += hours(normal.getWork(null));
 				actualWork += hours(normal.getActualWork(null));
@@ -376,31 +352,6 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 			PlotOrientation.VERTICAL, true, true, false));
 	}
 
-	static TaskAggregation aggregateTasks(List<? extends Task> visibleTasks) {
-		List<Task> included = new ArrayList<>(visibleTasks.size());
-		java.util.Set<Task> visible = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-		visible.addAll(visibleTasks);
-		double summaryOwnFixedCost = 0D;
-		for (Task task : visibleTasks) {
-			if (task instanceof com.microproject.model.task.NormalTask normal && task.isSummary()
-					&& !normal.hasRealAssignments() && hasVisibleDescendant(task, visible)) {
-				summaryOwnFixedCost += normal.getFixedCost(null);
-			} else {
-				included.add(task);
-			}
-		}
-		return new TaskAggregation(List.copyOf(included), summaryOwnFixedCost);
-	}
-
-	private static boolean hasVisibleDescendant(Task summary, java.util.Set<Task> visibleTasks) {
-		for (Task candidate : visibleTasks) {
-			for (Task parent = candidate.getWbsParentTask(); parent != null; parent = parent.getWbsParentTask())
-				if (parent == summary) return true;
-		}
-		return false;
-	}
-
-	record TaskAggregation(List<Task> tasks, double summaryOwnFixedCost) { }
 
 	/**
 	 * Shows the current and saved-baseline schedules on a common time line, just as
@@ -600,9 +551,9 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
 			new UiServices.FileChooserOptions(true, "project-report.csv", "Export custom report", "CSV (*.csv)", "csv"), this);
 		if (selectedFile == null) return;
-		try (OutputStream out = Files.newOutputStream(Path.of(selectedFile))) {
+		try {
 			// The chooser can enter a nested event loop and refresh the preview.
-			ReportCsvWriter.write(snapshot.displayLabels(), snapshot.rows(), out);
+			reports.exportSnapshot(selectedFile, snapshot);
 		}
 		catch (Exception error) { Alert.error(t("report.exportError") + " " + error.getMessage()); }
 	}

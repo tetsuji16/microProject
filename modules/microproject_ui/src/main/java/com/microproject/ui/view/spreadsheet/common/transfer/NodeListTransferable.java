@@ -65,7 +65,6 @@ import com.microproject.options.EditOption;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
-import com.microproject.undo.UndoController;
 
 
 
@@ -317,6 +316,7 @@ public class NodeListTransferable implements Transferable {
 		SheetCellResolver resolver=SheetCellResolver.of(spreadsheet);
 		if (resolver==null)
 			return PASTE_FAILED;
+		spreadsheet.setPasteRefusal(null);
 		return command.test(resolver,values)?PASTE_APPLIED:PASTE_FAILED;
 	}
 
@@ -328,25 +328,24 @@ public class NodeListTransferable implements Transferable {
 		return values;
 	}
 
-	/** One Undo unit for the real write, with rounding on; the validation pass before it never writes. */
+	/** Rounding for the real write; the validation pass before it never writes. */
 	private static PasteValuesCommand.Host pasteHost(SpreadSheet spreadsheet){
-		CommonSpreadSheetModel model=(CommonSpreadSheetModel)spreadsheet.getModel();
-		FieldContext fieldContext=model.getFieldContext();
+		FieldContext fieldContext=((CommonSpreadSheetModel)spreadsheet.getModel()).getFieldContext();
 		return new PasteValuesCommand.Host(){
 			@Override
 			public boolean applying(BooleanSupplier pass){
 				boolean round=fieldContext.isRound();
 				fieldContext.setRound(true);
-				UndoController undoController = model.getCache().getModel().getUndoController();
-				if (undoController != null)
-					undoController.beginUpdate();
 				try {
 					return pass.getAsBoolean();
 				} finally {
-					if (undoController != null)
-						undoController.endUpdate();
 					fieldContext.setRound(round);
 				}
+			}
+
+			@Override
+			public void refused(Exception reason){
+				spreadsheet.setPasteRefusal(reason);
 			}
 		};
 	}

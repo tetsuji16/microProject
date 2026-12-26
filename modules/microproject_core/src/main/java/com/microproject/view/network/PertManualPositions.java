@@ -31,7 +31,7 @@ import java.util.Map;
  * This is stored in the Project's transient document state and serialized via MPO sidecar.
  * Not serialized via Java serialization (POD format) - manual positions are only persisted in MPO.
  */
-public class PertManualPositions {
+public class PertManualPositions implements com.microproject.transaction.ModelMemento.DocumentContent {
 	/** Presentation-independent logical coordinates, measured at 100% zoom. */
 	public record Position(double x, double y) { }
 

@@ -424,6 +424,9 @@ final class DocumentViewHost implements MenuActionConstants {
 			else
 				frame.refreshTaskFormSelection();
 		}
+		// The new upper view raises no selection event for a chart that stayed open below it.
+		if (frame.activeBottomView instanceof ChartView chart)
+			pushCurrentSelectionToBottomView(chart);
 
 		frame.toggleMinWidth();
 		frame.lastTopButton = viewName;

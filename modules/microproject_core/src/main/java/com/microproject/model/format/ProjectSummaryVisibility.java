@@ -12,7 +12,7 @@ import com.microproject.model.task.Project;
 import com.microproject.transaction.ProjectMutationState;
 
 /** Document-owned display settings, never part of the scheduling or Undo model. */
-public final class ProjectSummaryVisibility {
+public final class ProjectSummaryVisibility implements com.microproject.transaction.ModelMemento.DocumentContent {
 	public enum View { GANTT, TASK_SHEET, TASK_USAGE }
 
 	private final Map<View, Boolean> values = new EnumMap<>(View.class);

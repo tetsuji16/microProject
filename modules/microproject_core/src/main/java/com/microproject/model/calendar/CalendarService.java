@@ -497,7 +497,7 @@ public class CalendarService {
 					if (failure == null) failure = current;
 					else failure.addSuppressed(current);
 				}
-				ProjectMutationState.publishAfterAllScopes(() -> editSupport.completePublication(group));
+				ProjectMutationState.publishAfterAllScopes(() -> editSupport.completePublication(group), () -> editSupport.withdraw(group));
 			}
 		}
 		if (failure instanceof Error error) throw error;

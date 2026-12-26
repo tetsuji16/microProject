@@ -127,8 +127,14 @@ public abstract class CommonTransformFactory extends CommonTransform{
 	            sub.add(((CommonTransformFactory) subTransform).getTransform());
 	        t.setSubTransforms(sub);
 	    }
-	    t.setParameters(getParameters());
-	    t.setParametersMap(getParametersMap());
+	    if (getParameters() != null) {
+	        for (TransformParameter configured : getParameters()) {
+	            TransformParameter own = new TransformParameter();
+	            own.setId(configured.getId());
+	            own.setValue(configured.getValue());
+	            t.addParameter(own);
+	        }
+	    }
 	}
 	
 	

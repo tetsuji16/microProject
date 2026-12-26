@@ -1,8 +1,8 @@
 # Model transaction slice
 
 Status: implemented on the current checkout, 2026-10-12. This is a bounded
-rollback slice for the existing `UpdateProjectCommand`; it does not close
-architecture issues #403, #408, #409, #410, or #411.
+rollback slice for the existing `UpdateProjectCommand`. The architecture issues
+#403 and #408 to #411 were completed on 2026-12-26; see the end of this page.
 
 `ModelTransaction` in `microproject_core` provides a caller-serialized
 `validate → authorize → capture → apply → schedule → invariant → commit`
@@ -141,14 +141,29 @@ remains pending rather than inferred from these module tests.
     restores its own failure and uses the capture for a failure of the calculation after it.
   - **Undo and Redo.** A step that fails halfway is restored like any other command and stays the next
     step to undo or redo.
-  - **A failed restore.** The project becomes read-only, so it cannot be saved over its file.
+    A failure of the calculation after a step puts the history back as well (#3409).
+  - **Other projects.** The resource pool and every project that the edit reaches join the capture. An
+    Undo group that was reserved for a refused edit is withdrawn, so the Undo of an inserted project or of
+    a project with a shared calendar stays usable (#3409).
+  - **Content of the document outside the model.** State that is saved with the document but is not part of
+    the model, such as Gantt drawings, implements `ModelMemento.DocumentContent` and is captured too (#3409).
+  - **A failed restore.** The content is uncertain: the project becomes read-only, the user is told, and
+    Save asks for another file instead of replacing the last good one (#3409).
   - A project that is not initialized is not captured: a failed import discards it.
 
   `CommandRollbackTest` runs 15 kinds of edits through a refused later step, a failed calculation and a
   failed Undo and Redo.
-- #411: value-only projections for the renderer were dropped on 2026-12-26. Edits and painting run on the
-  event thread, and the table and the Gantt install one revision together (#409), so a second copy of the
-  values would add state without removing a failure. What remains is that every view owns its filter, sort
-  and group; see the issue.
-- #403 remains the parent gate and still requires legacy-path removal and
-  independent two-window verification after its child contracts are met.
+- #411: every view owns its filter, sort, group and summary display (2026-12-26). `NodeCacheTransformer`
+  creates the settings with `ViewConfiguration.createLocalView`, and `DocumentFrame.topTransformConfiguration`
+  is the one place that tells the ribbon and the combo boxes which settings the active top view has. Opening
+  or activating a document writes nothing into them, and the ribbon of another window keeps its own label.
+  A filter that keeps a state, such as the dates of Date Range or the selection of the lower Task Usage pane,
+  is an own instance of its view (`TransformList.newTransform`); a printout takes the settings over with
+  `ViewTransformer.showLike` (#3410). The values chosen in a column header are a filter of their own, which
+  narrows the rows that the filters of the view keep (#3418).
+  Value-only projections for the renderer were dropped on 2026-12-26: edits and painting run on the event
+  thread, and the table and the Gantt install one revision together (#409), so a second copy of the values
+  would add state without removing a failure. The shapes of the Gantt belong to the view already.
+- #403: the parent was checked on 2026-12-26 after its children. `TwoDocumentViewStateGuiAcceptanceTest`
+  covers two project windows and several views of one document, `LargeProjectViewGuiAcceptanceTest` a plan
+  of 10,000 tasks and 20,000 links. The measured times and the parts that were not tried are in the issue.

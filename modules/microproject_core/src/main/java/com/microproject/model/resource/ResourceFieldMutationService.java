@@ -48,7 +48,7 @@ public final class ResourceFieldMutationService {
 						} finally {
 							undoActivation.close();
 							ProjectMutationState.publishAfterAllScopes(
-								() -> undoSupport.completePublication(undoGroup));
+								() -> undoSupport.completePublication(undoGroup), () -> undoSupport.withdraw(undoGroup));
 						}
 					}
 				}
@@ -87,27 +87,17 @@ public final class ResourceFieldMutationService {
 		int initialPoolFacts = pool.getObjectEventManager().pendingEventCount();
 		try {
 			runProjectCommands(projects, participants, 0, markApplied, () -> {
-				try {
-					mutation.apply();
-				} catch (FieldParseException | RuntimeException | Error failure) {
-					if (!Objects.deepEquals(before, valueReader.get())) {
-						applied.set(true);
-						markAllApplied(markApplied);
-						refreshResourceIfNeeded(pool, resource, eventSource, initialPoolFacts);
-						recalculate(projects);
-					}
-					throw failure;
-				}
-				boolean changed = !Objects.deepEquals(before, valueReader.get());
-				if (changed) {
-					applied.set(true);
-					markAllApplied(markApplied);
-					refreshResourceIfNeeded(pool, resource, eventSource, initialPoolFacts);
-					recalculate(projects);
-				}
-				return changed;
+				// The state before the write is what a failed calculation goes back to.
+				markAllApplied(markApplied);
+				mutation.apply();
+				if (Objects.deepEquals(before, valueReader.get())) return false;
+				applied.set(true);
+				refreshResourceIfNeeded(pool, resource, eventSource, initialPoolFacts);
+				recalculate(projects);
+				return true;
 			});
-		} catch (FieldParseException failure) {
+		} catch (FieldParseException | RuntimeException | Error failure) {
+			applied.set(false); // the project commands took the edit back
 			throw failure;
 		}
 	}

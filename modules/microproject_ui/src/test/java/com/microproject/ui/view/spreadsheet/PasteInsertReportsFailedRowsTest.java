@@ -94,7 +94,7 @@ class PasteInsertReportsFailedRowsTest {
 				} else if (FILTERED.equals(view)) {
 					ColumnValueFilter filter = new ColumnValueFilter(nameField);
 					filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
-					transform.setHiddenFilter(filter);
+					transform.setColumnFilter(filter);
 				}
 			});
 		SpreadSheet sheet = new SpreadSheet();

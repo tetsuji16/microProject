@@ -35,7 +35,7 @@ import java.util.Objects;
  * survive row reordering and changes to calculated task state, such as becoming
  * critical.</p>
  */
-public final class GanttBarFormatOverrides implements Serializable {
+public final class GanttBarFormatOverrides implements Serializable, com.microproject.transaction.ModelMemento.DocumentContent {
 	private static final long serialVersionUID = 1L;
 
 	public static final String STANDARD_VIEW = "Gantt";

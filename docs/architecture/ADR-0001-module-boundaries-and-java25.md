@@ -38,6 +38,14 @@ shrinking ratchet: a module may depend on a subset of its allowlisted modules,
 so removing a dependency passes, while adding one that is not allowlisted
 fails.
 
+The UI loads exchange providers through core service interfaces at runtime.
+Its main compile classpath must exclude exchange, including transitive paths.
+Tests that construct exchange fixtures use a separate test dependency.
+The UI still compiles against reports for preview models, fonts, printing and
+rendering. File operations and document option creation go through application.
+The architecture check enforces both classpaths and scans production UI sources.
+The packaged import check runs against the installed jars.
+
 ## Consequences
 
 - Module additions or renames must update `settings.gradle.kts`, the README,

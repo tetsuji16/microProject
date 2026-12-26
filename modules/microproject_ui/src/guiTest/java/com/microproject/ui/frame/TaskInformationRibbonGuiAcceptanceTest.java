@@ -3537,6 +3537,354 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		checkBottomViewSelectionAndLegend(1600, 700, false);
 	}
 
+	/** Changing the upper view above an open chart keeps the divider, so the new table shows its rows. */
+	@Test
+	void robotUpperViewKeepsItsRowsWhenItIsChangedAboveTheResourceGraph() throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		int divider = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
+		showResourceSheet(fixture.robot());
+		assertUpperRowsVisible("Resource Sheet", divider);
+		showGantt(fixture.robot());
+		assertUpperRowsVisible("Gantt", divider);
+	}
+
+	private record UpperViewFixture(Robot robot, Resource first, Resource second) { }
+
+	private UpperViewFixture showGanttAboveResourceGraph() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI view coverage.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		NormalTask task = createTask();
+		Project project = task.getOwningProject();
+		NormalTask other = project.createScriptedTask();
+		other.setName("Other task");
+		Resource first = project.getResourcePool().createScriptedResource();
+		first.setName("First worker");
+		Resource second = project.getResourcePool().createScriptedResource();
+		second.setName("Second worker");
+		AssignmentService.getInstance().newAssignment(task, first, 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(other, second, 0.5D, 0L, this);
+		project.recalculate();
+		showProject(project);
+		SwingUtilities.invokeAndWait(() -> window.setSize(1024, 700));
+		GuiAcceptanceSupport.await(() -> window.isShowing() && manager.getCurrentFrame() != null
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "the task table did not open");
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		activateWindow(robot, window);
+		SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(robot, window, sheet, rowForTask(sheet, task), nameColumn(sheet));
+		clickRibbon(robot, "ReportRibbonTask.title", "RibbonHistogram");
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getMainView().getBottomComponent() != null,
+			"Histogram bottom view did not become visible");
+		return new UpperViewFixture(robot, first, second);
+	}
+
+	private void clickRibbon(Robot robot, String tabKey, String command) throws Exception {
+		AbstractButton tab = findShowingButtonByText(
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString(tabKey));
+		if (!onEdtBoolean(tab::isSelected))
+			clickAndAwaitSelected(robot, tab, "Robot click did not select the ribbon tab " + tabKey);
+		AbstractButton button = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, window, command);
+		if (command.equals("RibbonGantt"))
+			com.microproject.ui.testsupport.RibbonGuiSupport.clickSplitPrimary(robot, button);
+		else
+			click(robot, button);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.awaitLaidOut(window, "the changed views did not lay out");
+		robot.waitForIdle();
+		robot.delay(300);
+	}
+
+	private void showResourceSheet(Robot robot) throws Exception {
+		clickRibbon(robot, "ViewRibbonTask.title", "RibbonResources");
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getActiveSpreadSheet() != null
+			&& onEdtBoolean(() -> rowForResource(manager.getCurrentFrame().getActiveSpreadSheet(),
+				manager.getCurrentFrame().getProject().getResourcePool().getResourceList().stream()
+					.map(Resource.class::cast).findFirst().orElseThrow()) >= 0), "the Resource Sheet did not open");
+	}
+
+	private void showGantt(Robot robot) throws Exception {
+		clickRibbon(robot, "ViewRibbonTask.title", "RibbonGantt");
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getMainView().getTopComponent()
+			instanceof com.microproject.ui.view.views.GanttView, "the Gantt did not open");
+	}
+	/** Every lower pane, a chosen divider, save and restore of the layout and a second document, by ribbon clicks. */
+	@Test
+	void robotViewChangesKeepTheChosenDividerForEveryLowerPaneAndDocument() throws Exception {
+		checkViewChangesAboveLowerPanes(1024, true);
+	}
+
+	@Test
+	void robotViewChangesKeepTheChosenDividerInTheNarrowestWindow() throws Exception {
+		checkViewChangesAboveLowerPanes(MainRibbonFrame.MINIMUM_SIZE.width, false);
+	}
+
+	/** A restored invalid divider at the top edge uses a visible fallback in the smallest window. */
+	@Test
+	void robotViewChangesRecoverAnInvalidDividerInTheSmallestWindow() throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		int[] requested = new int[1];
+		SwingUtilities.invokeAndWait(() -> {
+			window.setSize(MainRibbonFrame.MINIMUM_SIZE);
+			manager.getCurrentFrame().getMainView().setDividerLocation(0);
+			requested[0] = manager.getCurrentFrame().getMainView().getDividerLocation();
+		});
+		assertEquals(0, requested[0], "the fixture requested the top edge");
+		GuiAcceptanceSupport.awaitLaidOut(window, "the smallest window did not lay out");
+		showResourceSheet(fixture.robot());
+		assertCompactPanesVisible("Resource Sheet after the invalid divider fallback");
+		int fallback = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
+		assertTrue(fallback > 0, "the invalid divider must use a positive fallback");
+		showGantt(fixture.robot());
+		assertCompactPanesVisible("Gantt after the invalid divider fallback");
+		assertEquals(fallback, onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation()));
+	}
+	private void checkViewChangesAboveLowerPanes(int width, boolean documentsAndWorkspace) throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		Robot robot = fixture.robot();
+		SwingUtilities.invokeAndWait(() -> window.setSize(width, 700));
+		GuiAcceptanceSupport.awaitLaidOut(window, "the resized window did not lay out");
+		DocumentFrame frame = manager.getCurrentFrame();
+		Project project = frame.getProject();
+		List<Object> model = modelFacts(frame);
+
+		for (String pane : List.of("RibbonHistogram", "RibbonCharts")) {
+			if (pane.equals("RibbonCharts"))
+				clickRibbon(robot, "ReportRibbonTask.title", pane);
+			GuiAcceptanceSupport.await(() -> frame.getActiveBottomView() != null, "the lower pane did not open: " + pane);
+			int chosen = dragMainDivider(robot, frame, -60);
+			showResourceSheet(robot);
+			assertUpperRowsVisible(pane + " below the Resource Sheet", chosen);
+			showGantt(robot);
+			assertUpperRowsVisible(pane + " below the Gantt", chosen);
+		}
+
+		clickRibbon(robot, "ViewRibbonTask.title", "RibbonDetails");
+		GuiAcceptanceSupport.await(() -> frame.getMainView().getBottomComponent() == null, "Details did not close the pane");
+		showResourceSheet(robot);
+		assertUpperRowsVisible("Resource Sheet without a lower pane");
+		showGantt(robot);
+		assertUpperRowsVisible("Gantt without a lower pane");
+		clickRibbon(robot, "ViewRibbonTask.title", "RibbonDetails");
+		GuiAcceptanceSupport.await(() -> frame.getMainView().getBottomComponent() != null, "Details did not reopen the pane");
+		assertUpperRowsVisible("Gantt with the reopened pane");
+		if (!documentsAndWorkspace) {
+			assertEquals(model, modelFacts(frame), "view changes must not edit the document or its history");
+			return;
+		}
+
+		int chosen = dragMainDivider(robot, frame, -50);
+		var saved = new java.util.concurrent.atomic.AtomicReference<DocumentFrame.Workspace>();
+		SwingUtilities.invokeAndWait(() -> saved.set((DocumentFrame.Workspace) frame.createWorkspace(0)));
+		dragMainDivider(robot, frame, 80);
+		SwingUtilities.invokeAndWait(() -> frame.restoreWorkspace(saved.get(), 0));
+		robot.waitForIdle();
+		GuiAcceptanceSupport.awaitLaidOut(window, "the restored layout did not lay out");
+		assertUpperRowsVisible("restored layout", chosen);
+		showResourceSheet(robot);
+		assertUpperRowsVisible("Resource Sheet after restoring", chosen);
+		showGantt(robot);
+		assertUpperRowsVisible("Gantt after restoring", chosen);
+
+		MainRibbonFrame first = window;
+		SwingUtilities.invokeAndWait(() -> first.setAlwaysOnTop(false));
+		NormalTask otherTask = createTask();
+		SwingUtilities.invokeAndWait(() -> manager.addProjectFrame(otherTask.getOwningProject()));
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getProject() == otherTask.getOwningProject()
+			&& manager.getCurrentFrame().getActiveSpreadSheet() != null, "the second document did not open");
+		window = (MainRibbonFrame) SwingUtilities.getWindowAncestor(manager.getCurrentFrame().getActiveSpreadSheet());
+		activateWindow(robot, window);
+		clickRibbon(robot, "ReportRibbonTask.title", "RibbonHistogram");
+		int otherChosen = dragMainDivider(robot, manager.getCurrentFrame(), -30);
+		showResourceSheet(robot);
+		assertUpperRowsVisible("second document, Resource Sheet", otherChosen);
+		showGantt(robot);
+		assertUpperRowsVisible("second document, Gantt", otherChosen);
+
+		window = first;
+		activateWindow(robot, window);
+		GuiAcceptanceSupport.await(() -> manager.getCurrentFrame().getProject() == project,
+			"the first document did not become active again");
+		assertUpperRowsVisible("first document after using the second", chosen);
+		showResourceSheet(robot);
+		assertUpperRowsVisible("first document, Resource Sheet", chosen);
+		showGantt(robot);
+		assertUpperRowsVisible("first document, Gantt", chosen);
+		assertEquals(model, modelFacts(frame), "view changes must not edit the document or its history");
+	}
+
+	private List<Object> modelFacts(DocumentFrame frame) throws Exception {
+		var facts = new ArrayList<Object>();
+		SwingUtilities.invokeAndWait(() -> {
+			Project project = frame.getProject();
+			for (var item : project.getTasks()) {
+				Task task = (Task) item;
+				facts.add(List.of(task.getName(), task.getStart(), task.getEnd(), task.getDuration(), task.isDirty()));
+			}
+			facts.add(project.isDirty());
+			facts.add(frame.getUndoController().canUndo());
+			facts.add(frame.getUndoController().canRedo());
+		});
+		return facts;
+	}
+
+	/** Drags the divider between the upper view and the lower pane and returns where it ended. */
+	private int dragMainDivider(Robot robot, DocumentFrame frame, int dy) throws Exception {
+		var split = frame.getMainView();
+		var divider = new java.util.concurrent.atomic.AtomicReference<Component>();
+		SwingUtilities.invokeAndWait(() -> divider.set(
+			((javax.swing.plaf.basic.BasicSplitPaneUI) split.getUI()).getDivider()));
+		int before = onEdtInt(split::getDividerLocation);
+		Rectangle bounds = boundsOnScreen(divider.get());
+		int x = bounds.x + bounds.width * 3 / 4;
+		int y = bounds.y + bounds.height / 2;
+		robot.mouseMove(x, y);
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		for (int step = 1; step <= 8; step++)
+			robot.mouseMove(x, y + dy * step / 8);
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		robot.waitForIdle();
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> split.getDividerLocation() != before),
+			"the physical divider drag did not move the divider from " + before);
+		robot.delay(300);
+		return onEdtInt(split::getDividerLocation);
+	}
+
+	/** At minimum window height, retain a full upper row and a visible lower chart. */
+	private void assertCompactPanesVisible(String view) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var split = manager.getCurrentFrame().getMainView();
+			SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+			assertTrue(sheet.getVisibleRect().height >= sheet.getRowHeight(), view + " has no complete upper row");
+			assertTrue(split.getBottomComponent().getHeight() >= sheet.getRowHeight(), view + " hides the lower graph");
+		});
+	}
+	private void assertUpperRowsVisible(String view) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+			assertTrue(sheet.getVisibleRect().height >= 3 * sheet.getRowHeight(),
+				view + " shows no usable rows: " + sheet.getVisibleRect().height + " px");
+		});
+	}
+
+	private void assertUpperRowsVisible(String view, int divider) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+			assertTrue(sheet.getVisibleRect().height >= 3 * sheet.getRowHeight(), view + " shows no usable rows: "
+				+ sheet.getVisibleRect().height + " px, divider " + manager.getCurrentFrame().getMainView().getDividerLocation());
+			assertEquals(divider, manager.getCurrentFrame().getMainView().getDividerLocation(), view + " moved the divider");
+		});
+	}
+
+	private static int onEdtInt(java.util.function.IntSupplier value) throws Exception {
+		int[] result = new int[1];
+		SwingUtilities.invokeAndWait(() -> result[0] = value.getAsInt());
+		return result[0];
+	}
+
+	private static boolean onEdtBoolean(java.util.function.BooleanSupplier value) {
+		boolean[] result = new boolean[1];
+		try {
+			SwingUtilities.invokeAndWait(() -> result[0] = value.getAsBoolean());
+		} catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+			throw new AssertionError(e);
+		}
+		return result[0];
+	}
+
+	/** Returning to the Gantt shows the resources of its selected task in the open chart without another click. */
+	@Test
+	void robotResourceGraphFollowsTheSelectionOfTheReturnedUpperView() throws Exception {
+		UpperViewFixture fixture = showGanttAboveResourceGraph();
+		ChartView graph = manager.getCurrentFrame().getHistogramView();
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
+			"the graph did not show the resource of the selected task");
+		awaitResourceGraphPeaks(graph, 1D, 0D);
+		int divider = onEdtInt(() -> manager.getCurrentFrame().getMainView().getDividerLocation());
+		showResourceSheet(fixture.robot());
+		SwingUtilities.invokeAndWait(() -> manager.getCurrentFrame().getMainView().setDividerLocation(divider));
+		fixture.robot().waitForIdle();
+		SpreadSheet resources = manager.getCurrentFrame().getActiveSpreadSheet();
+		clickUntilSelected(fixture.robot(), window, resources, rowForResource(resources, fixture.second()), 1);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"the graph did not follow the Resource Sheet selection");
+		awaitResourceGraphPeaks(graph, 0.5D, 0.5D);
+		showGantt(fixture.robot());
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())
+			&& !isResourceSelected(graph, fixture.second())), "the graph kept the resource of the other view");
+		awaitResourceGraphPeaks(graph, 1D, 0D);
+
+		// Keyboard movement in the restored upper table must keep the chart in sync too.
+		SpreadSheet tasks = manager.getCurrentFrame().getActiveSpreadSheet();
+		NormalTask firstTask = manager.getCurrentFrame().getProject().getTaskList().stream()
+			.filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> task.getAssignments().stream().anyMatch(assignment ->
+				((Assignment) assignment).getResource() == fixture.first())).findFirst().orElseThrow();
+		click(fixture.robot(), cellOnScreen(tasks, rowForTask(tasks, firstTask), nameColumn(tasks)));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(tasks::isFocusOwner), "task table did not receive keyboard focus");
+		fixture.robot().keyPress(KeyEvent.VK_DOWN);
+		fixture.robot().keyRelease(KeyEvent.VK_DOWN);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"the graph did not follow keyboard selection of the second task");
+		awaitResourceGraphPeaks(graph, 0.5D, 0D);
+		fixture.robot().keyPress(KeyEvent.VK_UP);
+		fixture.robot().keyRelease(KeyEvent.VK_UP);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
+			"the graph did not follow keyboard selection back to the first task");
+		awaitResourceGraphPeaks(graph, 1D, 0D);
+
+		// An empty upper selection remains empty after switching away and back.
+		SwingUtilities.invokeAndWait(tasks::clearSelection);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !isResourceSelected(graph, fixture.first())
+			&& !isResourceSelected(graph, fixture.second())), "the graph retained a resource after clearing the task selection");
+		showResourceSheet(fixture.robot());
+		showGantt(fixture.robot());
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !isResourceSelected(graph, fixture.first())
+			&& !isResourceSelected(graph, fixture.second())), "the graph retained a resource after returning to an empty selection");
+
+		// Choosing a resource explicitly in the graph survives a focus change to the ribbon.
+		javax.swing.JTree tree = UiComponentWalker.flatten(graph).stream().filter(javax.swing.JTree.class::isInstance)
+			.map(javax.swing.JTree.class::cast).findFirst().orElseThrow();
+		int secondRow = onEdtInt(() -> {
+			for (int row = 0; row < tree.getRowCount(); row++) {
+				Object node = tree.getPathForRow(row).getLastPathComponent();
+				if (node instanceof GraphicNode graphic && graphic.getNode().getImpl() == fixture.second()) return row;
+			}
+			return -1;
+		});
+		assertTrue(secondRow >= 0, "second resource is absent from the graph legend");
+		click(fixture.robot(), awaitStableVisibleTreeRow(tree, secondRow));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"the explicit graph selection did not take effect");
+		AbstractButton viewTab = findShowingButtonByText(
+			ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(fixture.robot(), viewTab);
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.second())),
+			"a focus change lost the explicit graph selection");
+		// An active task filter survives a view round trip and the graph follows the visible task.
+		NormalTask completed = manager.getCurrentFrame().getProject().getTaskList().stream()
+			.filter(NormalTask.class::isInstance).map(NormalTask.class::cast)
+			.filter(task -> "Other task".equals(task.getName())).findFirst().orElseThrow();
+		SwingUtilities.invokeAndWait(() -> {
+			completed.setPercentComplete(1D);
+			manager.getCurrentFrame().getProject().recalculate();
+			manager.getCurrentFrame().getGanttView().getViewConfiguration().getTransform()
+				.setUserFilterId("Filter.IncompleteTasks");
+		});
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !taskIsVisible(tasks, completed)),
+			"the incomplete-task filter did not hide the completed task");
+		click(fixture.robot(), cellOnScreen(tasks, rowForTask(tasks, firstTask), nameColumn(tasks)));
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> isResourceSelected(graph, fixture.first())),
+			"the graph did not follow the selected task under the filter");
+		List<Object> beforeViews = modelFacts(manager.getCurrentFrame());
+		showResourceSheet(fixture.robot());
+		showGantt(fixture.robot());
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> !taskIsVisible(tasks, completed)
+			&& isResourceSelected(graph, fixture.first())), "view changes lost the active filter or the graph selection");
+		assertEquals(beforeViews, modelFacts(manager.getCurrentFrame()), "filtered view changes must not edit the model or history");
+	}
+
 	@Test
 	void robotResourceGraphFitsCompactPaneAndKeepsManualDivider() throws Exception {
 		checkBottomViewSelectionAndLegend(819, 576, true);
@@ -3711,6 +4059,37 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(chosen, frame.getMainView().getDividerLocation(), "workspace restoration must preserve the user's short pane");
 	}
 
+	/** Reads the rendered chart datasets, not just the tree selection, after each view switch. */
+	private static void awaitResourceGraphPeaks(ChartView graph, double selected, double filtered) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdtBoolean(() -> {
+			TimeChartPanel chart = UiComponentWalker.flatten(graph).stream().filter(TimeChartPanel.class::isInstance)
+				.map(TimeChartPanel.class::cast).findFirst().orElse(null);
+			if (chart == null) return false;
+			var plot = chart.getChart().getXYPlot();
+			double selectedPeak = Double.NaN, filteredPeak = Double.NaN;
+			for (int d = 0; d < plot.getDatasetCount(); d++) {
+				var dataset = plot.getDataset(d);
+				if (dataset == null) continue;
+				for (int series = 0; series < dataset.getSeriesCount(); series++) {
+					Object key = dataset.getSeriesKey(series);
+					if (!Item.ALLOCATED_RESOURCE.name().equals(key) && !Item.ALLOCATED_FILTERED.name().equals(key)) continue;
+					if (dataset.getItemCount(series) == 0) continue;
+					double peak = 0D;
+					for (int item = 0; item < dataset.getItemCount(series); item++)
+						peak = Math.max(peak, dataset.getYValue(series, item));
+					if (Item.ALLOCATED_RESOURCE.name().equals(key)) selectedPeak = peak;
+					else filteredPeak = peak;
+				}
+			}
+			return Math.abs(selectedPeak - selected) < 0.00001D && Math.abs(filteredPeak - filtered) < 0.00001D;
+		}), "Resource Graph datasets did not match the selected and filtered allocations: " + selected + ", " + filtered);
+	}
+	private static boolean taskIsVisible(SpreadSheet sheet, NormalTask task) {
+		CommonSpreadSheetModel model = (CommonSpreadSheetModel) sheet.getModel();
+		for (int row = 0; row < sheet.getRowCount(); row++)
+			if (model.getNode(row) != null && model.getNode(row).getNode().getImpl() == task) return true;
+		return false;
+	}
 	private static boolean isResourceSelected(ChartView graph, Resource resource) {
 		javax.swing.JTree tree = UiComponentWalker.flatten(graph).stream().filter(javax.swing.JTree.class::isInstance)
 			.map(javax.swing.JTree.class::cast).findFirst().orElse(null);

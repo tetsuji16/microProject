@@ -55,6 +55,9 @@ public final class ModelMemento {
 		boolean isSharedAcrossDocuments();
 	}
 
+	/** Content of a document that lives in a package which holds no model state otherwise. */
+	public interface DocumentContent { }
+
 	/** State that a model class inherits from the platform, where fields cannot be read. */
 	public interface InheritedState {
 		/** The mutable values; model objects among them are followed. */
@@ -85,7 +88,7 @@ public final class ModelMemento {
 			String name = type.getName();
 			if (name.startsWith(ROOT_PACKAGE)) {
 				String within = name.substring(ROOT_PACKAGE.length());
-				if (OUTSIDE.stream().anyMatch(within::startsWith) || within.equals("field.Field")) return ignored();
+				if (!DocumentContent.class.isAssignableFrom(type) && OUTSIDE.stream().anyMatch(within::startsWith) || within.equals("field.Field")) return ignored();
 				Field[] fields = fieldsOf(type);
 				BitSet references = new BitSet();
 				for (int i = 0; i < fields.length; i++)

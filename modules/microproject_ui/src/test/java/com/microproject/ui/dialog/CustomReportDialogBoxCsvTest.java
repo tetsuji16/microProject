@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.microproject.reports.model.CustomReportGenerator;
 import com.microproject.reports.model.ReportCsvWriter;
 import com.microproject.reports.model.ReportModel;
 
@@ -153,6 +154,46 @@ class CustomReportDialogBoxCsvTest {
 	}
 
 	@Test
+	void generationKeepsGroupSlotsAndExportsTheChosenPreview(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+			throws Exception {
+		var project = newProject();
+		var task = task(project, "edited");
+		task.setFixedCost(7D);
+		var field = new Field();
+		field.setName("Name");
+		var grouped = CustomReportGenerator.generate("Report", "Project", List.of(field), List.of(task),
+				"Group", row -> "G", (column, row) -> "a,\"b\"\nc");
+		assertEquals(7D, grouped.totalCost(), 0.001D);
+		assertEquals(List.of("G"), grouped.model().groupKeys());
+		assertEquals(List.of("Group", "Name"), grouped.model().displayLabels());
+		assertEquals(1, new com.microproject.reports.render.ReportPrintable(grouped.model()).getNumberOfPages());
+		var plain = CustomReportGenerator.generate("Report", "Project", List.of(field), List.of(task),
+				null, row -> { throw new AssertionError(); }, (column, row) -> "new");
+		assertNull(plain.model().groupKeys().getFirst());
+		assertEquals(-1, plain.model().groupColumn());
+		assertEquals(1, new com.microproject.reports.render.ReportPrintable(plain.model()).getNumberOfPages());
+
+		var reports = new com.microproject.application.ReportWorkflow<ReportModel>(ReportCsvWriter::writeCustom);
+		var snapshot = reports.generate(() -> grouped, CustomReportGenerator.Result::model).model();
+		reports.generate(plain::model);
+		var file = dir.resolve("preview.csv");
+		reports.exportSnapshot(null, snapshot);
+		assertFalse(java.nio.file.Files.exists(file));
+		reports.exportSnapshot(file.toString(), snapshot);
+		assertArrayEquals("\uFEFFGroup,Name\r\nG,\"a,\"\"b\"\"\nc\"\r\n".getBytes(StandardCharsets.UTF_8),
+				java.nio.file.Files.readAllBytes(file));
+
+		var standard = new com.microproject.application.ReportWorkflow<ReportModel>(ReportCsvWriter::write);
+		standard.generate(grouped::model);
+		standard.generate(plain::model);
+		standard.exportCurrent(file.toString());
+		assertArrayEquals("\uFEFFName\r\nnew\r\n".getBytes(StandardCharsets.UTF_8), java.nio.file.Files.readAllBytes(file));
+		standard.clear();
+		standard.exportCurrent(dir.resolve("blank.csv").toString());
+		assertFalse(java.nio.file.Files.exists(dir.resolve("blank.csv")));
+	}
+
+	@Test
 	void chartTemplateBuildsTheMicrosoftProjectWorkSeries() {
 		CategoryDataset dataset = CustomReportDialogBox.createWorkChart(List.of()).getCategoryPlot().getDataset();
 		assertEquals(3, dataset.getRowCount());
@@ -180,7 +221,7 @@ class CustomReportDialogBoxCsvTest {
 		setAssignment(first, 8L * HOUR, 2L * HOUR);
 		setAssignment(second, 4L * HOUR, 1L * HOUR);
 
-		CustomReportDialogBox.TaskAggregation aggregation = CustomReportDialogBox.aggregateTasks(
+		CustomReportGenerator.TaskAggregation aggregation = CustomReportGenerator.aggregateTasks(
 			List.of(summary, nested, first, second));
 		assertEquals(List.of(first, second), aggregation.tasks());
 		assertEquals(12D, aggregation.summaryOwnFixedCost(), 0.001D);
@@ -204,11 +245,11 @@ class CustomReportDialogBoxCsvTest {
 		setAssignment(assignedSummary, 10L * HOUR, 4L * HOUR);
 		setAssignment(child, 6L * HOUR, 2L * HOUR);
 
-		CustomReportDialogBox.TaskAggregation visibleChildren = CustomReportDialogBox.aggregateTasks(
+		CustomReportGenerator.TaskAggregation visibleChildren = CustomReportGenerator.aggregateTasks(
 			List.of(assignedSummary, child));
 		assertEquals(List.of(assignedSummary, child), visibleChildren.tasks());
 		assertEquals(0D, visibleChildren.summaryOwnFixedCost());
-		CustomReportDialogBox.TaskAggregation summaryOnly = CustomReportDialogBox.aggregateTasks(List.of(assignedSummary));
+		CustomReportGenerator.TaskAggregation summaryOnly = CustomReportGenerator.aggregateTasks(List.of(assignedSummary));
 		assertEquals(List.of(assignedSummary), summaryOnly.tasks());
 		assertEquals(0D, summaryOnly.summaryOwnFixedCost());
 		var dataset = CustomReportDialogBox.createWorkChart(List.of(assignedSummary, child))

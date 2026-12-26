@@ -34,15 +34,20 @@ import java.util.logging.Logger;
  * Writes a parsed clipboard table into cells. Every target cell is resolved to its task and field once, before
  * any write (so an earlier write that hides or re-sorts rows cannot redirect a later one, #2057). The paste is
  * validated first, through {@link SheetCellAccess#validate} (parse and range checks only, so that pass cannot
- * change anything), and applied second, inside one Undo unit, to the same resolved targets.
+ * change anything), and applied second, as one Undo unit, to the same resolved targets. A value the model refuses
+ * during the second pass takes the whole paste back (#3361).
  */
 public final class PasteValuesCommand {
 	private static final Logger logger = Logger.getLogger(PasteValuesCommand.class.getName());
 
-	/** The model-side service a paste needs: the rounding and Undo bracket around the real write. */
+	/** The model-side service a paste needs: the rounding around the real write, and the reason of a refusal. */
 	public interface Host {
-		/** Runs the pass as the real write, as a single Undo unit. */
+		/** Runs the pass as the real write. */
 		boolean applying(java.util.function.BooleanSupplier pass);
+
+		/** The model refused a value that can be read; nothing of the paste is left when this is called. */
+		default void refused(Exception reason) {
+		}
 	}
 
 	/** One value aimed at one view cell, before it is resolved. */
@@ -99,7 +104,16 @@ public final class PasteValuesCommand {
 				return false;
 			}
 		}
-		return pass(access, targets, true) && host.applying(() -> pass(access, targets, false));
+		if (!validate(access, targets))
+			return false;
+		Exception[] refusal = { null };
+		boolean applied = access.applyAllOrNothing(() -> host.applying(() -> {
+			refusal[0] = write(access, targets);
+			return refusal[0] == null;
+		}));
+		if (refusal[0] != null)
+			host.refused(refusal[0]);
+		return applied;
 	}
 
 	/** One dependency direction and optional names. Other field types retain their own validation. */
@@ -166,21 +180,35 @@ public final class PasteValuesCommand {
 		return ok ? targets : null;
 	}
 
-	/** Validates (never writes) or writes every resolved target; every target is tried, as the failure may be any. */
-	private static boolean pass(SheetCellAccess access, List<Target> targets, boolean validateOnly) {
+	/** Checks every resolved target without writing. */
+	private static boolean validate(SheetCellAccess access, List<Target> targets) {
 		boolean ok = true;
 		for (Target target : targets) {
 			try {
-				if (validateOnly)
-					access.validate(target.cell(), target.value());
-				else
-					access.setValue(target.cell(), target.value());
+				access.validate(target.cell(), target.value());
 			} catch (Exception e) {
-				logger.log(Level.FINE, "Failed to paste cell value at row {0}, col {1}",
-					new Object[] { target.cell().viewRow(), target.cell().viewColumn() });
+				logFailure(target, e);
 				ok = false;
 			}
 		}
 		return ok;
+	}
+
+	/** Writes the resolved targets up to the first one the model refuses; null when all were written. */
+	private static Exception write(SheetCellAccess access, List<Target> targets) {
+		for (Target target : targets) {
+			try {
+				access.setValue(target.cell(), target.value());
+			} catch (Exception e) {
+				logFailure(target, e);
+				return e.getCause() instanceof Exception cause ? cause : e;
+			}
+		}
+		return null;
+	}
+
+	private static void logFailure(Target target, Exception failure) {
+		logger.log(Level.FINE, failure, () -> "Failed to paste cell value at row " + target.cell().viewRow()
+			+ ", col " + target.cell().viewColumn());
 	}
 }

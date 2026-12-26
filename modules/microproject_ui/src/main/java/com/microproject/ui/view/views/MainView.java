@@ -58,6 +58,8 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     private Synchronizer synchronizer;
     private Runnable dividerDoubleClickHandler;
     private MouseListener dividerMouseListener;
+    /** Divider position to return to while the upper view is being exchanged above an open lower pane. */
+    private int dividerBeforeExchange;
     /**
      *  
      */
@@ -78,18 +80,30 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     	if (top==null) return;
     	
 		Component bottom = getBottomComponent();
+		// A pane that stayed open is not a new bottom pane. Keep its
+		// existing (possibly user-selected or restored) divider position.
+		int keptDivider = bottom != null ? dividerBeforeExchange : 0;
+		dividerBeforeExchange = 0;
 		if (bottom != null) {
 			setDividerSize(defaultDividerSize);
-			// A chart that stayed open is not a new bottom pane. Keep its
-			// existing (possibly user-selected or restored) divider position.
-			if (!(bottom instanceof ChartView chart && chart.minimumBottomLegendHeight() > 0
-					&& getDividerLocation() > 0))
+			if (keptDivider <= 0)
 				placeDivider(bottom);
 		}
 		if (top instanceof SplittedView splitView)
 			splitView.setParentView(this);
 		ThemeManager.refreshReattachedView(top);
 		setTopComponent(top);
+		// Removing the upper view moved the divider to the top edge. If the window is
+		// too short for the old position to leave even a row of the lower pane,
+		// share the available height instead of retaining an invisible graph.
+		if (keptDivider > 0) {
+			int available = getHeight() - getDividerSize();
+			int lowerMinimum = top instanceof BaseView view && view.getSpreadSheet() != null
+				? view.getSpreadSheet().getRowHeight() : 1;
+			if (available > 0 && available - keptDivider < lowerMinimum)
+				keptDivider = available * 2 / 3;
+			setDividerLocation(keptDivider);
+		}
 		revalidate();
 		repaint();
 
@@ -104,6 +118,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     public void setBottom(Component bottom) {
     	if (bottom==null) return;
     	
+		dividerBeforeExchange = 0;
 		Component top = getTopComponent();
 		if (top != null) {
 			setDividerSize(defaultDividerSize);
@@ -141,6 +156,8 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
 
     public void removeTop() {
     	removeScaledComponentsSynchro();
+        if (getTopComponent() != null && getBottomComponent() != null)
+            dividerBeforeExchange = getDividerLocation();
         setTopComponent(null);
         setDividerSize(0);
         installDividerMouseHandler();
@@ -177,6 +194,7 @@ public class MainView extends JSplitPane implements TimeScaleListener, SavableTo
     }
 
     public void removeBottom() {
+        dividerBeforeExchange = 0;
     	removeScaledComponentsSynchro();
         setBottomComponent(null);
         setDividerSize(0);

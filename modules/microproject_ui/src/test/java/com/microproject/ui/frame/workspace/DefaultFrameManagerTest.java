@@ -40,9 +40,28 @@ import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.model.task.Project;
 import com.microproject.ui.frame.GraphicManager;
 
 class DefaultFrameManagerTest {
+	@Test
+	void workspaceUsesOnlyTheAlreadyRegisteredOwnerForFrameCreation() {
+		Project owner = Project.getDummy();
+		assertSame(owner, DefaultFrameManager.projectForFrame(42, id -> owner,
+				options -> { throw new AssertionError("already registered"); }));
+		for (Project result : new Project[] { owner, null }) {
+			var calls = new java.util.concurrent.atomic.AtomicInteger();
+			Project selected = DefaultFrameManager.projectForFrame(42, id -> null, options -> {
+				assertEquals(42L, options.getId());
+				assertTrue(options.isSync());
+				calls.incrementAndGet();
+				return result;
+			});
+			assertEquals(1, calls.get());
+			org.junit.jupiter.api.Assertions.assertNull(selected, "the frame manager discards the open result");
+		}
+	}
+
 	@Test
 	void projectSelectorActivatesTheSelectedOpenProjectFrame() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

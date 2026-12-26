@@ -89,7 +89,7 @@ class SheetReplaceAllViewIndexTest {
 						// A replaced name no longer passes the filter, so the row leaves the sheet.
 						ColumnValueFilter filter = new ColumnValueFilter(nameField);
 						filter.setAcceptedValues(List.of("x1", "x2", "x3"), false, false);
-						view.setHiddenFilter(filter);
+						view.setColumnFilter(filter);
 					}
 				});
 			SpreadSheet sheet = new SpreadSheet();

@@ -26,7 +26,7 @@ package com.microproject.ui.frame;
 import java.util.ResourceBundle;
 import java.util.function.Consumer;
 
-import com.microproject.exchange.MidnightCrossingCalendars;
+import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.util.Alert;
 
 /**
@@ -43,7 +43,7 @@ final class MidnightCalendarWarning {
 	}
 
 	static boolean warnIfWorkingTimeCrossesMidnight(String fileName, Consumer<String> warning) {
-		if (!MidnightCrossingCalendars.isPresentIn(fileName))
+		if (!ProjectLoadWorkflow.inspection().crossesMidnight(fileName))
 			return false;
 		warning.accept(ResourceBundle.getBundle("com.microproject.ui.frame.loadwarnings")
 			.getString("midnightCalendar.warning"));

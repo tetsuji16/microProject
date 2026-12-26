@@ -17,6 +17,10 @@ import org.apache.commons.csv.CSVPrinter;
 /** RFC 4180 CSV export for standard and custom reports. */
 public final class ReportCsvWriter {
 	private ReportCsvWriter() { }
+	public static void writeCustom(ReportModel model, OutputStream output) throws IOException {
+		write(model.displayLabels(), model.rows(), output);
+	}
+
 	public static void write(ReportModel model, OutputStream output) throws IOException {
 		write(model.columns().stream().map(field -> field.getName()).toList(), model.rows(), output);
 	}

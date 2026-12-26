@@ -49,7 +49,7 @@ public record ReviewProject(Project project, DataFactoryUndoController undo, Lis
 		project.setForward(true);
 		project.setStartDate(DateTime.calendarInstance(2026, Calendar.JANUARY, 5).getTimeInMillis());
 		List<ResourceImpl> resources = List.of("佐藤", "Engineering team (external)", "設計と品質管理の担当グループ").stream().map(name -> {
-			ResourceImpl resource = pool.newResourceInstance();
+			ResourceImpl resource = (ResourceImpl) pool.createScriptedResource();
 			resource.setName(name);
 			return resource;
 		}).toList();

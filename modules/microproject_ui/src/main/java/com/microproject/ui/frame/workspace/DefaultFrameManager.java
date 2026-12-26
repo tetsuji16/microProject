@@ -61,6 +61,7 @@ import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.session.LoadOptions;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.shell.MicroProjectShell;
@@ -770,17 +771,21 @@ public class DefaultFrameManager implements FrameManager {
 		for (Object item : ws.list) {
 			DocumentFrame.Workspace documentFrameWorkspace = (DocumentFrame.Workspace) item;
 			long projectId = documentFrameWorkspace.getProjectId();
-			Project project = ProjectFactory.getInstance().findFromId(projectId);
-			if (project == null){
-				LoadOptions opt=new LoadOptions();
-				opt.setId(projectId);
-				opt.setSync(true);
-				ProjectFactory.getInstance().openProject(opt);
-			}
+			ProjectFactory factory = ProjectFactory.getInstance();
+			Project project = projectForFrame(projectId, factory::findFromId, factory::openProject);
 			DocumentFrame documentFrame = graphicManager.addProjectFrame(project); // will add to combo
 			documentFrame.restoreWorkspace(documentFrameWorkspace, context); // a little ugly, in that the worspace is used above to create the frame
 		}
 		getProjectComboBox().setSelectedIndex(ws.getSelectedIndex());
+	}
+
+	static Project projectForFrame(long projectId, java.util.function.LongFunction<Project> find,
+			java.util.function.Function<LoadOptions, Project> open) {
+		// Preserve the frame manager's existing ownership rule until #3426 handles missing frames.
+		return ProjectLoadWorkflow.restoreWorkspaceProject(projectId, find, options -> {
+			open.apply(options);
+			return null;
+		});
 	}
 
 	public WorkspaceSetting createWorkspace(int context) {

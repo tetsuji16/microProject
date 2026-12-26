@@ -39,7 +39,7 @@ import com.microproject.undo.GanttDrawingEdit;
  * is one undoable user operation; the loader replaces the list without touching the undo history.
  * Drawings are anchored by task unique id, so moving a task keeps them attached.
  */
-public final class GanttDrawings {
+public final class GanttDrawings implements com.microproject.transaction.ModelMemento.DocumentContent {
 	private final List<GanttDrawing> drawings = new ArrayList<>();
 	private long nextId = 1;
 

@@ -46,8 +46,8 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.view.graph.GraphPopupMenu;
 import com.microproject.view.configuration.BarStyle;
 import com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat;
-import com.microproject.node.transform.TransformList;
-import com.microproject.node.transform.filtering.BaseFilter;
+import com.microproject.node.transform.ViewTransformer;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.i18n.Messages;
 import com.microproject.model.task.Task;
 
@@ -65,19 +65,20 @@ public class GanttPopupMenu extends GraphPopupMenu{
 
     private class AssignmentsMenuAction extends JCheckBoxMenuItem implements ActionListener {
 		private static final long serialVersionUID = 3480838269288912755L;
-		BaseFilter filter,filterOffline;
     	
     	AssignmentsMenuAction() {
     		super(Messages.getString("Gantt.Popup.showAssignments"));
-    		filter=(BaseFilter)TransformList.getInstance("hidden_filters").getTransform("Filter.Gantt");
-    		filterOffline=(BaseFilter)TransformList.getInstance("hidden_filters").getTransform("Filter.OfflineGantt");
-    		setSelected(filter.isShowAssignments());
+			ViewTransformer shown = transformer();
+			setEnabled(shown != null);
+			setSelected(shown != null && shown.hasAssignmentRows());
     		addActionListener(this);
     	}
         public void actionPerformed(ActionEvent e) {
-            filter.setShowAssignments(isSelected());
-            filterOffline.setShowAssignments(isSelected());
-            (interactor.getGraph().getModel()).getCache().update();
+            transformer().setAssignmentRows(isSelected());
+        }
+        private ViewTransformer transformer() {
+            var cache = interactor.getGraph().getModel().getCache();
+            return cache != null && cache.getVisibleNodes().getTransformer() instanceof NodeCacheTransformer rows ? rows.getTransformer() : null;
         }
     }
 

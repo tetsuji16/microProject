@@ -92,11 +92,11 @@ class FilteredFillGuiAcceptanceTest {
 				dictionary.getFieldFromId("Field.customText2"))));
 			var transformer = ((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer())
 				.getTransformer();
-			var previousFilter = transformer.getHiddenFilter();
-			restoreFilter = () -> transformer.setHiddenFilter(previousFilter);
+			var previousFilter = transformer.getColumnFilter();
+			restoreFilter = () -> transformer.setColumnFilter(previousFilter);
 			ColumnValueFilter filter = new ColumnValueFilter(filterField);
 			filter.setAcceptedValues(List.of("Visible"), false, false);
-			applyFilter[0] = () -> transformer.setHiddenFilter(filter);
+			applyFilter[0] = () -> transformer.setColumnFilter(filter);
 			applyFilter[0].run();
 		});
 		SpreadSheet sheet = sheets[0];

@@ -1095,7 +1095,7 @@ class SpreadSheetMouseInteractionTest {
 					} else {
 						ColumnValueFilter filter = new ColumnValueFilter(nameField);
 						filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
-						view.setHiddenFilter(filter);
+						view.setColumnFilter(filter);
 					}
 				});
 			RecordingSpreadSheet sheet = new RecordingSpreadSheet();

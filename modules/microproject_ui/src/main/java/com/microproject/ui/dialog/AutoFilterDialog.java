@@ -235,18 +235,18 @@ public final class AutoFilterDialog extends AbstractDialog {
 		if (transformer == null)
 			return;
 		if (selected.isEmpty()) {
-			transformer.setHiddenFilter(null);
+			transformer.setColumnFilter(null);
 			return;
 		}
 		ColumnValueFilter filter = new ColumnValueFilter(field);
 		filter.setAcceptedValues(selected, false, false);
-		transformer.setHiddenFilter(filter);
+		transformer.setColumnFilter(filter);
 	}
 
 	private void clearFilter() {
 		ViewTransformer transformer = viewTransformer();
 		if (transformer != null)
-			transformer.setHiddenFilter(null);
+			transformer.setColumnFilter(null);
 	}
 
 	private ViewTransformer viewTransformer() {

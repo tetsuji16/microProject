@@ -665,29 +665,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private boolean saveLinkedSubproject(Project child) {
-		String fileName = child.getFileName();
-		if (fileName == null || fileName.isBlank()) {
-			Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
-			return false;
+		var result = ProjectDocumentWorkflow.saveLinkedInPlace(child, new ProjectPortCoordinator());
+		switch (result.status()) {
+			case NO_FILE -> Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
+			case CONTENT_UNCERTAIN -> Alert.warn(Messages.format("Message.contentUncertain", child.getName()));
+			case NEEDS_SAVE_AS -> Alert.warn(Messages.getString("Message.linkedSaveNeedsMpo"));
+			case FAILED -> {
+				logger.warning("Unable to save linked project: " + result.diagnostics());
+				Alert.warn(Messages.getString("Message.linkedSaveFailed"));
+			}
+			case SAVED -> { return true; }
 		}
-		// Refresh is initiated on the EDT.  The generic synchronous save job
-		// waits for Swing callbacks and therefore deadlocks here, so no child is
-		// saved through it.  Writable formats (MPO, MSPDI XML) are written directly
-		// through the port, which schedules no nested Swing job.  Formats that
-		// cannot be saved in place (POD, MPP, workbook exports) are reachable here
-		// because such a child can be edited while open; refuse rather than hang.
-		if (ProjectFilePolicies.requiresSaveAs(fileName)) {
-			Alert.warn(Messages.getString("Message.linkedSaveNeedsMpo"));
-			return false;
-		}
-		var result = new ProjectPortCoordinator().saveProject(
-				ProjectFilePolicies.resolveSaveImporter(fileName), child, Path.of(fileName));
-		if (!result.succeeded()) {
-			logger.warning("Unable to save linked project: " + result.diagnostics());
-			Alert.warn(Messages.getString("Message.linkedSaveFailed"));
-			return false;
-		}
-		return true;
+		return false;
 	}
 
 	/** Replaces the complete child model, rather than merging fields, after an explicit Discard. */
@@ -830,7 +819,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				SwingUtilities.invokeLater(this::refreshStatusDateControl);
 			}
 			if (frame.getProject() != null) {
-				if (!Environment.isPlugin()) frame.getFilterToolBarManager().transformBasedOnValue();
 				Project.activateCalendarOption(frame.getProject());
 			} else {
 				Project.activateCalendarOption(null);
@@ -889,9 +877,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getFrameManager().update();
 		if (project.getFileName() != null) recentProjectStore.recordOpened(project.getFileName());
 
-		// clear filter/grouping/sort for newly opened or created project
-		if (!Environment.isPlugin())
-			SwingUtilities.invokeLater(() -> frame.getFilterToolBarManager().clear());
 		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,frame==null || !frame.isEditingResourcePool()); //resource pool can not be opened at same time as another proj
 		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,frame==null || !frame.isEditingResourcePool());
 		return frame;
@@ -906,7 +891,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
-		if (project == null || project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null) {
+		if (project == null || ProjectLoadWorkflow.inspection().hasLegacyAggregateCalendars(project)) {
 			return;
 		}
 		String fileName = project.getFileName();
@@ -1426,7 +1411,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private static boolean refuseExternalAttachment(Project project) {
-		if (!com.microproject.exchange.MpoExternalPredecessors.preventsAttachment(project)) return false;
+		if (!ProjectLoadWorkflow.inspection().preventsAttachment(project)) return false;
 		Alert.warn(Messages.getString("Message.externalAttachment"));
 		return true;
 	}
@@ -4589,18 +4574,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return;
 		setMeAsLastGraphicManager();
 		view.getTransform().setHighlightFilterId(com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+		refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
 	}
 
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
 	void refreshNamedFilterRibbon() {
-		getMenuManager().refreshRibbonDropDown(RIBBON_FILTER_ID);
+		refreshTransformDropDown(RIBBON_FILTER_ID);
+	}
+
+	/** The value belongs to the view of the active document, so the ribbon of another window keeps its own. */
+	private void refreshTransformDropDown(String id) {
+		DocumentFrame frame = getCurrentFrame();
+		getMenuManager().refreshRibbonDropDown(id, frame == null ? null : SwingUtilities.getWindowAncestor(frame));
 	}
 
 	private void refreshTransformDropDowns() {
 		refreshNamedFilterRibbon();
-		getMenuManager().refreshRibbonDropDown(RIBBON_GROUP_ID);
-		getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+		refreshTransformDropDown(RIBBON_GROUP_ID);
+		refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
 	}
 
 	private static final String RIBBON_UNDO_ID = "RibbonTopBarUndo";
@@ -4831,7 +4822,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 					return;
 				setMeAsLastGraphicManager();
 				transformer.setHighlightFilterId(factories.get(index).getId());
-				getMenuManager().refreshRibbonDropDown(RIBBON_HIGHLIGHT_ID);
+				refreshTransformDropDown(RIBBON_HIGHLIGHT_ID);
 				return;
 			}
 			TransformComboBoxModel model = model(commandId);
@@ -4944,7 +4935,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				view.getTransform().setUserFilterId(
 					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
 				if (!chart)
-					frame.setComboBoxesViewName(frame.getTopViewId());
+					frame.bindTransformControls();
 			}
 			if (chart)
 				refreshNamedFilterRibbon();
@@ -5076,17 +5067,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (fileName==null) {
 			return projectFactory.createProject() != null;
 		} else {
-			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
-			if (preflightFailure != null) {
-				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
+			var preparation = ProjectLoadWorkflow.prepareStandaloneOpen(fileName, requestedIdentity,
+					explicitFileChooserOpen, this::getCollaborationUserKey,
+					(path, identity) -> SessionFactory.getInstance().getLocalSession().registerProjectFile(path, identity));
+			if (preparation instanceof ProjectLoadWorkflow.Rejected rejected) {
+				String message = ProjectFactory.projectLoadFailureMessage(fileName, rejected.cause());
 				SwingUtilities.invokeLater(() -> Alert.error(message));
 				return false;
 			}
 
-			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
-			opt.setRequestedFileIdentity(requestedIdentity);
-			opt.setExplicitFileChooserOpen(explicitFileChooserOpen);
-			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
+			LoadOptions opt = ((ProjectLoadWorkflow.Prepared) preparation).options();
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
 						// Some loads intentionally survive a project-frame switch, but no
@@ -5480,9 +5470,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		finishDrawingTexts();
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
-		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
+		boolean chooseSaveAs = ProjectFilePolicies.requiresSaveAs(project, saveAs);
 		if (chooseSaveAs) {
-			String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(
+			String suggested = ProjectFilePolicies.defaultSaveAsFileName(
 				fileName == null ? project.getGuessedFileName() : fileName);
 			suggested = saveAsInFolder(suggested, initialFolder);
 			fileName = chooseDocumentSaveFile(origin, suggested);
@@ -5540,9 +5530,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Project project = frame == null ? null : frame.getProject();
 		if (project == null || !project.isMaster() || projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
-		String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
+		String suggested = ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
 		if (suggested == null || suggested.isBlank()) suggested = project.getGuessedFileName();
-		suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(suggested);
+		suggested = ProjectFilePolicies.defaultSaveAsFileName(suggested);
 		if (suggested == null || suggested.isBlank()) suggested = "master.mpo";
 		if (!suggested.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) suggested += ".mpo";
 		String selected = chooseDocumentSaveFile(frame, suggested);
@@ -8036,22 +8026,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	static void loadRecoveryDocument(com.microproject.application.AutoRecoveryStore.Entry entry, String userKey,
 			java.util.function.Consumer<LoadOptions> load, java.util.function.Consumer<Project> initialize,
 			java.util.function.Consumer<Project> completed) {
-		LoadOptions options = ProjectLoadWorkflow.prepareLoadOptions(entry.snapshot().toString(), true, userKey);
-		options.setBindOpenedFileIdentity(false);
+		LoadOptions options = ProjectLoadWorkflow.prepareRecoveryLoad(entry.snapshot(), userKey);
 		java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
 		options.setEndSwingClosure(result -> {
 			if (!delivered.compareAndSet(false, true)) return;
 			Project loaded = null;
 			try {
-				Project project = (Project) result;
-				if (project != null) {
-					// The snapshot does not prove the previous alias' target in this process.
-					project.setOpenedFileIdentity(null);
-					project.setFileName(entry.originalFileName());
-					project.setGroupDirty(true);
-					if (entry.originalFileName() != null) initialize.accept(project);
-					loaded = project;
-				}
+				loaded = ProjectLoadWorkflow.initializeRecovery((Project) result, entry.originalFileName(), initialize);
 			} catch (RuntimeException ex) {
 				logger.log(Level.WARNING, "Could not initialize recovered project", ex);
 			}

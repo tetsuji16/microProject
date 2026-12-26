@@ -214,6 +214,19 @@ public final class EditSupport {
 		if (ready) drain();
 	}
 
+	/**
+	 * Ends one publication of a step whose change an enclosing command took back. The step is never announced
+	 * and leaves the queue; while another command still writes to it, that command discards its edits.
+	 */
+	public synchronized void withdraw(Group group) {
+		if (--group.publications < 0) throw new IllegalStateException("Undo publication already completed");
+		if (group.publications > 0 || group.updates > 0) return;
+		group.edits.clear();
+		group.finalEdits.clear();
+		group.complete = true;
+		committed.remove(group);
+	}
+
 	/** A pending commit must not allow undo of an older model state. */
 	public synchronized boolean hasPendingHistory() { return !committed.isEmpty() || deliveryPending; }
 

@@ -483,7 +483,51 @@ tasks.register("stageAppDist") {
     dependsOn(":microproject_ui:installDist")
 }
 
+fun validUiExchangeDependencies(scopes: Set<String>, onCompilePath: Boolean, onRuntimePath: Boolean): Boolean =
+    scopes == setOf("runtimeOnly") && !onCompilePath && onRuntimePath
+
+// Resolve each graph in its owning project, including dependencies exposed by other modules.
+project(":microproject_ui") {
+    tasks.register("verifyUiExchangeClasspath") {
+        group = "verification"
+        val ui = project
+        notCompatibleWithConfigurationCache("inspects project dependencies at execution time")
+        doLast {
+            val exchange = ":microproject_exchange"
+            val scopes = ui.configurations.filter { it.name in setOf("api", "implementation", "compileOnly", "runtimeOnly") }
+                .filter { configuration ->
+                    configuration.dependencies.withType<org.gradle.api.artifacts.ProjectDependency>().any { it.path == exchange }
+                }.map { it.name }.toSet()
+            fun containsExchange(name: String) = ui.configurations.getByName(name).incoming.resolutionResult
+                .allComponents.any { (it.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath == exchange }
+            val compile = containsExchange("compileClasspath")
+            val runtime = containsExchange("runtimeClasspath")
+            require(validUiExchangeDependencies(scopes, compile, runtime)) {
+                "UI requires exchange only at runtime. Configurations: $scopes, compileClasspath=$compile, runtimeClasspath=$runtime"
+            }
+        }
+    }
+}
+
+val uiWorkflowRules = listOf(
+    "exchange implementation" to Regex("""\bcom\s*\.\s*microproject\s*\.\s*exchange\s*\."""),
+    "document options" to Regex("""\bnew\s+(?:com\s*\.\s*microproject\s*\.\s*session\s*\.\s*)?(?:Load|Save)Options\s*\("""),
+    "report generation" to Regex("""\b(?:ReportCsvWriter\s*\.\s*write(?:Custom)?|ReportModelFactory\s*\.\s*create)\s*\("""),
+    "static report import" to Regex("""\bimport\s+static\s+com\s*\.\s*microproject\s*\.\s*reports\s*\.\s*model\s*\.\s*(?:ReportCsvWriter|ReportModelFactory)\s*\.""")
+)
+
+fun uiWorkflowViolations(source: File): List<String> {
+    val code = javaCodeOnly(source.readText())
+    return uiWorkflowRules.mapNotNull { (rule, pattern) ->
+        pattern.find(code)?.let { match ->
+            val line = code.take(match.range.first).count { it == '\n' } + 1
+            "$source:$line: $rule must go through the application workflow"
+        }
+    }
+}
+
 tasks.register("verifyArchitectureBoundaries") {
+    dependsOn(":microproject_ui:verifyUiExchangeClasspath")
     group = "verification"
     description = "Verifies module dependencies, API exposure, and namespace boundaries."
 
@@ -521,6 +565,9 @@ tasks.register("verifyArchitectureBoundaries") {
         }
 
         val uiSources = layout.projectDirectory.dir("modules/microproject_ui/src/main/java").asFile
+        val workflowViolations = uiSources.walkTopDown().filter { it.isFile && it.extension == "java" }
+            .flatMap { uiWorkflowViolations(it) }.toList()
+        require(workflowViolations.isEmpty()) { workflowViolations.joinToString("\n") }
         val themeGetters = themeColorGetters(uiSources.resolve("com/microproject/ui/util/FlatUiSupport.java").readText())
         val keptColors = uiSources.walkTopDown().filter { it.isFile && it.extension == "java" }
             .flatMap { keptThemeColorViolations(it, themeGetters) }.toList()
@@ -783,6 +830,33 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             require(detected.size == 2) {
                 "Architecture boundary fixture must reject both direct and reflective FQNs; detected=$detected"
             }
+
+            val runtimeOnly = setOf("runtimeOnly")
+            require(validUiExchangeDependencies(runtimeOnly, false, true))
+            require(!validUiExchangeDependencies(runtimeOnly, true, true))
+            require(!validUiExchangeDependencies(runtimeOnly, false, false))
+            require(!validUiExchangeDependencies(emptySet(), false, true))
+            for (scope in listOf("api", "implementation", "compileOnly")) {
+                require(!validUiExchangeDependencies(runtimeOnly + scope, false, true))
+            }
+            val workflowFixture = fixtureRoot.resolve("UiWorkflow.java")
+            for (line in listOf(
+                "import com.microproject.exchange.MpoFileImporter;",
+                "com.microproject.exchange.MidnightCrossingCalendars.isPresentIn(file);",
+                "new /* keep out */ LoadOptions\n();", "new com.microproject.session.SaveOptions();",
+                "ReportCsvWriter\n.write(model, out);", "ReportModelFactory . create(def, fields, data, name);",
+                "import static com.microproject.reports.model.ReportCsvWriter.write;",
+                "import static com.microproject.reports.model.ReportModelFactory.*;"
+            )) {
+                workflowFixture.writeText(line)
+                require(uiWorkflowViolations(workflowFixture).isNotEmpty()) { "UI boundary accepted $line" }
+            }
+            workflowFixture.writeText(
+                "// new LoadOptions();\n/* ReportCsvWriter.write(model, out); */\n" +
+                    "String label = \"com.microproject.exchange.MpoFileImporter\";\n" +
+                    "new com.microproject.reports.render.ReportPrintable(model);"
+            )
+            require(uiWorkflowViolations(workflowFixture).isEmpty()) { "UI rendering must remain allowed" }
 
             val colorFixture = fixtureRoot.resolve("KeptThemeColor.java")
             colorFixture.writeText(
@@ -1441,7 +1515,10 @@ project(":microproject_ui") {
         description = "Loads sample MPP and POD files with the same limited modules as the packaged app."
         dependsOn("installDist", "compileTestJava")
 
-        classpath = files(uiTest.map { it.output }, uiTest.map { it.runtimeClasspath })
+        // Use the installed jars. testRuntimeClasspath could hide a missing runtime provider.
+        classpath = files(uiTest.map { it.output.classesDirs }, fileTree("build/install/microproject_ui/lib") {
+            include("*.jar")
+        })
         mainClass.set("com.microproject.ui.app.PackagedImportSmokeMain")
         workingDir = rootProject.projectDir
         args(

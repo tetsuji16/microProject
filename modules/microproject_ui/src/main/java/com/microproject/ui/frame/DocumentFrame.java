@@ -76,6 +76,7 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
@@ -137,7 +138,7 @@ import com.microproject.model.task.UpdateProjectRequest;
 import com.microproject.i18n.Messages;
 import com.microproject.timescale.TimeScale;
 import com.microproject.preference.GlobalPreferences;
-import com.microproject.session.LoadOptions;
+import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.undo.UndoController;
 import com.microproject.undo.EditListener;
 import com.microproject.undo.ProjectStartDateEdit;
@@ -1551,7 +1552,7 @@ public class DocumentFrame extends NamedFrame implements
 	void refreshSharedViewType() {
 		BaseView top = activeTopView;
 		if (top != null)
-			setComboBoxesViewName(top.getViewName());
+			bindTransformControls();
 		graphicManager.setTaskInformation(top != null && top.showsTasks(), top != null && top.showsResources());
 	}
 
@@ -2125,19 +2126,16 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Actual projection for this top pane. Task Sheet and Tracking share its Gantt model. */
 	com.microproject.node.transform.ViewConfiguration topTransformConfiguration() {
-		if (activeTopView instanceof GanttView gantt)
-			return gantt.getViewConfiguration();
-		return getTopViewId() == null ? null : com.microproject.node.transform.ViewConfiguration.getView(getTopViewId());
+		return activeTopView == null || activeTopView.getCache() == null
+			|| !(activeTopView.getCache().getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer)
+			? null : transformer.getViewConfiguration();
 	}
 
-	public void setComboBoxesViewName(String view) {
-		if (Environment.isPlugin() || filterToolBarManager == null) return;
-		if (activeTopView instanceof GanttView gantt && gantt.getViewConfiguration() != null
-				&& (gantt.getViewName().equals(view) || java.util.Objects.equals(view, getTopViewId()))) {
-			filterToolBarManager.bindDocumentView(gantt.getViewConfiguration());
-		} else {
-			filterToolBarManager.setComboBoxesViewName(view);
-		}
+	/** Shows the filter, sort and group of the top view in the shared controls. */
+	public void bindTransformControls() {
+		var configuration = topTransformConfiguration();
+		if (!Environment.isPlugin() && filterToolBarManager != null && configuration != null)
+			filterToolBarManager.bindDocumentView(configuration);
 	}
 
 	public void showWaitCursor(boolean show) {
@@ -2169,7 +2167,7 @@ public class DocumentFrame extends NamedFrame implements
 
 		}
 		else if (objectEvent.getObject() instanceof GlobalPreferences && objectEvent.isUpdate()) {
-				for (ResourceInTeamFilter filter : resourcesInTeamFilters) {
+				for (ResourceInTeamFilter filter : List.copyOf(resourcesInTeamFilters)) {
 					filter.setFilterTeam(getGraphicManager().getPreferences().isShowProjectResourcesOnly());
 				}
 				ResourceInTeamFilter filter=getGraphicManager().getAssignmentDialogTransformerInitializationClosure();
@@ -2185,7 +2183,8 @@ public class DocumentFrame extends NamedFrame implements
 
 	}
 
-	private ArrayList<ResourceInTeamFilter> resourcesInTeamFilters=new ArrayList<ResourceInTeamFilter>();
+	/** The filters of the open views; a view owns its filter, so a closed one does not stay here. */
+	private final java.util.Set<ResourceInTeamFilter> resourcesInTeamFilters=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
 	public Consumer<Object> addTransformerInitializationClosure(){
 		return new Consumer<Object>() { public void accept(Object arg) {
@@ -2364,13 +2363,8 @@ public class DocumentFrame extends NamedFrame implements
 		workspace = ws;
 		setMainView(false);
 		if (project == null) {
-			project = ProjectFactory.getInstance().findFromId(ws.projectId);
-			if (project == null){
-				LoadOptions opt=new LoadOptions();
-				opt.setId(ws.projectId);
-				opt.setSync(true);
-				project = ProjectFactory.getInstance().openProject(opt);
-			}
+			ProjectFactory factory = ProjectFactory.getInstance();
+			project = ProjectLoadWorkflow.restoreWorkspaceProject(ws.projectId, factory::findFromId, factory::openProject);
 		}
 		coord.restoreWorkspace(ws.getCoord(), context);
 
