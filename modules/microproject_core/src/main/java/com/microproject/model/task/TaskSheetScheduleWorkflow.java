@@ -113,22 +113,14 @@ public final class TaskSheetScheduleWorkflow {
 			applyTaskPercentComplete(task, enteredPercent);
 			return true;
 		}
-		owner.runModelMutation(markApplied -> {
+		owner.runRowCommand(List.of(task), markApplied -> {
 			ActualProgress before = actualProgress(task);
-			boolean actualChanged;
-			try {
-				applyTaskPercentComplete(task, enteredPercent);
-			} finally {
-				// Even if this legacy operation throws after changing real actuals, the
-				// file writer must not acknowledge that partial edit as already saved.
-				actualChanged = !before.equals(actualProgress(task));
-				if (actualChanged) {
-					markApplied.run();
-					owner.getMutationState().noteAuthoredProgressChange();
-				}
-			}
+			markApplied.run();
+			applyTaskPercentComplete(task, enteredPercent);
+			boolean actualChanged = !before.equals(actualProgress(task));
+			if (actualChanged) owner.getMutationState().noteAuthoredProgressChange();
 			return actualChanged;
-		});
+		}, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
 		return true;
 	}
 

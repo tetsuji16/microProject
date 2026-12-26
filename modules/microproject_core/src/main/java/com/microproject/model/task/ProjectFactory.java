@@ -1057,13 +1057,13 @@ public class ProjectFactory {
 	private void attachSubproject(Project parent, Node subprojectNode, SubProj subprojectTask,
 			Project subproject, boolean creating, boolean currentlyOpen, LinkedFileRequest request) {
 		parent.runModelMutation(markApplied -> {
+			markApplied.run();
 			parent.getSubprojectHandler().addSubproject(subproject, subprojectNode, creating, currentlyOpen);
 			if (request != null && !request.selectedPath().equals(subprojectTask.getSubprojectFile())) {
 				// The reference can use an alias without rebinding the loaded model.
 				((Task)subprojectTask).setSubprojectFile(request.selectedPath());
 				subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
 			}
-			markApplied.run();
 			parent.fireUpdateEvent(this, subprojectTask);
 			return parent.isInitialized();
 		});

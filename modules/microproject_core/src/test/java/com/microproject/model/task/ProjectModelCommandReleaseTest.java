@@ -36,17 +36,19 @@ class ProjectModelCommandReleaseTest {
 	}
 
 	@Test
-	void releasesCoordinatorAndPublishesEmittedFactsWhenResultCallbackFails() throws Exception {
+	void releasesCoordinatorAndAnnouncesNothingWhenResultCallbackFails() throws Exception {
 		Project project = newProject();
 		AtomicInteger scheduleEvents = new AtomicInteger();
 		project.addScheduleListener(event -> scheduleEvents.incrementAndGet());
 		IllegalStateException failure = new IllegalStateException("resultWhenEventsWereEmitted");
+		long revision = project.getMutationState().revision();
 		assertThrows(IllegalStateException.class, () -> project.runModelCommand(markApplied -> {
 			markApplied.run();
 			project.fireScheduleChanged(project, ScheduleEvent.SCHEDULE);
 			return Boolean.TRUE;
 		}, Boolean.TRUE::equals, result -> { throw failure; }));
-		assertTrue(scheduleEvents.get() > 0, "facts emitted by an applied operation must still reach views");
+		assertEquals(0, scheduleEvents.get(), "a failed command is taken back and announces nothing (#410)");
+		assertEquals(revision, project.getMutationState().revision());
 		assertCoordinatorReleased(project);
 		assertEventsStillPublish(project);
 	}

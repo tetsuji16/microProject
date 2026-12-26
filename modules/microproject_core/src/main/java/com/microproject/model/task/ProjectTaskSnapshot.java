@@ -26,7 +26,7 @@ public final class ProjectTaskSnapshot {
 			Double override = task instanceof NormalTask normal
 				? normal.getImportedPercentCompleteOverride() : null;
 			result.put(task, new TaskState(task.backupDetail(), override, task.isInactiveTask(), task.isDirty(),
-				task.isManuallyScheduled(), task.getManualStart(), task.getManualFinish(), task.getLevelingDelay(), task.getLevelingManualDateState(), task.isIgnoreWarnings(),
+				task.isManuallyScheduled(), task.manualStart, task.manualFinish, task.getLevelingDelay(), task.getLevelingManualDateState(), task.isIgnoreWarnings(),
 				task.durationPinnedByScheduleEdit, task.getConstraintType()));
 		}
 		tasks = Collections.unmodifiableMap(result);

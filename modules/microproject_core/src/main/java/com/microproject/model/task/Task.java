@@ -219,7 +219,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	protected transient long lastSavedStart = 0L;
 	protected transient long lastSavedFinish = 0L;
 	protected transient boolean dirty;
-	private transient AssignmentDirtyMarks stagedAssignmentDirty;
+	@com.microproject.transaction.ModelMemento.CommandState private transient AssignmentDirtyMarks stagedAssignmentDirty;
 	protected transient long lastSavedParentId = -1L;
 	protected transient long lastSavedPosistion = 0L;
 	protected SummaryEnvelope summaryEnvelope = new SummaryEnvelope();

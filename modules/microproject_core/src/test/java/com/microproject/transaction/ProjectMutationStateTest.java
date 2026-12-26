@@ -164,7 +164,7 @@ class ProjectMutationStateTest {
 	}
 
 	@Test
-	void modelMutationBoundaryPreservesNoOpAndPublishesAppliedFailureAfterUnlock() {
+	void modelMutationBoundaryPreservesNoOpAndTakesAnAppliedFailureBack() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("model-mutation-boundary", undo), undo);
 		project.initialize(false, false);
@@ -189,10 +189,8 @@ class ProjectMutationStateTest {
 			markApplied.run();
 			throw new IllegalStateException("failure after mutation began");
 		}));
-		assertEquals(initialRevision + 1, project.getMutationState().revision());
-		assertEquals(1, delivered.size());
-		assertEquals(ScheduleEvent.SCHEDULE, delivered.getFirst().getType());
-		assertEquals(initialRevision + 1, delivered.getFirst().getPublicationRevision());
+		assertEquals(initialRevision, project.getMutationState().revision());
+		assertTrue(delivered.isEmpty(), "a failed command announces nothing (#410)");
 	}
 
 	@Test

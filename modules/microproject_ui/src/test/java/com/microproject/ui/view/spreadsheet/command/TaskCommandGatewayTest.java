@@ -76,16 +76,16 @@ import com.microproject.undo.DataFactoryUndoController;
 
 class TaskCommandGatewayTest {
 	@Test
-	void afterCommitObserverFailureKeepsRevisionOutlineAndUndo() throws Exception {
-		assertAfterCommitObserverFailure(false);
+	void hierarchyObserverFailureTakesThePasteBack() throws Exception {
+		assertPasteObserverFailure(false);
 	}
 
 	@Test
 	void undoObserverFailureDoesNotSkipOutlineOrDependencyFinalization() throws Exception {
-		assertAfterCommitObserverFailure(true);
+		assertPasteObserverFailure(true);
 	}
 
-	private void assertAfterCommitObserverFailure(boolean failUndo) throws Exception {
+	private void assertPasteObserverFailure(boolean failUndo) throws Exception {
 		Fixture f = createFixture();
 		var h = f.project().getTaskModel().getHierarchy();
 		var index = f.cache().getVisibleNodes().getProjectionIndex();
@@ -140,6 +140,18 @@ class TaskCommandGatewayTest {
 		}
 		assertNotNull(failure.get());
 		assertEquals(failUndo ? "after undo committed" : "after paste commit", failure.get().getMessage());
+		if (!failUndo) {
+			// A hierarchy listener runs before the commit, an Undo listener after it.
+			org.junit.jupiter.api.Assertions.assertAll(
+				() -> assertEquals(revision, f.project().getMutationState().revision()),
+				() -> assertFalse(f.project().getTaskList().contains(pasted)),
+				() -> assertNull(node.getParent()),
+				() -> assertNull(f.project().getTaskModel().search(pasted)),
+				() -> assertEquals(undo, List.copyOf(f.project().getUndoController().getEditNames())),
+				() -> assertEquals(1, inserted.get(), "hierarchy delivery"),
+				() -> assertEquals(0, facts.get(), "no fact of a paste that was taken back"));
+			return;
+		}
 		org.junit.jupiter.api.Assertions.assertAll(
 			() -> assertEquals(revision + 1, f.project().getMutationState().revision()),
 			() -> assertTrue(f.project().getTaskList().contains(pasted)),

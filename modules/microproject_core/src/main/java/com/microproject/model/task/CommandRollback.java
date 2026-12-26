@@ -1,0 +1,132 @@
+/*******************************************************************************
+ * MIT License
+ * Copyright (c) 2026 microProject
+ ******************************************************************************/
+package com.microproject.model.task;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.microproject.association.Association;
+import com.microproject.model.assignment.Assignment;
+import com.microproject.model.dependency.Dependency;
+import com.microproject.transaction.ModelMemento;
+import com.microproject.transaction.ProjectMutationState;
+import com.microproject.util.Environment;
+
+/**
+ * What the commands running on one thread need to undo their writes: the model as it was before the
+ * first write, taken once for the outermost command and all commands inside it (#410).
+ *
+ * <p>The mutation barrier belongs to one thread at a time, so there is one instance per thread and
+ * no other writer between the capture and the restore.</p>
+ */
+final class CommandRollback {
+	private static final ThreadLocal<CommandRollback> CURRENT = new ThreadLocal<>();
+
+	private final Set<Project> covered = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Set<Project> scheduleCovered = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final List<Runnable> restores = new ArrayList<>();
+	private final ProjectMutationState.Checkpoint coordination = ProjectMutationState.checkpoint();
+	private int depth;
+	private Throwable unrepairedFailure;
+
+	private CommandRollback() { }
+
+	/** Joins the rollback of the enclosing command, or starts one. */
+	static CommandRollback open() {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback == null) CURRENT.set(rollback = new CommandRollback());
+		rollback.depth++;
+		return rollback;
+	}
+
+	void close() {
+		if (--depth == 0) CURRENT.remove();
+	}
+
+	boolean isOutermost() { return depth == 1; }
+
+	/** Number of captures so far; a command restores the ones made since it started. */
+	int position() { return restores.size(); }
+
+	boolean hasCaptures() { return !restores.isEmpty(); }
+
+	/**
+	 * Captures the state that a write to the targets can change. No targets means any part of the
+	 * document, which also covers every later command inside the outermost one.
+	 */
+	void capture(Project project, Collection<?> targets) {
+		// A failed import discards the whole document, and views are not bound to it yet.
+		if (covered.contains(project) || !project.isInitialized() || Environment.isImporting()) return;
+		if (targets.isEmpty()) {
+			ModelMemento memento = ModelMemento.capture(List.of(project), project.getTaskList().size() * 45);
+			covered.add(project);
+			covered.addAll(memento.captured(Project.class));
+			restores.add(memento::restore);
+			return;
+		}
+		boolean first = scheduleCovered.add(project);
+		ProjectTaskSnapshot schedule = first ? ProjectTaskSnapshot.captureWithScheduling(project) : null;
+		Map<Task, Integer> generations = first ? ProjectTaskSnapshot.captureCalculationStates(project) : Map.of();
+		List<Object> roots = new ArrayList<>(targets);
+		roots.add(project); // its own fields only, such as the number counters and the unsaved mark
+		ModelMemento memento = ModelMemento.capture(roots, CommandRollback::belongsToTarget);
+		restores.add(() -> {
+			if (schedule != null) schedule.restoreExact(project, CommandRollback.class);
+			generations.forEach(Task::setCalculationStateCount);
+			memento.restore();
+		});
+	}
+
+	/** A task owns its schedules, assignments and links, but not the other rows they lead to. */
+	private static boolean belongsToTarget(Object object) {
+		if (object instanceof Association) return object instanceof Assignment || object instanceof Dependency;
+		return !(object instanceof Task || object instanceof Project
+			|| object instanceof com.microproject.node.Node || object instanceof com.microproject.node.model.NodeModel
+			|| object instanceof com.microproject.model.resource.Resource
+			|| object instanceof com.microproject.model.resource.ResourcePool
+			|| object instanceof com.microproject.model.calendar.WorkCalendar
+			|| object instanceof com.microproject.schedule.criticalpath.CriticalPath);
+	}
+
+	/** An inner command failed after a write that only the outermost command can take back. */
+	void requireOutermostRollback(Throwable failure) {
+		if (unrepairedFailure == null) unrepairedFailure = failure;
+	}
+
+	Throwable unrepairedFailure() { return unrepairedFailure; }
+
+	/** Restores the captures made since the position, newest first. */
+	void restoreSince(int position) {
+		RuntimeException failure = null;
+		while (restores.size() > position) {
+			try {
+				restores.removeLast().run();
+			} catch (RuntimeException current) {
+				if (failure == null) failure = current;
+				else failure.addSuppressed(current);
+			}
+		}
+		if (failure != null) throw failure;
+	}
+
+	/** Withdraws the revisions and notifications of the documents that already finished inside this command. */
+	void withdrawCommitted() {
+		ProjectMutationState.rollback(coordination);
+	}
+
+	/** The documents whose state is unknown when a restore failed. */
+	Collection<Project> documents(Project owner) {
+		Set<Project> documents = Collections.newSetFromMap(new IdentityHashMap<>());
+		documents.add(owner);
+		documents.addAll(covered);
+		documents.addAll(scheduleCovered);
+		return documents;
+	}
+}

@@ -100,11 +100,30 @@ public class DataFactoryUndoController extends UndoController {
 				// Check the same step that Swing will apply, before recording a model change.
 				if (!EditSupport.permitsReplay(next, undo)) return false;
 				markApplied.run();
-				if (undo) super.undo();
-				else super.redo();
+				try {
+					if (undo) super.undo();
+					else super.redo();
+				} catch (RuntimeException | Error failure) {
+					returnToStep(next, undo);
+					throw failure;
+				}
 				return true;
 			}
 		});
+	}
+
+	/**
+	 * Moves the history back to a step that failed. Swing moves its position before it applies the step,
+	 * so the opposite move is made for the position alone; the project command restores the model after it.
+	 */
+	private void returnToStep(UndoableEdit step, boolean undo) {
+		if ((undo ? editToBeUndone() : editToBeRedone()) == step) return;
+		try (EditSupport.RecordingScope _ = getEditSupport().suppressRecording()) {
+			if (undo) redoTo(step);
+			else undoTo(step);
+		} catch (RuntimeException ignored) {
+			// The step may refuse to run again; its position is restored all the same.
+		}
 	}
 
 	/** Only this controller can issue a cursor receipt for its own current prepared step. */

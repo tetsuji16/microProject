@@ -58,7 +58,7 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 	public static final WorkingCalendar INVALID_INTERSECTION_CALENDAR = new WorkingCalendar();
 
 // the objects that use this calendar
-	private transient Set<HasCalendar> objectsUsing = null;
+	@com.microproject.transaction.ModelMemento.BackReferences private transient Set<HasCalendar> objectsUsing = null;
 
 	public final Set<HasCalendar> getObjectsUsing() {
 		return ProjectMutationState.coordinated(() -> {

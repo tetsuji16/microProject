@@ -101,13 +101,7 @@ remains pending rather than inferred from these module tests.
   schedule invalidation if no event facts were emitted. Focused core tests
   cover changed sort, Undo/Redo, no-op, nested publication, and apply failure.
   `TaskCommandGateway` adapts typed results and checked exceptions to
-  `Project.runModelCommand`; its legacy apply paths do not expose a common
-  rollback contract, so failure after its apply marker conservatively advances
-  the revision and publishes existing facts or a schedule invalidation. This
-  is distinct from `UpdateProjectCommand`, whose inner `ModelTransaction`
-  restores state on failed pre-commit stages and preserves applied state on
-  commit failure. Other command families are not covered by these boundaries
-  yet.
+  `Project.runModelCommand`, which takes a failed command back (#410).
 
   Publication is now complete for a project (#409, 2026-12-26):
 
@@ -130,24 +124,31 @@ remains pending rather than inferred from these module tests.
   `ProjectWriterInventoryTest` lists the writers and checks each of them and its
   Undo/Redo. `TableGanttPublicationTest` checks the bound views. The cache still
   updates mutable nodes in place; immutable values are #411.
-- #410 still needs a transaction boundary for broader task/resource/calendar,
-  dependency, hierarchy, and ID-allocation cascades, plus authorization lease
-  and post-commit-effect audits. One bounded slice is now in place: the
-  hierarchy move/relocate command captures `ProjectOutlineSnapshot` (parent and
-  sibling index per task) before it applies, restores it when a hierarchy
-  listener fails after the move, and runs through
-  `Project.runAtomicModelCommand` so the failed batch is discarded and the
-  revision stays unchanged. A relocation posts its Undo entry only after the
-  hierarchy accepted the move, so a listener failure in between previously left
-  a changed outline with no Undo entry. Core hierarchy entry points
-  (`DefaultNodeModel.relocate/indent/sortOutlineBy`) still run through
-  `runModelMutation` and remain non-atomic for their other callers; moving that
-  boundary into core, and the remaining task/resource/calendar, dependency and
-  ID-allocation cascades, stay open.
-- #411 still requires immutable value projections and removal of supported
-  renderer paths that read mutable `GraphicNode` state. The current tree has no
-  `GraphicNode.row` field or `GanttRenderer.setRow` call, but Gantt rendering
-  still consumes mutable graphic-node/domain objects through the transitional
-  topology index.
+- #410: an edit that fails leaves the document as it was (2026-12-26). The scope was reviewed against the
+  current code on that day; the issue records what was dropped and why.
+
+  - **One boundary.** `Project.runModelCommand` captures the document before the first write, applies,
+    settles the assignment rows and the schedule, then commits. A failure anywhere before the commit
+    puts back the model, the dates, the dirty flags, the Undo history and the revision, and announces
+    nothing. The operation has to call `markApplied` before it writes.
+  - **What is captured.** `ModelMemento` walks the objects reachable from the project and keeps their
+    fields; it needs no list of fields per command. `@CommandState` marks what belongs to the running
+    command (event batches, Undo groups, listeners), `@BackReferences` a list that leads to other
+    documents. A field edit of one row uses `Project.runRowCommand`, which captures that row and the
+    schedule only.
+  - **Nesting.** `CommandRollback` belongs to the outermost command. When an inner command fails and its
+    caller continues, the outermost command is taken back as a whole. `runAtomicModelCommand` still
+    restores its own failure and uses the capture for a failure of the calculation after it.
+  - **Undo and Redo.** A step that fails halfway is restored like any other command and stays the next
+    step to undo or redo.
+  - **A failed restore.** The project becomes read-only, so it cannot be saved over its file.
+  - A project that is not initialized is not captured: a failed import discards it.
+
+  `CommandRollbackTest` runs 15 kinds of edits through a refused later step, a failed calculation and a
+  failed Undo and Redo.
+- #411: value-only projections for the renderer were dropped on 2026-12-26. Edits and painting run on the
+  event thread, and the table and the Gantt install one revision together (#409), so a second copy of the
+  values would add state without removing a failure. What remains is that every view owns its filter, sort
+  and group; see the issue.
 - #403 remains the parent gate and still requires legacy-path removal and
   independent two-window verification after its child contracts are met.
