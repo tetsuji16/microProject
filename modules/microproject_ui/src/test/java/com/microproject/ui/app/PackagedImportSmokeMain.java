@@ -30,6 +30,20 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.Locale;
+import java.util.List;
+import java.util.ServiceLoader;
+
+import com.microproject.application.ProjectPortCoordinator;
+import com.microproject.application.ReportWorkflow;
+import com.microproject.field.Field;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.port.LegacySampleProvider;
+import com.microproject.port.ProjectInspectionProvider;
+import com.microproject.port.SessionImporterProvider;
+import com.microproject.reports.model.ReportCsvWriter;
+import com.microproject.reports.model.ReportModel;
+import com.microproject.session.LocalSession;
+import com.microproject.undo.DataFactoryUndoController;
 
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.model.task.Project;
@@ -40,7 +54,7 @@ public final class PackagedImportSmokeMain {
 	private PackagedImportSmokeMain() {
 	}
 
-	public static void main(String[] args) {
+	public static void main(String[] args) throws IOException {
 		if (args == null || args.length == 0) {
 			throw new IllegalArgumentException("usage: PackagedImportSmokeMain <file>...");
 		}
@@ -53,6 +67,7 @@ public final class PackagedImportSmokeMain {
 			throw new IllegalArgumentException("usage: PackagedImportSmokeMain [--windows-script <file>] <file>...");
 		}
 		verifyWeekdayLabels();
+		verifyInstalledWorkflows();
 		ProjectMergeService mergeService = new ProjectMergeService();
 		for (int i = fileIndex; i < args.length; i++) {
 			String fileName = args[i];
@@ -61,6 +76,45 @@ public final class PackagedImportSmokeMain {
 				throw new IllegalStateException("Failed to load project file: " + fileName);
 			}
 			System.out.println("OK " + fileName + " tasks=" + project.getTasks().size());
+		}
+	}
+
+	private static void verifyInstalledWorkflows() throws IOException {
+		for (Class<?> service : List.of(SessionImporterProvider.class, ProjectInspectionProvider.class, LegacySampleProvider.class)) {
+			var provider = ServiceLoader.load(service).findFirst().orElseThrow();
+			System.out.println("OK " + service.getSimpleName() + " -> " + provider.getClass().getName());
+		}
+		Path directory = Files.createTempDirectory("microproject-installed-");
+		Path archive = directory.resolve("roundtrip.mpo");
+		Path csv = directory.resolve("report.csv");
+		try {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("Installed", undo), undo);
+			project.initialize(false, false);
+			var task = project.createScriptedTask();
+			task.setName("Installed task");
+			project.recalculate();
+			var ports = new ProjectPortCoordinator();
+			var saved = ports.saveProject(LocalSession.MPO_PROJECT_IMPORTER, project, archive);
+			if (!saved.succeeded()) throw new IOException("MPO save failed: " + saved.diagnostics());
+			var opened = ports.importProject(LocalSession.MPO_PROJECT_IMPORTER, archive);
+			if (!opened.succeeded()) throw new IOException("MPO load failed: " + opened.diagnostics());
+			var restored = opened.value().getTaskOutlineIterator().next();
+			if (restored.getUniqueId() != task.getUniqueId() || !task.getName().equals(restored.getName()))
+				throw new IOException("MPO task ID or name changed");
+			Field column = new Field();
+			column.setName("Name");
+			var reports = new ReportWorkflow<ReportModel>(ReportCsvWriter::write);
+			reports.generate(() -> new ReportModel("Tasks", List.of(column), List.of(List.of(restored.getName())),
+					new int[] { 100 }, -1, java.util.Collections.singletonList(null), "Installed", false, false, false));
+			reports.exportCurrent(csv.toString());
+			if (!Files.readString(csv).equals("\uFEFFName\r\nInstalled task\r\n"))
+				throw new IOException("Unexpected report content");
+			System.out.println("OK installed MPO round trip and CSV export");
+		} finally {
+			Files.deleteIfExists(csv);
+			Files.deleteIfExists(archive);
+			Files.deleteIfExists(directory);
 		}
 	}
 
