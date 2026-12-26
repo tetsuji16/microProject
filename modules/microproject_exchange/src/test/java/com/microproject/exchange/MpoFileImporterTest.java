@@ -6787,8 +6787,14 @@ class MpoFileImporterTest {
 			"planner", "Planner", 0D, 0D, "GREEN", secondId);
 		assertTrue(history.record(project, second).changed());
 
+		var appliedBaseline = service.findBaseline(project);
+		assertEquals(List.of(task.getUniqueId()), appliedBaseline.criticalTaskIds());
+		assertEquals(List.of(resource.getUniqueId()), appliedBaseline.resourceIds());
 		Project loaded = loadFromBytes(saveProjectBytes(project));
-		assertEquals(secondId, service.findBaseline(loaded).id());
+		var reloadedBaseline = service.findBaseline(loaded);
+		assertEquals(secondId, reloadedBaseline.id());
+		assertEquals(appliedBaseline.criticalTaskIds(), reloadedBaseline.criticalTaskIds());
+		assertEquals(appliedBaseline.resourceIds(), reloadedBaseline.resourceIds());
 		var restored = loaded.findTransientDocumentState(CriticalChainBufferHistory.class).points();
 		assertEquals(2, restored.size());
 		assertEquals(firstId, restored.get(0).baselineId());
