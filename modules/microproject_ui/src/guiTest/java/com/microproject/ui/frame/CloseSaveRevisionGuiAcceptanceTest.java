@@ -335,8 +335,6 @@ class CloseSaveRevisionGuiAcceptanceTest {
 		ProjectFactory.getInstance().addProject(project, false, false);
 		boolean clientSide = Environment.isClientSide();
 		Environment.setClientSide(true);
-		Field continuation = GraphicManager.class.getDeclaredField("afterSaveNewProject");
-		continuation.setAccessible(true);
 		var originalCalls = new AtomicInteger();
 		var laterCalls = new AtomicInteger();
 		Runnable original = originalCalls::incrementAndGet;
@@ -349,7 +347,7 @@ class CloseSaveRevisionGuiAcceptanceTest {
 						boolean confirmed = super.confirmSavedState();
 						if (getProject() == project && laterRequest) {
 							// An independent New Project flow can stage its own continuation.
-							setContinuation(continuation, manager.get(), later);
+							setContinuation(manager.get(), later);
 						}
 						return confirmed;
 					}
@@ -363,7 +361,7 @@ class CloseSaveRevisionGuiAcceptanceTest {
 			Alert.setPresenter(alerts);
 			manager.set(app.manager());
 			onEdt(() -> {
-				setContinuation(continuation, app.manager(), original);
+				setContinuation(app.manager(), original);
 				editFirstTask(project, "Pending");
 				app.manager().saveLocalDocument(file.toString(), false);
 				return null;
@@ -372,12 +370,12 @@ class CloseSaveRevisionGuiAcceptanceTest {
 			assertEquals(Messages.getString("Message.saveRevisionNotConfirmed"), alerts.warning.get());
 			assertEquals(0, originalCalls.get());
 			assertEquals(0, laterCalls.get());
-			assertSame(laterRequest ? later : null, onEdt(() -> getContinuation(continuation, app.manager())));
+			assertSame(laterRequest ? later : null, onEdt(() -> getContinuation(app.manager())));
 			assertEquals("Pending", firstTaskName(readMpo(file)));
 			assertEquals(AFTER, onEdt(() -> firstTaskName(project)));
 			assertTrue(onEdt(project::needsSaving));
 			onEdt(() -> {
-				setContinuation(continuation, app.manager(), null);
+				setContinuation(app.manager(), null);
 				return null;
 			});
 		} finally {
@@ -522,20 +520,12 @@ class CloseSaveRevisionGuiAcceptanceTest {
 		awaitIdle(manager, reopened);
 	}
 
-	private static void setContinuation(Field field, GraphicManager manager, Runnable value) {
-		try {
-			field.set(manager, value);
-		} catch (IllegalAccessException failure) {
-			throw new AssertionError(failure);
-		}
+	private static void setContinuation(GraphicManager manager, Runnable value) {
+		manager.documentSave.afterSaveNewProject = value;
 	}
 
-	private static Runnable getContinuation(Field field, GraphicManager manager) {
-		try {
-			return (Runnable) field.get(manager);
-		} catch (IllegalAccessException failure) {
-			throw new AssertionError(failure);
-		}
+	private static Runnable getContinuation(GraphicManager manager) {
+		return manager.documentSave.afterSaveNewProject;
 	}
 
 	private static void awaitIdle(GraphicManager manager, Project project) throws Exception {
