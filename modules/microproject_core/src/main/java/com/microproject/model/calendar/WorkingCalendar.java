@@ -92,20 +92,20 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 		return sameRecurringExceptions(left.getRecurringExceptions(), right.getRecurringExceptions());
 	}
 
-	private static boolean sameWorkDays(WorkDay[] left, WorkDay[] right) {
+	static boolean sameWorkDays(WorkDay[] left, WorkDay[] right) {
 		if (left.length != right.length) return false;
 		for (int i = 0; i < left.length; i++) if (!sameWorkDay(left[i], right[i])) return false;
 		return true;
 	}
 
-	private static boolean sameWorkDay(WorkDay left, WorkDay right) {
+	static boolean sameWorkDay(WorkDay left, WorkDay right) {
 		if (left == right) return true;
 		return left != null && right != null && left.getStart() == right.getStart() && left.getEnd() == right.getEnd()
 			&& java.util.Objects.equals(left.getDescription(), right.getDescription())
 			&& java.util.Objects.equals(left.getWorkingHours(), right.getWorkingHours());
 	}
 
-	private static boolean sameWorkWeekPeriods(List<WorkWeekPeriod> left, List<WorkWeekPeriod> right) {
+	static boolean sameWorkWeekPeriods(List<WorkWeekPeriod> left, List<WorkWeekPeriod> right) {
 		if (left.size() != right.size()) return false;
 		for (int i = 0; i < left.size(); i++) {
 			WorkWeekPeriod first = left.get(i), second = right.get(i);
@@ -117,7 +117,7 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 		return true;
 	}
 
-	private static boolean sameRecurringExceptions(List<RecurringCalendarException> left,
+	static boolean sameRecurringExceptions(List<RecurringCalendarException> left,
 		List<RecurringCalendarException> right) {
 		if (left.size() != right.size()) return false;
 		for (int i = 0; i < left.size(); i++) {
