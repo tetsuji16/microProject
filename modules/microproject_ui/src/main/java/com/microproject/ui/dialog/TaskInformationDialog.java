@@ -142,6 +142,7 @@ public class TaskInformationDialog extends InformationDialog {
 
 	public void setObject(Object object) {
 		super.setObject(object);
+		object = getObject(); // a modeless dialog with pending edits can decline the selection change
 		String title = Messages.getString("TaskInformationDialog.TaskInformation");
 		if (object != null)
 			title += " - " + ((HasId)object).getId();
@@ -559,6 +560,7 @@ public class TaskInformationDialog extends InformationDialog {
 	}
 
 	public void documentSelected(DocumentSelectedEvent evt) {
+		super.documentSelected(evt);
 		if (resourcesPanel != null)
 			resourcesPanel.selectDocument(evt.getCurrent());
 	}

@@ -30,9 +30,9 @@ import javax.swing.undo.CannotUndoException;
 import com.microproject.model.task.Task;
 
 /**
- * Undoable edit for Gantt drag constraint changes.
+ * Undoable edit for the authored constraint pair, shared by sheet, dialog and Gantt edits.
  */
-public class TaskConstraintEdit extends AbstractUndoableEdit {
+public class TaskConstraintEdit extends AbstractUndoableEdit implements UndoEditTargets.Targeted {
 	private static final long serialVersionUID = 1L;
 
 	private final Task task;
@@ -49,6 +49,27 @@ public class TaskConstraintEdit extends AbstractUndoableEdit {
 		this.newConstraintType = newConstraintType;
 		this.newConstraintDate = newConstraintDate;
 		this.source = source;
+	}
+
+	/** Both fields constitute one authored constraint, regardless of which editor changed it. */
+	public record State(int type, long date) {
+		public static State capture(Task task) {
+			return new State(task.getConstraintType(), task.getConstraintDate());
+		}
+	}
+
+	public static boolean isConstraintField(String id) {
+		return "Field.constraintType".equals(id) || "Field.constraintDate".equals(id);
+	}
+
+	public static void postIfChanged(EditSupport history, Task task, State before, Object source) {
+		State after = State.capture(task);
+		if (history != null && !before.equals(after))
+			history.postEdit(new TaskConstraintEdit(task, before.type(), before.date(), after.type(), after.date(), source));
+	}
+
+	@Override public java.util.Collection<?> editTargets() {
+		return UndoEditTargets.of(task);
 	}
 
 	public String getPresentationName() {

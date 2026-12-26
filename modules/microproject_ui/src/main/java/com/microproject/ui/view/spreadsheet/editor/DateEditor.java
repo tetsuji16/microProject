@@ -142,6 +142,23 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 	public Object getCellEditorValue() {
 		return dateField.getValue();
 	}
+	/** Tab must not close a rejected draft (ordinary stop may cancel unchanged or invalid text). */
+	public boolean acceptsNavigation() {
+		String text = dateField.getTextField().getText();
+		if (text == null || text.isBlank()) return true;
+		try {
+			parseDraft(text);
+			return true;
+		} catch (ParseException | IllegalArgumentException e) {
+			Alert.warn(Messages.getString("Message.invalidDate"), dateField);
+			return false;
+		}
+	}
+
+	private Date parseDraft(String text) throws ParseException {
+		return DateFieldSupport.parseYearless(text, editingFormat, findReferenceDate());
+	}
+
 	@Override
 	public boolean stopCellEditing() {
 		
@@ -156,7 +173,7 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 			return super.stopCellEditing();
 		} else {
 			try {
-				date = DateFieldSupport.parseYearless(text, editingFormat, findReferenceDate());
+				date = parseDraft(text);
 			} catch (ParseException | IllegalArgumentException e) {
 				cancelCellEditing();
 				Alert.warn(Messages.getString("Message.invalidDate"),dateField);

@@ -500,7 +500,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** The pane retains the draft; the manager supplies its dialog decision. */
 	int chooseInformationDraft(Component owner) {
 		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
-		return JOptionPane.showOptionDialog(owner, InformationPane.text("prompt"), InformationPane.text("title"),
+		return PopupDialogSupport.showOptionDialog(owner, InformationPane.text("prompt"), InformationPane.text("title"),
 			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
 	}
 
@@ -1047,8 +1047,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		traceUi("task-information.dialog requested taskId=" + task.getId()
 			+ " existingDialog=" + (informationDialogCoordinator.hasTaskDialog())
 			+ " notes=" + notes + " resourcesTab=" + resourcesTab);
-		informationDialogCoordinator.showTask(getFrame(), getCurrentFrame(), task, notes, resourcesTab);
-		boolean visible = informationDialogCoordinator.isTaskDialogVisible();
+		boolean visible = informationDialogCoordinator.showTask(getFrame(), getCurrentFrame(), task, notes, resourcesTab);
 		if (visible) {
 			traceUi("task-information.dialog visible taskId=" + task.getId());
 		}

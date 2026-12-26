@@ -25,6 +25,7 @@ import com.microproject.configuration.Configuration;
 import com.microproject.document.ObjectEvent;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.view.spreadsheet.SheetNameTarget;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
@@ -181,7 +182,7 @@ final class InformationPane extends JPanel {
 	private boolean resolve(int choice) {
 		if (choice != 0 && choice != 1) return false;
 		if (choice == 0 && !target.write(original, name.getText())) {
-			JOptionPane.showMessageDialog(this, text("invalid"), text("title"), JOptionPane.WARNING_MESSAGE);
+			PopupDialogSupport.showMessageDialog(this, text("invalid"), text("title"), JOptionPane.WARNING_MESSAGE);
 			name.requestFocusInWindow();
 			return false;
 		}

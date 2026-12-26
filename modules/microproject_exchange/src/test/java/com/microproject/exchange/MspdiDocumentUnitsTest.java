@@ -5,6 +5,9 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -14,6 +17,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -34,6 +40,7 @@ import com.microproject.undo.DataFactoryUndoController;
 /** Two documents with different day lengths never convert with each other's units (#3434). */
 class MspdiDocumentUnitsTest {
 	private static final double HOUR = 3_600_000D;
+	private static final Pattern CURRENT_DATE = Pattern.compile("<CurrentDate>([^<]+)</CurrentDate>");
 
 	@RegisterExtension
 	final OpenedProjectContext opened = new OpenedProjectContext();
@@ -48,8 +55,8 @@ class MspdiDocumentUnitsTest {
 			String sixXml = export(six);
 			String tenXml = export(ten);
 			CalendarOption.setInstance(ten.getCalendarOption());
-			assertEquals(sixXml, export(six), "the active document must not change the export");
-			assertEquals(tenXml, export(ten));
+			assertEquals(stableExport(sixXml), stableExport(export(six)), "the active document must not change the export");
+			assertEquals(stableExport(tenXml), stableExport(export(ten)));
 
 			assertThrows(IOException.class, () -> new MSPDISerializer().saveProjectOrThrow(six, new OutputStream() {
 				@Override public void write(int value) throws IOException {
@@ -57,7 +64,7 @@ class MspdiDocumentUnitsTest {
 				}
 			}));
 			assertSame(ten.getCalendarOption(), CalendarOption.getInstance());
-			assertEquals(tenXml, export(ten), "a failed export of another document leaves nothing behind");
+			assertEquals(stableExport(tenXml), stableExport(export(ten)), "a failed export of another document leaves nothing behind");
 
 			assertUnits(read(sixXml), 6D);
 			assertUnits(read(tenXml), 10D);
@@ -65,6 +72,31 @@ class MspdiDocumentUnitsTest {
 		} finally {
 			CalendarOption.setInstance(previous);
 		}
+	}
+
+	@Test
+	void onlyTheWriterGeneratedSecondMayDiffer() {
+		String first = "<Project><CurrentDate>2030-06-03T08:00:00</CurrentDate>"
+			+ "<MinutesPerDay>360</MinutesPerDay></Project>";
+		String next = first.replace("08:00:00", "08:00:01");
+		assertNotEquals(first, next);
+		assertEquals(stableExport(first), stableExport(next));
+		assertNotEquals(stableExport(first), stableExport(next.replace("360", "600")));
+		assertThrows(AssertionError.class, () -> stableExport(first.replace("CurrentDate", "StatusDate")));
+	}
+
+	/** MPXJ supplies CurrentDate from LocalDateTime.now(), independently of the owning project's units. */
+	private static String stableExport(String xml) {
+		currentDate(xml);
+		return CURRENT_DATE.matcher(xml).replaceFirst("<CurrentDate>writer-generated</CurrentDate>");
+	}
+
+	private static LocalDateTime currentDate(String xml) {
+		var matcher = CURRENT_DATE.matcher(xml);
+		assertTrue(matcher.find(), "MSPDI must include its generated CurrentDate");
+		LocalDateTime value = LocalDateTime.parse(matcher.group(1));
+		assertFalse(matcher.find(), "MSPDI must have exactly one generated CurrentDate");
+		return value;
 	}
 
 	private static void assertUnits(Project project, double hoursPerDay) {
@@ -96,8 +128,14 @@ class MspdiDocumentUnitsTest {
 
 	private static String export(Project project) throws Exception {
 		var out = new ByteArrayOutputStream();
+		LocalDateTime before = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 		new MSPDISerializer().saveProjectOrThrow(project, out);
-		return out.toString(StandardCharsets.UTF_8);
+		LocalDateTime after = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+		String xml = out.toString(StandardCharsets.UTF_8);
+		LocalDateTime generated = currentDate(xml);
+		assertTrue(!generated.isBefore(before) && !generated.isAfter(after),
+			"MSPDI CurrentDate must be generated within this export: " + generated);
+		return xml;
 	}
 
 	private static Project read(String xml) throws Exception {

@@ -852,4 +852,85 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 		project.setFileName(fileName);
 		return project;
 	}
+
+	@Test
+	void physicalEditorTabCommitsAndMovesWithinRowButNotDuringComposition() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		previousNewLook = Environment.isNewLook();
+		Environment.setNewLook(true);
+		Project project = project("Task editor Tab navigation", null);
+		NormalTask task = project.createScriptedTask();
+		task.setName("Original");
+		DocumentFrame[] document = new DocumentFrame[1];
+		SpreadSheet[] sheets = new SpreadSheet[1];
+		int[] cell = new int[2];
+		SwingUtilities.invokeAndWait(() -> {
+			window = new MainRibbonFrame("Task editor Tab navigation", null);
+			graphicManager = new GraphicManager(window);
+			window.setGraphicManager(graphicManager);
+			graphicManager.initView();
+			document[0] = graphicManager.addProjectFrame(project);
+			window.setSize(1200, 700);
+			window.setVisible(true);
+			window.toFront();
+		});
+		awaitTaskNameCell(document[0], task, sheets, cell);
+		var sheet = sheets[0];
+		var robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		var click = callAndWait(() -> {
+			Rectangle r = sheet.getCellRect(cell[0], cell[1], true);
+			var point = sheet.getLocationOnScreen();
+			point.translate(r.x + r.width / 2, r.y + r.height / 2);
+			return point;
+		});
+		robot.mouseMove(click.x, click.y);
+		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+		pressKey(robot, KeyEvent.VK_F2);
+		awaitTabEditor(sheet, cell[0], cell[1]);
+		pressCtrl(robot, KeyEvent.VK_A);
+		pressKey(robot, KeyEvent.VK_A);
+		pressKey(robot, KeyEvent.VK_TAB);
+		awaitTabEditor(sheet, cell[0], cell[1] + 1);
+		assertEquals("a", callAndWait(task::getName));
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		try { pressKey(robot, KeyEvent.VK_TAB); } finally { robot.keyRelease(KeyEvent.VK_SHIFT); }
+		awaitTabEditor(sheet, cell[0], cell[1]);
+		pressCtrl(robot, KeyEvent.VK_A);
+		var text = callAndWait(() -> (JTextField) java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+		// Exercise the AWT preedit/commit boundary, not an installed Windows IME.
+		postEditorComposition(text, "しけん", 0);
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> "しけん".equals(text.getText())
+				&& com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isCompositionActive(text)), "composition started");
+		pressKey(robot, KeyEvent.VK_TAB);
+		robot.waitForIdle();
+		assertEquals("a", callAndWait(task::getName));
+		assertTrue(callAndWait(text::isFocusOwner));
+		postEditorComposition(text, "試験", 2);
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> "試験".equals(text.getText())
+				&& !com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.isCompositionActive(text)), "composition committed");
+		pressKey(robot, KeyEvent.VK_TAB);
+		awaitTabEditor(sheet, cell[0], cell[1] + 1);
+		assertEquals("試験", callAndWait(task::getName));
+	}
+
+	private static void awaitTabEditor(SpreadSheet sheet, int row, int column) throws Exception {
+		GuiAcceptanceSupport.await(() -> callAndWait(() -> {
+			var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+			var editor = sheet.getEditorComponent();
+			return sheet.isCellEditing(row, column) && sheet.getSelection().getActiveRow() == row
+					&& sheet.getSelection().getActiveColumn() == column && focus != null && editor != null
+					&& (focus == editor || SwingUtilities.isDescendingFrom(focus, editor));
+		}), "expected focused editor at " + row + ":" + column);
+	}
+
+	private static void postEditorComposition(java.awt.Component target,String text,int count) {
+        var attributed = new java.text.AttributedString(text);
+        if (count<text.length()) attributed.addAttribute(java.awt.font.TextAttribute.INPUT_METHOD_HIGHLIGHT,
+                java.awt.im.InputMethodHighlight.UNSELECTED_RAW_TEXT_HIGHLIGHT,count,text.length());
+        java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.InputMethodEvent(target,
+            java.awt.event.InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, attributed.getIterator(),count,
+            count==text.length()?null:java.awt.font.TextHitInfo.leading(text.length()-count),null));
+    }
 }

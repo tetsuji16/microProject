@@ -23,62 +23,72 @@
  *******************************************************************************/
 package com.microproject.ui.dialog.util;
 
-import java.awt.event.ItemEvent;
-import java.awt.event.ItemListener;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 
-import javax.swing.JComponent;
+import javax.swing.JCheckBox;
 
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldParseException;
 import com.microproject.field.ObjectRef;
+import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.task.Task;
+import com.microproject.node.model.NodeModel;
+import com.microproject.ui.view.collaboration.CollaborationHelper;
+import com.microproject.undo.UndoController;
 import com.microproject.util.Alert;
 
-/**
- * Currently only supports Buttons!
- */
-public class FieldChangeListener implements ItemListener {
-	private FieldContext context = null;
-	private Field field;
-	private ObjectRef objectRef = null;
-	/**
-	 * Creates a listener that writes the selected value back to the given field.
-	 * 
-	 */
-	public FieldChangeListener(Field field, ObjectRef objectRef) {
-		this(field, objectRef, null);
-	}
+/** A user checkbox activation is an edit; reflecting the model with setSelected is not. */
+public final class FieldChangeListener implements ActionListener {
+    private final Field field;
+    private final ObjectRef objectRef;
+    private final FieldContext context;
 
-	public FieldChangeListener(Field field, ObjectRef objectRef, FieldContext context) {
-		super();
-		this.field = field;
-		this.objectRef = objectRef;
-		this.context = context;
-	}
+    public FieldChangeListener(Field field, ObjectRef objectRef, FieldContext context) {
+        this.field = field;
+        this.objectRef = objectRef;
+        this.context = context;
+    }
 
-	public void itemStateChanged(ItemEvent evt) {
-		Object source = evt.getSource();
-		Boolean value = (evt.getStateChange() == ItemEvent.SELECTED) ? Boolean.TRUE : Boolean.FALSE;
-		if (source instanceof javax.swing.JCheckBox box && !com.microproject.ui.view.collaboration.CollaborationHelper
-				.tryLockFieldTarget(objectRef, box, "edit")) {
-			// #2455: another editor holds the task. Put the box back without a second event.
-			ItemListener[] listeners = box.getItemListeners();
-			for (ItemListener listener : listeners) box.removeItemListener(listener);
-			try {
-				box.setSelected(!value.booleanValue());
-			} finally {
-				for (ItemListener listener : listeners) box.addItemListener(listener);
-			}
-			return;
-		}
-		try {
-			field.setValue(objectRef,source,value,context);
-		} catch (FieldParseException e) {
-			Alert.error(e.getMessage());
-			((JComponent)source).requestFocus();
-		}
-		
-	}
+    @Override public void actionPerformed(ActionEvent event) {
+        JCheckBox box = (JCheckBox) event.getSource();
+        boolean selected = box.isSelected();
+        if (field.isReadOnly(objectRef, context)) {
+            restore(box);
+            return;
+        }
 
+        UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(box));
+        try {
+            Object target = objectRef.getObject();
+            if (ComponentFactory.getParentFieldDialog(box) instanceof com.microproject.ui.dialog.InformationDialog dialog
+                    && dialog.stageCheckbox(field,target,context,!selected,selected)) return;
+            if (!CollaborationHelper.tryLockFieldTarget(objectRef, box, "edit")) { restore(box); return; }
+            if (Boolean.valueOf(selected).equals(field.getValue(objectRef, context))) return;
+            NodeModel model;
+            if (target instanceof Task task && task.getProject() != null)
+                model = task.getProject().getTaskOutline();
+            else if (target instanceof ResourceImpl resource && resource.getResourcePool() != null)
+                model = resource.getResourcePool().getResourceOutline();
+            else {
+                // Non-row fields keep their original binding (e.g. project preferences).
+                field.setValue(objectRef, box, selected, context);
+                return;
+            }
+            var node = model.search(target);
+            if (node != null) model.setFieldValue(field, node, box, selected, context, NodeModel.NORMAL);
+            restore(box);
+        } catch (FieldParseException failure) {
+            restore(box);
+            Alert.error(failure.getMessage());
+            box.requestFocusInWindow();
+        } finally {
+            UndoController.exitDialogEditScope();
+        }
+    }
+
+    private void restore(JCheckBox box) {
+        box.setSelected(Boolean.TRUE.equals(field.getValue(objectRef, context)));
+    }
 }
-

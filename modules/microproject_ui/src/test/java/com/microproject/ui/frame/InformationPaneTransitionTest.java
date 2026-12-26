@@ -196,6 +196,35 @@ class InformationPaneTransitionTest {
 		}
 	}
 
+	@Test void aCanceledReportDoesNotEnterRecentHistory() throws Exception {
+		try (var fx = new HeadlessDocumentFixture(ChoosingManager::new, "Before")) {
+			var gm = (ChoosingManager) fx.manager;
+			fx.select(fx.task(0));
+			HeadlessDocumentFixture.onEdt(() -> {
+				var charts = gm.getAction(MenuActionConstants.ACTION_CHARTS);
+				charts.actionPerformed(new java.awt.event.ActionEvent(gm, java.awt.event.ActionEvent.ACTION_PERFORMED, "charts"));
+				assertEquals(java.util.List.of(MenuActionConstants.ACTION_CHARTS), gm.recentReportActions);
+				fx.frame.toggleInformationPane();
+				var input = paneInput(fx.frame);
+				input.setText("Draft");
+				var report = gm.getAction(MenuActionConstants.ACTION_REPORT);
+				report.actionPerformed(new java.awt.event.ActionEvent(gm, java.awt.event.ActionEvent.ACTION_PERFORMED, "report"));
+				assertEquals(1, gm.prompts);
+				assertTrue(fx.frame.isStandardGanttViewActive());
+				assertEquals("Draft", input.getText());
+				assertEquals("Before", fx.task(0).getName());
+				assertEquals(java.util.List.of(MenuActionConstants.ACTION_CHARTS), gm.recentReportActions);
+				gm.choice = 1;
+				report.actionPerformed(new java.awt.event.ActionEvent(gm, java.awt.event.ActionEvent.ACTION_PERFORMED, "report"));
+				assertEquals(2, gm.prompts);
+				assertEquals(MenuActionConstants.ACTION_REPORT, fx.frame.getTopViewId());
+				assertEquals(java.util.List.of(MenuActionConstants.ACTION_REPORT, MenuActionConstants.ACTION_CHARTS),
+					gm.recentReportActions);
+				assertFalse(fx.frame.hasInformationDraft());
+			});
+		}
+	}
+
 	private static Project peerProject(String name) {
 		var undo = new DataFactoryUndoController();
 		var project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);

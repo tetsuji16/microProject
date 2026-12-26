@@ -165,28 +165,42 @@ public class UndoController extends UndoManager implements EditListener{
 			return !recorded.isEmpty();
 		}
 
-		/** Keeps the edits and merges them into a single undo step. */
-		public void commit() {
-			List<UndoableEdit> mine = close();
-			if (mine.size() < 2) return;
-			synchronized (UndoController.this) {
-				int size = edits.size();
-				if (canRedo() || size < mine.size()) return;
-				List<UndoableEdit> tail = edits.subList(size - mine.size(), size);
-				for (int i = 0; i < mine.size(); i++)
-					if (tail.get(i) != mine.get(i)) return;
-				tail.clear();
-				final String name = mine.get(mine.size() - 1).getPresentationName();
-				// an ended UndoManager undoes and redoes its edits as one step
-				UndoManager compound = new UndoManager() {
-					@Override public String getPresentationName() { return name; }
-				};
-				compound.setLimit(-1);
-				for (UndoableEdit edit : mine) compound.addEdit(edit);
-				compound.end();
-				addHistoryEdit(compound);
-			}
-		}
+        /** Settle a private batch as one history step and enroll that step, not its provisional
+         * children, in its owning dialog. A peer edit between prior live input and this batch
+         * prevents regrouping across the peer but never splits the accepted option batch. */
+        public void commitInto(Session outer) {
+            if (outer==this || outer!=null && outer.owner()!=UndoController.this)
+                throw new IllegalArgumentException("A nested session must belong to the same history");
+            List<UndoableEdit> mine=close();
+            if (mine.isEmpty()) return;
+            synchronized (UndoController.this) {
+                int size=edits.size();
+                if (canRedo() || size<mine.size()) return;
+                List<UndoableEdit> tail=edits.subList(size-mine.size(),size);
+                for (int i=0;i<mine.size();i++) if(tail.get(i)!=mine.get(i)) return;
+                UndoableEdit accepted=mine.getFirst();
+                if (mine.size()>1) {
+                    tail.clear();
+                    String name=mine.getLast().getPresentationName();
+                    UndoManager compound=new UndoManager() {
+                        @Override public String getPresentationName() { return name; }
+                    };
+                    compound.setLimit(-1);
+                    for (var edit:mine) compound.addEdit(edit);
+                    compound.end();
+                    addHistoryEdit(compound);
+                    accepted=compound;
+                }
+                if (outer!=null) outer.enroll(accepted);
+            }
+        }
+
+        public void commit() { commitInto(null); }
+
+        private UndoController owner() { return UndoController.this; }
+        private synchronized void enroll(UndoableEdit accepted) {
+            if (open) recorded.add(accepted);
+        }
 
 		/** Undoes every edit of the session and leaves nothing to redo. */
 		public void rollback() {

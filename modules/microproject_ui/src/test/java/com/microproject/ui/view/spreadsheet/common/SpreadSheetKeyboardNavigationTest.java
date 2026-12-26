@@ -40,6 +40,8 @@ import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.undo.DataFactoryUndoController;
@@ -53,6 +55,179 @@ import com.microproject.view.configuration.SpreadSheetCategories;
  * from an incidental JTable lead, and never starts an edit (#1432).
  */
 class SpreadSheetKeyboardNavigationTest {
+	@Test
+	void rejectedCrossRowTabReleasesOnlyTheNewDestinationLease(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = createSheet();
+			var model = (SpreadSheetModel) sheet.getModel();
+			var source = (NormalTask) model.getNodeInRow(0).getImpl();
+			var target = (NormalTask) model.getNodeInRow(1).getImpl();
+			var document = dir.resolve("shared.mpo").toString();
+			var local = new com.microproject.collaboration.CollaborationSession(source.getProject(), document, "local");
+			var peer = new com.microproject.collaboration.CollaborationSession(source.getProject(), document, "peer");
+			source.getProject().setCollaborationSession(local);
+			try {
+				int col = -1;
+				for (int c = 1; c < sheet.getColumnCount(); c++)
+					if ("Field.duration".equals(model.getFieldInViewColumn(c).getId())) col = c;
+				assertTrue(col > 0);
+				int last = sheet.getColumnCount() - 1;
+				sheet.moveColumn(col, last);
+				sheet.changeSelection(0, last, false, false);
+				assertTrue(sheet.editActiveCell());
+				assertTrue(local.getLocalLocks().contains(source.getUniqueId()));
+				editorText(sheet).setText("!!!!");
+				keyInEditor(editorText(sheet), KeyEvent.VK_TAB, 0);
+				assertTrue(sheet.isCellEditing(0, last));
+				assertFalse(local.getLocalLocks().contains(target.getUniqueId()));
+				assertTrue(local.getLocalLocks().contains(source.getUniqueId()));
+				// Failed navigation must not block the other collaborator from the next row.
+				assertTrue(peer.tryAcquireTaskLock(target));
+				assertFalse(peer.tryAcquireTaskLock(source));
+				peer.stop();
+				// Conversely, an already-owned destination lease must be preserved.
+				assertTrue(local.tryAcquireTaskLock(target));
+				keyInEditor(editorText(sheet), KeyEvent.VK_TAB, 0);
+				assertTrue(sheet.isCellEditing(0, last));
+				assertTrue(local.getLocalLocks().contains(target.getUniqueId()));
+				editorText(sheet).setText("2d");
+				keyInEditor(editorText(sheet), KeyEvent.VK_TAB, 0);
+				assertTrue(sheet.isCellEditing(1, 1));
+				assertTrue(local.getLocalLocks().contains(target.getUniqueId()));
+			} finally {
+				source.getProject().setCollaborationSession(null);
+				local.stop();
+				peer.stop();
+			}
+		});
+	}
+
+	@Test
+	void rejectedDurationTabKeepsItsDraftForCorrection() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = createSheet();
+			var model = (SpreadSheetModel)sheet.getModel();
+			int column = -1;
+			for (int c = 1; c < sheet.getColumnCount(); c++)
+				if ("Field.duration".equals(model.getFieldInViewColumn(c).getId())) column = c;
+			assertTrue(column > 0);
+			var task = (NormalTask) model.getNodeInRow(1).getImpl();
+			long old = task.getDurationMillis();
+			sheet.changeSelection(1, column, false, false);
+			assertTrue(sheet.editActiveCell());
+			var editor = editorText(sheet);
+			editor.setText("!!!!");
+			keyInEditor(editor, KeyEvent.VK_TAB, 0);
+			assertActiveCell(sheet, 1, column);
+			assertTrue(sheet.isCellEditing(1, column));
+			assertEquals("!!!!", editorText(sheet).getText());
+			assertEquals(old, task.getDurationMillis());
+			editorText(sheet).setText("2d");
+			keyInEditor(editorText(sheet), KeyEvent.VK_TAB, 0);
+			assertEquals(2L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay(), task.getDurationMillis());
+			assertTrue(sheet.isEditing() && sheet.getEditingColumn() != column);
+		});
+	}
+
+	@Test
+	void tabTracksTheTaskAndFieldIfCommittingReordersTheSheet() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = createSheet(new SpreadSheet() {
+				@Override public void editingStopped(javax.swing.event.ChangeEvent e) {
+					super.editingStopped(e);
+					// Synchronous projection change at the edit boundary.
+					((javax.swing.table.TableRowSorter<?>)getRowSorter()).sort();
+				}
+			});
+			var model = (SpreadSheetModel) sheet.getModel();
+			var sorter = new javax.swing.table.TableRowSorter<>(model);
+			sheet.setRowSorter(sorter);
+			int name = sheet.convertColumnIndexToModel(1);
+			sorter.setSortKeys(java.util.List.of(new javax.swing.RowSorter.SortKey(name, javax.swing.SortOrder.ASCENDING)));
+			sorter.sort();
+			var original = model.getNodeInRow(0);
+			var before = sheet.convertRowIndexToView(0);
+			sheet.changeSelection(before, 1, false, false);
+			assertTrue(sheet.editActiveCell());
+			var editor = editorText(sheet);
+			editor.setText("Zulu renamed");
+			keyInEditor(editor, KeyEvent.VK_TAB, 0);
+			int after = sheet.convertRowIndexToView(0);
+			assertTrue(before != after, "the edited task must change its visible row");
+			assertEquals("Zulu renamed", ((NormalTask)original.getImpl()).getName());
+			assertActiveCell(sheet, after, 2);
+			assertTrue(sheet.isCellEditing(after, 2));
+		});
+	}
+
+	@Test
+	void tabWrapsOverReadOnlyColumnsAndRefusedDestinationKeepsSourceDraft() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var deny = new boolean[1];
+			var sheet = createSheet(new SpreadSheet() {
+				@Override protected com.microproject.ui.view.collaboration.CollaborationHelper.EditorReservation reserveCellEditor(com.microproject.node.Node node) {
+					return deny[0] ? null : super.reserveCellEditor(node);
+				}
+			});
+			int last = sheet.getColumnCount() - 1;
+			sheet.moveColumn(1, last); // move Name to end; first editable field is now Task Mode
+			sheet.changeSelection(0, last, false, false);
+			assertTrue(sheet.editActiveCell());
+			var text = editorText(sheet);
+			var task = (NormalTask) ((SpreadSheetModel)sheet.getModel()).getNodeInRow(0).getImpl();
+			String original = task.getName();
+			text.setText("Draft");
+			deny[0] = true;
+			keyInEditor(text, KeyEvent.VK_TAB, 0);
+			assertTrue(sheet.isCellEditing(0, last));
+			assertEquals("Draft", text.getText());
+			assertEquals(original, task.getName());
+			deny[0] = false;
+			keyInEditor(text, KeyEvent.VK_TAB, 0);
+			assertTrue(sheet.isCellEditing(1, 1));
+			assertActiveCell(sheet, 1, 1);
+			assertEquals("Draft", task.getName());
+			var source = sheet.getEditorComponent();
+			SwingUtilities.processKeyBindings(new KeyEvent(source, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+					InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_TAB, KeyEvent.CHAR_UNDEFINED));
+			assertTrue(sheet.isCellEditing(0, last));
+			assertActiveCell(sheet, 0, last);
+		});
+	}
+
+	@Test
+	void tabFromActiveNameEditorCommitsAndStartsNextEditableField() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.changeSelection(1, 1, false, false);
+			assertTrue(sheet.editActiveCell());
+			var text = editorText(sheet);
+			var model = (SpreadSheetModel) sheet.getModel();
+			var task = (NormalTask) model.getNodeInRow(1).getImpl();
+			String original = task.getName();
+			text.setText("しけん");
+			text.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.TRUE);
+			keyInEditor(text, KeyEvent.VK_TAB, 0);
+			assertTrue(sheet.isCellEditing(1, 1));
+			assertEquals(original, task.getName());
+			text.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.FALSE);
+			text.setText("確定済み");
+			var tab = KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0);
+			assertFalse(text.getFocusTraversalKeys(java.awt.KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS)
+					.contains(tab), "AWT must not consume a plain Tab before the sheet editor");
+			keyInEditor(text, KeyEvent.VK_TAB, 0);
+			assertActiveCell(sheet, 1, 2);
+			assertTrue(sheet.isCellEditing(1, 2));
+			assertEquals("確定済み", task.getName());
+			var source = sheet.getEditorComponent();
+			var reverse = new KeyEvent(source, KeyEvent.KEY_PRESSED, System.currentTimeMillis(),
+					InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_TAB, KeyEvent.CHAR_UNDEFINED);
+			SwingUtilities.processKeyBindings(reverse);
+			assertActiveCell(sheet, 1, 1);
+			assertTrue(sheet.isCellEditing(1, 1));
+		});
+	}
+
 	@Test
 	void tabAndShiftTabMoveOneFieldWithinTheRow() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
@@ -578,6 +753,10 @@ class SpreadSheetKeyboardNavigationTest {
 	}
 
 	private static SpreadSheet createSheet() {
+		return createSheet(new SpreadSheet());
+	}
+
+	private static SpreadSheet createSheet(SpreadSheet sheet) {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("navigation-test", undoController);
 		Project project = Project.createProject(resourcePool, undoController);
@@ -588,7 +767,6 @@ class SpreadSheetKeyboardNavigationTest {
 			NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()),
 			"navigation-test",
 			null);
-		SpreadSheet sheet = new SpreadSheet();
 		sheet.setSpreadSheetCategory(SpreadSheetCategories.taskSpreadsheetCategory);
 		SpreadSheetUtils.setFieldsAndContext(sheet,
 			cache,
