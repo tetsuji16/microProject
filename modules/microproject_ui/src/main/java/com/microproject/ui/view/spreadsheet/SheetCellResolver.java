@@ -138,6 +138,16 @@ public final class SheetCellResolver implements SheetCellAccess {
 		return new Cell(cell.node(), cell.field(), viewRow, viewColumn, modelRow, cell.modelColumn());
 	}
 
+	/** Re-locate by node and field identity; neither the former view nor model column need be stable. */
+	public Cell locateVisible(Cell cell) {
+		if (table.getModel() != model || cell == null || model.getCache() == null
+				|| !(model.getCache().getGraphicNode(cell.node()) instanceof GraphicNode graphic)) return null;
+		int row = model.findGraphicNodeRow(graphic);
+		if (row < 0) return null;
+		int viewRow = table.convertRowIndexToView(row);
+		return viewRow < 0 ? null : resolve(viewRow, cell.field());
+	}
+
 	@Override
 	public boolean isEditable(Cell cell) {
 		Cell now = current(cell);

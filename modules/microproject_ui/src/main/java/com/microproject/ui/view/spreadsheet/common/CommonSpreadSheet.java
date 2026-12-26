@@ -1371,7 +1371,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		void apply(JTextComponent text);
 	}
 
-	private void installCommitAndMoveDownAction(JComponent component, final int row, final int column) {
+	private void installEditorCommitActions(JComponent component, final int row, final int column) {
 		if (component == null)
 			return;
 		InputMap inputMap = component.getInputMap(JComponent.WHEN_FOCUSED);
@@ -1395,6 +1395,99 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				}
 			}
 		});
+		if (SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory())) {
+			installEditorTab(component, row, column, 1);
+			installEditorTab(component, row, column, -1);
+		}
+	}
+
+	private void installEditorTab(JComponent component, int row, int column, int direction) {
+		int traversal = direction > 0 ? KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS
+				: KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS;
+		KeyStroke stroke = KeyStroke.getKeyStroke(KeyEvent.VK_TAB, direction > 0 ? 0 : InputEvent.SHIFT_DOWN_MASK);
+		// Otherwise AWT consumes Tab before the focused editor's Swing key map sees it.
+		var keys = new java.util.HashSet<>(component.getFocusTraversalKeys(traversal));
+		if (keys.remove(stroke))
+			component.setFocusTraversalKeys(traversal, keys);
+		String key = direction > 0 ? "sheetCommitNextField" : "sheetCommitPreviousField";
+		component.getInputMap(JComponent.WHEN_FOCUSED).put(stroke, key);
+		component.getActionMap().put(key, new AbstractAction() {
+			@Override public void actionPerformed(ActionEvent event) {
+				if (!isCellEditing(row, column) || isEditorCompositionActive())
+					return;
+				commitAndTab(row, column, direction);
+			}
+		});
+	}
+
+	/** Resolve and lock the intended destination before committing; a commit can re-sort the view. */
+	private void commitAndTab(int row, int column, int direction) {
+		var resolver = SheetCellResolver.of(this);
+		if (resolver == null) return;
+		var source = resolver.resolve(row, column);
+		if (source == null) return;
+		var editor = getCellEditor();
+		if (editor == null) return;
+		var delegate = editor instanceof SpreadSheetCellEditorAdapter a ? a.getDelegate() : editor;
+		if (delegate instanceof DateEditor date && !date.acceptsNavigation()) return;
+		var target = nextEditableField(resolver, row, column, direction);
+		var reservation = reserveCellEditor(target == null ? null : target.node());
+		if (reservation == null) return;
+		try (reservation) {
+			var text = getEditorTextComponent();
+			String draft = text == null ? null : text.getText();
+			lastException = null;
+			if (isYesNoListEditor()) adoptPopupSelection((JComboBox<?>) editorComp);
+			if ((getCellEditor() == editor && !editor.stopCellEditing()) || lastException != null) {
+				// JTable may already have removed the editor before a domain write reports failure.
+				// Reopen through the normal edit gateway, preserving the rejected text for correction.
+				if (!isEditing() && draft != null) {
+					var old = resolver.locateVisible(source);
+					if (old != null && editCellAt(old.viewRow(), old.viewColumn(),
+							new StartEditEvent(this, false, null, false, false))) {
+						changeSelection(old.viewRow(), old.viewColumn(), false, false);
+						var restored = getEditorTextComponent();
+						if (restored != null) restored.setText(draft);
+						requestEditorFocus();
+					}
+				}
+				return;
+			}
+			if (target == null) {
+				requestFocusInWindow();
+				return;
+			}
+			var now = resolver.locateVisible(target);
+			if (now == null || !isCellEditable(now.viewRow(), now.viewColumn())) return;
+			int r = now.viewRow(), c = now.viewColumn();
+			// Do not select a destination for which the editor refuses to open.
+			var start = new StartEditEvent(this, true, null, false, false);
+			start.prelockedNode = now.node();
+			if (editCellAt(r, c, start)) {
+				changeSelection(r, c, false, false);
+				scrollRectToVisible(getCellRect(r, c, true));
+				reservation.retain();
+			}
+		}
+	}
+
+	protected CollaborationHelper.EditorReservation reserveCellEditor(Node node) {
+		return CollaborationHelper.reserveTaskEditor(node, this);
+	}
+
+	private SheetCellResolver.Cell nextEditableField(SheetCellResolver resolver, int row, int column, int step) {
+		int count = getColumnCount();
+		for (int r = row, c = column + step; r >= 0 && r < getRowCount(); r += step, c = step > 0 ? 0 : count - 1) {
+			for (; c >= 0 && c < count; c += step) {
+				var cell = resolver.resolve(r, c);
+				if (cell != null && isCellEditable(r, c)) return cell;
+			}
+		}
+		return null;
+	}
+
+	protected boolean acquireCellEditLock(Node node) {
+		return CollaborationHelper.tryLockObject(null, node, this, "edit");
 	}
 
 	private void moveSelectionDownAfterCommit(final int row, final int column) {
@@ -1443,6 +1536,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		private final Character typedChar;
 		private final boolean clearTextOnStart;
 		private final boolean selectAllOnStart;
+		private Node prelockedNode;
 
 		private StartEditEvent(Object source, boolean caretAtEnd, Character typedChar, boolean clearTextOnStart, boolean selectAllOnStart) {
 			super(source);
@@ -1681,6 +1775,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
     // edit triggered by click
 	public boolean editCellAt(int row, int column, EventObject e){
+		Node prelocked = e instanceof StartEditEvent start ? start.prelockedNode : null;
 		if (!(e instanceof MouseEvent mouse) || mouse.getClickCount() >= 2)
 			stopTaskCellExtension();
 		if (row < 0 || column < 0 || row >= getRowCount() || column >= getColumnCount()) {
@@ -1693,8 +1788,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		}
 		SpreadSheetModel model = getSpreadSheetModel();
 		if (column > 0 && model != null) {
-			var node = model.getNodeInRow(row);
-			if (node != null && !CollaborationHelper.tryLockObject(null, node, this, "edit")) {
+			var node = model.getNodeForDisplayRow(convertRowIndexToModel(row));
+			if (node != null && node != prelocked && !acquireCellEditLock(node)) {
 				return false;
     		}
 		}
@@ -1778,13 +1873,13 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			nameCell = true;
 			component = nameCellComponent.getTextComponent();
 			if (component instanceof JComponent jComponent) {
-				installCommitAndMoveDownAction(jComponent, row, column);
+				installEditorCommitActions(jComponent, row, column);
 			}
 		} else {
 			component = editorComp;
 		}
 		if (editorComp instanceof JComponent jComponent) {
-			installCommitAndMoveDownAction(jComponent, row, column);
+			installEditorCommitActions(jComponent, row, column);
 		}
 
 		var selectAll = true;
@@ -1804,7 +1899,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 		var text = component instanceof JTextComponent textComponent ? textComponent : getEditorTextComponent();
 		if (text != null) {
-			installCommitAndMoveDownAction(text, row, column);
+			installEditorCommitActions(text, row, column);
 		}
 		var shouldUseKeyboardFocusableSelectAll = !(caretAtEnd || typedChar != null);
 		if (component instanceof KeyboardFocusable keyboardFocusable && shouldUseKeyboardFocusableSelectAll) {
