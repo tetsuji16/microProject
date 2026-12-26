@@ -40,7 +40,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.ToIntFunction;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
@@ -120,8 +119,6 @@ import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.ProjectMenuActionMap;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.model.dependency.DependencyService;
-import com.microproject.model.dependency.DependencyType;
 import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.frame.workspace.FrameHolder;
@@ -148,12 +145,10 @@ import com.microproject.ui.view.views.ResourceView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.ui.view.views.Searchable;
 import com.microproject.model.resource.Resource;
-import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.ProjectFactory;
-import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskPathAnalyzer;
@@ -163,7 +158,6 @@ import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.PrintDocumentFactory;
-import com.microproject.session.CreateOptions;
 import com.microproject.session.LocalSession;
 import com.microproject.session.FileHelper;
 import com.microproject.session.SessionFactory;
@@ -199,6 +193,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	final DocumentGeneration documentGeneration = new DocumentGeneration();
 	private final DocumentOpenCommands documentOpen = new DocumentOpenCommands(this);
 	final DocumentSaveCommands documentSave = new DocumentSaveCommands(this);
+	private final NewDocumentCommands newDocument = new NewDocumentCommands(this);
+	final DocumentCloseCommands documentClose = new DocumentCloseCommands(this);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -425,7 +421,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private String fileName = "../microproject_exchange/testdata/New Product.mpp"; //$NON-NLS-1$
 	private ViewAction resourceAction;
 
-    private static String getTabIdForProject(Project project) {
+    static String getTabIdForProject(Project project) {
     	if (project == null)
     		return null;
     	return "" + project.getUniqueId(); //see later //$NON-NLS-1$
@@ -454,7 +450,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			? documentFrame : null;
 	}
 
-	private List<DocumentFrame> getOpenDocumentFrames() {
+	List<DocumentFrame> getOpenDocumentFrames() {
 		if (frameManager == null)
 			return List.of();
 		return frameManager.getDocumentFrames();
@@ -717,24 +713,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
-		@Override public boolean hasUncommittedEdit(Project project) {
-			// A warm rebuild can replace this editor owner while reusing Project.
-			// The old manager may not approve a close for the replacement's UI.
-			if (cleanedUp || frameManager == null || !frameManager.isActive()) return true;
-			DocumentFrame frame = getFrameForProject(project);
-			if (frame == null) return false;
-			SpreadSheet top = frame.getTopSpreadSheet();
-			var lowerView = frame.getActiveBottomView();
-			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
-			return (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
-		}
-		@Override public WorkspaceSetting captureWorkspace(Project project) {
-			DocumentFrame frame = getFrameForProject(project);
-			return frame == null ? null : frame.createWorkspace(SavableToWorkspace.VIEW);
-		}
-	};
-
 	private void refreshProjectFromExternalFile(Project project, CollaborationSession session,
 			CollaborationSession.ExternalProjectReloadHandler reloadOwner) {
 		if (project == null || session == null || project.getCollaborationSession() != session)
@@ -840,47 +818,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	void closeProjectFrame(Project project) {
-		String tabId = getTabIdForProject(project);
-		DocumentFrame frame = getFrameForProject(project);
-		if (frame!=null){
-			boolean activeDocumentWasClosed = false;
-
-			if (getCurrentFrame() == frame){
-		    	frame.setVisible(false);
-
-				List<DocumentFrame> openFrames = getOpenDocumentFrames();
-			    if (openFrames.size()<=1) {
-			    	frame.refreshViewButtons(false); // disable old buttons
-				    activeDocumentWasClosed = true;
-			        setEnabledDocumentMenuActions(false);
-			    } else{
-			        DocumentFrame current;
-			        int index=0;
-			        for (Iterator<DocumentFrame> i=openFrames.iterator();i.hasNext();index++){
-			            current=i.next();
-			            if (tabId.equals(getTabIdForProject(current.getProject())))
-			                break;
-			        }
-					setCurrentFrame(openFrames.get((index==0)?1:index-1));
-			    }
-			}
-			project.removeProjectListener(frame);
-			frame.removeNamedFrameListener(this); // main frame listens to changes in selection
-
-			getFrameManager().removeFrame(frame);
-			if (activeDocumentWasClosed) {
-				setTitle(false);
-				updateRibbonContext(null);
-			}
-			frame.onClose();
-
-
-		}
-		getMenuManager().setActionEnabled(ACTION_OPEN_PROJECT,true); // no matter what, you can open a project after closing, since if you closed resource pool you can open after
-		getMenuManager().setActionEnabled(ACTION_RECENT_PROJECTS,true);
-	}
-
 	public void doWelcomeDialog() {
 		//claur, for test purpose to preload a project
 		String preloadProject=ConfigurationFile.getProperty("preLoadProject"); 
@@ -915,38 +852,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}else if (instance.getForm().getRecentPath() != null) {
 				loadLocalDocument(instance.getForm().getRecentPath(), false);
 			}else if (instance.getForm().getTemplateId() != null) {
-				createProjectFromTemplate(instance.getForm().getTemplateId());
+				newDocument.createFromTemplate(instance.getForm().getTemplateId());
 			}
 		}
-	}
-
-	private void createProjectFromTemplate(String templateId) {
-		Project project = projectFactory.createProject();
-		if (project == null) return;
-		StarterProjectTemplate template = StarterProjectTemplate.forId(templateId);
-		project.setName(template.name());
-		long day = Math.round(project.getDurationDefaults().millisPerDay());
-		NormalTask previous = null;
-		for (String[] definition : template.tasks()) {
-			if (definition == null || definition.length == 0) {
-				// Malformed template row: skip instead of indexing past the array.
-				continue;
-			}
-			NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
-			task.setName(definition[0]);
-			long durationDays = StarterProjectTemplate.templateTaskDurationDays(definition);
-			task.getCurrentSchedule().setStart(project.getStart());
-			task.setDuration(day * durationDays);
-			if (durationDays == 0) task.setMarkTaskAsMilestone(true);
-			if (previous != null) try { DependencyService.getInstance().newDependency(previous, task, DependencyType.Kind.FS, 0L, this); } catch (Exception ignored) { }
-			previous = task;
-		}
-		project.setDirty(true); project.recalculate();
-		// Keep template creation on the same frame-registration path as the
-		// interactive New Project command.  ProjectFactory registers the project
-		// with Portfolio asynchronously, so relying on that notification here can
-		// leave the newly created project without a visible document frame.
-		registerNewProjectFrame(project);
 	}
 
 	/**
@@ -957,132 +865,35 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (container instanceof MainRibbonFrame ribbonFrame) ribbonFrame.showProjectRibbon();
 	}
 
+
 	public boolean doNewProjectDialog() {
-		ProjectDialog.Form form=doNewProjectDialog1();
-		if (form==null) return false;
-		else return doNewProjectDialog2(form);
+		return newDocument.createWithDialog();
 	}
+
 	/** Creates a local master shell for linked subprojects. */
 	public boolean doNewMasterProjectDialog() {
-		ProjectDialog.Form form = doNewProjectDialog1();
-		if (form == null) return false;
-		configureMasterProjectForm(form);
-		return doNewProjectDialog2(form);
+		return newDocument.createMasterWithDialog();
 	}
 
-	static void configureMasterProjectForm(ProjectDialog.Form form) {
-		if (form != null) form.setLocal(true);
-	}
 	public boolean doNewProjectNoDialog(HashMap<String, Object> opts) {
-		ProjectDialog.Form form=doNewProjectNoDialog1();
-		if (form==null) return false;
-		if (opts!=null){
-			Consumer<Object> updateViewClosure=(Consumer<Object>)opts.get("updateViewClosure");
-			if (updateViewClosure!=null) updateViewClosure.accept(form);
-		}
-		return doNewProjectDialog2(form);
-	}
-	public ProjectDialog.Form doNewProjectDialog1() {
-		addHistory("doNewProjectDialog");
-		finishAnyOperations();
-		String managerName = determineNewProjectManagerName();
-		ProjectDialog projectDialog = ProjectDialog.getInstance(getFrame(),null);
-		if (!managerName.isEmpty())
-			projectDialog.getForm().setManager(managerName);
-		if (!projectDialog.doModal())
-			return null; // if cancelled
-		return projectDialog.getForm();
+		return newDocument.createWithoutDialog(opts);
 	}
 
-	/** Resolves the initial name without saving any defaults to Options. */
 	String determineNewProjectManagerName() {
-		var user = Environment.getUser();
-		// Embedded or plugin hosts without a user must keep the form blank.
-		if (user == null) return "";
-		GlobalPreferences current = getPreferences(); // first File > New need not have opened Options
-		String configuredName = current == null ? null : current.getConfiguredUserName();
-		if (configuredName != null && !configuredName.isBlank()) return configuredName;
-		String environmentName = user.getName();
-		return environmentName == null ? "" : environmentName;
+		return newDocument.defaultManagerName();
 	}
-	protected static int project_suffix_count=1;
-	public ProjectDialog.Form doNewProjectNoDialog1() {
-		logger.fine("doNewProjectNoDialog1 begin");
-		addHistory("doNewProjectNoDialog");
-		finishAnyOperations();
-		ProjectDialog.Form form=new ProjectDialog.Form();
-		form.setName("Project"+(project_suffix_count++));
-		logger.fine("doNewProjectNoDialog1 end");
-		return form;
+
+	protected void closeProject(Project project){
+		documentClose.close(project);
 	}
-	public boolean doNewProjectDialog2(ProjectDialog.Form form) {
-		showWaitCursor(true);
-		ResourcePool resourcePool=form.getResourcePool();
-		boolean local=form.isLocal();
-		if (resourcePool!=null) resourcePool.setLocal(local);
-		CreateOptions opt=new CreateOptions();
-		opt.setResourcePool(form.getResourcePool());
-		opt.setLocal(local);
-		opt.setName(form.getName());
-		opt.setCalendarDefaults(form.getCalendarDefaults());
-		Project project = projectFactory.createProject(opt);
-		if (project == null) {
-			showWaitCursor(false);
-			return false;
-		}
-		try {
-			//createProject above might make a new resource pool, so make sur it is used when copying properties
 
-			project.setManager(form.getManager());
-			project.setName(form.getName());
-			project.setNotes(form.getNotes());
-			project.setForward(form.isForward());
-			project.setGroup(form.getGroup());
-			project.setDivision(form.getDivision());
-			project.setProjectTypeKind(form.getProjectTypeKind());
-			project.setProjectStatusKind(form.getProjectStatusKind());
-			project.setExpenseKind(form.getExpenseKind());
+	/** Routes a secondary desktop window close request through normal project close handling. */
+	public void closeDocumentWindow(DocumentFrame frame) {
+		documentClose.closeWindow(frame);
+	}
 
-			if (!form.isLocal()){
-				project.setAccessControlPolicy(form.getAccessControlType());
-				project.resetRoles(form.getAccessControlType()==0);
-			}
-
-
-			if (form.isLocal())
-				project.setLocal(true);
-			else project.setTemporaryLocal(true);
-			if (form.isResourcePoolProject()) {
-				project.setResourcePoolProject(true);
-				project.getResourcePool().setMaster(true);
-			}
-			if (resourcePool != null) {
-				for (Project poolProject : resourcePool.getProjects()) {
-					if (poolProject != project && poolProject.getFileName() != null) {
-						project.setSharedResourcePoolFile(poolProject.getFileName());
-						project.setResourcePoolTakesPrecedence(true);
-						break;
-					}
-				}
-			}
-			if (form.isForward())
-				project.setStartDate(form.getStartDate());
-			else
-				project.setFinishDate(form.getStartDate());
-			// copy any extra fields to the project
-			project.getExtraFields().putAll(form.getExtra().getExtraFields());
-		} catch (Exception propertyException) {
-			logger.log(Level.WARNING, "Failed to populate project from form", propertyException);
-		}
-		showWaitCursor(false);
-		// ProjectFactory registers the project asynchronously.  Do not make the
-		// visible document depend on that portfolio event: the event can arrive
-		// after this command returns (or be ignored while a secondary shell is
-		// being initialized).  addProjectFrame is idempotent and the later event
-		// will reuse the same frame.
-		registerNewProjectFrame(project);
-
-		return true;
+	void closeProjectFrame(Project project) {
+		documentClose.removeFrame(project);
 	}
 
 	/** Registers a freshly created project without waiting for Portfolio's event. */
@@ -1118,34 +929,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Called by an independent project window when it receives desktop focus. */
 	public void activateDocumentWindow(DocumentFrame frame) {
 		if (frame != null) setCurrentFrame(frame, false);
-	}
-
-	/** Routes a secondary desktop window close request through normal project close handling. */
-	public void closeDocumentWindow(DocumentFrame frame) {
-		if (frame == null || frame.getProject() == null)
-			return;
-		// A secondary title-bar close can be the first command received by a
-		// manager created through an alternate startup path.  Establish the same
-		// session/job-queue context used by ribbon and menu commands before the
-		// asynchronous project-removal job is built.
-		getJobQueue();
-		setMeAsLastGraphicManager();
-		Project project = frame.getProject();
-		finishDrawingTexts();
-		boolean unregisteredClean = !project.needsSaving()
-			&& projectFactory.findFromId(project.getUniqueId()) != project;
-		closeProject(project);
-		// A freshly constructed secondary document may not yet be registered in
-		// the portfolio.  In that case removeProject has no delete event to drive
-		// the normal frame listener, but a clean document is safe to close now.
-		if (unregisteredClean) {
-			releaseClosedProject(project);
-			Runnable removeFrame = () -> getFrameManager().removeFrame(frame);
-			if (SwingUtilities.isEventDispatchThread())
-				removeFrame.run();
-			else
-				SwingUtilities.invokeLater(removeFrame);
-		}
 	}
 
 	private void doProjectInformationDialog() {
@@ -4570,20 +4353,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	protected void closeProject(Project project){
-		finishDrawingTexts();
-		projectFactory.removeProject(project, true, true, true, closeView);
-	}
-
-	/** The close is certain only here: until the save prompt is answered the document keeps its recovery snapshot and extracted files. */
-	private void releaseClosedProject(Project project) {
-		// Recovery retirement uses the exact model, even if its ID has already been reused.
-		autoRecoveryManager.discard(project);
-		// Subprojects do not always have a DocumentFrame; release their MPOF
-		// extraction ownership at the project-removal boundary as well.
-		closeProjectArtifacts(project);
-	}
-
 	/** A torn-down frame may be immediately rebuilt for the same still-open model. */
 	void closeProjectArtifactsFromFrameCleanup(Project project) {
 		if (!retainingProjectArtifactsDuringFrameCleanup) closeProjectArtifacts(project);
@@ -4644,10 +4413,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		@Override public void actionPerformed(ActionEvent event) {
 			setMeAsLastGraphicManager();
-			ProjectDialog.Form form = doNewProjectNoDialog1();
-			form.setName("Resource Pool " + project_suffix_count++);
-			form.setResourcePoolProject(true);
-			doNewProjectDialog2(form);
+			newDocument.createResourcePool();
 			Alert.warn(Messages.getString("Message.resourcePoolSaveFirst"));
 		}
 	}
@@ -5983,7 +5749,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				}
 
 			} else if (objectEvent.isDelete()) {
-				releaseClosedProject(project);
+				documentClose.release(project);
 				closeProjectFrame(project);
 			}
 			informationDialogCoordinator.objectChanged(objectEvent);
