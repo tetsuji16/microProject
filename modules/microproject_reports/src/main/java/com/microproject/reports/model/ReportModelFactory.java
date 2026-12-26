@@ -9,6 +9,9 @@ import java.util.List;
 import com.microproject.configuration.ReportColumns;
 import com.microproject.configuration.ReportDefinition;
 import com.microproject.field.Field;
+import com.microproject.model.task.Project;
+import com.microproject.node.model.WalkersNodeModel;
+import com.microproject.node.transform.filtering.PredicatedNodeFilterIterator;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.reports.adapter.ReportDataSource;
 import com.microproject.reports.adapter.DataSourceProvider;
@@ -36,6 +39,15 @@ public final class ReportModelFactory {
 			.map(com.microproject.configuration.Configuration::getFieldFromId).filter(java.util.Objects::nonNull).toList();
 	}
 	private ReportModelFactory() { }
+
+	public static ReportModel standard(ReportDefinition definition, SpreadSheetFieldArray selected,
+			Project project, PredicatedNodeFilterIterator iterator, WalkersNodeModel model, String projectName) {
+		int type = definition.getCollectionType();
+		ReportDataSource source = type == DataSourceProvider.PROJECT
+				? DataSourceProvider.createProjectDataSource(project, definition.isTimeBased())
+				: DataSourceProvider.createDataSource(type, project, iterator, model, definition.isTimeBased());
+		return create(definition, selected, source, projectName);
+	}
 
 	public static ReportModel create(ReportDefinition definition, SpreadSheetFieldArray selected,
 			ReportDataSource source, String projectName) {
