@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import com.microproject.job.JobQueue;
 import com.microproject.model.task.Project;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.collaboration.CollaborationSession;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SaveOptions;
 import com.microproject.session.SessionFactory;
@@ -144,10 +145,12 @@ class ProjectDocumentWorkflowTest {
 		final AtomicInteger exports = new AtomicInteger();
 		final AtomicInteger persists = new AtomicInteger();
 		final AtomicInteger decisions = new AtomicInteger();
+		int decision = CollaborationSession.SAVE_PROCEED;
+		String copyName;
 		String exportedFileName;
 		@Override public void persistWorkspace(Project ignored) { persists.incrementAndGet(); }
-		@Override public int resolveSaveDecision(Project ignored, com.microproject.collaboration.CollaborationSession session) { decisions.incrementAndGet(); return com.microproject.collaboration.CollaborationSession.SAVE_PROCEED; }
-		@Override public String chooseSaveAsCopyFileName(Project ignored) { return null; }
+		@Override public int resolveSaveDecision(Project ignored, com.microproject.collaboration.CollaborationSession session) { decisions.incrementAndGet(); return decision; }
+		@Override public String chooseSaveAsCopyFileName(Project ignored) { return copyName; }
 		@Override public void afterSave(Project saved, boolean saveAs, boolean fileNameChanged, boolean collaborationEnabled) {
 			saves.incrementAndGet();
 		}
@@ -225,6 +228,36 @@ class ProjectDocumentWorkflowTest {
 			assertEquals(1, callbacks.decisions.get(), name);
 			assertEquals(1, callbacks.persists.get(), name);
 		}
+	}
+
+	@Test
+	void cancelledSaveAndCancelledCopyNeverAcknowledgeASave(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+		Project project = project();
+		String source = dir.resolve("source.mpo").toString();
+		project.setFileName(source);
+		var session = new CollaborationSession(project, source, "user");
+		for (int decision : new int[] { CollaborationSession.SAVE_CANCEL, CollaborationSession.SAVE_AS_COPY }) {
+			var callbacks = new CountingCallbacks();
+			callbacks.decision = decision;
+			assertNull(ProjectDocumentWorkflow.prepareSaveOptions(project, source, false, true,
+					session, "user", "s.sidecar", callbacks));
+			assertEquals(1, callbacks.decisions.get());
+			assertEquals(0, callbacks.saves.get());
+			assertEquals(0, callbacks.exports.get());
+		}
+
+		var copy = new CountingCallbacks();
+		copy.decision = CollaborationSession.SAVE_AS_COPY;
+		copy.copyName = dir.resolve("copy.mpo").toString();
+		var options = ProjectDocumentWorkflow.prepareSaveOptions(project, source, false, true,
+				session, "user", "s.sidecar", copy);
+		assertTrue(options.isSaveAs());
+		assertEquals(copy.copyName, options.getFileName());
+		assertEquals(source, project.getFileName());
+		assertEquals(0, copy.saves.get());
+		options.getPostSaving().accept(project);
+		assertEquals(1, copy.saves.get());
+		assertEquals(0, copy.exports.get());
 	}
 
 	@Test
