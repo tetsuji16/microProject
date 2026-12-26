@@ -1,8 +1,8 @@
 # Model transaction slice
 
 Status: implemented on the current checkout, 2026-10-12. This is a bounded
-rollback slice for the existing `UpdateProjectCommand`; it does not close
-architecture issues #403, #408, #409, #410, or #411.
+rollback slice for the existing `UpdateProjectCommand`. The architecture issues
+#403 and #408 to #411 were completed on 2026-12-26; see the end of this page.
 
 `ModelTransaction` in `microproject_core` provides a caller-serialized
 `validate → authorize → capture → apply → schedule → invariant → commit`
@@ -153,5 +153,6 @@ remains pending rather than inferred from these module tests.
   Value-only projections for the renderer were dropped on 2026-12-26: edits and painting run on the event
   thread, and the table and the Gantt install one revision together (#409), so a second copy of the values
   would add state without removing a failure. The shapes of the Gantt belong to the view already.
-- #403 remains the parent gate and still requires legacy-path removal and
-  independent two-window verification after its child contracts are met.
+- #403: the parent was checked on 2026-12-26 after its children. `TwoDocumentViewStateGuiAcceptanceTest`
+  covers two project windows and several views of one document, `LargeProjectViewGuiAcceptanceTest` a plan
+  of 10,000 tasks and 20,000 links. The measured times and the parts that were not tried are in the issue.
