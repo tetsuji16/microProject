@@ -47,17 +47,21 @@ class PopupEscapeAuditTest {
 	@Test
 	void graphicManagerRoutesChoosersThroughPopupDialogSupport() throws Exception {
 		String source = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java");
+		String open = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentOpenCommands.java");
+		String save = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentSaveCommands.java");
 		String collaboration = source("modules/microproject_core/src/main/java/com/microproject/collaboration/CollaborationSession.java");
 		String collaborationUi = source("modules/microproject_ui/src/main/java/com/microproject/ui/view/collaboration/CollaborationHelper.java");
 
-		assertTrue(source.contains("CollaborationHelper.checkBeforeSave(session, getCurrentFrame())"));
+		assertTrue(save.contains("CollaborationHelper.checkBeforeSave(session, manager.getCurrentFrame())"));
 		assertTrue(collaborationUi.contains("PopupDialogSupport.showOptionDialog("));
 		assertFalse(collaboration.contains("javax.swing"));
 		assertFalse(collaboration.contains("PopupDialogSupport"));
 		assertFalse(collaboration.contains("java.awt.Component"));
 		assertTrue(source.contains("PopupDialogSupport.showConfirmDialog("));
-		assertFalse(source.contains("JOptionPane.showOptionDialog("));
-		assertFalse(source.contains("JOptionPane.showConfirmDialog("));
+		for (String owner : new String[] { source, open, save }) {
+			assertFalse(owner.contains("JOptionPane.showOptionDialog("));
+			assertFalse(owner.contains("JOptionPane.showConfirmDialog("));
+		}
 	}
 
 	@Test
