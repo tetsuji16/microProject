@@ -325,7 +325,8 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 
 
 	final ProjectContext calculationContext() {
-		return project == null ? ProjectContext.detached() : project.context();
+		Project owner = getOwningProject() == null ? project : getOwningProject();
+		return owner == null ? ProjectContext.detached() : owner.context();
 	}
 
 	public Project getProject() {
