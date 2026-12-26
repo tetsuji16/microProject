@@ -145,7 +145,11 @@ class TaskEntryPointParityTest {
 			a.setStart(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
 			f.project().recalculate();
 			int row = viewRowOf(f, b), column = viewColumnOf(f, field("Field.start"));
-			assertTrue(NodeListTransferable.pasteString("6/6", f.sheet(), row, column));
+			f.sheet().changeSelection(row, column, false, false);
+			f.sheet().setColumnSelectionInterval(0, f.sheet().getColumnCount() - 1);
+			assertTrue(f.sheet().getSelection().isActiveCell(row, column));
+			assertTrue(NodeListTransferable.pasteString("6/6", f.sheet()));
+			assertEquals("2030-06-03T08:00:00Z", java.time.Instant.ofEpochMilli(a.getStart()).toString());
 			assertEquals(java.time.LocalDate.of(2030,6,6), java.time.Instant.ofEpochMilli(b.getStart())
 				.atZone(com.microproject.util.DateTime.calendarInstance().getTimeZone().toZoneId()).toLocalDate());
 		});

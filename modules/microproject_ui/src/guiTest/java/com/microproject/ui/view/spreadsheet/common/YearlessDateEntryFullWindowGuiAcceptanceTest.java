@@ -24,6 +24,7 @@
 package com.microproject.ui.view.spreadsheet.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -138,7 +139,10 @@ class YearlessDateEntryFullWindowGuiAcceptanceTest {
 		onEdt(() -> {
 			assertEquals("2030/06/03", DAY.format((Date)sheet.getValueAt(0, pasteColumn)), "preceding cell anchor");
 			assertTrue(java.util.Arrays.equals(new int[]{1}, sheet.getSelectedRows()), "only B row selected");
-			assertTrue(java.util.Arrays.equals(new int[]{pasteColumn}, sheet.getSelectedColumns()), "only Start column selected");
+			// A task cell click highlights the row. The active cell is the paste target.
+			assertTrue(sheet.getSelection().isActiveCell(1, pasteColumn));
+			assertFalse(sheet.getSelection().hasExplicitCellRange());
+			assertFalse(sheet.isRowHeaderSelectionActive());
 			var stroke = javax.swing.KeyStroke.getKeyStroke("shift ctrl V");
 			actionKey[0] = sheet.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(stroke);
 			assertEquals("spreadsheet.clipboardPasteValues", actionKey[0], "installed physical paste-values binding");
