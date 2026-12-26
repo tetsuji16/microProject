@@ -5,7 +5,11 @@ MPOF is the open, ODF-style project container for microProject.
 ## Container layout (versions 2.0 and 3.0)
 
 - `mimetype` — first entry, stored uncompressed; content `application/vnd.microproject.openproject`
-- `content.xml` — MSPDI project snapshot
+- `content.xml` — MSPDI project snapshot, written without indentation. White space between elements has no meaning:
+  earlier releases wrote it indented, and every release reads both. No entry may exceed 64 MiB and all entries
+  together 128 MiB uncompressed, which bounds what a damaged file can make a reader unpack; 10,000 tasks with
+  eleven baselines and one assignment each take 54 MiB here and 103 MiB in all. A project beyond the limits is not
+  saved, and the previous file stays.
 - `microproject/dependency-lags.json` — required in MPOF 2.x and 3.x; exact dependency lag values keyed by serialized predecessor UID, successor UID, and type. The standard MSPDI projection remains unchanged.
 - `microproject/project-notes-v1.txt` — optional project-wide Notes field, UTF-8 (at most 1 MiB). All whitespace and line endings are retained. No entry means no native value; an empty entry explicitly clears a previously stored note. This does not change task notes or standalone MSPDI XML.
 - `microproject/project-fields-v1.json` — optional Project Information values that MSPDI has no project-level element for: `priority`, `status`, `type`, `expenseType`, `division`, `group`, `netPresentValue`, `benefit`, `risk` (with `version` 1). No entry means the defaults; once written, the entry is kept so that returning a value to its default is saved. An unreadable entry is ignored on open and kept unchanged while the values stay at their defaults.

@@ -560,7 +560,10 @@ public class MSPDISerializer {
 		ByteArrayOutputStream serialized = new ByteArrayOutputStream();
 		MSPDIWriter writer = new MSPDIWriter();
 		writer.setWriteTimephasedData(true);
-		writer.write(data, serialized);
+		// People may read a standalone XML file; the snapshot inside an MPO has a size limit, so it is not indented.
+		try (OutputStream target = standaloneMspdi ? serialized : new XmlIndentationFilter(serialized)) {
+			writer.write(data, target);
+		}
 		byte[] xml = normalizeMspdiData(serialized.toByteArray(),
 			zeroUnassignedTaskWorkIds(standaloneMspdi), splitWork, standaloneMspdi ? null : data,
 			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop(), data);

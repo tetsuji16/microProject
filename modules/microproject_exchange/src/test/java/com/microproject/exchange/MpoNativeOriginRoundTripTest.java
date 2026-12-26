@@ -388,6 +388,34 @@ class MpoNativeOriginRoundTripTest {
     assertRecovery(saved,p);
   }
 
+  /** Releases before #3348 indented content.xml, so what is above 1 MiB on disk can be written below it. */
+  @Test void aLargerIndentedFileCanBeSavedOverAfterMovingTheStart() throws Exception {
+    Path marked=dir.resolve("marked.mpo"),compact=dir.resolve("compact.mpo"),file=dir.resolve("indented.mpo");
+    write(create(3600000L),marked); stripOrigin(marked,compact);
+    String xml=new String(MpoArchives.entries(compact).get("content.xml"),java.nio.charset.StandardCharsets.UTF_8);
+    MpoArchives.rewrite(compact,file,"content.xml",xml.replace("<Tasks>"," ".repeat(1024*1024)+"<Tasks>")
+      .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    var p=open(file); p.setStartDate(T+86400000L); p.recalculate();
+    write(p,file);
+    assertEquals(T+86400000L,open(file).getNativeScheduleInput());
+  }
+
+  @Test void theDeclaredStartIsReadWhateverTheOrderAndSizeOfTheXml() {
+    String head="<Project xmlns=\"a\"><Name>n</Name><Calendars><StartDate>2020-01-01T08:00:00</StartDate></Calendars>";
+    String start="<StartDate>2026-12-14T08:00:00</StartDate>",finish="<FinishDate>2026-12-15T17:00:00</FinishDate>";
+    long end=Instant.parse("2026-12-15T17:00:00Z").toEpochMilli();
+    assertEquals("1:"+T,boundary(head+start+finish+"<ScheduleFromStart>1</ScheduleFromStart></Project>"));
+    assertEquals("0:"+end,boundary(head+start+"<ScheduleFromStart>0</ScheduleFromStart>"+" ".repeat(2*1024*1024)+finish+"</Project>"));
+    assertNull(boundary(head+finish+"<ScheduleFromStart>1</ScheduleFromStart></Project>"));
+    assertNull(boundary(head+start+finish+"</Project>"));
+    assertNull(boundary(head+"<ScheduleFromStart>1</ScheduleFromStart><StartDate xmlns=\"b\">2026-12-14T08:00:00</StartDate></Project>"));
+    assertNull(boundary("<!DOCTYPE Project [<!ENTITY e \"1\">]><Project>"+start+"<ScheduleFromStart>&e;</ScheduleFromStart></Project>"));
+    assertNull(boundary("<Project>"));
+  }
+  private static String boundary(String xml) {
+    return MpoNativeOrigin.rawBoundary(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
   @Test void firstNegativeLeadCannotReplaceAnotherEditorsNewUnmarkedStart() throws Exception {
     var file=dir.resolve("old.mpo");var marked=dir.resolve("marked.mpo");write(create(3600000L),marked);stripOrigin(marked,file);
     var local=open(file); var remote=open(file);
