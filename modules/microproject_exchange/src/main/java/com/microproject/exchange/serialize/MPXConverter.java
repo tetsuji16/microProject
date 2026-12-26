@@ -164,7 +164,8 @@ public class MPXConverter {
 
 	public static void toMPXOptions(Project project, ProjectProperties projectHeader) {
 
-		CalendarOption calendarOption = CalendarOption.getInstance();
+		CalendarOption calendarOption = project.getCalendarOption();
+		if (calendarOption == null) calendarOption = CalendarOption.getDefaultInstance();
 		com.microproject.datatype.DurationDefaults defaults = project.getDurationDefaults();
 		projectHeader.setMinutesPerDay(Integer.valueOf(mspdiInteger(defaults.minutesPerDay(), "MinutesPerDay")));
 		projectHeader.setMinutesPerWeek(Integer.valueOf(mspdiInteger(defaults.minutesPerWeek(), "MinutesPerWeek")));
@@ -940,6 +941,10 @@ private static int autoId = 0;
 
 	/** Converts a dependency lag without reinterpreting its milliseconds as the current display unit. */
 	public static org.mpxj.Duration toMPXDependencyLag(long lag) {
+		return toMPXDependencyLag(lag, currentDurationDefaults());
+	}
+
+	static org.mpxj.Duration toMPXDependencyLag(long lag, DurationDefaults defaults) {
 		if (Duration.isPercent(lag)) {
 			// MSPDI truncates LinkLag to an integer. A stored 0.29f expands to 28.999999...%.
 			// Use a whole percent only if it uniquely reproduces the stored fraction on import.
@@ -950,7 +955,7 @@ private static int autoId = 0;
 					&& !matchesPercent(whole - 1, fraction) && !matchesPercent(whole + 1, fraction)) {
 				return org.mpxj.Duration.getInstance(whole, MpxUtils.toMpxTimeUnit(Duration.getType(lag)));
 			}
-			return toMPXDuration(lag);
+			return toMPXDuration(lag, defaults);
 		}
 		return ExternalDuration.ofMillis(Duration.millis(lag), Duration.isElapsed(lag)).toMpxj();
 	}
