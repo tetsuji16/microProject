@@ -28,10 +28,13 @@ public final class ReportTextLayout {
 	}
 
 	public static List<String> wrap(String text, int width) {
+		return wrap(text, width, Locale.getDefault(Locale.Category.FORMAT));
+	}
+
+	public static List<String> wrap(String text, int width, Locale locale) {
 		if (text == null || text.isEmpty()) return List.of("");
 		if (text.length() <= 128 && METRICS.stringWidth(text) <= width && !HARD_BREAK.matcher(text).find()) return List.of(text);
 		ArrayList<String> lines = new ArrayList<>();
-		Locale locale = Locale.getDefault(Locale.Category.FORMAT);
 		BreakIterator lineBreaks = BreakIterator.getLineInstance(locale);
 		BreakIterator characters = BreakIterator.getCharacterInstance(locale);
 		for (String paragraph : HARD_BREAK.split(text, -1)) {
@@ -94,5 +97,6 @@ public final class ReportTextLayout {
 		return end == start + 1 && text.charAt(start) < 128 ? METRICS.charWidth(text.charAt(start)) : METRICS.stringWidth(text.substring(start, end));
 	}
 
+	public static int lineCount(String text, int width, Locale locale) { return wrap(text, width, locale).size(); }
 	public static int lineCount(String text, int width) { return wrap(text, width).size(); }
 }

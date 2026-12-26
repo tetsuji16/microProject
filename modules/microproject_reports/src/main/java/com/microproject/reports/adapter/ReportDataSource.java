@@ -15,11 +15,15 @@ import com.microproject.model.task.Project;
 /** Renderer-independent access to report rows and configured field values. */
 public final class ReportDataSource {
 	private final DataSource fields;
+	private final java.util.Locale locale;
+
+	public java.util.Locale locale() { return locale; }
 	private final PredicatedNodeFilterIterator iterator;
 
 	public ReportDataSource(Project project, PredicatedNodeFilterIterator iterator,
 			WalkersNodeModel nodeModel, boolean nodeBased, boolean timeBased,
 			Predicate<Object> predicate) {
+		this.locale = project == null ? java.util.Locale.getDefault() : project.context().locale();
 		this.iterator = iterator;
 		this.fields = new DataSource();
 		fields.setProject(project);
@@ -51,7 +55,7 @@ public final class ReportDataSource {
 	public String formatAggregate(Field field, Number value) {
 		if (field.isWork()) return com.microproject.datatype.DurationFormat.formatWork(value.longValue(), fields.project.getDurationDefaults());
 		if (field.isDuration()) return com.microproject.datatype.DurationFormat.format(value.longValue(), fields.project.getDurationDefaults());
-		if (field.isMoney()) return java.text.NumberFormat.getCurrencyInstance(java.util.Locale.getDefault()).format(value.doubleValue());
+		if (field.isMoney()) return java.text.NumberFormat.getCurrencyInstance(locale).format(value.doubleValue());
 		return value.toString();
 	}
 

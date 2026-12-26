@@ -15,7 +15,6 @@ import java.awt.print.Pageable;
 import java.awt.print.Printable;
 import java.awt.print.PrinterException;
 import java.util.List;
-import java.util.Locale;
 
 import com.microproject.field.Field;
 import com.microproject.reports.model.ReportLayout;
@@ -120,7 +119,7 @@ public final class ReportPrintable implements Printable, Pageable {
 				}
 				Field field = model.columns().get(i);
 				Object value = model.rows().isEmpty() ? null : model.rows().get(0).get(i);
-				List<String> lines = ReportTextLayout.wrap(format(value, field), 350);
+				List<String> lines = ReportTextLayout.wrap(format(value, field), 350, model.locale());
 				int from = page.hasRowFragment() ? page.firstRowLine() : 0;
 				int to = page.hasRowFragment() ? page.endRowLine() : lines.size();
 				int height = page.hasRowFragment() ? Math.max(29, (to - from) * 12 + 8)
@@ -165,7 +164,7 @@ public final class ReportPrintable implements Printable, Pageable {
 				int local = i - segment.startColumn();
 				int width = (int) Math.round(widths[local]);
 				Object value = row.get(i);
-				List<String> lines = ReportTextLayout.wrap(format(value, model.columns().get(i)), width - 6);
+				List<String> lines = ReportTextLayout.wrap(format(value, model.columns().get(i)), width - 6, model.locale());
 				int from = page.hasRowFragment() ? Math.min(page.firstRowLine(), lines.size()) : 0;
 				int to = page.hasRowFragment() ? Math.min(page.endRowLine(), lines.size()) : lines.size();
 				drawWrapped(g, lines, from, to, (int)x + 3, y + 11, width - 6);
@@ -177,7 +176,7 @@ public final class ReportPrintable implements Printable, Pageable {
 			y += 3;
 			g.drawLine(20, y, 20 + (int) ReportLayout.contentWidth(model), y);
 			g.setFont(HEADER);
-			g.drawString(Locale.getDefault().getLanguage().equals("ja") ? "合計" : "Total", 23, y + 16);
+			g.drawString(model.locale().getLanguage().equals("ja") ? "合計" : "Total", 23, y + 16);
 		}
 	}
 
@@ -185,7 +184,7 @@ public final class ReportPrintable implements Printable, Pageable {
 		g.setFont(BODY);
 		double bottom = layout.pageHeight(model) - 58;
 		g.drawLine(20, (int)bottom, (int)layout.pageWidth(model) - 20, (int)bottom);
-		String page = Locale.getDefault().getLanguage().equals("ja") ? "ページ " : "Page ";
+		String page = model.locale().getLanguage().equals("ja") ? "ページ " : "Page ";
 		String continuation = layout.segmentCount() > 1
 			? " · " + (segmentIndex + 1) + "/" + layout.segmentCount() : "";
 		String text = page + (pageIndex + 1) + continuation;

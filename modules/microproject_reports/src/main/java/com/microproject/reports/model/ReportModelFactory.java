@@ -54,7 +54,7 @@ public final class ReportModelFactory {
 		java.util.ArrayList<ReportColumns> columnSets = definition.getColumnsList();
 		if (columnSets.isEmpty()) {
 			java.util.ResourceBundle labelsBundle = java.util.ResourceBundle.getBundle(
-				"com.microproject.reports.model.ReportLabels", java.util.Locale.getDefault());
+				"com.microproject.reports.model.ReportLabels", source.locale());
 			java.util.ArrayList<Field> fields = new java.util.ArrayList<>();
 			java.util.ArrayList<String> labels = new java.util.ArrayList<>();
 			java.util.ArrayList<ReportModel.Section> sections = new java.util.ArrayList<>();
@@ -75,7 +75,7 @@ public final class ReportModelFactory {
 			return new ReportModel(definition.getDisplayName(), fields, rows,
 				fields.stream().mapToInt(field -> Math.max(1, field.getColumnWidth())).toArray(),
 				-1, row == null ? List.of() : java.util.Collections.singletonList(row.groupKey()),
-				projectName, false, true, true, labels, sections);
+				projectName, false, true, true, labels, sections, source.locale());
 		}
 		boolean grouped = columnSets.size() == 2;
 		List<Field> columns = DataSourceProvider.fieldsFor(definition, selected);
@@ -106,7 +106,7 @@ public final class ReportModelFactory {
 			}
 		}
 		return new ReportModel(definition.getDisplayName(), columns, rows, widths, groupColumn, groupKeys,
-			projectName, false, false, false);
+			projectName, false, false, false, columns.stream().map(Field::getName).toList(), List.of(), source.locale());
 	}
 
 	private static void appendSummary(List<Field> columns,

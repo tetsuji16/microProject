@@ -102,7 +102,7 @@ public final class ReportLayout {
 
 	private static int labelLineCount(ReportModel model, int row) {
 		Object value = model.rows().isEmpty() ? null : model.rows().get(0).get(row);
-		return ReportTextLayout.lineCount(value == null ? "" : value.toString(), 350);
+		return ReportTextLayout.lineCount(value == null ? "" : value.toString(), 350, model.locale());
 	}
 
 	public static double tableRowHeight(ReportModel model, Segment segment, int row) {
@@ -116,7 +116,7 @@ public final class ReportLayout {
 			Object value = model.rows().get(row).get(column);
 			if (value == null) continue;
 			double columnWidth = widths[column - segment.startColumn()];
-			maxLines = Math.max(maxLines, ReportTextLayout.lineCount(value.toString(), (int)columnWidth - 6));
+			maxLines = Math.max(maxLines, ReportTextLayout.lineCount(value.toString(), (int)columnWidth - 6, model.locale()));
 		}
 		return maxLines;
 	}

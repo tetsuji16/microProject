@@ -22,6 +22,29 @@ import com.microproject.reports.text.ReportTextLayout;
 
 class ReportRenderingTest {
 	@Test
+	void reportKeepsTheLocaleChosenForItsProjection() throws Exception {
+		int[] japanese = printWithLocale(java.util.Locale.JAPAN);
+		int[] english = printWithLocale(java.util.Locale.US);
+		assertTrue(!java.util.Arrays.equals(japanese, english), "the printed page label must be localized");
+		org.junit.jupiter.api.Assertions.assertArrayEquals(japanese, printWithLocale(java.util.Locale.JAPAN));
+	}
+
+	private static int[] printWithLocale(java.util.Locale locale) throws Exception {
+		ReportModel model = new ReportModel("Plan", List.of(field("Field.name", "Name")),
+			List.of(List.of("Task")), new int[] { 400 }, -1, java.util.Collections.singletonList(null),
+			"Demo", false, false, false, List.of("Name"), List.of(), locale);
+		ReportPrintable printable = new ReportPrintable(model);
+		BufferedImage image = new BufferedImage(1000, 1000, BufferedImage.TYPE_INT_ARGB);
+		var graphics = image.createGraphics();
+		try {
+			assertEquals(java.awt.print.Printable.PAGE_EXISTS, printable.print(graphics, printable.getPageFormat(0), 0));
+		} finally {
+			graphics.dispose();
+		}
+		return image.getRGB(0, 0, 1000, 1000, null, 0, 1000);
+	}
+
+	@Test
 	void bundledJapaneseFacesRenderGlyphsAndProvideSharedLayoutMetrics() {
 		var regular = ReportFontProvider.regular(10);
 		var bold = ReportFontProvider.bold(10);
