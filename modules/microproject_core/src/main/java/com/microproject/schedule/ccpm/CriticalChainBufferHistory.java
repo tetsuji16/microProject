@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** Persisted CCPM buffer observations for a project. */
-public final class CriticalChainBufferHistory {
+public final class CriticalChainBufferHistory implements com.microproject.transaction.ModelMemento.DocumentContent {
 	private final List<Point> points = new ArrayList<>();
 	private final List<Retraction> retractions = new ArrayList<>();
 

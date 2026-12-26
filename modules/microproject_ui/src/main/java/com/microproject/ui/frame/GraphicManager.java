@@ -5482,7 +5482,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		finishDrawingTexts();
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
-		boolean chooseSaveAs = saveAs || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
+		boolean chooseSaveAs = saveAs || project.isContentUncertain() || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
 		if (chooseSaveAs) {
 			String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(
 				fileName == null ? project.getGuessedFileName() : fileName);

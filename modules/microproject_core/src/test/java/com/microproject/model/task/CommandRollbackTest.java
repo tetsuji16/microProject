@@ -26,13 +26,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.model.assignment.Assignment;
+import com.microproject.model.calendar.CalendarService;
+import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
+import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.node.Node;
+import com.microproject.node.NodeFactory;
 import com.microproject.node.model.DefaultNodeModel;
 import com.microproject.node.model.NodeModel;
 import com.microproject.schedule.criticalpath.SchedulingAlgorithm;
@@ -201,6 +205,115 @@ class CommandRollbackTest {
 		assertFalse(project.getUndoController().canRedo());
 	}
 
+	@ParameterizedTest
+	@MethodSource("calculatedEdits")
+	void anUndoOrRedoWhoseCalculationFailsStaysTheNextStep(Edit edit) throws Exception {
+		edit.write().run(this);
+		Before done = before();
+		failTheCalculationOf(() -> project.getUndoController().undo());
+		assertSameState(done);
+		project.getUndoController().undo();
+		Before undone = before();
+		failTheCalculationOf(() -> project.getUndoController().redo());
+		assertSameState(undone);
+		project.getUndoController().redo();
+		assertTrue(project.getUndoController().canUndo());
+		assertFalse(project.getUndoController().canRedo());
+	}
+
+	private void failTheCalculationOf(Runnable step) {
+		SchedulingAlgorithm original = failCalculation();
+		announced = 0;
+		try {
+			assertThrows(IllegalStateException.class, step::run);
+		} finally {
+			project.setSchedulingAlgorithm(original);
+		}
+	}
+
+	@Test
+	void theDrawingsOfATaskComeBackWithIt() {
+		project.getGanttDrawings().add(project, GanttDrawing.Kind.TEXT_BOX, second.getUniqueId(), GanttDrawing.AnchorSide.START,
+			1, 1, 10, 10, 0, 0, "note");
+		List<GanttDrawing> drawings = project.getGanttDrawings().getDrawings();
+		failTheCalculationOf(() -> model.remove(node(second), NodeModel.NORMAL));
+		assertTrue(project.getTasks().contains(second));
+		assertEquals(drawings, project.getGanttDrawings().getDrawings());
+	}
+
+	@Test
+	void aResourceFieldWhoseCalculationFailsChangesNothing() {
+		project.getResourcePool().addProject(project);
+		project.setGroupDirty(false);
+		String name = resource.getName();
+		NodeModel resources = project.getResourcePool().getResourceOutline();
+		SchedulingAlgorithm original = failCalculation("calculate", "recalculate", "objectChanged");
+		try {
+			assertThrows(IllegalStateException.class, () -> resources.setFieldValue(Configuration.getFieldFromId("Field.name"),
+				NodeFactory.getInstance().createNode(resource), this, "Renamed", null, NodeModel.NORMAL));
+		} finally {
+			project.setSchedulingAlgorithm(original);
+		}
+		assertEquals(name, resource.getName());
+		assertFalse(project.needsSaving());
+		assertFalse(project.getUndoController().getEditSupport().hasPendingHistory());
+	}
+
+	@Test
+	void everyFailedPartOfACommandIsTakenBack() {
+		project.runModelCommand(outer -> {
+			for (NormalTask task : List.of(first, second))
+				assertThrows(IllegalStateException.class, () -> project.runModelMutation(inner -> {
+					inner.run();
+					task.setName("half");
+					throw new IllegalStateException("refused");
+				}));
+			return Boolean.FALSE;
+		}, Boolean.TRUE::equals, unchanged -> unchanged);
+		assertEquals(List.of("First", "Second"), List.of(first.getName(), second.getName()));
+	}
+
+	@Test
+	void aCommandThatWasTakenBackDoesNotReportSuccess() {
+		assertThrows(IllegalStateException.class, () -> project.runModelCommand(outer -> {
+			outer.run();
+			first.setName("Accepted");
+			assertThrows(IllegalStateException.class, () -> project.runModelMutation(inner -> {
+				inner.run();
+				throw new IllegalStateException("the second row was refused");
+			}));
+			return Boolean.TRUE;
+		}, Boolean.TRUE::equals, unchanged -> Boolean.TRUE));
+		assertEquals("First", first.getName());
+	}
+
+	@Test
+	void aFailedEditOfASharedCalendarKeepsUndoInEveryProject() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project other = Project.createProject(ResourcePool.createRourcePool("other", undo), undo);
+		other.initialize(false, false);
+		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+		calendar.setName("shared by two projects");
+		CalendarService.getInstance().add(calendar);
+		project.setWorkCalendar(calendar);
+		other.setWorkCalendar(calendar);
+		SchedulingAlgorithm original = failCalculation();
+		try {
+			WorkingCalendar edited = CalendarService.getInstance().makeScratchCopy(calendar);
+			edited.setName("shared by two projects, edited");
+			assertThrows(IllegalStateException.class, () -> CalendarService.getInstance().commitCalendar(calendar, edited));
+		} finally {
+			project.setSchedulingAlgorithm(original);
+		}
+		for (Project one : List.of(project, other)) {
+			one.getUndoController().clear();
+			NormalTask task = (NormalTask) one.createLocalTaskNode(null).getImpl();
+			NodeModel outline = one.getTaskModel();
+			outline.setFieldValue(Configuration.getFieldFromId("Field.name"), outline.search(task), this, "Later", null, NodeModel.NORMAL);
+			assertTrue(one.getUndoController().canUndo(), "Undo of " + one.getResourcePool().getName());
+		}
+	}
+
 	/** The first and last part of a step; the one that Undo or Redo reaches last refuses. */
 	private static AbstractUndoableEdit refusing(boolean[] refuse) {
 		return new AbstractUndoableEdit() {
@@ -284,10 +397,12 @@ class CommandRollbackTest {
 	}
 
 	/** The project keeps its scheduler, except that taking in a change fails. */
-	private SchedulingAlgorithm failCalculation() {
+	private SchedulingAlgorithm failCalculation() { return failCalculation("objectChanged", "scheduleChanged"); }
+
+	private SchedulingAlgorithm failCalculation(String... methods) {
 		SchedulingAlgorithm original = project.getSchedulingAlgorithm();
 		InvocationHandler handler = (proxy, method, arguments) -> {
-			if (method.getName().equals("objectChanged") || method.getName().equals("scheduleChanged"))
+			if (List.of(methods).contains(method.getName()))
 				throw new IllegalStateException("calculation failed");
 			if (method.getName().equals("equals")) return proxy == arguments[0];
 			try {

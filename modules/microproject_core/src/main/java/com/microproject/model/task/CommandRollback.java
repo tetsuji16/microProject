@@ -66,9 +66,13 @@ final class CommandRollback {
 		if (covered.contains(project) || !project.isInitialized() || Environment.isImporting()) return;
 		if (targets.isEmpty()) {
 			ModelMemento memento = ModelMemento.capture(List.of(project), project.getTaskList().size() * 45);
-			covered.add(project);
-			covered.addAll(memento.captured(Project.class));
-			restores.add(memento::restore);
+			List<Project> captured = new ArrayList<>(memento.captured(Project.class));
+			captured.add(project);
+			captured.removeIf(document -> !covered.add(document));
+			restores.add(() -> {
+				captured.forEach(covered::remove); // the next command of an enclosing one starts from this state
+				memento.restore();
+			});
 			return;
 		}
 		boolean first = scheduleCovered.add(project);
@@ -78,6 +82,7 @@ final class CommandRollback {
 		roots.add(project); // its own fields only, such as the number counters and the unsaved mark
 		ModelMemento memento = ModelMemento.capture(roots, CommandRollback::belongsToTarget);
 		restores.add(() -> {
+			if (first) scheduleCovered.remove(project);
 			if (schedule != null) schedule.restoreExact(project, CommandRollback.class);
 			generations.forEach(Task::setCalculationStateCount);
 			memento.restore();
@@ -93,6 +98,12 @@ final class CommandRollback {
 			|| object instanceof com.microproject.model.resource.ResourcePool
 			|| object instanceof com.microproject.model.calendar.WorkCalendar
 			|| object instanceof com.microproject.schedule.criticalpath.CriticalPath);
+	}
+
+	/** Runs the action when the running command fails, before the state from its start is put back. */
+	static void beforeRestore(Runnable action) {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback != null && rollback.hasCaptures()) rollback.restores.add(action);
 	}
 
 	/** An inner command failed after a write that only the outermost command can take back. */
@@ -121,7 +132,7 @@ final class CommandRollback {
 		ProjectMutationState.rollback(coordination);
 	}
 
-	/** The documents whose state is unknown when a restore failed. */
+	/** The documents that a restore puts back; read before the restore, for the case that it fails. */
 	Collection<Project> documents(Project owner) {
 		Set<Project> documents = Collections.newSetFromMap(new IdentityHashMap<>());
 		documents.add(owner);

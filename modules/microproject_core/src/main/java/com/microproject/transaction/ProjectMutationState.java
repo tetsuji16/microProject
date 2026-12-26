@@ -92,7 +92,16 @@ public final class ProjectMutationState {
 
 	/** Defers observable work until every active coordinated mutation releases the barrier. */
 	public static void publishAfterAllScopes(Runnable publication) {
-		enqueuePublication(java.util.Objects.requireNonNull(publication, "publication"));
+		enqueuePublication(java.util.Objects.requireNonNull(publication, "publication"), null);
+	}
+
+	/**
+	 * As {@link #publishAfterAllScopes(Runnable)}. When an enclosing command takes the change back, the
+	 * publication never runs and {@code withdrawal} ends what it was to end, such as an Undo step.
+	 */
+	public static void publishAfterAllScopes(Runnable publication, Runnable withdrawal) {
+		enqueuePublication(java.util.Objects.requireNonNull(publication, "publication"),
+			java.util.Objects.requireNonNull(withdrawal, "withdrawal"));
 	}
 
 	/** Whether a completed batch must wait for other nested project publications. */
@@ -133,7 +142,10 @@ public final class ProjectMutationState {
 		if (!COORDINATOR.isHeldByCurrentThread() || CONTEXT.get() == null)
 			throw new IllegalStateException("A transaction rollback requires the mutation coordinator");
 		CoordinatorContext context = CONTEXT.get();
-		context.publications.subList(checkpoint.publications, context.publications.size()).clear();
+		List<Publication> withdrawn = context.publications.subList(checkpoint.publications, context.publications.size());
+		List<Runnable> withdrawals = withdrawn.stream().map(Publication::withdrawal).filter(java.util.Objects::nonNull).toList();
+		withdrawn.clear();
+		withdrawals.reversed().forEach(Runnable::run);
 		while (context.completed.size() > checkpoint.completedScopes) context.completed.removeLast().run();
 		for (var entry : context.revisions.entrySet()) {
 			Long before = checkpoint.revisions.get(entry.getKey());
@@ -196,7 +208,7 @@ public final class ProjectMutationState {
 			for (LongFunction<Runnable> publication : scope.publications) {
 				try {
 					Runnable deferred = publication.apply(completedRevision);
-					if (deferred != null) enqueuePublication(deferred);
+					if (deferred != null) enqueuePublication(deferred, scope.withdrawal);
 				} catch (Throwable current) {
 					failure = combine(failure, current);
 				}
@@ -226,7 +238,7 @@ public final class ProjectMutationState {
 	}
 
 	private static void releaseCoordinator() {
-		List<Runnable> publications = null;
+		List<Publication> publications = null;
 		if (COORDINATOR.getHoldCount() == 1) {
 			CoordinatorContext context = CONTEXT.get();
 			if (context != null) publications = List.copyOf(context.publications);
@@ -235,8 +247,8 @@ public final class ProjectMutationState {
 		COORDINATOR.unlock();
 		if (publications == null) return;
 		Throwable failure = null;
-		for (Runnable publication : publications) {
-			try { publication.run(); }
+		for (Publication publication : publications) {
+			try { publication.action().run(); }
 			catch (Throwable current) {
 				if (failure == null) failure = current; else failure.addSuppressed(current);
 			}
@@ -246,19 +258,22 @@ public final class ProjectMutationState {
 		if (failure != null) throw new IllegalStateException("Coordinated publication failed", failure);
 	}
 
+	/** Work after the last scope, and what to do instead when its change is taken back; the latter may be null. */
+	private record Publication(Runnable action, Runnable withdrawal) { }
+
 	private static final class CoordinatorContext {
-		private final List<Runnable> publications = new ArrayList<>();
+		private final List<Publication> publications = new ArrayList<>();
 		/** Takes back the revision of a document that finished while the coordinator stays held. */
 		private final List<Runnable> completed = new ArrayList<>();
 		private final java.util.IdentityHashMap<Object, Long> revisions = new java.util.IdentityHashMap<>();
 		private final java.util.IdentityHashMap<Object, java.util.function.LongConsumer> revisionRestorers = new java.util.IdentityHashMap<>();
 	}
 
-	private static void enqueuePublication(Runnable publication) {
+	private static void enqueuePublication(Runnable publication, Runnable withdrawal) {
 		CoordinatorContext context = CONTEXT.get();
 		if (context == null || !COORDINATOR.isHeldByCurrentThread())
 			throw new IllegalStateException("A coordinated publication requires an active mutation scope");
-		context.publications.add(publication);
+		context.publications.add(new Publication(publication, withdrawal));
 	}
 
 	public static final class Scope implements AutoCloseable {
@@ -269,6 +284,7 @@ public final class ProjectMutationState {
 		private boolean authoredProgressChanged;
 		private boolean closed;
 		private final List<LongFunction<Runnable>> publications = new ArrayList<>();
+		private Runnable withdrawal;
 
 		private Scope(ProjectMutationState state, Thread owner) {
 			this.state = state;
@@ -294,7 +310,7 @@ public final class ProjectMutationState {
 		public void publishAfterAllScopes(Runnable publication) {
 			if (closed || Thread.currentThread() != owner)
 				throw new IllegalStateException("Project mutation scope is not active on this thread");
-			enqueuePublication(java.util.Objects.requireNonNull(publication, "publication"));
+			enqueuePublication(java.util.Objects.requireNonNull(publication, "publication"), null);
 		}
 
 		/** Builds a publication with this scope's exact resulting revision before any scope unlocks. */
@@ -302,6 +318,11 @@ public final class ProjectMutationState {
 			if (closed || Thread.currentThread() != owner)
 				throw new IllegalStateException("Project mutation scope is not active on this thread");
 			publications.add(java.util.Objects.requireNonNull(publication, "publication"));
+		}
+
+		/** What runs instead of the publications when an enclosing command takes this one back. */
+		public void onWithdrawal(Runnable action) {
+			withdrawal = java.util.Objects.requireNonNull(action, "action");
 		}
 
 		/** Returns the revision this scope will expose when closed, without releasing the coordinator. */

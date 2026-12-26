@@ -305,25 +305,36 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 * disposal deterministic.
 	 */
 	@CommandState private transient Map<Class<?>, Object> transientDocumentState;
+	/** The part of that state which the user made and a failed command has to put back. */
+	private transient Map<Class<?>, Object> documentContent;
+
+	private Map<Class<?>, Object> documentStates(Class<?> type) {
+		return com.microproject.transaction.ModelMemento.DocumentContent.class.isAssignableFrom(type)
+			? documentContent : transientDocumentState;
+	}
 
 	public final synchronized <T> T findTransientDocumentState(Class<T> type) {
-		if (transientDocumentState == null) return null;
-		return type.cast(transientDocumentState.get(type));
+		Map<Class<?>, Object> states = documentStates(type);
+		return states == null ? null : type.cast(states.get(type));
 	}
 
 	public final synchronized <T> T getOrCreateTransientDocumentState(Class<T> type, Supplier<? extends T> factory) {
 		if (type == null || factory == null) throw new IllegalArgumentException("Transient document state type and factory are required");
-		Object current = transientDocumentState == null ? null : transientDocumentState.get(type);
-		if (current != null) return type.cast(current);
+		T current = findTransientDocumentState(type);
+		if (current != null) return current;
 		T created = type.cast(factory.get());
 		if (created == null) throw new IllegalArgumentException("Transient document state factory returned null");
-		if (transientDocumentState == null) transientDocumentState = new HashMap<Class<?>, Object>();
-		transientDocumentState.put(type, created);
+		if (transientDocumentState == null) {
+			transientDocumentState = new HashMap<Class<?>, Object>();
+			documentContent = new HashMap<Class<?>, Object>();
+		}
+		documentStates(type).put(type, created);
 		return created;
 	}
 
 	public final synchronized void removeTransientDocumentState(Class<?> type) {
-		if (transientDocumentState != null) transientDocumentState.remove(type);
+		Map<Class<?>, Object> states = documentStates(type);
+		if (states != null) states.remove(type);
 	}
 
 	/** Returns this document's transient mutation barrier and committed revision. */
@@ -392,8 +403,20 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	/** Set when a failed command could not be taken back, so the content is neither the old nor the new state. */
 	@CommandState private transient boolean contentUncertain;
 
+	/** Whether the document may be saved under another name only, because a failed command could not be taken back. */
+	public final boolean isContentUncertain() {
+		return contentUncertain;
+	}
+
+	/** Tells the user once every command has ended, also when an enclosing command takes its own work back. */
+	private void announceUncertainContent() {
+		ProjectMutationState.publishAfterAllScopes(() -> com.microproject.util.Alert.error(
+			com.microproject.i18n.Messages.format("Message.contentUncertain", getName())), this::announceUncertainContent);
+	}
+
 	/** The document becomes read-only: it can be looked at and saved under another name, but not over its file. */
 	private void blockAfterFailedRollback(Throwable failure) {
+		if (!contentUncertain) announceUncertainContent();
 		contentUncertain = true;
 		logger.log(java.util.logging.Level.SEVERE, "A failed edit could not be taken back; the document is now read-only", failure);
 	}
@@ -449,9 +472,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		int initialPendingEvents;
 		int position = rollback.position();
 		try {
-			eventCheckpoint = atomicEventCheckpoint(additionalManagers);
+			Collection<AdditionalObjectEventManager> managers = withResourcePool(additionalManagers);
+			eventCheckpoint = atomicEventCheckpoint(managers);
+			beginEventBatch(managers);
 			initialPendingEvents = pendingEventCount();
-			beginEventBatch(additionalManagers);
 		} catch (RuntimeException | Error failure) {
 			abandonModelCommandStart(mutation, depthBeforeBatch, failure);
 			throw failure;
@@ -475,7 +499,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			if (changed && !hasFacts)
 				fireScheduleChanged(this, com.microproject.schedule.ScheduleEvent.SCHEDULE);
 			if (changed && depthBeforeBatch == 0 && rollback.hasCaptures()) {
-				objectEventManager.settleModelListeners();
+				settleModelListenersOrFail();
 				settleScheduleOrFail();
 			}
 		} catch (RuntimeException | Error failure) {
@@ -490,8 +514,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 		if (rollback.isOutermost() && rollback.unrepairedFailure() != null) {
 			// An inner write failed and its caller went on. Half of a command is never committed.
-			restoreCommand(mutation, rollback, 0, eventCheckpoint, rollback.unrepairedFailure());
-			return result;
+			Throwable failure = rollback.unrepairedFailure();
+			restoreCommand(mutation, rollback, 0, eventCheckpoint, failure);
+			throw new IllegalStateException("The edit was taken back because a part of it failed", failure);
 		}
 		PendingEventBatch pending = commitEventBatch(mutation, changed);
 		if (changed && ownDirty != null) ownDirty.markApplied();
@@ -522,13 +547,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		publishInterruptedPass(mutation, initialPendingEvents, failure, ownDirty);
 	}
 
+	/** Runs the action when the running command fails, before its state is put back. */
+	public void beforeRestore(Runnable action) {
+		CommandRollback.beforeRestore(java.util.Objects.requireNonNull(action, "action"));
+	}
+
 	private void restoreCommand(ProjectMutationState.Scope mutation, CommandRollback rollback, int position,
 			AtomicEventCheckpoint checkpoint, Throwable failure) {
+		Collection<Project> documents = rollback.documents(this);
 		try {
 			rollback.restoreSince(position);
 		} catch (RuntimeException | Error restoreFailure) {
 			if (restoreFailure != failure) failure.addSuppressed(restoreFailure);
-			for (Project document : rollback.documents(this)) document.blockAfterFailedRollback(failure);
+			for (Project document : documents) document.blockAfterFailedRollback(failure);
 		}
 		if (rollback.isOutermost()) rollback.withdrawCommitted();
 		rollbackAtomicModelCommand(mutation, checkpoint, failure);
@@ -536,6 +567,19 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	private record AtomicEventCheckpoint(int objectEvents, int scheduleEvents,
 		java.util.IdentityHashMap<ObjectEventManager, Integer> additionalEvents) { }
+
+	/** The resources of a document are part of it: their notifications wait for the commit like its own. */
+	private Collection<AdditionalObjectEventManager> withResourcePool(Collection<AdditionalObjectEventManager> requestedManagers) {
+		ResourcePool pool = resourcePool;
+		if (pool == null) return requestedManagers;
+		for (AdditionalObjectEventManager participant : additionalEventManagers)
+			if (participant.revisionOwner() == pool) return requestedManagers;
+		for (AdditionalObjectEventManager participant : requestedManagers)
+			if (participant.revisionOwner() == pool) return requestedManagers;
+		List<AdditionalObjectEventManager> managers = new ArrayList<>(requestedManagers);
+		managers.add(new AdditionalObjectEventManager(pool.getObjectEventManager(), pool, this, List.of()));
+		return managers;
+	}
 
 	private AtomicEventCheckpoint atomicEventCheckpoint(Collection<AdditionalObjectEventManager> requestedManagers) {
 		java.util.IdentityHashMap<ObjectEventManager, Integer> additional = new java.util.IdentityHashMap<>();
@@ -690,6 +734,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		logger.fine("disposing project " + this);
 		synchronized (this) {
 			transientDocumentState = null;
+			documentContent = null;
 		}
 	}
 	public static Project getDummy() {
@@ -1977,10 +2022,15 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	 */
 	private void settleModelListeners() {
 		try {
-			objectEventManager.settleModelListeners();
+			settleModelListenersOrFail();
 		} catch (RuntimeException | Error failure) {
 			logger.log(java.util.logging.Level.FINE, "A model listener failed before commit", failure);
 		}
+	}
+
+	private void settleModelListenersOrFail() {
+		objectEventManager.settleModelListeners();
+		for (AdditionalObjectEventManager participant : additionalEventManagers) participant.manager().settleModelListeners();
 	}
 
 	/**
@@ -2055,7 +2105,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 						if (refreshObjects.stream().noneMatch(existingObject -> existingObject == refreshObject))
 							refreshObjects.add(refreshObject);
 					additionalEventManagers.set(existingIndex, new AdditionalObjectEventManager(existing.manager(),
-						existing.revisionOwner(), existing.source(), refreshObjects));
+						existing.revisionOwner(), existing.refreshObjects().isEmpty() ? participant.source() : existing.source(), refreshObjects));
 				}
 			}
 		} catch (RuntimeException | Error failure) {
@@ -2195,6 +2245,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		PendingEventBatch pending = new PendingEventBatch(revision, objectEvents, scheduleEvents,
 			List.copyOf(additionalEvents), detached.undoGroup(), coordinatedPublication);
 		if (hasPublication && coordinatedPublication) {
+			if (detached.undoGroup() != null)
+				mutation.onWithdrawal(() -> undoController.getEditSupport().withdraw(detached.undoGroup()));
 			mutation.afterCommitRevision(committedRevision -> {
 				if (committedRevision != revision)
 					throw new IllegalStateException("Project publication revision changed before commit");

@@ -141,7 +141,14 @@ remains pending rather than inferred from these module tests.
     restores its own failure and uses the capture for a failure of the calculation after it.
   - **Undo and Redo.** A step that fails halfway is restored like any other command and stays the next
     step to undo or redo.
-  - **A failed restore.** The project becomes read-only, so it cannot be saved over its file.
+    A failure of the calculation after a step puts the history back as well (#3409).
+  - **Other projects.** The resource pool and every project that the edit reaches join the capture. An
+    Undo group that was reserved for a refused edit is withdrawn, so the Undo of an inserted project or of
+    a project with a shared calendar stays usable (#3409).
+  - **Content of the document outside the model.** State that is saved with the document but is not part of
+    the model, such as Gantt drawings, implements `ModelMemento.DocumentContent` and is captured too (#3409).
+  - **A failed restore.** The content is uncertain: the project becomes read-only, the user is told, and
+    Save asks for another file instead of replacing the last good one (#3409).
   - A project that is not initialized is not captured: a failed import discards it.
 
   `CommandRollbackTest` runs 15 kinds of edits through a refused later step, a failed calculation and a

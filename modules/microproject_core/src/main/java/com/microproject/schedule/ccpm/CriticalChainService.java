@@ -88,7 +88,7 @@ public final class CriticalChainService {
 	/** Immutable reference captured when a CCPM plan is applied, and persisted only in mpo. */
 	public record Baseline(long projectFinishMillis, long projectBufferMillis, double bufferFraction,
 		List<Long> criticalTaskIds, Map<Long, Long> feedingTaskStartMillis, Map<Long, Long> feedingBufferMillis,
-		boolean allResources, List<Long> resourceIds) {
+		boolean allResources, List<Long> resourceIds) implements com.microproject.transaction.ModelMemento.DocumentContent {
 		public Baseline {
 			if (projectFinishMillis < 0L || projectBufferMillis < 0L || Double.isNaN(bufferFraction)
 				|| bufferFraction < 0D || bufferFraction > 1D) throw new IllegalArgumentException("Invalid CCPM baseline");
@@ -116,7 +116,7 @@ public final class CriticalChainService {
 	}
 
 	/** CCPM options. They are persisted by MPOF's optional settings.xml entry. */
-	public static final class Settings implements Serializable {
+	public static final class Settings implements Serializable, com.microproject.transaction.ModelMemento.DocumentContent {
 		private static final long serialVersionUID = 1L;
 		private boolean enabled;
 		private double bufferFraction = 0.5D;
@@ -197,7 +197,7 @@ public final class CriticalChainService {
 	 * It is document-scoped but intentionally not serialized: a reopened project
 	 * creates a fresh, internally consistent analysis from its persisted baseline.
 	 */
-	private static final class AnalysisSnapshot {
+	private static final class AnalysisSnapshot implements com.microproject.transaction.ModelMemento.DocumentContent {
 		private final Analysis analysis;
 		private final long fingerprint;
 		private AnalysisSnapshot(Analysis analysis, long fingerprint) { this.analysis = analysis; this.fingerprint = fingerprint; }

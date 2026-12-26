@@ -1341,6 +1341,18 @@ public class ProjectFactory {
 		return getSaveProjectJob(project, opt, false);
 	}
 
+	/** The file keeps the state from before an edit that could not be taken back. */
+	private static boolean warnIfSaveReplacesTheLastGoodFile(List<Project> projects, Project root, String target) {
+		for (Project member : projects) {
+			if (!member.isContentUncertain() || member.getFileName() == null) continue;
+			if (member != root || target == null || FilePathUtils.sameFileIdentity(target, member.getFileName())) {
+				Alert.warn(Messages.format("Message.contentUncertain", member.getName()));
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
 		// Close saves dirty members only. Including clean members just because
 		// a writer was chosen can overwrite a read-only master or child.
@@ -1387,6 +1399,8 @@ public class ProjectFactory {
 				}
 			}
 		}
+		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(projects, project, opt.getFileName()))
+			return null;
 		// Issue #2300: a chosen target that is another open document's file would
 		// replace that file while its window keeps its own edits and binding.
 		if (!opt.isRecoverySnapshot() && warnIfSaveTargetsAnotherOpenDocument(project, opt.getFileName()))
