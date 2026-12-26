@@ -34,6 +34,9 @@ import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 
 import org.junit.jupiter.api.Test;
+
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.configuration.Configuration;
@@ -64,12 +67,13 @@ import com.microproject.util.DateTime;
 import com.microproject.util.Environment;
 import com.microproject.view.configuration.SpreadSheetCategories;
 
-/** Optional named desktop coverage for task-progress parity, independent of the standard smoke list. */
+/** Desktop coverage for task progress, history and title search focus. */
 class TaskPercentProgressGuiAcceptanceTest {
 	private static final long HOUR = 3_600_000L;
 	@TempDir Path files;
 
 	@Test
+	@GuiJourney(InputMechanism.TITLE_SEARCH)
 	void quickAccessHistoryDistinguishesMenuFromSingleStep() throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		var prefs = java.util.prefs.Preferences.userNodeForPackage(RibbonDisplayPreferences.class);
