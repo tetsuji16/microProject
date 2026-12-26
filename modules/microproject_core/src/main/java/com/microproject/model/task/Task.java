@@ -1475,7 +1475,13 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		setScheduleConstraint(java.util.Objects.requireNonNull(constraintType, "constraintType").code(), date);
 	}
 	public void setScheduleConstraintAndUpdate(int constraintType, long date) {
+		int oldType = getConstraintType();
+		long oldDate = getConstraintDate();
 		setScheduleConstraint(constraintType,date);
+		// Authored constraint replay can follow a successful save. Mark the new
+		// document state dirty before publishing it to the views and save tracker.
+		if (oldType != getConstraintType() || oldDate != getConstraintDate())
+			setDirty(true);
 		getDocument().getObjectEventManager().fireUpdateEvent(this,this,Configuration.getFieldFromId("Field.constraintType"));
 	}
 	public void setScheduleConstraintAndUpdate(ConstraintType.Kind constraintType, long date) {

@@ -75,6 +75,7 @@ import com.microproject.model.task.TaskLinkReferenceImpl;
 import com.microproject.model.task.TaskSheetScheduleWorkflow;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.undo.ModelFieldEdit;
+import com.microproject.undo.TaskConstraintEdit;
 import com.microproject.undo.NodeCreationEdit;
 import com.microproject.undo.NodeDeletionEdit;
 import com.microproject.undo.NodeImplChangeAndValueSetEdit;
@@ -928,6 +929,17 @@ public class DefaultNodeModel implements NodeModel {
 			catch (IllegalStateException stale) { throw new FieldParseException(stale.getMessage()); }
 			markRateRepairOwnerDirty(node.getImpl(), context);
 			field.fireEvent(node.getImpl(), eventSource, context);
+			return;
+		}
+		// A constraint's type and date are one authored value. Scalar replay could
+		// generate today's date when a dateless constraint had cleared the old date.
+		// Reuse the same typed history edit as the dialog and Gantt constraint routes.
+		if (isUndo(actionType) && undoSupport != null
+				&& node != null && node.getImpl() instanceof com.microproject.model.task.Task task
+				&& TaskConstraintEdit.isConstraintField(field.getId()) && !FieldContext.isParseOnly(context)) {
+			var before = TaskConstraintEdit.State.capture(task);
+			field.setValue(node, this, eventSource, value, context);
+			TaskConstraintEdit.postIfChanged(undoSupport, task, before, eventSource);
 			return;
 		}
 		// A Finish edit can change the schedule of other tasks and the rule for the next edit.
