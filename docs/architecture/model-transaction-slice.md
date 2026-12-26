@@ -150,6 +150,9 @@ remains pending rather than inferred from these module tests.
   creates the settings with `ViewConfiguration.createLocalView`, and `DocumentFrame.topTransformConfiguration`
   is the one place that tells the ribbon and the combo boxes which settings the active top view has. Opening
   or activating a document writes nothing into them, and the ribbon of another window keeps its own label.
+  A filter that keeps a state, such as the dates of Date Range or the selection of the lower Task Usage pane,
+  is an own instance of its view (`TransformList.newTransform`); a printout takes the settings over with
+  `ViewTransformer.showLike` (#3410).
   Value-only projections for the renderer were dropped on 2026-12-26: edits and painting run on the event
   thread, and the table and the Gantt install one revision together (#409), so a second copy of the values
   would add state without removing a failure. The shapes of the Gantt belong to the view already.

@@ -73,6 +73,8 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	private boolean closed;
 	private volatile long bindingGeneration;
 	private long lastInstalledRevision = -1L;
+	/** Whether the running refresh knows which rows the current revision changed. */
+	private boolean installingNotification;
 	/** The change set examined last, whether or not it concerned this cache. */
 	private DomainChangeSet lastExamined;
 	private final CoalescedEdtDispatch<RefreshRequest> refreshDispatch =
@@ -180,6 +182,10 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 	public void update(Set<? super GraphicNode> change,boolean reschedule){
 		if (closed)
 			return;
+		if (!installingNotification && currentModelRevision() > lastInstalledRevision)
+			// A view asked for a refresh before the notification of a newer commit arrived. That
+			// notification will find its revision installed, so every row is accounted for here.
+			for (GraphicNode node : nodeCache.getCache()) node.setDirty(true);
 		NodeCache newCache=new NodeCache();
 		update(null,newCache,change,reschedule);
 		
@@ -493,7 +499,12 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 			for (GraphicNode node : nodeCache.getCache()) node.setDirty(true);
 			update(true);
 		} else {
-			refresh(request.changes(), request.reschedule());
+			installingNotification = true;
+			try {
+				refresh(request.changes(), request.reschedule());
+			} finally {
+				installingNotification = false;
+			}
 		}
 	}
 

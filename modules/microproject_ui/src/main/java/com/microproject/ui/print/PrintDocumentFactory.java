@@ -103,9 +103,7 @@ public class PrintDocumentFactory {
 	private static void copyProjection(NodeModelCache source, NodeModelCache target) {
 		ViewTransformer from = ((NodeCacheTransformer) source.getVisibleNodes().getTransformer()).getTransformer();
 		ViewTransformer to = ((NodeCacheTransformer) target.getVisibleNodes().getTransformer()).getTransformer();
-		to.setUserFilterId(from.getUserFilterId());
-		to.setTaskSortSpec(from.getTaskSortSpec());
-		to.setUserGrouperId(from.getUserGrouperId());
+		to.showLike(from);
 	}
 
 	private GraphPageable createDocumentForView(DocumentFrame frame,BaseView view,boolean printOnly,

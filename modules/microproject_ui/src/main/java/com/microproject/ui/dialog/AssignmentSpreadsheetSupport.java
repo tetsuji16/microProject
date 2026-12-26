@@ -95,7 +95,7 @@ final class AssignmentSpreadsheetSupport {
 		if (sheet == null || document == null)
 			return;
 		NodeModelCache cache = document.createCache(perspective.documentCacheUsesTaskRows,
-				Messages.getString("View.TaskInformation.Assignments")); //$NON-NLS-1$
+				Messages.getString(perspective.viewName));
 		sheet.setCache(cache);
 	}
 }

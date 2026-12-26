@@ -61,7 +61,7 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 			robot = application.robot();
 			DocumentFrame a = onEdt(manager::getCurrentFrame);
 			DocumentFrame b = onEdt(() -> manager.addProjectFrame(beta));
-			boolean sideBySide = arrange(a, b);
+			arrange(a, b);
 			List<String> all = List.of("Finished", "Open");
 			assertEquals(all, rows(a));
 			assertEquals(all, rows(b));
@@ -76,10 +76,8 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 			awaitRows(b, List.of("Finished"));
 			assertEquals(List.of("Open"), rows(a));
 			robot.waitForIdle();
-			if (sideBySide) { // a narrow ribbon folds the group that shows the filter
-				assertEquals(Messages.getString("Filter.IncompleteTasks"), filterLabel(a), "each ribbon names its own filter");
-				assertEquals(Messages.getString("Filter.CompletedTasks"), filterLabel(b));
-			}
+			assertEquals(Messages.getString("Filter.IncompleteTasks"), filterLabel(a), "each ribbon names its own filter");
+			assertEquals(Messages.getString("Filter.CompletedTasks"), filterLabel(b));
 			DialogScreenshotArtifacts.captureScreen(
 				GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds(), "two-documents-two-filters");
 
@@ -170,7 +168,7 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 	}
 
 	/** Side by side where the desktop has room for two ribbons, otherwise both on the whole desktop. */
-	private boolean arrange(DocumentFrame a, DocumentFrame b) throws Exception {
+	private void arrange(DocumentFrame a, DocumentFrame b) throws Exception {
 		Rectangle area = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 		boolean room = area.width >= 2400;
 		onEdt(() -> {
@@ -181,7 +179,6 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 		});
 		GuiAcceptanceSupport.await(() -> a.isShowing() && b.isShowing() && a.getActiveSpreadSheet() != null
 			&& b.getActiveSpreadSheet() != null, "both project windows must show their task table");
-		return room;
 	}
 
 	private void bringToFront(DocumentFrame document) throws Exception {
@@ -209,9 +206,12 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 		WindowAcceptanceAssertions.clickComponent(robot, button(popup, Messages.getString(filter)));
 	}
 
+	/** A narrow ribbon folds the group into a popup, so the button need not be on the screen. */
 	private static String filterLabel(DocumentFrame document) throws Exception {
 		var ribbon = ((MainRibbonFrame) SwingUtilities.getWindowAncestor(document)).getRibbonPanel();
-		return onEdt(() -> GuiPhysicalRouteAdapter.visibleButton(ribbon, "RibbonChooseFilter").getText());
+		return onEdt(() -> UiComponentWalker.flatten(ribbon).stream().filter(AbstractButton.class::isInstance)
+			.map(AbstractButton.class::cast).filter(one -> "RibbonChooseFilter".equals(one.getActionCommand())
+				|| "RibbonChooseFilter".equals(one.getName())).findFirst().orElseThrow().getText());
 	}
 
 	private static AbstractButton button(java.awt.Container root, String text) throws Exception {

@@ -27,10 +27,13 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.EventListener;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.StringTokenizer;
 
 import com.microproject.node.transform.filtering.NodeFilter;
+import com.microproject.node.transform.filtering.ResourceInTeamFilter;
 import com.microproject.node.transform.grouping.NodeGrouper;
 import com.microproject.node.transform.sorting.NodeSorter;
 import com.microproject.node.transform.sorting.TaskSortSpec;
@@ -256,10 +259,13 @@ public class ViewTransformer{
 
 
 
+    /** What this view selected so far; a filter keeps its parameters when the view returns to it. */
+    private final Map<String, CommonTransform> ownTransforms = new HashMap<>();
+
     private CommonTransform getTransform(String listName,String id){
     	TransformList list=TransformList.getInstance(listName);
     	if (list==null) return null;
-    	CommonTransform transform=(CommonTransform)list.getTransform(id);
+    	CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> list.newTransform(id));
     	if (transform!=null) transform.askForParameters();
     	return transform;
     }
@@ -344,6 +350,25 @@ public class ViewTransformer{
     }
     public void settransformer(NodeTransformer transformer) {
         this.transformer = transformer;
+    }
+
+    /** Shows the rows that another view of the same document shows, in the same order and without asking again. */
+    public void showLike(ViewTransformer other) {
+        userFilterId = other.userFilterId;
+        userFilter = other.getUserFilter();
+        userFilterIdDirty = false;
+        setCanonicalTaskSortSpec(other.taskSortSpec);
+        if (other.userSorter != null) {
+            userSorterId = other.userSorterId;
+            userSorter = other.userSorter;
+            userSorterIdDirty = false;
+        }
+        userGrouperId = other.userGrouperId;
+        userGrouperIdDirty = true;
+        hideSummaryTasks = other.hideSummaryTasks;
+        if (getHiddenFilter() instanceof ResourceInTeamFilter team && other.getHiddenFilter() instanceof ResourceInTeamFilter shown)
+            team.setFilterTeam(shown.isFilterTeam());
+        fireTransformerChanged(this);
     }
 
     /** View-local Summary Tasks switch of the Gantt Chart Format tab; not part of the saved transform. */

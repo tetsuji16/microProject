@@ -93,18 +93,22 @@ public class TransformList implements NamedItem {
 	    if (elementMap.containsKey(id))
 		    transform=elementMap.get(id);
 	    else{
-            CommonTransformFactory factory=getFactory(id);
-            if (factory==null) return null;
-            try {
-                    transform=factory.getTransform();
-                    if (transform != null) {
-                    	elementMap.put(id,transform);
-                    }
-                } catch (InvalidFormulaException e) {
-        			logger.severe("Formula not set: invalid formula text: " +factory.getFormulaText());
-                }
+            transform=newTransform(id);
+            if (transform != null) elementMap.put(id,transform);
 	    }
 	    return transform;
+	}
+
+	/** An instance for one view alone: its selection, its parameters and its listener are those of that view. */
+	public CommonTransform newTransform(String id) {
+		CommonTransformFactory factory=getFactory(id);
+		if (factory==null) return null;
+		try {
+			return factory.getTransform();
+		} catch (InvalidFormulaException e) {
+			logger.severe("Formula not set: invalid formula text: " +factory.getFormulaText());
+			return null;
+		}
 	}
 	
 	public CommonTransformFactory getFactory(String id) {
