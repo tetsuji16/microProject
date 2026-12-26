@@ -113,7 +113,7 @@ final class RibbonStateSynchronizer {
 		menu().setActionSelected(ACTION_UNDERLINE, canFormatTaskText && editFrame.isSelectedTaskTextUnderline());
 		menu().refreshRibbonDropDown(GraphicManager.RIBBON_FONT_NAME_ID);
 		menu().refreshRibbonDropDown(GraphicManager.RIBBON_FONT_SIZE_ID);
-		for (CommandId moveCommand : GraphicManager.TASK_ROUTED_COMMANDS)
+		for (CommandId moveCommand : TaskCommandActions.MOVE_AND_TIMELINE)
 			menu().setActionEnabled(moveCommand.actionId(), canFormatTaskText);
 		menu().setActionSelected(CommandId.TASK_ADD_TO_TIMELINE.actionId(),
 			canFormatTaskText && editFrame.isSelectedTaskOnTimeline());
