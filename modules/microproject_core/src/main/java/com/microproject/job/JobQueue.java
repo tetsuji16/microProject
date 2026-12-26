@@ -58,8 +58,31 @@ public class JobQueue extends ThreadGroup{
 		this.documentBased=documentBased;
 	}
 
+	// Admission is keyed by request name. Direct starts may share a name or bypass admission.
+	private final Set<Job> workers = new LinkedHashSet<>();
+
+	void startWorker(Job job, Runnable start) {
+		synchronized (workers) {
+			workers.add(job);
+			try {
+				start.run();
+			} catch (RuntimeException | Error failure) {
+				workers.remove(job);
+				throw failure;
+			}
+		}
+	}
+
+	void workerFinished(Job job) {
+		synchronized (workers) {
+			workers.remove(job);
+		}
+	}
+
 	public boolean hasNext(){
-		return activeCount()!=0;
+		synchronized (workers) {
+			return !workers.isEmpty();
+		}
 	}
 
 	/** Returns whether a scheduled job is executing, including work dispatched off this ThreadGroup. */
@@ -68,13 +91,8 @@ public class JobQueue extends ThreadGroup{
 			return !executingJobs.isEmpty();
 		}
 	}
+	/** Compatibility hook. Scheduling already starts each worker once. */
 	public synchronized void startNext(){
-		if (hasNext()){
-			Thread[] threads=new Thread[1];
-			if (enumerate(threads)==1){
-				threads[0].start();
-			}
-		}
 	}
 	/**
 	 * Cancel admitted work, including jobs waiting for the critical section before Thread.start().
@@ -88,10 +106,9 @@ public class JobQueue extends ThreadGroup{
 				if (!state.terminal && !state.job.isKeptOnQueueCancel()) jobs.add(state.job);
 		}
 		// Preserve cancellation for directly started threads that never acquired admission.
-		Thread[] threads = new Thread[activeCount()];
-		int count = enumerate(threads);
-		for (int i = 0; i < count; i++)
-			if (threads[i] instanceof Job job) jobs.add(job);
+		synchronized (workers) {
+			jobs.addAll(workers);
+		}
 		// Never call Job code while holding the admission lock.
 		for (Job job : jobs) job.cancel();
 	}
