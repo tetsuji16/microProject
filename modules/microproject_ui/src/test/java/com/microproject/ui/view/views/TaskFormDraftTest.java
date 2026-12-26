@@ -50,6 +50,32 @@ class TaskFormDraftTest {
         SwingUtilities.invokeAndWait(body);
         body.get();
     }
+    @Test void yearlessDeadlineUsesPrecedingTaskAndIsUndoable() throws Exception { run(f -> {
+        long june3 = java.time.Instant.parse("2030-06-03T17:00:00Z").toEpochMilli();
+        f.task().setDeadline(june3);
+        NormalTask second = f.project().createScriptedTask();
+        second.setName("Second"); f.project().connectTask(second);
+        f.project().getTaskOutlines().addToAll(second,null); f.project().recalculate();
+        var details = new TaskFormView(f.project(), null, true); details.showSelection(f.project().getTaskModel().search(second));
+        f.undo().discardAllEdits();
+        long before = second.getDeadline();
+        find(details, JTextField.class, "Field.deadline").setText("６／６");
+        find(details, JButton.class, "TaskForm.button.ok").doClick(0);
+        var local = java.time.Instant.ofEpochMilli(second.getDeadline()).atZone(
+            com.microproject.util.DateTime.calendarInstance().getTimeZone().toZoneId());
+        assertEquals(java.time.LocalDate.of(2030,6,6), local.toLocalDate());
+        long after = second.getDeadline();
+        f.undo().undo(); assertEquals(before, second.getDeadline());
+        f.undo().redo(); assertEquals(after, second.getDeadline());
+        assertDoesNotThrow(() -> {
+            var bytes = new java.io.ByteArrayOutputStream();
+            var importer = new com.microproject.exchange.MpoFileImporter();
+            assertTrue(importer.saveProject(f.project(), bytes));
+            var reopened = importer.loadProject(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+            assertEquals(after, ((NormalTask)reopened.findByUniqueId(second.getUniqueId())).getDeadline());
+        });
+    }); }
+
     @Test void focusIsNotOk() throws Exception { run(f -> {
         f.name().setText("Draft");
         var v=f.name().getInputVerifier();

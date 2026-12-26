@@ -53,6 +53,13 @@ public final class YearlessDateInputParser {
 	private YearlessDateInputParser() {
 	}
 
+	/** True only for the input shape whose interpretation depends on the preceding row. */
+	public static boolean needsReferenceDate(String text) {
+		if (text == null) return false;
+		String normalized = FullWidthInput.normalize(text).trim();
+		return !YEAR_PATTERN.matcher(normalized).find() && YEARLESS_DATE_PATTERN.matcher(normalized).matches();
+	}
+
 	public static Date parse(String text, DateFormat fallbackFormat, Date referenceDate) throws ParseException {
 		if (text == null) {
 			return null;
