@@ -408,11 +408,15 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return contentUncertain;
 	}
 
+	/** Tells the user once every command has ended, also when an enclosing command takes its own work back. */
+	private void announceUncertainContent() {
+		ProjectMutationState.publishAfterAllScopes(() -> com.microproject.util.Alert.error(
+			com.microproject.i18n.Messages.format("Message.contentUncertain", getName())), this::announceUncertainContent);
+	}
+
 	/** The document becomes read-only: it can be looked at and saved under another name, but not over its file. */
 	private void blockAfterFailedRollback(Throwable failure) {
-		if (!contentUncertain)
-			ProjectMutationState.publishAfterAllScopes(() -> com.microproject.util.Alert.error(
-				com.microproject.i18n.Messages.format("Message.contentUncertain", getName())));
+		if (!contentUncertain) announceUncertainContent();
 		contentUncertain = true;
 		logger.log(java.util.logging.Level.SEVERE, "A failed edit could not be taken back; the document is now read-only", failure);
 	}

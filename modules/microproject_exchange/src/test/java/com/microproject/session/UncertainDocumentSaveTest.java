@@ -5,30 +5,58 @@
 package com.microproject.session;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.microproject.i18n.Messages;
 import com.microproject.job.JobQueue;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.Alert;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Environment;
 
 /** #410: when even the way back from a failed edit fails, the file keeps the last good state. */
 class UncertainDocumentSaveTest {
 	@TempDir Path folder;
+	private final List<Object> shown = new ArrayList<>();
+	private final boolean clientSide = Environment.isClientSide();
+
+	@BeforeEach
+	void collectMessages() {
+		Environment.setClientSide(true);
+		Alert.setPresenter((AlertPresenter) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { AlertPresenter.class },
+			(proxy, method, arguments) -> {
+				if (method.getReturnType() != void.class) throw new AssertionError("unexpected question: " + arguments[0]);
+				shown.add(arguments[0]);
+				return null;
+			}));
+	}
+
+	@AfterEach
+	void restoreMessages() {
+		Alert.setPresenter(null);
+		Environment.setClientSide(clientSide);
+	}
 
 	@Test
 	void theContentCanBeSavedElsewhereButNotOverTheFile() throws Exception {
@@ -52,8 +80,12 @@ class UncertainDocumentSaveTest {
 		}));
 		project.getExtraFields().remove("unknown");
 		assertTrue(project.isReadOnly());
+		List<Object> message = List.of(Messages.format("Message.contentUncertain", project.getName()));
+		assertEquals(message, shown);
 
+		shown.clear();
 		assertFalse(save(project, file, false));
+		assertEquals(message, shown);
 		assertFalse(save(project, file, true));
 		assertArrayEquals(good, Files.readAllBytes(file));
 		assertTrue(save(project, folder.resolve("rescued.mpo"), true));
