@@ -28,7 +28,6 @@ import java.awt.Cursor;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
-import java.nio.file.Path;
 import java.util.function.Consumer;
 
 import javax.swing.DefaultComboBoxModel;
@@ -56,12 +55,11 @@ import com.microproject.node.model.NodeModel;
 import com.microproject.node.transform.filtering.PredicatedNodeFilterIterator;
 import com.microproject.model.task.Project;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
-import com.microproject.reports.adapter.ReportDataSource;
 import com.microproject.reports.adapter.DataSourceProvider;
 import com.microproject.reports.adapter.ReportViewer;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.model.ReportModelFactory;
-import com.microproject.application.ReportExportWorkflow;
+import com.microproject.application.ReportWorkflow;
 import com.microproject.reports.model.ReportCsvWriter;
 import com.microproject.reports.render.ReportPrintable;
 import com.microproject.i18n.Messages;
@@ -78,7 +76,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	protected Project project;
 	private ReportPreview viewer = null;
 	private ReportPrintable printable;
-	private ReportModel reportModel;
+	private final ReportWorkflow<ReportModel> reports = new ReportWorkflow<>(ReportCsvWriter::write);
 	private DocumentFrame documentFrame;
 	private ReportDefinition reportDefinition = null;
 	JLabel reportLabel;
@@ -194,12 +192,11 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
             	iterator = GeneralFilteredIterator.instance(cache.getIterator());
             }
         }
-		ReportDataSource dataSource = collectionType == DataSourceProvider.PROJECT
-			? DataSourceProvider.createProjectDataSource(project, reportDefinition.isTimeBased())
-			: DataSourceProvider.createDataSource(collectionType, project, iterator, model, reportDefinition.isTimeBased());
-		reportModel = ReportModelFactory.create(reportDefinition, fa, dataSource,
-			PrivacyDisplayMode.projectName(project));
-		printable = new ReportPrintable(reportModel);
+		var columns = fa;
+		var sourceModel = model;
+		var report = reports.generate(() -> ReportModelFactory.standard(reportDefinition, columns,
+				project, iterator, sourceModel, PrivacyDisplayMode.projectName(project)));
+		printable = new ReportPrintable(report);
 		if (viewer != null) {
 			viewer.setReport(printable);
 		} else {
@@ -262,7 +259,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 				"CSV (*.csv)", "csv"), this);
 		if (selectedFile == null) return;
 		try {
-			ReportExportWorkflow.exportCsv(Path.of(selectedFile), reportModel, ReportCsvWriter::write);
+			reports.exportCurrent(selectedFile);
 		} catch (Exception error) {
 			javax.swing.JOptionPane.showMessageDialog(this, error.getMessage(),
 				Messages.getString("ReportView.ExportCsv"), javax.swing.JOptionPane.ERROR_MESSAGE);

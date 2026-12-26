@@ -92,6 +92,14 @@ class LegacyReportBaselineTest {
 			SpreadSheetFieldArray fields = !definition.getColumnsList().isEmpty() ? selected : null;
 			ReportDataSource replacementRows = source(definition, project);
 			ReportModel replacement = ReportModelFactory.create(definition, fields, replacementRows, project.getName());
+			NodeModel input = definition.getCollectionType() == DataSourceProvider.TASKS_TREE
+					? project.getTaskModel() : project.getResourceModel();
+			ReportModel standard = ReportModelFactory.standard(definition, fields, project,
+					new ModelIterator(input.iterator()), input, project.getName());
+			assertEquals(replacement.displayLabels(), standard.displayLabels(), name);
+			assertEquals(replacement.rows(), standard.rows(), name);
+			assertEquals(new ReportPrintable(replacement).getNumberOfPages(),
+					new ReportPrintable(standard).getNumberOfPages(), name);
 			if (name.equals("Project Details")) {
 				assertEquals(List.of("Field.start", "Field.baselineStart", "Field.actualStart", "Field.finish",
 					"Field.baselineFinish", "Field.actualFinish", "Field.duration", "Field.baselineDuration",
