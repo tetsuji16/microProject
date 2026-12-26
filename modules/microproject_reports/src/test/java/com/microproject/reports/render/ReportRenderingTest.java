@@ -22,6 +22,13 @@ import com.microproject.reports.text.ReportTextLayout;
 
 class ReportRenderingTest {
 	@Test
+	void reportKeepsTheLocaleChosenForItsProjection() {
+		ReportModel model = new ReportModel("Plan", List.of(), List.of(), new int[0], -1, List.of(),
+			"Demo", false, false, false, List.of(), List.of(), java.util.Locale.JAPAN);
+		assertEquals(java.util.Locale.JAPAN, model.locale());
+	}
+
+	@Test
 	void bundledJapaneseFacesRenderGlyphsAndProvideSharedLayoutMetrics() {
 		var regular = ReportFontProvider.regular(10);
 		var bold = ReportFontProvider.bold(10);
