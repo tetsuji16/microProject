@@ -141,13 +141,15 @@ class PageablePdfWriterTest {
 		field.setId("Field.name");
 		field.setName("プロジェクト名");
 		field.setColumnWidth(400);
-		ReportModel model = new ReportModel("日本語プロジェクト", List.of(field),
-			List.of(List.of("日本語の選択可能なPDF文字列")), new int[] { 400 }, -1,
-			java.util.Collections.singletonList(null), "日本語プロジェクト", false, false, false);
 		Locale originalLocale = Locale.getDefault();
 		try {
 			for (Locale locale : List.of(Locale.ENGLISH, Locale.JAPANESE)) {
 				Locale.setDefault(locale);
+				ReportModel model = new ReportModel("日本語プロジェクト", List.of(field),
+					List.of(List.of("日本語の選択可能なPDF文字列")), new int[] { 400 }, -1,
+					java.util.Collections.singletonList(null), "日本語プロジェクト", false, false, false);
+				// A report that already exists keeps its locale when the application switches language.
+				Locale.setDefault(locale.equals(Locale.JAPANESE) ? Locale.ENGLISH : Locale.JAPANESE);
 				File output = directory.resolve("report-" + locale.getLanguage() + ".pdf").toFile();
 				new PageablePdfWriter().write(new GraphPageable(new ReportPrintable(model), false), output, ignored -> { });
 				try (PdfReader reader = new PdfReader(java.nio.file.Files.readAllBytes(output.toPath()))) {
