@@ -61,6 +61,31 @@ class ProjectCurrentDateTest {
 		assertEquals(MARCH_13, project.getCurrentDate());
 	}
 
+	@Test
+	void calculationSnapshotUsesOwnerClockEvenWhenCurrentDateIsOverridden() {
+		Project tokyo = project(EVENING, "Asia/Tokyo");
+		Project utc = project(EVENING, "UTC");
+		tokyo.setCurrentDate(CHOSEN);
+		ProjectContext snapshot = tokyo.context();
+		assertEquals(MARCH_13, snapshot.today());
+		assertEquals(MARCH_13 - 86_400_000L, utc.context().today());
+		tokyo.setCurrentDateClock(Clock.fixed(EVENING, ZoneId.of("UTC")));
+		assertEquals(MARCH_13, snapshot.today());
+		assertEquals(CHOSEN, tokyo.getCurrentDate());
+	}
+
+	@Test
+	void calendarSnapshotMatchesMinutePrecisionForExplicitAndDefaultTimes() {
+		Project owner = project(EVENING, "UTC");
+		ProjectContext context = owner.context();
+		for (long value : new long[] { MARCH_13, MARCH_13 + 42_123_456L }) {
+			for (boolean force : new boolean[] { false, true }) {
+				assertEquals(owner.getCalendarOption().makeValidStart(value, force), context.makeValidStart(value, force));
+				assertEquals(owner.getCalendarOption().makeValidEnd(value, force), context.makeValidEnd(value, force));
+			}
+		}
+	}
+
 	private static Project project(Instant now, String zone) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("current-date", undo), undo);
