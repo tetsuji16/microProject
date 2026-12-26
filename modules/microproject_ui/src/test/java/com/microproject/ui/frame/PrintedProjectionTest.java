@@ -13,6 +13,7 @@ import javax.print.PrintService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Configuration;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
 import com.microproject.model.resource.Resource;
@@ -21,6 +22,7 @@ import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.node.transform.TransformParameter;
 import com.microproject.node.transform.TransformParameterDialogServices;
+import com.microproject.node.transform.filtering.ColumnValueFilter;
 import com.microproject.ui.print.PrintDocumentFactory;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 
@@ -81,6 +83,47 @@ class PrintedProjectionTest {
 					document.cleanUp();
 				}
 			});
+		}
+	}
+
+	/** #3418: the values chosen in a column header narrow the rows of the view and leave its own conditions alone. */
+	@Test
+	void aColumnFilterNarrowsTheRowsAndGivesThemBack() throws Exception {
+		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture("A1", "A2")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				Resource resource = fx.project.getResourcePool().createScriptedResource();
+				resource.setName("Worker");
+				AssignmentService.getInstance().newAssignment(fx.task(0), resource, 1D, 0L, this);
+				var transform = fx.frame.getGanttView().getViewConfiguration().getTransform();
+				assertRows(fx, "A1", "A2");
+				ColumnValueFilter filter = new ColumnValueFilter(Configuration.getFieldFromId("Field.name"));
+				filter.setAcceptedValues(List.of("A2"), false, false);
+				transform.setColumnFilter(filter);
+				assertRows(fx, "A2");
+				filter = new ColumnValueFilter(Configuration.getFieldFromId("Field.name"));
+				filter.setAcceptedValues(List.of("A1"), false, false);
+				transform.setColumnFilter(filter);
+				assertRows(fx, "A1");
+				transform.setAssignmentRows(true);
+				assertRows(fx, "A1", "Worker");
+				transform.setAssignmentRows(false);
+				assertRows(fx, "A1");
+				transform.setColumnFilter(null);
+				assertRows(fx, "A1", "A2");
+				transform.setAssignmentRows(true);
+				assertRows(fx, "A1", "Worker", "A2");
+			});
+		}
+	}
+
+	/** On the screen and in the printout. */
+	private static void assertRows(HeadlessDocumentFixture fx, String... rows) {
+		assertEquals(List.of(rows), names(fx.frame.getGanttView().getCache()));
+		var document = PrintDocumentFactory.getInstance().createDocument(fx.frame, false, true, new PrintService[0], null);
+		try {
+			assertEquals(List.of(rows), names(document.getRenderer().getParams().getCache()), "printed");
+		} finally {
+			document.cleanUp();
 		}
 	}
 

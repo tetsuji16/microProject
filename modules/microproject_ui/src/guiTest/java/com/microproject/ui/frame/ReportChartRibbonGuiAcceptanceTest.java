@@ -460,7 +460,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 		var frame = onEdt(manager::getCurrentFrame);
 		var topFilter = onEdt(() -> frame.topTransformConfiguration().getTransform());
 		String original = onEdt(topFilter::getUserFilterId);
-		var originalColumnFilter = onEdt(topFilter::getHiddenFilter);
+		var originalColumnFilter = onEdt(topFilter::getColumnFilter);
 		try {
 			selectRibbonTab(robot, "ViewRibbonTask");
 			chooseRibbonFilter(robot, "Filter.IncompleteTasks");
@@ -552,7 +552,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 			assertEquals("A incomplete", ((com.microproject.model.task.NormalTask) matchedTask).getName());
 
 			SwingUtilities.invokeAndWait(() -> {
-				topFilter.setHiddenFilter(columnFilter);
+				topFilter.setColumnFilter(columnFilter);
 			});
 			tree = onEdt(() -> showing(chart, javax.swing.JTree.class));
 			click(robot, screenBounds(tree));
@@ -565,7 +565,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& "Filter.None".equals(legendFilter(chooser))), "F3 must restore both A rows and the legend caption");
 			assertEquals("Filter.IncompleteTasks", onEdt(topFilter::getUserFilterId), "upper task filter changed");
 			assertEquals(List.of("A incomplete"), onEdt(() -> topTaskNames(frame)), "F3 exposed a completed task");
-			assertTrue(onEdt(topFilter::getHiddenFilter) == columnFilter, "F3 removed the independent column filter");
+			assertTrue(onEdt(topFilter::getColumnFilter) == columnFilter, "F3 removed the independent column filter");
 			assertEquals("A incomplete", onEdt(query::getSearchValue), "chart F3 changed the task Find query");
 			assertTrue(onEdt(() -> sheet.getSelectedRow() >= 0
 				&& sheet.getNodeAtViewRow(sheet.getSelectedRow()).getImpl() == matchedTask),
@@ -577,7 +577,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 				&& "Filter.ResourcesMaterial".equals(legendFilter(peerChooser))), "clearing A changed document B");
 		} finally {
 			SwingUtilities.invokeAndWait(() -> {
-				topFilter.setHiddenFilter(originalColumnFilter);
+				topFilter.setColumnFilter(originalColumnFilter);
 				topFilter.setUserFilterId(original);
 			});
 		}

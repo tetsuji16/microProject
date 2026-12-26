@@ -272,9 +272,9 @@ class CanonicalProjectWindowGuiAcceptanceTest {
 			// The task view's transformer outlives this window; put its filter back in @AfterEach (#2015).
 			var viewTransformer = ((NodeCacheTransformer) sheets[0].getCache().getVisibleNodes().getTransformer())
 				.getTransformer();
-			var previousFilter = viewTransformer.getHiddenFilter();
-			restoreHiddenFilter = () -> viewTransformer.setHiddenFilter(previousFilter);
-			viewTransformer.setHiddenFilter(filter);
+			var previousFilter = viewTransformer.getColumnFilter();
+			restoreHiddenFilter = () -> viewTransformer.setColumnFilter(previousFilter);
+			viewTransformer.setColumnFilter(filter);
 		});
 		GuiAcceptanceSupport.await(() -> findTaskRow(sheets[0], hidden) < 0 && findTaskRow(sheets[0], a) >= 0,
 			"the name AutoFilter did not hide the Hidden task");
