@@ -14,18 +14,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Find-dialog-keyboard
-            source: 6ad3307c7d0f0f2222e000bade138f19dc0b51d0
-            filter: com.microproject.ui.dialog.FindDialogButtonsGuiAcceptanceTest.findNextAndDirectionComboUseCurrentDesignAndNavigate
+          - label: Information-checkbox-physical
+            source: abfb0b5c02ac418ea8a33f8129a8d3b62d487702
+            filter: com.microproject.ui.ribbon.InformationCheckboxGuiAcceptanceTest
+            count: 3
+          - label: Task-sheet-constraint-history
+            source: 25502acc830106a1afce8e0062a2ad81ac201079
+            filter: com.microproject.ui.view.views.TaskTableGanttGridGuiAcceptanceTest.physicalConstraintTypeEditUndoRedoKeepsTableAndGanttInSync
             count: 1
-          - label: Find-real-document
-            source: 6ad3307c7d0f0f2222e000bade138f19dc0b51d0
-            filter: com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument
+          - label: Task-information-constraint-history
+            source: 25502acc830106a1afce8e0062a2ad81ac201079
+            filter: com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.advancedConstraintTypePhysicalRouteUndoRedoAndMpoRecomputesFsSuccessor
             count: 1
-          - label: Yearless-date-real-document
-            source: 1ee139388c475f19729e1f37ea0aa1bf325ba6bc
-            filter: com.microproject.ui.view.spreadsheet.common.YearlessDateEntryFullWindowGuiAcceptanceTest
-            count: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
