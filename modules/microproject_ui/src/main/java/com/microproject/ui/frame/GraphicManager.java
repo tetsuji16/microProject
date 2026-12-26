@@ -670,6 +670,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
 			return false;
 		}
+		if (child.isContentUncertain()) {
+			Alert.warn(Messages.format("Message.contentUncertain", child.getName()));
+			return false;
+		}
 		// Refresh is initiated on the EDT.  The generic synchronous save job
 		// waits for Swing callbacks and therefore deadlocks here, so no child is
 		// saved through it.  Writable formats (MPO, MSPDI XML) are written directly

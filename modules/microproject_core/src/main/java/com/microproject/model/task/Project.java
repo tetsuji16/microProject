@@ -544,7 +544,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			rollbackAtomicModelCommand(mutation, checkpoint, failure);
 			return;
 		}
-		publishInterruptedPass(mutation, initialPendingEvents, failure, ownDirty);
+		publishInterruptedPass(mutation, checkpoint, initialPendingEvents, failure, ownDirty);
 	}
 
 	/** Runs the action when the running command fails, before its state is put back. */
@@ -650,20 +650,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	/** A calculation or notification outside every edit stopped: the views still need the dates it did change. */
-	private void publishInterruptedPass(ProjectMutationState.Scope mutation, int initialPendingEvents,
+	private void publishInterruptedPass(ProjectMutationState.Scope mutation, AtomicEventCheckpoint checkpoint, int initialPendingEvents,
 			Throwable failure, Task.IndependentAssignmentDirtyCheckpoint ownDirty) {
+		if (pendingEventCount() <= initialPendingEvents) {
+			rollbackAtomicModelCommand(mutation, checkpoint, failure); // what an enclosing command announced stays
+			return;
+		}
 		try {
-			if (pendingEventCount() > initialPendingEvents) {
-				PendingEventBatch pending = commitEventBatch(mutation, true);
-				if (ownDirty != null) ownDirty.markApplied();
-				publishEventBatch(pending);
-			} else {
-				try {
-					endEventBatch(false);
-				} finally {
-					mutation.close();
-				}
-			}
+			PendingEventBatch pending = commitEventBatch(mutation, true);
+			if (ownDirty != null) ownDirty.markApplied();
+			publishEventBatch(pending);
 		} catch (Throwable cleanupFailure) {
 			if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
 		}

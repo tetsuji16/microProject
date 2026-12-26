@@ -274,6 +274,26 @@ class CommandRollbackTest {
 	}
 
 	@Test
+	void aRefusedPartThatWroteNothingKeepsWhatTheCommandAnnounced() {
+		List<Object> resources = new ArrayList<>(), tasks = new ArrayList<>();
+		project.getResourcePool().addObjectListener(event -> resources.add(event.getObject()));
+		project.addObjectListener(event -> tasks.add(event.getObject()));
+		project.runModelMutation(outer -> {
+			outer.run();
+			resource.setName("Renamed");
+			project.getResourcePool().fireUpdateEvent(this, resource);
+			first.setName("Renamed too");
+			project.fireUpdateEvent(this, first);
+			assertThrows(IllegalArgumentException.class, () -> project.runModelMutation(inner -> {
+				throw new IllegalArgumentException("refused");
+			}));
+			return true;
+		});
+		assertEquals(List.of(resource), resources);
+		assertTrue(tasks.contains(first));
+	}
+
+	@Test
 	void aCommandThatWasTakenBackDoesNotReportSuccess() {
 		assertThrows(IllegalStateException.class, () -> project.runModelCommand(outer -> {
 			outer.run();
