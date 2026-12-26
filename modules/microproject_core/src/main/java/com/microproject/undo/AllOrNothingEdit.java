@@ -40,6 +40,8 @@ public final class AllOrNothingEdit {
 	}
 
 	public static boolean apply(NodeModel model, BooleanSupplier changes) {
+		if (model.getDataFactory() instanceof Project project)
+			return applyAsCommand(project, changes);
 		UndoController controller = model.getUndoController();
 		EditSupport editSupport = controller == null ? null : controller.getEditSupport();
 		if (editSupport == null)
@@ -56,11 +58,32 @@ public final class AllOrNothingEdit {
 		}
 	}
 
+	/** One command of the project: a refusal takes everything back before any view hears of it (#410). */
+	private static boolean applyAsCommand(Project project, BooleanSupplier changes) {
+		try {
+			return project.runModelCommand(markApplied -> {
+				markApplied.run();
+				if (!changes.getAsBoolean())
+					throw new Refusal();
+				return Boolean.TRUE;
+			}, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+		} catch (Refusal refused) {
+			return false;
+		}
+	}
+
+	/** Ends the command of a refused entry; the caller already has the reason. */
+	private static final class Refusal extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		Refusal() {
+			super("a refused entry", null, false, false);
+		}
+	}
+
 	private static List<Runnable> captureDirtyFlags(Object document) {
 		List<Runnable> restores = new ArrayList<>();
-		if (document instanceof Project project) {
-			capture(project, restores);
-		} else if (document instanceof ResourcePool pool) {
+		if (document instanceof ResourcePool pool) {
 			for (Object value : pool.getResourceList()) {
 				if (value instanceof ResourceImpl resource) {
 					boolean dirty = resource.isDirty();
