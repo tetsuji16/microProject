@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import java.util.function.BooleanSupplier;
 import javax.swing.undo.CompoundEdit;
 import javax.swing.undo.UndoableEdit;
 
@@ -192,6 +193,41 @@ public final class EditSupport {
 
 	public synchronized void removeEditListener(EditListener listener) {
 		listeners.remove(listener);
+	}
+
+	/**
+	 * Runs the changes as one history step, or takes them all back. A refused change records nothing, so the
+	 * history there was before, including what can be redone, stays.
+	 */
+	public boolean applyAllOrNothing(BooleanSupplier changes) {
+		Activation activation = beginCommand();
+		Group group = activation.group();
+		Checkpoint start = checkpoint(group);
+		boolean applied = false;
+		try {
+			applied = changes.getAsBoolean();
+			return applied;
+		} finally {
+			try {
+				if (!applied) undoSince(group, start);
+			} finally {
+				activation.close();
+				completePublication(group);
+			}
+		}
+	}
+
+	private void undoSince(Group group, Checkpoint start) {
+		List<UndoableEdit> posted;
+		synchronized (this) {
+			posted = new ArrayList<>(group.edits.subList(start.edits(), group.edits.size()));
+			posted.addAll(group.finalEdits.subList(start.finalEdits(), group.finalEdits.size()));
+		}
+		try {
+			for (int i = posted.size() - 1; i >= 0; i--) posted.get(i).undo();
+		} finally {
+			discardSince(group, start);
+		}
 	}
 
 	/** Undo and redo can use the edit itself as the source of a replayed change. */

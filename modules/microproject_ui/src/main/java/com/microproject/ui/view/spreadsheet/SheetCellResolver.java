@@ -42,7 +42,7 @@ import com.microproject.model.task.Task;
 import com.microproject.node.Node;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
-import com.microproject.undo.UndoController;
+import com.microproject.undo.AllOrNothingEdit;
 import com.microproject.util.Alert;
 
 /**
@@ -62,6 +62,7 @@ public final class SheetCellResolver implements SheetCellAccess {
 	private final JTable table;
 	private final SpreadSheetModel model;
 	private final List<String> fillErrors = new ArrayList<>();
+	private Exception lastWriteError;
 	private final Map<Node, Object> materializedByFill = new IdentityHashMap<>();
 	private final Map<Node, FillOwner> fillOwners = new IdentityHashMap<>();
 
@@ -150,14 +151,39 @@ public final class SheetCellResolver implements SheetCellAccess {
 	}
 
 	/**
-	 * Writes through the table, so a failure is reported to the user and left in the sheet's last exception
-	 * (the path cell editing uses) instead of being thrown. A cell whose task is no longer shown is skipped.
+	 * Writes through the table's model path. A refusal is kept in {@link #takeWriteError()} instead of being
+	 * shown now, so the caller can take the batch back before it reports the reason. A cell whose task is no
+	 * longer shown is skipped.
 	 */
 	@Override
-	public void setValueReportingErrors(Cell cell, Object value) {
+	public boolean setValueReportingErrors(Cell cell, Object value) {
 		Cell now = current(cell);
-		if (now != null)
-			table.setValueAt(value, now.viewRow(), now.viewColumn());
+		if (now == null)
+			return true;
+		lastWriteError = null;
+		if (table instanceof CommonSpreadSheet sheet && sheet.getModel() == model)
+			return sheet.writeCellValue(value, now.viewRow(), now.viewColumn(), error -> lastWriteError = error);
+		try {
+			model.setValueForNode(now.node(), now.field(), value);
+			return true;
+		} catch (RuntimeException error) {
+			lastWriteError = error;
+			return false;
+		}
+	}
+
+	@Override
+	public Exception takeWriteError() {
+		Exception error = lastWriteError;
+		lastWriteError = null;
+		return error;
+	}
+
+	@Override
+	public boolean applyAllOrNothing(BooleanSupplier changes) {
+		if (model.getCache() == null)
+			return changes.getAsBoolean();
+		return AllOrNothingEdit.apply(model.getCache().getModel(), changes);
 	}
 
 	@Override
@@ -232,14 +258,15 @@ public final class SheetCellResolver implements SheetCellAccess {
 			return 0;
 		fillErrors.clear();
 		materializedByFill.clear();
-		UndoController undo = model.getCache().getModel().getUndoController();
-		if (undo != null)
-			undo.beginUpdate();
+		int[] written = { 0 };
 		try {
-			return write.getAsInt();
+			// A cell the model refuses takes back the cells already written (#3389).
+			boolean applied = AllOrNothingEdit.apply(model.getCache().getModel(), () -> {
+				written[0] = write.getAsInt();
+				return fillErrors.isEmpty();
+			});
+			return applied ? written[0] : 0;
 		} finally {
-			if (undo != null)
-				undo.endUpdate();
 			materializedByFill.clear();
 			fillOwners.clear();
 			// An error dialog can enter a nested Swing event loop. Never open it while Fill owns Undo.

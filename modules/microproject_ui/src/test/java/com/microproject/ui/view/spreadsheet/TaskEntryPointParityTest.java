@@ -243,11 +243,6 @@ class TaskEntryPointParityTest {
 						public boolean accepts(SheetCellResolver.Cell cell) {
 							return cell.node().getImpl() == task;
 						}
-
-						@Override
-						public boolean hasFailed() {
-							return sheet.getLastException() != null;
-						}
 					}, field, row, row, sheet.getRowCount(), PLACEHOLDER, text, true);
 				}
 				}
@@ -289,8 +284,18 @@ class TaskEntryPointParityTest {
 		}
 
 		@Override
-		public void setValueReportingErrors(SheetCellResolver.Cell cell, Object value) {
-			real.setValueReportingErrors(cell, value);
+		public boolean setValueReportingErrors(SheetCellResolver.Cell cell, Object value) {
+			return real.setValueReportingErrors(cell, value);
+		}
+
+		@Override
+		public Exception takeWriteError() {
+			return real.takeWriteError();
+		}
+
+		@Override
+		public boolean applyAllOrNothing(java.util.function.BooleanSupplier changes) {
+			return real.applyAllOrNothing(changes);
 		}
 
 		@Override
