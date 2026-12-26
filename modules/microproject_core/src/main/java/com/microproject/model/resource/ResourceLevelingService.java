@@ -514,7 +514,7 @@ public final class ResourceLevelingService {
 			this.assignments = List.copyOf(assignments);
 			this.tasks = List.copyOf(tasks);
 			this.calendars = calendars;
-			this.weekStartsOn = CalendarOption.getInstance().getWeekStartsOn();
+			this.weekStartsOn = firstWeekday();
 		}
 
 		private static PlanSourceState capture(Collection<? extends Resource> sourceResources) {
@@ -578,8 +578,15 @@ public final class ResourceLevelingService {
 			}
 		}
 
+		private int firstWeekday() {
+			// A shared pool has no unique owner. Preserve its existing common grid.
+			return projectRevisions.size() == 1
+				? projectRevisions.get(0).project().context().weekStartsOn()
+				: CalendarOption.getInstance().getWeekStartsOn();
+		}
+
 		private void assertUnchanged() {
-			if (weekStartsOn != CalendarOption.getInstance().getWeekStartsOn())
+			if (weekStartsOn != firstWeekday())
 				throw new IllegalStateException("Leveling preview is stale because the first weekday changed");
 			for (var entry : calendars.entrySet())
 				if (!java.util.Arrays.equals(entry.getValue(), calendarRules(entry.getKey())))
@@ -697,6 +704,12 @@ public final class ResourceLevelingService {
 	}
 
 	private static final class LevelingScratch {
+		private final int weekStartsOn;
+
+		private LevelingScratch(int weekStartsOn) {
+			this.weekStartsOn = weekStartsOn;
+		}
+
 		private final ArrayList<Assignment> assignments = new ArrayList<>();
 		private final ArrayList<Scheduled> accepted = new ArrayList<>();
 		private final Map<Long, Double> bucketLoads = new HashMap<>();
@@ -827,7 +840,7 @@ public final class ResourceLevelingService {
 		Map<Task, Split> splits = new IdentityHashMap<>();
 		Map<Assignment, List<AssignmentSplit>> assignmentSplits = new IdentityHashMap<>();
 		List<Conflict> unresolved = new ArrayList<>(Math.max(4, resources.size()));
-		LevelingScratch scratch = new LevelingScratch();
+		LevelingScratch scratch = new LevelingScratch(sourceState.weekStartsOn);
 
 		boolean changed;
 		int pass = 0;
@@ -1032,7 +1045,7 @@ public final class ResourceLevelingService {
 			}
 		}
 		for (Assignment assignment : assignments) {
-			if (exceedsBucketLimit(assignment.getStart(), assignment.getEnd(), options.sensitivity())) {
+			if (exceedsBucketLimit(assignment.getStart(), assignment.getEnd(), options.sensitivity(), scratch.weekStartsOn)) {
 				unresolved.add(new Conflict(resource, assignment.getTask(),
 					ConflictReason.PREVIEW_BOUND_EXCEEDED));
 				return false;
@@ -1168,7 +1181,7 @@ public final class ResourceLevelingService {
 				accepted.add(scheduled);
 				addBucketLoads(scheduled, options.sensitivity(), scratch);
 				if (pathKey != null && fits
-					&& lastOverallocatedBucket < periodStart(start, options.sensitivity())) {
+					&& lastOverallocatedBucket < periodStart(start, options.sensitivity(), scratch.weekStartsOn)) {
 					previousPath = new LevelingPath(pathKey, existingAdded, attempts, lastOverallocatedBucket);
 				}
 			} else {
@@ -1261,7 +1274,7 @@ public final class ResourceLevelingService {
 	/** Returns the first bucket whose load exceeds the resource capacity, or {@code null}. */
 	private static OverallocatedBucket firstOverallocatedBucket(long start, long end, Assignment candidate,
 		Resource resource, Sensitivity sensitivity, LevelingScratch scratch) {
-		for (long bucketStart = periodStart(start, sensitivity); bucketStart < end;) {
+		for (long bucketStart = periodStart(start, sensitivity, scratch.weekStartsOn); bucketStart < end;) {
 			long bucketEnd = scratch.nextPeriodStart(bucketStart, sensitivity);
 			double candidateLoad = assignmentLoad(candidate, start, end, bucketStart, bucketEnd, scratch);
 			double load = candidateLoad + scratch.bucketLoads.getOrDefault(bucketStart, 0D);
@@ -1273,7 +1286,11 @@ public final class ResourceLevelingService {
 	}
 
 	static boolean exceedsBucketLimit(long start, long end, Sensitivity sensitivity) {
-		long bucket = periodStart(start, sensitivity);
+		return exceedsBucketLimit(start, end, sensitivity, CalendarOption.getInstance().getWeekStartsOn());
+	}
+
+	private static boolean exceedsBucketLimit(long start, long end, Sensitivity sensitivity, int firstDay) {
+		long bucket = periodStart(start, sensitivity, firstDay);
 		for (int count = 0; bucket < end; count++) {
 			if (count >= MAX_PREVIEW_PERIODS) return true;
 			long next = nextPeriodStart(bucket, sensitivity);
@@ -1350,7 +1367,7 @@ public final class ResourceLevelingService {
 	}
 
 	private static void addBucketLoads(Scheduled scheduled, Sensitivity sensitivity, LevelingScratch scratch) {
-		for (long bucketStart = periodStart(scheduled.start(), sensitivity); bucketStart < scheduled.end();) {
+		for (long bucketStart = periodStart(scheduled.start(), sensitivity, scratch.weekStartsOn); bucketStart < scheduled.end();) {
 			long bucketEnd = scratch.nextPeriodStart(bucketStart, sensitivity);
 			double load = assignmentLoad(scheduled.assignment(), scheduled.start(), scheduled.end(), bucketStart, bucketEnd, scratch);
 			if (load > 0D) {
@@ -1363,6 +1380,10 @@ public final class ResourceLevelingService {
 	}
 
 	static long periodStart(long time, Sensitivity sensitivity) {
+		return periodStart(time, sensitivity, CalendarOption.getInstance().getWeekStartsOn());
+	}
+
+	static long periodStart(long time, Sensitivity sensitivity, int firstDay) {
 		// Project bucket boundaries use the shared UTC calendar basis; week starts
 		// additionally honor CalendarOption's configured first day of week.
 		GregorianCalendar calendar = com.microproject.util.DateTime.calendarInstance();
@@ -1383,7 +1404,6 @@ public final class ResourceLevelingService {
 		calendar.set(GregorianCalendar.SECOND, 0);
 		calendar.set(GregorianCalendar.MILLISECOND, 0);
 		if (sensitivity == Sensitivity.WEEK) {
-			int firstDay = CalendarOption.getInstance().getWeekStartsOn();
 			int distance = Math.floorMod(calendar.get(GregorianCalendar.DAY_OF_WEEK) - firstDay, 7);
 			calendar.add(GregorianCalendar.DAY_OF_MONTH, -distance);
 		} else if (sensitivity == Sensitivity.MONTH) {
