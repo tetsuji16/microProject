@@ -86,6 +86,22 @@ class ProjectCurrentDateTest {
 		}
 	}
 
+	@Test
+	void projectedTaskUsesOwningDocumentsDayLengthAndClock() {
+		Project master = project(EVENING, "UTC");
+		Project child = project(EVENING, "Asia/Tokyo");
+		master.setDurationDefaults(new com.microproject.datatype.DurationDefaults(480, 2400, 20));
+		child.setDurationDefaults(new com.microproject.datatype.DurationDefaults(360, 1800, 20));
+		NormalTask task = new NormalTask(master);
+		task.setOwningProject(child);
+		ProjectContext snapshot = task.calculationContext();
+		assertEquals(0.25, snapshot.workingDayFraction());
+		assertEquals(MARCH_13, snapshot.today());
+		task.setOwningProject(master);
+		assertEquals(1.0 / 3, task.calculationContext().workingDayFraction());
+		assertEquals(0.25, snapshot.workingDayFraction());
+	}
+
 	private static Project project(Instant now, String zone) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("current-date", undo), undo);
