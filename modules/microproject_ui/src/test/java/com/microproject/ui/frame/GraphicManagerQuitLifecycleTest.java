@@ -388,8 +388,8 @@ class GraphicManagerQuitLifecycleTest {
   static void reentrant(Path root) throws Exception {
     try(var f=new Fixture(root)){
       var first=new Replies();var nested=new Replies();var reentered=new AtomicBoolean();
-      f.alerts.inside=()->{if(reentered.compareAndSet(false,true)) f.managers[1].performExit(GraphicManager.QuitMode.MACOS_QUIT_ASYNC,nested);};
-      SwingUtilities.invokeAndWait(()->f.managers[0].performExit(GraphicManager.QuitMode.MACOS_QUIT_ASYNC,first));
+      f.alerts.inside=()->{if(reentered.compareAndSet(false,true)) f.managers[1].performExit(ApplicationQuitCoordinator.QuitMode.MACOS_QUIT_ASYNC,nested);};
+      SwingUtilities.invokeAndWait(()->f.managers[0].performExit(ApplicationQuitCoordinator.QuitMode.MACOS_QUIT_ASYNC,first));
       flush();f.verifyQuiescent();
       System.out.printf("reentry: prompts=%d admission_calls=%d%n",f.alerts.prompts.get(),f.queue.calls.get());
       check(f.alerts.prompts.get()==1&&f.queue.calls.get()==1,"second manager enters same quit modal and schedules");
@@ -444,7 +444,7 @@ class GraphicManagerQuitLifecycleTest {
         }
         case "blocking"->check(desktop.quitApplication()==kept,"blocking outcome disagrees");
         case "async"->{
-          SwingUtilities.invokeAndWait(()->desktop.performExit(GraphicManager.QuitMode.MACOS_QUIT_ASYNC,response));
+          SwingUtilities.invokeAndWait(()->desktop.performExit(ApplicationQuitCoordinator.QuitMode.MACOS_QUIT_ASYNC,response));
           await(()->response.rejected.get()+response.accepted.get()==1,"QuitResponse not delivered");
           check(response.accepted.get()==(kept?1:0)&&response.rejected.get()==(kept?0:1),"wrong single QuitResponse");
         }

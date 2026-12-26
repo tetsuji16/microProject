@@ -41,7 +41,6 @@ import java.util.function.ToIntFunction;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -50,7 +49,6 @@ import java.util.logging.Logger;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -59,7 +57,6 @@ import javax.swing.Action;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
-import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
@@ -69,8 +66,6 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.ButtonGroup;
-import javax.swing.JSpinner;
-import javax.swing.SpinnerNumberModel;
 import javax.swing.JTextField;
 import javax.swing.LookAndFeel;
 import javax.swing.JOptionPane;
@@ -127,9 +122,7 @@ import com.microproject.node.transform.ViewTransformer;
 import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.ResourceInTeamFilter;
 import com.microproject.node.transform.sorting.TaskSortSpec;
-import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
-import com.microproject.job.JobRunnable;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
@@ -979,7 +972,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	private final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
+	final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
 		@Override public boolean hasUncommittedEdit(Project project) {
 			// A warm rebuild can replace this editor owner while reusing Project.
 			// The old manager may not approve a close for the replacement's UI.
@@ -3674,7 +3667,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!beforeToggleRoute(ACTION_TOGGLE_PROGRESS_LINE)) return;
 			if (!isActiveGanttView())
 				return;
-			showProgressLinesDialog();
+			new ProgressLineCommands(GraphicManager.this).showDialog();
 		}
 		protected boolean allowed(boolean enable) {
 			return !enable || isDocumentWritable();
@@ -4751,7 +4744,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	public void closeApplication(){
 		addHistory("closeApplication");
-		performExit(QuitMode.WINDOW_CLOSE, null);
+		performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null);
 	}
 
 	public void initLayout() {
@@ -5672,7 +5665,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return getActiveSheetView() instanceof UsageDetailView view ? view : null;
 	}
 
-	private GanttView getActiveGanttView() {
+	GanttView getActiveGanttView() {
 		if (!isActiveGanttView() || getCurrentFrame() == null)
 			return null;
 		return getCurrentFrame().getGanttView();
@@ -6037,165 +6030,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		syncGanttViewRibbonState();
 	}
 
-	private void showProgressLinesDialog() {
-		GanttView ganttView = getActiveGanttView();
-		DocumentFrame owner = getCurrentFrame();
-		Project project = owner == null ? null : owner.getProject();
-		if (!isProgressLineTarget(project, ganttView))
-			return;
-		ProgressLineSettings current = effectiveProgressLineSettings(project, ganttView);
-		MenuManager manager = getMenuManager();
-		JCheckBox showReference = new JCheckBox(manager.getString("ProgressLines.showCurrent"), current.showCurrentLine());
-		JRadioButton statusDate = new JRadioButton(manager.getString("ProgressLines.statusDate"),
-			current.referenceDate() == ProgressLineSettings.ReferenceDate.STATUS_DATE);
-		JRadioButton currentDate = new JRadioButton(manager.getString("ProgressLines.currentDate"),
-			current.referenceDate() == ProgressLineSettings.ReferenceDate.CURRENT_DATE);
-		ButtonGroup referenceDates = new ButtonGroup();
-		referenceDates.add(statusDate);
-		referenceDates.add(currentDate);
-		JCheckBox showRecurring = new JCheckBox(manager.getString("ProgressLines.showRecurring"), current.showRecurringLines());
-		JSpinner interval = new JSpinner(new SpinnerNumberModel(current.recurringInterval(), 1,
-			ProgressLineSettings.MAX_RECURRING_INTERVAL, 1));
-		JComboBox<String> unit = new JComboBox<>(new String[] { manager.getString("ProgressLines.day"),
-			manager.getString("ProgressLines.week"), manager.getString("ProgressLines.month") });
-		unit.setSelectedIndex(current.recurringIntervalUnit().ordinal());
-		JPanel panel = new JPanel(new GridLayout(0, 1, 0, 6));
-		panel.setBorder(new EmptyBorder(8, 8, 8, 8));
-		panel.add(showReference);
-		panel.add(statusDate);
-		panel.add(currentDate);
-		panel.add(showRecurring);
-		panel.add(new JLabel(manager.getString("ProgressLines.interval")));
-		panel.add(interval);
-		panel.add(unit);
-		JButton ok = new JButton(UsabilityStrings.text("dialog.ok", "OK"));
-		JButton cancel = new JButton(UsabilityStrings.text("dialog.cancel", "Cancel"));
-		ok.setName("progress-lines-ok");
-		cancel.setName("progress-lines-cancel");
-		JPanel content = new JPanel(new BorderLayout(0, 8));
-		content.setBorder(new EmptyBorder(8, 8, 8, 8));
-		content.add(panel, BorderLayout.CENTER);
-		JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING));
-		buttons.add(ok);
-		buttons.add(cancel);
-		content.add(buttons, BorderLayout.SOUTH);
-		javax.swing.JOptionPane optionPane = new javax.swing.JOptionPane(content,
-			JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION);
-		JDialog dialog = optionPane.createDialog(getFrame(), manager.getString("RibbonToggleProgressLine.text"));
-		PopupDialogSupport.bindEscapeToDispose(dialog);
-		dialog.getRootPane().setDefaultButton(ok);
-		int[] choice = { JOptionPane.CANCEL_OPTION };
-		ok.addActionListener(event -> {
-			try {
-				interval.commitEdit();
-			} catch (java.text.ParseException | IllegalArgumentException invalidInterval) {
-				PopupDialogSupport.showMessageDialog(dialog, manager.getString("ProgressLines.invalidInterval"),
-					manager.getString("RibbonToggleProgressLine.text"), JOptionPane.ERROR_MESSAGE);
-				interval.requestFocusInWindow();
-				return;
-			}
-			choice[0] = JOptionPane.OK_OPTION;
-			dialog.setVisible(false);
-			dialog.dispose();
-		});
-		cancel.addActionListener(event -> {
-			choice[0] = JOptionPane.CANCEL_OPTION;
-			dialog.setVisible(false);
-			dialog.dispose();
-		});
-		dialog.setAlwaysOnTop(true);
-		dialog.setVisible(true);
-		dialog.setAlwaysOnTop(false);
-		if (choice[0] != JOptionPane.OK_OPTION)
-			return;
-		var updated = new ProgressLineSettings(showReference.isSelected(),
-			statusDate.isSelected()
-				? ProgressLineSettings.ReferenceDate.STATUS_DATE
-				: ProgressLineSettings.ReferenceDate.CURRENT_DATE,
-			showRecurring.isSelected(), ((Number) interval.getValue()).intValue(),
-			ProgressLineSettings.IntervalUnit.values()[unit.getSelectedIndex()]);
-		applyProgressLineSettings(project, ganttView, updated, true);
-	}
-
-	/** The chart popup delegates to the same edit as the ribbon dialog. */
+	/** The chart popup and the ribbon dialog share the edit in {@link ProgressLineCommands}. */
 	public boolean canChangeProgressLineVisibility(Gantt chart) {
-		return progressLineViewFor(chart) != null;
+		return new ProgressLineCommands(this).canChangeVisibility(chart);
 	}
 
 	public boolean setProgressLineVisibility(Gantt chart, boolean visible) {
-		GanttView view = progressLineViewFor(chart);
-		if (view == null)
-			return false;
-		Project project = chart.getProject();
-		return applyProgressLineSettings(project, view,
-			effectiveProgressLineSettings(project, view).withVisibility(visible), true);
-	}
-
-	private GanttView progressLineViewFor(Gantt chart) {
-		DocumentFrame current = getCurrentFrame();
-		if (chart == null || current == null || !(current.getActiveTopView() instanceof GanttView view)
-				|| view.getGantt() != chart || !isProgressLineTarget(chart.getProject(), view))
-			return null;
-		return view;
-	}
-
-	private boolean isProgressLineTarget(Project project, GanttView view) {
-		DocumentFrame current = getCurrentFrame();
-		return project != null && !project.isReadOnly() && current != null && current.getProject() == project
-			&& view != null && current.getActiveTopView() == view && !view.isTaskSheet()
-			&& view.getGantt() != null && view.getGantt().getProject() == project;
-	}
-
-	private static ProgressLineSettings effectiveProgressLineSettings(Project project, GanttView view) {
-		ProgressLineSettings settings = project.getProgressLineSettings();
-		return settings != null ? settings : ProgressLineSettings.defaults().withVisibility(view.isProgressLineEnabled());
+		return new ProgressLineCommands(this).setVisibility(chart, visible);
 	}
 
 	boolean applyProgressLineSettings(Project project, GanttView ganttView,
 		ProgressLineSettings requested, boolean postUndo) {
-		if (requested == null || !isProgressLineTarget(project, ganttView))
-			return false;
-		ProgressLineSettings previous = project.getProgressLineSettings();
-		ProgressLineSettings effectivePrevious = effectiveProgressLineSettings(project, ganttView);
-		ProgressLineSettings updated = requested.retainingVisibilityFrom(effectivePrevious);
-		if (effectivePrevious.equals(updated))
-			return false;
-		mutateProgressLineSettings(project, updated);
-		repaintProgressLines(project, ganttView);
-		if (postUndo && project.getUndoController() != null) {
-			project.getUndoController().getEditSupport().postEdit(new AbstractUndoableEdit() {
-				private static final long serialVersionUID = 1L;
-				private void restore(ProgressLineSettings settings) {
-					mutateProgressLineSettings(project, settings);
-					repaintProgressLines(project, ganttView);
-				}
-				@Override public void undo() throws CannotUndoException { super.undo(); restore(previous); }
-				@Override public void redo() throws CannotRedoException { super.redo(); restore(updated); }
-				@Override public String getPresentationName() { return "Progress Lines"; }
-			});
-		}
-		DocumentFrame current = getCurrentFrame();
-		if (current != null && current.getProject() == project) {
-			current.refreshUndoButtons();
-			syncGanttViewRibbonState();
-		}
-		return true;
-	}
-
-	private static void repaintProgressLines(Project project, GanttView view) {
-		Gantt chart = view.getGantt();
-		if (chart != null && chart.getProject() == project)
-			chart.repaint();
-	}
-
-	private static void mutateProgressLineSettings(Project project,
-		ProgressLineSettings settings) {
-		project.runModelMutation(markApplied -> {
-			markApplied.run();
-			project.setProgressLineSettings(settings);
-			project.setDirty(true);
-			return true;
-		});
+		return new ProgressLineCommands(this).apply(project, ganttView, requested, postUndo);
 	}
 
 
@@ -6798,7 +6644,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * Text still being typed into a chart drawing is part of its document, but is not in it yet and does not make
 	 * it dirty. Save, close and quit commit it before they look: a button or a dialog does not do so on its own.
 	 */
-	private void finishDrawingTexts() {
+	void finishDrawingTexts() {
 		for (GraphicManager manager : MANAGER_REGISTRY.snapshot())
 			if (!manager.cleanedUp && manager.frameManager != null)
 				for (DocumentFrame frame : manager.frameManager.getDocumentFrames())
@@ -7283,153 +7129,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public boolean quitApplication() throws Exception {
-		return performExit(QuitMode.MACOS_QUIT_BLOCKING, null);
+		return performExit(ApplicationQuitCoordinator.QuitMode.MACOS_QUIT_BLOCKING, null);
 	}
 
-	enum QuitMode { WINDOW_CLOSE, MACOS_QUIT_BLOCKING, MACOS_QUIT_ASYNC }
-
-	/** All managers sharing a portfolio share one in-flight exit. Only the EDT accesses this table. */
-	private static final Map<ProjectFactory, QuitAttempt> ACTIVE_EXITS = new IdentityHashMap<>();
-
-	private static final class QuitAttempt {
-		private final QuitMode mode;
-		private final QuitResponse response;
-		private final AtomicBoolean unclaimed = new AtomicBoolean(true);
-		private final AtomicBoolean finishing = new AtomicBoolean();
-		private final CompletableFuture<Boolean> result = new CompletableFuture<>();
-
-		private QuitAttempt(QuitMode mode, QuitResponse response) {
-			this.mode = mode;
-			this.response = response;
-		}
-
-		private boolean awaitResult() {
-			boolean interrupted = false;
-			try {
-				for (;;) {
-					try {
-						return result.get();
-					} catch (InterruptedException failure) {
-						interrupted = true;
-						// Only a request that has not started can be abandoned. An admitted
-						// writer can still finish; do not report cancellation while it runs.
-						if (unclaimed.compareAndSet(true, false)) {
-							result.complete(false);
-							return false;
-						}
-					} catch (ExecutionException unexpected) {
-						throw new IllegalStateException("Could not observe the exit result", unexpected);
-					}
-				}
-			} finally {
-				if (interrupted) Thread.currentThread().interrupt();
-			}
-		}
-	}
-
-	boolean performExit(QuitMode mode, QuitResponse response) {
-		Objects.requireNonNull(mode, "mode");
-		if (mode == QuitMode.MACOS_QUIT_ASYNC) Objects.requireNonNull(response, "response");
-		boolean edt = SwingUtilities.isEventDispatchThread();
-		if (mode == QuitMode.MACOS_QUIT_BLOCKING && edt)
-			throw new IllegalStateException("quitApplication must not wait on the EDT");
-
-		var attempt = new QuitAttempt(mode, response);
-		if (edt) startQuitAttempt(attempt);
-		else SwingUtilities.invokeLater(() -> startQuitAttempt(attempt));
-		return mode == QuitMode.MACOS_QUIT_BLOCKING ? attempt.awaitResult() : attempt.result.getNow(true);
-	}
-
-	private void startQuitAttempt(QuitAttempt attempt) {
-		if (!attempt.unclaimed.compareAndSet(true, false)) return;
-		QuitAttempt owner = ACTIVE_EXITS.get(projectFactory);
-		if (owner != null || cleanedUp) {
-			// Deliver at most one response for an OS token already attached to the owner.
-			try {
-				if (attempt.response != null && (owner == null || owner.response != attempt.response))
-					attempt.response.cancelQuit();
-			} finally {
-				attempt.result.complete(false);
-			}
-			return;
-		}
-		ACTIVE_EXITS.put(projectFactory, attempt); // Before any reentrant EDT modal prompt.
-		try {
-			Job operation = prepareQuitOperation(attempt);
-			if (!operation.getJobQueue().trySchedule(operation))
-				finishQuitAttempt(attempt, false);
-		} catch (RuntimeException ex) {
-			logger.log(Level.WARNING, "Could not start application quit", ex);
-			finishQuitAttempt(attempt, false);
-		}
-	}
-
-	private Job prepareQuitOperation(QuitAttempt attempt) {
-		finishDrawingTexts();
-		var reachedExitFence = new AtomicBoolean();
-		var completion = new JobRunnable("Local: closeProjects") {
-			@Override public Object run() {
-				reachedExitFence.set(true);
-				return null;
-			}
-		};
-		final boolean[] closeStatus = {false};
-		Job job = projectFactory.getPortfolio().getRemoveAllProjectsJob(completion, false, closeStatus, closeView);
-		// The final runnable confirms the portfolio/workspace fence. Consume the
-		// actual terminal callback, not a timeout or an unadmitted queue request.
-		job.addCompletionRunnable(() -> finishQuitAttempt(attempt,
-			reachedExitFence.get() && closeStatus[0] && !job.isCanceled() && job.getFailureException() == null));
-		return job;
-	}
-
-	private void finishQuitAttempt(QuitAttempt attempt, boolean success) {
-		if (!attempt.finishing.compareAndSet(false, true)) return;
-		if (!success) {
-			finishQuitOnEdt(attempt, false);
-			return;
-		}
-		Thread.ofPlatform().daemon(true).name("microproject-exit-recovery").start(() -> {
-			boolean recoveryFinished = false;
-			try {
-				finalizeRecoveryForExit();
-				recoveryFinished = true;
-			} catch (RuntimeException failure) {
-				logger.log(Level.WARNING, "Could not finish application recovery cleanup", failure);
-			} finally {
-				finishQuitOnEdt(attempt, recoveryFinished);
-			}
-		});
-	}
-
-	private void finishQuitOnEdt(QuitAttempt attempt, boolean success) {
-		Runnable finish = () -> {
-			boolean disposed = false;
-			try {
-				if (success) disposeFrame();
-				if (attempt.mode == QuitMode.MACOS_QUIT_ASYNC) {
-					if (success) attempt.response.performQuit();
-					else attempt.response.cancelQuit();
-				} else if (success && attempt.mode == QuitMode.WINDOW_CLOSE) {
-					terminateProcess();
-				}
-				disposed = success;
-			} finally {
-				ACTIVE_EXITS.remove(projectFactory, attempt);
-				attempt.result.complete(disposed);
-			}
-		};
-		if (SwingUtilities.isEventDispatchThread()) finish.run();
-		else SwingUtilities.invokeLater(finish);
+	/** Every way to quit enters {@link ApplicationQuitCoordinator}, which owns the one exit in flight. */
+	boolean performExit(ApplicationQuitCoordinator.QuitMode mode, QuitResponse response) {
+		return new ApplicationQuitCoordinator(this).performExit(mode, response);
 	}
 
 	/** Clears recovery state on the exit worker; overridable by lifecycle tests. */
 	void finalizeRecoveryForExit() {
 		autoRecoveryManager.completeNormalShutdown();
-	}
-
-	private void disposeFrame() {
-		Frame frame = getFrame();
-		if (frame != null) frame.dispose();
 	}
 
 	/** Ends the process after a successful window close; overridable by lifecycle tests. */
@@ -7438,7 +7148,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void requestQuit(QuitResponse response) {
-		if (response != null) performExit(QuitMode.MACOS_QUIT_ASYNC, response);
+		if (response != null) performExit(ApplicationQuitCoordinator.QuitMode.MACOS_QUIT_ASYNC, response);
 	}
 
 	public static Project getProject() {

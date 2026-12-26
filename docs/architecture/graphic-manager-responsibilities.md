@@ -6,8 +6,8 @@ responsibility to one named owner instead of spreading it further. The sibling
 inventory for a single document is `document-frame-responsibilities.md`.
 
 Every method, nested class and field belongs to exactly one row. Counts and line
-numbers are from the branch of #3454: 495 methods and nested classes (6,430
-lines) and 65 fields in a file of 7,477 lines. "Members" does not count fields.
+numbers are from the branch of #3457: 482 methods and nested classes (6,162
+lines) and 64 fields in a file of 7,187 lines. "Members" does not count fields.
 
 | # | Responsibility | Main symbols | State | Members | Lines | Destination, or reason to stay |
 |---|---|---|---|---|---|---|
@@ -19,12 +19,12 @@ lines) and 65 fields in a file of 7,477 lines. "Members" does not count fields.
 | 6 | Create and open documents | `doNewProjectDialog2`, `createProjectFromTemplate`, `loadLocalDocument`, `openLocalProject*`, `offerRecoveryAtStartup` | `desktopProjectOpens`, `recentProjectStore`, `autoRecoveryManager`, `project_suffix_count`, `doingOpenDialog`, `fileName` | 32 | 357 | Move to a document lifecycle coordinator over `ProjectLoadWorkflow` (#2283). |
 | 7 | Linked subprojects | `refreshLinkedSubproject*`, `relinkMissingSubproject`, `insertSubproject`, `CreateSubprojectEdit` | none | 22 | 354 | Move to a `LinkedSubprojectCommands` class. |
 | 8 | Dialog and chooser launchers | `editCalendarOptions`, `showTimescaleChooser`, `showLayoutChooser`, `doFind`, `applyZoom` | none | 30 | 254 | Move with the command family that opens each dialog (rows 2 and 3). |
-| 9 | Start, rebuild and quit | `initView`, `finishInitialization`, `requestQuit`, `QuitAttempt`, `restartApplication` | `initialized`, `startupInitializationInProgress`, `initializationMonitor`, `ACTIVE_EXITS`, `applicationRestartCoordinator` | 20 | 251 | Move the quit sequence to an `ApplicationQuitCoordinator`. Start stays until then. |
+| 9 | Start, rebuild and quit | `initView`, `finishInitialization`, `performExit`, `restartApplication` | `initialized`, `startupInitializationInProgress`, `initializationMonitor`, `applicationRestartCoordinator` | 13 | 124 | The quit sequence **moved** to `ApplicationQuitCoordinator` (#3457). Start **stays**: it builds the window this class coordinates. |
 | 10 | Collaboration and external file changes | `initializeCollaboration`, `refreshProjectFromExternalFile` | none | 7 | 192 | Move to a coordinator next to `CollaborationHelper`. |
 | 11 | Save | `saveLocalDocument`, `saveLocalProject`, `saveAsInFolder`, `finishDrawingTexts` | none | 10 | 166 | Move with row 6. `ProjectDocumentWorkflow` already owns the write. |
 | 12 | Close | `closeProjectFrame`, `closeDocumentWindow`, `closeProjectArtifacts` | `closeView`, `retainingProjectArtifactsDuringFrameCleanup`, `projectArtifactLifecycleCoordinator` | 6 | 87 | Move with row 6. |
 | 13 | Command results | `dispatchTaskCommand`, `publishTaskCommandOutcome`, `recordRibbonCommandResult`, `before*Route` | `lastRibbonCommandResult` | 29 | 154 | **Stays** until row 1 moves: the actions and the GUI tests read one result record here. |
-| 14 | Progress lines | `showProgressLinesDialog`, `applyProgressLineSettings` | none | 9 | 151 | Move to a `ProgressLineCommands` class. |
+| 14 | Progress lines | `canChangeProgressLineVisibility`, `setProgressLineVisibility`, `applyProgressLineSettings` | none | 3 | 10 | **Moved** to `ProgressLineCommands` (#3457). These three are its entry points. |
 | 15 | Information and assignment dialogs | `executeInformation`, `showTaskInformationForSelection`, assignment dialog filter | the four dialog coordinators, `assignmentDialogTransformerInitializationClosure` | 16 | 146 | Mostly moved: `InformationSelectionResolver` and the dialog coordinators own the logic. The delegating methods stay. |
 | 16 | Look and preferences | `getLafManager`, `getColorThemes`, `getPreferences` | `lafManager`, `badLAF`, `preferences`, `colorThemes` | 13 | 96 | **Stays.** Thin delegation to `LafManager` and `GlobalPreferences`. |
 | 17 | Selection and model events | `selectionChanged`, `objectChanged`, `addHistory` | `lastNode`, `history` | 7 | 66 | **Stays.** This is the event bridge to the frames. |
@@ -37,6 +37,7 @@ lines) and 65 fields in a file of 7,477 lines. "Members" does not count fields.
 | Change | Before | After |
 |---|---|---|
 | Document shortcuts to `DocumentShortcuts` (#3454) | 7,899 | 7,477 |
+| Quit to `ApplicationQuitCoordinator`, progress lines to `ProgressLineCommands` (#3457) | 7,477 | 7,187 |
 
 Add a row for every unit that moves. If the file grows, write the reason here.
 
@@ -45,7 +46,7 @@ Add a row for every unit that moves. If the file grows, write the reason here.
 Each unit is one behavior-preserving pull request. Move the code first and keep
 the existing entry points as delegation, then change the callers.
 
-1. Quit sequence (row 9), progress lines (row 14) and linked subprojects (row 7): self-contained.
+1. Linked subprojects (row 7): self-contained. Quit (row 9) and progress lines (row 14) are done.
 2. Create, open, save and close (rows 6, 11 and 12), together with #2283.
 3. Ribbon state (row 4), filter commands (row 2) and format commands (row 3).
 4. Actions (row 1), one command family at a time.
