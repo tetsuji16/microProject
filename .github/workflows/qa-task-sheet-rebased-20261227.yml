@@ -15,21 +15,17 @@ jobs:
       matrix:
         include:
           - label: Find-dialog-keyboard
-            source: 27770624a19bd8d63f118a69e6122f979aa527d4
+            source: 6ad3307c7d0f0f2222e000bade138f19dc0b51d0
             filter: com.microproject.ui.dialog.FindDialogButtonsGuiAcceptanceTest.findNextAndDirectionComboUseCurrentDesignAndNavigate
             count: 1
           - label: Find-real-document
-            source: 27770624a19bd8d63f118a69e6122f979aa527d4
+            source: 6ad3307c7d0f0f2222e000bade138f19dc0b51d0
             filter: com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument
             count: 1
-          - label: Tab-editor-physical
-            source: ad05562cccbf4a3ddc1caea8f2725d35b013bc40
-            filter: com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.physicalEditorTabCommitsAndMovesWithinRowButNotDuringComposition
-            count: 1
-          - label: Information-checkbox-physical
-            source: a3f06d8967941e2c6b87ac2f6de3343bf98b6ddc
-            filter: com.microproject.ui.ribbon.InformationCheckboxGuiAcceptanceTest
-            count: 3
+          - label: Yearless-date-real-document
+            source: 1ee139388c475f19729e1f37ea0aa1bf325ba6bc
+            filter: com.microproject.ui.view.spreadsheet.common.YearlessDateEntryFullWindowGuiAcceptanceTest
+            count: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
