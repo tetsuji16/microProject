@@ -39,12 +39,14 @@ import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiPhysicalRouteAdapter;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
+import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.views.ResourceView;
 import com.microproject.undo.DataFactoryUndoController;
 
-/** #403, #411: what one project window filters, sorts and edits never shows in the other one. */
+/** #403, #411: what one view or project window filters, sorts and edits never disturbs another one. */
 class TwoDocumentViewStateGuiAcceptanceTest {
 	private GraphicManager manager;
 	private Robot robot;
@@ -115,6 +117,56 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> taskNames(alpha).equals(List.of("Finished", "Renamed")),
 				"Ctrl+Y must repeat the edit of this window");
 		}
+	}
+
+	@Test
+	void viewsOfOneDocumentShareTheTasksButNotTheirFilter() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Project project = project("One document");
+		try (var application = GuiProjectWindow.open(project)) {
+			manager = application.manager();
+			robot = application.robot();
+			DocumentFrame document = onEdt(manager::getCurrentFrame);
+			activate(document, MenuActionConstants.ACTION_NETWORK);
+			var network = onEdt(() -> document.getActiveTopView().getCache());
+			activate(document, MenuActionConstants.ACTION_GANTT);
+			bringToFront(document);
+			chooseFilter(document, "Filter.IncompleteTasks");
+			awaitRows(document, List.of("Open"));
+			assertEquals(List.of("Finished", "Open"), onEdt(() -> names(network)), "the network keeps its own rows");
+
+			click(onEdt(document::getActiveSpreadSheet), onEdt(() -> document.getActiveSpreadSheet().getCellRect(0, 0, true)));
+			activate(document, MenuActionConstants.ACTION_TASK_USAGE);
+			var usage = onEdt(() -> document.getActiveBottomView().getSpreadSheet());
+			assertEquals(List.of("Open"), onEdt(() -> names(usage)), "the lower view shows the selected task");
+			SpreadSheet table = onEdt(document::getTopSpreadSheet);
+			retype(table, "Open", "Renamed");
+			for (int step = 0; step < 3; step++) {
+				String name = step == 1 ? "Open" : "Renamed"; // typed, undone, repeated
+				awaitRows(document, List.of(name));
+				GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
+				click(table, onEdt(() -> table.getCellRect(0, 0, true))); // Enter went on to the next row
+				GuiAcceptanceSupport.await(() -> names(usage).equals(List.of(name))
+					&& names(network).equals(List.of("Finished", name)), "every view must show " + name);
+				if (step < 2) shortcut(step == 0 ? KeyEvent.VK_Z : KeyEvent.VK_Y);
+			}
+
+			activate(document, MenuActionConstants.ACTION_NO_SUB_WINDOW);
+			awaitRows(document, List.of("Renamed"));
+			retype(table, "Renamed", "Last");
+			awaitRows(document, List.of("Last"));
+			assertEquals(List.of("Finished", "Last"), onEdt(() -> names(network)));
+			shortcut(KeyEvent.VK_Z);
+			awaitRows(document, List.of("Renamed"));
+		}
+	}
+
+	private static void activate(DocumentFrame document, String view) throws Exception {
+		onEdt(() -> {
+			document.activateView(view);
+			SwingUtilities.getWindowAncestor(document).validate();
+			return null;
+		});
 	}
 
 	/** Side by side where the desktop has room for two ribbons, otherwise both on the whole desktop. */
@@ -194,7 +246,10 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 	}
 
 	private void retype(DocumentFrame document, String name, String replacement) throws Exception {
-		SpreadSheet sheet = onEdt(document::getActiveSpreadSheet);
+		retype(onEdt(document::getActiveSpreadSheet), name, replacement);
+	}
+
+	private void retype(SpreadSheet sheet, String name, String replacement) throws Exception {
 		Rectangle cell = onEdt(() -> sheet.getCellRect(names(sheet).indexOf(name), nameColumn(sheet), true));
 		click(sheet, cell);
 		GuiAcceptanceSupport.await(sheet::isFocusOwner, "the clicked table must own the keyboard");
@@ -228,12 +283,12 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 	}
 
 	private static void awaitRows(DocumentFrame document, List<String> expected) throws Exception {
-		GuiAcceptanceSupport.await(() -> names(document.getActiveSpreadSheet()).equals(expected),
+		GuiAcceptanceSupport.await(() -> names(document.getTopSpreadSheet()).equals(expected),
 			document.getProject().getName() + " must show " + expected);
 	}
 
 	private static List<String> rows(DocumentFrame document) throws Exception {
-		return onEdt(() -> names(document.getActiveSpreadSheet()));
+		return onEdt(() -> names(document.getTopSpreadSheet()));
 	}
 
 	private static List<String> names(SpreadSheet sheet) {
@@ -243,6 +298,13 @@ class TwoDocumentViewStateGuiAcceptanceTest {
 			if (node != null && node.getImpl() instanceof Task task) names.add(task.getName());
 			else if (node != null && node.getImpl() instanceof Resource resource) names.add(resource.getName());
 		}
+		return names;
+	}
+
+	private static List<String> names(NodeModelCache cache) {
+		List<String> names = new ArrayList<>();
+		for (var row : cache.getVisibleNodes().getProjectionIndex().nodes())
+			if (row.getNode().getImpl() instanceof Task task) names.add(task.getName());
 		return names;
 	}
 
