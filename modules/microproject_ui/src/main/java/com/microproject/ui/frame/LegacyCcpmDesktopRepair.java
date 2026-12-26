@@ -15,9 +15,10 @@ import java.util.logging.Logger;
 import javax.swing.JOptionPane;
 import javax.swing.SwingWorker;
 
-import com.microproject.exchange.LegacyCcpmAggregatePreview;
-import com.microproject.exchange.LegacyCcpmSampleCatalog;
-import com.microproject.exchange.LegacyCcpmSampleRepair;
+import com.microproject.application.LegacySampleWorkflow;
+import com.microproject.application.LegacySampleWorkflow.Inspection;
+import com.microproject.application.LegacySampleWorkflow.Repairable;
+import com.microproject.port.LegacySampleProvider.Snapshot;
 import com.microproject.job.Job;
 import com.microproject.job.JobRunnable;
 import com.microproject.session.FileHelper;
@@ -32,8 +33,6 @@ final class LegacyCcpmDesktopRepair {
 	private LegacyCcpmDesktopRepair() { }
 
 	record Target(String path, OpenProjectFileIdentity identity) { }
-	private record Inspection(LegacyCcpmSampleCatalog.Correction correction,
-			LegacyCcpmAggregatePreview.Snapshot archive) { }
 
 	/** Returns true only if the explicit chooser entry was admitted for inspection. */
 	static boolean offer(GraphicManager manager, Target original, Consumer<Target> completion) {
@@ -42,9 +41,7 @@ final class LegacyCcpmDesktopRepair {
 			return false;
 		new SwingWorker<Inspection, Void>() {
 			@Override protected Inspection doInBackground() throws Exception {
-				var path = original.identity().path();
-				var archive = LegacyCcpmAggregatePreview.inspect(path).orElse(null);
-				return new Inspection(archive == null ? LegacyCcpmSampleCatalog.detect(path).orElse(null) : null, archive);
+				return LegacySampleWorkflow.inspect(original.identity().path());
 			}
 			@Override protected void done() {
 				if (!canPresent(manager)) return;
@@ -54,40 +51,46 @@ final class LegacyCcpmDesktopRepair {
 				} catch (ExecutionException | InterruptedException failure) {
 					if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
 					LOG.log(Level.FINE, "Legacy sample inspection failed; using normal standalone open", failure);
-					inspection = null;
+					inspection = new LegacySampleWorkflow.Ordinary();
 				}
-				if (inspection == null || inspection.correction() == null && inspection.archive() == null
-						|| !Alert.allowPopups()) {
-					completion.accept(original);
-					return;
-				}
-				if (!original.identity().equals(OpenProjectFileIdentity.capture(original.path()))) {
-					Alert.error(text("pathChanged"), manager.getFrame());
-					completion.accept(null);
-					return;
-				}
-				if (inspection.archive() != null) {
-					completion.accept(original);
-					return;
-				}
+				Repairable repairable = resolveInspection(inspection, original, Alert.allowPopups(),
+						() -> Alert.error(text("pathChanged"), manager.getFrame()), completion);
+				if (repairable == null) return;
 				int option = PopupDialogSupport.showConfirmDialog(manager.getFrame(), text("prompt"),
 					text("title"), JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
 				if (!canPresent(manager)) return;
-				if (option == JOptionPane.NO_OPTION) {
-					completion.accept(original);
-				} else if (option == JOptionPane.YES_OPTION) {
-					chooseNewCopy(manager, original, inspection.correction(), completion);
-				} else {
-					completion.accept(null);
-				}
+				completeChoice(option, original, () -> chooseNewCopy(manager, original, repairable, completion), completion);
 			}
 		}.execute();
 		return true;
 	}
 
+	/** Either complete the queue here or return the repair that still needs consent. */
+	static Repairable resolveInspection(Inspection inspection, Target original, boolean allowPopups,
+			Runnable pathChanged, Consumer<Target> completion) {
+		if (!(inspection instanceof LegacySampleWorkflow.Ordinary) && allowPopups) {
+			if (!original.identity().equals(OpenProjectFileIdentity.capture(original.path()))) {
+				pathChanged.run();
+				completion.accept(null);
+				return null;
+			}
+			if (inspection instanceof Repairable repairable) return repairable;
+		}
+		completion.accept(original);
+		return null;
+	}
+
+	static void completeChoice(int option, Target original, Runnable chooseCopy, Consumer<Target> completion) {
+		if (option == JOptionPane.YES_OPTION) {
+			chooseCopy.run();
+		} else {
+			completion.accept(option == JOptionPane.NO_OPTION ? original : null);
+		}
+	}
+
 	/** A close or cancellation completes the File/Open queue, never loading the inspected file. */
-	static boolean finishReadOnlyPreview(LegacyCcpmAggregatePreview.Snapshot archive,
-			Consumer<LegacyCcpmAggregatePreview.Snapshot> show, Consumer<Target> completion) {
+	static boolean finishReadOnlyPreview(Snapshot archive,
+			Consumer<Snapshot> show, Consumer<Target> completion) {
 		if (archive == null) return false;
 		try {
 			show.accept(archive);
@@ -98,7 +101,7 @@ final class LegacyCcpmDesktopRepair {
 	}
 
 	private static void chooseNewCopy(GraphicManager manager, Target original,
-			LegacyCcpmSampleCatalog.Correction correction, Consumer<Target> completion) {
+			Repairable repairable, Consumer<Target> completion) {
 		var session = SessionFactory.getInstance().getLocalSession();
 		Path source = Path.of(original.path());
 		String name = source.getFileName().toString();
@@ -119,7 +122,7 @@ final class LegacyCcpmDesktopRepair {
 		Job job = new Job(session.getJobQueue(), "prepareCcpmCopy", text("title"), false);
 		job.addRunnable(new JobRunnable("Save repaired sample as a new copy") {
 			@Override public Object run() throws Exception {
-				return LegacyCcpmSampleRepair.saveNewCopy(source, original.identity().path(), correction, Path.of(picked));
+				return repairable.saveNewCopy(source, Path.of(picked));
 			}
 		});
 		job.addSwingRunnable(new JobRunnable("Report the new copy without automatically opening it") {
