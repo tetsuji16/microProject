@@ -17,6 +17,7 @@ import com.microproject.port.PortRegistry;
 import com.microproject.port.PortResult;
 import com.microproject.session.LocalSession;
 import com.microproject.session.ProjectExportTargetPolicy;
+import com.microproject.util.FilePathUtils;
 
 /**
  * Application-layer mediator for typed import/export ports.  UI and model code
@@ -57,6 +58,8 @@ public final class ProjectPortCoordinator {
 		var invalid = ProjectExportTargetPolicy.validate(formatKey, request);
 		if (invalid.isPresent())
 			return PortResult.failure(invalid.get());
+		if (project.isContentUncertain() && FilePathUtils.sameFileIdentity(target.toString(), project.getFileName()))
+			return failure("EXPORT_CONTENT_UNCERTAIN", "The file keeps the last good state of a project that could not be restored");
 		ProjectFactory factory = ProjectFactory.getInstance();
 		var reservation = factory.tryReserveSaveTargets(List.of(
 			new com.microproject.model.task.LocalProjectFileAdmission.SaveTarget(project, target.toString())));

@@ -1353,6 +1353,13 @@ public class ProjectFactory {
 		return false;
 	}
 
+	/** The user keeps the content of the root in a new file; the linked files stay as they were last saved. */
+	private static List<Project> withoutUncertainLinks(List<Project> projects, Project root) {
+		List<Project> saved = new ArrayList<>(projects);
+		saved.removeIf(member -> member != root && member.isContentUncertain());
+		return saved;
+	}
+
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
 		// Close saves dirty members only. Including clean members just because
 		// a writer was chosen can overwrite a read-only master or child.
@@ -1399,6 +1406,7 @@ public class ProjectFactory {
 				}
 			}
 		}
+		if (opt.isSaveAs() && project.isContentUncertain()) projects = withoutUncertainLinks(projects, project);
 		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(projects, project, opt.getFileName()))
 			return null;
 		// Issue #2300: a chosen target that is another open document's file would
