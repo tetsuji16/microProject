@@ -879,6 +879,75 @@ class MpoFileImporterTest {
 	}
 
 	@Test
+	void manualUnassignedCompletedTaskPreservesActualWorkAndDatesAcrossMpoReload(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long hour = 3_600_000L;
+		Project original = projectForRoundTrip();
+		original.setStartDate(java.time.Instant.parse("2030-03-04T08:00:00Z").toEpochMilli());
+		NormalTask task = (NormalTask) firstTask(original);
+		task.setManuallyScheduled(true);
+		task.setDuration(8L * hour);
+		original.recalculate();
+		assignPositiveUniqueIds(original);
+
+		var percentField = com.microproject.configuration.Configuration.getFieldFromId("Field.percentComplete");
+		var context = new com.microproject.field.FieldContext();
+		context.setTaskSheetUpdate(true);
+		var model = original.getTaskModel();
+		model.setFieldValue(percentField, model.search(task), this, "100", context,
+			com.microproject.node.model.NodeModel.NORMAL);
+
+		Assignment authored = (Assignment) task.getAssignments().get(0);
+		long expectedStart = task.getStart();
+		long expectedEnd = task.getEnd();
+		long expectedActualStart = task.getActualStart();
+		long expectedActualFinish = task.getActualFinish();
+		long expectedDuration = task.getDurationMillis();
+		long expectedWork = task.getWork(null);
+		long expectedActualWork = task.getActualWork(null);
+		assertEquals(8L * hour, expectedWork);
+		assertEquals(8L * hour, expectedActualWork);
+		assertEquals(8L * hour, authored.getActualWork(null));
+		assertFalse(task.hasRealAssignments());
+		assertTrue(task.isManuallyScheduled());
+
+		Path file = dir.resolve("manual-unassigned-complete.mpo");
+		saveToPath(original, file);
+		Project reopened = load(file.toFile());
+		assertManualUnassignedCompleted(reopened, task.getUniqueId(), expectedStart, expectedEnd,
+			expectedActualStart, expectedActualFinish, expectedDuration, expectedWork, expectedActualWork);
+
+		// Re-saving over the existing file must preserve the exact same state.
+		saveToPath(reopened, file);
+		assertManualUnassignedCompleted(load(file.toFile()), task.getUniqueId(), expectedStart, expectedEnd,
+			expectedActualStart, expectedActualFinish, expectedDuration, expectedWork, expectedActualWork);
+	}
+
+	private static void assertManualUnassignedCompleted(Project project, long taskUid, long expectedStart,
+			long expectedEnd, long expectedActualStart, long expectedActualFinish, long expectedDuration,
+			long expectedWork, long expectedActualWork) {
+		NormalTask restoredTask = (NormalTask) project.findByUniqueId(taskUid);
+		Assignment restored = (Assignment) restoredTask.getAssignments().get(0);
+		assertTrue(restoredTask.isManuallyScheduled());
+		assertFalse(restoredTask.hasRealAssignments());
+		assertEquals(expectedDuration, restoredTask.getDurationMillis());
+		assertEquals(expectedStart, restoredTask.getStart());
+		assertEquals(expectedEnd, restoredTask.getEnd());
+		assertEquals(expectedActualStart, restoredTask.getActualStart());
+		assertEquals(expectedActualFinish, restoredTask.getActualFinish());
+		assertEquals(expectedWork, restoredTask.getWork(null));
+		assertEquals(expectedActualWork, restoredTask.getActualWork(null));
+		assertEquals(0L, restoredTask.getRemainingWork());
+		assertEquals(1D, restoredTask.getPercentComplete());
+		assertEquals(expectedWork, restored.getWork(null));
+		assertEquals(expectedActualWork, restored.getActualWork(null));
+		assertEquals(0L, restored.getRemainingWork(null));
+		assertEquals(1D, restored.getPercentComplete());
+		assertEquals(expectedActualFinish, restored.getActualFinish());
+		assertEquals(expectedActualFinish, restored.getStop());
+	}
+
+	@Test
 	void detachedNativeMergeKeepsActualPrefixWhenAnotherEditorRenamesATask(
 			@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		Path shared = Files.write(directory.resolve("shared.mpo"), authoredImplicitActualsFixture());
