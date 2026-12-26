@@ -324,7 +324,8 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 
 
-	final ProjectContext calculationContext() {
+	/** Use the original owner for tasks projected in a master document. */
+	public final ProjectContext calculationContext() {
 		Project owner = getOwningProject() == null ? project : getOwningProject();
 		return owner == null ? ProjectContext.detached() : owner.context();
 	}
