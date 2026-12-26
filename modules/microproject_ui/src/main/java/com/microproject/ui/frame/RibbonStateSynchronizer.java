@@ -236,7 +236,7 @@ final class RibbonStateSynchronizer {
 		menu().setActionEnabled(ACTION_HIGHLIGHT_FILTER, hasDocument);
 		menu().setActionEnabled(ACTION_CHOOSE_SORT, hasDocument);
 		menu().setActionEnabled(ACTION_CHOOSE_GROUP, hasDocument);
-		manager.refreshTransformDropDowns();
+		manager.viewTransforms.refreshLists();
 
 		if (manager.getCurrentFrame() != null) {
 			manager.getCurrentFrame().refreshUndoButtons();
