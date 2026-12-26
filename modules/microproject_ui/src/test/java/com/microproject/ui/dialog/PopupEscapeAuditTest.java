@@ -60,7 +60,9 @@ class PopupEscapeAuditTest {
 		assertTrue(source.contains("PopupDialogSupport.showConfirmDialog("));
 		String create = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/NewDocumentCommands.java");
 		String close = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentCloseCommands.java");
-		for (String owner : new String[] { source, open, save, create, close }) {
+		String transform = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/ViewTransformCommands.java");
+		assertTrue(transform.contains("PopupDialogSupport.showConfirmDialog("));
+		for (String owner : new String[] { source, open, save, create, close, transform }) {
 			assertFalse(owner.contains("JOptionPane.showOptionDialog("));
 			assertFalse(owner.contains("JOptionPane.showConfirmDialog("));
 		}
