@@ -61,7 +61,7 @@ public class LafManagerImpl implements LafManager {
 	private static final int BUTTON_AXIS_HORIZONTAL = 0;
 	private static final int BUTTON_AXIS_VERTICAL = 1;
     public LafManagerImpl(java.util.function.Supplier<Container> activeContainer) {
-        this.activeContainer = java.util.Objects.requireNonNull(activeContainer);
+        this.activeContainer = activeContainer == null ? () -> null : activeContainer;
     }
 
 	public void clean(){
