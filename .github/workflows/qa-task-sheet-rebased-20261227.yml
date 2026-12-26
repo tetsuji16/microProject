@@ -14,18 +14,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Information-checkbox-physical
-            source: abfb0b5c02ac418ea8a33f8129a8d3b62d487702
-            filter: com.microproject.ui.ribbon.InformationCheckboxGuiAcceptanceTest
-            count: 3
-          - label: Task-sheet-constraint-history
-            source: 25502acc830106a1afce8e0062a2ad81ac201079
-            filter: com.microproject.ui.view.views.TaskTableGanttGridGuiAcceptanceTest.physicalConstraintTypeEditUndoRedoKeepsTableAndGanttInSync
+          - label: Tab-editor-physical
+            source: 2cfe1bb036e6135843e21c46792396972bb1014d
+            filter: com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.physicalEditorTabCommitsAndMovesWithinRowButNotDuringComposition
             count: 1
-          - label: Task-information-constraint-history
-            source: 25502acc830106a1afce8e0062a2ad81ac201079
-            filter: com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.advancedConstraintTypePhysicalRouteUndoRedoAndMpoRecomputesFsSuccessor
-            count: 1
+          - label: Yearless-date-and-tab-integration
+            source: 2cfe1bb036e6135843e21c46792396972bb1014d
+            filter: com.microproject.ui.view.spreadsheet.common.YearlessDateEntryFullWindowGuiAcceptanceTest
+            count: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
