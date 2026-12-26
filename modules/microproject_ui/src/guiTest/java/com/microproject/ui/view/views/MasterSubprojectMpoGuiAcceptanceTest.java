@@ -84,7 +84,7 @@ import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
 import com.microproject.util.UiServices;
 import com.microproject.ui.util.SwingUiDispatcher;
-import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.frame.SwingAlertPresenter;
 import com.microproject.util.Alert;
 
 /**

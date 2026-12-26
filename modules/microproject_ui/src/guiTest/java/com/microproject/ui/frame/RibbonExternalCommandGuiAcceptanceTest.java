@@ -108,7 +108,6 @@ import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.util.Environment;
 import com.microproject.util.Alert;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.util.UiDispatch;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.util.UiServices;

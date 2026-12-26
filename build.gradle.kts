@@ -250,8 +250,8 @@ val moduleLeafRules = mapOf(
     "microproject_ui" to ModuleLeafRule(
         "com.microproject.ui",
         mapOf(
-            "theme" to listOf("com.microproject.ui.frame."),
-            "util" to listOf("com.microproject.ui.dialog."),
+            "theme" to listOf("com.microproject.ui.frame.", "com.microproject.ui.view."),
+            "util" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.frame.", "com.microproject.ui.view."),
             "i18n" to listOf("com.microproject.ui.dialog.", "com.microproject.ui.util.")
         )
     ),
@@ -934,11 +934,13 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             themeFixture.writeText(
                 "package com.microproject.ui.theme;\n" +
                     "import java.awt.Container;\n" +
-                    "class Bad { Object owner = com.microproject.ui.frame.GraphicManager.getInstance(); }\n"
+                    "class Bad { Object owner = com.microproject.ui.frame.GraphicManager.getInstance();\n" +
+                    "  Object icons = com.microproject.ui.view.IconManager.getIcon(\"a\"); }\n"
             )
-            require(packageLayerViolations(themeFixture, uiLeaves.getValue("theme")).single()
-                .contains("ThemeBoundary.java:3:")) {
-                "Theme code may use AWT containers but must not reach into the frame layer."
+            val themeDetected = packageLayerViolations(themeFixture, uiLeaves.getValue("theme"))
+            require(themeDetected.size == 2 && themeDetected[0].contains("ThemeBoundary.java:3:") &&
+                themeDetected[1].contains("ThemeBoundary.java:4:")) {
+                "Theme code may use AWT containers but must not reach into the frame or view layer; detected=$themeDetected"
             }
             val uiFixture = fixtureRoot.resolve("UiBoundary.java")
             uiFixture.writeText(
@@ -949,6 +951,15 @@ tasks.register("verifyArchitectureBoundaryFixtures") {
             require(packageLayerViolations(uiFixture, uiLeaves.getValue("util")).single()
                 .contains("UiBoundary.java:3:")) {
                 "Popup utilities may use shared UI text, but must not import a dialog."
+            }
+            uiFixture.writeText(
+                "package com.microproject.ui.util;\n" +
+                    "import com.microproject.ui.theme.ThemeColor;\n" +
+                    "class Bad { Object owner = com.microproject.ui.frame.GraphicManager.getInstance(); }\n"
+            )
+            require(packageLayerViolations(uiFixture, uiLeaves.getValue("util")).single()
+                .contains("UiBoundary.java:3:")) {
+                "Shared UI utilities must not reach into the frame layer."
             }
             uiFixture.writeText(
                 "package com.microproject.ui.i18n;\n" +

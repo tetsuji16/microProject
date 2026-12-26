@@ -39,7 +39,6 @@ import com.microproject.model.task.Task;
 import com.microproject.node.NodeFactory;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.TestAwait;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.undo.DataFactoryUndoController;

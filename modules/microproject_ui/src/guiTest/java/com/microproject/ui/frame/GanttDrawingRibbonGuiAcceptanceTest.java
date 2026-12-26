@@ -130,7 +130,7 @@ class GanttDrawingRibbonGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getFrameForProject(project) == null), "the project did not close");
 			assertEquals(java.util.List.of("a", "b", "c"), savedDrawingTexts(file), "Yes saves the typed text");
 		} finally {
-			com.microproject.util.Alert.setPresenter(new com.microproject.ui.util.SwingAlertPresenter());
+			com.microproject.util.Alert.setPresenter(new com.microproject.ui.frame.SwingAlertPresenter());
 			com.microproject.util.Environment.setClientSide(clientSide);
 		}
 	}

@@ -49,7 +49,7 @@ class PopupDialogUsageAuditTest {
 
 	@Test
 	void swingAlertPresenterRoutesDialogsThroughPopupDialogSupport() throws Exception {
-		String source = source("modules/microproject_ui/src/main/java/com/microproject/ui/util/SwingAlertPresenter.java");
+		String source = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/SwingAlertPresenter.java");
 
 		assertTrue(source.contains("PopupDialogSupport.showMessageDialog"));
 		assertTrue(source.contains("PopupDialogSupport.showConfirmDialog"));

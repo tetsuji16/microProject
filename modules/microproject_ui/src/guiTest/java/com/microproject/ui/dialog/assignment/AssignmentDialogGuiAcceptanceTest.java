@@ -79,7 +79,7 @@ import com.microproject.ui.testsupport.RibbonGuiButton;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.undo.DataFactoryUndoController;
-import com.microproject.ui.util.SwingAlertPresenter;
+import com.microproject.ui.frame.SwingAlertPresenter;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;

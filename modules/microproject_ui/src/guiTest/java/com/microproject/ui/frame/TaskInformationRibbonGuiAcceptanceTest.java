@@ -199,7 +199,6 @@ import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.util.Alert;
 import com.microproject.util.UiServices;
 import com.microproject.util.UiDispatch;
-import com.microproject.ui.util.SwingAlertPresenter;
 
 /**
  * Non-headless regression coverage for issue #330.

@@ -47,7 +47,6 @@ import com.microproject.ui.ribbon.ModernRibbonPanel;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.diagnostics.UiButtonDiagnostics;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;

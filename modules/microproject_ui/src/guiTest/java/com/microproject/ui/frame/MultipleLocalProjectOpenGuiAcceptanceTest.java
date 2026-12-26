@@ -401,7 +401,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 			boolean oldVisible = Environment.isVisible();
 			try {
 				Environment.setVisible(true);
-				com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.util.SwingJobQueueUiProvider());
+				com.microproject.job.JobQueueUiServices.setProvider(new com.microproject.ui.frame.SwingJobQueueUiProvider());
 				UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
 					@Override public String chooseFileName(boolean save, String hint, Object parent) {
 						throw new AssertionError("Open should use the multi-selection chooser");
@@ -656,7 +656,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 				assertEquals(List.of(firstFile.toString(), secondFile.toString()), openedFileNames(manager.getFrameManager()));
 			});
 		} finally {
-			com.microproject.util.Alert.setPresenter(new com.microproject.ui.util.SwingAlertPresenter());
+			com.microproject.util.Alert.setPresenter(new com.microproject.ui.frame.SwingAlertPresenter());
 			Environment.setBatchMode(previousBatchMode);
 		}
 	}

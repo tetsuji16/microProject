@@ -60,7 +60,6 @@ import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
-import com.microproject.ui.util.SwingAlertPresenter;
 
 /**
  * Issue #997: the row popup fix made the Resource Sheet menu reachable. Its Delete command

@@ -21,30 +21,29 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *******************************************************************************/
-package com.microproject.ui.util;
+package com.microproject.ui.frame;
 
 import java.awt.Component;
 
+import javax.swing.ProgressMonitor;
 
 import com.microproject.job.JobProgressMonitor;
-import com.microproject.job.JobQueueUiProvider;
-import com.microproject.ui.frame.GraphicManager;
 
-/** Provides Swing progress dialogs and parent windows for job queues. */
-public final class SwingJobQueueUiProvider implements JobQueueUiProvider {
-	@Override
-	public Object getComponent(boolean documentBased) {
-		return documentBased ? GraphicManager.getDocumentFrameInstance() : GraphicManager.getFrameInstance();
+final class SwingJobProgressMonitor extends ProgressMonitor implements JobProgressMonitor {
+	private boolean closed;
+
+	SwingJobProgressMonitor(Component parentComponent, Object message, String note, int minimum, int maximum) {
+		super(parentComponent, message, note, minimum, maximum);
 	}
 
 	@Override
-	public JobProgressMonitor createProgressMonitor(String name, Object parent, int minimum, int maximum) {
-		if (!(parent instanceof Component component))
-			return null;
-		SwingJobProgressMonitor monitor = new SwingJobProgressMonitor(component, name, "", minimum, maximum);
-		monitor.setProgress(minimum);
-		monitor.setMillisToPopup(0);
-		monitor.setMillisToDecideToPopup(0);
-		return monitor;
+	public void close() {
+		super.close();
+		closed = true;
+	}
+
+	@Override
+	public boolean isClosed() {
+		return closed;
 	}
 }

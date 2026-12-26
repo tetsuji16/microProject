@@ -58,7 +58,6 @@ import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.TestAwait;
-import com.microproject.ui.util.SwingAlertPresenter;
 import com.microproject.ui.util.SwingFileChooserProvider;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.view.views.UsageDetailView;
