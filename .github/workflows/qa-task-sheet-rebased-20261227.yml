@@ -14,14 +14,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Tab-editor-physical
-            source: 2cfe1bb036e6135843e21c46792396972bb1014d
-            filter: com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.physicalEditorTabCommitsAndMovesWithinRowButNotDuringComposition
+          - label: Find-dialog-keyboard
+            source: c0bd48e5e88a24d79e9739b4835048f6ddd0d768
+            filter: com.microproject.ui.dialog.FindDialogButtonsGuiAcceptanceTest.findNextAndDirectionComboUseCurrentDesignAndNavigate
             count: 1
-          - label: Yearless-date-and-tab-integration
-            source: 2cfe1bb036e6135843e21c46792396972bb1014d
-            filter: com.microproject.ui.view.spreadsheet.common.YearlessDateEntryFullWindowGuiAcceptanceTest
-            count: 2
+          - label: Find-real-document
+            source: c0bd48e5e88a24d79e9739b4835048f6ddd0d768
+            filter: com.microproject.ui.frame.ReportChartRibbonGuiAcceptanceTest.reportLowerGanttSearchAndAssignmentFollowTheSelectedDocument
+            count: 1
+          - label: Information-checkbox-physical
+            source: 04808071bac3e469a03b9e335647ac3c555b376d
+            filter: com.microproject.ui.ribbon.InformationCheckboxGuiAcceptanceTest
+            count: 3
+          - label: Task-sheet-constraint-history
+            source: efc22300121c9eb498e307dcb567a8345fbbc98e
+            filter: com.microproject.ui.view.views.TaskTableGanttGridGuiAcceptanceTest.physicalConstraintTypeEditUndoRedoKeepsTableAndGanttInSync
+            count: 1
+          - label: Task-information-constraint-history
+            source: efc22300121c9eb498e307dcb567a8345fbbc98e
+            filter: com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.advancedConstraintTypePhysicalRouteUndoRedoAndMpoRecomputesFsSuccessor
+            count: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
