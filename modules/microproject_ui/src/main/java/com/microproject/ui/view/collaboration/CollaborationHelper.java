@@ -76,6 +76,34 @@ public final class CollaborationHelper {
 		return tryAcquireTasks(project.getCollaborationSession(), Collections.singletonList(task), parent, actionLabel);
 	}
 
+	public interface EditorReservation extends AutoCloseable {
+		void retain();
+		@Override void close();
+	}
+
+	/** A successful reservation is retained only if the destination editor opens. */
+	public static EditorReservation reserveTaskEditor(Object value, Component parent) {
+		Task task = toTask(value);
+		Project project = getProject(value);
+		CollaborationSession session = project == null ? null : project.getCollaborationSession();
+		if (session == null || task == null) return new EditorReservation() {
+			public void retain() {}
+			public void close() {}
+		};
+		try {
+			var reservation = session.reserveTaskEditor(task);
+			if (reservation != null) return new EditorReservation() {
+				public void retain() { reservation.retain(); }
+				public void close() { reservation.close(); }
+			};
+			String warning = Messages.format("Collaboration.TaskNotChangedLocked", task.getName(), session.describeLockOwner(task));
+			SwingUtilities.invokeLater(() -> Alert.warn(warning, parent));
+		} catch (CollaborationLockUnavailableException e) {
+			SwingUtilities.invokeLater(() -> Alert.warn(Messages.getString("Collaboration.LockBusy"), parent));
+		}
+		return null;
+	}
+
 	/**
 	 * Undo and Redo write the tasks of their history step, so they need the same shared-edit locks as the
 	 * edit itself. A refusal warns once and leaves the model and the history cursor alone (#2450).

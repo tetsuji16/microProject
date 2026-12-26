@@ -123,6 +123,9 @@ class DateEditorBehaviorTest {
 			editor.getTableCellEditorComponent(fixture.sheet, fixture.firstStart, true, 0, startColumn);
 			editor.dateField.getTextField().setText("2/30");
 
+			assertTrue(!editor.acceptsNavigation(), "Tab must not discard the invalid draft");
+			assertTrue(!editor.canceled);
+			assertEquals("2/30", editor.dateField.getTextField().getText());
 			assertTrue(editor.stopCellEditing());
 		});
 

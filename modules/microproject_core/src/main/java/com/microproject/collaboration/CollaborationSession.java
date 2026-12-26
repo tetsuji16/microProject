@@ -778,6 +778,45 @@ public class CollaborationSession {
 		}
 	}
 
+	/**
+	 * Reserve the next editor without retaining the operation gate while the current editor
+	 * commits. Closing an unused reservation compensates only its own new lease generation.
+	 */
+	public TaskEditorReservation reserveTaskEditor(Task task) {
+		Objects.requireNonNull(task, "task");
+		Object token = acquireOperationGate();
+		acquisitionBatchToken.set(token);
+		try {
+			var outcome = acquireTaskLock(task);
+			return outcome.acquired ? new TaskEditorReservation(task.getUniqueId(), outcome) : null;
+		} finally {
+			acquisitionBatchToken.remove();
+			releaseOperationGate(token);
+		}
+	}
+
+	public final class TaskEditorReservation implements AutoCloseable {
+		private final long taskId;
+		private final TaskLockManager.AcquireOutcome outcome;
+		private boolean retained;
+		private boolean closed;
+
+		private TaskEditorReservation(long taskId, TaskLockManager.AcquireOutcome outcome) {
+			this.taskId = taskId;
+			this.outcome = outcome;
+		}
+
+		/** A destination editor has actually opened; keep its normal edit lease. */
+		public void retain() { retained = true; }
+
+		@Override public void close() {
+			if (closed) return;
+			closed = true;
+			if (!retained && outcome.newlyAcquired)
+				releaseNewlyAcquiredLocks(Map.of(taskId, outcome.generation));
+		}
+	}
+
 	/** Acquires a task lock without showing UI; suitable for background sync. */
 	public boolean tryAcquireTaskLock(Task task) {
 		Object token = acquireOperationGate();
