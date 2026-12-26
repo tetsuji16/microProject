@@ -56,6 +56,39 @@ class GuiDesktopSessionCoordinatorTest {
 			new GuiDesktopSessionCoordinator.KeyboardForeground(0x55, 123));
 	}
 
+	/** Reports a handoff in progress for the first reads, then the settled window. */
+	private static java.util.function.Supplier<GuiDesktopSessionCoordinator.KeyboardForeground> handoffTo(long pid, int pendingReads) {
+		var reads = new java.util.concurrent.atomic.AtomicInteger();
+		return () -> {
+			if (reads.getAndIncrement() < pendingReads)
+				throw new GuiDesktopSessionCoordinator.ForegroundTransitionException("GUI_ENVIRONMENT_MONITOR_UNAVAILABLE: changing");
+			return new GuiDesktopSessionCoordinator.KeyboardForeground(0x33L, pid);
+		};
+	}
+
+	@Test
+	void keyWaitsForAForegroundHandoffAndIsSentOnceTheOwnWindowSettles() {
+		var keys = new java.util.ArrayList<Integer>();
+		var probe = handoffTo(123L, 2);
+		new GuiRobot.KeyboardDispatch(key -> GuiDesktopSessionCoordinator.requireKeyboardOwner(123L,
+			GuiDesktopSessionCoordinator.settledForeground(probe, Duration.ofSeconds(5))), keys::add, key -> { })
+			.press(java.awt.event.KeyEvent.VK_ENTER);
+		assertEquals(java.util.List.of(java.awt.event.KeyEvent.VK_ENTER), keys);
+	}
+
+	@Test
+	void keyIsRefusedWhenTheHandoffSettlesOnAnotherProcessOrNeverSettles() {
+		var keys = new java.util.ArrayList<Integer>();
+		var foreign = handoffTo(456L, 2);
+		assertThrows(GuiDesktopSessionCoordinator.DesktopContendedException.class,
+			() -> new GuiRobot.KeyboardDispatch(key -> GuiDesktopSessionCoordinator.requireKeyboardOwner(123L,
+				GuiDesktopSessionCoordinator.settledForeground(foreign, Duration.ofSeconds(5))), keys::add, key -> { })
+				.press(java.awt.event.KeyEvent.VK_ENTER));
+		assertThrows(GuiDesktopSessionCoordinator.ForegroundTransitionException.class,
+			() -> GuiDesktopSessionCoordinator.settledForeground(handoffTo(123L, Integer.MAX_VALUE), Duration.ofMillis(50)));
+		assertTrue(keys.isEmpty());
+	}
+
 	@Test
 	void blockedChordReleasesOnlyKeysThatRobotAlreadyPressedInReverseOrder() {
 		var events = new java.util.ArrayList<String>();

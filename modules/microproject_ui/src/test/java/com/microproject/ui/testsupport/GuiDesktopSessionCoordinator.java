@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 public final class GuiDesktopSessionCoordinator {
 	private static final Duration DEFAULT_WAIT = Duration.ofMinutes(10);
 	private static final long RETRY_MILLIS = 100;
+	private static final Duration FOREGROUND_SETTLE_WAIT = Duration.ofSeconds(1);
 	private static volatile RobotTest activeRobotTest;
 
 	private record RobotTest(ForegroundMonitor monitor, long eventMark) {
@@ -110,8 +111,8 @@ public final class GuiDesktopSessionCoordinator {
 		}
 	}
 
-	/** A focus handoff can be observed in progress. Only activation readiness may await it. */
-	private static final class ForegroundTransitionException extends IllegalStateException {
+	/** A focus handoff observed in progress, for example while a dialog opens. It names no owner yet. */
+	static final class ForegroundTransitionException extends IllegalStateException {
 		ForegroundTransitionException(String message) { super(message); }
 	}
 
@@ -210,11 +211,28 @@ public final class GuiDesktopSessionCoordinator {
 		}
 	}
 
+	/**
+	 * Reads the foreground again while a handoff is in progress. The caller still checks the owner of
+	 * the settled window, so a foreign process is refused as before (#3467).
+	 */
+	static KeyboardForeground settledForeground(java.util.function.Supplier<KeyboardForeground> probe, Duration wait) {
+		long deadline = System.nanoTime() + wait.toNanos();
+		while (true) {
+			try {
+				return probe.get();
+			} catch (ForegroundTransitionException pending) {
+				if (System.nanoTime() - deadline >= 0) throw pending;
+				java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+			}
+		}
+	}
+
 	static void verifyDesktopBeforeRobotKeyPress(int keycode) {
 		verifyDesktopBeforeRobotInput();
 		if (activeRobotTest == null) return; // Linux/direct JUnit has no Windows desktop monitor
 		try {
-			requireKeyboardOwner(ProcessHandle.current().pid(), windowsKeyboardForeground());
+			requireKeyboardOwner(ProcessHandle.current().pid(),
+				settledForeground(GuiDesktopSessionCoordinator::windowsKeyboardForeground, FOREGROUND_SETTLE_WAIT));
 		} catch (RuntimeException failure) {
 			throw nativeInputFailure(failure, "key=" + java.awt.event.KeyEvent.getKeyText(keycode));
 		}
