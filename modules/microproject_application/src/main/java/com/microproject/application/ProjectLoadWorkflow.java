@@ -29,14 +29,27 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ServiceLoader;
 import java.util.zip.ZipFile;
 
 import com.microproject.collaboration.CollaborationMetadataStore;
+import com.microproject.port.ProjectInspectionProvider;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
 
 public final class ProjectLoadWorkflow {
 	private ProjectLoadWorkflow() {
+	}
+
+	public static ProjectInspectionProvider inspection() {
+		return ServiceLoader.load(ProjectInspectionProvider.class).findFirst()
+			.orElseThrow(() -> new IllegalStateException("Missing project inspection provider"));
+	}
+
+	public static LoadOptions prepareRecoveryLoad(Path snapshot, String userKey) {
+		LoadOptions options = prepareLoadOptions(snapshot.toString(), userKey);
+		options.setBindOpenedFileIdentity(false);
+		return options;
 	}
 
 	public static LoadOptions prepareLoadOptions(String fileName, String collaborationUserKey) {

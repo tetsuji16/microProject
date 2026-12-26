@@ -58,7 +58,7 @@ import com.microproject.application.AutoRecoveryStore;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
-import com.microproject.session.LocalSession;
+import com.microproject.application.ProjectDocumentWorkflow;
 import com.microproject.session.SaveOptions;
 import com.microproject.job.Job;
 import com.microproject.job.JobQueue;
@@ -601,12 +601,7 @@ final class AutoRecoveryManager implements AutoSaveControl {
 			// Always MPO, whatever the source format: only its writer detects an edit
 			// made during the snapshot.  POD snapshots from earlier versions still open.
 			java.nio.file.Path snapshotPath = store.newSnapshotPath(projectId, true);
-			SaveOptions options = new SaveOptions();
-			options.setLocal(true);
-			options.setSaveAs(true);
-			options.setRecoverySnapshot(true);
-			options.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
-			options.setFileName(snapshotPath.toString());
+			SaveOptions options = ProjectDocumentWorkflow.prepareRecoverySave(snapshotPath);
 			options.setPostSaving(new Consumer<Object>() { public void accept(Object ignored) {
 					// LocalSession invokes postSaving from a Swing completion runnable.
 					// Metadata is file I/O too, so keep it off the EDT (especially for

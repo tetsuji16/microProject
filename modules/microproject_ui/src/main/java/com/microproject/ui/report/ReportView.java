@@ -28,9 +28,7 @@ import java.awt.Cursor;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.io.OutputStream;
 import java.util.function.Consumer;
 
 import javax.swing.DefaultComboBoxModel;
@@ -63,6 +61,7 @@ import com.microproject.reports.adapter.DataSourceProvider;
 import com.microproject.reports.adapter.ReportViewer;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.model.ReportModelFactory;
+import com.microproject.application.ReportExportWorkflow;
 import com.microproject.reports.model.ReportCsvWriter;
 import com.microproject.reports.render.ReportPrintable;
 import com.microproject.i18n.Messages;
@@ -262,8 +261,8 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 			new UiServices.FileChooserOptions(true, "report.csv", Messages.getString("ReportView.ExportCsv"),
 				"CSV (*.csv)", "csv"), this);
 		if (selectedFile == null) return;
-		try (OutputStream out = Files.newOutputStream(Path.of(selectedFile))) {
-			ReportCsvWriter.write(reportModel, out);
+		try {
+			ReportExportWorkflow.exportCsv(Path.of(selectedFile), reportModel, ReportCsvWriter::write);
 		} catch (Exception error) {
 			javax.swing.JOptionPane.showMessageDialog(this, error.getMessage(),
 				Messages.getString("ReportView.ExportCsv"), javax.swing.JOptionPane.ERROR_MESSAGE);

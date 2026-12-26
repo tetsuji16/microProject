@@ -902,7 +902,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private void initializeCollaboration(Project project, boolean restoreSavedWorkspace) {
-		if (project == null || project.findTransientDocumentState(com.microproject.exchange.LegacyAggregateCalendars.class) != null) {
+		if (project == null || ProjectLoadWorkflow.inspection().hasLegacyAggregateCalendars(project)) {
 			return;
 		}
 		String fileName = project.getFileName();
@@ -1422,7 +1422,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private static boolean refuseExternalAttachment(Project project) {
-		if (!com.microproject.exchange.MpoExternalPredecessors.preventsAttachment(project)) return false;
+		if (!ProjectLoadWorkflow.inspection().preventsAttachment(project)) return false;
 		Alert.warn(Messages.getString("Message.externalAttachment"));
 		return true;
 	}
@@ -8038,8 +8038,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	static void loadRecoveryDocument(com.microproject.application.AutoRecoveryStore.Entry entry, String userKey,
 			java.util.function.Consumer<LoadOptions> load, java.util.function.Consumer<Project> initialize,
 			java.util.function.Consumer<Project> completed) {
-		LoadOptions options = ProjectLoadWorkflow.prepareLoadOptions(entry.snapshot().toString(), true, userKey);
-		options.setBindOpenedFileIdentity(false);
+		LoadOptions options = ProjectLoadWorkflow.prepareRecoveryLoad(entry.snapshot(), userKey);
 		java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
 		options.setEndSwingClosure(result -> {
 			if (!delivered.compareAndSet(false, true)) return;

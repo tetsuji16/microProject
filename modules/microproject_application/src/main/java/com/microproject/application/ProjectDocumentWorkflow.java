@@ -23,15 +23,27 @@
  *******************************************************************************/
 package com.microproject.application;
 
+import java.nio.file.Path;
 import java.util.function.Consumer;
 
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.model.task.Project;
 import com.microproject.session.FileHelper;
+import com.microproject.session.LocalSession;
 import com.microproject.session.SaveOptions;
 
 public final class ProjectDocumentWorkflow {
+	public static SaveOptions prepareRecoverySave(Path snapshot) {
+		SaveOptions options = new SaveOptions();
+		options.setLocal(true);
+		options.setSaveAs(true);
+		options.setRecoverySnapshot(true);
+		options.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+		options.setFileName(snapshot.toString());
+		return options;
+	}
+
 	private ProjectDocumentWorkflow() {
 	}
 

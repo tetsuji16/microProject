@@ -28,9 +28,7 @@ import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
 import java.awt.GridLayout;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -90,6 +88,7 @@ import com.microproject.util.UiServices;
 import com.microproject.ui.dialog.ReportPresetChoices.Filter;
 import com.microproject.ui.dialog.ReportPresetChoices.Group;
 import com.microproject.ui.help.HelpUtil;
+import com.microproject.application.ReportExportWorkflow;
 import com.microproject.reports.model.ReportCsvWriter;
 import com.microproject.reports.model.ReportModel;
 import com.microproject.reports.render.ReportPrintable;
@@ -600,9 +599,10 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
 			new UiServices.FileChooserOptions(true, "project-report.csv", "Export custom report", "CSV (*.csv)", "csv"), this);
 		if (selectedFile == null) return;
-		try (OutputStream out = Files.newOutputStream(Path.of(selectedFile))) {
+		try {
 			// The chooser can enter a nested event loop and refresh the preview.
-			ReportCsvWriter.write(snapshot.displayLabels(), snapshot.rows(), out);
+			ReportExportWorkflow.exportCsv(Path.of(selectedFile), snapshot,
+				(model, out) -> ReportCsvWriter.write(model.displayLabels(), model.rows(), out));
 		}
 		catch (Exception error) { Alert.error(t("report.exportError") + " " + error.getMessage()); }
 	}
