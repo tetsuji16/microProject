@@ -76,6 +76,7 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.model.cache.GraphicNode;
+import com.microproject.ui.view.model.transform.NodeCacheTransformer;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 import com.microproject.ui.view.spreadsheet.command.TaskCommandGateway;
@@ -1551,7 +1552,7 @@ public class DocumentFrame extends NamedFrame implements
 	void refreshSharedViewType() {
 		BaseView top = activeTopView;
 		if (top != null)
-			setComboBoxesViewName(top.getViewName());
+			bindTransformControls();
 		graphicManager.setTaskInformation(top != null && top.showsTasks(), top != null && top.showsResources());
 	}
 
@@ -2125,19 +2126,16 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Actual projection for this top pane. Task Sheet and Tracking share its Gantt model. */
 	com.microproject.node.transform.ViewConfiguration topTransformConfiguration() {
-		if (activeTopView instanceof GanttView gantt)
-			return gantt.getViewConfiguration();
-		return getTopViewId() == null ? null : com.microproject.node.transform.ViewConfiguration.getView(getTopViewId());
+		return activeTopView == null || activeTopView.getCache() == null
+			|| !(activeTopView.getCache().getVisibleNodes().getTransformer() instanceof NodeCacheTransformer transformer)
+			? null : transformer.getViewConfiguration();
 	}
 
-	public void setComboBoxesViewName(String view) {
-		if (Environment.isPlugin() || filterToolBarManager == null) return;
-		if (activeTopView instanceof GanttView gantt && gantt.getViewConfiguration() != null
-				&& (gantt.getViewName().equals(view) || java.util.Objects.equals(view, getTopViewId()))) {
-			filterToolBarManager.bindDocumentView(gantt.getViewConfiguration());
-		} else {
-			filterToolBarManager.setComboBoxesViewName(view);
-		}
+	/** Shows the filter, sort and group of the top view in the shared controls. */
+	public void bindTransformControls() {
+		var configuration = topTransformConfiguration();
+		if (!Environment.isPlugin() && filterToolBarManager != null && configuration != null)
+			filterToolBarManager.bindDocumentView(configuration);
 	}
 
 	public void showWaitCursor(boolean show) {

@@ -217,17 +217,20 @@ public final class SwingRibbonFactory {
 		this.dropDownSource = source;
 	}
 
-	/** Re-reads the label of the drop-downs of {@code id} on the event dispatch thread. */
-	public void refreshDropDowns(String id) {
+	/**
+	 * Re-reads the label of the drop-downs of {@code id} on the event dispatch thread. The ribbon of another
+	 * document window keeps its label: the value read now belongs to the given window.
+	 */
+	public void refreshDropDowns(String id, java.awt.Window window) {
 		Runnable refresh = () -> {
 			for (javax.swing.AbstractButton button : commandSource.getButtons(id)) {
-				if (button.getClientProperty(RibbonControlPopups.REFRESH_PROPERTY) instanceof Runnable action) {
+				if (!inOtherWindow(button, window) && button.getClientProperty(RibbonControlPopups.REFRESH_PROPERTY) instanceof Runnable action) {
 					action.run();
 				}
 			}
 			for (var reference : panels) {
 				ModernRibbonPanel panel = reference.get();
-				if (panel != null)
+				if (panel != null && !inOtherWindow(panel, window))
 					panel.refreshVisibleTransientValues(id);
 			}
 		};
@@ -236,6 +239,13 @@ public final class SwingRibbonFactory {
 		} else {
 			javax.swing.SwingUtilities.invokeLater(refresh);
 		}
+	}
+
+	private static boolean inOtherWindow(java.awt.Component control, java.awt.Window window) {
+		java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(control);
+		if (window == null || owner == null) return false;
+		while (owner != window && owner.getOwner() != null) owner = owner.getOwner(); // an open ribbon group
+		return owner != window;
 	}
 
 	/** A fresh shell-owned Undo/Redo menu using this window's current history source, never a borrowed ribbon popup. */
