@@ -27,7 +27,7 @@ records why.
 ## Keyboard shortcuts
 
 Global shortcuts are registered in one place: the document root pane, through
-`GraphicManager.applyMicrosoftShortcuts` (`putCtrlAccel` / `putShortcut`). A
+`DocumentShortcuts.install` (`putCtrlAccel` / `putShortcut`). A
 second registration on `SpreadSheet`, by `KeyListener` or by a component
 `InputMap`, makes the command fire twice. Bind each `KeyStroke` to one action;
 the last binding silently wins. An active cell editor may own only its

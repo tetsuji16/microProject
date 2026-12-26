@@ -47,7 +47,7 @@ class UiInputArchitectureTest {
 	 */
 	private static final List<String> DOCUMENTED_INPUT_OWNERS = List.of(
 		"input/PopupTriggerController.java",
-		"frame/GraphicManager.java",
+		"frame/DocumentShortcuts.java",
 		"ribbon/ModernRibbonPanel.java",
 		"dialog/AbstractDialog.java",
 		"util/PopupDialogSupport.java",
@@ -77,7 +77,7 @@ class UiInputArchitectureTest {
 	@Test
 	void productionUiHasNoKeyListenerInputPath() throws Exception {
 		assertEquals(List.of(), sourcesMatching("\\b(addKeyListener|KeyAdapter|implements\\s+KeyListener)\\b"),
-			"use InputMap/ActionMap (applyMicrosoftShortcuts or editor-local bindings) instead of a KeyListener");
+			"use InputMap/ActionMap (DocumentShortcuts or editor-local bindings) instead of a KeyListener");
 	}
 
 	/** #414: one wheel owner per synchronized view, with symmetric registration in ScrollPaneSynchronizer. */

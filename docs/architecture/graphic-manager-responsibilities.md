@@ -1,0 +1,53 @@
+# GraphicManager responsibilities
+
+`com.microproject.ui.frame.GraphicManager` coordinates one application window.
+This inventory fixes what the class owns, so that splitting it (#738) moves each
+responsibility to one named owner instead of spreading it further. The sibling
+inventory for a single document is `document-frame-responsibilities.md`.
+
+Every method, nested class and field belongs to exactly one row. Counts and line
+numbers are from the branch of #3454: 495 methods and nested classes (6,430
+lines) and 65 fields in a file of 7,477 lines. "Members" does not count fields.
+
+| # | Responsibility | Main symbols | State | Members | Lines | Destination, or reason to stay |
+|---|---|---|---|---|---|---|
+| 1 | Menu and ribbon actions | `addHandlers`, the nested `*Action` classes, recent reports, view bar | `actionsMap`, `resourceAction`, `RESOURCE_GRAPH_TYPES`, `TASK_ROUTED_COMMANDS`, `REPORT_ACTION_IDS`, `recentReportActions`, `viewBarVisibility`, `viewBarListener`, `afterSaveNewProject`, undo/redo and picker IDs | 167 | 2,278 | Move by command family (file, task, view, CCPM, resource pool) to action classes registered by `addHandlers`. Last, because the actions call rows 2–15. |
+| 2 | Filter, group, sort and highlight | `TransformDropDownSource`, `SortOrderAction`, `showTransformChooser`, `taskSortSpec` | `RIBBON_FILTER_ID`, `RIBBON_GROUP_ID`, `RIBBON_HIGHLIGHT_ID`, font IDs and sizes | 9 | 470 | Move to a `ViewTransformCommands` class. It reads the active view only. |
+| 3 | Chart and sheet format commands | `ganttFormatAction`, `calendarCommand`, `register*FormatActions`, `usageDetailAction` | none | 26 | 448 | Move to one registrar for each view family. |
+| 4 | Ribbon and command state | `setButtonState`, `syncGanttViewRibbonState`, `setZoomButtons`, `updateSaveActionAvailability`, `getMenuManager` | `menuManager`, `resourceType`, `taskType`, `USAGE_DETAIL_ACTIONS` | 20 | 451 | Move to a `RibbonStateSynchronizer` that receives the active document. |
+| 5 | Window and frame registry | `getInstance`, `setCurrentFrame`, `addProjectFrame`, `getFrameForProject`, `namedFrame*`, `getActive*View` | `MANAGER_REGISTRY`, `documentGeneration`, `frameManager`, `container`, `frame`, `cleanedUp`, `jobQueue`, `projectFactory`, `logger`, `UI_DEBUG_PROPERTY` | 59 | 431 | **Stays.** This is the job of the class. Lookups already go through `GraphicManagerRegistry` and `FrameManager`. |
+| 6 | Create and open documents | `doNewProjectDialog2`, `createProjectFromTemplate`, `loadLocalDocument`, `openLocalProject*`, `offerRecoveryAtStartup` | `desktopProjectOpens`, `recentProjectStore`, `autoRecoveryManager`, `project_suffix_count`, `doingOpenDialog`, `fileName` | 32 | 357 | Move to a document lifecycle coordinator over `ProjectLoadWorkflow` (#2283). |
+| 7 | Linked subprojects | `refreshLinkedSubproject*`, `relinkMissingSubproject`, `insertSubproject`, `CreateSubprojectEdit` | none | 22 | 354 | Move to a `LinkedSubprojectCommands` class. |
+| 8 | Dialog and chooser launchers | `editCalendarOptions`, `showTimescaleChooser`, `showLayoutChooser`, `doFind`, `applyZoom` | none | 30 | 254 | Move with the command family that opens each dialog (rows 2 and 3). |
+| 9 | Start, rebuild and quit | `initView`, `finishInitialization`, `requestQuit`, `QuitAttempt`, `restartApplication` | `initialized`, `startupInitializationInProgress`, `initializationMonitor`, `ACTIVE_EXITS`, `applicationRestartCoordinator` | 20 | 251 | Move the quit sequence to an `ApplicationQuitCoordinator`. Start stays until then. |
+| 10 | Collaboration and external file changes | `initializeCollaboration`, `refreshProjectFromExternalFile` | none | 7 | 192 | Move to a coordinator next to `CollaborationHelper`. |
+| 11 | Save | `saveLocalDocument`, `saveLocalProject`, `saveAsInFolder`, `finishDrawingTexts` | none | 10 | 166 | Move with row 6. `ProjectDocumentWorkflow` already owns the write. |
+| 12 | Close | `closeProjectFrame`, `closeDocumentWindow`, `closeProjectArtifacts` | `closeView`, `retainingProjectArtifactsDuringFrameCleanup`, `projectArtifactLifecycleCoordinator` | 6 | 87 | Move with row 6. |
+| 13 | Command results | `dispatchTaskCommand`, `publishTaskCommandOutcome`, `recordRibbonCommandResult`, `before*Route` | `lastRibbonCommandResult` | 29 | 154 | **Stays** until row 1 moves: the actions and the GUI tests read one result record here. |
+| 14 | Progress lines | `showProgressLinesDialog`, `applyProgressLineSettings` | none | 9 | 151 | Move to a `ProgressLineCommands` class. |
+| 15 | Information and assignment dialogs | `executeInformation`, `showTaskInformationForSelection`, assignment dialog filter | the four dialog coordinators, `assignmentDialogTransformerInitializationClosure` | 16 | 146 | Mostly moved: `InformationSelectionResolver` and the dialog coordinators own the logic. The delegating methods stay. |
+| 16 | Look and preferences | `getLafManager`, `getColorThemes`, `getPreferences` | `lafManager`, `badLAF`, `preferences`, `colorThemes` | 13 | 96 | **Stays.** Thin delegation to `LafManager` and `GlobalPreferences`. |
+| 17 | Selection and model events | `selectionChanged`, `objectChanged`, `addHistory` | `lastNode`, `history` | 7 | 66 | **Stays.** This is the event bridge to the frames. |
+| 18 | Workspace save and restore | `createWorkspace`, `restoreWorkspace`, nested `Workspace` | `workspaceRoot` | 6 | 38 | **Stays.** `Workspace` is a persisted class name: never move the nested class. |
+| 19 | Print | `print`, `printPreview`, `savePDF` | none | 3 | 17 | **Stays.** Delegates to `PrintDocumentFactory`. |
+| 20 | Document shortcuts | `installDocumentShortcuts`, `applyMicrosoftShortcuts`, `shortcutMenuAction`, `isCleanedUp` | none | 4 | 23 | **Moved** to `DocumentShortcuts` (#3454). These four are its entry points and accessors. |
+
+## File size
+
+| Change | Before | After |
+|---|---|---|
+| Document shortcuts to `DocumentShortcuts` (#3454) | 7,899 | 7,477 |
+
+Add a row for every unit that moves. If the file grows, write the reason here.
+
+## Split order
+
+Each unit is one behavior-preserving pull request. Move the code first and keep
+the existing entry points as delegation, then change the callers.
+
+1. Quit sequence (row 9), progress lines (row 14) and linked subprojects (row 7): self-contained.
+2. Create, open, save and close (rows 6, 11 and 12), together with #2283.
+3. Ribbon state (row 4), filter commands (row 2) and format commands (row 3).
+4. Actions (row 1), one command family at a time.
+
+New behavior goes to the destination class, not to `GraphicManager`.

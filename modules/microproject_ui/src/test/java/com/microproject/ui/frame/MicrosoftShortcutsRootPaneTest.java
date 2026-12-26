@@ -507,8 +507,8 @@ class MicrosoftShortcutsRootPaneTest {
 					return null;
 				});
 
-		assertFalse(GraphicManager.supportsGanttKeypadZoom(nonGanttView));
-		assertFalse(GraphicManager.supportsGanttKeypadZoom(null));
+		assertFalse(DocumentShortcuts.supportsGanttKeypadZoom(nonGanttView));
+		assertFalse(DocumentShortcuts.supportsGanttKeypadZoom(null));
 		assertFalse(nonGanttViewCalled.get(), "a non-Gantt active view must be left untouched");
 	}
 
@@ -806,11 +806,11 @@ class MicrosoftShortcutsRootPaneTest {
 				var time = view.getTimeSpreadSheet();
 				assertNotNull(left);
 				assertNotNull(time);
-				assertSame(left, GraphicManager.selectionShortcutSheet(fixture.frame, left));
-				assertSame(time, GraphicManager.selectionShortcutSheet(fixture.frame, time));
-				assertNull(GraphicManager.selectionShortcutSheet(fixture.frame, new javax.swing.JTextField()));
+				assertSame(left, DocumentShortcuts.selectionShortcutSheet(fixture.frame, left));
+				assertSame(time, DocumentShortcuts.selectionShortcutSheet(fixture.frame, time));
+				assertNull(DocumentShortcuts.selectionShortcutSheet(fixture.frame, new javax.swing.JTextField()));
 				var unrelated = new SpreadSheet();
-				assertNull(GraphicManager.selectionShortcutSheet(fixture.frame, unrelated));
+				assertNull(DocumentShortcuts.selectionShortcutSheet(fixture.frame, unrelated));
 			});
 		}
 	}
