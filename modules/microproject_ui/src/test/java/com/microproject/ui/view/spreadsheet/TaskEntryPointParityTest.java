@@ -122,7 +122,7 @@ class TaskEntryPointParityTest {
 					List<String> accepted = new ArrayList<>(List.of("A", "B", "C"));
 					accepted.add(typedName.trim());
 					filter.setAcceptedValues(accepted, false, false);
-					transform.setHiddenFilter(filter);
+					transform.setColumnFilter(filter);
 				}
 			});
 		SpreadSheet sheet = new SpreadSheet();

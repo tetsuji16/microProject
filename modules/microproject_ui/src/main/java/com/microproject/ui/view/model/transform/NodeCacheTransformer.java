@@ -158,7 +158,8 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         NodeFilter hiddenFilter=transformer.getHiddenFilter();
         if (hiddenFilter instanceof BaseFilter && !((BaseFilter)hiddenFilter).isActive()) hiddenFilter=null; //to avoid useless filtering in case of BaseFilter
         NodeFilter userFilter=(transformer.isNoneFilter())?null:transformer.getUserFilter();
-        boolean filtering=hiddenFilter!=null||userFilter!=null;
+        NodeFilter columnFilter=transformer.getColumnFilter();
+        boolean filtering=hiddenFilter!=null||columnFilter!=null||userFilter!=null;
         Set<GraphicNode> hiddenFilteredSummaries = new HashSet<>();
 
         NodeSorter sorter1=transformer.getHiddenSorter();
@@ -195,8 +196,8 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
             if (!gnode.isVoid()){
 	            current=(composition==null)?gnode.getNode():composition.evaluate(gnode.getNode());
 	            alreadyExcluded=false;
-	             if (hiddenFilter!=null){
-	                 if(!hiddenFilter.test(current)){
+	             if (hiddenFilter!=null||columnFilter!=null){
+	                 if(hiddenFilter!=null&&!hiddenFilter.test(current) || columnFilter!=null&&!columnFilter.test(current)){
 	                    if (!gnode.isSummary() || !preserveHierarchy){
 	                    	i.remove();
 		                    continue;

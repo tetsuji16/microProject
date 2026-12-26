@@ -286,6 +286,17 @@ public class ViewTransformer{
         }
         fireTransformerChanged(this);
     }
+
+    /** The values chosen in the menu of a column header. They narrow the rows that the filters of the view keep. */
+    private NodeFilter columnFilter;
+
+    public NodeFilter getColumnFilter() {
+        return columnFilter;
+    }
+    public void setColumnFilter(NodeFilter columnFilter) {
+        this.columnFilter = columnFilter;
+        fireTransformerChanged(this);
+    }
     public NodeGrouper getHiddenGrouper() {
         if (hiddenGrouperIdDirty){
         	hiddenGrouper=(NodeGrouper)getTransform("hidden_groupers",hiddenGrouperId);
@@ -355,6 +366,7 @@ public class ViewTransformer{
 
     /** Shows the rows that another view of the same document shows, in the same order and without asking again. */
     public void showLike(ViewTransformer other) {
+        columnFilter = other.columnFilter;
         userFilterId = other.userFilterId;
         userFilter = other.getUserFilter();
         userFilterIdDirty = false;

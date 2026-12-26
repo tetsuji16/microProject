@@ -22,6 +22,7 @@ import java.util.logging.Logger;
 
 import javax.swing.JPanel;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.ribbon.CommandId;
@@ -31,6 +32,13 @@ import sun.misc.Unsafe;
 
 /** Contract matrix proving presentation routes converge on one frame route. */
 class CommandRouteMatrixTest {
+	/** A manager that stays registered hands its unfinished frame to the tests that run later in this JVM. */
+	@AfterEach
+	void forgetTheManagers() {
+		GraphicManagerRegistry registry = GraphicManagerRegistry.getInstance();
+		registry.snapshot().forEach(registry::remove);
+	}
+
 	@Test
 	void commandResultDiagnosticsIncludeSelectionAndActiveView() throws Exception {
 		Logger logger = Logger.getLogger(GraphicManager.class.getName());

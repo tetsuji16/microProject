@@ -85,7 +85,7 @@ class SheetFillViewIndexTest {
 					else if (layout == Layout.FILTERED) {
 						ColumnValueFilter filter = new ColumnValueFilter(nameField);
 						filter.setAcceptedValues(List.of("A", "B", "C"), false, false);
-						view.setHiddenFilter(filter);
+						view.setColumnFilter(filter);
 					}
 				});
 			SpreadSheet sheet = new SpreadSheet();
