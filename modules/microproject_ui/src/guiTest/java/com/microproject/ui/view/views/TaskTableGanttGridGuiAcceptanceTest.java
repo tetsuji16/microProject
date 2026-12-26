@@ -2966,7 +2966,10 @@ class TaskTableGanttGridGuiAcceptanceTest {
 				frame = fixtureFrame;
 				FixtureGraphicManager manager = fixtureFrame.manager;
 				popupGraphicManager = manager;
-				DocumentFrame document = new DocumentFrame(manager, fixture.project, "task-table-column-popup-test");
+				DocumentFrame document = new DocumentFrame(manager, fixture.project, "task-table-column-popup-test") {
+					// The fixture mounts its own table outside DocumentFrame's normal view hierarchy.
+					@Override public SpreadSheet getActiveSpreadSheet() { return fixture.sheet; }
+				};
 				document.setActive(true);
 				manager.setDocumentFrame(document);
 				GuiAcceptanceShortcutInstaller.install(manager, fixtureFrame);
@@ -3275,9 +3278,16 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		var bytes = new ByteArrayOutputStream();
 		assertTrue(new MpoFileImporter().saveProject(project,bytes));
 		var reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes.toByteArray()));
-		assertEquals(0L,reopened.findByUniqueId(task.getUniqueId()).getConstraintDate());
-		assertEquals(editedStart,reopened.findByUniqueId(task.getUniqueId()).getStart());
-		assertEquals(editedSuccessorStart,reopened.findByUniqueId(successor.getUniqueId()).getStart());
+		var tasks = reopened.getTaskOutlineIterator();
+		var savedTask = tasks.next();
+		var savedSuccessor = tasks.next();
+		assertFalse(tasks.hasNext());
+		assertEquals(task.getName(), savedTask.getName());
+		assertEquals(successor.getName(), savedSuccessor.getName());
+		assertEquals(com.microproject.schedule.ConstraintType.Kind.ASAP, savedTask.getConstraintTypeKind());
+		assertEquals(0L, savedTask.getConstraintDate());
+		assertEquals(editedStart, savedTask.getStart());
+		assertEquals(editedSuccessorStart, savedSuccessor.getStart());
 	}
 
 	private static void assertConstraintBarHit(Fixture fixture, GraphicNode node, long start, long end) throws Exception {
