@@ -5078,17 +5078,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (fileName==null) {
 			return projectFactory.createProject() != null;
 		} else {
-			Exception preflightFailure = ProjectLoadWorkflow.preflightStandaloneFile(fileName);
-			if (preflightFailure != null) {
-				String message = ProjectFactory.projectLoadFailureMessage(fileName, preflightFailure);
+			var preparation = ProjectLoadWorkflow.prepareStandaloneOpen(fileName, requestedIdentity,
+					explicitFileChooserOpen, this::getCollaborationUserKey,
+					(path, identity) -> SessionFactory.getInstance().getLocalSession().registerProjectFile(path, identity));
+			if (preparation instanceof ProjectLoadWorkflow.Rejected rejected) {
+				String message = ProjectFactory.projectLoadFailureMessage(fileName, rejected.cause());
 				SwingUtilities.invokeLater(() -> Alert.error(message));
 				return false;
 			}
 
-			LoadOptions opt=ProjectLoadWorkflow.prepareLoadOptions(fileName, true, getCollaborationUserKey());
-			opt.setRequestedFileIdentity(requestedIdentity);
-			opt.setExplicitFileChooserOpen(explicitFileChooserOpen);
-			opt.setId(SessionFactory.getInstance().getLocalSession().registerProjectFile(fileName, requestedIdentity));
+			LoadOptions opt = ((ProjectLoadWorkflow.Prepared) preparation).options();
 			opt.setEndSwingClosure(new Consumer<Object>() { public void accept(Object arg0) {
 					Runnable completion = () -> {
 						// Some loads intentionally survive a project-frame switch, but no

@@ -30,12 +30,15 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
+import java.util.function.ToLongBiFunction;
 import java.util.zip.ZipFile;
 
 import com.microproject.collaboration.CollaborationMetadataStore;
 import com.microproject.port.ProjectInspectionProvider;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
+import com.microproject.util.OpenProjectFileIdentity;
 
 public final class ProjectLoadWorkflow {
 	private ProjectLoadWorkflow() {
@@ -44,6 +47,24 @@ public final class ProjectLoadWorkflow {
 	public static ProjectInspectionProvider inspection() {
 		return ServiceLoader.load(ProjectInspectionProvider.class).findFirst()
 			.orElseThrow(() -> new IllegalStateException("Missing project inspection provider"));
+	}
+
+	public sealed interface OpenPreparation permits Prepared, Rejected { }
+	public record Prepared(LoadOptions options) implements OpenPreparation { }
+	public record Rejected(Exception cause) implements OpenPreparation { }
+
+	public static OpenPreparation prepareStandaloneOpen(String fileName, OpenProjectFileIdentity identity,
+			boolean explicitFileChooserOpen, Supplier<String> userKey,
+			ToLongBiFunction<String, OpenProjectFileIdentity> register) {
+		Exception failure = preflightStandaloneFile(fileName);
+		if (failure != null)
+			return new Rejected(failure);
+
+		LoadOptions options = prepareLoadOptions(fileName, userKey.get());
+		options.setRequestedFileIdentity(identity);
+		options.setExplicitFileChooserOpen(explicitFileChooserOpen);
+		options.setId(register.applyAsLong(fileName, identity));
+		return new Prepared(options);
 	}
 
 	public static LoadOptions prepareRecoveryLoad(Path snapshot, String userKey) {
