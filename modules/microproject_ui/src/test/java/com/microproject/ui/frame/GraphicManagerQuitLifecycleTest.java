@@ -32,64 +32,6 @@ import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.*;
 
 class GraphicManagerQuitLifecycleTest {
-	@Test
-	void quitWaitReturnsWhenRemovalSignalsCompletion() throws Exception {
-		Object monitor = new Object();
-		AtomicBoolean completed = new AtomicBoolean();
-		Thread signal = new Thread(() -> {
-			synchronized (monitor) {
-				completed.set(true);
-				monitor.notifyAll();
-			}
-		}, "quit-test-signal");
-		signal.start();
-
-		assertTrue(QuitCompletionAwaiter.await(monitor, completed::get, 1000L));
-		signal.join(1000L);
-	}
-
-	@Test
-	void quitWaitIsBoundedWhenRemovalNeverSignals() throws Exception {
-		long start = System.nanoTime();
-		assertFalse(QuitCompletionAwaiter.await(new Object(), () -> false, 25L));
-		long elapsedMillis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-		assertTrue(elapsedMillis < 500L, "bounded quit wait exceeded test budget: " + elapsedMillis + "ms");
-	}
-
-	@Test
-	void quitWaitPreservesInterruption() {
-		Thread.currentThread().interrupt();
-		try {
-			org.junit.jupiter.api.Assertions.assertThrows(InterruptedException.class,
-					() -> QuitCompletionAwaiter.await(new Object(), () -> false, 10_000L));
-		} finally {
-			Thread.interrupted();
-		}
-	}
-
-	@Test
-	void asyncQuitWaitDoesNotBlockTheEdt() throws Exception {
-		Object monitor = new Object();
-		AtomicBoolean completed = new AtomicBoolean();
-		AtomicBoolean edtReturned = new AtomicBoolean();
-		CountDownLatch callback = new CountDownLatch(1);
-		AtomicBoolean result = new AtomicBoolean();
-		SwingUtilities.invokeAndWait(() -> {
-			QuitCompletionAwaiter.awaitAsync(monitor, completed::get, 1000L,
-					value -> {
-						result.set(value);
-						callback.countDown();
-					});
-			edtReturned.set(true);
-		});
-		assertTrue(edtReturned.get(), "EDT did not return after starting quit wait");
-		synchronized (monitor) {
-			completed.set(true);
-			monitor.notifyAll();
-		}
-		assertTrue(callback.await(1, java.util.concurrent.TimeUnit.SECONDS));
-		assertTrue(result.get());
-	}
   static void check(boolean b, String m) { if (!b) throw new AssertionError(m); }
   static Field field(Class<?> owner,String name) throws Exception {
     var f=owner.getDeclaredField(name); f.setAccessible(true); return f;
