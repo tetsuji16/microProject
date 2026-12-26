@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -16,8 +17,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.FutureTask;
 
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -47,6 +50,7 @@ class GraphicManagerLinkedChildSaveTest {
 		assertTrue(save(child), "XML child must be saved without the generic job");
 		assertTrue(Files.size(file) > 0);
 		assertFalse(child.needsSaving());
+		assertReloaded(child, file);
 	}
 
 	@Test
@@ -56,6 +60,36 @@ class GraphicManagerLinkedChildSaveTest {
 		assertTrue(save(child));
 		assertTrue(Files.size(file) > 0);
 		assertFalse(child.needsSaving());
+		assertReloaded(child, file);
+	}
+
+	@Test
+	void refusedTargetsAndWriteFailuresRetainTheEdit(@TempDir Path directory) throws Exception {
+		for (String name : new String[] { "child.mpp", "child.xlsx", "child.pod" }) {
+			Path file = Files.writeString(directory.resolve(name), "original");
+			Project child = dirtyProject(file);
+			assertFalse(save(child));
+			assertTrue(child.needsSaving());
+			assertEquals("original", Files.readString(file));
+		}
+		Project blank = dirtyProject(Path.of(""));
+		assertFalse(save(blank));
+		assertTrue(blank.needsSaving());
+
+		Path parent = Files.writeString(directory.resolve("not-a-directory"), "original");
+		Project blocked = dirtyProject(parent.resolve("child.mpo"));
+		assertFalse(save(blocked));
+		assertTrue(blocked.needsSaving());
+		assertEquals("original", Files.readString(parent));
+	}
+
+	private static void assertReloaded(Project child, Path file) {
+		var loaded = new ProjectPortCoordinator().importProject(ProjectFilePolicies.resolveLoadImporter(file.toString()), file);
+		assertTrue(loaded.succeeded(), () -> loaded.diagnostics().toString());
+		var expected = child.getTaskOutlineIterator().next();
+		var actual = loaded.value().getTaskOutlineIterator().next();
+		assertEquals(expected.getUniqueId(), actual.getUniqueId());
+		assertEquals(expected.getName(), actual.getName());
 	}
 
 	/** the file is the last good state when a failed edit could not be taken back. */
@@ -93,7 +127,11 @@ class GraphicManagerLinkedChildSaveTest {
 		try {
 			Method method = GraphicManager.class.getDeclaredMethod("saveLinkedSubproject", Project.class);
 			method.setAccessible(true);
-			return assertTimeoutPreemptively(Duration.ofSeconds(30), () -> (boolean) method.invoke(manager, child));
+			return assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+				var result = new FutureTask<Boolean>(() -> (boolean) method.invoke(manager, child));
+				SwingUtilities.invokeAndWait(result);
+				return result.get();
+			});
 		} finally {
 			manager.cleanUp();
 		}

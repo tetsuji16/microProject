@@ -24,16 +24,41 @@
 package com.microproject.application;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Consumer;
 
 
 import com.microproject.collaboration.CollaborationSession;
 import com.microproject.model.task.Project;
+import com.microproject.port.PortDiagnostic;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SaveOptions;
 
 public final class ProjectDocumentWorkflow {
+	public enum LinkedSaveStatus { NO_FILE, CONTENT_UNCERTAIN, NEEDS_SAVE_AS, FAILED, SAVED }
+
+	public record LinkedSaveResult(LinkedSaveStatus status, List<PortDiagnostic> diagnostics) {
+		public LinkedSaveResult {
+			diagnostics = List.copyOf(diagnostics);
+		}
+	}
+
+	/** Refresh runs on the EDT. A synchronous save job waiting for Swing callbacks would deadlock. */
+	public static LinkedSaveResult saveLinkedInPlace(Project child, ProjectPortCoordinator coordinator) {
+		String fileName = child.getFileName();
+		if (fileName == null || fileName.isBlank())
+			return new LinkedSaveResult(LinkedSaveStatus.NO_FILE, List.of());
+		if (child.isContentUncertain())
+			return new LinkedSaveResult(LinkedSaveStatus.CONTENT_UNCERTAIN, List.of());
+		if (ProjectFilePolicies.requiresSaveAs(fileName))
+			return new LinkedSaveResult(LinkedSaveStatus.NEEDS_SAVE_AS, List.of());
+
+		var result = coordinator.saveProject(ProjectFilePolicies.resolveSaveImporter(fileName), child, Path.of(fileName));
+		return new LinkedSaveResult(result.succeeded() ? LinkedSaveStatus.SAVED : LinkedSaveStatus.FAILED,
+				result.diagnostics());
+	}
+
 	public static SaveOptions prepareRecoverySave(Path snapshot) {
 		SaveOptions options = new SaveOptions();
 		options.setLocal(true);

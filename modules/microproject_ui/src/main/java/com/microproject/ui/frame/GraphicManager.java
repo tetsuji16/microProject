@@ -665,33 +665,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	private boolean saveLinkedSubproject(Project child) {
-		String fileName = child.getFileName();
-		if (fileName == null || fileName.isBlank()) {
-			Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
-			return false;
+		var result = ProjectDocumentWorkflow.saveLinkedInPlace(child, new ProjectPortCoordinator());
+		switch (result.status()) {
+			case NO_FILE -> Alert.warn(Messages.getString("Message.linkedNoFileToSave"));
+			case CONTENT_UNCERTAIN -> Alert.warn(Messages.format("Message.contentUncertain", child.getName()));
+			case NEEDS_SAVE_AS -> Alert.warn(Messages.getString("Message.linkedSaveNeedsMpo"));
+			case FAILED -> {
+				logger.warning("Unable to save linked project: " + result.diagnostics());
+				Alert.warn(Messages.getString("Message.linkedSaveFailed"));
+			}
+			case SAVED -> { return true; }
 		}
-		if (child.isContentUncertain()) {
-			Alert.warn(Messages.format("Message.contentUncertain", child.getName()));
-			return false;
-		}
-		// Refresh is initiated on the EDT.  The generic synchronous save job
-		// waits for Swing callbacks and therefore deadlocks here, so no child is
-		// saved through it.  Writable formats (MPO, MSPDI XML) are written directly
-		// through the port, which schedules no nested Swing job.  Formats that
-		// cannot be saved in place (POD, MPP, workbook exports) are reachable here
-		// because such a child can be edited while open; refuse rather than hang.
-		if (ProjectFilePolicies.requiresSaveAs(fileName)) {
-			Alert.warn(Messages.getString("Message.linkedSaveNeedsMpo"));
-			return false;
-		}
-		var result = new ProjectPortCoordinator().saveProject(
-				ProjectFilePolicies.resolveSaveImporter(fileName), child, Path.of(fileName));
-		if (!result.succeeded()) {
-			logger.warning("Unable to save linked project: " + result.diagnostics());
-			Alert.warn(Messages.getString("Message.linkedSaveFailed"));
-			return false;
-		}
-		return true;
+		return false;
 	}
 
 	/** Replaces the complete child model, rather than merging fields, after an explicit Discard. */
@@ -5485,9 +5470,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		finishDrawingTexts();
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
-		boolean chooseSaveAs = saveAs || project.isContentUncertain() || com.microproject.application.ProjectFilePolicies.requiresSaveAs(fileName);
+		boolean chooseSaveAs = ProjectFilePolicies.requiresSaveAs(project, saveAs);
 		if (chooseSaveAs) {
-			String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(
+			String suggested = ProjectFilePolicies.defaultSaveAsFileName(
 				fileName == null ? project.getGuessedFileName() : fileName);
 			suggested = saveAsInFolder(suggested, initialFolder);
 			fileName = chooseDocumentSaveFile(origin, suggested);
@@ -5545,9 +5530,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Project project = frame == null ? null : frame.getProject();
 		if (project == null || !project.isMaster() || projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		boolean wasRegistered = projectFactory.findFromId(project.getUniqueId()) == project;
-		String suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
+		String suggested = ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
 		if (suggested == null || suggested.isBlank()) suggested = project.getGuessedFileName();
-		suggested = com.microproject.application.ProjectFilePolicies.defaultSaveAsFileName(suggested);
+		suggested = ProjectFilePolicies.defaultSaveAsFileName(suggested);
 		if (suggested == null || suggested.isBlank()) suggested = "master.mpo";
 		if (!suggested.toLowerCase(java.util.Locale.ROOT).endsWith(".mpo")) suggested += ".mpo";
 		String selected = chooseDocumentSaveFile(frame, suggested);

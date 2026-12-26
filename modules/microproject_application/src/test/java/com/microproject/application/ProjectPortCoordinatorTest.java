@@ -64,6 +64,34 @@ class ProjectPortCoordinatorTest {
 			new ExportPort.ExportRequest(xml, true), new ExportPort.ExportRequest(workbook)), delegated);
 	}
 
+	@Test
+	void linkedSaveDispatchesEachWritableTargetExactlyOnce(@TempDir Path temp) {
+		List<ExportPort.ExportRequest> delegated = new ArrayList<>();
+		var coordinator = coordinator(delegated);
+		Project child = project();
+		for (String name : List.of("child.mpo", "child.xml")) {
+			Path target = temp.resolve(name);
+			child.setFileName(target.toString());
+			assertEquals(ProjectDocumentWorkflow.LinkedSaveStatus.SAVED,
+					ProjectDocumentWorkflow.saveLinkedInPlace(child, coordinator).status());
+			assertEquals(List.of(new ExportPort.ExportRequest(target, true)), delegated);
+			delegated.clear();
+		}
+		child.setFileName(null);
+		assertEquals(ProjectDocumentWorkflow.LinkedSaveStatus.NO_FILE,
+				ProjectDocumentWorkflow.saveLinkedInPlace(child, coordinator).status());
+		for (String name : List.of("child.pod", "child.mpp", "child.xlsx")) {
+			child.setFileName(temp.resolve(name).toString());
+			assertEquals(ProjectDocumentWorkflow.LinkedSaveStatus.NEEDS_SAVE_AS,
+					ProjectDocumentWorkflow.saveLinkedInPlace(child, coordinator).status());
+		}
+		assertTrue(delegated.isEmpty());
+		child.setFileName(temp.resolve("child.mpo").toString());
+		var failed = ProjectDocumentWorkflow.saveLinkedInPlace(child, new ProjectPortCoordinator(new PortRegistry()));
+		assertEquals(ProjectDocumentWorkflow.LinkedSaveStatus.FAILED, failed.status());
+		assertEquals("EXPORT_PROVIDER_MISSING", failed.diagnostics().getFirst().code());
+	}
+
 	private static Project project() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		return Project.createProject(ResourcePool.createRourcePool("Coordinator test", undo), undo);

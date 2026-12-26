@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.application;
 
+import com.microproject.model.task.Project;
 import com.microproject.session.FileHelper;
 import com.microproject.session.LoadOptions;
 import com.microproject.session.LocalSession;
@@ -42,6 +43,10 @@ public final class ProjectFilePolicies {
 	 */
 	public static boolean requiresSaveAs(String fileName) {
 		return FileHelper.requiresSaveAs(fileName);
+	}
+
+	public static boolean requiresSaveAs(Project project, boolean requested) {
+		return requested || project.isContentUncertain() || requiresSaveAs(project.getFileName());
 	}
 
 	/** Gives imports a native MPO target while retaining their source path until save succeeds. */
