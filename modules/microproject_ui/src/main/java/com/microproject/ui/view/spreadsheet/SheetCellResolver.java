@@ -209,7 +209,7 @@ public final class SheetCellResolver implements SheetCellAccess {
 				return false;
 			// This exact task was selected before the filter changed. The node writer still uses
 			// the field checks and TaskCommandGateway, but does not require a visible row.
-			return reportFillWrite(() -> model.writeFillValueForTask(cell.node(), cell.field(), value));
+			return reportFillWrite(() -> model.writeEditableValueForNode(cell.node(), cell.field(), value));
 		}
 		// Other row kinds retain their ordinary visible-row dispatch, including blank row creation.
 		Cell now = current(cell);

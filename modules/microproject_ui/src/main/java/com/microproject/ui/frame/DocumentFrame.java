@@ -162,6 +162,33 @@ public class DocumentFrame extends NamedFrame implements
 	private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(DocumentFrame.class.getName());
 	protected MainView mainView;
 	private JSplitPane taskInspectorSplit;
+	private InformationPane informationPane;
+
+	void toggleInformationPane() {
+		if (informationPane == null) informationPane = new InformationPane(this);
+		if (informationPane.open()) {
+			if (!finishInformationEdit()) return;
+			informationPane.detach(taskInspectorSplit);
+			if (getTopSpreadSheet() != null) getTopSpreadSheet().requestFocusInWindow();
+		} else {
+			informationPane.showIn(taskInspectorSplit);
+		}
+		taskInspectorSplit.revalidate();
+		taskInspectorSplit.repaint();
+	}
+
+	boolean finishInformationEdit() {
+		return informationPane == null || informationPane.finish();
+	}
+
+	boolean hasInformationDraft() {
+		return informationPane != null && informationPane.dirty();
+	}
+
+	void refreshInformationPane() {
+		if (informationPane != null) informationPane.queueRefresh();
+	}
+
 	private TaskInspectorPanel taskInspectorPanel;
 	protected final DocumentStatusBar statusBar = new DocumentStatusBar();
 	private final List<Runnable> viewChangeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -328,6 +355,7 @@ public class DocumentFrame extends NamedFrame implements
 
 	/** Recounts after a top view switch, which emits no selection event of its own. */
 	void refreshStatusBarSelection() {
+		refreshInformationPane();
 		SpreadSheet sheet = getTopSpreadSheet();
 		statusBar.showSelection(sheet == null ? List.of() : sheet.getSelectedNodes(), activeTopView);
 	}
@@ -1695,6 +1723,7 @@ public class DocumentFrame extends NamedFrame implements
 	 * window
 	 */
 	public void selectionChanged(SelectionNodeEvent e) {
+		refreshInformationPane();
 		taskTextFormat.applyFormatPainterToSelection(e);
 		lastSelectionEvent=e;
 		syncTaskStateToggles();
@@ -2238,6 +2267,7 @@ public class DocumentFrame extends NamedFrame implements
 		taskFormListenersRegistered = false;
 		resourceGraphFocus.detach();
 		timelineFocus.detach();
+		if (informationPane != null) informationPane.detach(taskInspectorSplit);
 		statusBar.disposeViewButtons();
 		if (viewBar != null) {
 			viewBar.dispose();
@@ -2360,8 +2390,12 @@ public class DocumentFrame extends NamedFrame implements
 			if (view instanceof ChartView chartView)
 				chartSelections.put(chartView, chartView.snapshotSelection());
 		}
+		if (!finishInformationEdit()) return;
+		boolean reopenInformation = informationPane != null && informationPane.open();
+		if (reopenInformation) informationPane.detach(taskInspectorSplit);
 		workspace = ws;
 		setMainView(false);
+		if (reopenInformation) informationPane.showIn(taskInspectorSplit);
 		if (project == null) {
 			ProjectFactory factory = ProjectFactory.getInstance();
 			project = ProjectLoadWorkflow.restoreWorkspaceProject(ws.projectId, factory::findFromId, factory::openProject);

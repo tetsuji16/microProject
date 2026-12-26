@@ -103,6 +103,10 @@ final class ApplicationQuitCoordinator {
 		}
 		ACTIVE_EXITS.put(manager.projectFactory, attempt); // Before any reentrant EDT modal prompt.
 		try {
+			if (!manager.finishInformationEdits()) {
+				finishQuitAttempt(attempt, false);
+				return;
+			}
 			Job operation = prepareQuitOperation(attempt);
 			if (!operation.getJobQueue().trySchedule(operation))
 				finishQuitAttempt(attempt, false);

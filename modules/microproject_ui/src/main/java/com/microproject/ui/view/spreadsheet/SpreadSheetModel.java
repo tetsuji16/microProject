@@ -241,7 +241,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 		writeForNode(node, field, toFieldValue(field, value));
 	}
 
-	boolean writeFillValueForTask(Node node, Field field, Object value) {
+	boolean writeEditableValueForNode(Node node, Field field, Object value) {
 		return isCellEditableForNode(node, field) && writeForNode(node, field, toFieldValue(field, value));
 	}
 
@@ -393,7 +393,7 @@ public class SpreadSheetModel extends CommonSpreadSheetModel implements OutlineM
 			&& isCellEditableForNode(getNodeInRow(row), getFieldInColumn(col));
 	}
 
-	private boolean isCellEditableForNode(Node node, Field field) {
+	boolean isCellEditableForNode(Node node, Field field) {
 		if (isReadOnly() || node == null || field == null || field.getLookupTypes() != null)
 			return false;
 		if (node instanceof ProjectSummaryRow && node.getImpl() instanceof Project project)

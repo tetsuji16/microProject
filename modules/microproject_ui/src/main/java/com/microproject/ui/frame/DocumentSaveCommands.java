@@ -44,7 +44,7 @@ final class DocumentSaveCommands {
 	void saveTo(String fileName,final boolean saveAs){
 		manager.addHistory("saveLocalDocument",new Object[]{fileName,saveAs});
 		final DocumentFrame frame = manager.getCurrentFrame();
-		if (frame == null) {
+		if (frame == null || !frame.finishInformationEdit()) {
 			return;
 		}
 		final Project project=frame.getProject();
@@ -138,6 +138,7 @@ final class DocumentSaveCommands {
 		DocumentFrame origin = manager.getCurrentFrame();
 		Project project = origin == null ? null : origin.getProject();
 		if (project == null || manager.projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		if (!origin.finishInformationEdit()) return false;
 		manager.finishDrawingTexts();
 		boolean wasRegistered = manager.projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();

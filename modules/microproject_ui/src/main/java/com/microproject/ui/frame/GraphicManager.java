@@ -504,6 +504,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	void setCurrentFrame(DocumentFrame frame, boolean requestNativeFocus){
 		if (frame instanceof DocumentFrame) {
 			DocumentFrame previousFrame = getCurrentFrame();
+			if (previousFrame != null && previousFrame != frame && !previousFrame.finishInformationEdit()) {
+				getFrameManager().activateFrame(previousFrame);
+				return;
+			}
 			if (previousFrame != frame)
 				documentGeneration.advance();
 
@@ -1515,6 +1519,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			executeExternalRibbonCommand("newProject", () -> {
 				DocumentFrame current = getCurrentFrame();
 				Project project = current == null ? null : current.getProject();
+				if (current != null && !current.finishInformationEdit()) return;
 				finishDrawingTexts();
 				if (project != null && project.needsSaving()) {
 					int choice = PopupDialogSupport.showConfirmDialog(getFrame(),
@@ -2750,7 +2755,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			setMeAsLastGraphicManager();
 			if (!isDocumentActive()) return;
 			DocumentFrame frame = getCurrentFrame();
+			if (!frame.finishInformationEdit()) return;
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
+			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();
 			GanttView ganttView = frame.getGanttView();
 			if (ganttView != null) {
@@ -4416,15 +4423,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return menuManager;
 	}
 
+	private static java.util.stream.Stream<DocumentFrame> liveDocumentFrames() {
+		return MANAGER_REGISTRY.snapshot().stream()
+			.filter(manager -> !manager.cleanedUp && manager.frameManager != null)
+			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
+	}
+
+	boolean finishInformationEdits() {
+		return liveDocumentFrames().allMatch(DocumentFrame::finishInformationEdit);
+	}
+
 	/**
 	 * Text still being typed into a chart drawing is part of its document, but is not in it yet and does not make
 	 * it dirty. Save, close and quit commit it before they look: a button or a dialog does not do so on its own.
 	 */
 	void finishDrawingTexts() {
-		for (GraphicManager manager : MANAGER_REGISTRY.snapshot())
-			if (!manager.cleanedUp && manager.frameManager != null)
-				for (DocumentFrame frame : manager.frameManager.getDocumentFrames())
-					frame.finishDrawingText();
+		liveDocumentFrames().forEach(DocumentFrame::finishDrawingText);
 	}
 
 	public void finishAnyOperations() {

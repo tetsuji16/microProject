@@ -32,7 +32,7 @@ final class DocumentCloseCommands {
 			SpreadSheet top = frame.getTopSpreadSheet();
 			var lowerView = frame.getActiveBottomView();
 			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
-			return (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
+			return frame.hasInformationDraft() || (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
 		}
 		@Override public WorkspaceSetting captureWorkspace(Project project) {
 			DocumentFrame frame = manager.getFrameForProject(project);
@@ -45,7 +45,13 @@ final class DocumentCloseCommands {
 	}
 
 	void close(Project project){
+		DocumentFrame frame = manager.getFrameForProject(project);
+		if (frame != null && !frame.finishInformationEdit()) return;
 		manager.finishDrawingTexts();
+		requestClose(project);
+	}
+
+	private void requestClose(Project project) {
 		manager.projectFactory.removeProject(project, true, true, true, closeView);
 	}
 
@@ -60,10 +66,11 @@ final class DocumentCloseCommands {
 		manager.getJobQueue();
 		manager.setMeAsLastGraphicManager();
 		Project project = frame.getProject();
+		if (!frame.finishInformationEdit()) return;
 		manager.finishDrawingTexts();
 		boolean unregisteredClean = !project.needsSaving()
 			&& manager.projectFactory.findFromId(project.getUniqueId()) != project;
-		close(project);
+		requestClose(project);
 		// A freshly constructed secondary document may not yet be registered in
 		// the portfolio.  In that case removeProject has no delete event to drive
 		// the normal frame listener, but a clean document is safe to close now.

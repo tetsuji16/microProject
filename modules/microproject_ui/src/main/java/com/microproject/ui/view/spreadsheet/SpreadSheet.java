@@ -720,6 +720,12 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		scrollRectToVisible(getCellRect(rows[0], 0, true));
 	}
 
+	/** Returns no target for a multiple selection, even when the lead row is valid. */
+	public Node singleSelectedNode() {
+		int row = getSelectedRowCount() == 1 ? getSelectedRow() : -1;
+		return row >= 0 && row < getRowCount() ? getNodeAtViewRow(row) : null;
+	}
+
 	/** Resolves a task's stable node identity through cache/model coordinates into the visible JTable row. */
 	public int taskNodeToViewRow(Node node) {
 		if (node == null || !(getModel() instanceof SpreadSheetModel model) || model.getCache() == null)

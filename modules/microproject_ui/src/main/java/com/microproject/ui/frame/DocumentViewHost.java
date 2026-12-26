@@ -388,6 +388,7 @@ final class DocumentViewHost implements MenuActionConstants {
 	}
 
 	void activateTopView(BaseView view,String viewName) {
+		if (frame.activeTopView != view && !frame.finishInformationEdit()) return;
 		// Report is the only top workspace allowed to host the canonical Gantt below it.
 		if (ACTION_REPORT_DETAIL_GANTT.equals(frame.lastBottomButton)
 				&& (view != frame.reportView || !ACTION_REPORT.equals(viewName)))

@@ -119,6 +119,11 @@ public class DocumentStatusBar extends JPanel {
 				VIEW_ICON_SIZE, VIEW_BUTTON_WIDTH, VIEW_BUTTON_HEIGHT, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT);
 		GridBagConstraints cell = new GridBagConstraints();
 		cell.insets = new Insets(0, UIScale.scale(2), 0, 0);
+		JButton information = new JButton(InformationPane.text("title"));
+		information.setName("informationPane.toggle");
+		information.setMargin(new Insets(0, 5, 0, 5));
+		information.addActionListener(event -> frame.toggleInformationPane());
+		viewButtonRow.add(information, cell);
 		viewButtons.buttons().forEach(button -> viewButtonRow.add(button, cell));
 		revalidate();
 	}

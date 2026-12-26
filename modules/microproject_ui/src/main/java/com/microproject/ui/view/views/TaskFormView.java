@@ -53,6 +53,7 @@ import com.microproject.undo.ScheduleEdit;
 import com.microproject.node.Node;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.ui.view.spreadsheet.SheetNameTarget;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.undo.UndoController;
 import com.microproject.workspace.WorkspaceSetting;
@@ -383,10 +384,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 
 	private boolean writable() {
 		return editingTask instanceof NormalTask task && sameTask(editingRow)
-			&& task.getOwningProject() == project && task.getProject() == project
-			&& !project.isReadOnly() && !task.isReadOnly() && !task.hasHistoricalFlatSchedule()
-			&& !editingRow.isInSubproject() && project.getTaskModel().search(task) == editingRow
-			&& project.getUndoController() != null;
+			&& SheetNameTarget.canEditTask(project, editingRow, task);
 	}
 
 	private void onOk() {

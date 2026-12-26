@@ -108,8 +108,7 @@ public final class ResourceFormView extends JPanel implements BaseView {
 			pool = current;
 			if (pool != null) pool.addObjectListener(changes);
 		}
-		int row = sheet != null && sheet.getSelectedRowCount() == 1 ? sheet.getSelectedRow() : -1;
-		showSelection(row >= 0 && row < sheet.getRowCount() ? sheet.getNodeAtViewRow(row) : null);
+		showSelection(sheet == null ? null : sheet.singleSelectedNode());
 	}
 
 	void showSelection(Node row) {

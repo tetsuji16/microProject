@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026 microProject
+ * Licensed under the MIT License.
+ */
+package com.microproject.ui.frame;
+
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.GridLayout;
+import java.util.ResourceBundle;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+
+import com.microproject.configuration.Configuration;
+import com.microproject.document.ObjectEvent;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.ui.view.spreadsheet.SheetNameTarget;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+
+/** Document-local inspector. A draft belongs to the original node even after a selection event. */
+final class InformationPane extends JPanel {
+	private final DocumentFrame frame;
+	private final JLabel title = new JLabel();
+	private final JLabel caption = new JLabel(Configuration.getFieldFromId("Field.name").getName());
+	private final JTextField name = new JTextField(16);
+	private final JButton apply = button("apply");
+	private final JButton discard = button("discard");
+	private final JButton close = button("close");
+	private final ObjectEvent.Listener changes = event -> queueRefresh();
+	private JSplitPane split;
+	private int width = 260;
+	private SheetNameTarget target;
+	private String original = "";
+	private boolean resolving;
+	private boolean pending;
+
+	static String text(String key) {
+		return ResourceBundle.getBundle("com.microproject.ui.dialog.usability").getString("informationPane." + key);
+	}
+
+	private static JButton button(String key) {
+		JButton button = new JButton(text(key));
+		button.setName("informationPane." + key);
+		return button;
+	}
+
+	InformationPane(DocumentFrame frame) {
+		super(new BorderLayout());
+		this.frame = frame;
+		setName("informationPane");
+		name.setName("informationPane.name");
+		caption.setLabelFor(name);
+		JPanel fields = new JPanel(new GridLayout(0, 1, 0, 6));
+		fields.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+		fields.add(title);
+		fields.add(caption);
+		fields.add(name);
+		fields.add(apply);
+		fields.add(discard);
+		fields.add(close);
+		add(fields, BorderLayout.NORTH);
+		name.getDocument().addDocumentListener(new DocumentListener() {
+			@Override public void insertUpdate(DocumentEvent e) { updateButtons(); }
+			@Override public void removeUpdate(DocumentEvent e) { updateButtons(); }
+			@Override public void changedUpdate(DocumentEvent e) { updateButtons(); }
+		});
+		apply.addActionListener(e -> resolve(0));
+		name.addActionListener(e -> { if (apply.isEnabled()) resolve(0); });
+		discard.addActionListener(e -> resolve(1));
+		close.addActionListener(e -> frame.toggleInformationPane());
+	}
+
+	boolean open() { return split != null; }
+
+	void showIn(JSplitPane host) {
+		JScrollPane scroll = new JScrollPane(this);
+		scroll.setMinimumSize(new Dimension(90, 60));
+		split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, frame.getMainView(), scroll);
+		split.setBorder(null);
+		split.setResizeWeight(1);
+		host.setRightComponent(split);
+		split.setDividerLocation(Math.max(0, host.getWidth() - Math.min(width, host.getWidth() / 2)));
+		Project project = frame.getProject();
+		project.addObjectListener(changes);
+		project.getResourcePool().addObjectListener(changes);
+		refresh();
+	}
+
+	void detach(JSplitPane host) {
+		if (!open()) return;
+		if (split.getRightComponent().getWidth() > 0) width = split.getRightComponent().getWidth();
+		frame.getProject().removeObjectListener(changes);
+		frame.getProject().getResourcePool().removeObjectListener(changes);
+		host.setRightComponent(frame.getMainView());
+		split = null;
+		load(null);
+	}
+
+	void queueRefresh() {
+		if (!SwingUtilities.isEventDispatchThread()) {
+			SwingUtilities.invokeLater(this::queueRefresh);
+		} else if (open() && !pending) {
+			pending = true;
+			SwingUtilities.invokeLater(() -> {
+				pending = false;
+				if (open()) refresh();
+			});
+		}
+	}
+
+	private SheetNameTarget selected() {
+		SpreadSheet sheet = frame.getTopSpreadSheet();
+		return SheetNameTarget.selected(frame.getProject(), sheet, frame.supportsTaskForm(), frame.supportsResourceForm());
+	}
+
+	void refresh() {
+		if (!open() || resolving) return;
+		SheetNameTarget next = selected();
+		if (target != null && target.same(next)) {
+			if (dirty() || original.equals(next.value())) {
+				updateButtons();
+				return;
+			}
+		}
+		if (dirty()) {
+			if (!finish()) {
+				target.restoreSelection();
+				name.requestFocusInWindow();
+			}
+			return;
+		}
+		load(next);
+	}
+
+	private void load(SheetNameTarget next) {
+		target = next;
+		original = next == null ? "" : next.value();
+		title.setText(text(next == null ? "empty" : next.object() instanceof NormalTask ? "task" : "resource"));
+		name.setText(original);
+		name.setCaretPosition(0);
+		caption.setVisible(next != null);
+		name.setVisible(next != null);
+		apply.setVisible(next != null);
+		discard.setVisible(next != null);
+		updateButtons();
+	}
+
+	boolean dirty() { return target != null && !original.equals(name.getText()); }
+
+	private void updateButtons() {
+		boolean editable = target != null && target.editable();
+		name.setEditable(editable);
+		apply.setEnabled(editable && dirty());
+		discard.setEnabled(dirty());
+	}
+
+	boolean finish() {
+		if (resolving) return false;
+		if (!dirty()) return true;
+		resolving = true;
+		try {
+			String[] choices = { text("apply"), text("discard"), text("cancel") };
+			int choice = JOptionPane.showOptionDialog(this, text("prompt"), text("title"),
+				JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+			return resolve(choice);
+		} finally {
+			resolving = false;
+		}
+	}
+
+	private boolean resolve(int choice) {
+		if (choice != 0 && choice != 1) return false;
+		if (choice == 0 && !target.write(original, name.getText())) {
+			JOptionPane.showMessageDialog(this, text("invalid"), text("title"), JOptionPane.WARNING_MESSAGE);
+			name.requestFocusInWindow();
+			return false;
+		}
+		load(selected());
+		return true;
+	}
+}
