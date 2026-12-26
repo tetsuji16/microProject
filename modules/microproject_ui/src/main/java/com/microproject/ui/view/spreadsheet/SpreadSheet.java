@@ -188,6 +188,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		headerClickHandler.accept(viewColumn);
 		return true;
 	}
+	private Exception pasteRefusal;
 	private String[] actionList = null;
 	private Map<String, CommonSpreadSheetAction> actionMap = null;
 
@@ -893,7 +894,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 				return false;
 			}
 			if (!NodeListTransferable.pasteString(text.get(), this)) {
-				Alert.error(Messages.getString("Message.invalidInput"));
+				reportFailedPaste();
 				return false;
 			}
 			return true;
@@ -902,6 +903,18 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			return pasteClipboardContents(transferable);
 		}
 		return pasteClipboardContents(transferable);
+	}
+
+	/** Why the model refused the last text paste, or null when the text itself could not be used. */
+	public void setPasteRefusal(Exception reason) {
+		pasteRefusal = reason;
+	}
+
+	/** Shows the model's reason for a refused value, and the general message for text that cannot be read. */
+	private void reportFailedPaste() {
+		String reason = pasteRefusal == null ? null : pasteRefusal.getMessage();
+		pasteRefusal = null;
+		Alert.error(reason == null || reason.isBlank() ? Messages.getString("Message.invalidInput") : reason);
 	}
 
 	public boolean insertClipboardContents() {
@@ -916,7 +929,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return getClipboardContents().map(this::pasteInsertedClipboardContents).orElse(false);
 	}
 
-	private boolean pasteClipboardContents(Transferable transferable) {
+	boolean pasteClipboardContents(Transferable transferable) {
 		return pasteClipboardContents(transferable, false);
 	}
 
@@ -926,7 +939,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		if (getTransferHandler() instanceof NodeListTransferHandler transferHandler) {
 			if (!transferHandler.importData(this, transferable, pasteInsert)) {
-				Alert.error(Messages.getString("Message.invalidInput"));
+				reportFailedPaste();
 				return false;
 			}
 			return true;

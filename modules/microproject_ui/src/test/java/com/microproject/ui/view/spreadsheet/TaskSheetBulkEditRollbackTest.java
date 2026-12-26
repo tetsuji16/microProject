@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,6 +36,7 @@ import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.configuration.Configuration;
@@ -58,7 +60,7 @@ import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
 import com.microproject.view.configuration.SpreadSheetCategories;
 
-/** #3389: a fill, replace or clear that any cell refuses changes nothing in the project or its history. */
+/** #3361, #3389: a paste, fill, replace or clear that any cell refuses changes nothing in the project or its history. */
 class TaskSheetBulkEditRollbackTest {
 	private static final long HOUR = 3_600_000L;
 
@@ -150,6 +152,156 @@ class TaskSheetBulkEditRollbackTest {
 				|| error.contains(Messages.getString("Message.cantLinkToSelf"))),
 				"the refusal reason is shown: " + alerts.errors);
 		}
+	}
+
+	/** #3361: the text of every cell can be read, but clearing Complete on finished work is refused. */
+	@ParameterizedTest
+	@CsvSource({"0,false", "1,false", "2,false", "3,false", "0,true", "2,true"})
+	void aPasteThatOneCellRefusesChangesNothing(int completedIndex, boolean menuPaste) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, completedIndex);
+		SpreadSheet sheet = createSheet(project, "paste-" + completedIndex + menuPaste,
+			List.of("Field.id", "Field.name", "Field.duration", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		History history = prepareEarlierEditAndUndo(sheet, project, undo, tasks.get(0));
+		List<String> before = state(project);
+		long revision = project.getMutationState().revision();
+		int[] rows = tasks.stream().mapToInt(task -> rowOf(sheet, task)).toArray();
+		String text = java.util.stream.IntStream.range(0, tasks.size())
+			.mapToObj(i -> "Pasted " + i + "\t" + (i == completedIndex ? "1 day\tNo" : "2 days\tYes"))
+			.collect(java.util.stream.Collectors.joining("\n"));
+		int[] announced = { 0 };
+		project.addObjectListener(event -> announced[0]++);
+		project.addScheduleListener(event -> announced[0]++);
+
+		try (Alerts alerts = new Alerts()) {
+			boolean[] pasted = { true };
+			int[][] selection = new int[2][];
+			edt(() -> {
+				select(sheet, rows, column(sheet, "Field.name"), column(sheet, "Field.complete"));
+				selection[0] = sheet.getSelectedRows();
+				pasted[0] = paste(sheet, text, menuPaste);
+				selection[1] = sheet.getSelectedRows();
+			});
+			assertFalse(pasted[0]);
+			assertEquals(before, state(project), "values, actuals, dates and dependencies");
+			assertEquals(revision, project.getMutationState().revision());
+			assertEquals(0, announced[0], "no view hears of a refused paste");
+			history.assertUnchanged(undo);
+			assertClean(project);
+			assertArrayEquals(selection[0], selection[1], "the selection stays");
+			assertEquals(values(project), savedAndReopened(project), "the saved file holds the state before the paste");
+			assertArrayEquals(rows, tasks.stream().mapToInt(task -> rowOf(sheet, task)).toArray(), "the rows stay");
+			assertEquals(List.of(Messages.getString("Message.clearCompleteNeedsProgress")), alerts.errors);
+		}
+	}
+
+	@Test
+	void aPasteWithALinkThatIsRefusedChangesNothing() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, 3);
+		project.setLocal(true); // links are pasted into documents on this computer only
+		SpreadSheet sheet = createSheet(project, "paste-link",
+			List.of("Field.id", "Field.name", "Field.predecessors", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		History history = prepareEarlierEditAndUndo(sheet, project, undo, tasks.get(0));
+		List<String> before = state(project);
+		int[] rows = { rowOf(sheet, tasks.get(2)), rowOf(sheet, tasks.get(3)) };
+		String text = "C2\t" + tasks.get(0).getId() + "," + tasks.get(1).getId() + "\tYes\nD2\t" + tasks.get(2).getId() + "\tNo";
+
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				select(sheet, rows, column(sheet, "Field.name"), column(sheet, "Field.complete"));
+				assertFalse(paste(sheet, text, false));
+			});
+			assertEquals(before, state(project), "values, actuals, dates and dependencies");
+			history.assertUnchanged(undo);
+			assertClean(project);
+			assertEquals(List.of(Messages.getString("Message.clearCompleteNeedsProgress")), alerts.errors);
+		}
+	}
+
+	@Test
+	void textThatCannotBeReadIsReportedAsInvalidInput() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, 1);
+		SpreadSheet sheet = createSheet(project, "paste-syntax", List.of("Field.id", "Field.name", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		History history = prepareEarlierEditAndUndo(sheet, project, undo, tasks.get(0));
+		List<String> before = state(project);
+		int complete = column(sheet, "Field.complete");
+		int[] rows = { rowOf(sheet, tasks.get(0)), rowOf(sheet, tasks.get(1)) };
+
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				select(sheet, rows, complete, complete);
+				assertFalse(paste(sheet, "Yes\nNo", false)); // refused by the model
+				assertFalse(paste(sheet, "Yes\nNot a boolean", false)); // cannot be read
+			});
+			assertEquals(before, state(project));
+			history.assertUnchanged(undo);
+			assertEquals(List.of(Messages.getString("Message.clearCompleteNeedsProgress"),
+				Messages.getString("Message.invalidInput")), alerts.errors);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void aPasteThatIsAcceptedIsOneUndoStepAndOneRevision(boolean menuPaste) throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = createChainedProject(undo, 0);
+		SpreadSheet sheet = createSheet(project, "paste-undo" + menuPaste,
+			List.of("Field.id", "Field.name", "Field.duration", "Field.complete"));
+		List<NormalTask> tasks = tasks(project);
+		undo.clear();
+		makeClean(project);
+		List<String> before = values(project);
+		long revision = project.getMutationState().revision();
+		int[] rows = { rowOf(sheet, tasks.get(1)), rowOf(sheet, tasks.get(2)), rowOf(sheet, tasks.get(3)) };
+
+		try (Alerts alerts = new Alerts()) {
+			edt(() -> {
+				select(sheet, rows, column(sheet, "Field.name"), column(sheet, "Field.complete"));
+				assertTrue(paste(sheet, "B2\t2 days\tYes\nC2\t3 days\tYes\nD2\t1 day\tNo", menuPaste));
+			});
+			assertEquals(List.of(), alerts.errors);
+		}
+		List<String> pasted = values(project);
+		assertEquals(List.of("A", "B2", "C2", "D2"), tasks.stream().map(NormalTask::getName).toList());
+		assertEquals(List.of(1D, 1D, 1D, 0D), tasks.stream().map(NormalTask::getPercentComplete).toList());
+		assertTrue(tasks.get(3).getStart() >= tasks.get(2).getEnd(), "the dates follow the pasted durations");
+		assertEquals(revision + 1L, project.getMutationState().revision());
+		undo.undo();
+		assertEquals(before, values(project));
+		assertFalse(undo.canUndo(), "one Undo restores the whole paste");
+		undo.redo();
+		assertEquals(pasted, values(project));
+	}
+
+	private static List<String> savedAndReopened(Project project) throws Exception {
+		var bytes = new java.io.ByteArrayOutputStream();
+		var file = new com.microproject.exchange.MpoFileImporter();
+		assertTrue(file.saveProject(project, bytes));
+		return values(file.loadProject(new java.io.ByteArrayInputStream(bytes.toByteArray())));
+	}
+
+	private static List<String> values(Project project) {
+		List<String> values = state(project);
+		values.removeLast(); // the unsaved mark follows its own rules in Undo
+		return values;
+	}
+
+	private static void select(SpreadSheet sheet, int[] rows, int firstColumn, int lastColumn) {
+		sheet.setRowSelectionInterval(rows[0], rows[0]);
+		for (int i = 1; i < rows.length; i++)
+			sheet.addRowSelectionInterval(rows[i], rows[i]);
+		sheet.setColumnSelectionInterval(firstColumn, lastColumn);
+	}
+
+	/** Ctrl+V and the menu go through the transfer handler; Paste Values has its own entry. */
+	private static boolean paste(SpreadSheet sheet, String text, boolean menuPaste) {
+		var clipboard = new java.awt.datatransfer.StringSelection(text);
+		return menuPaste ? sheet.pasteClipboardContents(clipboard) : sheet.pasteClipboardAsValues(clipboard);
 	}
 
 	@Test
