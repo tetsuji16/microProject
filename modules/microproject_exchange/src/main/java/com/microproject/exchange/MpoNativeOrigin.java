@@ -230,7 +230,9 @@ final class MpoNativeOrigin {
 			if (state.written.containsKey(path)) {
 				Witness known = state.written.get(path);
 				if (known.marker() != null && r == null) return false;
-				if (l != null && r == null)
+				// Without markers the XML boundary is the only evidence of a remote move.
+				if (l == null && r == null) return Objects.equals(known.rawBoundary(), remoteBoundary);
+				if (r == null)
 					return known.rawBoundary() != null && known.rawBoundary().equals(remoteBoundary);
 				return Objects.equals(known.marker(), r) || Objects.equals(l, r);
 			}
