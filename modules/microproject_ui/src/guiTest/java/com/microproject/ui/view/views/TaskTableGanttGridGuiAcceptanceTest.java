@@ -2966,7 +2966,10 @@ class TaskTableGanttGridGuiAcceptanceTest {
 				frame = fixtureFrame;
 				FixtureGraphicManager manager = fixtureFrame.manager;
 				popupGraphicManager = manager;
-				DocumentFrame document = new DocumentFrame(manager, fixture.project, "task-table-column-popup-test");
+				DocumentFrame document = new DocumentFrame(manager, fixture.project, "task-table-column-popup-test") {
+					// The fixture mounts its own table outside DocumentFrame's normal view hierarchy.
+					@Override public SpreadSheet getActiveSpreadSheet() { return fixture.sheet; }
+				};
 				document.setActive(true);
 				manager.setDocumentFrame(document);
 				GuiAcceptanceShortcutInstaller.install(manager, fixtureFrame);
@@ -3191,6 +3194,118 @@ class TaskTableGanttGridGuiAcceptanceTest {
 					"a duration edit must not move the table/chart divider");
 			});
 		}
+	}
+
+	@Test
+	void physicalConstraintTypeEditUndoRedoKeepsTableAndGanttInSync() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = createFixture(2);
+		GraphicNode first = (GraphicNode) fixture.gantt.getModel().getCache().getElementAt(0);
+		GraphicNode second = (GraphicNode) fixture.gantt.getModel().getCache().getElementAt(1);
+		NormalTask task = (NormalTask) first.getNode().getImpl();
+		NormalTask successor = (NormalTask) second.getNode().getImpl();
+		var project = fixture.project;
+		long day = CalendarOption.getInstance().getMillisPerDay();
+		long authoredDate = task.getEffectiveWorkCalendar().add(project.getStart(), 4L * day, false);
+		SwingUtilities.invokeAndWait(() -> {
+			task.setDuration(day);
+			task.setScheduleConstraint(com.microproject.schedule.ConstraintType.Kind.SNET, authoredDate);
+			project.recalculate();
+			project.getUndoController().clear();
+			SpreadSheetUtils.setFieldsAndContext(fixture.sheet, fixture.sheet.getCache(),
+				SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.constraintDates", true);
+		});
+		long originalStart = task.getStart(), originalSuccessorStart = successor.getStart();
+		showFixture(fixture, true);
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(40);
+		int row = fixture.sheet.getCache().getRowAt(first);
+		int column = findColumn(fixture.sheet, "Field.constraintType");
+		String snet = com.microproject.i18n.Messages.getString("ConstraintType.SNET");
+		String asap = com.microproject.i18n.Messages.getString("ConstraintType.ASAP");
+		GuiAcceptanceSupport.await(() -> fixture.sheet.isShowing() && fixture.gantt.isShowing(),
+			"task table and Gantt not ready");
+		assertEquals(snet, renderedText(fixture.sheet, row, column));
+		assertConstraintBarHit(fixture, first, task.getStart(), task.getEnd());
+		captureVisibleLayout(robot, "constraint-type-before.png");
+
+		SwingUtilities.invokeAndWait(() -> fixture.sheet.scrollRectToVisible(fixture.sheet.getCellRect(row, column, true)));
+		clickCell(robot, fixture.sheet, row, column);
+		robot.keyPress(KeyEvent.VK_F2);
+		robot.keyRelease(KeyEvent.VK_F2);
+		JComboBox<?> list = awaitTaskModeList(fixture.sheet);
+		int index = comboItems(list).indexOf(asap);
+		assertTrue(index >= 0, "constraint list must include localized ASAP");
+		GuiAcceptanceSupport.selectComboBoxItem(robot, list, index);
+		GuiAcceptanceSupport.await(() -> !fixture.sheet.isEditing() && task.getConstraintDate() == 0L,
+			"physical constraint choice did not commit");
+		assertEquals(com.microproject.schedule.ConstraintType.Kind.ASAP, task.getConstraintTypeKind());
+		assertTrue(task.getStart() < originalStart);
+		assertTrue(successor.getStart() < originalSuccessorStart);
+		long editedStart = task.getStart(), editedSuccessorStart = successor.getStart();
+		assertEquals(asap, renderedText(fixture.sheet, row, column));
+		assertConstraintBarHit(fixture, first, task.getStart(), task.getEnd());
+		captureVisibleLayout(robot, "constraint-type-applied.png");
+
+		SwingUtilities.invokeAndWait(() -> {
+			project.markSaved();
+			fixture.sheet.requestFocusInWindow();
+		});
+		GuiAcceptanceSupport.await(fixture.sheet::isFocusOwner, "task table did not regain focus before Undo");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_Z);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> task.getConstraintDate() == authoredDate && successor.getStart() == originalSuccessorStart,
+			"physical Undo did not restore authored constraint or dependent dates");
+		assertEquals(originalStart, task.getStart());
+		assertTrue(project.isGroupDirty(), "Undo after save must dirty the project");
+		assertEquals(snet, renderedText(fixture.sheet, row, column));
+		assertConstraintBarHit(fixture, first, task.getStart(), task.getEnd());
+		assertConstraintBarHit(fixture, second, successor.getStart(), successor.getEnd());
+		captureVisibleLayout(robot, "constraint-type-undo.png");
+
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_Y);
+		robot.keyRelease(KeyEvent.VK_Y);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		GuiAcceptanceSupport.await(() -> task.getConstraintDate() == 0L && successor.getStart() == editedSuccessorStart,
+			"physical Redo did not replay the schedule");
+		assertEquals(editedStart, task.getStart());
+		assertEquals(asap, renderedText(fixture.sheet, row, column));
+		assertConstraintBarHit(fixture, first, task.getStart(), task.getEnd());
+		captureVisibleLayout(robot, "constraint-type-redo.png");
+		var bytes = new ByteArrayOutputStream();
+		assertTrue(new MpoFileImporter().saveProject(project,bytes));
+		var reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes.toByteArray()));
+		var tasks = reopened.getTaskOutlineIterator();
+		var savedTask = tasks.next();
+		var savedSuccessor = tasks.next();
+		assertFalse(tasks.hasNext());
+		assertEquals(task.getName(), savedTask.getName());
+		assertEquals(successor.getName(), savedSuccessor.getName());
+		assertEquals(com.microproject.schedule.ConstraintType.Kind.ASAP, savedTask.getConstraintTypeKind());
+		assertEquals(0L, savedTask.getConstraintDate());
+		assertEquals(editedStart, savedTask.getStart());
+		assertEquals(editedSuccessorStart, savedSuccessor.getStart());
+	}
+
+	private static void assertConstraintBarHit(Fixture fixture, GraphicNode node, long start, long end) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			boolean[] hit = new boolean[1];
+			try {
+				SwingUtilities.invokeAndWait(() -> {
+					var ui = (GanttUI)fixture.gantt.getUI();
+					int row = fixture.gantt.getModel().getCache().getVisibleNodes().getProjectionIndex().rowForNode(node);
+					var shape = ui.getGanttRenderer().barShapeFor(node);
+					double x = (fixture.gantt.getCoord().toX(start) + fixture.gantt.getCoord().toX(end)) / 2.0;
+					double y = ui.getBarY(row) + shape.offset() + shape.height() / 2.0;
+					var zone = ui.getNodeAt(x,y);
+					hit[0] = zone != null && zone.getObject() == node && fixture.gantt.getVisibleRect().contains(x,y);
+				});
+			} catch (Exception e) { throw new AssertionError(e); }
+			return hit[0];
+		}, "the visible Gantt bar must hit the same task at its recalculated interval");
 	}
 
 	@Test
