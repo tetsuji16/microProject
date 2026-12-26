@@ -71,6 +71,7 @@ class MpoLargeProjectRoundTripTest {
 		Path log = dir.resolve(step + ".log");
 		var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
 				"-Xmx2g", "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
+				"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
 				"-Dorg.apache.commons.logging.Log=org.apache.commons.logging.impl.Jdk14Logger"));
 		String zone = System.getProperty("user.timezone");
 		if (zone != null && !zone.isEmpty()) command.add("-Duser.timezone=" + zone);
@@ -82,7 +83,8 @@ class MpoLargeProjectRoundTripTest {
 			assertEquals(0, process.exitValue(), () -> step + ": " + output(log));
 			System.out.println(output(log));
 		} finally {
-			process.destroyForcibly();
+			// Windows cannot delete the directory while the process still holds a file in it.
+			process.destroyForcibly().waitFor(Duration.ofSeconds(10));
 		}
 	}
 

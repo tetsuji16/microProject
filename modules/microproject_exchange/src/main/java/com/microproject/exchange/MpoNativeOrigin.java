@@ -4,17 +4,23 @@
  */
 package com.microproject.exchange;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamReader;
 import com.microproject.model.task.Project;
 import com.microproject.util.OpenProjectFileIdentity;
 
 /** Optional native GMT-read model start, distinct from the interoperable task and project projections. */
 final class MpoNativeOrigin {
 	static final String ENTRY = "microproject/schedule-origin.json";
+	private static final Set<String> BOUNDARY = Set.of("ScheduleFromStart", "StartDate", "FinishDate");
 	private MpoNativeOrigin() { }
 
 	static Long value(Project project) {
@@ -132,16 +138,46 @@ final class MpoNativeOrigin {
 	// must not grant authority over a changed A; these origins belong to individual paths.
 	private record Witness(Long marker, String rawBoundary, String links) {}
 	private final Map<Path, Witness> written = new LinkedHashMap<>();
-	/** Remember only the declared input, never a task-derived minimum. No second file read. */
+	/**
+	 * Remember only the declared input, never a task-derived minimum. No second file read.
+	 * The elements are at the start of the file, so its size does not matter; a limit would make the
+	 * same document known or unknown depending on how compactly it was written (#3348).
+	 */
 	static String rawBoundary(byte[] xml) {
-		if (xml == null || xml.length > 1024 * 1024) return null;
+		if (xml == null) return null;
 		try {
-			var root = MspdiProjectBoundary.parseSecureDocument(xml).getDocumentElement();
-			String ns = root.getNamespaceURI();
-			String mode = MspdiProjectBoundary.childText(root, "ScheduleFromStart", ns);
-			String date = MspdiProjectBoundary.childText(root, "0".equals(mode) ? "FinishDate" : "StartDate", ns);
-			return mode == null || date == null ? null : mode + ":" + MspdiProjectBoundary.parseWallTime(date);
+			XMLInputFactory factory = XMLInputFactory.newFactory();
+			factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+			factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+			XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(xml));
+			try {
+				return boundary(reader);
+			} finally {
+				reader.close();
+			}
 		} catch (Exception unsupported) { return null; }
+	}
+
+	private static String boundary(XMLStreamReader reader) throws Exception {
+		reader.nextTag();
+		String namespace = reader.getNamespaceURI();
+		Map<String, String> values = new LinkedHashMap<>();
+		int depth = 1;
+		while (depth > 0) {
+			int event = reader.next();
+			if (event == XMLStreamConstants.END_ELEMENT) depth--;
+			if (event != XMLStreamConstants.START_ELEMENT) continue;
+			String name = reader.getLocalName();
+			if (depth > 1 || !BOUNDARY.contains(name) || !Objects.equals(namespace, reader.getNamespaceURI())) {
+				depth++;
+				continue;
+			}
+			values.putIfAbsent(name, reader.getElementText());
+			String mode = values.get("ScheduleFromStart");
+			String date = values.get("0".equals(mode) ? "FinishDate" : "StartDate");
+			if (mode != null && date != null) return mode + ":" + MspdiProjectBoundary.parseWallTime(date);
+		}
+		return null;
 	}
 	private Path first;
 	private static final int MAX_PATHS = 8;

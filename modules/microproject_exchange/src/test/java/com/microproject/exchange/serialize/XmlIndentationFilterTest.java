@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Issue #3348: only indentation goes, never white space that is a value. */
 class XmlIndentationFilterTest {
@@ -23,7 +23,7 @@ class XmlIndentationFilterTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource(ignoreLeadingAndTrailingWhitespace = false, value = {
+	@ValueSource(strings = {
 		"<Name>   </Name>", "<Name> a </Name>", "<Notes>one\n\n  two\n</Notes>", "<Name>a &lt; b &gt;  </Name>",
 		"<Name>a > b  </Name>", "<Name></Name>", "<Name note=\"a > b\">  </Name>", "<Name note='\"'> </Name>",
 		"<Name>a<!-- > -->  </Name>", "<A>  <!-- c -->  <B/>  </A>", "<Name><![CDATA[ > ]]>  <b/> </Name>" })
