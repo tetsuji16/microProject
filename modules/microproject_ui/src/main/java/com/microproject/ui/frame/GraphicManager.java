@@ -7884,26 +7884,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	void loadRecoveryDocument(com.microproject.application.AutoRecoveryStore.Entry entry,
 			java.util.function.Consumer<Project> completed) {
-		loadRecoveryDocument(entry, getCollaborationUserKey(), options -> projectFactory.openProject(options),
+		AutoRecoveryManager.loadRecoveryDocument(entry, getCollaborationUserKey(), options -> projectFactory.openProject(options),
 			project -> { if (!cleanedUp) initializeCollaboration(project); }, completed);
-	}
-
-	static void loadRecoveryDocument(com.microproject.application.AutoRecoveryStore.Entry entry, String userKey,
-			java.util.function.Consumer<LoadOptions> load, java.util.function.Consumer<Project> initialize,
-			java.util.function.Consumer<Project> completed) {
-		LoadOptions options = ProjectLoadWorkflow.prepareRecoveryLoad(entry.snapshot(), userKey);
-		java.util.concurrent.atomic.AtomicBoolean delivered = new java.util.concurrent.atomic.AtomicBoolean();
-		options.setEndSwingClosure(result -> {
-			if (!delivered.compareAndSet(false, true)) return;
-			Project loaded = null;
-			try {
-				loaded = ProjectLoadWorkflow.initializeRecovery((Project) result, entry.originalFileName(), initialize);
-			} catch (RuntimeException ex) {
-				logger.log(Level.WARNING, "Could not initialize recovered project", ex);
-			}
-			completed.accept(loaded);
-		});
-		load.accept(options);
 	}
 
 	void offerRecoveryAtStartup(java.util.function.Consumer<Boolean> completed) {
