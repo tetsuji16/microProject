@@ -108,6 +108,14 @@ class TaskPercentProgressGuiAcceptanceTest {
 					.filter(c -> c.isShowing() && "officeChromeSearchField".equals(c.getName())).findFirst().orElseThrow());
 				WindowAcceptanceAssertions.clickComponent(robot, search);
 				GuiAcceptanceSupport.await(search::isFocusOwner, "start keyboard traversal in the search field");
+				var input = (javax.swing.JTextField) search;
+				String initialSearch = onEdt(input::getText);
+				key(robot, KeyEvent.VK_7);
+				GuiAcceptanceSupport.await(() -> input.isFocusOwner() && input.getText().length() == initialSearch.length() + 1,
+					"one key must reach title search without reactivating the task editor");
+				key(robot, KeyEvent.VK_BACK_SPACE);
+				GuiAcceptanceSupport.await(() -> initialSearch.equals(input.getText()), "restore the search before traversal");
+				assertEquals(1D, onEdt(task::getPercentComplete));
 				robot.keyPress(KeyEvent.VK_SHIFT);
 				try {
 					for (int i = 0; i < 12 && !onEdt(undo::isFocusOwner); i++) {

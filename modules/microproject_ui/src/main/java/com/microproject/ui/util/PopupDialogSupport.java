@@ -150,30 +150,28 @@ public final class PopupDialogSupport {
 		Icon icon, Object[] options, Object initialValue, int escapeResult) {
 		JOptionPane optionPane = new JOptionPane(message, messageType, optionType, icon, options, initialValue);
 		JDialog dialog = optionPane.createDialog(parentComponent, title);
-		bindOptionButtons(optionPane, options);
-		if (initialValue instanceof JButton defaultButton) dialog.getRootPane().setDefaultButton(defaultButton);
-		bindEscapeToOptionPane(dialog, optionPane, escapeResult);
-		bindConfirmationMnemonics(dialog.getRootPane(), options);
-		dialog.setVisible(true);
-		int result = normalizeOptionPaneValue(optionPane.getValue(), options, escapeResult);
-		dialog.dispose();
-		return result;
+		Runnable detach = bindOptionButtons(optionPane, options);
+		try {
+			if (initialValue instanceof JButton button) dialog.getRootPane().setDefaultButton(button);
+			bindEscapeToOptionPane(dialog, optionPane, escapeResult);
+			bindConfirmationMnemonics(dialog.getRootPane(), options);
+			dialog.setVisible(true);
+			return normalizeOptionPaneValue(optionPane.getValue(), options, escapeResult);
+		} finally {
+			detach.run();
+			dialog.dispose();
+		}
 	}
 
-	/**
-	 * JOptionPane normally wires custom option components itself.  Some
-	 * look-and-feels do not install that listener reliably, however, which leaves
-	 * a mouse-clicked confirmation button focused while the modal dialog remains
-	 * open.  Explicitly publishing the selected component keeps mouse and
-	 * keyboard activation consistent across look-and-feels.
-	 */
-	static void bindOptionButtons(JOptionPane optionPane, Object[] options) {
-		if (options == null) return;
-		for (Object option : options) {
-			if (!(option instanceof JButton)) continue;
-			JButton button = (JButton) option;
-			button.addActionListener(event -> optionPane.setValue(button));
-		}
+	/** The caller runs the returned cleanup when the modal dialog ends. */
+	static Runnable bindOptionButtons(JOptionPane pane, Object[] options) {
+		ActionListener selection = event -> pane.setValue(event.getSource());
+		if (options != null) for (Object option : options)
+			if (option instanceof JButton button) button.addActionListener(selection);
+		return () -> {
+			if (options != null) for (Object option : options)
+				if (option instanceof JButton button) button.removeActionListener(selection);
+		};
 	}
 
 	/**
@@ -211,7 +209,6 @@ public final class PopupDialogSupport {
 		Object[] options = { ok };
 		JOptionPane optionPane = new JOptionPane(message, messageType, JOptionPane.DEFAULT_OPTION, null, options, ok);
 		JDialog dialog = optionPane.createDialog(parentComponent, title);
-		bindOptionButtons(optionPane, options);
 		ok.addActionListener(event -> {
 			optionPane.setValue(Integer.valueOf(JOptionPane.OK_OPTION));
 			dialog.setVisible(false);
