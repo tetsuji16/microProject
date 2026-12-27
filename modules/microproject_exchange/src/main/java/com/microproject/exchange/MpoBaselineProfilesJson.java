@@ -49,7 +49,7 @@ final class MpoBaselineProfilesJson {
 			root.put("version", 2);
 			CalendarTable calendars = new CalendarTable(root.putArray("calendars"));
 			var tasks = root.putArray("tasks");
-			for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+			for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext();) {
 				Task task = (Task) iterator.next();
 				JsonNode serializedTaskUid = taskUidMap.path(String.valueOf(task.getUniqueId()));
 				if (!serializedTaskUid.canConvertToLong()) continue;

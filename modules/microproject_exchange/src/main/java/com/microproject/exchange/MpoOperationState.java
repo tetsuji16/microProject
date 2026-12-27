@@ -30,7 +30,7 @@ final class MpoOperationState {
 		parentSnapshots.clear();
 		dependencySnapshots.clear();
 		assignmentSnapshots.clear();
-		for (java.util.Iterator<?> it = project.getTaskOutlineIterator(); it.hasNext();) {
+		for (java.util.Iterator<?> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
 			Task task = (Task) it.next();
 			Long id = Long.valueOf(task.getUniqueId());
 			snapshots.put(id, signature(task));
@@ -59,7 +59,7 @@ final class MpoOperationState {
 				.collect(java.util.stream.Collectors.toSet());
 		boolean changed = false; long sequence = operations.stream().filter(value -> actorId.equals(value.actorId())).mapToLong(OperationLog.Operation::sequence).max().orElse(0L);
 		java.util.Set<Long> seen = new java.util.LinkedHashSet<Long>();
-		for (java.util.Iterator<?> it = project.getTaskOutlineIterator(); it.hasNext();) {
+		for (java.util.Iterator<?> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
 			Task task = (Task) it.next();
 			Long id = Long.valueOf(task.getUniqueId());
 			seen.add(id);
@@ -104,11 +104,32 @@ final class MpoOperationState {
 			}
 		}
 		for (Long id : snapshots.keySet()) if (!seen.contains(id)) { operations.add(new OperationLog.Operation(java.util.UUID.randomUUID().toString(), actorId, ++sequence, java.util.Set.of(), "task.delete", java.util.UUID.nameUUIDFromBytes((documentId + ":" + id).getBytes(StandardCharsets.UTF_8)).toString(), java.util.Map.of("legacyUniqueId", id))); changed = true; }
-		java.util.Set<String> dependencies = new java.util.LinkedHashSet<String>(); java.util.Map<String, String> assignments = new java.util.LinkedHashMap<String, String>();
-		for (java.util.Iterator<?> it = project.getTaskOutlineIterator(); it.hasNext();) { Task task = (Task) it.next(); for (java.util.Iterator<?> links = task.getSuccessorList().iterator(); links.hasNext();) dependencies.add(dependencyKey((Dependency) links.next())); if (task instanceof NormalTask) for (java.util.Iterator<?> values = ((NormalTask) task).getAssignments().iterator(); values.hasNext();) { Assignment assignment = (Assignment) values.next(); if (!assignment.isDefault()) assignments.put(assignmentKey(assignment), assignmentValue(assignment)); } }
+		java.util.Set<String> dependencies = new java.util.LinkedHashSet<>();
+		java.util.Map<String, Assignment> assignments = new java.util.LinkedHashMap<>();
+		for (java.util.Iterator<Task> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
+			Task task = it.next();
+			for (Object link : task.getSuccessorList()) dependencies.add(dependencyKey((Dependency) link));
+			if (task instanceof NormalTask normal)
+				for (Object value : normal.getAssignments()) {
+					Assignment assignment = (Assignment) value;
+					if (!assignment.isDefault()) assignments.put(assignmentKey(assignment), assignment);
+				}
+		}
 		for (String key : dependencies) if (!dependencySnapshots.contains(key)) { String[] parts = key.split(":", -1); java.util.Map<String,Object> payload = new java.util.LinkedHashMap<String,Object>(); payload.put("predecessorLegacyUniqueId", Long.valueOf(parts[0])); payload.put("successorLegacyUniqueId", Long.valueOf(parts[1])); payload.put("dependencyType", Integer.valueOf(parts[2])); payload.put("lag", Long.valueOf(parts[3])); addOperation("dependency.add", dependencyEntityKey(key), payload, ++sequence); changed = true; }
 		for (String key : dependencySnapshots) if (!dependencies.contains(key)) { String[] parts = key.split(":", -1); java.util.Map<String,Object> payload = new java.util.LinkedHashMap<String,Object>(); payload.put("predecessorLegacyUniqueId", Long.valueOf(parts[0])); payload.put("successorLegacyUniqueId", Long.valueOf(parts[1])); payload.put("dependencyType", Integer.valueOf(parts[2])); payload.put("lag", Long.valueOf(parts[3])); addOperation("dependency.delete", dependencyEntityKey(key), payload, ++sequence); changed = true; }
-		for (java.util.Map.Entry<String,String> entry : assignments.entrySet()) if (!assignmentSnapshots.containsKey(entry.getKey())) { String[] ids = entry.getKey().split(":", -1); String[] values = entry.getValue().split(":", -1); Assignment assignment = findAssignment(project, Long.parseLong(ids[0]), Long.parseLong(ids[1])); java.util.Map<String,Object> payload = new java.util.LinkedHashMap<String,Object>(); payload.put("taskLegacyUniqueId", Long.valueOf(ids[0])); payload.put("resourceUniqueId", Long.valueOf(ids[1])); payload.put("resourceName", assignment.getResource().getName()); payload.put("units", Double.valueOf(values[0])); payload.put("delay", Long.valueOf(values[1])); addOperation("assignment.add", entry.getKey(), payload, ++sequence); changed = true; }
+		// Retain the assignment from the written local row. A second UID lookup across
+		// the consolidated outline can return a child project's row with the same UID.
+		for (var entry : assignments.entrySet()) if (!assignmentSnapshots.containsKey(entry.getKey())) {
+			Assignment assignment = entry.getValue();
+			java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+			payload.put("taskLegacyUniqueId", assignment.getTask().getUniqueId());
+			payload.put("resourceUniqueId", assignment.getResource().getUniqueId());
+			payload.put("resourceName", assignment.getResource().getName());
+			payload.put("units", assignment.getUnits());
+			payload.put("delay", assignment.getDelay());
+			addOperation("assignment.add", entry.getKey(), payload, ++sequence);
+			changed = true;
+		}
 		for (String key : assignmentSnapshots.keySet()) if (!assignments.containsKey(key)) { String[] ids = key.split(":", -1); java.util.Map<String,Object> payload = new java.util.LinkedHashMap<String,Object>(); payload.put("taskLegacyUniqueId", Long.valueOf(ids[0])); payload.put("resourceUniqueId", Long.valueOf(ids[1])); addOperation("assignment.delete", key, payload, ++sequence); changed = true; }
 		if (changed) {
 			MpoFileImporter.ensureOperationCount(operations);
@@ -165,6 +186,5 @@ final class MpoOperationState {
 	}
 	static String assignmentKey(Assignment assignment) { return assignment.getTask().getUniqueId() + ":" + assignment.getResource().getUniqueId(); }
 	static String assignmentValue(Assignment assignment) { return assignment.getUnits() + ":" + assignment.getDelay(); }
-	static Assignment findAssignment(Project project, long taskId, long resourceId) { Task task = project.findByUniqueId(taskId); if (task instanceof NormalTask) for (java.util.Iterator<?> it = ((NormalTask) task).getAssignments().iterator(); it.hasNext();) { Assignment assignment = (Assignment) it.next(); if (!assignment.isDefault() && assignment.getResource().getUniqueId() == resourceId) return assignment; } throw new IllegalStateException("Assignment snapshot disappeared"); }
 	record TaskSnapshot(String name, String notes, double percentComplete) { }
 }

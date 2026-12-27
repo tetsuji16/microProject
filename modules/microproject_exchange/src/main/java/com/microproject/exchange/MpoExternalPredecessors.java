@@ -231,7 +231,7 @@ public final class MpoExternalPredecessors {
 		var dates = new java.util.TreeMap<String, long[]>();
 		boolean incomplete = false;
 		for (Task task : project.getTaskList()) {
-			if (task.isExternal()) continue;
+			if (task.isExternal() || !MpoSidecarJson.isWritten(project, task)) continue;
 			for (Object association : task.getPredecessorList()) {
 				if (!(((com.microproject.model.dependency.Dependency) association).getPredecessor() instanceof Task predecessor))
 					continue;
@@ -481,7 +481,7 @@ public final class MpoExternalPredecessors {
 	/** Do not pair a placeholder with the next local XML row. It keeps the UID written on the link. */
 	static Iterator<Task> localOutline(Project project, org.w3c.dom.Document xml, ObjectNode identities) throws IOException {
 		var state = forSave(project);
-		var outline = project.getTaskOutlineIterator();
+		var outline = MpoSidecarJson.writtenOutline(project);
 		if (state == null) return outline;
 		var external = state.linkedFile ? linkedFileReferences(xml) : linkOnlyReferences(xml);
 		var local = new ArrayList<Task>();
