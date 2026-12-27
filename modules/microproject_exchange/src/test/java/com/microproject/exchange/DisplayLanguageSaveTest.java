@@ -43,6 +43,10 @@ class DisplayLanguageSaveTest {
 		Project project = Project.createProject(ResourcePool.createRourcePool("saved", undo), undo);
 		project.initialize(false, false);
 		var task = project.createScriptedTask();
+		// A fresh scripted task can have a temporary negative UID in a full test run.
+		// Use a durable MSPDI-representable UID so an ordinary first overwrite cannot
+		// change the identity-map key independently of the display language.
+		task.setUniqueId(321601L);
 		task.setName("Task");
 		var constraint = Configuration.getFieldFromId("Field.constraintType");
 		constraint.setText(task, Messages.getString("ConstraintType.ALAP"), null);
@@ -51,6 +55,8 @@ class DisplayLanguageSaveTest {
 		project.recalculate();
 		Path file = folder.resolve("saved.mpo");
 		Map<String, String> before = save(project, file);
+		assertEquals(Map.of(321601L, 321601L), MpoSidecarJson.readTaskIdentities(
+			before.get(MpoFileImporter.TASK_IDENTITIES_ENTRY).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
 
 		speak(Locale.forLanguageTag(second));
 		// Show the values once in the new language, as a rebuilt screen does.

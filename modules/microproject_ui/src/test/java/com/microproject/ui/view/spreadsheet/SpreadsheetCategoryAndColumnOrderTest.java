@@ -95,7 +95,13 @@ class SpreadsheetCategoryAndColumnOrderTest {
 		return cases.stream().map(c -> DynamicTest.dynamicTest(c.name, () -> {
 			List actual = SpreadSheetUtils.getFieldsForCategory(c.category);
 			List expected = c.expected.get();
-			if (expected == null) assertNull(actual); else assertSame(expected, actual);
+			if (expected == null) {
+				assertNull(actual);
+			} else {
+				assertEquals(expected.size(), actual.size());
+				for (int index = 0; index < expected.size(); index++)
+					assertSame(expected.get(index), actual.get(index), "field at index " + index);
+			}
 		}));
 	}
 
