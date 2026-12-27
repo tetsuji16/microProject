@@ -128,7 +128,7 @@ class ChangeWorkingTimeDialogGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for chooser acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		com.microproject.ui.testsupport.SwingFileChooser.select();
 		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		ResourcePool pool = ResourcePool.createRourcePool("calendar-import-chooser", undo);

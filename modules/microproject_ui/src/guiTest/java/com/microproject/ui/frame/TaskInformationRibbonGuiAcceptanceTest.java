@@ -11905,7 +11905,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 
 	private static void clickWithWindowsDpi(Robot robot, MainRibbonFrame frame, AbstractButton button, Rectangle bounds)
 		throws Exception {
-		double dpiScale = java.awt.Toolkit.getDefaultToolkit().getScreenResolution() / 96.0d;
 		Point awtTarget = new Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 		Point robotTarget = WindowAcceptanceAssertions.robotPointFor(bounds);
 		GraphicsConfiguration configuration = frame.getGraphicsConfiguration();
@@ -11926,7 +11925,6 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			+ "screenBounds=" + screenBounds + System.lineSeparator()
 			+ "toolkitDpi=" + Toolkit.getDefaultToolkit().getScreenResolution() + System.lineSeparator()
 			+ "graphicsTransform=" + configuration.getDefaultTransform() + System.lineSeparator()
-			+ "dpiScaleUsed=" + dpiScale + System.lineSeparator()
 			+ "awtTarget=" + awtTarget + System.lineSeparator()
 			+ "robotTarget=" + robotTarget + System.lineSeparator()
 			+ "pointerAfterMove=" + actualPointer + System.lineSeparator()
