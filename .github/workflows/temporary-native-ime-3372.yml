@@ -1,0 +1,120 @@
+name: Temporary native Windows IME verification (#3372)
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ime-3372-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native-ime:
+    if: ${{ github.repository == 'tetsuji16/microProject' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'master' && github.event.pull_request.head.ref == 'test/3372-native-windows-ime-v3' && contains(github.event.pull_request.body, '<!-- native-windows-ime:3372 -->') }}
+    name: Verify native Windows Japanese IME (#3372)
+    runs-on: windows-latest
+    timeout-minutes: 65
+    env:
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PRODUCT_PARENT: '819918968b65ab36bf09a296e7f552521022448d'
+      PRODUCT_TREE: '2f939e5c0a7132beb0d762bae32fc7a9a4cd8c65'
+      NATIVE_TEST_TREE: '0dfda20c5733added0c6f65caeeb9ab82eef3d2c'
+      CALLER_PATH: '.github/workflows/temporary-native-ime-3372.yml'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify exact PR merge tree and immutable test parent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-CheckedGit {
+            $result = & git @args
+            if ($LASTEXITCODE -ne 0) { throw 'Git provenance command failed.' }
+            return $result
+          }
+          foreach ($sha in @($env:GITHUB_SHA, $env:PR_BASE, $env:PR_HEAD)) {
+            if ($sha -cnotmatch '\A[0-9a-f]{40}\z') { throw 'Missing or invalid event SHA.' }
+          }
+          $actual = Invoke-CheckedGit rev-parse HEAD
+          if ($actual -cne $env:GITHUB_SHA) { throw 'Unexpected diagnostic checkout SHA.' }
+          $mergeParents = (Invoke-CheckedGit show -s --format=%P HEAD) -split ' '
+          if ($mergeParents.Count -ne 2 -or $mergeParents[0] -cne $env:PR_BASE -or $mergeParents[1] -cne $env:PR_HEAD) {
+            throw 'The tested merge commit is not the event base and head.'
+          }
+          $baseTree = Invoke-CheckedGit rev-parse "${env:PR_BASE}^{tree}"
+          if ((Invoke-CheckedGit rev-parse --is-shallow-repository) -cne 'false') {
+            throw 'Complete history is required to prove the PR base ancestry.'
+          }
+          & git merge-base --is-ancestor $env:PR_BASE $env:PRODUCT_PARENT
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The event base is not a verified ancestor of the fixed product source; recompose the diagnostic.'
+          }
+          $headParents = (Invoke-CheckedGit show -s --format=%P $env:PR_HEAD) -split ' '
+          if ($headParents.Count -ne 1) { throw 'The diagnostic head must have exactly one parent.' }
+          $candidate = $headParents[0]
+          $candidateTree = Invoke-CheckedGit rev-parse "${candidate}^{tree}"
+          if ($candidateTree -cne $env:NATIVE_TEST_TREE) { throw 'The reviewed native test tree is not the diagnostic parent.' }
+          $candidateParents = (Invoke-CheckedGit show -s --format=%P $candidate) -split ' '
+          if ($candidateParents.Count -ne 1 -or $candidateParents[0] -cne $env:PRODUCT_PARENT) {
+            throw 'The native test commit does not descend from the fixed product source.'
+          }
+          if ((Invoke-CheckedGit rev-parse "${env:PRODUCT_PARENT}^{tree}") -cne $env:PRODUCT_TREE) {
+            throw 'The fixed product source tree does not match.'
+          }
+          $delta = @(Invoke-CheckedGit diff --name-status $candidate $env:PR_HEAD --)
+          if ($delta.Count -ne 1 -or $delta[0] -cne ("A" + [char]9 + $env:CALLER_PATH)) {
+            throw 'The diagnostic commit must add only this temporary caller.'
+          }
+          $headTree = Invoke-CheckedGit rev-parse "${env:PR_HEAD}^{tree}"
+          $mergeTree = Invoke-CheckedGit rev-parse 'HEAD^{tree}'
+          if ($mergeTree -cne $headTree) { throw 'The tested merge tree differs from the reviewed native test plus caller.' }
+          $logs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          "run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$actual base=$env:PR_BASE head=$env:PR_HEAD product=$env:PRODUCT_PARENT test=$candidate base-tree=$baseTree product-tree=$env:PRODUCT_TREE test-tree=$candidateTree diagnostic-tree=$mergeTree" |
+            Out-File -FilePath (Join-Path $logs 'japanese-ime-candidate.txt') -Encoding utf8
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected Japanese IME source SHA.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run all physical Japanese IME journeys
+        shell: pwsh
+        timeout-minutes: 55
+        run: >-
+          .\.github\scripts\run-gui-acceptance.ps1
+          -JapaneseImeOnly
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload Japanese IME evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-japanese-ime-diagnostic-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
