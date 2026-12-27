@@ -829,6 +829,66 @@ class MpoFileImporterTest {
 	}
 
 	/** Issue #3345: a complete child opened from its master file keeps its dates although its links are rewritten. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void rawResavePortableMasterKeepsDatedExternalLink(boolean fileRoute, @org.junit.jupiter.api.io.TempDir Path temporary)
+			throws Exception {
+		Path dir = temporary.toRealPath();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project peer = projectForRoundTrip(), child = projectForRoundTrip();
+		peer.setUniqueId(9202); child.setUniqueId(9201);
+		peer.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		child.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		peer.setMaster(true); child.setMaster(true);
+		Path peerFile = dir.resolve("peer.mpo"), childFile = dir.resolve("child.mpo");
+		NormalTask foreign = (NormalTask) firstTask(peer), target = (NormalTask) firstTask(child);
+		foreign.setUniqueId(918); foreign.setProjectId(9202); foreign.setId(1);
+		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
+		peer.recalculate();
+		saveExternalModel(peer, peerFile);
+		foreign.setExternalProjectFile(peerFile.toString());
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		child.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd(), targetStart = target.getStart();
+		saveExternalModel(child, childFile);
+		Project master = projectForRoundTrip();
+		master.setUniqueId(9200);
+		master.setMaster(true);
+		addEmbeddedReference(master, child, childFile.toFile());
+		addEmbeddedReference(master, peer, peerFile.toFile());
+		ByteArrayOutputStream archive = new ByteArrayOutputStream();
+		new MpoFileImporter().saveProject(master, archive);
+
+		Path masterFile = dir.resolve("initial.mpo");
+		Files.write(masterFile, archive.toByteArray());
+		Project raw = fileRoute ? load(masterFile.toFile()) : loadFromBytes(archive.toByteArray());
+		assertFalse(raw.isMaster());
+		var initialChild = findSubprojectForId(raw, 9201);
+		var initialPeer = findSubprojectForId(raw, 9202);
+		byte[] saved;
+		if (fileRoute) {
+			Path resaved = dir.resolve("resaved.mpo");
+			saveExternalModel(raw, resaved);
+			saved = Files.readAllBytes(resaved);
+		} else saved = saveProjectBytes(raw);
+		assertEquals(2, readEntries(saved).keySet().stream().filter(k -> k.startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).count());
+		Files.delete(peerFile); Files.delete(childFile);
+		assertTrue(MpoExtractionOwnershipRegistry.close(raw));
+		Project reopened = loadFromBytes(saved);
+		assertEquals(initialChild.getReferenceId(), findSubprojectForId(reopened, 9201).getReferenceId());
+		assertEquals(initialPeer.getReferenceId(), findSubprojectForId(reopened, 9202).getReferenceId());
+		Project extracted = load(new File(findSubprojectForId(reopened, 9201).getSubprojectFile()));
+		Task placeholder = extracted.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		assertEquals(Path.of(findSubprojectForId(reopened, 9202).getSubprojectFile()).toRealPath(),
+			Path.of(placeholder.getExternalProjectFile()).toRealPath(), "the link follows the second extracted peer");
+		assertEquals(1, findByName(extracted, "Target").getPredecessorList().size());
+		assertEquals(List.of(), extracted.takeLoadWarnings());
+		extracted.recalculate();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		assertEquals(targetStart, findByName(extracted, "Target").getStart());
+	}
+
 	@Test
 	void childOfAPortableMasterKeepsItsExternalPredecessorDates(@org.junit.jupiter.api.io.TempDir Path temporary)
 			throws Exception {
@@ -5701,6 +5761,139 @@ class MpoFileImporterTest {
 		Map<String, byte[]> firstEntries = readEntries(first.toByteArray());
 		Map<String, byte[]> secondEntries = readEntries(second.toByteArray());
 		assertEquals(firstEntries.keySet(), secondEntries.keySet());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false, false", "false, true", "true, false", "true, true"})
+	void resavingPortableMasterPreservesOwnedEmbeddedArchivesWithoutDesktopFlags(boolean desktop,
+			boolean fileRoute, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project master = projectForRoundTrip();
+		master.setUniqueId(9500L);
+		master.setMaster(true);
+		var expected = new java.util.LinkedHashMap<String, byte[]>();
+		for (long id : new long[] {9501L, 9502L}) {
+			Project child = projectForRoundTrip();
+			child.setUniqueId(id);
+			firstTask(child).setName("Portable child " + id);
+			Path file = dir.resolve("child-" + id + ".mpo");
+			saveExternalModel(child, file);
+			addEmbeddedReference(master, child, file.toFile());
+			expected.put(file.getFileName().toString(), Files.readAllBytes(file));
+		}
+		Path input = dir.resolve("master.mpo");
+		saveExternalModel(master, input);
+		Project loaded = fileRoute ? load(input.toFile()) : loadFromBytes(Files.readAllBytes(input));
+		assertFalse(loaded.isMaster(), "raw importer does not set a desktop view flag");
+		if (desktop) loaded.setMaster(true);
+		var ownedRefs = new java.util.LinkedHashMap<Long, String>();
+		var extracted = new java.util.LinkedHashMap<Long, byte[]>();
+		for (long id : new long[] {9501L, 9502L}) {
+			DefaultSubProj reference = findSubprojectForId(loaded, id);
+			ownedRefs.put(id, reference.getReferenceId());
+			extracted.put(id, Files.readAllBytes(Path.of(reference.getSubprojectFile())));
+			assertArrayEquals(expected.get("child-" + id + ".mpo"), extracted.get(id));
+		}
+		Path output = dir.resolve("resaved.mpo");
+		byte[] saved;
+		if (fileRoute) {
+			saveExternalModel(loaded, output);
+			saved = Files.readAllBytes(output);
+		} else {
+			saved = saveProjectBytes(loaded);
+		}
+		var entries = readEntries(saved);
+		var embedded = entries.entrySet().stream()
+			.filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+		assertEquals(2, embedded.size(), "the saved master must remain a self-contained two-child bundle");
+		for (long id : new long[] {9501L, 9502L}) {
+			assertTrue(embedded.stream().anyMatch(entry -> java.util.Arrays.equals(extracted.get(id), entry.getValue())),
+				"missing exact archive of owned child " + id);
+			Path original = dir.resolve("child-" + id + ".mpo");
+			assertArrayEquals(expected.get(original.getFileName().toString()), Files.readAllBytes(original));
+			Files.delete(original);
+		}
+		assertTrue(MpoExtractionOwnershipRegistry.close(loaded));
+		Project reopened = loadFromBytes(saved);
+		for (long id : new long[] {9501L, 9502L}) {
+			DefaultSubProj reference = findSubprojectForId(reopened, id);
+			assertEquals(ownedRefs.get(id), reference.getReferenceId());
+			Path restoredFile = Path.of(reference.getSubprojectFile());
+			assertArrayEquals(extracted.get(id), Files.readAllBytes(restoredFile));
+			Project child = load(restoredFile.toFile());
+			assertEquals("Portable child " + id, firstTask(child).getName());
+		}
+	}
+
+	@Test
+	void savingAnOpenedChildEmbedsItsOwnNestedReferenceButNotItsParentOrSibling(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		Object previousFactory = singleton.get(null);
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project grandchild = projectForRoundTrip();
+			grandchild.setUniqueId(9602L);
+			Path grandchildFile = dir.resolve("grandchild.mpo");
+			saveExternalModel(grandchild, grandchildFile);
+			Project child = projectForRoundTrip();
+			child.setUniqueId(9601L);
+			child.setMaster(true);
+			Path childFile = dir.resolve("child.mpo");
+			child.setFileName(childFile.toString());
+			addEmbeddedReference(child, grandchild, grandchildFile.toFile());
+			saveExternalModel(child, childFile);
+			child.setMaster(false); // Mode observed when a linked document is imported, not a top-level File/Open.
+			factory.addProject(child, false, false);
+			Project sibling = projectForRoundTrip();
+			sibling.setUniqueId(9603L);
+			Path siblingFile = dir.resolve("sibling.mpo");
+			saveExternalModel(sibling, siblingFile);
+
+			Project master = projectForRoundTrip();
+			master.setUniqueId(9600L);
+			master.setFileName(dir.resolve("master.mpo").toString());
+			master.setMaster(true);
+			factory.addProject(master, false, false);
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			reference.setSubprojectFile(childFile.toString());
+			master.connectTask(reference);
+			var referenceNode = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, referenceNode);
+			addEmbeddedReference(master, sibling, siblingFile.toFile());
+			assertSame(child, factory.openSubproject(master, referenceNode, false));
+			assertTrue(child.isOpenedAsSubproject());
+			assertSame(child, findSubprojectForId(child, 9602L).getOwningProject());
+			assertFalse(child.isMaster(), "the opened child is not the top-level desktop master");
+			assertEquals(java.util.Set.of(childFile.toString(), grandchildFile.toString(), siblingFile.toString()),
+				MpoEmbeddedProjects.embeddedSourcesFor(master).keySet());
+			assertEquals(java.util.Set.of(grandchildFile.toString()), MpoEmbeddedProjects.embeddedSourcesFor(child).keySet());
+			var savedChild = readEntries(saveProjectBytes(child));
+			var embedded = savedChild.entrySet().stream()
+				.filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+			assertEquals(1, embedded.size());
+			assertArrayEquals(Files.readAllBytes(grandchildFile), embedded.getFirst().getValue());
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	@Test
+	void resourcePoolWithoutSubprojectOrDesktopFlagRemainsEmbedded(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project pool = projectForRoundTrip();
+		Path poolFile = dir.resolve("pool.mpo");
+		saveExternalModel(pool, poolFile);
+		Project owner = projectForRoundTrip();
+		assertFalse(owner.isMaster());
+		owner.setSharedResourcePoolFile(poolFile.toString());
+		Project loaded = loadFromBytes(saveProjectBytes(owner));
+		assertFalse(loaded.isMaster());
+		var embedded = readEntries(saveProjectBytes(loaded)).entrySet().stream()
+			.filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+		assertEquals(1, embedded.size());
+		assertArrayEquals(Files.readAllBytes(poolFile), embedded.getFirst().getValue());
 	}
 
 	@Test
