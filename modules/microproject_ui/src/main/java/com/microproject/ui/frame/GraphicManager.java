@@ -1937,11 +1937,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (!(container instanceof Window mainWindow)) return;
 		settlingWindows = getOpenDocumentFrames().size() > 1;
 		// The desktop can still move the focus once between windows that appeared together.
-		int requiredActiveChecks = settlingWindows ? 3 : 1;
+		boolean severalWindows = settlingWindows;
+		int requiredActiveChecks = severalWindows ? 3 : 1;
 		java.util.Set<Window> raised = new java.util.HashSet<>();
 		Runnable activate = () -> {
 			Window window = currentDocumentWindow(mainWindow);
-			if (cleanedUp || !window.isDisplayable() || !window.isVisible() || showingModalDialog() != null) return;
+			if (cleanedUp || !window.isDisplayable() || !window.isVisible() || severalWindows && showingModalDialog() != null) return;
 			raised.add(window);
 			window.setFocusableWindowState(true);
 			if (!window.isAlwaysOnTop()) window.setAlwaysOnTop(true);
@@ -1964,7 +1965,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		retry.addActionListener(event -> {
 			Window window = currentDocumentWindow(mainWindow);
 			activeChecks[0] = window.isActive() ? activeChecks[0] + 1 : 0;
-			Dialog dialog = showingModalDialog();
+			// A dialog can belong to another window than the one raised here, which would cover it.
+			Dialog dialog = severalWindows ? showingModalDialog() : null;
 			if (cleanedUp || !window.isDisplayable() || !window.isVisible() || dialog != null
 					|| activeChecks[0] >= requiredActiveChecks || ++attempts[0] >= 10) {
 				((javax.swing.Timer) event.getSource()).stop();
@@ -1975,7 +1977,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 						shown.setAlwaysOnTop(false);
 						lowered = true;
 					}
-				// A dialog can belong to another window than the one that was raised over it.
 				if (lowered && dialog != null) dialog.toFront();
 				finishSettlingWindows();
 				return;
@@ -2009,10 +2010,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
+	/** @return the newest one, which blocks the others */
 	private static Dialog showingModalDialog() {
+		Dialog newest = null;
 		for (Window window : Window.getWindows())
-			if (window instanceof Dialog dialog && dialog.isShowing() && dialog.isModal()) return dialog;
-		return null;
+			if (window instanceof Dialog dialog && dialog.isShowing() && dialog.isModal()) newest = dialog;
+		return newest;
 	}
 
 	/** Every document but the first has a window of its own. */

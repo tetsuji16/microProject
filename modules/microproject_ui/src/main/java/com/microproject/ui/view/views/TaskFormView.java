@@ -504,14 +504,14 @@ public final class TaskFormView extends JPanel implements BaseView {
 			percent.setMaximumFractionDigits(6);
 			spellings.add(percent.format(value));
 			// Some languages read a percent sign only after a certain space, but every one reads the bare number.
-			addNumberSpellings(spellings, input.text().replace("%", "").trim());
+			addNumberSpellings(spellings, input.text().replaceAll("[%\\p{Zs}]", ""));
 		} else if (value instanceof java.util.Date date) {
 			// Every language reads this one, and it keeps the century that a two-digit year drops.
 			spellings.add(java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd", java.util.Locale.ROOT)
 				.format(date.toInstant().atOffset(java.time.ZoneOffset.UTC)));
 		}
 		return spellings.stream().filter(text -> value.equals(meaning(field, text))).findFirst()
-			// The field shows fewer digits than it reads. Rather let OK refuse the input than change it unseen.
+			// The field can show fewer digits than it reads, so rather keep input that OK then refuses.
 			.orElseGet(() -> meaning(field, input.text()) == null ? input.text() : shown);
 	}
 
