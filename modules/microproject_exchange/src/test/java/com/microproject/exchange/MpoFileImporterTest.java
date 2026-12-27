@@ -914,6 +914,61 @@ class MpoFileImporterTest {
 		assertFalse(recorded.stream().anyMatch(row -> row.endsWith(" 1-1") || row.endsWith(" 1-2")), recorded.toString());
 	}
 
+	/** Issue #3567: a link made anew to the opened other project carries newer dates than an old link to the same
+	 * task, which still has the dates saved with it. Both successors must follow the newer ones. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "standalone,Second,path", "standalone,Target,path",
+		"master,Second,path", "master,Target,path", "pool file,Second,path", "pool file,Target,path",
+		"standalone,Second,id", "master,Target,id" })
+	void aRenewedExternalLinkBringsTheOldOneToItsDates(String scope, String relinked, String reference,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Path file = dir.resolve("host.mpo"), peerFile = dir.resolve("peer.mpo");
+		boolean byPath = "path".equals(reference);
+		Project peer = externalPeer(peerFile);
+		if (!byPath) firstTask(peer).setExternalProjectFile(null);
+		Project host = externalHost();
+		if (!"standalone".equals(scope)) addLinkedScope(scope, host, dir);
+		NormalTask second = (NormalTask) host.createScriptedTask();
+		second.setName("Second");
+		second.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		linkToPeer(peer, host);
+		DependencyService.getInstance().newDependency(firstTask(peer), second, DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		long oldStart = findByName(host, "Target").getStart();
+		saveExternalModel(host, file);
+
+		// One date per external task: nothing changes.
+		Project reopened = load(file.toFile());
+		saveExternalModel(reopened, file);
+		reopened = load(file.toFile());
+		assertEquals(oldStart, findByName(reopened, "Target").getStart());
+		assertEquals(oldStart, findByName(reopened, "Second").getStart());
+
+		peer.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peer.recalculate();
+		NormalTask foreign = (NormalTask) firstTask(peer);
+		foreign.setId(1);
+		assertTrue(foreign.getStart() > oldStart);
+		Task successor = findByName(reopened, relinked);
+		var old = (Dependency) successor.getPredecessorList().iterator().next();
+		DependencyService.getInstance().remove(old, this, false);
+		DependencyService.getInstance().newDependency(foreign, successor, DependencyType.Kind.FS, 0L, this);
+		reopened.recalculate();
+		saveExternalModel(reopened, file);
+		long inMemory = findByName(reopened, relinked).getStart();
+		assertTrue(inMemory > foreign.getEnd() - 1);
+
+		Project result = load(file.toFile());
+		for (int pass = 0; pass < 2; pass++) {
+			assertEquals(inMemory, findByName(result, "Target").getStart(), "pass " + pass);
+			assertEquals(inMemory, findByName(result, "Second").getStart(), "pass " + pass);
+			for (Task placeholder : result.getTaskList().stream().filter(Task::isExternal).toList())
+				assertEquals(foreign.getEnd(), placeholder.getEnd(), "pass " + pass);
+			result.recalculate();
+		}
+	}
+
 	private static Project externalPeer(Path file) throws Exception {
 		Project peer = projectForRoundTrip();
 		peer.setUniqueId(321);

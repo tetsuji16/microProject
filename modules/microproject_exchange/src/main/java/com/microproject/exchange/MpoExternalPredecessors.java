@@ -299,13 +299,57 @@ public final class MpoExternalPredecessors {
 			}
 			if (saved == null) state.undated.add(entry.getKey());
 			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
-			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
-			// The scheduler does not move an external task: place it where the other document had it.
-			placeholder.getCurrentSchedule().setStart(saved[0]);
-			placeholder.getCurrentSchedule().setEnd(saved[1]);
-			state.pinned.put(placeholder, saved.clone());
+			state.pin(placeholder, saved);
 		}
 		state.warnAboutUndated(project);
+	}
+
+	private void pin(NormalTask placeholder, long[] dates) {
+		placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(dates[1], dates[0], false));
+		// The scheduler does not move an external task: place it where the other document had it.
+		placeholder.getCurrentSchedule().setStart(dates[0]);
+		placeholder.getCurrentSchedule().setEnd(dates[1]);
+		pinned.put(placeholder, dates.clone());
+		undated.remove(placeholder);
+	}
+
+	/**
+	 * A link made to an opened project carries the dates that project has now. An older link to the same task still
+	 * has a placeholder with the dates saved with it, and the dates entry holds one value per reference (#3567). Gives
+	 * such a placeholder the newer dates and reschedules, so that what is saved agrees with them. Call on the model
+	 * thread before saving.
+	 */
+	static void followNewerDates(Project project) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		if (state == null) return;
+		var newer = new HashMap<String, long[]>();
+		var older = new HashMap<String, java.util.List<NormalTask>>();
+		for (Task task : project.getTaskList()) {
+			if (task.isExternal() || !MpoSidecarJson.isWritten(project, task)) continue;
+			for (Object association : task.getPredecessorList()) {
+				if (!(((Dependency) association).getPredecessor() instanceof Task predecessor)) continue;
+				String key = referenceOf(project, state, predecessor);
+				if (key == null) continue;
+				if (state.references.containsKey(predecessor)) {
+					if (predecessor instanceof NormalTask placeholder)
+						older.computeIfAbsent(key, ignored -> new ArrayList<>()).add(placeholder);
+				} else if (!predecessor.isExternal()) {
+					newer.put(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
+				}
+			}
+		}
+		boolean moved = false;
+		for (var entry : older.entrySet()) {
+			long[] dates = newer.get(entry.getKey());
+			if (dates == null) continue;
+			for (NormalTask placeholder : entry.getValue()) {
+				if (placeholder.getStart() == dates[0] && placeholder.getEnd() == dates[1]
+						&& !state.undated.contains(placeholder)) continue;
+				state.pin(placeholder, dates);
+				moved = true;
+			}
+		}
+		if (moved) project.recalculate();
 	}
 
 	/** The file opens, but recalculation can move the successors of a predecessor without dates: name them. */
