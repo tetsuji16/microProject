@@ -31,8 +31,10 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.text.BadLocationException;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import com.microproject.i18n.Messages;
@@ -74,14 +76,14 @@ class NewProjectCcpmGuiAcceptanceTest {
 			long revisionBefore = onEdt(() -> created.getMutationState().revision());
 			Component initialNetwork = showNetwork(app.robot(), opened);
 			AbstractButton configure = button(initialNetwork, UsabilityStrings.text("ccpm.configure"));
-			assertTrue(onEdt(() -> hasLabel(initialNetwork, UsabilityStrings.text("ccpm.noAppliedPlan"))));
+			assertTrue(onEdt(() -> showsText(initialNetwork, UsabilityStrings.text("ccpm.noAppliedPlan"))));
 			click(app.robot(), configure);
 			await(() -> onEdt(() -> showing(ResourceLevelingDialogBox.class) != null), "Configure did not open CCPM Settings");
 			ResourceLevelingDialogBox settings = onEdt(() -> showing(ResourceLevelingDialogBox.class));
 			AbstractButton apply = button(settings, UsabilityStrings.text("leveling.apply"));
 			boolean offeredApply = onEdt(apply::isEnabled);
 			String addTaskGuide = UsabilityStrings.text("ccpm.addTaskBeforeApply");
-			boolean addTaskGuideShowing = onEdt(() -> hasLabel(settings, addTaskGuide));
+			await(() -> onEdt(() -> showsText(settings, addTaskGuide)), "settings must direct a new user to the task table");
 			click(app.robot(), apply);
 			click(app.robot(), button(settings, UsabilityStrings.text("common.close")));
 			await(() -> onEdt(() -> !settings.isShowing()), "CCPM Settings did not close");
@@ -91,12 +93,11 @@ class NewProjectCcpmGuiAcceptanceTest {
 			var baseline = onEdt(() -> service.findBaseline(created));
 			boolean configureStillShowing = onEdt(() -> UiComponentWalker.flatten(graphView).stream()
 				.anyMatch(c -> c instanceof AbstractButton b && b.isShowing() && UsabilityStrings.text("ccpm.configure").equals(b.getText())));
-			boolean noPlanStillShowing = onEdt(() -> hasLabel(graphView, UsabilityStrings.text("ccpm.noAppliedPlan")));
+			boolean noPlanStillShowing = onEdt(() -> showsText(graphView, UsabilityStrings.text("ccpm.noAppliedPlan")));
 			boolean graphExists = onEdt(() -> visible(graphView, CriticalChainGraphPanel.class) != null);
 			assertAll(
 				() -> assertFalse(offeredApply, "zero entered tasks must not offer Apply"),
 				() -> assertNotEquals("ccpm.addTaskBeforeApply", addTaskGuide, "guidance must use a localized label"),
-				() -> assertTrue(addTaskGuideShowing, "settings must direct a new user to the task table"),
 				() -> assertNull(onEdt(() -> service.findSettings(created)), "empty Apply must not publish settings"),
 				() -> assertEquals(undoBefore, undoAfter, "empty Apply must not add an Undo step"),
 				() -> assertEquals(revisionBefore, revisionAfter, "empty Apply must not mutate the project model"),
@@ -177,9 +178,24 @@ class NewProjectCcpmGuiAcceptanceTest {
 		return MenuDefinitionSupport.menuBundle(Locale.getDefault()).getString(id);
 	}
 
-	private static boolean hasLabel(Component root, String label) {
-		return UiComponentWalker.flatten(root).stream()
-			.anyMatch(c -> c instanceof JLabel l && l.isShowing() && label.equals(l.getText()));
+	/** Whether the words are on screen in full: in a label, or in the text that wraps under the CCPM settings (#3238). */
+	private static boolean showsText(Component root, String text) {
+		return UiComponentWalker.flatten(root).stream().filter(Component::isShowing).anyMatch(c -> {
+			if (c instanceof JLabel label) return text.equals(label.getText());
+			return c instanceof JTextArea area && !area.isEditable() && text.equals(area.getText()) && everyLineShows(area);
+		});
+	}
+
+	private static boolean everyLineShows(JTextArea area) {
+		try {
+			var first = area.modelToView2D(0);
+			var last = area.modelToView2D(area.getDocument().getLength());
+			if (first == null || last == null) return false; // not laid out yet
+			Rectangle lines = first.getBounds().union(last.getBounds());
+			return area.getVisibleRect().contains(new Rectangle(0, lines.y, area.getWidth(), lines.height));
+		} catch (BadLocationException impossible) {
+			throw new AssertionError(impossible);
+		}
 	}
 
 	private static Component named(Component root, String name) {
