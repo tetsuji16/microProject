@@ -15,6 +15,7 @@ import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -44,9 +45,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.datatype.Money;
+import com.microproject.configuration.Configuration;
 import com.microproject.exchange.MpoFileImporter;
 import com.microproject.job.JobQueue;
 import com.microproject.i18n.Messages;
@@ -62,6 +65,7 @@ import com.microproject.options.EditOption;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.session.SessionFactory;
+import com.microproject.undo.FieldEdit;
 import com.microproject.ui.dialog.InformationDialog;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.ProjectInformationDialog;
@@ -623,6 +627,52 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			project.getUndoController().undo();
 		});
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()), "Undo takes it back");
+	}
+
+	/**
+	 * Issue #3595: Cancel, Escape and the window's close button take back the input of the dialog. When a later edit from
+	 * elsewhere lies above it in the history, the input stays, the user is told, and the other edit is not lost.
+	 */
+	@ParameterizedTest
+	@CsvSource({"button,true", "escape,true", "window,true", "button,false", "escape,false", "window,false"})
+	void cancellingSaysWhenALaterEditKeepsTheInput(String route, boolean editedElsewhere, @TempDir Path folder)
+			throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 894150L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		typeName(robot, dialog, "First task", "Typed");
+		tab(robot);
+		if (editedElsewhere)
+			SwingUtilities.invokeAndWait(() -> {
+				var field = Configuration.getFieldFromId("Field.notes");
+				var task = firstTask(project);
+				String before = task.getNotes();
+				task.setNotes("Elsewhere");
+				project.getUndoController().getEditSupport()
+					.postEdit(new FieldEdit(field, task, "Elsewhere", before, this, null));
+			});
+		switch (route) {
+			case "button" -> click(robot, screenBounds(buttonOf(dialog, Messages.getString("ButtonText.Cancel"))));
+			case "escape" -> {
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+			}
+			default -> SwingUtilities.invokeAndWait(
+				() -> dialog.dispatchEvent(new WindowEvent(dialog, WindowEvent.WINDOW_CLOSING)));
+		}
+		TestAwait.awaitTrue(() -> onEdt(() -> !dialog.isShowing()), Duration.ofSeconds(10), route + " to close the dialog");
+		robot.waitForIdle();
+		assertAll(
+			() -> assertEquals(editedElsewhere ? List.of(Messages.getString("InformationDialog.CancelKeptEdits"))
+				: List.of(), alerts.warnings),
+			() -> assertEquals(editedElsewhere ? "Typed" : "First task", onEdt(() -> firstTask(project).getName())),
+			() -> assertEquals(editedElsewhere, onEdt(() -> "Elsewhere".equals(firstTask(project).getNotes()))));
 	}
 
 	/** Moving through the fields, and input that was cancelled before, are not input. */
