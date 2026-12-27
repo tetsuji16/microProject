@@ -49,8 +49,9 @@ class LostTitlePressProbeTest {
 	private static volatile long started = System.nanoTime();
 	private static volatile long delayMoveMillis;
 	private static MethodHandle callNext;
+	private static boolean otherForeground;
 
-	private enum Variant { PLAIN, FOREIGN_BEFORE_SHOW, FOREIGN_AFTER_SHOW, CHILD_PROCESS, TOOLKIT_BUSY, POPUP_LEFT, MODAL_LEFT, NO_DELAY }
+	private enum Variant { PLAIN, FOREIGN_BEFORE_SHOW, FOREIGN_AFTER_SHOW, CHILD_PROCESS, TOOLKIT_BUSY, POPUP_LEFT, MODAL_LEFT, NO_DELAY, DRAG, FOREIGN_AT_PRESS, CPU_LOAD }
 
 	@Test
 	void reportWhatHappensToTheFirstTitlePress() throws Throwable {
@@ -60,19 +61,24 @@ class LostTitlePressProbeTest {
 		try (var arena = Arena.ofShared()) {
 			user32 = SymbolLookup.libraryLookup("user32.dll", arena);
 			callNext = down("CallNextHookEx", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG));
-			for (Variant variant : Variant.values()) {
-				int lost = 0;
-				String firstOk = null;
-				for (int round = 0; round < 12; round++) {
-					String outcome = round(variant, arena);
-					if (outcome.startsWith("LOST")) {
-						lost++;
-						if (lost <= 3) report.append("\n[PROBE] ").append(variant).append(" round=").append(round).append(' ').append(outcome);
-					} else if (firstOk == null) firstOk = outcome;
+			// Many rounds of the two failing journeys; the rare loss needs volume, not more kinds.
+			Variant[] order = { Variant.PLAIN, Variant.DRAG, Variant.PLAIN, Variant.DRAG, Variant.CPU_LOAD, Variant.FOREIGN_AT_PRESS };
+			var lost = new java.util.EnumMap<Variant, Integer>(Variant.class);
+			var runs = new java.util.EnumMap<Variant, Integer>(Variant.class);
+			var foreignAtPress = new java.util.EnumMap<Variant, Integer>(Variant.class);
+			int printed = 0;
+			long end = System.nanoTime() + 780_000_000_000L;
+			for (int round = 0; System.nanoTime() < end; round++) {
+				Variant variant = order[round % order.length];
+				String outcome = round(variant, arena);
+				runs.merge(variant, 1, Integer::sum);
+				if (otherForeground) foreignAtPress.merge(variant, 1, Integer::sum);
+				if (outcome.startsWith("LOST")) {
+					lost.merge(variant, 1, Integer::sum);
+					if (printed++ < 12) report.append("\n[PROBE] ").append(variant).append(" round=").append(round).append(' ').append(outcome);
 				}
-				report.append("\n[PROBE_TOTAL] ").append(variant).append(" lost=").append(lost).append("/12");
-				if (firstOk != null) report.append("\n[PROBE_OK] ").append(variant).append(' ').append(firstOk);
 			}
+			report.append("\n[PROBE_TOTAL] runs=").append(runs).append(" lost=").append(lost).append(" otherForegroundAtPress=").append(foreignAtPress);
 		}
 		throw new AssertionError(report.toString());
 	}
@@ -123,13 +129,23 @@ class LostTitlePressProbeTest {
 					target[0].translate(close.getWidth() / 2, close.getHeight() / 2);
 				});
 				if (variant == Variant.TOOLKIT_BUSY) delayMoveMillis = 400;
-				click(robot, target[0]);
+				if (variant == Variant.FOREIGN_AT_PRESS) foregroundToTaskbar();
+				List<Thread> load = new ArrayList<>();
+				var busy = new AtomicBoolean(variant == Variant.CPU_LOAD);
+				if (busy.get()) for (int i = 0; i < Runtime.getRuntime().availableProcessors() * 3; i++)
+					load.add(Thread.ofPlatform().daemon().start(() -> { while (busy.get()) System.getProperties().toString(); }));
+				Point before = frames[0].getLocation();
+				if (variant == Variant.DRAG) drag(robot, new Point(before.x + 300, before.y + 15), hwnd);
+				else click(robot, target[0], hwnd);
 				delayMoveMillis = 0;
-				waitFor(closing::get, 1200);
-				boolean first = closing.get();
+				if (variant == Variant.DRAG) waitFor(() -> !frames[0].getLocation().equals(before), 1200);
+				else waitFor(closing::get, 1200);
+				boolean first = variant == Variant.DRAG ? !frames[0].getLocation().equals(before) : closing.get();
+				busy.set(false);
+				for (Thread thread : load) thread.join();
 				if (first) return "OK trace=" + String.join(" | ", TRACE);
 				mark("second click foreground=0x" + Long.toHexString(foreground()));
-				click(robot, target[0]);
+				click(robot, target[0], hwnd);
 				waitFor(closing::get, 1200);
 				return "LOST second=" + closing.get() + " trace=" + String.join(" | ", TRACE);
 			} finally {
@@ -142,11 +158,24 @@ class LostTitlePressProbeTest {
 		}
 	}
 
-	private static void click(Robot robot, Point at) {
+	private static void drag(Robot robot, Point at, long hwnd) throws Throwable {
+		robot.mouseMove(at.x, at.y);
+		robot.waitForIdle();
+		otherForeground = foreground() != hwnd;
+		mark("robot press foreground=0x" + Long.toHexString(foreground()));
+		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		robot.delay(150);
+		for (int step = 1; step <= 8; step++) robot.mouseMove(at.x + 3 * step, at.y + 3 * step);
+		mark("robot release");
+		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+	}
+
+	private static void click(Robot robot, Point at, long hwnd) throws Throwable {
 		mark("robot move");
 		robot.mouseMove(at.x, at.y);
 		if (delayMoveMillis == 0) robot.waitForIdle();
-		mark("robot press");
+		otherForeground = foreground() != hwnd;
+		mark("robot press foreground=0x" + Long.toHexString(foreground()));
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.delay(150);
 		mark("robot release");
