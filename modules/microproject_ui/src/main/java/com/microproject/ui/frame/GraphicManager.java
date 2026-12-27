@@ -1672,9 +1672,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		DocumentFrame focused = focusedWhileAsking;
 		focusedWhileAsking = null;
 		DocumentFrame current = getCurrentFrame();
-		if (focused == null || focused == current || current != null && current.hasInformationDraft()
-				|| !getOpenDocumentFrames().contains(focused)) return;
-		setCurrentFrame(focused, false);
+		if (focused == null || focused == current || !getOpenDocumentFrames().contains(focused)) return;
+		if (current != null && current.hasInformationDraft()) current.resumeInformationEdit();
+		else setCurrentFrame(focused, false);
 	}
 
 	void forgetFocusAfterQuestion(DocumentFrame frame) {
