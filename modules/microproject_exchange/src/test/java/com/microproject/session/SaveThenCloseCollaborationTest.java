@@ -610,6 +610,94 @@ class SaveThenCloseCollaborationTest {
 		assertNull(factory.getSaveProjectJob(child, opt), "a root-only intent cannot retarget another document");
 	}
 
+	@Test
+	void savingAnOpenedChildDoesNotPersistItsEnclosingMasterRow() throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project child = namedLocalProject("Child");
+			child.setUniqueId(42301L);
+			child.initialize(false, false);
+			var summary = child.createScriptedTask();
+			summary.setName("Summary");
+			var first = child.createScriptedTask();
+			first.setName("First child task");
+			var second = child.createScriptedTask();
+			second.setName("Second child task");
+			var model = child.getTaskModel();
+			var summaryNode = model.search(summary);
+			assertTrue(model.relocate(List.of(model.search(first), model.search(second)), summaryNode, 0,
+				com.microproject.node.model.NodeModel.SILENT));
+			summary.setWbsChildrenNodes(model.getHierarchy().getChildren(summaryNode));
+			first.setWbsParent(summary);
+			second.setWbsParent(summary);
+			second.setDuration(3L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+			second.setMarked(true);
+			second.setFontBold(true);
+			var split = List.of(new com.microproject.model.task.TaskSplitInterval(14_400_000L, 18_000_000L));
+			second.restoreTaskSplitIntervals(this, split);
+			com.microproject.model.dependency.DependencyService.getInstance().newDependency(first, second,
+				com.microproject.model.dependency.DependencyType.Kind.FS, 0L, this);
+			Path childFile = folder.resolve("child.mpo");
+			save(child, childFile);
+			factory.addProject(child, false, false);
+			Project master = namedLocalProject("Master");
+			master.setFileName(folder.resolve("master.mpo").toString());
+			factory.addProject(master, false, false);
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			reference.setSubprojectFile(childFile.toString());
+			Node node = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, node);
+			assertSame(child, factory.openSubproject(master, node, false));
+			long firstStart = first.getStart(), secondStart = second.getStart(), secondEnd = second.getEnd();
+			for (int attempt = 0; attempt < 5; attempt++) {
+				save(child, childFile);
+				var opened = new ProjectMergeService().loadExternalProjectResult(childFile.toString());
+				assertTrue(opened.isSuccess());
+				List<String> names = new ArrayList<>();
+				opened.getProject().getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+				assertEquals(List.of("Summary", "First child task", "Second child task"), names);
+				var tasks = opened.getProject().getTaskOutlineIterator();
+				var loadedSummary = tasks.next();
+				var loadedFirst = tasks.next();
+				var loadedSecond = (com.microproject.model.task.NormalTask) tasks.next();
+				var loadedModel = opened.getProject().getTaskModel();
+				assertSame(loadedModel.search(loadedSummary), loadedModel.search(loadedFirst).getParent());
+				assertSame(loadedModel.search(loadedSummary), loadedModel.search(loadedSecond).getParent());
+				assertEquals(firstStart, loadedFirst.getStart());
+				assertEquals(secondStart, loadedSecond.getStart());
+				assertEquals(secondEnd, loadedSecond.getEnd());
+				assertFalse(loadedFirst.isMarked());
+				assertTrue(loadedSecond.isMarked());
+				assertTrue(loadedSecond.isFontBold());
+				assertEquals(split, loadedSecond.getTaskSplitIntervals());
+				assertNotNull(loadedSecond.getPredecessorList().findLeft(loadedFirst));
+				if (attempt >= 1 && attempt < 4) {
+					factory = ProjectFactory.createInstance();
+					singleton.set(null, factory);
+					child = opened.getProject();
+					child.setUniqueId(42301L);
+					child.setFileName(childFile.toString());
+					child.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(childFile.toString()));
+					factory.addProject(child, false, false);
+					master = namedLocalProject("Master");
+					master.setFileName(folder.resolve("master.mpo").toString());
+					factory.addProject(master, false, false);
+					reference = new DefaultSubProj(master, child.getUniqueId());
+					reference.setSubprojectFile(childFile.toString());
+					node = NodeFactory.getInstance().createNode(reference);
+					master.addToDefaultOutline(null, node);
+					assertSame(child, factory.openSubproject(master, node, false));
+				}
+			}
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
 	private static void linkInPortfolio(ProjectFactory factory, Project master, Project child) {
 		DefaultSubProj subproject = new DefaultSubProj(master, child.getUniqueId());
 		Node reference = NodeFactory.getInstance().createNode(subproject);

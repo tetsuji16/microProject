@@ -66,6 +66,7 @@ class GanttFormatRibbonTest {
 			assertFalse(gantt.isLateTasksVisible());
 			assertTrue(gantt.isBaselineVisible());
 			assertFalse(gantt.isSlippageVisible());
+			assertFalse(gantt.isCcpmBuffersVisible());
 			assertSame(GanttBarColorScheme.DEFAULT, gantt.getBarColorScheme());
 			gantt.setCriticalTasksVisible(false);
 			gantt.setSlackVisible(true);
@@ -92,6 +93,7 @@ class GanttFormatRibbonTest {
 			gantt.setLateTasksVisible(true);
 			gantt.setBaselineVisible(false);
 			gantt.setSlippageVisible(true);
+			gantt.setCcpmBuffersVisible(true);
 			gantt.setBarColorScheme(GanttBarColorScheme.PURPLE);
 			GanttView.Workspace saved = new GanttView.Workspace();
 			GanttView.captureBarFormat(gantt, saved);
@@ -111,6 +113,7 @@ class GanttFormatRibbonTest {
 			assertTrue(reopened.isLateTasksVisible());
 			assertFalse(reopened.isBaselineVisible());
 			assertTrue(reopened.isSlippageVisible());
+			assertTrue(reopened.isCcpmBuffersVisible());
 			assertSame(GanttBarColorScheme.PURPLE, reopened.getBarColorScheme());
 		} finally {
 			gantt.cleanUp();
@@ -124,10 +127,12 @@ class GanttFormatRibbonTest {
 		try {
 			gantt.setCriticalTasksVisible(false);
 			gantt.setSlackVisible(true);
+			gantt.setCcpmBuffersVisible(true);
 			gantt.setBarColorScheme(GanttBarColorScheme.GRAY);
 			GanttView.applyBarFormat(gantt, new GanttView.Workspace());
 			assertTrue(gantt.isCriticalTasksVisible());
 			assertFalse(gantt.isSlackVisible());
+			assertFalse(gantt.isCcpmBuffersVisible());
 			assertTrue(gantt.isBaselineVisible());
 			assertSame(GanttBarColorScheme.DEFAULT, gantt.getBarColorScheme());
 		} finally {

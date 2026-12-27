@@ -184,6 +184,7 @@ microProjectの標準リボンに表示される全コマンドボタンを、�
 | RibbonLabelResourceNames / RibbonLabelTaskName | リソース名／タスク名ラベルを切り替える | バーラベルが切り替わる |
 | RibbonGridlines | グリッド線を切り替える | グリッド線の表示状態が変わる |
 | RibbonToggleCriticalChain | クリティカルチェーン表示を切り替える | クリティカルチェーンの表示状態が変わる |
+| RibbonToggleCcpmBuffers | CCPM バッファの表示を切り替える | 最後のタスクの後ろにプロジェクト バッファ、合流先のタスクの前にフィーディング バッファと消費量が表示／非表示になる。日程は変わらない |
 | RibbonTimescale | 時間軸を変更する | 選択した時間軸が反映される |
 | RibbonGanttDrawings | 選択タスクに四角形・テキスト ボックスを追加し、選んだ図形を削除する | ガントに図形が描かれ、キャンセルでは何も残らず、削除した図形だけが消える |
 | RibbonDrawRectangle | 選択タスクを基準に、ガント上で長方形をドラッグして描く | ドラッグ後に長方形が 1 つ追加され、Esc では何も残らない |

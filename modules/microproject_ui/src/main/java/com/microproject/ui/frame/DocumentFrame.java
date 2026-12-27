@@ -597,11 +597,17 @@ public class DocumentFrame extends NamedFrame implements
 		return window instanceof Frame owner ? owner : getGraphicManager().getFrame();
 	}
 
+	/** A new plan may move no task and so announce no change, while the chart draws its buffers. */
+	private void planChanged() {
+		getGraphicManager().setButtonState(getSelectedImpl(), project);
+		repaint();
+	}
+
 	void doLevelResourcesDialog() {
 		finishAnyOperations();
 		if (java.awt.GraphicsEnvironment.isHeadless())
 			return;
-		ResourceLevelingDialogBox.getInstance(dialogOwner(), project, () -> getGraphicManager().setButtonState(getSelectedImpl(), project)).setVisible(true);
+		ResourceLevelingDialogBox.getInstance(dialogOwner(), project, this::planChanged).setVisible(true);
 		getGraphicManager().setButtonState(getSelectedImpl(), project);
 	}
 
@@ -609,7 +615,7 @@ public class DocumentFrame extends NamedFrame implements
 		finishAnyOperations();
 		if (java.awt.GraphicsEnvironment.isHeadless())
 			return;
-		ResourceLevelingDialogBox.getCriticalChainInstance(dialogOwner(), project, () -> getGraphicManager().setButtonState(getSelectedImpl(), project)).setVisible(true);
+		ResourceLevelingDialogBox.getCriticalChainInstance(dialogOwner(), project, this::planChanged).setVisible(true);
 		getGraphicManager().setButtonState(getSelectedImpl(), project);
 	}
 

@@ -204,8 +204,8 @@ class IconManagerRibbonIconTest {
 				key + " disabled ImageIcon image must retain visible pixels");
 			assertTrue(hasVisiblePixel(tintedImage),
 				key + " tinted ImageIcon image must retain visible pixels");
-			assertEquals(Math.round(maxAlpha(logicalNormal) * 0.38f), maxAlpha(disabledImage),
-				key + " disabled getImage must preserve its opacity semantics");
+			assertTrue(maxAlpha(disabledImage) >= maxAlpha(logicalNormal) * 0.9f,
+				key + " disabled getImage must keep its lines solid");
 			assertTrue(opaquePixelsMatchRgbWithin(tintedImage, tint, 0),
 				key + " tinted getImage must retain the exact requested interior colour");
 			for (double scale : new double[] {1.0, 1.25, 1.5}) {
@@ -220,8 +220,8 @@ class IconManagerRibbonIconTest {
 				}
 				assertTrue(allVisiblePixelsAreGray(disabledAtScale),
 					key + " disabled state must retain its gray appearance at " + scale + "x");
-				assertEquals(Math.round(maxAlpha(normalAtScale) * 0.38f), maxAlpha(disabledAtScale),
-					key + " disabled state must retain its 38% source opacity at " + scale + "x");
+				assertTrue(maxAlpha(disabledAtScale) >= maxAlpha(normalAtScale) * 0.9f,
+					key + " disabled lines must stay solid at " + scale + "x");
 				assertTrue(opaquePixelsMatchRgbWithin(tintedAtScale, tint, 8),
 					() -> key + " tinted state must retain its requested color on opaque pixels at " + scale + "x: "
 						+ visibleRgbSummary(tintedAtScale));
@@ -256,8 +256,7 @@ class IconManagerRibbonIconTest {
 		BufferedImage tintedImage = paint(tinted, 32, 32);
 		assertTrue(hasVisiblePixel(normalImage), "PNG fallback should remain visible");
 		assertTrue(allVisiblePixelsAreGray(disabledImage), "PNG fallback disabled state should remain grayscale");
-		assertEquals(Math.round(maxAlpha(normalImage) * 0.38f), maxAlpha(disabledImage),
-			"PNG fallback disabled state should retain its 38% source opacity");
+		assertTrue(maxAlpha(disabledImage) >= maxAlpha(normalImage) * 0.9f, "PNG fallback disabled lines should stay solid");
 		assertTrue(opaquePixelsMatchRgbWithin(tintedImage, tint, 0),
 			"PNG fallback tinted state should retain the exact requested interior color");
 		assertEquals(maxAlpha(normalImage), maxAlpha(tintedImage),
@@ -275,7 +274,7 @@ class IconManagerRibbonIconTest {
 	}
 
 	@Test
-	void officeRibbonIconsKeepColourAndUseTranslucentDisabledVariants() {
+	void officeRibbonIconsKeepColourAndTurnGrayWhenDisabled() {
 		var normal = IconManager.getRibbonIcon("ribbon.open", 32, 32);
 		var disabled = IconManager.getRibbonIconDisabled("ribbon.open", 32, 32);
 		assertNotNull(normal);
@@ -290,8 +289,7 @@ class IconManagerRibbonIconTest {
 		}
 		assertTrue(visibleColorCount(normalCanvas) >= 3, "enabled SVG should retain semantic colours");
 		assertTrue(hasHighSaturationPixel(normalCanvas), "enabled SVG should retain a high-contrast source colour");
-		assertTrue(maxAlpha(disabledCanvas) <= 100,
-			"disabled SVG should use approximately 38% opacity; max alpha=" + maxAlpha(disabledCanvas));
+		assertTrue(allVisiblePixelsAreGray(disabledCanvas), "disabled SVG should lose its colours");
 	}
 
 	@Test

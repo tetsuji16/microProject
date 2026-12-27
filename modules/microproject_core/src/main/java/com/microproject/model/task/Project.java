@@ -4248,10 +4248,12 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	private class TaskIterator implements Iterator<Task>{
 		private Iterator<?> iterator;
+		private Node outlineRoot;
 		private Task next=null;
 		private Task nextElement(){
 			while (iterator.hasNext()) {
 				Object element = iterator.next();
+				if (element == outlineRoot) continue;
 				if (element instanceof Node node && node.getImpl() instanceof Task task) {
 					return next = task;
 				}
@@ -4260,7 +4262,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		}
 
 		TaskIterator(){
-			iterator=getTaskOutline().iterator(getTaskOutlineRoot());
+			outlineRoot = getTaskOutlineRoot();
+			iterator=getTaskOutline().iterator(outlineRoot);
 			nextElement();
 		}
 		public boolean hasNext() {
