@@ -6,12 +6,16 @@ package com.microproject.exchange;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
+import com.microproject.i18n.Messages;
+import com.microproject.model.dependency.Dependency;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory.SubprojectAdmission;
@@ -25,16 +29,20 @@ public final class MpoExternalPredecessors {
 	private final Map<Task, Reference> references = new IdentityHashMap<>();
 	/** Dates restored from {@link #DATES_ENTRY}; they pin a placeholder where the other document had its task. */
 	private final Map<Task, long[]> pinned = new IdentityHashMap<>();
+	/** Placeholders whose dates the opened file should have carried and did not (issue #3345). */
+	private final Set<Task> undated = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
 	 * Start and finish of each external predecessor when the document was saved (issue #2374).
 	 * MSPDI carries only the link, so without this a reloaded placeholder starts at the project
 	 * start and recalculation pulls a finish-to-start successor earlier. Keyed by the same
-	 * {@code file\row} reference that the link carries; an absent entry leaves an older file as it was.
+	 * {@code file\row} reference that the link carries; an absent entry leaves an older file as it was,
+	 * and a link that a present entry leaves out is reported when the file is opened (issue #3345).
 	 */
 	static final String DATES_ENTRY = "microproject/external-predecessor-dates-v1.json";
 	private static final int DATES_VERSION = 1;
 	private static final int MAX_DATES_BYTES = 1024 * 1024;
+	private static final int MAX_LISTED_LINKS = 10;
 
 	private MpoExternalPredecessors() {}
 
@@ -172,16 +180,21 @@ public final class MpoExternalPredecessors {
 	static byte[] captureDates(Project project) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
 		var dates = new java.util.TreeMap<String, long[]>();
+		boolean incomplete = false;
 		for (Task task : project.getTaskList()) {
 			if (task.isExternal()) continue;
 			for (Object association : task.getPredecessorList()) {
 				if (!(((com.microproject.model.dependency.Dependency) association).getPredecessor() instanceof Task predecessor))
 					continue;
 				String key = referenceOf(project, state, predecessor);
-				if (key != null) dates.putIfAbsent(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
+				if (key == null) continue;
+				// The placeholder stands at the project start only because its dates are unknown. Writing
+				// that down would turn the gap into dates that the next reader has to believe.
+				if (state != null && state.undated.contains(predecessor)) incomplete = true;
+				else dates.putIfAbsent(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
 			}
 		}
-		if (dates.isEmpty()) return null;
+		if (dates.isEmpty() && !incomplete) return null;
 		ObjectNode document = MpoFileImporter.JSON.createObjectNode();
 		document.put("version", DATES_VERSION);
 		var links = document.putArray("links");
@@ -199,8 +212,9 @@ public final class MpoExternalPredecessors {
 		return encoded;
 	}
 
-	/** Pins each placeholder read from this document's links to the dates saved with them. */
-	static void restoreDates(Project project, byte[] data) throws IOException {
+	/** Pins each placeholder read from this document's links to the dates saved with them. A document that
+	 * was reopened before it was saved also keeps each placeholder in its task schedules, which fill a gap. */
+	static void restoreDates(Project project, byte[] data, byte[] taskSchedules) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
 		// Without the entry (older files) the placeholders keep the dates they were read with.
 		if (state == null || data == null) return;
@@ -221,8 +235,14 @@ public final class MpoExternalPredecessors {
 		} catch (IOException invalid) {
 			throw unreadableDates(invalid);
 		}
+		Map<Long, long[]> scheduled = null;
 		for (var entry : state.references.entrySet()) {
 			long[] saved = dates.get(referenceKey(entry.getValue().file(), entry.getValue().row()));
+			if (saved == null) {
+				if (scheduled == null) scheduled = MpoTaskSchedulesJson.savedDates(taskSchedules);
+				saved = scheduled.get(entry.getValue().uid());
+			}
+			if (saved == null) state.undated.add(entry.getKey());
 			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
 			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
 			// The scheduler does not move an external task: place it where the other document had it.
@@ -230,10 +250,65 @@ public final class MpoExternalPredecessors {
 			placeholder.getCurrentSchedule().setEnd(saved[1]);
 			state.pinned.put(placeholder, saved.clone());
 		}
+		state.warnAboutUndated(project);
+	}
+
+	/** The file opens, but recalculation can move the successors of a predecessor without dates: name them. */
+	private void warnAboutUndated(Project project) {
+		if (undated.isEmpty()) return;
+		var links = new ArrayList<String>();
+		for (Task task : project.getTaskList()) {
+			for (Object association : task.getPredecessorList()) {
+				if (((Dependency) association).getPredecessor() instanceof Task predecessor && undated.contains(predecessor)) {
+					Reference ref = references.get(predecessor);
+					links.add(Messages.format("Message.externalDatesMissingLink",
+						Objects.requireNonNullElse(task.getName(), ""), referenceKey(ref.file(), ref.row())));
+				}
+			}
+		}
+		if (links.isEmpty()) return;
+		var message = new StringBuilder(Messages.format("Message.externalDatesMissing", links.size()));
+		links.stream().limit(MAX_LISTED_LINKS).forEach(link -> message.append('\n').append(link));
+		if (links.size() > MAX_LISTED_LINKS)
+			message.append('\n').append(Messages.format("Message.assignmentsNotRestoredMore", links.size() - MAX_LISTED_LINKS));
+		project.addLoadWarning(message.toString());
+	}
+
+	/** The dates entry of an extracted project, following its links to where the linked projects now are. */
+	static byte[] rewriteDates(byte[] data, Map<String, String> extractedBySource) throws IOException {
+		// An entry that restoreDates refuses stays as it is, so that it is still refused.
+		if (data == null || data.length > MAX_DATES_BYTES) return data;
+		tools.jackson.databind.JsonNode root;
+		try {
+			root = MpoFileImporter.readTree(data);
+		} catch (IOException invalid) {
+			return data;
+		}
+		if (!(root instanceof ObjectNode document)) return data;
+		var rewriter = MpoXmlRewriter.referenceRewriter(extractedBySource);
+		boolean changed = false;
+		for (var link : document.path("links")) {
+			if (!(link instanceof ObjectNode saved) || !saved.path("reference").isTextual()) continue;
+			String reference = saved.path("reference").asText();
+			String rewritten = rewriter.apply(reference);
+			if (rewritten.equals(reference)) continue;
+			saved.put("reference", rewritten);
+			changed = true;
+		}
+		if (!changed) return data;
+		byte[] encoded = MpoFileImporter.jsonBytes(document);
+		// Longer paths must not turn a readable entry into a refused one; its links then count as undated.
+		return encoded.length > MAX_DATES_BYTES ? data : encoded;
 	}
 
 	private static IOException unreadableDates(IOException cause) {
 		return new IOException(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause);
+	}
+
+	/** True when nothing says where the other document had this predecessor; its position here is made up. */
+	static boolean isUndated(Project project, Task task) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		return state != null && state.undated.contains(task);
 	}
 
 	static boolean isOrphan(Project project, Task task) {
