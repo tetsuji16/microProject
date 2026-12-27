@@ -364,7 +364,20 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			paneName(front).setText("Pane draft");
 		});
 
+		TRACE.clear();
+		long zero = System.nanoTime();
+		java.awt.event.AWTEventListener trace = event -> {
+			if (event.getID() == java.awt.event.WindowEvent.WINDOW_STATE_CHANGED) return;
+			var manager = window.getGraphicManager();
+			DocumentFrame frame = manager == null || manager.getFrameManager() == null ? null : manager.getCurrentFrame();
+			TRACE.add((System.nanoTime() - zero) / 1_000_000 + " " + event.getID() + " "
+				+ ((java.awt.Window) event.getSource()).getName() + " cur=" + (frame == null ? null : frame.getProject().getName())
+				+ " settling=" + (manager != null && manager.isSettlingWindows()));
+		};
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(trace,
+			java.awt.AWTEvent.WINDOW_EVENT_MASK | java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK);
 		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
+		TRACE.add((System.nanoTime() - zero) / 1_000_000 + " changed");
 		awaitFrontDocument(robot, front);
 		assertNoQuestion();
 		TaskFormView behindForm = onEdt(() -> taskForm(behind));
@@ -773,6 +786,8 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			.filter(button -> button.isShowing() && text.equals(button.getText())).findFirst().orElseThrow());
 	}
 
+	private static final List<String> TRACE = new java.util.concurrent.CopyOnWriteArrayList<>();
+
 	/** The window of {@code project} holds the desktop focus, and nothing moves it for a while. */
 	private void awaitFrontDocument(Robot robot, Project project) throws Exception {
 		long[] since = { System.nanoTime() };
@@ -788,7 +803,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 				return !questions().isEmpty() || System.nanoTime() - since[0] > 700_000_000L;
 			}, Duration.ofSeconds(15), "the front document to settle");
 		} catch (AssertionError timedOut) {
-			throw new AssertionError(timedOut.getMessage() + onEdt(() -> {
+			throw new AssertionError(timedOut.getMessage() + " TRACE " + TRACE + onEdt(() -> {
 				DocumentFrame frame = window.getGraphicManager().getCurrentFrame();
 				return "; current document " + (frame == null ? null : frame.getProject()) + ", focused window "
 					+ java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() + ", showing "
