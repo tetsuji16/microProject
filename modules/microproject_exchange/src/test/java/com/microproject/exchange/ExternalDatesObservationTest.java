@@ -82,7 +82,7 @@ class ExternalDatesObservationTest {
 				boolean master = mode.startsWith("master") || mode.equals("overwrite");
 				if (master) {
 					Path linked = mode.equals("masterSame") ? peerFile : childFile;
-					var sub = new DefaultSubProj(host, mode.equals("masterSame") ? 321 : 700);
+					var sub = new DefaultSubProj(host, mode.equals("masterSame") ? 321L : 700L);
 					sub.setName("Sub"); sub.setSubprojectFile(linked.toString());
 					host.connectTask(sub); host.addToDefaultOutline(null, NodeFactory.getInstance().createNode(sub));
 				}
