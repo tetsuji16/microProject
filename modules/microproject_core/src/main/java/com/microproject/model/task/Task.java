@@ -627,7 +627,7 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 			return;
 
 		if (Environment.isImporting() && depth >= 1000) // guard against circular links while importing
-			throw new RuntimeException(CircularDependencyException.RUNTIME_EXCEPTION_TEXT);
+			throw new RuntimeException(CircularDependencyException.runtimeExceptionText());
 		// Arrange my parent
 
 		// Arrange my predecessors

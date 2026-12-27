@@ -38,7 +38,6 @@ import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.model.cache.ReferenceNodeModelCache;
 import com.microproject.ui.view.model.transform.NodeCacheTransformer;
-import com.microproject.configuration.Dictionary;
 import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
@@ -66,7 +65,7 @@ public class SpreadSheetUtils {
 			,String spreadSheetCategory
 			,String spreadSheetId
 			,boolean leftAssociation) {
-		SpreadSheetFieldArray fields = (SpreadSheetFieldArray) Dictionary.get(spreadSheetCategory, Messages.getString(spreadSheetId));
+		SpreadSheetFieldArray fields = SpreadSheetFieldArray.getConfiguredFromId(spreadSheetCategory, spreadSheetId);
 		if (fields == null) {
 			fields = new SpreadSheetFieldArray();
 			List<Field> fallback = getFieldsForCategory(spreadSheetCategory);
