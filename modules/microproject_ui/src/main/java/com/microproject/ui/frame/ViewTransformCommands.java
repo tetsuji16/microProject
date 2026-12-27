@@ -4,12 +4,17 @@
  */
 package com.microproject.ui.frame;
 
+import static com.microproject.ui.menu.MenuActionConstants.*;
+
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -28,15 +33,19 @@ import com.microproject.node.transform.ViewConfiguration;
 import com.microproject.node.transform.ViewTransformer;
 import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.ribbon.RibbonCommandResult;
+import com.microproject.ui.dialog.ResourceSortOrderPanel;
 import com.microproject.ui.dialog.TaskSortOptionsPanel;
+import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.toolbar.TransformComboBox;
 import com.microproject.ui.toolbar.TransformComboBoxModel;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.views.ResourceView;
 
 /**
- * Filters, groups, sorts and highlights the active view, and re-reads the ribbon lists that show it.
+ * Registers the commands that filter, group, sort and highlight the active view, and re-reads the ribbon
+ * lists that show it.
  */
 final class ViewTransformCommands {
 	private static final Logger logger = Logger.getLogger(ViewTransformCommands.class.getName());
@@ -48,6 +57,35 @@ final class ViewTransformCommands {
 
 	ViewTransformCommands(GraphicManager manager) {
 		this.manager = manager;
+	}
+
+	void register() {
+		manager.actionsMap.addHandler(ACTION_CLEAR_FILTER, new ClearFilterAction());
+		manager.actionsMap.addHandler("QuickSortStartDate", new QuickSortAction("QuickSortStartDate", "Sorter.StartDate", "Field.start"));
+		manager.actionsMap.addHandler("QuickSortFinishDate", new QuickSortAction("QuickSortFinishDate", "Sorter.FinishDate", "Field.finish"));
+		manager.actionsMap.addHandler("QuickSortPriority", new QuickSortAction("QuickSortPriority", "Field.priority", "Field.priority"));
+		manager.actionsMap.addHandler("QuickSortCost", new QuickSortAction("QuickSortCost", "Sorter.Cost", "Field.cost"));
+		manager.actionsMap.addHandler("QuickSortId", new QuickSortAction("QuickSortId", null, "Field.id"));
+		// Legacy menu ids remain aliases of the canonical transform commands.  A
+		// single action instance keeps menu, ribbon and toolbar behavior identical.
+		TransformAction filterTransform = new TransformAction(TransformComboBoxModel.FILTER);
+		TransformAction sortTransform = new SortOrderAction();
+		TransformAction groupTransform = new TransformAction(TransformComboBoxModel.GROUPER);
+		manager.actionsMap.addHandler(ACTION_FILTER, filterTransform);
+		manager.actionsMap.addHandler(ACTION_CHOOSE_FILTER, filterTransform);
+		// Highlight is chosen from the ribbon drop-down list (see RibbonDropDownLists); the command itself has nothing to run.
+		manager.actionsMap.addHandler(ACTION_HIGHLIGHT_FILTER, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) { }
+		});
+		manager.actionsMap.addHandler(ACTION_HIGHLIGHT_CLEAR, new AbstractAction() {
+			private static final long serialVersionUID = 1L;
+			@Override public void actionPerformed(ActionEvent event) { clearHighlight(); }
+		});
+		manager.actionsMap.addHandler(ACTION_SORT, sortTransform);
+		manager.actionsMap.addHandler(ACTION_CHOOSE_SORT, sortTransform);
+		manager.actionsMap.addHandler(ACTION_GROUP, groupTransform);
+		manager.actionsMap.addHandler(ACTION_CHOOSE_GROUP, groupTransform);
 	}
 
 	static ViewConfiguration configurationOf(DocumentFrame frame, int type) {
@@ -234,5 +272,169 @@ final class ViewTransformCommands {
 		manager.refreshNamedFilterRibbon();
 		refreshList(RIBBON_GROUP_ID);
 		refreshList(RIBBON_HIGHLIGHT_ID);
+	}
+
+	/**
+	 * Sort quick sort (ascending) by one field of the active view. Task views use the
+	 * view's sorter {@code taskSorterId} (outline order when {@code null}); resource views sort
+	 * by {@code resourceFieldId} and reject the command when that column is not shown.
+	 */
+	private final class QuickSortAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		private final String commandId;
+		private final String taskSorterId;
+		private final String resourceFieldId;
+		QuickSortAction(String commandId, String taskSorterId, String resourceFieldId) {
+			this.commandId = commandId;
+			this.taskSorterId = taskSorterId;
+			this.resourceFieldId = resourceFieldId;
+		}
+		public void actionPerformed(ActionEvent event) {
+			manager.setMeAsLastGraphicManager();
+			DocumentFrame frame = manager.getCurrentFrame();
+			if (!manager.isDocumentActive() || frame == null) {
+				manager.publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-active-document"));
+				return;
+			}
+			if (frame.getActiveTopView() instanceof ResourceView resourceView) {
+				List<ResourceView.SortKey> previousKeys = resourceView.getSortKeys();
+				if (!resourceView.applySortOrder(resourceFieldId, true)) {
+					manager.publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "invalid-sort-field")
+						.withActiveView(frame.getTopViewId()));
+					return;
+				}
+				manager.publishTaskCommandOutcome(this, (previousKeys.equals(resourceView.getSortKeys())
+					? RibbonCommandResult.noChange(commandId) : RibbonCommandResult.changed(commandId))
+					.withActiveView(frame.getTopViewId()));
+				return;
+			}
+			ViewConfiguration view =
+				frame.topTransformConfiguration();
+			if (view == null || view.getTransform() == null) {
+				manager.publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-sortable-view"));
+				return;
+			}
+			TaskSortSpec spec = taskSorterId == null ? TaskSortSpec.outlineDefault()
+				: new TaskSortSpec(List.of(new TaskSortSpec.Key(taskSorterId, true)), true);
+			boolean same = spec.equals(view.getTransform().getTaskSortSpec());
+			view.getTransform().setTaskSortSpec(spec);
+			manager.publishTaskCommandOutcome(this, (same ? RibbonCommandResult.noChange(commandId)
+				: RibbonCommandResult.changed(commandId)).withActiveView(frame.getTopViewId()));
+		}
+	}
+
+	private class TransformAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		private final int type;
+		public TransformAction(int type) {
+			this.type = type;
+		}
+		public void actionPerformed(ActionEvent e) {
+			manager.setMeAsLastGraphicManager();
+			if (!manager.isDocumentActive())
+				return;
+			String actionId = switch (type) {
+			case TransformComboBoxModel.SORTER -> ACTION_CHOOSE_SORT;
+			case TransformComboBoxModel.GROUPER -> ACTION_CHOOSE_GROUP;
+			default -> ACTION_CHOOSE_FILTER;
+			};
+			if (!manager.beforeChooserRoute(actionId))
+				return;
+			CommonSpreadSheet spreadSheet = manager.getCurrentFrame().getTopSpreadSheet();
+			List<Node> taskSortSelection = List.of();
+			if (type == TransformComboBoxModel.SORTER && spreadSheet != null)
+				taskSortSelection = new ArrayList<>(spreadSheet.getSelectedNodes());
+			if (spreadSheet != null) {
+				if (spreadSheet.isEditing())
+					spreadSheet.getCellEditor().stopCellEditing();
+				if (type != TransformComboBoxModel.SORTER) spreadSheet.clearSelection();
+			}
+			if (e.getSource() instanceof TransformComboBox combo) {
+				combo.transformBasedOnValue();
+				return;
+			}
+			showChooser(type, this, actionId, taskSortSelection);
+			refreshLists();
+		}
+	}
+
+	/** Opens Resource Sort Order through the existing resource-view sort pipeline. */
+	private final class SortOrderAction extends TransformAction {
+		private static final long serialVersionUID = 1L;
+		public SortOrderAction() { super(TransformComboBoxModel.SORTER); }
+
+		@Override
+		public void actionPerformed(ActionEvent event) {
+			String commandId = event == null || event.getActionCommand() == null
+					? ACTION_SORT : event.getActionCommand();
+			if (event.getSource() instanceof TransformComboBox) {
+				super.actionPerformed(event);
+				return;
+			}
+			manager.setMeAsLastGraphicManager();
+			if (!manager.isDocumentActive()) {
+				manager.publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-active-document"));
+				return;
+			}
+			DocumentFrame frame = manager.getCurrentFrame();
+			if (frame == null || !(frame.getActiveTopView() instanceof ResourceView resourceView)) {
+				super.actionPerformed(event);
+				return;
+			}
+			if (!manager.beforeChooserRoute("SortOrder")) {
+				manager.publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "route-rejected"));
+				return;
+			}
+			ResourceSortOrderPanel panel = new ResourceSortOrderPanel(resourceView.getResourceSortFields(),
+				resourceView.getSortKeys());
+			int choice = PopupDialogSupport.showConfirmDialog(manager.getFrame(), panel,
+				Messages.getString("ResourceSortOrder.Title"), JOptionPane.OK_CANCEL_OPTION,
+				JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
+			if (choice != JOptionPane.OK_OPTION) {
+				manager.publishTaskCommandOutcome(this, new RibbonCommandResult(commandId, RibbonCommandResult.Status.NO_CHANGE,
+					"dialog-cancelled").withActiveView(frame.getTopViewId()));
+				return;
+			}
+			List<ResourceView.SortKey> previousKeys = resourceView.getSortKeys();
+			boolean applied = resourceView.applySortOrder(panel.getKeys());
+			if (!applied) {
+				manager.publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "invalid-sort-field"));
+				return;
+			}
+			boolean changed = !previousKeys.equals(resourceView.getSortKeys());
+			manager.publishTaskCommandOutcome(this, (changed ? RibbonCommandResult.changed(commandId) : RibbonCommandResult.noChange(commandId))
+				.withActiveView(frame.getTopViewId()));
+		}
+	}
+
+	/** Clears the active view's user filter without changing project data. */
+	private final class ClearFilterAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			manager.setMeAsLastGraphicManager();
+			if (!manager.isDocumentActive()) return;
+			DocumentFrame frame = manager.getCurrentFrame();
+			ViewConfiguration view =
+				configurationOf(frame, TransformComboBoxModel.FILTER);
+			if (view == null || view.getTransform() == null) return;
+			boolean chart = frame.getNamedFilterChart() != null;
+			if (!view.getTransform().isNoneFilter()) {
+				view.getTransform().setUserFilterId(
+					ViewTransformer.FILTER_NONE_ID);
+				if (!chart)
+					frame.bindTransformControls();
+			}
+			if (chart)
+				manager.refreshNamedFilterRibbon();
+			else
+				manager.setButtonState(frame.getSelectedImpl(), frame.getProject());
+		}
+		@Override protected boolean allowed(boolean enable) {
+			// This action is reachable only by the document-wide F3 binding.  Keep it
+			// enabled for every active document: when no filter is active it is a
+			// deterministic no-op, and a later filter activation cannot leave a stale
+			// disabled Action in the root-pane map.
+			return !enable || manager.isDocumentActive();
+		}
 	}
 }

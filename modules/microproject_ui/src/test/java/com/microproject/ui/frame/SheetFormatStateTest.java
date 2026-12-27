@@ -75,10 +75,10 @@ class SheetFormatStateTest {
 		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				GanttView gantt = fx.frame.getGanttView();
-				GraphicManager.applySheetGridVisibility(gantt, false);
+				ChartStyleCommands.applySheetGridVisibility(gantt, false);
 				assertFalse(gantt.isSpreadsheetGridVisible());
 				assertFalse(gantt.getSpreadSheet().isGridVisible());
-				GraphicManager.applySheetGridVisibility(gantt, true);
+				ChartStyleCommands.applySheetGridVisibility(gantt, true);
 				assertTrue(gantt.isSpreadsheetGridVisible());
 				assertTrue(gantt.getSpreadSheet().isGridVisible());
 			});
@@ -90,10 +90,10 @@ class SheetFormatStateTest {
 		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getTaskUsageDetailView();
-				GraphicManager.applySheetGridVisibility(view, false);
+				ChartStyleCommands.applySheetGridVisibility(view, false);
 				assertFalse(view.isSpreadsheetGridVisible());
 				assertFalse(view.getSpreadSheet().isGridVisible());
-				GraphicManager.applySheetGridVisibility(view, true);
+				ChartStyleCommands.applySheetGridVisibility(view, true);
 				assertTrue(view.isSpreadsheetGridVisible());
 				assertTrue(view.getSpreadSheet().isGridVisible());
 			});
@@ -105,10 +105,10 @@ class SheetFormatStateTest {
 		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getResourceUsageDetailView();
-				GraphicManager.applySheetGridVisibility(view, false);
+				ChartStyleCommands.applySheetGridVisibility(view, false);
 				assertFalse(view.isSpreadsheetGridVisible());
 				assertFalse(view.getSpreadSheet().isGridVisible());
-				GraphicManager.applySheetGridVisibility(view, true);
+				ChartStyleCommands.applySheetGridVisibility(view, true);
 				assertTrue(view.isSpreadsheetGridVisible());
 				assertTrue(view.getSpreadSheet().isGridVisible());
 			});
@@ -120,10 +120,10 @@ class SheetFormatStateTest {
 		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getTaskUsageView();
-				GraphicManager.applySheetGridVisibility(view, false);
+				ChartStyleCommands.applySheetGridVisibility(view, false);
 				assertFalse(view.isSpreadsheetGridVisible());
 				assertFalse(view.getSpreadSheet().isGridVisible());
-				GraphicManager.applySheetGridVisibility(view, true);
+				ChartStyleCommands.applySheetGridVisibility(view, true);
 				assertTrue(view.isSpreadsheetGridVisible());
 				assertTrue(view.getSpreadSheet().isGridVisible());
 			});
@@ -135,10 +135,10 @@ class SheetFormatStateTest {
 		try (OwnedDocument fx = OwnedDocument.open("First")) {
 			HeadlessDocumentFixture.onEdt(() -> {
 				UsageDetailView view = fx.frame.getResourceUsageView();
-				GraphicManager.applySheetGridVisibility(view, false);
+				ChartStyleCommands.applySheetGridVisibility(view, false);
 				assertFalse(view.isSpreadsheetGridVisible());
 				assertFalse(view.getSpreadSheet().isGridVisible());
-				GraphicManager.applySheetGridVisibility(view, true);
+				ChartStyleCommands.applySheetGridVisibility(view, true);
 				assertTrue(view.isSpreadsheetGridVisible());
 				assertTrue(view.getSpreadSheet().isGridVisible());
 			});
@@ -284,7 +284,7 @@ class SheetFormatStateTest {
 			AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 			HeadlessDocumentFixture.onEdt(() -> {
 				view.set(fx.frame.getResourceView());
-				GraphicManager.applySheetGridVisibility(view.get(), false);
+				ChartStyleCommands.applySheetGridVisibility(view.get(), false);
 				assertFalse(view.get().isSpreadsheetGridVisible());
 				assertFalse(view.get().getSpreadSheet().isGridVisible());
 				saved.set(view.get().createWorkspace(SavableToWorkspace.PERSIST));
@@ -337,8 +337,8 @@ class SheetFormatStateTest {
 				preferences.addObjectListener(fx.frame);
 				GanttView gantt = fx.frame.getGanttView();
 				ResourceView resource = fx.frame.getResourceView();
-				GraphicManager.applySheetGridVisibility(gantt, false);
-				GraphicManager.applySheetGridVisibility(resource, true);
+				ChartStyleCommands.applySheetGridVisibility(gantt, false);
+				ChartStyleCommands.applySheetGridVisibility(resource, true);
 
 				// An unrelated setting is changed from the Preferences dialog.
 				preferences.setUserName("gridlines-owner");
@@ -359,11 +359,11 @@ class SheetFormatStateTest {
 				ResourceView resource = fx.frame.getResourceView();
 				gantt.setSpreadsheetGridVisible(true);
 				resource.setSpreadsheetGridVisible(true);
-				GraphicManager.applySheetGridVisibility(resource, false);
+				ChartStyleCommands.applySheetGridVisibility(resource, false);
 				assertFalse(resource.isSpreadsheetGridVisible());
 				assertTrue(gantt.isSpreadsheetGridVisible(), "the task sheet must keep its own gridline state");
-				GraphicManager.applySheetGridVisibility(gantt, false);
-				GraphicManager.applySheetGridVisibility(resource, true);
+				ChartStyleCommands.applySheetGridVisibility(gantt, false);
+				ChartStyleCommands.applySheetGridVisibility(resource, true);
 				assertTrue(resource.isSpreadsheetGridVisible());
 				assertFalse(gantt.isSpreadsheetGridVisible(), "the resource sheet must not change the task sheet");
 			});
@@ -586,7 +586,7 @@ class SheetFormatStateTest {
 				assertFalse(task.getSpreadSheet().isGridVisible());
 				assertTrue(fx.frame.getGanttView().getSpreadSheet().isGridVisible());
 
-				GraphicManager.applySheetGridVisibility(resource, true);
+				ChartStyleCommands.applySheetGridVisibility(resource, true);
 				assertTrue(usageGridlinesItem(resource).isSelected(), "popup follows subsequently restored view state");
 			});
 		}
@@ -607,10 +607,10 @@ class SheetFormatStateTest {
 		AtomicReference<WorkspaceSetting> saved = new AtomicReference<>();
 		HeadlessDocumentFixture.onEdt(() -> {
 			List<UsageDetailView> views = usageViews(fx.frame);
-			GraphicManager.applySheetGridVisibility(views.get(0), false);
-			GraphicManager.applySheetGridVisibility(views.get(1), true);
-			GraphicManager.applySheetGridVisibility(views.get(2), true);
-			GraphicManager.applySheetGridVisibility(views.get(3), false);
+			ChartStyleCommands.applySheetGridVisibility(views.get(0), false);
+			ChartStyleCommands.applySheetGridVisibility(views.get(1), true);
+			ChartStyleCommands.applySheetGridVisibility(views.get(2), true);
+			ChartStyleCommands.applySheetGridVisibility(views.get(3), false);
 			CalendarViewSettings calendar = new CalendarViewSettings();
 			calendar.setRowHeight(237);
 			// The actual Calendar uses the same adapter but creates a Swing dialog;
@@ -652,9 +652,9 @@ class SheetFormatStateTest {
 				owner.manager.getFrameManager().removeFrame(old);
 				owner.manager.cleanUpForWorkspaceRebuild();
 				DocumentFrame reopened = owner.reopenFrame(owner.project, workspace);
-				assertTrue(GraphicManager.liveFramesForProject(owner.project).anyMatch(frame -> frame == reopened));
-				assertFalse(GraphicManager.liveFramesForProject(owner.project).anyMatch(frame -> frame == old || frame == unrelated.frame));
-				assertTrue(GraphicManager.liveFramesForProject(unrelated.project).anyMatch(frame -> frame == unrelated.frame));
+				assertTrue(ChartStyleCommands.liveFramesForProject(owner.project).anyMatch(frame -> frame == reopened));
+				assertFalse(ChartStyleCommands.liveFramesForProject(owner.project).anyMatch(frame -> frame == old || frame == unrelated.frame));
+				assertTrue(ChartStyleCommands.liveFramesForProject(unrelated.project).anyMatch(frame -> frame == unrelated.frame));
 			});
 		}
 	}

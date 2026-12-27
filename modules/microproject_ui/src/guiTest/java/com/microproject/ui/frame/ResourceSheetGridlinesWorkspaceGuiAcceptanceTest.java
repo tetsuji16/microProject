@@ -60,8 +60,8 @@ class ResourceSheetGridlinesWorkspaceGuiAcceptanceTest {
 				DocumentFrame explicit = onEdt(app.manager()::getCurrentFrame);
 				DocumentFrame dormant = onEdt(() -> {
 					preferences.setShowRowLines(true);
-					GraphicManager.applySheetGridVisibility(explicit.getGanttView(), false);
-					GraphicManager.applySheetGridVisibility(explicit.getResourceView(), true);
+					ChartStyleCommands.applySheetGridVisibility(explicit.getGanttView(), false);
+					ChartStyleCommands.applySheetGridVisibility(explicit.getResourceView(), true);
 					return app.manager().addProjectFrame(newProject("Dormant row lines"));
 				});
 				assertNull(onEdt(() -> dormant.resourceView), "the dormant resource sheet is not open yet");
@@ -107,7 +107,7 @@ class ResourceSheetGridlinesWorkspaceGuiAcceptanceTest {
 				DocumentFrame original = onEdt(app.manager()::getCurrentFrame);
 				onEdt(() -> {
 					preferences.setShowRowLines(true);
-					GraphicManager.applySheetGridVisibility(original.getGanttView(), true);
+					ChartStyleCommands.applySheetGridVisibility(original.getGanttView(), true);
 					return null;
 				});
 				chooseTab(app, "ViewRibbonTask.title");

@@ -408,7 +408,7 @@ class GanttAnnotationWorkspaceGuiAcceptanceTest {
 		boolean resourceGridlines = onEdt(() -> {
 			// Non-default per-view sentinel in this same document; do not change personal defaults.
 			boolean visible = !app.manager().getPreferences().isShowRowLines();
-			GraphicManager.applySheetGridVisibility(firstFrame.getResourceView(), visible);
+			ChartStyleCommands.applySheetGridVisibility(firstFrame.getResourceView(), visible);
 			return visible;
 		});
 		assertIndependentResourceGridlines(firstFrame, resourceGridlines);

@@ -32,14 +32,19 @@ on:
         required: false
         default: ''
         type: string
+      rehearsal:
+        description: 'Run every selected build and gate on any branch, but never publish'
+        required: false
+        default: false
+        type: boolean
 
+# Only the release and pages jobs may write. Every other job, and so a whole rehearsal, can only read.
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
-  group: release-and-pages-${{ github.ref }}
+  # A rehearsal must neither delay nor replace a real release of the same branch.
+  group: release-and-pages-${{ github.ref }}${{ inputs.rehearsal && '-rehearsal' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -75,7 +80,9 @@ jobs:
           set -euo pipefail
           base_version=$(sed -nE 's/.*version = .*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' build.gradle.kts | head -n 1)
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ '${{ inputs.release_channel }}' == stable ]]; then
+            if [[ '${{ inputs.release_channel }}' == stable && '${{ inputs.rehearsal }}' == true ]]; then
+              channel=stable
+            elif [[ '${{ inputs.release_channel }}' == stable ]]; then
               [[ "$GITHUB_REF_NAME" =~ ^release/stable-([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo 'Invalid stable release branch.' >&2; exit 1; }
               [[ "${BASH_REMATCH[1]}" == "$base_version" ]] || { echo 'Stable branch version mismatch.' >&2; exit 1; }
               channel=stable
@@ -158,6 +165,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Require a file ledger that lists every tracked file
+        # The ledger is brought up to date just before a release. A rehearsal reports a stale one and goes on.
+        continue-on-error: ${{ inputs.rehearsal == true }}
         run: python scripts/license_audit.py --check
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -192,11 +201,14 @@ jobs:
               $releaseVersion = "$baseVersion.$env:GITHUB_RUN_NUMBER"
               $prerelease = 'true'
             } else {
-              if ($env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -notmatch '^release/stable-(\d+\.\d+\.\d+)$') {
-                throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'
+              # A rehearsal cannot publish, so it may check any branch, such as a pull request's.
+              if ('${{ inputs.rehearsal }}' -ne 'true') {
+                if ($env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -notmatch '^release/stable-(\d+\.\d+\.\d+)$') {
+                  throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'
+                }
+                if ($Matches[1] -ne $baseVersion) { throw "Stable branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
               }
-              if ($Matches[1] -ne $baseVersion) { throw "Stable branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
-              $releaseTag = "v$($Matches[1]).$env:GITHUB_RUN_NUMBER"
+              $releaseTag = "v$baseVersion.$env:GITHUB_RUN_NUMBER"
               $releaseVersion = "$baseVersion.$env:GITHUB_RUN_NUMBER"
               $prerelease = 'false'
             }
@@ -345,7 +357,7 @@ jobs:
             .\.github\scripts\test-windows-candidate-packages.ps1 `
               -DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256 `
               -ZipPath $zip -ExpectedZipSha256 $env:DISTRIBUTION_ZIP_SHA256 `
-              -RequireCanonicalAutoRecovery -ExpectedUiJar $expectedUiJar -EvidenceDirectory $evidence
+              -RequireCanonicalAutoRecovery -RequireBackwardPlan -ExpectedUiJar $expectedUiJar -EvidenceDirectory $evidence
           } finally {
             $zipLock.Dispose()
           }
@@ -505,7 +517,7 @@ jobs:
 
   release:
     needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, windows-japanese-ime, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    if: ${{ !inputs.rehearsal && always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -634,6 +646,10 @@ jobs:
     if: ${{ github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

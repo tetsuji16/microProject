@@ -400,7 +400,7 @@ class CloseSaveWorkspaceGuiAcceptanceTest {
 			DocumentFrame frame = manager.getFrameForProject(project);
 			frame.activateView(MenuActionConstants.ACTION_TASK_USAGE_DETAIL);
 			var view = (UsageDetailView) frame.getActiveTopView();
-			GraphicManager.applySheetGridVisibility(view, visible);
+			ChartStyleCommands.applySheetGridVisibility(view, visible);
 			assertEquals(visible, view.getSpreadSheet().isGridVisible());
 			frame.activateGanttView(); // only Gantt is active on reopening
 			project.getTaskOutlineIterator().next().setName(EDITED_TASK);
