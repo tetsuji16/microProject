@@ -207,29 +207,13 @@ public class DocumentFrame extends NamedFrame implements
 	void restoreDrafts(FormDrafts.Entry drafts) {
 		if (drafts.form() != null) viewHost.restoreTaskFormDraft(drafts.formView(), drafts.form());
 		if (!drafts.paneOpen()) return;
-		var window = SwingUtilities.getWindowAncestor(this);
-		if (window == null || window.isFocused()) {
-			restoreInformationPane(drafts.pane());
-			return;
-		}
-		// While the desktop hands the focus from window to window, each one becomes the current document for a moment,
-		// and leaving a document asks about its pane.
-		window.addWindowFocusListener(new java.awt.event.WindowAdapter() {
-			@Override public void windowGainedFocus(java.awt.event.WindowEvent event) {
-				window.removeWindowFocusListener(this);
-				if (project != null) restoreInformationPane(drafts.pane());
-			}
-		});
-	}
-
-	private void restoreInformationPane(InformationPane.Draft draft) {
 		if (informationPane == null || !informationPane.open()) {
 			// The pane takes its width from the laid-out window.
 			var window = SwingUtilities.getWindowAncestor(this);
 			if (window != null) window.validate();
 			toggleInformationPane();
 		}
-		if (draft != null) informationPane.restoreDraft(draft);
+		if (drafts.pane() != null) informationPane.restoreDraft(drafts.pane());
 	}
 
 	/**

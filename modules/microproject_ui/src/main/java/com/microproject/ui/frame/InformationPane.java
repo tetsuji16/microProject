@@ -194,6 +194,7 @@ final class InformationPane extends JPanel {
 		SpreadSheet sheet = frame.getTopSpreadSheet();
 		if (sheet == null || !(sheet.getModel() instanceof SpreadSheetModel model)) return;
 		SheetNameTarget row = new SheetNameTarget(frame.getProject(), sheet, model, draft.row(), draft.row().getImpl());
+		if (!row.owned()) return;
 		row.restoreSelection();
 		load(row);
 		original = draft.original();

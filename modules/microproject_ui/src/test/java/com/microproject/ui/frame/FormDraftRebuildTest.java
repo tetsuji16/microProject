@@ -115,7 +115,7 @@ class FormDraftRebuildTest {
 				((JTextField) named(front, "informationPane.name")).setText("Pane");
 			});
 
-			GraphicManager next = rebuild(fx.manager, Locale.JAPAN);
+			GraphicManager next = rebuild(rebuild(fx.manager, Locale.GERMANY), Locale.JAPAN);
 			HeadlessDocumentFixture.onEdt(() -> {
 				DocumentFrame behind = next.getFrameForProject(fx.project);
 				DocumentFrame front = next.getFrameForProject(other.get());
@@ -198,6 +198,24 @@ class FormDraftRebuildTest {
 				pressOk(form);
 				assertFalse(form.hasDraft());
 				assertEquals(8.5 * 3_600_000, com.microproject.datatype.Duration.millis(fx.task(0).getDuration()), 1);
+			});
+		}
+	}
+
+	/** Both are longer than the spelling that the field itself shows. */
+	@Test
+	void longNumbersKeepTheirDigits() throws Exception {
+		try (var fx = openDocument("Before")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				TaskFormView form = openForm(fx.frame, ACTION_TASK_FORM);
+				input(form, "Field.duration").setText("1,234.5625d");
+				input(form, "Field.percentComplete").setText("33.3333333%");
+			});
+			GraphicManager next = rebuild(fx.manager, Locale.GERMANY);
+			HeadlessDocumentFixture.onEdt(() -> {
+				TaskFormView form = form(next.getFrameForProject(fx.project));
+				assertEquals("1234,5625d", input(form, "Field.duration").getText());
+				assertEquals("33,3333333", input(form, "Field.percentComplete").getText());
 			});
 		}
 	}
@@ -329,26 +347,29 @@ class FormDraftRebuildTest {
 		// The question of a form about its selection has no seam, and fails without a display.
 		Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> failures.add(failure));
 		var result = new AtomicReference<GraphicManager>();
-		HeadlessDocumentFixture.onEdt(() -> {
-			FormDrafts drafts = FormDrafts.take(old);
-			meanwhile.run();
-			speak(language);
-			old.encodeWorkspace();
-			old.cleanUpForWorkspaceRebuild();
-			JPanel host = new JPanel();
-			GraphicManager next = new CountingManager(host);
-			rebuilt.add(next);
-			SessionFactory.getInstance().setJobQueue(next.getJobQueue());
-			next.setFrameManager(new DefaultFrameManager(host, new JPanel(), next));
-			next.restoreWorkspace(next.decodeWorkspace(), SavableToWorkspace.VIEW);
-			WorkspaceTransferStore.clear();
-			drafts.restore(next);
-			result.set(next);
-		});
-		// Selection and model events that the rebuild queued must not touch the input either.
-		HeadlessDocumentFixture.onEdt(() -> { });
-		HeadlessDocumentFixture.onEdt(() -> { });
-		Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+		try {
+			HeadlessDocumentFixture.onEdt(() -> {
+				FormDrafts drafts = FormDrafts.take(old);
+				meanwhile.run();
+				speak(language);
+				old.encodeWorkspace();
+				old.cleanUpForWorkspaceRebuild();
+				JPanel host = new JPanel();
+				GraphicManager next = new CountingManager(host);
+				rebuilt.add(next);
+				SessionFactory.getInstance().setJobQueue(next.getJobQueue());
+				next.setFrameManager(new DefaultFrameManager(host, new JPanel(), next));
+				next.restoreWorkspace(next.decodeWorkspace(), SavableToWorkspace.VIEW);
+				WorkspaceTransferStore.clear();
+				drafts.restore(next);
+				result.set(next);
+			});
+			// Selection and model events that the rebuild queued must not touch the input either.
+			HeadlessDocumentFixture.onEdt(() -> { });
+			HeadlessDocumentFixture.onEdt(() -> { });
+		} finally {
+			Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+		}
 		assertEquals(List.of(), failures);
 		return result.get();
 	}

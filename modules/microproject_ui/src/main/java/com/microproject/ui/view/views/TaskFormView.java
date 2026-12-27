@@ -496,19 +496,28 @@ public final class TaskFormView extends JPanel implements BaseView {
 		String shown = field.toExternalText(value, null, context());
 		// The typed Yes or No reads in every language, but only one belongs to the screen.
 		if (value instanceof Boolean) return shown;
-		char decimal = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
-		List<String> spellings = new ArrayList<>(List.of(input.text(), input.text().replace('.', decimal),
-			input.text().replace(',', decimal), shown));
+		List<String> spellings = new ArrayList<>();
+		addNumberSpellings(spellings, input.text());
+		spellings.add(shown);
 		if (field.isPercent()) {
 			NumberFormat percent = NumberFormat.getPercentInstance(); // the field itself shows whole percents only
 			percent.setMaximumFractionDigits(6);
 			spellings.add(percent.format(value));
+			// Some languages read a percent sign only after a certain space, but every one reads the bare number.
+			addNumberSpellings(spellings, input.text().replace("%", "").trim());
 		} else if (value instanceof java.util.Date date) {
 			// Every language reads this one, and it keeps the century that a two-digit year drops.
 			spellings.add(java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd", java.util.Locale.ROOT)
 				.format(date.toInstant().atOffset(java.time.ZoneOffset.UTC)));
 		}
 		return spellings.stream().filter(text -> value.equals(meaning(field, text))).findFirst().orElse(shown);
+	}
+
+	/** The number as typed, and with the decimal separator of the language now on screen. */
+	private static void addNumberSpellings(List<String> spellings, String text) {
+		char decimal = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
+		spellings.addAll(List.of(text, text.replace('.', decimal), text.replace(',', decimal),
+			text.replace(",", "").replace('.', decimal), text.replace(".", "").replace(',', decimal)));
 	}
 
 	private boolean promptDiscardChanges() {

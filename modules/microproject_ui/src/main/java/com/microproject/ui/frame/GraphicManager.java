@@ -2846,12 +2846,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		initialized=false;
 	}
 	public void finishInitialization(){
-		container.setVisible(true);
+		// Showing a visible window again would raise it over the window of the current document.
+		if (!container.isVisible()) container.setVisible(true);
 		// A native FlatLaf window can be visible without becoming the active
 		// foreground window after synchronous startup.  In that state its ribbon
 		// looks ready but physical input is delivered to the previously active
 		// window.  Complete the desktop startup transition by activating the
-		// owning window once the complete command surface has been installed.
+		// window of the current document once the complete command surface has been installed.
 		// Use robust activation with retry logic (previously in StartupFactory.activateStartupWindow)
 		// so both cold start and session reconstruction paths behave identically.
 		activateWindowRobustly();
@@ -2876,16 +2877,22 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	 * Does not steal focus if the window is already active (background request safety).
 	 */
 	private void activateWindowRobustly() {
-		if (!(container instanceof Window window)) return;
+		if (!(container instanceof Window mainWindow)) return;
+		settlingWindows = getOpenDocumentFrames().size() > 1;
+		// The desktop can still move the focus once between windows that appeared together.
+		int requiredActiveChecks = settlingWindows ? 3 : 1;
+		java.util.Set<Window> raised = new java.util.HashSet<>();
 		Runnable activate = () -> {
-			if (!window.isDisplayable() || !window.isVisible()) return;
+			Window window = currentDocumentWindow(mainWindow);
+			if (cleanedUp || !window.isDisplayable() || !window.isVisible()) return;
+			raised.add(window);
 			window.setFocusableWindowState(true);
 			if (!window.isAlwaysOnTop()) window.setAlwaysOnTop(true);
 			window.toFront();
 			window.requestFocus();
 			window.requestFocusInWindow();
 		};
-		window.addWindowListener(new WindowAdapter() {
+		mainWindow.addWindowListener(new WindowAdapter() {
 			@Override public void windowOpened(WindowEvent event) { activate.run(); }
 		});
 		SwingUtilities.invokeLater(activate);
@@ -2895,17 +2902,53 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// recurse through DefaultFrameManager).
 		javax.swing.Timer retry = new javax.swing.Timer(100, null);
 		final int[] attempts = {0};
+		final int[] activeChecks = {0};
 		retry.addActionListener(event -> {
-			if (!window.isDisplayable() || !window.isVisible() || window.isActive() || ++attempts[0] >= 10) {
+			Window window = currentDocumentWindow(mainWindow);
+			activeChecks[0] = window.isActive() ? activeChecks[0] + 1 : 0;
+			if (cleanedUp || !window.isDisplayable() || !window.isVisible()
+					|| activeChecks[0] >= requiredActiveChecks || ++attempts[0] >= 10) {
 				((javax.swing.Timer) event.getSource()).stop();
-				if (window.isDisplayable() && window.isVisible() && window.isAlwaysOnTop())
-					window.setAlwaysOnTop(false);
+				for (Window shown : raised)
+					if (shown.isDisplayable() && shown.isVisible() && shown.isAlwaysOnTop())
+						shown.setAlwaysOnTop(false);
+				finishSettlingWindows();
 				return;
 			}
-			activate.run();
+			if (activeChecks[0] == 0) activate.run();
 		});
 		retry.setInitialDelay(100);
 		retry.start();
+	}
+
+	/**
+	 * True while the windows of a rebuilt screen take their places. A window that gets the desktop focus meanwhile
+	 * was not chosen by the user, so its document does not become the current one.
+	 */
+	private boolean settlingWindows;
+
+	public boolean isSettlingWindows() {
+		return settlingWindows;
+	}
+
+	private void finishSettlingWindows() {
+		if (!settlingWindows) return;
+		settlingWindows = false;
+		if (cleanedUp) return;
+		for (DocumentFrame document : getOpenDocumentFrames()) {
+			Window host = SwingUtilities.getWindowAncestor(document);
+			if (document != getCurrentFrame() && host != null && host.isFocused()) {
+				activateDocumentWindow(document); // the user went there before the windows had settled
+				return;
+			}
+		}
+	}
+
+	/** Every document but the first has a window of its own. */
+	private Window currentDocumentWindow(Window mainWindow) {
+		DocumentFrame current = getCurrentFrame();
+		Window host = current == null ? null : SwingUtilities.getWindowAncestor(current);
+		return host == null ? mainWindow : host;
 	}
 	public void waitInitialization(){
 		synchronized (initializationMonitor) {

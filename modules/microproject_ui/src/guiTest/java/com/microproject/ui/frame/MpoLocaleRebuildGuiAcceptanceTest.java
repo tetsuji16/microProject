@@ -448,7 +448,8 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private static List<String> questions() {
 		return onEdt(() -> java.util.Arrays.stream(Window.getWindows())
 			.filter(w -> w instanceof javax.swing.JDialog dialog && dialog.isShowing() && dialog.isModal())
-			.map(w -> ((javax.swing.JDialog) w).getTitle()).toList());
+			.map(w -> ((javax.swing.JDialog) w).getTitle() + " asked by " + java.util.Arrays.stream(Thread.currentThread().getStackTrace())
+				.map(StackTraceElement::toString).filter(call -> call.startsWith("com.microproject")).toList()).toList());
 	}
 
 	private void editNameCell(Project project, int row, String text) {

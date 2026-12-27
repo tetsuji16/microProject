@@ -6,6 +6,8 @@ package com.microproject.ui.frame;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import com.microproject.model.task.Project;
 import com.microproject.ui.view.views.TaskFormView;
@@ -18,6 +20,8 @@ import com.microproject.ui.view.views.TaskFormView;
 final class FormDrafts {
 	/** @param pane null when the pane was closed or held no draft */
 	record Entry(Project project, boolean paneOpen, InformationPane.Draft pane, String formView, TaskFormView.Draft form) { }
+
+	private static final Logger LOGGER = Logger.getLogger(FormDrafts.class.getName());
 
 	private final List<Entry> entries;
 
@@ -38,7 +42,13 @@ final class FormDrafts {
 	void restore(GraphicManager manager) {
 		for (Entry entry : entries) {
 			DocumentFrame frame = manager.getFrameForProject(entry.project());
-			if (frame != null) frame.restoreDrafts(entry);
+			if (frame == null) continue;
+			try {
+				frame.restoreDrafts(entry);
+			} catch (RuntimeException failure) {
+				// The screen is complete without this input, and the other documents still have theirs to get back.
+				LOGGER.log(Level.WARNING, "Could not show the unconfirmed input of a document again", failure);
+			}
 		}
 	}
 }

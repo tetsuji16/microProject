@@ -86,7 +86,7 @@ public class DefaultFrameManager implements FrameManager {
 	private final Map<Window, WindowFocusListener> documentWindowFocusListeners = new LinkedHashMap<>();
 	/** The document retained in the application's primary ribbon frame. */
 	private boolean changingProjectSelection;
-	/** The windows of a restored workspace appear together; only the selected document may take the desktop focus. */
+	/** The windows of a restored workspace appear together. The one to activate is chosen when all of them are there. */
 	private boolean restoringWorkspace;
 	private NamedFrame primaryFrame;
 	private Window primaryWindow;
@@ -674,7 +674,7 @@ public class DefaultFrameManager implements FrameManager {
 
 	boolean canActivateDocumentWindow(DocumentFrame frame) {
 		return graphicManager != null && isActive() && frame != null && frame.getProject() != null
-				&& getAllFrames().contains(frame);
+				&& getAllFrames().contains(frame) && !graphicManager.isSettlingWindows();
 	}
 
 	private void promoteSecondaryWindowIfNeeded(NamedFrame removedFrame) {
@@ -806,14 +806,9 @@ public class DefaultFrameManager implements FrameManager {
 		restoringWorkspace = true;
 		try {
 			restoreDocuments(ws, context);
+			getProjectComboBox().setSelectedIndex(ws.getSelectedIndex());
 		} finally {
 			restoringWorkspace = false;
-		}
-		getProjectComboBox().setSelectedIndex(ws.getSelectedIndex());
-		Window selected = previous == null ? null : javax.swing.SwingUtilities.getWindowAncestor(previous);
-		if (selected != null && !documentWindows.isEmpty()) {
-			selected.toFront();
-			selected.requestFocus();
 		}
 	}
 
