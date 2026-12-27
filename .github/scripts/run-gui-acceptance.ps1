@@ -34,7 +34,7 @@ if ($FocusedRibbonMatrix -and ($JapaneseImeOnly -or $StableReleaseGate -or $Part
 }
 if ($JapaneseImeOnly -and ($StableReleaseGate -or $Part -ne 'all' -or $Locale -ne 'ja' -or $Scale -ne '1.0' -or
     -not [string]::IsNullOrWhiteSpace($TestFilter))) {
-  throw '-JapaneseImeOnly runs both Japanese IME journeys together at Japanese 100%.'
+  throw '-JapaneseImeOnly runs all three Japanese IME journeys together at Japanese 100%.'
 }
 if ($Part -ne 'all') {
   if ($Suite -ne 'full') { throw "-Part $Part applies only to -Suite full." }
@@ -721,6 +721,44 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
       Save-GuiFailureScreenshot $label
       throw 'The stable Japanese IME gate requires physical input and successful reconversion evidence.'
     }
+    $dialogInput = Join-Path $guiArtifacts 'ime-task-information.txt'
+    if (-not (Test-Path -LiteralPath $dialogInput -PathType Leaf)) {
+      Save-GuiFailureScreenshot $label
+      throw 'The stable Japanese IME gate requires native Task Information input evidence.'
+    }
+    $dialogEvidence = Get-Content -LiteralPath $dialogInput -Raw
+    $dialogLines = @($dialogEvidence -split '\r?\n' | Where-Object { $_ -cmatch '^PASS ' })
+    if ($dialogLines.Count -ne 6) {
+      Save-GuiFailureScreenshot $label
+      throw 'The stable Japanese IME gate requires exactly six unique native Task Information route receipts.'
+    }
+    foreach ($route in @('tab', 'mouse', 'ok', 'cancel', 'escape', 'commit')) {
+      $routeLines = @($dialogLines | Where-Object { $_ -cmatch "^PASS $route native-preedit=[1-9][0-9]* native-committed=[0-9]+ " })
+      if ($routeLines.Count -ne 1 -or $routeLines[0] -cnotmatch ' first=settled:' -or $routeLines[0] -cnotmatch ' after-repeat=settled:') {
+        Save-GuiFailureScreenshot $label
+        throw "The native Task Information IME route '$route' did not produce a unique physical preedit and gesture receipt."
+      }
+      if ($route -in @('tab', 'mouse', 'escape') -and $routeLines[0] -cnotmatch ' traversed=1 ') {
+        Save-GuiFailureScreenshot $label
+        throw "The native Task Information IME route '$route' did not prove the focus destination."
+      }
+      if ($route -in @('ok', 'commit') -and $routeLines[0] -cnotmatch ' ok-actions=[1-9][0-9]* ') {
+        Save-GuiFailureScreenshot $label
+        throw "The native Task Information IME route '$route' did not deliver an OK action."
+      }
+      if ($route -eq 'cancel' -and $routeLines[0] -cnotmatch ' cancel-actions=[1-9][0-9]* ') {
+        Save-GuiFailureScreenshot $label
+        throw 'The native Task Information IME Cancel journey did not deliver an actual Cancel action.'
+      }
+      if ($route -eq 'escape' -and $routeLines[0] -cnotmatch ' native-committed=0 ') {
+        Save-GuiFailureScreenshot $label
+        throw 'Native Escape delivered unexpected committed characters.'
+      }
+    }
+    if ($dialogEvidence -cnotmatch '(?m)^PASS commit native-preedit=[1-9][0-9]* native-committed=[1-9][0-9]* ') {
+      Save-GuiFailureScreenshot $label
+      throw 'The native Task Information IME confirmation did not produce committed-character evidence.'
+    }
   }
   $deferredExceptions = @()
   foreach ($resultFile in $resultFiles) {
@@ -845,7 +883,8 @@ try {
   Test-HostedQuickSettingsDisabled
   $japaneseImeTests = @(
     'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload',
-    'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes'
+    'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes',
+    'com.microproject.ui.frame.CellInputGuiAcceptanceTest.nativeJapaneseImeTaskInformationCommitsOnlyConfirmedInput'
   )
   if ($FocusedRibbonMatrix) {
     $selectorScript = Join-Path $PSScriptRoot '../../scripts/focused_ribbon_gui_tests.py'
@@ -861,7 +900,7 @@ try {
   }
   $requiresJapaneseIme = $JapaneseImeOnly -or
     ($Suite -eq 'full' -and $Part -ne 'visual' -and -not $StableReleaseGate -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
-    (($japaneseImeTests + 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest') -contains $TestFilter -and $Locale -eq 'ja')
+    (($japaneseImeTests + 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest' + 'com.microproject.ui.frame.CellInputGuiAcceptanceTest') -contains $TestFilter -and $Locale -eq 'ja')
   if ($requiresJapaneseIme) {
     $imeTestScript = Join-Path $PSScriptRoot 'test-japanese-ime-setup.ps1'
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
