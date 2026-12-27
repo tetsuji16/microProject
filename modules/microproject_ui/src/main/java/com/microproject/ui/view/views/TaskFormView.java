@@ -703,7 +703,8 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return null;
 	}
 
-	private void updateButtonState() {
+	/** OK is off while the draft belongs to a row that is no longer selected. */
+	public void updateButtonState() {
 		boolean editable = writable();
 		okButton.setEnabled(editable && hasUncommittedEdits && sameTask(selectedRow()));
 		nextButton.setEnabled(editingTask != null && !hasUncommittedEdits);
