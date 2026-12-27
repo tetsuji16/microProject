@@ -6,9 +6,9 @@ package com.microproject.ui.frame;
 
 import java.util.Iterator;
 import java.util.List;
-import java.util.function.Predicate;
 import javax.swing.SwingUtilities;
 
+import com.microproject.model.task.Portfolio;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -42,11 +42,17 @@ final class DocumentCloseCommands {
 	};
 
 	/** Opening another file of the same name can replace, and so close, an open document. */
-	final Predicate<Project> replacementConsent;
+	final Portfolio.ReplacementGuard replacementGuard = new Portfolio.ReplacementGuard() {
+		@Override public boolean mayReplace(Project open) {
+			return settleInput(manager.getFrameForProject(open));
+		}
+		@Override public ProjectFactory.CloseView closeView(Project open) {
+			return manager.getFrameForProject(open) == null ? null : closeView;
+		}
+	};
 
 	DocumentCloseCommands(GraphicManager manager) {
 		this.manager = manager;
-		replacementConsent = project -> settleInput(manager.getFrameForProject(project));
 	}
 
 	void close(Project project){
