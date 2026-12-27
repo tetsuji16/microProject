@@ -202,6 +202,65 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 		}
 	}
 
+	/** Issue #3552: between the questions of one quit, the focus goes back to a document window for a moment. */
+	@Test
+	void quittingWithThreeDocumentsAsksAboutThePaneOnce() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Pane document", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			var manager = window.manager();
+			var frame = onEdt(manager::getCurrentFrame);
+			var forms = new java.util.ArrayList<JTextField>();
+			for (String name : new String[] { "Second document", "Third document" }) {
+				Project other = project(name, new DataFactoryUndoController());
+				DocumentFrame opened = onEdt(() -> manager.addProjectFrame(other));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == opened
+					&& opened.getTopSpreadSheet() != null && opened.getTopSpreadSheet().getRowCount() > 0),
+					name + " did not open");
+				forms.add(onEdt(() -> {
+					opened.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+					opened.activateView(MenuActionConstants.ACTION_TASK_FORM);
+					var field = (JTextField) TaskFormFormatGuiAcceptanceTest.findField(
+						(TaskFormView) opened.getActiveBottomView(), "Field.name");
+					field.setText(name);
+					return field;
+				}));
+			}
+			onEdt(() -> {
+				manager.setCurrentFrame(frame);
+				window.window().toFront();
+				return null;
+			});
+			window.activate();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame),
+				"the first window did not become active again");
+			onEdt(() -> {
+				frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				return null;
+			});
+			JTextField pane = openPane(window, frame);
+			typeOver(window, pane);
+
+			javax.swing.SwingUtilities.invokeLater(() ->
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+			answerPane(window, "discard");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
+			window.robot().delay(1000); // the desktop hands on the focus while the next question opens
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
+			window.robot().delay(1000);
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "the refused quit must not ask about the pane again");
+			assertSame(frame, onEdt(manager::getCurrentFrame), "the refused quit must not switch the document");
+			assertEquals("x", onEdt(pane::getText), "No must keep the input of the information pane");
+			assertEquals("Second document", onEdt(forms.get(0)::getText));
+			assertEquals("Third document", onEdt(forms.get(1)::getText));
+			assertEquals("Selected task", onEdt(task::getName));
+		}
+	}
+
 	private static JTextField openPane(GuiProjectWindow window, DocumentFrame frame) throws Exception {
 		click(window.robot(), screenBounds(onEdt(() -> named(frame, "informationPane.toggle"))));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> named(frame, "informationPane.name") instanceof JTextField name

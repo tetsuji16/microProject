@@ -162,8 +162,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
     private final AssignmentDialogCoordinator assignmentDialogCoordinator = new AssignmentDialogCoordinator();
 	private final InformationDialogCoordinator informationDialogCoordinator = new InformationDialogCoordinator();
-	/** The document whose window the user just chose not to switch to, until a window of a document gets the focus again. */
-	private DocumentFrame refusedDocumentWindow;
+	/**
+	 * The document whose window gets the focus back because a question closed, not because the user chose it. It
+	 * counts until a window of a document gets the focus again.
+	 */
+	private DocumentFrame questionedDocument;
+	/** True while the questions before a close or quit are open, in any window. Only the EDT uses it. */
+	private static boolean askingBeforeClose;
     private final ApplicationInfoDialogCoordinator applicationInfoDialogCoordinator = new ApplicationInfoDialogCoordinator();
 	final ResourceMappingDialogCoordinator resourceMappingDialogCoordinator = new ResourceMappingDialogCoordinator();
 	ProjectFactory projectFactory = null;
@@ -659,17 +664,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Called by an independent project window when it receives desktop focus. */
 	public void activateDocumentWindow(DocumentFrame frame) {
-		if (frame == null) return;
-		DocumentFrame refused = refusedDocumentWindow;
-		refusedDocumentWindow = null;
+		// Between two questions the desktop gives the focus to a window that the user did not choose. The last question
+		// takes the focus as well, so a window reports it again when that one closes.
+		if (frame == null || askingBeforeClose) return;
+		DocumentFrame questioned = questionedDocument;
+		questionedDocument = null;
 		DocumentFrame current = getCurrentFrame();
-		if (frame == refused && current != null && current != frame && current.hasInformationDraft()) {
+		if (frame == questioned && current != null && current != frame && current.hasInformationDraft()) {
 			// The desktop gave the focus back to this window because the question closed. Asking again would never end.
 			current.resumeInformationEdit();
 			return;
 		}
 		setCurrentFrame(frame, false);
-		if (getCurrentFrame() != frame) refusedDocumentWindow = frame;
+		if (getCurrentFrame() != frame) questionedDocument = frame;
 	}
 
 	void doProjectInformationDialog() {
@@ -1643,9 +1650,26 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** No form or information pane loses its draft unless every document may close. */
 	boolean finishDraftsBeforeExit() {
-		List<DocumentFrame> frames = liveDocumentFrames().toList();
-		if (!frames.stream().allMatch(DocumentFrame::mayCloseWithDrafts)) return false;
-		frames.forEach(DocumentFrame::dropDrafts);
+		return settleDraftsBeforeClose(liveDocumentFrames().toList());
+	}
+
+	static boolean isAskingBeforeClose() {
+		return askingBeforeClose;
+	}
+
+	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
+	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
+		boolean outerQuestions = askingBeforeClose;
+		askingBeforeClose = true;
+		try {
+			for (DocumentFrame frame : closing) {
+				if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
+				if (!frame.mayCloseWithDrafts()) return false;
+			}
+		} finally {
+			askingBeforeClose = outerQuestions;
+		}
+		closing.forEach(DocumentFrame::dropDrafts);
 		return true;
 	}
 

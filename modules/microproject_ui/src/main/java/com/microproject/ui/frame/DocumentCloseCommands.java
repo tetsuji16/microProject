@@ -72,10 +72,7 @@ final class DocumentCloseCommands {
 
 	/** Every close of a document settles the input that is not in the project yet, before the save prompt. */
 	private boolean settleInput(DocumentFrame frame) {
-		if (frame != null) {
-			if (!frame.mayCloseWithDrafts()) return false;
-			frame.dropDrafts();
-		}
+		if (frame != null && !GraphicManager.settleDraftsBeforeClose(List.of(frame))) return false;
 		manager.finishDrawingTexts();
 		return true;
 	}
