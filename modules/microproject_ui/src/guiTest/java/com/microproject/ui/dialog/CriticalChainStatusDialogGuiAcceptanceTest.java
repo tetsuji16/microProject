@@ -99,7 +99,7 @@ class CriticalChainStatusDialogGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for chooser acceptance coverage.");
 		previousChooser = UiServices.getFileChooserProvider();
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		com.microproject.ui.testsupport.SwingFileChooser.select();
 		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
 		exportDirectory = Files.createTempDirectory("ccpm-report-chooser-");
 		Project project = newProjectWithTasks();

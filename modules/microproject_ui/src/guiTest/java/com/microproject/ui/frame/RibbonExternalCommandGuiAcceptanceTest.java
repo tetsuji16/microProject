@@ -97,6 +97,7 @@ import com.microproject.ui.frame.workspace.NamedFrame;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.testsupport.EdtSamples;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.NativeChooserProbeCompletion;
 import com.microproject.ui.testsupport.RibbonGuiButton;
@@ -485,7 +486,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
 		Environment.setNewLook(true);
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		com.microproject.ui.testsupport.SwingFileChooser.select();
 		Alert.setPresenter(new SwingAlertPresenter());
 		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
 		mppSaveDirectory = Files.createTempDirectory("mpp-save-as-mpo-");
@@ -1126,7 +1127,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
 		Environment.setNewLook(true);
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		com.microproject.ui.testsupport.SwingFileChooser.select();
 		createWindow("microProject — historical CCPM sample repair");
 		Alert.setPresenter(new SwingAlertPresenter());
 		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
@@ -1224,7 +1225,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		Files.copy(sample, openedPath);
 		byte[] originalArchive = Files.readAllBytes(openedPath);
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		com.microproject.ui.testsupport.SwingFileChooser.select();
 		createWindow("microProject — CCPM existing history");
 		UiServices.setFileChooserProvider(new SwingFileChooserProvider());
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1784,7 +1785,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		Environment.setClientSide(true);
 		Environment.setNewLook(true);
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		com.microproject.ui.testsupport.SwingFileChooser.select();
 		createWindow("microProject — File/Open cancellation acceptance (#398)");
 		// Application initialization may install its default chooser provider.
 		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
@@ -1810,13 +1811,12 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		activateWindowForRobot(robot);
 		int documentsBefore = manager.getFrameManager().getAllFrames().size();
 
-		com.microproject.ui.testsupport.EdtSamples first = com.microproject.ui.testsupport.EdtSamples.start();
-		long started = System.nanoTime();
-		clickBackstageOpenTile(robot);
-		com.microproject.ui.testsupport.TestAwait.awaitTrue(() -> visibleFileChooserDialog() != null,
-			java.time.Duration.ofSeconds(60), "MEASURED no chooser");
-		String measured = "first=" + (System.nanoTime() - started) / 1_000_000 + " ms\n" + first.summary();
-		first.close();
+		try (EdtSamples opening = EdtSamples.start()) {
+			clickBackstageOpenTile(robot);
+			awaitWithWindowTrace(() -> visibleFileChooserDialog() != null,
+				() -> "File/Open did not show the Swing file chooser; providerStarted=" + chooserCallStarted.get()
+					+ ", providerReturned=" + chooserCallReturned.get() + "\n" + opening.summary());
+		}
 		Window escapeChooser = visibleFileChooserDialog();
 		GuiAcceptanceSupport.await(() -> {
 			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
@@ -1829,13 +1829,9 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
 			"Escape cancellation must not open a project");
 
-		com.microproject.ui.testsupport.EdtSamples second = com.microproject.ui.testsupport.EdtSamples.start();
-		started = System.nanoTime();
 		clickBackstageOpenTile(robot);
 		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null,
 			"File/Open did not reopen after Escape cancellation");
-		measured += "\nsecond=" + (System.nanoTime() - started) / 1_000_000 + " ms\n" + second.summary();
-		second.close();
 		Window cancelChooser = visibleFileChooserDialog();
 		AbstractButton cancel = findFileChooserCancelButton(cancelChooser);
 		assertTrue(cancel != null && cancel.isShowing(), "File/Open chooser has no visible Cancel button");
@@ -1844,7 +1840,6 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"Physical Cancel did not close File/Open");
 		assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
 			"Cancel must not open a project");
-		org.junit.jupiter.api.Assertions.fail("MEASURED " + measured);
 	}
 
 	/** #398: exercise Escape against the default Windows native chooser, not only FlatLaf's Swing fallback. */

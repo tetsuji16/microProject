@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
  */
 public final class EdtSamples implements AutoCloseable {
 	private static final int INTERVAL_MILLIS = 50;
-	private static final int FRAMES = 40;
+	private static final int FRAMES = 25;
 	private final List<StackTraceElement[]> samples = new ArrayList<>();
 	private final Thread sampler;
 

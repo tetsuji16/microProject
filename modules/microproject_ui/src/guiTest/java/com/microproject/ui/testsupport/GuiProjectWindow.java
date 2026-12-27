@@ -89,7 +89,7 @@ public final class GuiProjectWindow implements AutoCloseable {
 		String previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
 		JobQueue previousSessionJobQueue = SessionFactory.getInstance().getLocalSession().getJobQueue();
 		RibbonDisplayPreferences.save(RibbonDisplayMode.ALWAYS_SHOW);
-		System.setProperty("flatlaf.useSystemFileChooser", "false");
+		SwingFileChooser.select();
 		SwingFileChooserProvider swingChooser = new SwingFileChooserProvider();
 		AtomicInteger chooserFileNameCalls = new AtomicInteger();
 		AtomicInteger chooserFileNamesCalls = new AtomicInteger();
