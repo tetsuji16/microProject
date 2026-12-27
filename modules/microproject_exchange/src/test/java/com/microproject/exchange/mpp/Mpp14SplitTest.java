@@ -66,7 +66,7 @@ class Mpp14SplitTest {
 		assertEquals(wall("2011-02-21T17:00:00"), task.getEarlyFinish());
 		assertEquals(wall("2011-02-22T08:00:00"), successor.getStart());
 		assertEquals(wall("2011-02-07T08:00:00"), assignment.getStart());
-		assertEquals(wall("2011-02-18T17:00:00"), assignment.getEnd());
+		assertEquals(wall("2011-02-21T17:00:00"), assignment.getEnd());
 		assertEquals(288_000_000L, task.getDurationMillis());
 		assertEquals(198_000_000L, assignment.getWork(null));
 		assertEquals(0L, assignment.getActualWork(null));

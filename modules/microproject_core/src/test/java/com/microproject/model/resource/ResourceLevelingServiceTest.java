@@ -607,8 +607,8 @@ class ResourceLevelingServiceTest {
 		long gapStart = first.getEffectiveWorkCalendar().add(first.getStart(), hour, false);
 		long gapEnd = first.getEffectiveWorkCalendar().add(gapStart, hour, false);
 		assertTrue(ScheduleService.getInstance().split(this, first, gapStart, gapEnd, null));
-		assertEquals(hour, firstAssignment.work(gapStart, gapEnd),
-			"the assignment contour still stores work, while the task's manual split marks that time nonworking");
+		assertEquals(0L, firstAssignment.work(gapStart, gapEnd),
+			"no work of the assignment is shown in the gap of its task");
 		second.setStart(gapStart);
 		Assignment secondAssignment = AssignmentService.getInstance().newAssignment(second, fixture.resource, 1D, 0L, this);
 		second.setDuration(hour);

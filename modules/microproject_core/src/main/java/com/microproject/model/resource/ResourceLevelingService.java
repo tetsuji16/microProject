@@ -1298,24 +1298,11 @@ public final class ResourceLevelingService {
 		List<WorkSegment> profile = scratch.workProfiles.computeIfAbsent(assignment,
 			ignored -> workProfile(profileAssignment));
 		long shift = start - profileAssignment.getStart();
-		long taskShift = start - assignment.getStart();
 		double work = 0D;
+		// The profile already leaves the gaps of a split task empty.
 		for (WorkSegment segment : profile) {
-			long segmentStart = segment.start() + shift;
-			long segmentEnd = segment.end() + shift;
-			long from = Math.max(overlapStart, segmentStart);
-			long to = Math.min(overlapEnd, segmentEnd);
-			if (from >= to) continue;
-			for (TaskSplitInterval split : assignment.getTask() instanceof NormalTask task
-				? task.getTaskSplitIntervals() : List.<TaskSplitInterval>of()) {
-				long gapStart = assignment.getTask().getStart() + split.startOffset() + taskShift;
-				long gapEnd = assignment.getTask().getStart() + split.endOffset() + taskShift;
-				if (gapEnd <= from || gapStart >= to) continue;
-				if (gapStart > from) work += segment.units()
-					* Math.max(0L, assignment.getEffectiveWorkCalendar().compare(gapStart, from, false));
-				from = Math.max(from, gapEnd);
-				if (from >= to) break;
-			}
+			long from = Math.max(overlapStart, segment.start() + shift);
+			long to = Math.min(overlapEnd, segment.end() + shift);
 			if (from < to) work += segment.units()
 				* Math.max(0L, assignment.getEffectiveWorkCalendar().compare(to, from, false));
 		}

@@ -45,6 +45,7 @@ import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.Task;
+import com.microproject.model.task.TaskSplitInterval;
 
 /**
  * Converts an MPXJ ResourceAssignment into a microproject Assignment.
@@ -491,6 +492,10 @@ public class MpxAssignmentConverter {
 			long remaining = segmentWork(plan.remaining(), start, end, calendar);
 			segments.add(new WorkSegment(start, end, actual, remaining));
 		}
+		// A file that records work inside a gap of the task does not have that gap.
+		if (!state.isNativeMpoSnapshot() && target.getTask() instanceof com.microproject.model.task.NormalTask task
+				&& !task.getImportedTaskSplitIntervals().isEmpty())
+			dropWorkedSplitGaps(task, segments, calendar);
 		long mappedActual = 0L;
 		long mappedRemaining = 0L;
 		for (WorkSegment segment : segments) {
@@ -517,7 +522,8 @@ public class MpxAssignmentConverter {
 			long actualFinish = importedSegments.stream().filter(segment -> segment.actualWork() > 0L)
 				.mapToLong(WorkSegment::end).max().orElse(0L);
 			if (actualFinish > 0L)
-				target.setStop(actualFinish);
+				target.setStop(calendar.add(plan.start(), target.offsetWithSplitGaps(
+					calendar.compare(actualFinish, plan.start(), false), true), true));
 			target.setImportedTimephasedWork(workProfile(target, importedSegments, true),
 				workProfile(target, importedSegments, false));
 			validateAppliedCustomWorkPlan(target, plan, importedSegments, sourceWork,
@@ -538,6 +544,17 @@ public class MpxAssignmentConverter {
 		return PersonalContour.getInstance(buckets);
 	}
 
+	/** A gap in which the file records work is not a gap of the task. */
+	private static void dropWorkedSplitGaps(com.microproject.model.task.NormalTask task,
+			List<WorkSegment> segments, com.microproject.model.calendar.WorkCalendar calendar) {
+		List<TaskSplitInterval> imported = task.getImportedTaskSplitIntervals();
+		List<TaskSplitInterval> gaps = imported.stream().filter(gap -> segments.stream()
+			.noneMatch(segment -> segment.totalWork() > 0L
+				&& calendar.compare(Math.min(segment.end(), task.getStart() + gap.endOffset()),
+					Math.max(segment.start(), task.getStart() + gap.startOffset()), false) > 0L)).toList();
+		if (gaps.size() != imported.size()) task.restoreImportedTaskSplitIntervals(gaps);
+	}
+
 	private void validateAppliedCustomWorkPlan(Assignment target, CustomWorkPlan plan, List<WorkSegment> segments,
 			long sourceWork, long sourceActualWork, long sourceRemainingWork) {
 		// The source rows are regular work; the check can run after the overtime has been set.
@@ -554,9 +571,15 @@ public class MpxAssignmentConverter {
 				+ ", current=" + target.getStart() + ".." + target.getEnd() + "/" + target.getDuration()
 				+ ", contour=" + target.getWorkContour().getContourBuckets());
 		}
+		var calendar = target.getEffectiveWorkCalendar();
 		for (WorkSegment segment : segments) {
-			long segmentActual = target.regularActualWork(segment.start(), segment.end());
-			long segmentRemaining = target.regularRemainingWork(segment.start(), segment.end());
+			// A split task moves the work of the profile past the gaps that the source rows do not contain.
+			long from = target.offsetWithSplitGaps(calendar.compare(segment.start(), plan.start(), false), false);
+			long to = target.offsetWithSplitGaps(calendar.compare(segment.end(), plan.start(), false), true);
+			long segmentActual = target.regularActualWork(calendar.add(plan.start(), from, false),
+				calendar.add(plan.start(), to, true));
+			long segmentRemaining = target.regularRemainingWork(calendar.add(plan.start(), from, false),
+				calendar.add(plan.start(), to, true));
 			if (!withinRoundingTolerance(segmentActual, segment.actualWork())
 					|| !withinRoundingTolerance(segmentRemaining, segment.remainingWork())) {
 				throw new IllegalArgumentException("Custom MSPDI work interval cannot be represented by the assignment profile "
