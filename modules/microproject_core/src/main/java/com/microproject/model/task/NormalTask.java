@@ -764,7 +764,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 		if (!assignment.isDefault()) {
 
-			if (recalculateDuration && isEffortDriven()) {
+			// Redo reconnects the unassigned placeholder before removing the last resource.
+			// It already carries that resource's work and is not a peer to redistribute it to.
+			if (recalculateDuration && isEffortDriven() && findAssignment(ResourceImpl.getUnassignedInstance()) == null) {
 				double newUnits = assignedRate - assignment.getLaborUnits();
 				if (newUnits != 0) {
 					getSchedulingRule().adjustRemainingUnits(this,
