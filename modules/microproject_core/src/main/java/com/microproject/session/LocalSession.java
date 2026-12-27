@@ -633,6 +633,12 @@ public class LocalSession extends AbstractSession{
 			job.addJob(importer.getExportFileJob());
 			job.addSwingRunnable(new JobRunnable("Local: saveProject end"){
 				public Object run() throws Exception{
+					if (opt.isRecoverySnapshot() && project.isContentUncertain()) {
+						// The edit failed while the snapshot was on its way: a recovery must not offer it.
+						Files.deleteIfExists(Path.of(fileName));
+						getJob().cancel();
+						return null;
+					}
 					if (!opt.isRecoverySnapshot() && !opt.isExportOnly()) {
 						// An edit made after the export committed stays unsaved.
 						boolean nativeSave = FileHelper.isMpoFile(fileName);

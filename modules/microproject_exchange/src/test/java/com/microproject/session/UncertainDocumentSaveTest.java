@@ -7,6 +7,8 @@ package com.microproject.session;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,6 +33,7 @@ import com.microproject.model.task.DefaultSubProj;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
+import com.microproject.model.task.SubProj;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.undo.DataFactoryUndoController;
@@ -120,6 +123,118 @@ class UncertainDocumentSaveTest {
 		assertArrayEquals(good, Files.readAllBytes(childFile));
 	}
 
+	@Test
+	void aHealthyParentIsSavedAndTheDamagedLinkedProjectIsNamed() throws Exception {
+		SessionFactory.getInstance().getLocalSession().setJobQueue(new JobQueue("uncertain", false));
+		Project master = projectWithTask("healthy-master"), child = projectWithTask("damaged-child");
+		Path childFile = folder.resolve("damaged-child.mpo");
+		assertTrue(save(child, childFile, false));
+		byte[] good = Files.readAllBytes(childFile);
+		// A link needs a positive ID; an earlier import test in this process can leave negative ones.
+		child.setUniqueId(Math.abs(child.getUniqueId()) + 1L);
+		// The edit fails while the linked project is open on its own, before the parent takes it in.
+		failWithoutAWayBack(child);
+		Path masterFile = folder.resolve("healthy-master.mpo");
+		master.setFileName(masterFile.toString());
+		DefaultSubProj link = new DefaultSubProj(master, child.getUniqueId());
+		Node row = NodeFactory.getInstance().createNode(link);
+		master.addToDefaultOutline(null, row);
+		ProjectFactory application = ProjectFactory.getInstance();
+		for (Project open : List.of(master, child)) application.addProject(open, false, false);
+		master.getSubprojectHandler().addSubproject(child, row, true, false);
+		master.recalculate();
+		child.setGroupDirty(true);
+		assertSame(child, ((SubProj) row.getImpl()).getSubproject(), "the parent links the damaged project");
+		assertTrue(child.isContentUncertain());
+		assertFalse(master.isContentUncertain(), "only the linked project is damaged");
+		String skipped = Messages.format("Message.linkedNotSavedContentUncertain", child.getName());
+
+		shown.clear();
+		assertTrue(save(master, masterFile, false));
+		assertEquals(List.of(skipped), shown);
+		assertArrayEquals(good, Files.readAllBytes(childFile));
+
+		shown.clear();
+		assertTrue(save(master, folder.resolve("healthy-copy.mpo"), true));
+		assertEquals(List.of(skipped), shown);
+		assertArrayEquals(good, Files.readAllBytes(childFile));
+
+		assertFalse(save(master, childFile, true));
+		assertArrayEquals(good, Files.readAllBytes(childFile));
+	}
+
+	@Test
+	void aFailureAfterSaveWasPressedDoesNotReplaceTheLastSavedFile() throws Exception {
+		SessionFactory.getInstance().getLocalSession().setJobQueue(new JobQueue("uncertain", false));
+		Project project = projectWithTask("pressed");
+		Path file = folder.resolve("pressed.mpo");
+		assertTrue(save(project, file, false));
+		byte[] good = Files.readAllBytes(file);
+		project.createScriptedTask().setName("Not yet saved");
+
+		SaveOptions options = options(file, false);
+		CountDownLatch saved = new CountDownLatch(1);
+		options.setPostSaving(ignored -> saved.countDown());
+		var job = ProjectFactory.getInstance().getSaveProjectJob(project, options);
+		failWithoutAWayBack(project);
+		shown.clear();
+		job.execute();
+
+		assertFalse(saved.await(5, TimeUnit.SECONDS));
+		assertArrayEquals(good, Files.readAllBytes(file));
+		assertEquals(List.of(Messages.format("Message.contentUncertain", project.getName())), shown);
+	}
+
+	@Test
+	void theLastSavedFileStaysProtectedAfterACopyUnderEverySpelling() throws Exception {
+		SessionFactory.getInstance().getLocalSession().setJobQueue(new JobQueue("uncertain", false));
+		Project project = projectWithTask("copied");
+		Path file = folder.resolve("copied.mpo");
+		assertTrue(save(project, file, false));
+		byte[] good = Files.readAllBytes(file);
+		failWithoutAWayBack(project);
+		assertTrue(save(project, folder.resolve("copy.mpo"), true));
+
+		Files.createDirectory(folder.resolve("sub"));
+		List<Path> spellings = new ArrayList<>(List.of(file, folder.resolve("sub/../copied.mpo"),
+			Files.createLink(folder.resolve("hard.mpo"), file)));
+		Path upper = folder.resolve("COPIED.MPO");
+		if (Files.exists(upper)) spellings.add(upper); // a file system that ignores case
+		try {
+			spellings.add(Files.createSymbolicLink(folder.resolve("symbolic.mpo"), file));
+		} catch (java.io.IOException | UnsupportedOperationException notAllowed) {
+			// Windows without the right to create symbolic links
+		}
+		for (Path spelling : spellings) {
+			assertFalse(save(project, spelling, true), spelling.toString());
+			assertArrayEquals(good, Files.readAllBytes(file), spelling.toString());
+		}
+	}
+
+	@Test
+	void noRecoverySnapshotIsKeptOfContentThatCouldNotBeTakenBack() throws Exception {
+		SessionFactory.getInstance().getLocalSession().setJobQueue(new JobQueue("uncertain", false));
+		Project project = projectWithTask("recovered");
+		assertTrue(save(project, folder.resolve("recovered.mpo"), false));
+		project.createScriptedTask().setName("Not yet saved");
+
+		// The failure happens between the start of the snapshot and its write.
+		Path started = folder.resolve("started.mpo");
+		SaveOptions options = options(started, true);
+		options.setRecoverySnapshot(true);
+		CountDownLatch saved = new CountDownLatch(1);
+		options.setPostSaving(ignored -> saved.countDown());
+		var job = ProjectFactory.getInstance().getSaveProjectJob(project, options);
+		failWithoutAWayBack(project);
+		job.execute();
+		assertFalse(saved.await(5, TimeUnit.SECONDS));
+		assertFalse(Files.exists(started));
+
+		SaveOptions later = options(folder.resolve("later.mpo"), true);
+		later.setRecoverySnapshot(true);
+		assertNull(ProjectFactory.getInstance().getSaveProjectJob(project, later));
+	}
+
 	private static Project projectWithTask(String name) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
@@ -141,12 +256,17 @@ class UncertainDocumentSaveTest {
 		project.getExtraFields().remove("unknown");
 	}
 
-	private static boolean save(Project project, Path file, boolean saveAs) throws Exception {
+	private static SaveOptions options(Path file, boolean saveAs) {
 		SaveOptions options = new SaveOptions();
 		options.setLocal(true);
 		options.setSaveAs(saveAs);
 		options.setFileName(file.toString());
 		options.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+		return options;
+	}
+
+	private static boolean save(Project project, Path file, boolean saveAs) throws Exception {
+		SaveOptions options = options(file, saveAs);
 		CountDownLatch saved = new CountDownLatch(1);
 		options.setPostSaving(ignored -> saved.countDown());
 		var job = ProjectFactory.getInstance().getSaveProjectJob(project, options);

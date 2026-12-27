@@ -840,6 +840,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 				TemporaryCleanupQueue.deleteOrEnqueue(temporary.toPath());
 			} else {
 				reserveReplacement(captured);
+				project.requireLastGoodFileKept(target);
 				moveTemporary(temporary.toPath(), target.toPath());
 			}
 			moved = true;
