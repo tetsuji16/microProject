@@ -494,18 +494,17 @@ final class DocumentViewHost implements MenuActionConstants {
 		return false;
 	}
 
-	/**
-	 * Asks about an unconfirmed Task Form draft before the whole document closes. The form stays open and filled,
-	 * because the close can still be cancelled at the save prompt.
-	 */
-	boolean finishTaskFormDraft() {
+	/** Asks whether an unconfirmed Task Form draft may go with its document. The draft itself stays. */
+	boolean mayCloseWithTaskFormDraft() {
 		TaskFormView form = draftedTaskForm();
-		if (form == null)
-			return true;
-		if (!frame.getGraphicManager().confirmTaskFormDiscardOnDocumentClose(form))
-			return false;
-		form.resetDraft();
-		return true;
+		return form == null || frame.getGraphicManager().confirmTaskFormDiscardOnDocumentClose(form);
+	}
+
+	/** Drops the draft but not the task shown, because the close can still be cancelled at the save prompt. */
+	void resetTaskFormDraft() {
+		TaskFormView form = draftedTaskForm();
+		if (form != null)
+			form.resetDraft();
 	}
 
 	/** @return the open Task Form when it holds input that OK has not confirmed, otherwise null */

@@ -69,6 +69,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	private Runnable afterExternalTaskRebinding = () -> {};
 	private Runnable afterSharedResourcePoolResolution = () -> {};
 	ProjectFactory projectFactory = null;
+	private final List<Predicate<Project>> replacementConsents = new java.util.concurrent.CopyOnWriteArrayList<>();
 	/**
 	 *
 	 */
@@ -109,7 +110,8 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			return;
 		Node oldNode=nodeModel.search(project,sameDocument);
 		if (oldNode!=null){
-			if (!shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))){
+			if (!shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
+					|| !mayReplace((Project)oldNode.getImpl())){
 				//TODO be sure all references are removed
 				return;
 			}else{
@@ -149,6 +151,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		if (previous != null) {
 			if (!isCurrentTopLevelReplacement(previous, oldOwner, candidate)
 					|| !shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
+					|| !mayReplace(oldOwner)
 					|| load.isCanceled() || !isCurrentTopLevelReplacement(previous, oldOwner, candidate)) return false;
 			acceptedClose = getRemoveProjectJob(oldOwner, true);
 			if (acceptedClose == null || acceptedClose.getJobQueue() != load.getJobQueue()) return false;
@@ -184,6 +187,22 @@ public class Portfolio implements Document, NodeModelDataFactory {
 
 	private boolean isCurrentTopLevelReplacement(Node previous, Project oldOwner, Project candidate) {
 		return !creating && isExactTopLevelNode(previous, oldOwner) && nodeModel.search(candidate, sameDocument) == previous;
+	}
+
+	/**
+	 * Adds a desktop check that runs after the user agreed to replace an open project and before it is closed.
+	 * It settles input that is not in the project yet; false keeps the open project.
+	 */
+	public void addReplacementConsent(Predicate<Project> consent) {
+		replacementConsents.add(consent);
+	}
+
+	public void removeReplacementConsent(Predicate<Project> consent) {
+		replacementConsents.remove(consent);
+	}
+
+	private boolean mayReplace(Project open) {
+		return replacementConsents.stream().allMatch(consent -> consent.test(open));
 	}
 
 	static boolean shouldReplaceExistingProject(int confirmation) {

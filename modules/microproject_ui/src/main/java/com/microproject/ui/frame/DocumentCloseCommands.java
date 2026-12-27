@@ -6,6 +6,7 @@ package com.microproject.ui.frame;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 import javax.swing.SwingUtilities;
 
 import com.microproject.model.task.Project;
@@ -40,15 +41,26 @@ final class DocumentCloseCommands {
 		}
 	};
 
+	/** Opening another file of the same name can replace, and so close, an open document. */
+	final Predicate<Project> replacementConsent;
+
 	DocumentCloseCommands(GraphicManager manager) {
 		this.manager = manager;
+		replacementConsent = project -> settleInput(manager.getFrameForProject(project));
 	}
 
 	void close(Project project){
-		DocumentFrame frame = manager.getFrameForProject(project);
-		if (frame != null && !frame.finishDraftsBeforeClose()) return;
+		if (settleInput(manager.getFrameForProject(project))) requestClose(project);
+	}
+
+	/** Every close of a document settles the input that is not in the project yet, before the save prompt. */
+	private boolean settleInput(DocumentFrame frame) {
+		if (frame != null) {
+			if (!frame.mayCloseWithDrafts()) return false;
+			frame.dropDrafts();
+		}
 		manager.finishDrawingTexts();
-		requestClose(project);
+		return true;
 	}
 
 	private void requestClose(Project project) {
@@ -66,8 +78,7 @@ final class DocumentCloseCommands {
 		manager.getJobQueue();
 		manager.setMeAsLastGraphicManager();
 		Project project = frame.getProject();
-		if (!frame.finishDraftsBeforeClose()) return;
-		manager.finishDrawingTexts();
+		if (!settleInput(frame)) return;
 		boolean unregisteredClean = !project.needsSaving()
 			&& manager.projectFactory.findFromId(project.getUniqueId()) != project;
 		requestClose(project);

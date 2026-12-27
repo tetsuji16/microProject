@@ -43,21 +43,26 @@ import com.microproject.util.UiDispatch;
 class TaskFormDocumentCloseTest {
 	private static final class AskingManager extends GraphicManager {
 		boolean discard;
+		TaskFormView refused;
 		final List<TaskFormView> asked = new ArrayList<>();
 		int terminations;
 		AskingManager(JPanel host) { super(host); }
-		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) { asked.add(form); return discard; }
+		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
+			asked.add(form);
+			return discard && form != refused;
+		}
 		@Override void finalizeRecoveryForExit() { }
 		@Override void terminateProcess() { terminations++; }
 	}
 
 	private static final class RecordingAlerts implements AlertPresenter {
-		final List<Object> savePrompts = new CopyOnWriteArrayList<>();
+		final List<Object> questions = new CopyOnWriteArrayList<>();
 		final List<Object> warnings = new CopyOnWriteArrayList<>();
+		volatile int answer = Alert.CANCEL_OPTION;
 		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
-		@Override public int confirm(Object message) { savePrompts.add(message); return Alert.CANCEL_OPTION; }
+		@Override public int confirm(Object message) { questions.add(message); return answer; }
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
@@ -113,7 +118,7 @@ class TaskFormDocumentCloseTest {
 					assertTrue(form.hasDraft(), message);
 					assertEquals("Before", fx.task(0).getName(), message);
 				}
-				assertEquals(List.of(), alerts.savePrompts, "a refused close must not go on to the save prompt");
+				assertEquals(List.of(), alerts.questions, "a refused close must not go on to the save prompt");
 				assertFalse(fx.undo.canUndo());
 			});
 			assertEquals(0, manager.terminations);
@@ -132,7 +137,7 @@ class TaskFormDocumentCloseTest {
 			awaitClosed(fx);
 			assertEquals(1, manager.asked.size());
 			assertEquals("Before", fx.task(0).getName(), "a discarded draft must not reach the task");
-			assertEquals(List.of(), alerts.savePrompts, "a draft is not a change of the project");
+			assertEquals(List.of(), alerts.questions, "a draft is not a change of the project");
 		}
 	}
 
@@ -173,6 +178,75 @@ class TaskFormDocumentCloseTest {
 	}
 
 	@Test
+	void aRefusalInOneDocumentKeepsTheDraftsOfAllWhenQuitting() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.discard = true;
+			var frames = new DocumentFrame[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				nameField(openForm(fx.frame)).setText("First draft");
+				frames[0] = manager.addProjectFrame(project("Second"));
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				var second = frames[0];
+				second.activateGanttView();
+				second.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				var form = openForm(second);
+				nameField(form).setText("Second draft");
+				manager.refused = form;
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				var first = (TaskFormView) fx.frame.getActiveBottomView();
+				assertEquals(List.of(first, form), manager.asked);
+				assertEquals("First draft", nameField(first).getText());
+				assertEquals("Second draft", nameField(form).getText());
+			});
+			assertEquals(0, manager.terminations);
+		}
+	}
+
+	/** Opening another file of the same name offers to discard the open version, which closes that document. */
+	@Test
+	void replacingAnOpenDocumentAsksAboutItsDraft() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			alerts.answer = Alert.YES_OPTION;
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var form = openForm(fx.frame);
+				nameField(form).setText("Draft");
+				Project refused = project("Plan");
+				factory.addProject(refused, false, true);
+				assertEquals(List.of(Messages.getString("Message.projectAlreadyExists")), alerts.questions);
+				assertEquals(List.of(form), manager.asked);
+				assertNull(factory.findFromId(refused.getUniqueId()), "a refusal must not open the other file");
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Draft", nameField(form).getText());
+
+				manager.discard = true;
+				Project replacement = project("Plan");
+				factory.addProject(replacement, false, true);
+				assertEquals(2, manager.asked.size());
+				assertSame(replacement, factory.findFromId(replacement.getUniqueId()));
+			});
+			await(() -> manager.getFrameForProject(fx.project) == null, "the replaced document to close");
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	private static Project project(String name) {
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
+		project.setLocal(true);
+		project.setName(name);
+		project.initialize(false, false);
+		project.createScriptedTask().setName("Before");
+		project.recalculate();
+		return project;
+	}
+
+	@Test
 	void cancellingTheSavePromptLeavesTheFormOnTheSelectedTask() throws Exception {
 		try (var fx = openDocument()) {
 			var manager = (AskingManager) fx.manager;
@@ -183,7 +257,7 @@ class TaskFormDocumentCloseTest {
 				fx.project.setGroupDirty(true);
 				manager.closeProject(fx.project);
 				assertEquals(1, manager.asked.size());
-				assertEquals(1, alerts.savePrompts.size());
+				assertEquals(1, alerts.questions.size());
 				assertSame(fx.frame, manager.getFrameForProject(fx.project));
 				assertSame(form, fx.frame.getActiveBottomView());
 				assertFalse(form.hasDraft());

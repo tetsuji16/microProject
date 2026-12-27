@@ -183,11 +183,15 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	/**
-	 * Asks about input that is not in the project yet and would be lost with this document. Every route that closes
-	 * the document or the application comes through here before it looks for changes to save.
+	 * Asks about input that is not in the project yet and would be lost with this document. When the document may
+	 * close, {@link #dropDrafts()} has to follow; until then a refusal elsewhere still leaves the form as it was.
 	 */
-	boolean finishDraftsBeforeClose() {
-		return finishInformationEdit() && viewHost.finishTaskFormDraft();
+	boolean mayCloseWithDrafts() {
+		return finishInformationEdit() && viewHost.mayCloseWithTaskFormDraft();
+	}
+
+	void dropDrafts() {
+		viewHost.resetTaskFormDraft();
 	}
 
 	/** Whether a pane beside the sheets holds input that is not in the project yet. */
