@@ -76,12 +76,7 @@ class SaveAsFileBindingGuiAcceptanceTest {
 			try (GuiProjectWindow app = GuiProjectWindow.open(live)) {
 				Alert.setPresenter(new SwingAlertPresenter());
 				GraphicManager manager = app.manager();
-				var initialize = GraphicManager.class.getDeclaredMethod("initializeCollaboration", Project.class);
-				initialize.setAccessible(true);
-				SwingUtilities.invokeAndWait(() -> {
-					try { initialize.invoke(manager, live); }
-					catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
-				});
+				SwingUtilities.invokeAndWait(() -> manager.collaboration.initialize(live));
 				CollaborationSession originalSession = live.getCollaborationSession();
 				assertNotNull(originalSession);
 				Project peerModel = readMpo(original);
