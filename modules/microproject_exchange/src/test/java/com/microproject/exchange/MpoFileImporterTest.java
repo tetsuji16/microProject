@@ -636,7 +636,11 @@ class MpoFileImporterTest {
 		var root = model.getHierarchy().getRoot();
 		model.add((com.microproject.node.Node) root, NodeFactory.getInstance().createVoidNode(),
 			model.getIndexOfChild(root, model.search(after)), com.microproject.node.model.NodeModel.SILENT);
-		linkToPeer(externalPeer(dir.resolve("peer.mpo")), host);
+		// With UIDs from 1 on, the next free one is the same for the external predecessor and for the blank row.
+		assignPositiveUniqueIds(host);
+		Project peer = externalPeer(dir.resolve("peer.mpo"));
+		firstTask(peer).setUniqueId(1);
+		linkToPeer(peer, host);
 		saveExternalModel(host, dir.resolve("first.mpo"));
 		assertTrue(new String(readEntries(Files.readAllBytes(dir.resolve("first.mpo"))).get(MpoFileImporter.PROJECT_ENTRY),
 			StandardCharsets.UTF_8).contains("<IsNull>1</IsNull>"), "the file has the blank row");
@@ -647,6 +651,7 @@ class MpoFileImporterTest {
 		Project second = externalPeer(dir.resolve("second.mpo"));
 		second.setUniqueId(322);
 		firstTask(second).setProjectId(322);
+		firstTask(second).setUniqueId(1);
 		linkToPeer(second, reopened);
 		saveExternalModel(reopened, dir.resolve("both.mpo"));
 		Project both = load(dir.resolve("both.mpo").toFile());
