@@ -79,8 +79,8 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		Project owner = fixture.owner;
 		owner.recalculate();
 		NormalTask unassigned = task(owner, "Unassigned confidential work");
-		// The side list currently accepts only an empty assignment list;
-		// ordinary placeholder-only tasks require a separate service fix.
+		// Retain the explicit empty-assignment case; the default-only route is
+		// covered by ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList.
 		assertEquals(1, unassigned.getAssignments().size());
 		Assignment placeholder = (Assignment) unassigned.getAssignments().iterator().next();
 		assertTrue(placeholder.isDefault());
@@ -558,6 +558,82 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			return modelY > 0 && resources.getViewport().getViewPosition().y == modelY
 				&& scrollPane.getViewport().getViewPosition().y == modelY;
 		}), "wheel input must scroll both viewports to the same nonzero position in the shared model");
+	}
+
+	/** #3636: the visible list follows ordinary assignment mutations, without re-opening or refreshing the view manually. */
+	@Test
+	void ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = newProject("unassigned-list-live");
+		ResourceImpl resource = resource(project, "Engineer");
+		NormalTask task = task(project, "Ordinary task");
+		assertEquals(1, task.getAssignments().size());
+		assertTrue(((Assignment) task.getAssignments().get(0)).isDefault());
+		TeamPlannerDialogBox dialog = openFocusedPlanner(project);
+		var canvas = findCanvas(dialog);
+		assertNotNull(canvas);
+		SwingUtilities.invokeAndWait(() -> {
+			dialog.getSettings().setShowUnassigned(true);
+			dialog.settingsChanged();
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+			"normal default assignment was not visible in the lane and unassigned list");
+
+		var assigned = onEdt(() -> AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this));
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			!visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == resource)),
+			"the live list retained a task after the resource assignment");
+
+		SwingUtilities.invokeAndWait(() -> AssignmentService.getInstance().remove(assigned, this, false));
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+			"removing the last assignment did not return the task to both unassigned surfaces");
+
+		// The integrated reload listener must use the same viewed-document mask
+		// for each live assignment transition, not publish the raw name again.
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(project));
+				dialog.settingsChanged();
+			});
+			String masked = com.microproject.ui.privacy.PrivacyDisplayMode.taskName(project, task);
+			assertFalse(masked.equals(task.getName()));
+			GuiAcceptanceSupport.await(() -> onEdt(() ->
+				visibleListHasTask(dialog, masked) && !visibleListHasTask(dialog, task.getName())),
+				"mask did not project the ordinary unassigned task");
+			var maskedAssignment = onEdt(() -> AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this));
+			GuiAcceptanceSupport.await(() -> onEdt(() ->
+				!visibleListHasTask(dialog, masked) && !visibleListHasTask(dialog, task.getName())
+				&& canvas.names().keySet().stream().anyMatch(slot -> slot.task() == task && slot.resource() == resource)),
+				"masked list retained the assigned task");
+			SwingUtilities.invokeAndWait(() -> AssignmentService.getInstance().remove(maskedAssignment, this, false));
+			GuiAcceptanceSupport.await(() -> onEdt(() ->
+				visibleListHasTask(dialog, masked) && !visibleListHasTask(dialog, task.getName())
+				&& canvas.names().keySet().stream().anyMatch(slot -> slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+				"live reload disclosed the raw name or omitted the masked task");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> {
+				if (com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project))
+					com.microproject.ui.privacy.PrivacyDisplayMode.toggle(project);
+				dialog.settingsChanged();
+			});
+		}
+		assertTrue(onEdt(() -> visibleListHasTask(dialog, task.getName())));
+		assertEquals("Ordinary task", task.getName());
+	}
+
+	private static boolean visibleListHasTask(Component component, String text) {
+		if (component instanceof javax.swing.JList<?> list && list.isShowing())
+			for (int index = 0; index < list.getModel().getSize(); index++)
+				if (text.equals(list.getModel().getElementAt(index))) return true;
+		if (component instanceof java.awt.Container container)
+			for (Component child : container.getComponents())
+				if (visibleListHasTask(child, text)) return true;
+		return false;
 	}
 
 	private static JScrollPane findScrollPane(Component component) {

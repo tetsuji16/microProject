@@ -151,6 +151,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		side.setPreferredSize(new Dimension(220, 100));
 		add(side, BorderLayout.EAST);
 		add(footer, BorderLayout.SOUTH);
+		canvas.setReloadListener(this::refreshSideTaskLists);
 		settingsChanged();
 		FlatUiSupport.styleDialogComponents(getContentPane());
 		DialogSizing.applyInitialSize(this, new Dimension(720, 460), new Dimension(1120, 680), getOwner());
@@ -259,12 +260,20 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		unassignedPane.setVisible(settings.isShowUnassigned());
 		unscheduledPane.setVisible(settings.isShowUnscheduled());
 		side.setVisible(unassignedPane.isVisible() || unscheduledPane.isVisible());
-		unassignedModel.clear();
-		unscheduledModel.clear();
-		TeamPlannerService service = new TeamPlannerService();
-		for (Task task : service.unassignedTasks(project)) unassignedModel.addElement(PrivacyDisplayMode.taskName(project, task));
-		for (Task task : service.unscheduledTasks(project)) unscheduledModel.addElement(PrivacyDisplayMode.taskName(project, task));
 		revalidate();
+	}
+
+	/** Model reloads update both the timeline and its side-list projections. */
+	private void refreshSideTaskLists() {
+		TeamPlannerService service = new TeamPlannerService();
+		updateTaskList(unassignedModel, service.unassignedTasks(project).stream().map(task -> PrivacyDisplayMode.taskName(project, task)).toList());
+		updateTaskList(unscheduledModel, service.unscheduledTasks(project).stream().map(task -> PrivacyDisplayMode.taskName(project, task)).toList());
+	}
+
+	private static void updateTaskList(DefaultListModel<String> model, List<String> names) {
+		if (Collections.list(model.elements()).equals(names)) return;
+		model.clear();
+		model.addAll(names);
 	}
 
 	/** Number of tasks listed in the Unassigned Tasks pane. */
@@ -292,6 +301,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private final TeamPlannerViewSettings settings;
 		private final Runnable selectionListener;
 		private Runnable geometryListener = () -> { };
+		private Runnable reloadListener = () -> { };
 		private final Set<Task> selection = Collections.newSetFromMap(new IdentityHashMap<>());
 		private int[] rowTops = new int[0];
 		private int[] rowHeights = new int[0];
@@ -430,6 +440,10 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			geometryListener = listener == null ? () -> { } : listener;
 		}
 
+		void setReloadListener(Runnable listener) {
+			reloadListener = listener == null ? () -> { } : listener;
+		}
+
 		void reload() {
 			if (isDisplayable()) observeProjectPool();
 			Resource previousRow = heatRow > 0 && heatRow < rows.size() ? rows.get(heatRow) : null;
@@ -460,6 +474,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			updateHeatDescription();
 			updatePreferredSize();
 			geometryListener.run();
+			reloadListener.run();
 			revalidate();
 			repaint();
 		}
