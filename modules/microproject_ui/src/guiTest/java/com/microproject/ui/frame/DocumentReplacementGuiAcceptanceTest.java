@@ -56,6 +56,7 @@ class DocumentReplacementGuiAcceptanceTest {
 	private static final String NAME = "plan";
 	/** Places of the buttons in a question that also offers "Cancel". */
 	private static final int YES = 0;
+	private static final int NO = 1;
 	private static final int CANCEL = 2;
 
 	private final ProjectFactory previousFactory = ProjectFactory.getInstance();
@@ -206,6 +207,7 @@ class DocumentReplacementGuiAcceptanceTest {
 		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(window.window(), fileTab)));
 		clickNamed(window, "officeBackstageNav-new");
 		clickNamed(window, "officeBackstageCommand-RibbonNewProject");
+		answer(window, Messages.getString("Message.unsavedProject"), NO);
 		GuiAcceptanceSupport.await(() -> onEdt(DocumentReplacementGuiAcceptanceTest::projectDialog) != null,
 			"the New Project dialog did not open");
 		ProjectDialog dialog = onEdt(DocumentReplacementGuiAcceptanceTest::projectDialog);

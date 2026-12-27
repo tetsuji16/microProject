@@ -875,7 +875,7 @@ final class StandaloneMpoChooserReplacementTest {
 			assertSame(frame, fixture.desktop.getFrameForProject(original));
 			assertEquals("Late", name.getText());
 			assertSame(session, original.getCollaborationSession());
-			assertFalse(fixture.factory.hasPendingClose(original));
+			fixture.await(() -> !fixture.factory.hasPendingClose(original));
 			var opened = fixture.factory.findFromId(pair.right.id);
 			assertNotNull(opened);
 			assertNotNull(fixture.desktop.getFrameForProject(opened));

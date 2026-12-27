@@ -160,7 +160,7 @@ class ProjectFactoryLinkedIdentityTest {
 		try {
 			// "No" to the replacement, then "Yes" with "Cancel" at the save prompt.
 			for (var answers : List.of(List.of(Alert.NO_OPTION), List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION))) {
-				var factory = ProjectFactory.createInstance();
+				factory.portfolio = new Portfolio(factory);
 				Project master = project("Master");
 				Project open = project("Child");
 				Project child = project("Child");

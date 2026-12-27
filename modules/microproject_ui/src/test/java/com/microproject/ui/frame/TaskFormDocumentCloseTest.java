@@ -289,6 +289,7 @@ class TaskFormDocumentCloseTest {
 			await(() -> !manager.getJobQueue().hasExecutingJobs(), "the close job");
 			await(() -> alerts.warnings.equals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting"))),
 				"the reason for staying open");
+			await(() -> !factory.hasPendingClose(fx.project), "the document to be usable again");
 			HeadlessDocumentFixture.onEdt(() -> {
 				assertOpen(manager, fx.project, opened[0]);
 				assertSame(fx.frame, manager.getFrameForProject(fx.project));
@@ -296,7 +297,6 @@ class TaskFormDocumentCloseTest {
 				assertEquals(where != LateInput.CELL, fx.frame.hasDraft());
 				assertEquals(where == LateInput.CELL, fx.frame.getTopSpreadSheet().isEditing());
 				assertEquals("Before", fx.task(0).getName());
-				assertFalse(factory.hasPendingClose(fx.project), "the document must stay usable");
 				assertEquals(0, manager.asked.size() + manager.paneAsked, "nothing was typed when the user agreed");
 
 				manager.discard = true;
@@ -307,6 +307,28 @@ class TaskFormDocumentCloseTest {
 			awaitClosed(fx);
 			HeadlessDocumentFixture.onEdt(() -> assertOpen(manager, opened[0]));
 			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	/** A file can be dropped while a cell is open. Its input is confirmed first, so "Yes" still replaces the document. */
+	@Test
+	void aCellOpenWhenTheUserAgreesIsConfirmedBeforeTheSavePrompt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var opened = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				editNameCell(fx.frame).setText("Typed");
+				opened[0] = project("Plan");
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.NO_OPTION));
+				assertTrue(ProjectFactory.getInstance().addProject(opened[0], false, true));
+				assertEquals("Typed", fx.task(0).getName());
+				assertEquals(2, alerts.questions.size(), "the confirmed input is an unsaved change");
+			});
+			awaitClosed(fx);
+			HeadlessDocumentFixture.onEdt(() -> assertOpen(manager, opened[0]));
+			assertEquals(List.of(), alerts.warnings);
 		}
 	}
 
