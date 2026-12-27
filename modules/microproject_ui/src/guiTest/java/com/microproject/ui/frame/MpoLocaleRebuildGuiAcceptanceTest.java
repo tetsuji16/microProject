@@ -14,6 +14,7 @@ import java.awt.Container;
 import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -32,6 +33,7 @@ import java.util.prefs.Preferences;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +49,7 @@ import com.microproject.job.JobQueue;
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.DefaultSubProj;
+import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.SubProj;
@@ -58,11 +61,13 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.session.SessionFactory;
 import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.StandaloneDesktopTestSupport;
 import com.microproject.ui.testsupport.TestAwait;
+import com.microproject.ui.view.views.TaskFormView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
@@ -315,6 +320,98 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			throw absent;
 		}
 		assertEquals(List.of(), alerts.errors);
+	}
+
+	/** Issue #3532: the documents stay open while the screen is rebuilt, so input that is not confirmed has to stay as well. */
+	@Test
+	void unconfirmedFormInputSurvivesARealLanguageChange(@TempDir Path folder) throws Exception {
+		Path first = folder.resolve("first.mpo");
+		Path second = folder.resolve("second.mpo");
+		write(newProject("First", 893100L), first);
+		write(newProject("Second", 893200L), second);
+		startDesktop();
+		openFiles(first);
+		Project behind = loaded(first);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		JTextField typed = formField(openTaskForm(behind), "Field.name");
+		TestAwait.awaitTrue(() -> onEdt(typed::isShowing), Duration.ofSeconds(10), "the Task Form to show");
+		click(robot, screenBounds(typed));
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_X);
+		robot.keyRelease(KeyEvent.VK_X);
+		robot.waitForIdle();
+		assertEquals("x", onEdt(typed::getText));
+
+		openFiles(second);
+		Project front = loaded(second);
+		JTextField duration = formField(openTaskForm(front), "Field.duration");
+		long originalDuration = onEdt(() -> firstTask(front).getDuration());
+		SwingUtilities.invokeAndWait(() -> {
+			duration.setText("3d");
+			window.getGraphicManager().getFrameForProject(front).toggleInformationPane();
+			paneName(front).setText("Pane draft");
+		});
+
+		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
+		robot.waitForIdle();
+		TaskFormView behindForm = onEdt(() -> taskForm(behind));
+		TaskFormView frontForm = onEdt(() -> taskForm(front));
+		assertAll("typed input after the rebuild",
+			() -> assertNotSame(typed, formField(behindForm, "Field.name"), "the screen must have been rebuilt"),
+			() -> assertEquals("x", onEdt(() -> formField(behindForm, "Field.name").getText()), "form of the document behind"),
+			() -> assertEquals("3d", onEdt(() -> formField(frontForm, "Field.duration").getText()), "form of the front document"),
+			() -> assertEquals("Pane draft", onEdt(() -> paneName(front) == null ? null : paneName(front).getText()), "information pane"),
+			() -> assertEquals("First task", onEdt(() -> firstTask(behind).getName()), "the rebuild must not confirm the input"));
+
+		SwingUtilities.invokeAndWait(() -> {
+			((JButton) TaskFormFormatGuiAcceptanceTest.findField(frontForm, "TaskForm.button.ok")).doClick();
+			((JButton) TaskFormFormatGuiAcceptanceTest.findField(behindForm, "TaskForm.button.ok")).doClick();
+		});
+		assertNotEquals(originalDuration, onEdt(() -> firstTask(front).getDuration()));
+		assertEquals("x", onEdt(() -> firstTask(behind).getName()));
+		assertEquals("Second task", onEdt(() -> firstTask(front).getName()));
+		assertEquals("Pane draft", onEdt(() -> paneName(front).getText()));
+		JButton apply = onEdt(() -> (JButton) descendants(window.getGraphicManager().getFrameForProject(front)).stream()
+			.filter(c -> "informationPane.apply".equals(c.getName())).findFirst().orElseThrow());
+		SwingUtilities.invokeAndWait(apply::doClick);
+		assertEquals("Pane draft", onEdt(() -> firstTask(front).getName()));
+		assertEquals(0, alerts.prompts, "keeping the input needs no question");
+		assertEquals(List.of(), alerts.errors);
+		SwingUtilities.invokeAndWait(() -> {
+			behind.markSaved();
+			front.markSaved();
+		});
+	}
+
+	private TaskFormView openTaskForm(Project project) {
+		return onEdt(() -> {
+			DocumentFrame frame = window.getGraphicManager().getFrameForProject(project);
+			frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+			frame.activateView(MenuActionConstants.ACTION_TASK_FORM);
+			return taskForm(project);
+		});
+	}
+
+	private TaskFormView taskForm(Project project) {
+		return assertInstanceOf(TaskFormView.class,
+			window.getGraphicManager().getFrameForProject(project).getActiveBottomView());
+	}
+
+	private static JTextField formField(TaskFormView form, String id) {
+		return (JTextField) TaskFormFormatGuiAcceptanceTest.findField(form, id);
+	}
+
+	private JTextField paneName(Project project) {
+		return (JTextField) descendants(window.getGraphicManager().getFrameForProject(project)).stream()
+			.filter(c -> "informationPane.name".equals(c.getName())).findFirst().orElse(null);
+	}
+
+	private static NormalTask firstTask(Project project) {
+		return (NormalTask) project.getTaskOutlineIterator().next();
 	}
 
 	private record LocalePresentation(Locale locale, Locale format, Locale display, String languageLabel,
