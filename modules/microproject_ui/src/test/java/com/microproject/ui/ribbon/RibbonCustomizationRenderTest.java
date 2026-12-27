@@ -187,6 +187,140 @@ class RibbonCustomizationRenderTest {
 	}
 
 	@Test
+	void customGroupsResolveExactAndPrefixConflictsBeforeAllocatingFallbacks() {
+		RibbonCustomization customization = custom(List.of(), Set.of(), List.of(), Map.of("TaskRibbonTask", List.of(
+			new CustomGroup("g-conflict", "Conflicts", List.of("RibbonDrawLine", "RibbonColumnSettings", "RibbonCopy")),
+			new CustomGroup("g-preferred", "Preferred", List.of("RibbonCriticalTasks", "RibbonGridlines")))));
+		SwingRibbonModel model = factory().createModel(MenuManager.STANDARD_RIBBON, null, customization);
+		var task = tab(model, "TaskRibbonTask");
+		var tips = new java.util.LinkedHashMap<String, String>();
+		var placements = new java.util.LinkedHashMap<String, String>();
+		for (var band : task.getBands()) {
+			for (var button : band.getButtons()) {
+				String tip = button.getKeyTip();
+				assertNotNull(tip, button.getId());
+				for (String used : tips.keySet()) {
+					assertFalse(used.startsWith(tip) || tip.startsWith(used),
+						"conflicting " + tip + "/" + used + ": " + button.getId() + "/" + tips.get(used));
+				}
+				tips.put(tip, button.getId());
+				placements.put(band.getId() + "/" + button.getId(), tip);
+			}
+		}
+		assertEquals("DL", placements.get("TaskEditingRibbonBand/RibbonDelete"));
+		assertEquals("C", placements.get("TaskClipboardRibbonBand/RibbonCopy"));
+		assertEquals("GR", placements.get("g-preferred/RibbonGridlines"), "reserve non-conflicting canonical keys first");
+		assertEquals(signature(model), signature(factory().createModel(MenuManager.STANDARD_RIBBON, null,
+			RibbonCustomization.parse(customization.serialize()))), "save/reload must regenerate the same keys");
+		var reversed = custom(List.of(), Set.of(), List.of(), Map.of("TaskRibbonTask", List.of(
+			new CustomGroup("g-preferred", "Renamed", List.of("RibbonGridlines", "RibbonCriticalTasks")),
+			new CustomGroup("g-conflict", "Renamed", List.of("RibbonCopy", "RibbonColumnSettings", "RibbonDrawLine")))));
+		var reordered = tab(factory().createModel(MenuManager.STANDARD_RIBBON, null, reversed), "TaskRibbonTask");
+		for (var band : reordered.getBands()) {
+			for (var button : band.getButtons()) {
+				assertEquals(placements.get(band.getId() + "/" + button.getId()), button.getKeyTip(),
+					"reordering or renaming a group must not change its keys");
+			}
+		}
+	}
+
+	@Test
+	void customTabReservesLaterCanonicalKeysBeforeFallbackAndKeepsUnassignedCommands() {
+		var customization = custom(List.of(), Set.of(), List.of(new CustomTab("my-tab", "Mine", List.of(
+			new CustomGroup("g1", "Edit", List.of("RibbonCopy", "RibbonCriticalTasks", "RibbonGridlines", "RibbonGantt")),
+			new CustomGroup("g2", "Edit too", List.of("RibbonCopy"))))), Map.of());
+		var tab = tab(model(Map.of("RibbonGridlines.keytip", "Y0"), customization), "my-tab");
+		var first = tab.getBands().getFirst().getButtons();
+		assertEquals("C", first.get(0).getKeyTip());
+		assertEquals("Y0", first.get(2).getKeyTip(), "a later canonical key must not be consumed as fallback");
+		assertNull(first.get(3).getKeyTip(), "unassigned standard command remains unassigned");
+		assertEquals("Y2", first.get(1).getKeyTip(), "different command has its own deterministic fallback");
+		assertEquals("Y1", tab.getBands().get(1).getButtons().getFirst().getKeyTip(),
+			"a second placement of the same command has a different key, not a masked duplicate");
+		var removed = custom(List.of(), Set.of(), List.of(new CustomTab("my-tab", "Mine", List.of(
+			new CustomGroup("g1", "Edit", List.of("RibbonCriticalTasks", "RibbonGridlines", "RibbonGantt"))))), Map.of());
+		var after = tab(model(Map.of("RibbonGridlines.keytip", "Y0"), removed), "my-tab").getBands().getFirst().getButtons();
+		assertEquals("C", after.getFirst().getKeyTip(), "removing the conflict restores the canonical key");
+		assertEquals("Y0", after.get(1).getKeyTip());
+	}
+
+	@Test
+	void fallbackKeysComeFromOnePassAndMatchASearchFromTheStart() {
+		assertOnePassMatchesRestart(List.of("C", "Y3", "ZA"), 40);
+		// More placements than keys: the search must end once, not once for each remaining placement.
+		var allButTwoLeads = "ABCDEFGHIJKLMNOPQRSTUVWX0123456789".chars().mapToObj(Character::toString).toList();
+		assertOnePassMatchesRestart(allButTwoLeads, 100);
+	}
+
+	private static void assertOnePassMatchesRestart(List<String> standardKeys, int placements) {
+		var standard = new java.util.ArrayList<SwingRibbonModel.RibbonButton>();
+		for (String key : standardKeys) standard.add(keyed("standard-" + key, key));
+		var mine = new java.util.ArrayList<SwingRibbonModel.RibbonButton>();
+		for (int i = 0; i < placements; i++) mine.add(keyed("custom-%04d".formatted(i), "C"));
+		var candidates = RibbonCustomKeyTips.fallbackCandidates();
+		var examined = new java.util.ArrayList<String>();
+		var resolved = RibbonCustomKeyTips.resolve("one-pass", List.of(new SwingRibbonModel.RibbonBand("standard", "Standard", standard)),
+			List.of(new SwingRibbonModel.RibbonBand("mine", "Mine", mine)), new java.util.Iterator<>() {
+				@Override public boolean hasNext() { return candidates.hasNext(); }
+				@Override public String next() {
+					String tip = candidates.next();
+					examined.add(tip);
+					return tip;
+				}
+			});
+
+		var all = new java.util.ArrayList<String>();
+		RibbonCustomKeyTips.fallbackCandidates().forEachRemaining(all::add);
+		assertEquals(36 * 36, Set.copyOf(all).size());
+		var used = new java.util.HashSet<>(standardKeys);
+		var expected = new java.util.ArrayList<String>();
+		for (int i = 0; i < placements; i++) {
+			String tip = all.stream().filter(key -> !RibbonCustomKeyTips.conflicts(used, key)).findFirst().orElse(null);
+			if (tip != null) used.add(tip);
+			expected.add(tip);
+		}
+		assertEquals(expected, resolved.getFirst().getButtons().stream().map(button -> button.getKeyTip()).toList(),
+			"the chosen keys must not change");
+		assertEquals(examined.size(), Set.copyOf(examined).size(), "no candidate may be examined twice");
+	}
+
+	private static SwingRibbonModel.RibbonButton keyed(String id, String keyTip) {
+		return new SwingRibbonModel.RibbonButton(id, SwingRibbonModel.ButtonPriority.MEDIUM)
+			.withControl(com.microproject.ribbon.RibbonControlKind.BUTTON, List.of(), keyTip);
+	}
+
+	@Test
+	void exhaustingEveryLegalPrefixKeepsTheCustomButtonWithoutAnAmbiguousKey() throws Exception {
+		var canonical = factory().createModel(MenuManager.STANDARD_RIBBON, null, RibbonCustomization.none());
+		var line = tab(canonical, "FormatRibbonTask").getBands().stream().flatMap(band -> band.getButtons().stream())
+			.filter(button -> "RibbonDrawLine".equals(button.getId())).findFirst().orElseThrow();
+		var allPrefixes = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".chars()
+			.mapToObj(code -> new SwingRibbonModel.RibbonButton("occupied-" + (char) code, SwingRibbonModel.ButtonPriority.MEDIUM)
+				.withControl(com.microproject.ribbon.RibbonControlKind.BUTTON, List.of(), Character.toString(code))).toList();
+		var resolved = RibbonCustomKeyTips.resolve("overflow-tab",
+			List.of(new SwingRibbonModel.RibbonBand("occupied", "Occupied", allPrefixes)),
+			List.of(new SwingRibbonModel.RibbonBand("mine", "Mine", List.of(line))));
+		assertEquals(1, resolved.getFirst().getButtons().size(), "exhaustion must not discard the placement");
+		var remaining = resolved.getFirst().getButtons().getFirst();
+		assertEquals(line.getId(), remaining.getId());
+		assertEquals(line.getActivation(), remaining.getActivation());
+		assertNull(remaining.getKeyTip(), "no key can be allocated without stealing a prefix");
+		// Render only the retained real custom command, not the artificial occupied namespace.
+		SwingUtilities.invokeAndWait(() -> {
+			var renderedModel = new SwingRibbonModel("overflow-test", List.of(new SwingRibbonModel.RibbonTab("overflow-tab", "Overflow", resolved)), List.of());
+			JPanel host = factory().createPanel(renderedModel, () -> { });
+			var control = com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(host).stream()
+				.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+				.filter(button -> line.getId().equals(button.getActionCommand())).findFirst().orElseThrow();
+			assertTrue(control.isEnabled());
+			var clicks = new java.util.concurrent.atomic.AtomicInteger();
+			control.addActionListener(event -> clicks.incrementAndGet());
+			control.doClick(0);
+			assertEquals(1, clicks.get(), "a no-KeyTip fallback must still be clickable");
+		});
+	}
+
+	@Test
 	void aCustomTabSkipsAFallbackKeyTipAnotherTabAlreadyUses() {
 		SwingRibbonModel model = model(Map.of("ViewRibbonTask.accessKey", "Y1"), custom(List.of(), Set.of(),
 			List.of(new CustomTab("first-tab", "First", List.of())), Map.of()));

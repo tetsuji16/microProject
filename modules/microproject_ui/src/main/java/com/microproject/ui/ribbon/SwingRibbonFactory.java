@@ -126,7 +126,9 @@ public final class SwingRibbonFactory {
 				continue;
 			}
 			List<SwingRibbonModel.RibbonBand> bands = new ArrayList<>(tab.getBands());
-			groups.forEach(group -> bands.add(createCustomGroupBand(group)));
+			List<SwingRibbonModel.RibbonBand> custom = groups.stream().map(this::createCustomGroupBand).toList();
+			bands.addAll(RibbonCustomKeyTips.resolve(tab.getId(), tab.getBands(), custom));
+			rejectDuplicateKeyTips(tab.getId(), bands);
 			tabs.add(new SwingRibbonModel.RibbonTab(tab.getId(), tab.getTitle(), bands, tab.isContextual(), tab.getAccessKey()));
 		}
 		java.util.Set<String> usedTabKeyTips = new java.util.HashSet<>();
@@ -137,8 +139,9 @@ public final class SwingRibbonFactory {
 			}
 		}
 		for (RibbonCustomization.CustomTab custom : customization.customTabs()) {
-			List<SwingRibbonModel.RibbonBand> bands = new ArrayList<>();
-			custom.groups().forEach(group -> bands.add(createCustomGroupBand(group)));
+			List<SwingRibbonModel.RibbonBand> bands = RibbonCustomKeyTips.resolve(custom.id(), List.of(),
+				custom.groups().stream().map(this::createCustomGroupBand).toList());
+			rejectDuplicateKeyTips(custom.id(), bands);
 			tabs.add(new SwingRibbonModel.RibbonTab(custom.id(), custom.name(), bands, false,
 				nextCustomTabAccessKey(usedTabKeyTips)));
 		}
@@ -165,23 +168,13 @@ public final class SwingRibbonFactory {
 		for (char lead : CUSTOM_TAB_KEYTIP_LEADS) {
 			for (int number = 1; number <= 9; number++) {
 				String keyTip = lead + Integer.toString(number);
-				if (!conflicts(usedKeyTips, keyTip)) {
+				if (!RibbonCustomKeyTips.conflicts(usedKeyTips, keyTip)) {
 					usedKeyTips.add(keyTip);
 					return keyTip;
 				}
 			}
 		}
 		throw new IllegalStateException("More custom tabs than the " + CUSTOM_TAB_KEYTIPS + " KeyTips available");
-	}
-
-	/** Two KeyTips must differ in a position: an exact match or a prefix of either one is ambiguous. */
-	private static boolean conflicts(java.util.Set<String> usedKeyTips, String keyTip) {
-		for (String used : usedKeyTips) {
-			if (used.startsWith(keyTip) || keyTip.startsWith(used)) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** A custom group holds canonical command IDs, so its buttons come from the same path as the default ones. */
@@ -320,7 +313,7 @@ public final class SwingRibbonFactory {
 				}
 				String tip = keyTip.toUpperCase(java.util.Locale.ROOT);
 				for (java.util.Map.Entry<String, String> owner : owners.entrySet()) {
-					boolean clash = owner.getKey().startsWith(tip) || tip.startsWith(owner.getKey());
+					boolean clash = RibbonCustomKeyTips.conflicts(owner.getKey(), tip);
 					if (clash && !owner.getValue().equals(button.getId())) {
 						throw new IllegalStateException("Duplicate KeyTip " + keyTip + " in tab " + tabId + ": "
 							+ owner.getValue() + " and " + button.getId());

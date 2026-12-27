@@ -15,6 +15,16 @@ final class ChineseLunisolarDisplay {
 
 	/** The year identifies the Gregorian year in which this lunar year began; it is not an era year. */
 	record Date(int newYear, int month, boolean leap, int day) {
+		/**
+		 * Cell and header form. It names the calendar, as era-based calendars do; a bare year, month and day
+		 * beside the primary date would read as a second Gregorian date.
+		 */
+		String shortLabel(Locale locale) {
+			boolean japanese = "ja".equals(locale.getLanguage());
+			return (japanese ? "農暦" : "Lunar ") + newYear + "/" + (leap ? (japanese ? "閏" : "leap ") : "") + month + "/" + day;
+		}
+
+		/** Long form for text that already names the calendar. */
 		String label(Locale locale) {
 			if ("ja".equals(locale.getLanguage()))
 				return newYear + "年" + (leap ? "閏" : "") + month + "月" + day + "日";

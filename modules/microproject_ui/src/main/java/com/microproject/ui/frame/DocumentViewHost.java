@@ -159,7 +159,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.histogramView = view;
 			view.init(frame.coord);
 			view.setResourceSelectionListener(() -> SwingUtilities.invokeLater(() -> {
-				if (frame.resourceGraphFocus.isActive() && frame.activeBottomView == frame.histogramView)
+				if (frame.lowerPaneFocus.isActive() && frame.activeBottomView == frame.histogramView)
 					frame.getGraphicManager().syncGanttViewRibbonState();
 			}));
 			frame.restoreWorkspaceFor(view);
@@ -359,8 +359,9 @@ final class DocumentViewHost implements MenuActionConstants {
 			bottomView = taskDetailsFormView();
 		}
 		else if (viewName.equals(ACTION_DETAILS)) {
-			if (frame.activeBottomView != null)
-				frame.deactivateBottomView();
+			if (frame.activeBottomView != null) {
+				if (!deactivateBottomView()) return ViewActivation.CANCELLED;
+			}
 			else {
 				boolean topIsResource = frame.activeTopView != null && frame.activeTopView.showsResources() && !frame.activeTopView.showsTasks();
 				String restoreName = frame.lastBottomViewName;
@@ -371,14 +372,14 @@ final class DocumentViewHost implements MenuActionConstants {
 				frame.activateBottomView(getBottomViewForRestore(restoreName), restoreName);
 			}
 		}
-		else if (viewName.equals(ACTION_NO_SUB_WINDOW))
-			frame.deactivateBottomView();
+		else if (viewName.equals(ACTION_NO_SUB_WINDOW) && !deactivateBottomView())
+			return ViewActivation.CANCELLED;
 
 		if (topView != null && !activateTopView(topView, viewName))
 			return ViewActivation.CANCELLED;
 
 		if (bottomView != null) {
-			frame.activateBottomView(bottomView,viewName);
+			if (!activateBottomView(bottomView, viewName)) return ViewActivation.CANCELLED;
 			top = false;
 		}
 		return top ? ViewActivation.TOP : ViewActivation.BOTTOM;
@@ -387,13 +388,11 @@ final class DocumentViewHost implements MenuActionConstants {
 	boolean activateTopView(BaseView view,String viewName) {
 		// Standard, Tracking and Task Sheet share one GanttView but are distinct presentations.
 		if ((frame.activeTopView != view || !viewName.equals(frame.getTopViewId()))
-				&& !frame.finishInformationEdit()) {
-			if (frame.ownsSharedViewControls()) {
-				frame.menuManager.setActionSelected(viewName, false);
-				frame.menuManager.setActionSelected(frame.getTopViewId(), true);
-			}
-			return false;
-		}
+				&& !frame.finishInformationEdit())
+			return keepTopView(viewName);
+		// A view without a task sheet closes the form below it, so ask before anything moves.
+		if (frame.activeBottomView instanceof TaskFormView && !frame.supportsTaskForm(view) && !mayHideBottomView())
+			return keepTopView(viewName);
 		if (view instanceof GanttView gantt && (ACTION_GANTT.equals(viewName)
 				|| ACTION_TRACKING_GANTT.equals(viewName) || ACTION_TASK_SHEET.equals(viewName))) {
 			gantt.setTracking(ACTION_TRACKING_GANTT.equals(viewName));
@@ -441,7 +440,7 @@ final class DocumentViewHost implements MenuActionConstants {
 
 		frame.toggleMinWidth();
 		frame.lastTopButton = viewName;
-		frame.resourceGraphFocus.reset();
+		frame.lowerPaneFocus.reset();
 		frame.timelineFocus.reset();
 		frame.refreshUndoButtons();
 		frame.refreshStatusBarViews();
@@ -459,6 +458,15 @@ final class DocumentViewHost implements MenuActionConstants {
 
 	}
 
+	/** The user stayed in the current upper view: puts its selector back and reports the refusal. */
+	private boolean keepTopView(String refusedViewName) {
+		if (frame.ownsSharedViewControls()) {
+			frame.menuManager.setActionSelected(refusedViewName, false);
+			frame.menuManager.setActionSelected(frame.getTopViewId(), true);
+		}
+		return false;
+	}
+
 	private GanttView reportDetailGantt() {
 		GanttView view = frame.getGanttView();
 		if (frame.activeTopView == view || frame.mainView.getTopComponent() == view)
@@ -469,11 +477,26 @@ final class DocumentViewHost implements MenuActionConstants {
 		return view;
 	}
 
-	void activateBottomView(BaseView view,String viewName) {
-		if (view == null || ACTION_NO_SUB_WINDOW.equals(viewName)) {
-			frame.deactivateBottomView();
-			return;
+	/**
+	 * Asks about an unconfirmed Task Form draft before any route hides the lower pane. On a refusal the pane,
+	 * the draft and the selectors stay as they are, and the route must not continue.
+	 */
+	boolean mayHideBottomView() {
+		if (!(frame.activeBottomView instanceof TaskFormView form) || !form.hasDraft())
+			return true;
+		if (frame.getGraphicManager().confirmTaskFormDiscard(form)) {
+			form.discardDraft();
+			return true;
 		}
+		if (frame.ownsSharedViewControls())
+			frame.setBottomActionSelected(frame.lastBottomButton);
+		return false;
+	}
+
+	/** @return false when the user keeps the draft of the form that the new view would replace */
+	boolean activateBottomView(BaseView view,String viewName) {
+		if (view == null || ACTION_NO_SUB_WINDOW.equals(viewName))
+			return deactivateBottomView();
 
 		boolean sameView = frame.activeBottomView == view
 				&& frame.mainView.getBottomComponent() == view
@@ -481,8 +504,10 @@ final class DocumentViewHost implements MenuActionConstants {
 		if (sameView) {
 			if (frame.ownsSharedViewControls())
 				frame.setBottomActionSelected(viewName);
-			return;
+			return true;
 		}
+		if (frame.activeBottomView != view && !mayHideBottomView())
+			return false;
 
 		if (frame.activeBottomView != null && frame.activeBottomView != view) {
 			frame.detachReportDetailGanttSelection();
@@ -501,7 +526,7 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.toggleMinWidth();
 		frame.refreshUndoButtons();
 		frame.refreshStatusBarViews();
-		trackBottomPaneFocus(view instanceof ChartView);
+		trackBottomPaneFocus(view instanceof ChartView || view instanceof TaskFormView);
 		frame.fireViewChanged();
 		if (ACTION_REPORT_DETAIL_GANTT.equals(viewName))
 			frame.attachReportDetailGanttSelection(view.getSpreadSheet());
@@ -510,7 +535,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			frame.refreshTaskFormSelection();
 		else if (view instanceof SelectionNodeListener selectionListener)
 			pushCurrentSelectionToBottomView(selectionListener);
-
+		return true;
 	}
 
 	private void pushCurrentSelectionToBottomView(SelectionNodeListener selectionListener) {
@@ -530,7 +555,10 @@ final class DocumentViewHost implements MenuActionConstants {
 			selectionListener.selectionChanged(frame.lastSelectionEvent);
 	}
 
-	void deactivateBottomView() {
+	/** @return false when the user keeps the draft of the open form, which then stays open */
+	boolean deactivateBottomView() {
+		if (!mayHideBottomView())
+			return false;
 		frame.detachReportDetailGanttSelection();
 		if (frame.activeBottomView != null)
 			frame.lastBottomViewName = frame.lastBottomButton;
@@ -547,10 +575,18 @@ final class DocumentViewHost implements MenuActionConstants {
 		frame.refreshStatusBarViews();
 		trackBottomPaneFocus(false);
 		frame.fireViewChanged();
+		return true;
 	}
 
-	private void trackBottomPaneFocus(boolean histogramActive) {
-		frame.resourceGraphFocus.track(histogramActive);
+	private void trackBottomPaneFocus(boolean contextualPane) {
+		boolean remainsActive = frame.lowerPaneFocus.isActive() && contextualPane;
+		frame.lowerPaneFocus.track(contextualPane);
+		// Switching between tracked panes changes the view identity even if the
+		// logical lower-pane focus flag did not change.
+		if (remainsActive && frame.ownsSharedViewControls()) {
+			frame.getGraphicManager().updateRibbonContext(frame.getRibbonContextViewId());
+			frame.getGraphicManager().refreshNamedFilterRibbon();
+		}
 	}
 
 	private BaseView getBottomViewForRestore(String restoreName) {

@@ -2,10 +2,13 @@
   [ValidateSet('smoke', 'journeys', 'full', 'visual')]
   [string]$Suite = 'smoke',
   [string]$TestFilter,
+  # Fixed source classes, intentionally separate from the ordinary GUI gate.
+  [ValidateSet('keytips', 'task-form')]
+  [string[]]$FocusedRibbonMatrix,
   [switch]$JapaneseImeOnly,
   [ValidateSet('ja', 'en')]
   [string]$Locale = 'ja',
-  [ValidateSet('1.0', '1.25')]
+  [ValidateSet('1.0', '1.25', '1.5')]
   [string]$Scale = '1.0',
   [switch]$StableReleaseGate,
   # 'functional' runs only Step 1 and 'visual' only Step 2, so the full suite can run
@@ -21,6 +24,13 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 if (-not [string]::IsNullOrWhiteSpace($TestFilter) -and $TestFilter -notmatch '^com\.microproject(?:\.[A-Za-z_$][A-Za-z0-9_$]*){2,}$') {
   throw 'TestFilter must be a fully qualified com.microproject test class or method name containing only Java identifier segments.'
+}
+if ($Scale -eq '1.5' -and [string]::IsNullOrWhiteSpace($TestFilter) -and -not $FocusedRibbonMatrix) {
+  throw '150% is supported only by explicit targeted GUI tests, not the ordinary acceptance gate.'
+}
+if ($FocusedRibbonMatrix -and ($JapaneseImeOnly -or $StableReleaseGate -or $Part -ne 'all' -or
+    -not [string]::IsNullOrWhiteSpace($TestFilter))) {
+  throw '-FocusedRibbonMatrix is an optional targeted lane, not a release, IME, shard or generic filter run.'
 }
 if ($JapaneseImeOnly -and ($StableReleaseGate -or $Part -ne 'all' -or $Locale -ne 'ja' -or $Scale -ne '1.0' -or
     -not [string]::IsNullOrWhiteSpace($TestFilter))) {
@@ -819,6 +829,18 @@ try {
     'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload',
     'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes'
   )
+  if ($FocusedRibbonMatrix) {
+    $selectorScript = Join-Path $PSScriptRoot '../../scripts/focused_ribbon_gui_tests.py'
+    $required = @(& python $selectorScript @FocusedRibbonMatrix)
+    if ($LASTEXITCODE -ne 0 -or $required.Count -eq 0) { throw 'No valid focused ribbon GUI test methods.' }
+    $safeScale = $Scale.Replace('.', '-')
+    Write-Host "Run focused ribbon GUI evidence: $($FocusedRibbonMatrix -join ', ') (locale=$Locale, scale=$Scale); not the ordinary GUI gate."
+    $focusedArgs = @(':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+      "-PguiTestLocale=$Locale", "-PguiTestUiScale=$Scale", '-PguiTestSuite=full', '-PguiTestFocusedRibbonMatrix=true')
+    foreach ($selector in $required) { $focusedArgs += @('--tests', $selector) }
+    Invoke-GuiGate "focused-ribbon-$Locale-$safeScale" $focusedArgs 1200 -requiredTests $required
+    return
+  }
   $requiresJapaneseIme = $JapaneseImeOnly -or
     ($Suite -eq 'full' -and $Part -ne 'visual' -and -not $StableReleaseGate -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
     (($japaneseImeTests + 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest') -contains $TestFilter -and $Locale -eq 'ja')
@@ -891,6 +913,8 @@ try {
     # as-is and select these methods once on the same Windows desktop.
     $supplementalTests = @(
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport',
+      'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.physicalLowerFormFocusExposesItsFormatContext',
+      'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.refusingToDiscardKeepsTheFormOpenOnEveryClosingRoute',
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
@@ -901,6 +925,7 @@ try {
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonExposesCollapsedCommandsThroughMousePopup',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs',
+      'com.microproject.ui.ribbon.RibbonKeyTipGuiAcceptanceTest.customTaskGroupKeyTipDoesNotStealTheCopyKey',
       'com.microproject.ui.view.spreadsheet.TaskTextInputGuiAcceptanceTest.firstHalfTimeResourcePreservesFixedWork',
       'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',

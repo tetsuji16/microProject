@@ -36,7 +36,7 @@
 |---|---|
 | `<id>.control` | 種別。`RibbonControlKind` 名または customUI 要素名（大小無視）。省略時は `<id>.presentation=SPLIT` なら `SPLIT_BUTTON`、`<id>.type=TOGGLE` なら `TOGGLE_BUTTON`、他は `BUTTON` |
 | `<id>.items` | ポップアップに並べるコマンド id（空白区切り、`-` は区切り線）。ポップアップを持つ種別でのみ指定可 |
-| `<id>.keytip` | KeyTip 文字（表示は未実装） |
+| `<id>.keytip` | KeyTip 文字（Alt で表示） |
 | `<band>.dialogLauncher` | グループ右下のダイアログ起動ツールが実行するコマンド id（表示は未実装） |
 
 例:
@@ -87,7 +87,7 @@ RibbonMarkOnTrack.keytip=U
 
 種別は契約どおりでも、次の点は未対応です。
 
-- KeyTip: Microsoft は Project のリボン KeyTip 一覧を公開していません（サポート ページ keyboard-shortcuts-for-project-7a4dc22b-ceb8-4a97-ac6f-6f9eaf36414a にも KeyTip の一覧はありません）。そのため設定済みの 4 件のみを維持し、残りは資料が無いことによる既知の未対応です
+- KeyTip: Microsoft は Project のリボン KeyTip 一覧を公開していません（サポート ページ keyboard-shortcuts-for-project-7a4dc22b-ceb8-4a97-ac6f-6f9eaf36414a にも KeyTip の一覧はありません）。現行の Task と Gantt Format は #2735 の製品固有規則による割当を含みます。ネイティブ Project での文字一致は未測定であり、他のタブには未割当が残ります。カスタマイズでは標準の割当を優先し、競合しない元のキーをすべて確保してから、競合する配置に未使用の 2 文字キーを決定的に割り当てます。同じコマンドの追加配置も別のキーを使います。名前や並び順の変更ではキーは変わらず、追加・削除により割当は再計算されます。元から未割当のコマンド、または利用可能なキーを使い切った配置は未割当のまま、マウス操作は維持します（後者は警告を記録）。
 - 本番の `menuInternal.properties` で `EDIT_BOX` を使うコマンドはまだ無い（描画とモデルは対応済み）
 
 ## クリック時の挙動（`RibbonActivation`）

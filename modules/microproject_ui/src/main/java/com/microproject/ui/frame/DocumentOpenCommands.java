@@ -116,7 +116,7 @@ final class DocumentOpenCommands {
 							// delivered before the frame listener is ready.
 							if (!loadedProject.isOpenedAsSubproject() && manager.getFrameForProject(loadedProject) == null)
 								manager.addProjectFrame(loadedProject);
-							manager.initializeCollaboration(loadedProject);
+							manager.collaboration.initialize(loadedProject);
 							if (!merge && manager.getCurrentFrame() != manager.getFrameForProject(loadedProject))
 								completionResult = null; // Loaded in background; activation was not accepted.
 							if (!merge)

@@ -1987,7 +1987,7 @@ class RibbonTabGuiAcceptanceTest {
 			// These are registered in StandardRibbon, but intentionally excluded
 			// from the five-contextual-tab fixture in this method.
 			allIds.addAll(Set.of("TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask",
-				"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask"));
+				"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"));
 			assertEquals(allIds, preferred.keySet(), "actual strip identities differ from the test fixture");
 			TabStripLayout result = new TabStripLayout(Set.copyOf(contextual), Map.copyOf(preferred),
 				Map.copyOf(titles), Set.copyOf(showing), capacity);

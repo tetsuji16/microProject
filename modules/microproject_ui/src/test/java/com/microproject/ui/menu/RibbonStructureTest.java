@@ -51,7 +51,15 @@ class RibbonStructureTest {
 			"ProjectRibbonTask", "ViewRibbonTask", "HelpRibbonTask", "FormatRibbonTask",
 			"NetworkFormatRibbonTask", "CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask",
 			"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask",
-			"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask"), ribbonTaskIds());
+			"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"), ribbonTaskIds());
+	}
+
+	@Test
+	void taskFormFormatUsesOnlyTheTwoImplementedViewSelectorsInOrder() {
+		assertEquals(List.of("TaskFormViewTypeRibbonBand"), ribbonBandIds("TaskFormFormatRibbonTask"));
+		assertEquals(List.of("RibbonTaskForm", "RibbonTaskDetailsForm"), ribbonButtonIds("TaskFormViewTypeRibbonBand"));
+		assertEquals("EXCLUSIVE_VIEW", menuInternalBundle().getString("RibbonTaskForm.activation"));
+		assertEquals("EXCLUSIVE_VIEW", menuInternalBundle().getString("RibbonTaskDetailsForm.activation"));
 	}
 
 	@Test

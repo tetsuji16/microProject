@@ -282,6 +282,10 @@ fun Test.configureGuiRun(onlyClass: String?) {
     systemProperty("user.country", if (guiTestLocale == "ja") "JP" else "US")
     if (guiTestUiScale != null)
         systemProperty("sun.java2d.uiScale", guiTestUiScale)
+    val guiTestFocusedRibbonMatrix = providers.gradleProperty("guiTestFocusedRibbonMatrix").orElse("false").get().toBooleanStrict()
+    inputs.property("guiTestFocusedRibbonMatrix", guiTestFocusedRibbonMatrix)
+    if (guiTestFocusedRibbonMatrix)
+        systemProperty("microproject.gui.focusedRibbonMatrix", "true")
     systemProperty("microproject.gui.artifacts.dir", guiTestArtifactsDir)
     systemProperty("microproject.gui.failOnUncaught", providers.gradleProperty("guiTestFailOnUncaught").orElse("false").get())
     if (providers.gradleProperty("guiTestJfr").orNull == "true") {

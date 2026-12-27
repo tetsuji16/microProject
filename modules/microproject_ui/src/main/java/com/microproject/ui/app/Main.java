@@ -229,6 +229,7 @@ public class Main {
 			uiLogger.setLevel(Level.INFO);
 			uiLogger.addHandler(handler);
 			Logger.getLogger("com.microproject.ui.frame.GraphicManager").setLevel(Level.FINE);
+			Logger.getLogger("com.microproject.ui.frame.CollaborationCoordinator").setLevel(Level.FINE);
 			Logger.getLogger("com.microproject.ui.diagnostics.UiButtonDiagnostics").setLevel(Level.FINE);
 			uiLogger.log(Level.INFO, "UI_DEBUG enabled; trace file: {0}", logFile.toAbsolutePath());
 		} catch (IOException | SecurityException e) {

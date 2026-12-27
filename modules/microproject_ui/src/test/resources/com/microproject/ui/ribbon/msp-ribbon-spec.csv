@@ -259,3 +259,5 @@ Format,Data,Graph,RibbonResourceGraphData,REQUIRED,S38
 Format,Data,Proposed Bookings,RibbonResourceGraphProposedBookings,EXCLUDED,proposed bookings belong to Project Server/Project Online enterprise resource management; outside the standalone desktop goal
 Format,Show/Hide,Values,RibbonResourceGraphValues,EXTENSION,one-click toggle of the ShowValues setting that Microsoft keeps in the Resource Graph Bar Styles dialog
 View,Split View,Lower View,RibbonDetailsViewPicker,REQUIRED,S32
+Task Form Format,View Type,Task Form,RibbonTaskForm,REQUIRED,S32
+Task Form Format,View Type,Task Details Form,RibbonTaskDetailsForm,REQUIRED,S32

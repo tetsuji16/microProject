@@ -57,7 +57,7 @@ final class DocumentSaveCommands {
 			collaborationSession == null ? null : collaborationSession.getSidecarFileName(),
 			new ProjectDocumentWorkflow.SaveCallbacks() {
 				public void persistWorkspace(Project projectToPersist) {
-					manager.persistCollaborationWorkspace(projectToPersist);
+					manager.collaboration.persistWorkspace(projectToPersist);
 				}
 
 				public int resolveSaveDecision(Project projectToSave, CollaborationSession session) {
@@ -96,11 +96,11 @@ final class DocumentSaveCommands {
 					if (savedProject.getCollaborationSession() == null && manager.getFrameForProject(savedProject) != null) {
 						// The first native save has no session yet. Keep the current view; an
 						// overwritten Save As destination may have a stale per-user workspace.
-						manager.initializeCollaboration(savedProject, false);
+						manager.collaboration.initialize(savedProject, false);
 					}
 					if (savedProject.getCollaborationSession() != null) {
 						savedProject.getCollaborationSession().afterSave();
-						manager.persistCollaborationWorkspace(savedProject);
+						manager.collaboration.persistWorkspace(savedProject);
 					}
 					manager.refreshSaveStatus(true);
 					CollaborationSession savedSession = savedProject.getCollaborationSession();

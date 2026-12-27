@@ -40,6 +40,7 @@ import java.util.Set;
 import java.util.ListIterator;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -240,9 +241,10 @@ public class DocumentFrame extends NamedFrame implements
 	MenuActionsMap actionsMap = null;
 	BaseView activeTopView = null;
 	BaseView activeBottomView = null;
-	/** True while the Resource Graph in the bottom pane holds the user's focus, so its contextual tab shows. */
-	final ResourceGraphPaneFocus resourceGraphFocus = new ResourceGraphPaneFocus(() -> this.mainView,
-		() -> activeBottomView instanceof ChartView chart ? chart : null,
+	/** Tracks the Resource Graph or Task Form that owns the logical lower-pane ribbon context. */
+	final ResourceGraphPaneFocus lowerPaneFocus = new ResourceGraphPaneFocus(() -> this.mainView,
+		() -> activeBottomView instanceof ChartView || activeBottomView instanceof TaskFormView
+			? (Component) activeBottomView : null,
 		() -> {
 			GraphicManager manager = getGraphicManager();
 			if (manager.getCurrentFrame() == this) {
@@ -250,7 +252,9 @@ public class DocumentFrame extends NamedFrame implements
 				manager.refreshNamedFilterRibbon();
 			}
 		},
-		() -> getGraphicManager().syncGanttViewRibbonState());
+		() -> {
+			if (activeBottomView instanceof ChartView) getGraphicManager().syncGanttViewRibbonState();
+		});
 	private CalendarViewDialogBox calendarViewDialog;
 	private CustomReportDialogBox customReportDialog;
 	/** Result of the last typed task command route, consumed by menu/ribbon actions. */
@@ -1440,8 +1444,13 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	boolean supportsTaskForm() {
-		SpreadSheet sheet = getTopSpreadSheet();
-		return activeTopView != null && activeTopView.showsTasks() && sheet != null
+		return supportsTaskForm(activeTopView);
+	}
+
+	/** Whether a Task Form can stay open below {@code top}. */
+	boolean supportsTaskForm(BaseView top) {
+		CommonSpreadSheet sheet = top == null ? null : top.getSpreadSheet();
+		return top != null && top.showsTasks() && sheet != null
 			&& com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory
 				.equals(sheet.getSpreadSheetCategory());
 	}
@@ -1639,21 +1648,24 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
-	public void deactivateBottomView() {
-		viewHost.deactivateBottomView();
+	/** @return false when the user keeps the unconfirmed draft of the open Task Form, which then stays open */
+	public boolean deactivateBottomView() {
+		return viewHost.deactivateBottomView();
 	}
 
-	/** The view whose contextual ribbon tab applies: the Resource Graph while its pane is active, else the top view. */
+	/** The view whose contextual ribbon tab applies: the active Timeline or lower pane, else the top view. */
 	String getRibbonContextViewId() {
 		if (isTimelineVisible() && timelineFocus.isActive()) return ACTION_TIMELINE;
-		if (resourceGraphFocus.isActive() && histogramView != null && activeBottomView == histogramView)
-			return ACTION_HISTOGRAM;
+		if (lowerPaneFocus.isActive()) {
+			if (histogramView != null && activeBottomView == histogramView) return ACTION_HISTOGRAM;
+			if (activeBottomView instanceof TaskFormView form) return form.getViewName();
+		}
 		return getTopViewId();
 	}
 
 	/** The document-local logical filter pane, retained while the ribbon owns focus. */
 	ChartView getNamedFilterChart() {
-		return activeBottomView instanceof ChartView chart && resourceGraphFocus.isActive() ? chart : null;
+		return activeBottomView instanceof ChartView chart && lowerPaneFocus.isActive() ? chart : null;
 	}
 
 	/** The Resource Graph view while it is the active pane, otherwise null. */
@@ -2269,7 +2281,7 @@ public class DocumentFrame extends NamedFrame implements
 		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
-		resourceGraphFocus.detach();
+		lowerPaneFocus.detach();
 		timelineFocus.detach();
 		if (informationPane != null) informationPane.detach(taskInspectorSplit);
 		statusBar.disposeViewButtons();
@@ -2395,6 +2407,7 @@ public class DocumentFrame extends NamedFrame implements
 				chartSelections.put(chartView, chartView.snapshotSelection());
 		}
 		if (!finishInformationEdit()) return;
+		if (!Objects.equals(ws.bottomViewName, lastBottomButton) && !viewHost.mayHideBottomView()) return;
 		boolean reopenInformation = informationPane != null && informationPane.open();
 		if (reopenInformation) informationPane.detach(taskInspectorSplit);
 		workspace = ws;
