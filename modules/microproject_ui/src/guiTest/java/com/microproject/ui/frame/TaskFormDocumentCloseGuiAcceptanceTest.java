@@ -202,6 +202,76 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 		}
 	}
 
+	/** Issue #3552: between the questions of one quit, the desktop passes the focus from window to window. */
+	@Test
+	void quittingWithThreeDocumentsAsksAboutThePaneOnce() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Pane document", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			var manager = window.manager();
+			var frame = onEdt(manager::getCurrentFrame);
+			var forms = new java.util.ArrayList<JTextField>();
+			for (String name : new String[] { "Second document", "Third document" }) {
+				Project other = project(name, new DataFactoryUndoController());
+				DocumentFrame opened = onEdt(() -> manager.addProjectFrame(other));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == opened
+					&& opened.getTopSpreadSheet() != null && opened.getTopSpreadSheet().getRowCount() > 0),
+					name + " did not open");
+				forms.add(onEdt(() -> {
+					opened.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+					opened.activateView(MenuActionConstants.ACTION_TASK_FORM);
+					var field = (JTextField) TaskFormFormatGuiAcceptanceTest.findField(
+						(TaskFormView) opened.getActiveBottomView(), "Field.name");
+					field.setText(name);
+					return field;
+				}));
+			}
+			window.activate();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame),
+				"the first window did not become active again");
+			onEdt(() -> {
+				frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				return null;
+			});
+			JTextField pane = openPane(window, frame);
+			typeOver(window, pane);
+
+			long start = System.nanoTime();
+			java.awt.event.AWTEventListener observer = event -> System.out.println("[OBSERVE-3552] "
+				+ (System.nanoTime() - start) / 1_000_000 + " ms " + event.paramString() + " on " + title(event.getSource()));
+			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(observer, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK);
+			try {
+				javax.swing.SwingUtilities.invokeLater(() ->
+					manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				answerPane(window, "discard");
+				System.out.println("[OBSERVE-3552] pane answered");
+				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
+				System.out.println("[OBSERVE-3552] second document answered");
+				window.robot().delay(1000);
+				assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
+				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
+				System.out.println("[OBSERVE-3552] third document answered");
+				GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
+				window.robot().delay(1000); // the desktop can still hand on the focus after the question closed
+			} finally {
+				java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(observer);
+			}
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "the refused quit must not ask about the pane again");
+			assertSame(frame, onEdt(manager::getCurrentFrame), "the refused quit must not switch the document");
+			assertEquals("x", onEdt(pane::getText), "No must keep the input of the information pane");
+			assertEquals("Second document", onEdt(forms.get(0)::getText));
+			assertEquals("Third document", onEdt(forms.get(1)::getText));
+			assertEquals("Selected task", onEdt(task::getName));
+		}
+	}
+
+	private static String title(Object window) {
+		return window instanceof java.awt.Dialog dialog ? "dialog " + dialog.getTitle()
+			: window instanceof java.awt.Frame owner ? "frame " + owner.getTitle() : String.valueOf(window);
+	}
+
 	private static JTextField openPane(GuiProjectWindow window, DocumentFrame frame) throws Exception {
 		click(window.robot(), screenBounds(onEdt(() -> named(frame, "informationPane.toggle"))));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> named(frame, "informationPane.name") instanceof JTextField name

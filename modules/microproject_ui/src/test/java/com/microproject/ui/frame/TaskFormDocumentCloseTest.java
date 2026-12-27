@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import javax.swing.JPanel;
 import javax.swing.JTextField;
@@ -62,9 +63,12 @@ class TaskFormDocumentCloseTest {
 		int paneChoice = PANE_CANCEL;
 		int paneAsked;
 		int terminations;
+		/** What the desktop does while the question about a form is open. */
+		Consumer<TaskFormView> whileAsking = form -> { };
 		AskingManager(JPanel host) { super(host); }
 		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
 			asked.add(form);
+			whileAsking.accept(form);
 			return discard && form != refused;
 		}
 		@Override int chooseInformationDraft(Component owner) {
@@ -221,6 +225,143 @@ class TaskFormDocumentCloseTest {
 			await(() -> manager.terminations == 1, "the accepted quit");
 			assertEquals("Before", fx.task(0).getName());
 		}
+	}
+
+	/**
+	 * Issue #3552: a closed question gives the focus back to the window that asked it, and that reaches the
+	 * application while the next question is open.
+	 */
+	@Test
+	void aWindowThatComesToTheFrontDuringAQuitQuestionDoesNotAskAboutThePaneAgain() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			var third = openDocumentWithFormDraft(manager, "Third");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				var secondForm = (TaskFormView) second.getActiveBottomView();
+				var thirdForm = (TaskFormView) third.getActiveBottomView();
+				manager.paneChoice = PANE_DISCARD;
+				manager.discard = true;
+				manager.refused = thirdForm;
+				manager.whileAsking = form -> {
+					if (form == thirdForm) manager.activateDocumentWindow(second);
+				};
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				assertEquals(1, manager.paneAsked, "one quit asks about the pane once");
+				assertEquals(List.of(secondForm, thirdForm), manager.asked);
+				assertEquals("Pane draft", pane.getText());
+				assertTrue(fx.frame.hasInformationDraft());
+				assertEquals("Form draft", nameField(secondForm).getText());
+				assertEquals("Form draft", nameField(thirdForm).getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+
+				manager.activateDocumentWindow(third);
+				assertEquals(1, manager.paneAsked, "the focus that the refused question gives back is no new request");
+				assertEquals("Pane draft", pane.getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+
+				manager.activateDocumentWindow(second);
+				assertEquals(2, manager.paneAsked, "choosing another window asks as usual");
+				assertSame(second, manager.getCurrentFrame());
+				assertFalse(fx.frame.hasInformationDraft());
+				assertEquals("Form draft", nameField(secondForm).getText());
+			});
+			assertEquals(0, manager.terminations);
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	@Test
+	void aWindowThatComesToTheFrontDuringAnAcceptedQuitDoesNotStopIt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				openPane(fx.frame).setText("Pane draft");
+				manager.paneChoice = PANE_DISCARD;
+				manager.discard = true;
+				manager.whileAsking = form -> manager.activateDocumentWindow(second);
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null);
+				manager.activateDocumentWindow(second);
+				assertEquals(1, manager.paneAsked);
+				assertEquals(1, manager.asked.size());
+			});
+			await(() -> manager.terminations == 1, "the accepted quit");
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	private enum ClosingRoute { WINDOW, REPLACEMENT }
+
+	/** The same for the questions of one document: they say nothing about the pane of the document in front. */
+	@ParameterizedTest
+	@EnumSource(ClosingRoute.class)
+	void aWindowThatComesToTheFrontWhileItsDocumentIsClosingDoesNotAskAboutAnotherPane(ClosingRoute route) throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			alerts.answer = Alert.YES_OPTION;
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				var form = (TaskFormView) second.getActiveBottomView();
+				manager.paneChoice = PANE_DISCARD;
+				manager.whileAsking = asked -> manager.activateDocumentWindow(second);
+				if (route == ClosingRoute.WINDOW) manager.closeDocumentWindow(second);
+				else assertFalse(ProjectFactory.getInstance().addProject(project("Second"), false, true));
+				manager.activateDocumentWindow(second); // the refused question gives the focus back
+				assertEquals(List.of(form), manager.asked);
+				assertEquals(0, manager.paneAsked);
+				assertEquals("Pane draft", pane.getText());
+				assertEquals("Form draft", nameField(form).getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				assertSame(second, manager.getFrameForProject(second.getProject()));
+			});
+		}
+	}
+
+	/** A file that finishes loading during the question opens behind the document in front. */
+	@Test
+	void aDocumentThatFinishesLoadingDuringAQuitQuestionDoesNotAskAboutThePaneAgain() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_DISCARD;
+				Project late = project("Late");
+				manager.whileAsking = form -> manager.addProjectFrame(late);
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				assertEquals(1, manager.paneAsked);
+				assertEquals("Pane draft", pane.getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				assertNotNull(manager.getFrameForProject(late));
+			});
+		}
+	}
+
+	/** A document of the portfolio in a window of its own; its Task Form holds "Form draft". */
+	private static DocumentFrame openDocumentWithFormDraft(AskingManager manager, String name) throws Exception {
+		var frame = new DocumentFrame[1];
+		HeadlessDocumentFixture.onEdt(() -> {
+			Project project = project(name);
+			ProjectFactory.getInstance().addProject(project, false, false);
+			frame[0] = manager.getFrameForProject(project);
+			project.markSaved();
+		});
+		HeadlessDocumentFixture.onEdt(() -> {
+			frame[0].activateGanttView();
+			frame[0].getTopSpreadSheet().setRowSelectionInterval(0, 0);
+			nameField(openForm(frame[0])).setText("Form draft");
+		});
+		return frame[0];
 	}
 
 	/** A document that another one of its name would replace closes too, so the same questions protect it. */
