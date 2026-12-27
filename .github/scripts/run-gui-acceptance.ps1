@@ -1004,6 +1004,7 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
+      'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars',
       'com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest.titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.resetSelectedTabAndResetAllRestoreOnlyTheirOwnScope',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.exportResetImportAndApplyRestoreTheCustomization',

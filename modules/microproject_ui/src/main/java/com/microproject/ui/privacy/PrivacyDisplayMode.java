@@ -50,8 +50,13 @@ public final class PrivacyDisplayMode {
 	}
 
 	public static String taskName(Task task) {
+		return task == null ? null : taskName(task.getProject(), task);
+	}
+
+	/** The mask follows the displayed document, including tasks from a different project. */
+	public static String taskName(Project viewed, Task task) {
 		if (task == null) return null;
-		State state = state(task.getProject());
+		State state = state(viewed);
 		return state == null ? task.getName() : state.taskNames.getOrDefault(task.getUniqueId(), "Task " + task.getUniqueId());
 	}
 
