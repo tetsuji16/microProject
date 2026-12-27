@@ -45,7 +45,13 @@ final class TaskColorGallery {
 			text, true, specification.getId(),
 			(value, source) -> {
 				DocumentFocusReturn.commandChosen(source);
-				commit(commandSource, specification.getId(), source, value);
+				if (MORE_COLORS_VALUE.equals(value)) {
+					Runnable completed = DocumentFocusReturn.afterModalMouseCommand(source);
+					// More Colors is a modal command, not a disclosure within an open overflow group.
+					MenuSelectionManager.defaultManager().clearSelectedPath();
+					try { commit(commandSource, specification.getId(), source, value); }
+					finally { completed.run(); }
+				} else commit(commandSource, specification.getId(), source, value);
 			});
 		ColorPalette.content(popup).getActionMap().put(ColorPalette.DISMISS_ACTION, new AbstractAction() {
 			private static final long serialVersionUID = 1L;

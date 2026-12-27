@@ -659,21 +659,26 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	/**
 	 * Whether this sheet highlights the complete row of the active cell, as a plain
-	 * click does (#347).  Keyboard moves keep the same selection state.
+	 * click does (#347). Keyboard moves normally keep the same selection state.
 	 */
 	protected boolean selectsWholeRowWithActiveCell() {
 		return false;
 	}
 
-	/** Moves the active cell, leaving the selection a plain click on that cell would leave. */
+	/** Whether a keyboard move to this view row should highlight its whole row. */
+	protected boolean selectsWholeRowOnKeyboardMove(int row) {
+		return selectsWholeRowWithActiveCell();
+	}
+
+	/** Moves the active cell using the sheet's keyboard highlight policy for the destination row. */
 	protected void moveActiveCellTo(int row, int column) {
 		changeSelection(row, column, false, false);
 		selectRowOfActiveCell(row, column);
 	}
 
 	private void selectRowOfActiveCell(int row, int column) {
-		if (!selectsWholeRowWithActiveCell() || !hasSelectionModel()
-				|| row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount())
+		if (!hasSelectionModel() || row < 0 || row >= getRowCount()
+				|| column < 0 || column >= getColumnCount() || !selectsWholeRowOnKeyboardMove(row))
 			return;
 		selectRowAndAllColumns(row);
 		setRowHeaderSelectionActive(false);
