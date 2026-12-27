@@ -80,6 +80,7 @@ final class ViewFormatCommands {
 		manager.actionsMap.addHandler(ACTION_GFMT_LATE_TASKS, ganttFormatAction(ACTION_GFMT_LATE_TASKS, view -> view.setLateTasksVisible(!view.isLateTasksVisible())));
 		manager.actionsMap.addHandler(ACTION_GFMT_BASELINE, ganttFormatAction(ACTION_GFMT_BASELINE, view -> view.setBaselineVisible(!view.isBaselineVisible())));
 		manager.actionsMap.addHandler(ACTION_GFMT_SLIPPAGE, ganttFormatAction(ACTION_GFMT_SLIPPAGE, view -> view.setSlippageVisible(!view.isSlippageVisible())));
+		manager.actionsMap.addHandler(ACTION_TOGGLE_CCPM_BUFFERS, ganttFormatAction(ACTION_TOGGLE_CCPM_BUFFERS, view -> view.setCcpmBuffersVisible(!view.isCcpmBuffersVisible())));
 		manager.actionsMap.addHandler(ACTION_GFMT_OUTLINE_NUMBERS, sheetFormatAction(ACTION_GFMT_OUTLINE_NUMBERS, view -> view.setOutlineNumbersVisible(!view.isOutlineNumbersVisible())));
 		manager.actionsMap.addHandler(ACTION_GFMT_SUMMARY_TASKS, summaryTasksAction());
 		manager.actionsMap.addHandler(ACTION_GFMT_PROJECT_SUMMARY_TASK, projectSummaryTaskAction());

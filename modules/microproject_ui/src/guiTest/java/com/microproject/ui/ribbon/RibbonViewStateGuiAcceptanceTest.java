@@ -223,6 +223,53 @@ class RibbonViewStateGuiAcceptanceTest {
 		}
 	}
 
+	/** Issue #453: CCPM Buffers needs an applied plan, shows it in the chart and changes nothing else. */
+	@Test
+	void ccpmBuffersFollowTheRibbonAndLeaveTheScheduleAlone() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required");
+		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(4)) {
+			fixture.restoreGanttView();
+			Project project = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getProject());
+			Gantt gantt = fixture.onEdt(() -> fixture.manager.getCurrentFrame().getGanttView().getGantt());
+			AbstractButton buffers = fixture.showCommand("RibbonToggleCcpmBuffers");
+			assertNotNull(buffers, "CCPM Buffers must be shown on the Format tab");
+			GuiAcceptanceSupport.await(() -> !enabled(fixture, buffers), "CCPM Buffers is enabled without a plan");
+
+			Task[] tasks = fixture.onEdt(() -> {
+				Task[] all = project.getTasks().toArray(new Task[0]);
+				DependencyService.getInstance().newDependency(all[0], all[1], DependencyType.FS, 0L, project);
+				var service = new com.microproject.schedule.ccpm.CriticalChainService();
+				service.settings(project).setEnabled(true);
+				service.apply(project, null);
+				project.getUndoController().discardAllEdits();
+				return all;
+			});
+			fixture.clickRow(0);
+			String before = fixture.onEdt(() -> schedule(tasks));
+			AbstractButton shown = fixture.showCommand("RibbonToggleCcpmBuffers");
+			GuiAcceptanceSupport.await(() -> enabled(fixture, shown) && !pressed(fixture, shown),
+				"CCPM Buffers must be offered, and off, once a plan is applied");
+			fixture.click(shown);
+			GuiAcceptanceSupport.await(() -> pressed(fixture, shown) && buffersDrawn(fixture, gantt), "the click did not show the buffers");
+			fixture.clickRow(1);
+			fixture.robot.waitForIdle();
+			assertTrue(pressed(fixture, fixture.showCommand("RibbonToggleCcpmBuffers")), "another selection released the button");
+			fixture.clickRow(1);
+			formatKeyTip(fixture, KeyEvent.VK_B, KeyEvent.VK_F);
+			GuiAcceptanceSupport.await(() -> !buffersDrawn(fixture, gantt), "Alt, G, B, F did not hide the buffers");
+			assertEquals(before, fixture.onEdt(() -> schedule(tasks)), "task dates changed");
+			assertTrue(fixture.onEdt(() -> project.getUndoController().getUndoNames(10)).isEmpty(), "a display switch is no edit");
+		}
+	}
+
+	private static boolean buffersDrawn(RibbonCommandGuiFixture fixture, Gantt gantt) {
+		try {
+			return fixture.onEdt(gantt::isCcpmBuffersVisible);
+		} catch (Exception failure) {
+			throw new AssertionError(failure);
+		}
+	}
+
 	private static String schedule(Task[] tasks) {
 		StringBuilder text = new StringBuilder();
 		for (Task task : tasks) text.append(task.getStart()).append('-').append(task.getEnd()).append(';');
@@ -260,8 +307,9 @@ class RibbonViewStateGuiAcceptanceTest {
 		fixture.robot.waitForIdle();
 	}
 
-	private static void formatKeyTip(RibbonCommandGuiFixture fixture, int control) {
-		for (int key : new int[] { KeyEvent.VK_ALT, KeyEvent.VK_G, control }) {
+	private static void formatKeyTip(RibbonCommandGuiFixture fixture, int... control) {
+		for (int key : java.util.stream.IntStream.concat(java.util.stream.IntStream.of(KeyEvent.VK_ALT, KeyEvent.VK_G),
+				java.util.stream.IntStream.of(control)).toArray()) {
 			fixture.robot.keyPress(key);
 			fixture.robot.keyRelease(key);
 			fixture.robot.waitForIdle();

@@ -613,6 +613,13 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (gantt != null)
 			gantt.setSlippageVisible(visible);
 	}
+	public boolean isCcpmBuffersVisible() {
+		return gantt != null && gantt.isCcpmBuffersVisible();
+	}
+	public void setCcpmBuffersVisible(boolean visible) {
+		if (gantt != null)
+			gantt.setCcpmBuffersVisible(visible);
+	}
 	public GanttBarColorScheme getBarColorScheme() {
 		return gantt == null ? GanttBarColorScheme.DEFAULT : gantt.getBarColorScheme();
 	}
@@ -938,6 +945,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		ws.lateTasksVisible = Boolean.valueOf(gantt.isLateTasksVisible());
 		ws.baselineVisible = Boolean.valueOf(gantt.isBaselineVisible());
 		ws.slippageVisible = Boolean.valueOf(gantt.isSlippageVisible());
+		ws.ccpmBuffersVisible = Boolean.valueOf(gantt.isCcpmBuffersVisible());
 		ws.barColorScheme = gantt.getBarColorScheme().getId();
 	}
 
@@ -948,6 +956,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.setLateTasksVisible(ws.lateTasksVisible != null && ws.lateTasksVisible.booleanValue());
 		gantt.setBaselineVisible(ws.baselineVisible == null || ws.baselineVisible.booleanValue());
 		gantt.setSlippageVisible(ws.slippageVisible != null && ws.slippageVisible.booleanValue());
+		gantt.setCcpmBuffersVisible(ws.ccpmBuffersVisible != null && ws.ccpmBuffersVisible.booleanValue());
 		gantt.setBarColorScheme(GanttBarColorScheme.fromId(ws.barColorScheme));
 	}
 
@@ -982,6 +991,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		Boolean lateTasksVisible;
 		Boolean baselineVisible;
 		Boolean slippageVisible;
+		Boolean ccpmBuffersVisible;
 		String barColorScheme;
 		Boolean outlineNumbersVisible;
 		Boolean summaryTasksVisible;

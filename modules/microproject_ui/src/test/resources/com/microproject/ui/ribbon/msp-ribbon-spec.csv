@@ -168,6 +168,7 @@ Format,Gantt Chart Format,Label Resource Names,RibbonLabelResourceNames,EXTENSIO
 Format,Gantt Chart Format,Label Task Name,RibbonLabelTaskName,EXTENSION,one-click bar text toggle; MSP uses the Bar Styles text tab
 Format,Format,Gridlines,RibbonGridlines,REQUIRED,S38
 Format,Gantt Chart Format,Critical Chain,RibbonToggleCriticalChain,EXTENSION,CCPM is a product feature (#453 section 5)
+Format,Gantt Chart Format,CCPM Buffers,RibbonToggleCcpmBuffers,EXTENSION,CCPM is a product feature (#453 section 5)
 Format,Gantt Chart Format,Rectangle,RibbonDrawRectangle,REQUIRED,S38
 Format,Gantt Chart Format,Line,RibbonDrawLine,REQUIRED,S38
 Format,Gantt Chart Format,Text Box,RibbonDrawTextBox,REQUIRED,S38

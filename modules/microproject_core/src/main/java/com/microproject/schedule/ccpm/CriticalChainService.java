@@ -203,6 +203,12 @@ public final class CriticalChainService {
 		private AnalysisSnapshot(Analysis analysis, long fingerprint) { this.analysis = analysis; this.fingerprint = fingerprint; }
 	}
 
+	/**
+	 * A buffer of the applied plan at its place on the time axis of its task: the project buffer follows the
+	 * promised finish, on the task that finishes last; a feeding buffer leads up to the chain task it protects.
+	 */
+	public record AppliedBuffer(Task task, long start, long end, Buffer buffer) { }
+
 	private record State(Settings settings, Baseline baseline, Analysis analysis, BufferHistoryState history) { }
 
 	public Settings settings(Project project) {
@@ -261,6 +267,38 @@ public final class CriticalChainService {
 		Analysis analysis = preview(project, resourcesForBaseline(project), settings);
 		rememberAnalysis(project, analysis);
 		return analysis;
+	}
+
+	/**
+	 * The buffers of the applied plan, measured against the current dates like {@link #analysis(Project)} but
+	 * without leveling, so a chart can ask for them on every paint. Resource buffers have no place on a task.
+	 * Nothing in the project changes. Empty while no plan is applied.
+	 */
+	public List<AppliedBuffer> appliedBuffers(Project project) {
+		Settings settings = findSettings(project);
+		Baseline baseline = findBaseline(project);
+		if (settings == null || !settings.isEnabled() || !canMeasureProjectBuffer(project, baseline)) return List.of();
+		WorkCalendar calendar = project.getEffectiveWorkCalendar();
+		Set<Long> chain = Set.copyOf(baseline.criticalTaskIds());
+		List<AppliedBuffer> feeding = new ArrayList<>(baseline.feedingBufferMillis().size());
+		Task last = null;
+		for (Task task : project.getTaskList()) {
+			if (task.isSummary()) continue;
+			if (last == null || task.getEnd() > last.getEnd()
+				|| task.getEnd() == last.getEnd() && !chain.contains(last.getUniqueId()) && chain.contains(task.getUniqueId()))
+				last = task;
+			Long planned = baseline.feedingBufferMillis().get(Long.valueOf(task.getUniqueId()));
+			if (planned == null || planned.longValue() <= 0L || task.getStart() <= 0L) continue;
+			Long referenceStart = baseline.feedingTaskStartMillis().get(Long.valueOf(task.getUniqueId()));
+			feeding.add(new AppliedBuffer(task, calendar.add(task.getStart(), -planned.longValue(), true), task.getStart(),
+				buffer(planned.longValue(), referenceStart == null ? 0L
+					: workingDelay(project, referenceStart.longValue(), task.getStart()), BufferKind.FEEDING)));
+		}
+		if (last == null || last.getEnd() <= 0L || baseline.projectBufferMillis() <= 0L) return List.copyOf(feeding);
+		feeding.add(new AppliedBuffer(last, baseline.projectFinishMillis(),
+			calendar.add(baseline.projectFinishMillis(), baseline.projectBufferMillis(), true),
+			buffer(baseline.projectBufferMillis(), workingDelay(project, baseline.projectFinishMillis(), last.getEnd()))));
+		return List.copyOf(feeding);
 	}
 
 	/** Immutable-only work item; compute() never reads a live project. */
