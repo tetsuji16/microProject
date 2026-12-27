@@ -207,7 +207,7 @@ class FormDraftRebuildTest {
 	void longNumbersKeepTheirDigits() throws Exception {
 		try (var fx = openDocument("Before")) {
 			HeadlessDocumentFixture.onEdt(() -> {
-				TaskFormView form = openForm(fx.frame, ACTION_TASK_FORM);
+				TaskFormView form = openForm(fx.frame, ACTION_TASK_DETAILS_FORM);
 				input(form, "Field.duration").setText("1,234.5625d");
 				input(form, "Field.percentComplete").setText("33.3333333%");
 			});
