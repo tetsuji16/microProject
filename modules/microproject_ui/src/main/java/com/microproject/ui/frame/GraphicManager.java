@@ -1431,6 +1431,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_ZOOM_IN, new ZoomInAction());
 		actionsMap.addHandler(ACTION_ZOOM_OUT, new ZoomOutAction());
 		actionsMap.addHandler(ACTION_ZOOM_SELECTED_TASKS, new ZoomSelectedTasksAction());
+		actionsMap.addHandler(ACTION_FOLLOW_SELECTED_TASK, new FollowSelectedTaskAction());
 		actionsMap.addHandler(ACTION_ZOOM_ENTIRE_PROJECT, new ZoomEntireProjectAction());
 		actionsMap.addHandler(ACTION_SCROLL_TO_TASK, new ScrollToTaskAction());
 		actionsMap.addHandler(ACTION_SCROLL_TO_TODAY, new ScrollToTodayAction());
@@ -2804,6 +2805,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			applyZoom(false);
+		}
+	}
+	public class FollowSelectedTaskAction extends MenuActionsMap.DocumentMenuAction {
+		private static final long serialVersionUID = 1L;
+		@Override public void actionPerformed(ActionEvent event) {
+			setMeAsLastGraphicManager();
+			if (!beforeToggleRoute(ACTION_FOLLOW_SELECTED_TASK)) return;
+			GlobalPreferences prefs = getPreferences();
+			prefs.setFollowSelectedTask(!prefs.isFollowSelectedTask());
+			if (prefs.isFollowSelectedTask() && isDocumentActive()
+					&& getCurrentFrame().getActiveTopView() instanceof GanttView ganttView)
+				ganttView.followSelectedTask();
+			setZoomButtons();
 		}
 	}
 	public class ZoomSelectedTasksAction extends MenuActionsMap.DocumentMenuAction {

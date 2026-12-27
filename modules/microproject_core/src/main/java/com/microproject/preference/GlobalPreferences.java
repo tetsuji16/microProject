@@ -50,6 +50,7 @@ public class GlobalPreferences {
 	/** MS Project-compatible default: Gantt gridlines are hidden until enabled. */
 	private boolean showRowLines = STORE.getBoolean("showRowLines", false);
 	/** Task Inspector warning indicators in the task sheet; on by default like Microsoft Project. */
+	private static volatile boolean followSelectedTask = STORE.getBoolean("followSelectedTask", false);
 	private static volatile boolean showTaskWarnings = STORE.getBoolean("showTaskWarnings", true);
 	/** Task Inspector suggestion indicators in the task sheet; off by default like Microsoft Project. */
 	private static volatile boolean showTaskSuggestions = STORE.getBoolean("showTaskSuggestions", false);
@@ -128,6 +129,14 @@ public class GlobalPreferences {
 	/** Static so cell renderers can read the persisted value without a preferences instance. */
 	public static boolean isTaskWarningsShown() { return showTaskWarnings; }
 	public static boolean isTaskSuggestionsShown() { return showTaskSuggestions; }
+	/** Whether the Gantt chart moves to the task selected in the task table. */
+	public static boolean isSelectedTaskFollowed() { return followSelectedTask; }
+	public boolean isFollowSelectedTask() { return followSelectedTask; }
+	public void setFollowSelectedTask(boolean value) {
+		if (followSelectedTask == value) return;
+		followSelectedTask = value;
+		STORE.putBoolean("followSelectedTask", value);
+	}
 	public boolean isShowTaskWarnings() { return showTaskWarnings; }
 	public void setShowTaskWarnings(boolean value) {
 		if (showTaskWarnings == value) return;

@@ -133,6 +133,7 @@ RibbonZoomIn,ZoomIn,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/ViewZoomRibbonBand,
 RibbonZoomOut,ZoomOut,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/ViewZoomRibbonBand,,,
 RibbonZoomEntireProject,ZoomEntireProject,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/ViewZoomRibbonBand,,,
 RibbonZoomSelectedTasks,ZoomSelectedTasks,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/ViewZoomRibbonBand,,,
+RibbonFollowSelectedTask,,CHECK_BOX,TOGGLE_STATE,BASELINE,ViewRibbonTask/ViewZoomRibbonBand,product-only,,
 RibbonMicroProjectDocumentation,Help,BUTTON,DIALOG,DOCUMENTED,HelpRibbonTask/HelpRibbonBand,Opens the local product help,,
 RibbonAboutMicroProject,,BUTTON,DIALOG,BASELINE,HelpRibbonTask/HelpRibbonBand,product-only,,
 RibbonToggleProgressLine,ProgressLines,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,Microsoft Learn Application.ProgressLines method,PL,規則による割り当て

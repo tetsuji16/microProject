@@ -268,8 +268,10 @@ final class RibbonStateSynchronizer {
 				: activeView instanceof GanttView ganttView && ganttView.canZoomToProject();
 		menu().setActionEnabled(ACTION_ZOOM_ENTIRE_PROJECT, canZoomProject);
 		menu().refreshRibbonDropDown(GraphicManager.RIBBON_TIMESCALE_ID);
-		menu().setActionEnabled(ACTION_SCROLL_TO_TODAY,
-				activeView instanceof GanttView ganttView && ganttView.canScrollChart());
+		boolean canScrollChart = activeView instanceof GanttView ganttView && ganttView.canScrollChart();
+		menu().setActionEnabled(ACTION_SCROLL_TO_TODAY, canScrollChart);
+		menu().setActionEnabled(ACTION_FOLLOW_SELECTED_TASK, canScrollChart);
+		menu().setActionSelected(ACTION_FOLLOW_SELECTED_TASK, manager.getPreferences().isFollowSelectedTask());
 
 	}
 

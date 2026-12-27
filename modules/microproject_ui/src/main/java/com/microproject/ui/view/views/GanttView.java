@@ -116,6 +116,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private String currentAnnotationFieldId = ANNOTATION_FIELD_RESOURCE_NAMES;
 	private ChangeListener spreadsheetViewportListener;
 	private TaskSelectionController taskSelectionController;
+	private final SelectionFollowTrigger selectionFollow = new SelectionFollowTrigger(
+			GlobalPreferences::isSelectedTaskFollowed, this::followSelectedTask);
 	private boolean synchronizingRowGeometry;
 	private Runnable columnHeaderHeightBinding;
 	private ComponentAdapter initialProjectFitListener;
@@ -207,6 +209,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		columnHeaderHeightBinding = ganttScrollPane.followColumnHeaderHeight(spreadSheet);
 	}
 	public void cleanUp() {
+		selectionFollow.cancel();
 		cancelInitialProjectFit();
 		if (ganttScrollPane != null) {
 			removeWorkspaceRestoreLayoutListener();
@@ -1060,6 +1063,44 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.scrollToTask(interval, false);
 	}
 
+	/** Moves the chart only as far as needed to show the tasks selected in the table. */
+	public void followSelectedTask() {
+		// The opening fit and a restored workspace place the chart themselves.
+		if (!canScrollChart() || spreadSheet == null || coord == null || ganttScrollPane == null
+				|| initialProjectFitListener != null || workspaceRestoreLayoutPending)
+			return;
+		var viewport = ganttScrollPane.getViewport();
+		int width = viewport.getExtentSize().width;
+		List<Object> selected = spreadSheet.getSelectedNodesImpl();
+		var all = SelectedTasksTimescaleZoom.resolve(selected);
+		if (width <= 0 || all == null)
+			return;
+		Object current = spreadSheet.getCurrentRowImpl();
+		Object last = selected.contains(current) ? current : selected.get(selected.size() - 1);
+		var lastRange = SelectedTasksTimescaleZoom.resolve(java.util.Collections.singletonList(last));
+		if (lastRange == null)
+			lastRange = all;
+		var scales = coord.getTimescaleManager();
+		double origin = coord.getOrigin();
+		var placement = SelectionFollowPolicy.place(
+				(scale, time) -> scales.getScale(scale).toX(time - origin),
+				new SelectionFollowPolicy.View(scales.getCurrentScaleIndex(), scales.getScaleCount(),
+						viewport.getViewPosition().x, width),
+				all, lastRange, last instanceof Task task && task.isSummary());
+		if (placement == null)
+			return;
+		cancelInitialProjectFit();
+		// Growing the range moves the origin, so the target is kept as dates.
+		var target = scales.getScale(placement.scale());
+		long leftDate = (long) (origin + target.toTime(placement.left()));
+		long rightDate = (long) Math.ceil(origin + target.toTime(placement.left() + width));
+		coord.zoomTo(placement.scale());
+		coord.ensureRangeIncludes(leftDate, 0);
+		coord.ensureRangeIncludes(rightDate, 0);
+		ganttScrollPane.validate();
+		ganttScrollPane.scrollToViewX((int) Math.round(coord.toX(leftDate)));
+	}
+
 	public NodeModelCache getCache(){
 		return cache;
 	}
@@ -1173,7 +1214,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	 */
 	private void installTaskSelectionController() {
 		if (taskSelectionController == null && spreadSheet != null && gantt != null) {
-			taskSelectionController = new TaskSelectionController(gantt, spreadSheet);
+			taskSelectionController = new TaskSelectionController(gantt, spreadSheet, selectionFollow);
 			gantt.durationFeedback().bind(spreadSheet);
 		}
 	}

@@ -159,10 +159,7 @@ public final class SelectedTasksTimescaleZoom {
 				break;
 			}
 		}
-		while (manager.getCurrentScaleIndex() > targetScale && coord.canZoomIn())
-			coord.zoomIn();
-		while (manager.getCurrentScaleIndex() < targetScale && coord.canZoomOut())
-			coord.zoomOut();
+		coord.zoomTo(targetScale);
 		if (barContent != null) {
 			// The chart must be wide enough to scroll to the margin and to draw the last label.
 			coord.ensureRangeIncludes((long) coord.toTime(coord.toX(range.start()) - margin), 0);

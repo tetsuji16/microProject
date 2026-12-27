@@ -158,6 +158,7 @@ View,Zoom,Zoom In,RibbonZoomIn,REQUIRED,S20
 View,Zoom,Zoom Out,RibbonZoomOut,REQUIRED,S20
 View,Zoom,Entire Project,RibbonZoomEntireProject,REQUIRED,S20
 View,Zoom,Selected Tasks,RibbonZoomSelectedTasks,REQUIRED,S20
+View,Zoom,Follow Selected Task,RibbonFollowSelectedTask,EXTENSION,keeps the chart on the task selected in the table; no Microsoft equivalent
 View,Macros,Macros,RibbonMacros,REQUIRED,S40
 View,Macros,Visual Basic,RibbonVisualBasic,REQUIRED,S40
 Help,Help,Documentation,RibbonMicroProjectDocumentation,REQUIRED,S37
