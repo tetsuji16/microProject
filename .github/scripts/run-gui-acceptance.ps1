@@ -920,6 +920,7 @@ try {
       'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.refusingTheFormQuestionAlsoKeepsThePaneInput',
       'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.refusingToQuitForAnotherDocumentKeepsThePaneInputWithoutAskingAgain',
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
+      'com.microproject.ui.dialog.NewProjectCcpmGuiAcceptanceTest.blankFileNewCannotCreateAppliedCcpmPlanAndNetworkKeepsGuidance',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
