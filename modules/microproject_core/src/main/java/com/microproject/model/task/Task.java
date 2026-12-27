@@ -968,6 +968,10 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		if (actualFinish == old)
 			return;
 		setEnd(actualFinish);
+		// A manually scheduled task keeps a finish of its own, which would otherwise replace the recorded one
+		// at the next calculation and leave the assignments on another date (#3357).
+		if (actualFinish != 0L && isManuallyScheduled() && !isWbsParent())
+			manualFinish = Math.max(manualStart, getEnd());
 		setPercentComplete(1.0);
 	}
 	public boolean isZeroDuration() {

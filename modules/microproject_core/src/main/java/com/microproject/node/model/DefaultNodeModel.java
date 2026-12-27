@@ -992,6 +992,16 @@ public class DefaultNodeModel implements NodeModel {
 				com.microproject.model.task.TaskProgressHistory.change(before, after), tasks);
 			return;
 		}
+		if (isUndo(actionType) && getUndoableEditSupport() != null && !FieldContext.isParseOnly(context)
+				&& ScheduleEdit.needsTaskSnapshot(field.getId())
+				&& node != null && node.getImpl() instanceof NormalTask task
+				&& task.getProject() != null && task.getProject().getTasks().contains(task)) {
+			Project project = task.getProject();
+			var entry = ScheduleEdit.beginTaskEntry(project, java.util.List.of(task));
+			field.setValue(node, this, eventSource, value, context);
+			entry.post(project, eventSource);
+			return;
+		}
 		Object oldValue=field.getValue(node,this,context);
 		var legacyRateRepair = isUndo(actionType) && !FieldContext.isParseOnly(context)
 			? CostRate.captureLegacyRepair(node.getImpl(), field.getId()) : null;
