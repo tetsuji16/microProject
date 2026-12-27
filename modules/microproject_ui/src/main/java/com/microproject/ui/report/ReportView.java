@@ -34,6 +34,13 @@ import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JButton;
+import javax.swing.SwingUtilities;
+
+import com.microproject.ui.dialog.CustomReportProjection;
+import com.microproject.ui.dialog.CustomReportProjection.NamedTable;
+import com.microproject.document.ObjectEvent;
+import com.microproject.schedule.ScheduleEventListener;
 
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.frame.DocumentFrame;
@@ -77,6 +84,14 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	private ReportPreview viewer = null;
 	private ReportPrintable printable;
 	private final ReportWorkflow<ReportModel> reports = new ReportWorkflow<>(ReportCsvWriter::write);
+	private final ReportWorkflow<ReportModel> namedReports = new ReportWorkflow<>(ReportCsvWriter::writeCustom);
+	private NamedTable namedTable;
+	private boolean rebuildingChoices;
+	private final JLabel reportStatus = new JLabel();
+	private JButton csvButton;
+	private final java.util.concurrent.atomic.AtomicBoolean refreshPending = new java.util.concurrent.atomic.AtomicBoolean();
+	private final ObjectEvent.Listener namedObjectChanges = event -> queueNamedRefresh();
+	private final ScheduleEventListener namedScheduleChanges = event -> queueNamedRefresh();
 	private DocumentFrame documentFrame;
 	private ReportDefinition reportDefinition = null;
 	JLabel reportLabel;
@@ -106,6 +121,10 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	}
 
 	public void cleanUp() {
+		if (project != null) {
+			project.removeObjectListener(namedObjectChanges);
+			project.removeScheduleListener(namedScheduleChanges);
+		}
 	    if (cache != null)
 	    	cache.removeNodeModelListener(this);
 		report = null;
@@ -121,6 +140,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		fieldArray = null;
 		layout = null;
 		cache = null;
+		namedTable = null;
 		taskCache = null;
 		resourceCache = null;
 		viewName = null;
@@ -151,15 +171,15 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	
 	private void showReport() {
 		documentFrame.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-		makeViewer();
-		documentFrame.setCursor(Cursor.getDefaultCursor());
+		try { makeViewer(); } finally { documentFrame.setCursor(Cursor.getDefaultCursor()); }
 		
 	}
 	private void makeViewer(){
 		if (!dirty)
 			return;
 		
-		documentFrame.showWaitCursor(true);
+		boolean publishWaitCursor = namedTable == null || documentFrame.getGraphicManager().getCurrentFrame() == documentFrame;
+		if (publishWaitCursor) documentFrame.showWaitCursor(true);
 		Float zoomToApply = pendingZoomRatio;
 		if (zoomToApply == null && viewer != null) {
 			zoomToApply = Float.valueOf(viewer.getZoomRatio());
@@ -169,6 +189,18 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		    cache.removeNodeModelListener(this);
 		}
 				   
+		if (namedTable != null) {
+			cache = null;
+			viewName = DataSourceProvider.REPORT_VIEW;
+			try {
+				ReportModel model = namedReports.generate(() -> CustomReportProjection.namedTable(project, namedTable,
+					PrivacyDisplayMode.projectName(project)));
+				installReport(model, zoomToApply);
+				dirty = false;
+				if (publishWaitCursor) documentFrame.bindTransformControls();
+			} finally { if (publishWaitCursor) documentFrame.showWaitCursor(false); }
+			return;
+		}
         SpreadSheetFieldArray fa = null;
         if (fieldArray != null) {
         	fa =fieldArray.clone();
@@ -196,17 +228,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		var sourceModel = model;
 		var report = reports.generate(() -> ReportModelFactory.standard(reportDefinition, columns,
 				project, iterator, sourceModel, PrivacyDisplayMode.projectName(project)));
-		printable = new ReportPrintable(report);
-		if (viewer != null) {
-			viewer.setReport(printable);
-		} else {
-			viewer = new ReportPreview(printable);
-			add(viewer,BorderLayout.CENTER);
-		}
-		if (zoomToApply != null) {
-			viewer.setZoomRatio(ReportViewer.clampZoomRatio(zoomToApply.floatValue()));
-			pendingZoomRatio = null;
-		}
+		installReport(report, zoomToApply);
 		documentFrame.bindTransformControls();
 		// add new listener
 		if (cache != null) {
@@ -217,6 +239,30 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		documentFrame.showWaitCursor(false);
 
 	}
+	private void installReport(ReportModel model, Float zoomToApply) {
+		printable = model == null ? null : new ReportPrintable(model);
+		reportStatus.setText(model == null ? Messages.getString("ReportView.NamedUnavailable") : "");
+		reportStatus.setVisible(model == null);
+		if (csvButton != null) csvButton.setEnabled(model != null);
+		if (model == null) {
+			if (viewer != null) {
+				pendingZoomRatio = viewer.getZoomRatio();
+				remove(viewer);
+				viewer = null;
+			}
+		} else {
+			if (viewer == null) {
+				viewer = new ReportPreview(printable);
+				add(viewer, BorderLayout.CENTER);
+			} else viewer.setReport(printable);
+			if (zoomToApply != null) {
+				viewer.setZoomRatio(ReportViewer.clampZoomRatio(zoomToApply.floatValue()));
+				pendingZoomRatio = null;
+			}
+		}
+		revalidate(); repaint();
+	}
+
 	private Float getCurrentZoomRatio() {
 		return (viewer != null) ? Float.valueOf(viewer.getZoomRatio()) : pendingZoomRatio;
 	}
@@ -247,19 +293,26 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		panel.add(reportChoice);
 		panel.add(columnsLabel);
 		panel.add(columnsChoice);
-		javax.swing.JButton csv = new javax.swing.JButton(Messages.getString("ReportView.ExportCsv"));
-		csv.addActionListener(event -> exportCsv());
-		panel.add(csv);
+		csvButton = new JButton(Messages.getString("ReportView.ExportCsv"));
+		csvButton.addActionListener(event -> exportCsv());
+		panel.add(csvButton);
+		reportStatus.setVisible(false);
+		panel.add(reportStatus);
 		return panel;
 	}
 
 	private void exportCsv() {
+		// Match the custom builder: capture its actual report before the chooser's nested event loop.
+		boolean custom = namedTable != null;
+		ReportModel snapshot = custom && printable != null ? printable.model() : null;
+		if (custom && snapshot == null) return;
 		String selectedFile = UiServices.getFileChooserProvider().chooseFileName(
 			new UiServices.FileChooserOptions(true, "report.csv", Messages.getString("ReportView.ExportCsv"),
 				"CSV (*.csv)", "csv"), this);
 		if (selectedFile == null) return;
 		try {
-			reports.exportCurrent(selectedFile);
+			if (custom) namedReports.exportSnapshot(selectedFile, snapshot);
+			else reports.exportCurrent(selectedFile);
 		} catch (Exception error) {
 			javax.swing.JOptionPane.showMessageDialog(this, error.getMessage(),
 				Messages.getString("ReportView.ExportCsv"), javax.swing.JOptionPane.ERROR_MESSAGE);
@@ -267,7 +320,7 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	}
 	
 	private void initColumns() {
-		String ssFields = reportDefinition.getMainSpreadsheetCategory();
+		String ssFields = namedTable == null ? reportDefinition.getMainSpreadsheetCategory() : null;
 		if (ssFields == null || ssFields.equals("assignmentSpreadsheet")) { //$NON-NLS-1$
 			columnsChoice.setVisible(false);
 			columnsLabel.setVisible(false);
@@ -284,15 +337,23 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		this.coord = coord;
 		setLayout(layout);
 		reportLabel = new JLabel(Messages.getString("ReportView.Report")); //$NON-NLS-1$
-		reportChoice = new JComboBox<>(DataSourceProvider.getReportDefinitions());
+		reportChoice = new JComboBox<>(reportChoices());
+		reportChoice.setName("reportChoice");
 		reportChoice.setSelectedIndex(0);
 		reportDefinition = (ReportDefinition) reportChoice.getSelectedItem();
 		fieldArray = reportDefinition.getMainFieldArray();
 		reportChoice.addActionListener(new ActionListener() {
 
 			public void actionPerformed(ActionEvent arg0) {
-				reportDefinition = (ReportDefinition) ((JComboBox)arg0.getSource()).getSelectedItem();
-				fieldArray = reportDefinition.getMainFieldArray();
+				if (rebuildingChoices) return;
+				Object selected = reportChoice.getSelectedItem();
+				if (selected instanceof NamedTable table) {
+					namedTable = table;
+				} else if (selected instanceof ReportDefinition definition) {
+					namedTable = null;
+					reportDefinition = definition;
+					fieldArray = definition.getMainFieldArray();
+				} else return;
 				dirty = true;
 				showReport();
 				initColumns();
@@ -304,13 +365,56 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 		columnsChoice.addActionListener(new ActionListener() {
 
 			public void actionPerformed(ActionEvent arg0) {
+				if (namedTable != null || rebuildingChoices) return;
 				fieldArray = (SpreadSheetFieldArray) ((JComboBox)arg0.getSource()).getSelectedItem();
 				dirty = true;
 				showReport();
 			}});
 		add(header(), BorderLayout.PAGE_START);
+		project.addObjectListener(namedObjectChanges);
+		project.addScheduleListener(namedScheduleChanges);
 		showReport();
 		initializing = false;
+	}
+
+	private Object[] reportChoices() {
+		var choices = new ArrayList<Object>(java.util.Arrays.asList(DataSourceProvider.getReportDefinitions()));
+		choices.addAll(CustomReportProjection.namedTables(project));
+		// Retain the current identity even if its preset was removed or became unavailable;
+		// display an explicit unavailable state rather than silently showing another report.
+		if (namedTable != null && !choices.contains(namedTable)) choices.add(namedTable);
+		return choices.toArray();
+	}
+
+	/** Builder changes must refresh this document's chooser, even while its Report view is open. */
+	public void refreshNamedReports() {
+		if (project == null || reportChoice == null) return;
+		Object selected = reportChoice.getSelectedItem();
+		rebuildingChoices = true;
+		try {
+			reportChoice.setModel(new DefaultComboBoxModel<>(reportChoices()));
+			reportChoice.setSelectedItem(selected);
+		} finally { rebuildingChoices = false; }
+		if (namedTable != null) {
+			dirty = true;
+			if (isShowing()) showReport();
+		}
+	}
+
+	/** The privacy toggle changes presentation only; publish fresh named output without editing the preset. */
+	public void refreshNamedReportDisplay() {
+		if (project == null || namedTable == null) return;
+		dirty = true;
+		if (isShowing()) showReport();
+	}
+
+	private void queueNamedRefresh() {
+		if (refreshPending.compareAndSet(false, true)) SwingUtilities.invokeLater(() -> {
+			refreshPending.set(false);
+			if (project == null || namedTable == null) return;
+			dirty = true;
+			if (isShowing()) showReport();
+		});
 	}
 
 	public void graphicNodesCompositeEvent(CompositeCacheEvent compositeEvent){
@@ -340,10 +444,10 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 			viewer.zoomOut();
 	}
 	public boolean canZoomIn() {
-		return true;
+		return namedTable == null || viewer != null;
 	}
 	public boolean canZoomOut() {
-		return true;
+		return namedTable == null || viewer != null;
 	}
 	public int getScale() {
 		return -1;
@@ -367,8 +471,10 @@ public class ReportView extends JPanel implements BaseView, CacheListener {
 	 * Because it can be expensive to recalc a report, if the report is not visible, it is only recalced when made visible
 	 */
 	public void onActivate(boolean activate) {
-		if (activate)
+		if (activate) {
+			refreshNamedReports();
 			showReport();
+		}
 	}
 	public boolean isPrintable() {
 		return printable != null;

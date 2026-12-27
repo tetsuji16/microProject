@@ -284,9 +284,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 				duration = row.hasHistoricalFlatWork() ? Duration.millis(getRawDuration()) : row.getDurationMillis();
 			} else {
 				long end = 0;
-				// get the latest ending assignment
+				// get the latest ending assignment; the gaps of a split are not part of the duration
 				for (Association association : assignments)
-					end = Math.max(end, ((Assignment) association).getEnd());
+					end = Math.max(end, ((Assignment) association).getEndWithoutSplitGaps());
 				// duration is calendar time between assignment end and task start
 				duration = getEffectiveWorkCalendar().compare(end,getStart(),false);
 			}
@@ -1325,7 +1325,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			return 0;
 		long actualDuration = DateTime.closestDate(getDurationMillis() * getPercentComplete());
 		// The same distinction as getStop(): a contour that already contains the gaps must not get them twice.
-		if (actualDuration > 0L && hasOnlyFlatContoursInsideSplit())
+		if (actualDuration > 0L && !taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
+				&& !Duration.isElapsed(getRawDuration()))
 			return addWorkAroundAnchoredGaps(start, start, actualDuration, true, taskSplitIntervals);
 		return getEffectiveWorkCalendar().add(start, actualDuration, true);
 	}
@@ -1367,8 +1368,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		stop = DateTime.closestDate(stop);
 		stop = Math.min(stop,getEnd());
 		long updatedStop = stop;
-		updateAssignmentCompletionBoundary(
-			assignment -> assignment.setStop(contourDateWithoutSplits(assignment, updatedStop)));
+		updateAssignmentCompletionBoundary(assignment -> assignment.setStop(updatedStop));
 
 	}
 	/**
@@ -1377,22 +1377,10 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public long getResume() {
 		long earliest = Long.MAX_VALUE;
 		for (Association association : getAssignments()) {
-			Assignment assignment = (Assignment) association;
-			long resume = !isFlatInsideSplit(assignment) || assignment.getPercentComplete() == 0.0D ? assignment.getResume()
-				: Math.max(progressDateAroundSplits(assignment, false), assignment.getDependencyStart());
+			long resume = ((Assignment) association).getResume();
 			earliest = Math.min(earliest, resume);
 		}
 		return earliest;
-	}
-
-	/**
-	 * A split made on the task keeps its gaps on the task, and the contour of each assignment stays flat and
-	 * holds only working time. The task's gaps must then be added to turn assignment progress into a date.
-	 * A contour that was shaped by an import or by an assignment split already contains the gaps.
-	 */
-	private boolean isFlatInsideSplit(Assignment assignment) {
-		return !taskSplitIntervals.isEmpty() && !isWbsParent() && !isSubproject()
-			&& !Duration.isElapsed(getRawDuration()) && hasFlatContour(assignment);
 	}
 
 	private static boolean hasFlatContour(Assignment assignment) {
@@ -1419,49 +1407,9 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		long gapTime = 0L;
 		for (TaskSplitInterval gap : taskSplitIntervals)
 			gapTime += calendar.compare(start + gap.endOffset(), start + gap.startOffset(), false);
-		return gapTimeMissingFromProfile(assignment, start, assignment.getStart(), taskSplitIntervals) < gapTime;
+		return assignment.splitGapTime(start, assignment.getStart(), taskSplitIntervals) < gapTime;
 	}
 
-	/**
-	 * Working time of the task gaps that the work profile of an assignment does not contain, so that its
-	 * finish has to be moved by that much.
-	 */
-	private long gapTimeMissingFromProfile(Assignment assignment, long taskStart, long assignmentStart,
-			List<TaskSplitInterval> gaps) {
-		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
-		long missing = 0L;
-		for (TaskSplitInterval gap : gaps) {
-			long from = calendar.compare(taskStart + gap.startOffset(), assignmentStart, false) - missing;
-			long to = from + calendar.compare(taskStart + gap.endOffset(), taskStart + gap.startOffset(), false);
-			missing += assignment.profileTimeWithWork(Math.max(0L, from), to);
-		}
-		return missing;
-	}
-
-	private boolean hasOnlyFlatContoursInsideSplit() {
-		for (Association association : getAssignments())
-			if (!isFlatInsideSplit((Assignment) association)) return false;
-		return !getAssignments().isEmpty();
-	}
-
-	private long progressDateAroundSplits(Assignment assignment, boolean useSooner) {
-		return addWorkAroundAnchoredGaps(assignment.getEffectiveWorkCalendar(), getStart(), assignment.getStart(),
-			assignment.getActualDuration(), useSooner, taskSplitIntervals);
-	}
-
-	/** The date on the flat contour that has the same working time before it as a date on the split task. */
-	private long contourDateWithoutSplits(Assignment assignment, long date) {
-		long start = assignment.getStart();
-		if (date <= start || !isFlatInsideSplit(assignment)) return date;
-		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
-		long working = calendar.compare(date, start, false);
-		for (TaskSplitInterval gap : taskSplitIntervals) {
-			long gapStart = Math.max(start, getStart() + gap.startOffset());
-			long gapEnd = Math.min(date, getStart() + gap.endOffset());
-			if (gapEnd > gapStart) working -= calendar.compare(gapEnd, gapStart, false);
-		}
-		return calendar.add(start, Math.max(0L, working), true);
-	}
 
 	/**
 	 * @param resume
@@ -2275,19 +2223,18 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			if (bySplitSpan && hasFlatContour(assignment))
 				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
 					finishAroundSplits(assignment, getStart(), getStart(), true), ahead, useSooner);
-			else if (bySplitSpan && gapTimeMissingFromProfile(assignment, getStart(), assignment.getStart(),
-					taskSplitIntervals) > 0L)
+			else if (bySplitSpan && assignment.splitGapTime(getStart(), assignment.getStart(), taskSplitIntervals) > 0L)
 				offsetDate = offsetBySplitSpan(assignment.getEffectiveWorkCalendar(), startDate,
 					assignment.getEffectiveWorkCalendar().add(
 						assignment.calcOffsetFrom(getStart(), getStart(), true, true, true),
-						gapTimeMissingFromProfile(assignment, getStart(), assignment.getStart(), taskSplitIntervals), true),
+						assignment.splitGapTime(getStart(), assignment.getStart(), taskSplitIntervals), true),
 					ahead, useSooner);
 			else if (ahead && remainingOnly && startDate >= 0L && holdsSplitGaps && hasFlatContour(assignment))
 				offsetDate = finishAroundSplits(assignment, startDate, dependencyDate, useSooner);
 			else {
 				offsetDate = assignment.calcOffsetFrom(startDate,dependencyDate,ahead,remainingOnly,useSooner);
 				if (ahead && startDate >= 0L && holdsSplitGaps && !hasFlatContour(assignment))
-					offsetDate = assignment.getEffectiveWorkCalendar().add(offsetDate, gapTimeMissingFromProfile(assignment,
+					offsetDate = assignment.getEffectiveWorkCalendar().add(offsetDate, assignment.splitGapTime(
 						startDate, assignment.computeStart(startDate, dependencyDate), splitGapsAt(startDate)), useSooner);
 			}
 			result = ahead ? Math.max(result,offsetDate) : Math.min(result,offsetDate);
@@ -3204,8 +3151,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			for (Association association : getAssignments()) {
 				Assignment assignment = (Assignment) association;
 				long assignmentStop = assignment.getEarliestStop();
-				if (assignmentStop != 0L && isFlatInsideSplit(assignment))
-					assignmentStop = progressDateAroundSplits(assignment, true);
 				stop = Math.min(stop, assignmentStop);
 			}
 		}
@@ -3219,7 +3164,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 			return;
 		long updatedThrough = completedThrough;
 		updateAssignmentCompletionBoundary(
-			assignment -> assignment.setCompletedThrough(contourDateWithoutSplits(assignment, updatedThrough)));
+			assignment -> assignment.setCompletedThrough(updatedThrough));
 	}
 
 	private void updateAssignmentCompletionBoundary(Consumer<Assignment> updateBoundary) {

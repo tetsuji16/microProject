@@ -77,10 +77,29 @@ final class MpoSidecarJson {
 		return null;
 	}
 
-	/** One pass over the outline, for callers that would otherwise search it per task. */
+	/**
+	 * True for a task that this document writes to content.xml. The outline of a master also shows the rows of an
+	 * opened subproject, which MSPDISerializer.saveTasks leaves to their own file (#3566). Their UIDs can be the
+	 * same as those of the master's tasks.
+	 */
+	static boolean isWritten(Project project, Task task) {
+		return !task.isInSubproject() || project.isOpenedAsSubproject();
+	}
+
+	/** The outline tasks that content.xml has, in its order. */
+	static java.util.Iterator<Task> writtenOutline(Project project) {
+		java.util.List<Task> tasks = new java.util.ArrayList<>();
+		for (java.util.Iterator<Task> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+			Task task = iterator.next();
+			if (isWritten(project, task)) tasks.add(task);
+		}
+		return tasks.iterator();
+	}
+
+	/** One pass over the written outline, for callers that would otherwise search it per task. */
 	static java.util.Map<Long, Task> tasksByUniqueId(Project project) {
 		java.util.Map<Long, Task> tasks = new java.util.HashMap<>();
-		for (java.util.Iterator<Task> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+		for (java.util.Iterator<Task> iterator = writtenOutline(project); iterator.hasNext();) {
 			Task task = iterator.next();
 			tasks.putIfAbsent(Long.valueOf(task.getUniqueId()), task);
 		}

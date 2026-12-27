@@ -102,6 +102,7 @@ final class ViewCommandActions {
 			DocumentFrame frame = manager.getCurrentFrame();
 			if (!frame.finishInformationEdit()) return;
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
+			frame.refreshNamedReportDisplay();
 			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();
 			GanttView ganttView = frame.getGanttView();

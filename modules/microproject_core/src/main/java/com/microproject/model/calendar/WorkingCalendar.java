@@ -27,6 +27,8 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
+import java.lang.ref.ReferenceQueue;
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -47,6 +49,7 @@ import com.microproject.options.CalendarOption;
 import com.microproject.model.key.HasCommonKeyImpl;
 import com.microproject.i18n.Messages;
 import com.microproject.util.DateTime;
+import com.microproject.util.WeakIdentityReference;
 import com.microproject.transaction.ProjectMutationState;
 /**
  * Calendar functions
@@ -57,25 +60,43 @@ public class WorkingCalendar implements WorkCalendar,  Serializable, Comparable<
 	private int fixedId = 0;
 	public static final WorkingCalendar INVALID_INTERSECTION_CALENDAR = new WorkingCalendar();
 
-// the objects that use this calendar
-	@com.microproject.transaction.ModelMemento.BackReferences private transient Set<HasCalendar> objectsUsing = null;
+// Calendar users own their calendars, not the other way around. In particular the
+	// static default calendar must not keep every project ever created or read alive.
+	@com.microproject.transaction.ModelMemento.BackReferences
+	private transient Set<WeakIdentityReference<HasCalendar>> objectsUsing;
+	@com.microproject.transaction.ModelMemento.CommandState
+	private transient ReferenceQueue<HasCalendar> clearedUsers;
 
 	public final Set<HasCalendar> getObjectsUsing() {
 		return ProjectMutationState.coordinated(() -> {
 			Set<HasCalendar> snapshot = Collections.newSetFromMap(new IdentityHashMap<>());
-			if (objectsUsing != null) snapshot.addAll(objectsUsing);
+			if (objectsUsing != null) {
+				WeakIdentityReference.prune(objectsUsing, clearedUsers);
+				// A memento may restore a reference whose referent has since disappeared.
+				objectsUsing.removeIf(reference -> {
+					HasCalendar user = reference.get();
+					if (user == null) return true;
+					snapshot.add(user);
+					return false;
+				});
+			}
 			return Collections.unmodifiableSet(snapshot);
 		});
 	}
 	public void addObjectUsing(HasCalendar cal) {
 		ProjectMutationState.coordinated(() -> {
-			if (objectsUsing == null) objectsUsing = Collections.newSetFromMap(new IdentityHashMap<>());
-			objectsUsing.add(cal);
+			if (objectsUsing == null) objectsUsing = new HashSet<>();
+			if (clearedUsers == null) clearedUsers = new ReferenceQueue<>();
+			WeakIdentityReference.prune(objectsUsing, clearedUsers);
+			objectsUsing.add(new WeakIdentityReference<>(cal, clearedUsers));
 		});
 	}
 	public void removeObjectUsing(HasCalendar cal) {
 		ProjectMutationState.coordinated(() -> {
-			if (objectsUsing != null) objectsUsing.remove(cal);
+			if (objectsUsing != null) {
+				WeakIdentityReference.prune(objectsUsing, clearedUsers);
+				objectsUsing.remove(new WeakIdentityReference<>(cal, null));
+			}
 		});
 	}
 

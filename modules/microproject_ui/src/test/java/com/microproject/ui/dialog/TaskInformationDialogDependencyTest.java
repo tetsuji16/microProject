@@ -88,6 +88,38 @@ class TaskInformationDialogDependencyTest {
 		}
 	}
 
+	/** Issue #3571: projects compare by name, but each of them is a document of its own. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = { true, false })
+	void offersTheTasksOfBothProjectsWithOneNameAndEachTaskOnce(boolean predecessors) throws Exception {
+		Project current = newProject("Plan");
+		Project other = newProject("Plan");
+		try {
+			assertEquals(current, other, "fixture must exercise name equality");
+			org.junit.jupiter.api.Assertions.assertNotSame(current, other);
+			NormalTask selected = addTask(current);
+			NormalTask localCandidate = addTask(current);
+			NormalTask otherCandidate = addTask(other);
+			localCandidate.setName("Local candidate");
+			otherCandidate.setName("Other candidate");
+
+			// The dialog passes the portfolio and the open windows, so a project usually arrives twice.
+			List<Project> projects = TaskDependencyChoices.linkableProjects(selected, List.of(current, other, current, other));
+			assertEquals(2, projects.size());
+			assertSame(current, projects.get(0));
+			assertSame(other, projects.get(1));
+			List<com.microproject.model.task.Task> candidates = TaskDependencyChoices.linkableTasks(selected, predecessors, projects);
+			assertEquals(2, candidates.size());
+			assertSame(localCandidate, candidates.get(0));
+			assertSame(otherCandidate, candidates.get(1));
+			assertEquals("Plan: Local candidate", TaskDependencyChoices.chooserDisplayName(localCandidate));
+			assertEquals("Plan: Other candidate", TaskDependencyChoices.chooserDisplayName(otherCandidate));
+		} finally {
+			other.dispose();
+			current.dispose();
+		}
+	}
+
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(strings = {"unsaved", "shared", "subproject", "external"})
 	void separateDocumentShapesKeepTheirOriginalLinkPolicy(String shape,

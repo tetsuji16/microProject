@@ -132,7 +132,6 @@ import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.BaselineRollupOptions;
 import com.microproject.model.task.ProjectEvent;
-import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.ProjectListener;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.UpdateProjectRequest;
@@ -140,7 +139,6 @@ import com.microproject.i18n.Messages;
 import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleEvent;
 import com.microproject.preference.GlobalPreferences;
-import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.undo.UndoController;
 import com.microproject.undo.EditListener;
 import com.microproject.undo.ProjectStartDateEdit;
@@ -757,6 +755,9 @@ public class DocumentFrame extends NamedFrame implements
 		if (customReportDialog == null || !customReportDialog.isDisplayable()) {
 			var dialog = new CustomReportDialogBox(getGraphicManager().getFrame(), project);
 			customReportDialog = dialog;
+			dialog.setPresetChangedListener(() -> {
+				if (reportView != null) reportView.refreshNamedReports();
+			});
 			dialog.addWindowListener(new java.awt.event.WindowAdapter() {
 				@Override public void windowClosed(java.awt.event.WindowEvent event) {
 					if (customReportDialog == dialog) customReportDialog = null;
@@ -2136,6 +2137,11 @@ public class DocumentFrame extends NamedFrame implements
 
 	}
 
+	/** Refresh only an existing named report; never instantiate an unopened workspace on privacy toggle. */
+	void refreshNamedReportDisplay() {
+		if (reportView != null) reportView.refreshNamedReportDisplay();
+	}
+
 	/** Privacy Mask is pressed while this document's presentation is masked; the state is the document's, not the button's. */
 	void syncPrivacyMaskToggle() {
 		if (menuManager != null)
@@ -2506,6 +2512,8 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
+		// Detached views no longer own a document. Loading one here would restore into the wrong frame.
+		if (project == null) return;
 		Workspace ws = (Workspace)w;
 		List<BaseView> existingViews = new ArrayList<>();
 		forAllViews(view -> {
@@ -2524,10 +2532,6 @@ public class DocumentFrame extends NamedFrame implements
 		workspace = ws;
 		setMainView(false);
 		if (reopenInformation) informationPane.showIn(taskInspectorSplit);
-		if (project == null) {
-			ProjectFactory factory = ProjectFactory.getInstance();
-			project = ProjectLoadWorkflow.restoreWorkspaceProject(ws.projectId, factory::findFromId, factory::openProject);
-		}
 		coord.restoreWorkspace(ws.getCoord(), context);
 
 		boolean legacyTimeline = ACTION_TIMELINE.equals(ws.topViewName);
