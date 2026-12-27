@@ -88,6 +88,25 @@ class TaskInformationDialogDependencyTest {
 		}
 	}
 
+	/** Issue #3571: projects compare by name, but each of them is a document of its own. */
+	@Test
+	void offersTheTasksOfBothProjectsWithOneNameAndEachTaskOnce() throws Exception {
+		Project current = newProject("Plan");
+		Project other = newProject("Plan");
+		NormalTask selected = addTask(current);
+		NormalTask localCandidate = addTask(current);
+		NormalTask otherCandidate = addTask(other);
+
+		// The dialog passes the portfolio and the open windows, so a project usually arrives twice.
+		List<Project> projects = TaskDependencyChoices.linkableProjects(selected, List.of(current, other, current, other));
+		List<com.microproject.model.task.Task> candidates = TaskDependencyChoices.linkableTasks(selected, true, projects);
+
+		assertEquals(2, projects.size());
+		assertSame(current, projects.get(0));
+		assertSame(other, projects.get(1));
+		assertEquals(List.of(localCandidate, otherCandidate), candidates);
+	}
+
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(strings = {"unsaved", "shared", "subproject", "external"})
 	void separateDocumentShapesKeepTheirOriginalLinkPolicy(String shape,

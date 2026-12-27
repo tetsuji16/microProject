@@ -468,25 +468,12 @@ public class TaskInformationDialog extends InformationDialog {
 	}
 
 	private List<Task> getLinkableTasks(Task task, boolean predecessors) {
-		List<Project> projects = new ArrayList<>();
-		if (task.getProject() != null)
-			projects.add(task.getProject());
-		for (Task candidate : task.getProject() == null ? List.<Task>of() : task.getProject().getTaskList()) {
-			if (candidate instanceof SubProj subproject && subproject.getSubproject() != null
-					&& !projects.contains(subproject.getSubproject()))
-				projects.add(subproject.getSubproject());
-		}
-		ProjectFactory.getInstance().getPortfolio().forProjects(project -> {
-			if (!projects.contains(project))
-				projects.add(project);
-		});
+		List<Project> open = new ArrayList<>();
+		ProjectFactory.getInstance().getPortfolio().forProjects(open::add);
 		GraphicManager manager = GraphicManager.getInstance(this);
-		if (manager != null) {
-			for (Project project : manager.getOpenProjects()) {
-				if (!projects.contains(project))
-					projects.add(project);
-			}
-		}
+		if (manager != null)
+			open.addAll(manager.getOpenProjects());
+		List<Project> projects = TaskDependencyChoices.linkableProjects(task, open);
 		return TaskDependencyChoices.linkableTasks(task, predecessors, projects);
 	}
 
