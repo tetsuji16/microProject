@@ -113,6 +113,7 @@ final class InformationPane extends JPanel implements Scrollable {
 	@Override public boolean getScrollableTracksViewportHeight() { return false; }
 
 	void showIn(JSplitPane host) {
+		setLocation(0, 0); // open at the top, not where the last scroll bar left it
 		JScrollPane scroll = new JScrollPane(this);
 		scroll.setMinimumSize(new Dimension(narrowestWidth(scroll), 60));
 		split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, frame.getMainView(), scroll);
