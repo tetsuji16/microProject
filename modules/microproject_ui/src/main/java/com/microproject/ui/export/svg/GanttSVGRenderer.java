@@ -31,6 +31,7 @@ import java.awt.Shape;
 import java.util.List;
 
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.view.gantt.GanttRenderer;
 import com.microproject.ui.view.gantt.GanttViewSettings;
 import com.microproject.ui.view.graph.GraphParams;
@@ -85,6 +86,8 @@ public class GanttSVGRenderer implements SVGRenderer,Cloneable{
 		params.setViewSettings(settings);
 		applyDefaultFormats(ganttRenderer);
 		setBaselineVisible(settings.baselineVisible());
+		if (settings.ccpmBuffersVisible())
+			Gantt.includeCcpmBuffersInRange(project, coord);
 	}
 
 	/** The default bar colour and milestone shape live in the renderer, not in the parameters. */

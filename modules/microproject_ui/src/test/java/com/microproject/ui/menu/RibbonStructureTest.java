@@ -236,7 +236,7 @@ class RibbonStructureTest {
 					"RibbonUnderline", "RibbonFillColor", "RibbonFontColor", "RibbonFont");
 		Set<String> contextualFormatCommands = Set.of(
 					"RibbonToggleProgressLine", "RibbonLabelResourceNames", "RibbonLabelTaskName",
-					"RibbonGridlines", "RibbonToggleCriticalChain", "RibbonTimescale", "RibbonBarStyles",
+					"RibbonGridlines", "RibbonToggleCriticalChain", "RibbonToggleCcpmBuffers", "RibbonTimescale", "RibbonBarStyles",
 					"RibbonTextStyles", "RibbonLayout",
 					// the table-view Format tabs share the Gantt Columns, Show/Hide and usage Details commands
 					"RibbonInsertColumn", "RibbonAlignLeft", "RibbonAlignCenter", "RibbonAlignRight", "RibbonWrapText", "RibbonColumnSettings",

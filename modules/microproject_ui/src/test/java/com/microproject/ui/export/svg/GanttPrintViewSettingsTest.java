@@ -67,6 +67,7 @@ import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
 import com.microproject.preference.GlobalPreferences;
+import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.ui.print.GraphPageable;
 import com.microproject.ui.print.ViewPrintable;
 import com.microproject.ui.util.FlatLafSupport;
@@ -132,6 +133,7 @@ class GanttPrintViewSettingsTest {
 				of("criticalTasksVisible", f -> f.gantt.setCriticalTasksVisible(false)),
 				of("slackVisible", f -> f.gantt.setSlackVisible(true)),
 				of("slippageVisible", f -> f.gantt.setSlippageVisible(true)),
+				of("ccpmBuffersVisible", Fixture::applyCriticalChain, f -> f.gantt.setCcpmBuffersVisible(true)),
 				of("lateTasksVisible", f -> f.gantt.setLateTasksVisible(true)),
 				of("taskPathKind,taskPathTasks",
 						f -> f.gantt.setTaskPath(TaskPathAnalyzer.Kind.PREDECESSORS, List.of(f.tasks.get(4)))),
@@ -245,7 +247,7 @@ class GanttPrintViewSettingsTest {
 							&& !c.names.endsWith("Color") && !c.names.equals("barColorScheme")).forEach(c -> {
 								c.prepare.accept(fixture);
 								if (!c.names.endsWith("Visible") || c.names.startsWith("slack")
-										|| c.names.startsWith("slippage") || c.names.startsWith("late"))
+										|| c.names.startsWith("slippage") || c.names.startsWith("ccpm") || c.names.startsWith("late"))
 									c.change.accept(fixture);
 							});
 					return fixture.print();
@@ -318,6 +320,12 @@ class GanttPrintViewSettingsTest {
 			for (NormalTask task : tasks)
 				project.getGanttBarFormatOverrides().set(viewName, task.getUniqueId(),
 						new GanttBarFormatOverrides.BarFormat(0xFF00FF, 0xFF00FF, 0xFF00FF));
+		}
+
+		void applyCriticalChain() {
+			CriticalChainService service = new CriticalChainService();
+			service.settings(project).setEnabled(true);
+			service.apply(project, null);
 		}
 
 		private NodeModelCache cache(String view) {
