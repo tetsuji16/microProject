@@ -542,8 +542,10 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 		int visibleRowById = findTaskRow(fixture.trackingSheet, target);
 		assertEquals(stableId, taskIdAtVisibleRow(fixture.trackingSheet, visibleRowById),
 			"the physical name edit target must be resolved from its visible row stable ID");
+		// Tab, not Shift+Tab: from the Name column Shift+Tab goes on to the previous task (#3370), which
+		// would move the selection off the renamed task that the checks below follow through the re-sort.
 		List<Long> nameSelection = typePercentFromFirstPhysicalKey(robot, fixture.trackingSheet,
-			visibleRowById, nameColumn, "Aardvark short", KeyEvent.VK_TAB, true);
+			visibleRowById, nameColumn, "Aardvark short", KeyEvent.VK_TAB, false);
 		assertEquals(List.of(stableId), nameSelection);
 		RibbonCommandResult nameOutcome = graphicManager.getLastRibbonCommandResult();
 		assertEquals("SpreadsheetCellEdit", nameOutcome.commandId());
@@ -764,11 +766,7 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 			"the editor must receive the complete multi-character value from physical key input");
 		assertEquals(selectedTaskIdsBeforeTyping, stableSelectedTaskIds(sheet),
 			"the stable selected task scope must survive all physical digits up to commit");
-		if (shiftCommit) robot.keyPress(KeyEvent.VK_SHIFT);
-		robot.keyPress(commitKey);
-		robot.keyRelease(commitKey);
-		if (shiftCommit) robot.keyRelease(KeyEvent.VK_SHIFT);
-		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "physical first-key input did not commit: " + value);
+		commitWithKey(robot, sheet, row, column, commitKey, shiftCommit, "physical first-key input did not commit: " + value);
 		return selectedTaskIdsBeforeTyping;
 	}
 
@@ -843,11 +841,28 @@ class U26SpreadsheetInputTransactionGuiAcceptanceTest {
 		}
 		robot.waitForIdle();
 		assertEquals(value, activeEditorText(sheet), "physical keys must reach the active editor before commit");
+		commitWithKey(robot, sheet, row, column, commitKey, shiftCommit, "physical input did not commit: " + value);
+	}
+
+	/**
+	 * Enter ends the edit. Tab and Shift+Tab commit and go on editing the next or previous cell of the same
+	 * task (#3370); that editor is then cancelled so the next step starts from a plain selection.
+	 */
+	private static void commitWithKey(Robot robot, SpreadSheet sheet, int row, int column, int commitKey,
+			boolean shiftCommit, String failure) throws Exception {
+		long taskId = taskIdAtVisibleRow(sheet, row);
 		if (shiftCommit) robot.keyPress(KeyEvent.VK_SHIFT);
 		robot.keyPress(commitKey);
 		robot.keyRelease(commitKey);
 		if (shiftCommit) robot.keyRelease(KeyEvent.VK_SHIFT);
-		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "physical input did not commit: " + value);
+		if (commitKey == KeyEvent.VK_TAB) {
+			GuiAcceptanceSupport.await(() -> sheet.isEditing() && sheet.getEditingColumn() != column
+					&& (shiftCommit ? sheet.getEditingColumn() < column : sheet.getEditingColumn() > column), failure);
+			assertEquals(taskId, taskIdAtVisibleRow(sheet, sheet.getEditingRow()),
+				"Tab must stay on the task whose value it committed");
+			SwingUtilities.invokeAndWait(() -> sheet.getCellEditor().cancelCellEditing());
+		}
+		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), failure);
 	}
 
 	private Rectangle cellOnScreen(SpreadSheet sheet, int row, int column) throws Exception {

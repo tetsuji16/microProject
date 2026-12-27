@@ -22,6 +22,8 @@ import com.formdev.flatlaf.util.UIScale;
  */
 final class ShrinkingRowLayout implements LayoutManager {
 	private static final int GAP = 16;
+	/** The gaps between items close down to this before any text but the message is cut off (#3534). */
+	private static final int NARROWEST_GAP = 8;
 	private static final int VERTICAL_GAP = 2;
 	/** Enough for the first characters and the ellipsis. */
 	private static final int SHORTEST = 48;
@@ -34,12 +36,26 @@ final class ShrinkingRowLayout implements LayoutManager {
 
 	@Override public void layoutContainer(Container parent) {
 		int excess = preferredLayoutSize(parent).width - parent.getWidth();
+		int gap = UIScale.scale(GAP);
 		int[] cut = new int[shrinkable.size()];
 		for (int i = 0; i < cut.length && excess > 0; i++) {
 			JLabel label = shrinkable.get(i);
-			if (!label.isVisible()) continue;
-			cut[i] = Math.min(excess, Math.max(0, label.getPreferredSize().width - UIScale.scale(SHORTEST)));
-			excess -= cut[i];
+			if (label.isVisible()) {
+				cut[i] = Math.min(excess, Math.max(0, label.getPreferredSize().width - UIScale.scale(SHORTEST)));
+				excess -= cut[i];
+			}
+			// The first label, the message, gives way before anything moves; then the gaps do.
+			if (i == 0 && excess > 0) {
+				int gaps = -1;
+				for (Component component : parent.getComponents())
+					if (component.isVisible()) gaps++;
+				if (gaps > 0) {
+					// The leading gap stays, so the first item does not move.
+					int closed = Math.min(gap - UIScale.scale(NARROWEST_GAP), (excess + gaps - 1) / gaps);
+					gap -= closed;
+					excess -= closed * gaps;
+				}
+			}
 		}
 		Insets insets = parent.getInsets();
 		int x = insets.left + UIScale.scale(GAP);
@@ -53,7 +69,7 @@ final class ShrinkingRowLayout implements LayoutManager {
 				label.setToolTipText(cut[index] > 0 ? label.getText() : null);
 			}
 			component.setBounds(x, Math.max(0, (parent.getHeight() - size.height) / 2), size.width, size.height);
-			x += size.width + UIScale.scale(GAP);
+			x += size.width + gap;
 		}
 	}
 

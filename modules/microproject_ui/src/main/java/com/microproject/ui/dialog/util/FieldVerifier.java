@@ -42,6 +42,7 @@ import com.microproject.undo.EditSupport;
 import com.microproject.ui.dialog.FieldDialog;
 import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
+import com.microproject.field.FieldConverter;
 import com.microproject.field.FieldParseException;
 import com.microproject.field.ObjectRef;
 import com.microproject.field.Select;
@@ -219,9 +220,9 @@ public class FieldVerifier extends InputVerifier {
 			} else {
 				if (field.isDate()) {
 					if (newValue instanceof String dateText) {
-						try {
-							newValue = EditOption.getInstance().getDateFormat().parseObject(dateText);
-						} catch (ParseException e) {
+						try { // the converter's strict reading; refused text is reported by setText below
+							newValue = FieldConverter.convert(dateText, Date.class, null);
+						} catch (FieldParseException e) {
 						}
 					}
 					if (newValue == null || newValue.toString().trim().equals("")) // empty text on date is a null date
