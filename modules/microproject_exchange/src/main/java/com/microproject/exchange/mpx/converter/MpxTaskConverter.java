@@ -179,7 +179,7 @@ public class MpxTaskConverter {
 				gaps.add(new TaskSplitInterval(gapStart - taskStart, nextStart - taskStart));
 		}
 		if (!gaps.isEmpty()) {
-			target.restoreImportedTaskSplitIntervals(gaps);
+			target.restoreImportedTaskSplitIntervals(new MpxAssignmentConverter().reconcileInferredTaskGaps(source, target, state, gaps));
 			long sourceStart = taskStart;
 			state.addPostScheduleValidation(() -> {
 				target.getCurrentSchedule().setStart(sourceStart);

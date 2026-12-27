@@ -6,6 +6,8 @@
 package com.microproject.ui.ribbon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -936,63 +938,35 @@ class RibbonTabGuiAcceptanceTest {
 			pressEscape(robot);
 		}
 		for (boolean secondClick : new boolean[] {true, false}) {
-			// A busy UI may queue two real inputs before a native focus transfer is delivered.
+			// Keep native input ordered by an observed, anchored opening. Robot calls
+			// alone are not delivery receipts: X11 may lose a zero-delay click pair
+			// or dispatch a key before the preceding mouse release while the EDT is held.
 			clickCommand(robot, tabOverflow);
 			GuiAcceptanceSupport.await(() -> tabOverflow.getClientProperty(ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY)
 				instanceof JPopupMenu tabs && tabs.isShowing(), "previous tab opener did not open");
 			pressEscape(robot);
 			GuiAcceptanceSupport.await(tabOverflow::isFocusOwner, "competing opener did not have focus");
-			Point center = onEdt(() -> {
-				Point p = overflow.getLocationOnScreen();
-				p.translate(overflow.getWidth() / 2, overflow.getHeight() / 2);
-				return p;
-			});
-			robot.mouseMove(center.x, center.y);
-			enqueueGroupGesture(robot, secondClick);
-			// A visible popup canceled by a mouse press may leave Swing focus on the root.
-			// Wait for the old tab to actually lose focus, not for a particular new owner.
-			GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing(),
-				secondClick ? "second click on a pending group opening must close it" : "Escape left a delayed group popup");
-			// A consumed release must not swallow a later separate click.
 			clickCommand(robot, overflow);
-			GuiAcceptanceSupport.await(popup::isShowing, "next distinct click did not reopen the group");
+			GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == overflow,
+				"the first physical click did not open its own group");
+			if (secondClick) clickCommand(robot, overflow);
+			else pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing()
+				&& MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+				secondClick ? "second physical click did not close the visible group" : "physical Escape did not close the visible group");
+			if (!secondClick) GuiAcceptanceSupport.await(overflow::isFocusOwner, "Escape did not restore the correct opener");
+			clickCommand(robot, overflow);
+			GuiAcceptanceSupport.await(() -> popup.isShowing() && popup.getInvoker() == overflow,
+				"next distinct physical click did not reopen the group");
 			pressEscape(robot);
+			GuiAcceptanceSupport.await(() -> !popup.isShowing() && overflow.isFocusOwner(), "reopened group did not close");
 			assertEquals(before + 1, onEdt(() -> actions.count(actionId)).intValue(), "disclosure dispatched Paste");
 		}
-	}
-
-	/** The Robot still sends native input. Only the EDT is held until both gestures have been sent. */
-	private static void enqueueGroupGesture(Robot robot, boolean secondClick) throws Exception {
-		var held = new java.util.concurrent.CountDownLatch(1);
-		var sent = new java.util.concurrent.CountDownLatch(1);
-		SwingUtilities.invokeLater(() -> {
-			held.countDown();
-			try {
-				if (!sent.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Robot did not send gestures");
-			} catch (InterruptedException error) { Thread.currentThread().interrupt(); }
-		});
-		int delay = robot.getAutoDelay();
-		boolean autoWait = robot.isAutoWaitForIdle();
-		try {
-			assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS), "could not hold EDT for pending gesture");
-			robot.setAutoWaitForIdle(false);
-			robot.setAutoDelay(0);
-			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-			if (secondClick) {
-				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-			} else {
-				robot.keyPress(KeyEvent.VK_ESCAPE);
-				robot.keyRelease(KeyEvent.VK_ESCAPE);
-			}
-			java.awt.Toolkit.getDefaultToolkit().sync();
-		} finally {
-			sent.countDown();
-			robot.setAutoDelay(delay);
-			robot.setAutoWaitForIdle(autoWait);
-		}
-		robot.waitForIdle();
+		// Pending-focus races are a distinct Java event-order contract. Deliver
+		// explicit events to a controlled fixture rather than force an impossible
+		// native input ordering with a blocked EDT and zero-delay Robot calls.
+		onEdt(() -> { frame.dispose(); return null; });
+		RibbonPendingPopupEventOrder.verify();
 	}
 
 	/** A native resize that arrives while the pointer is on the way replaces the group button (#2962). */
@@ -1706,6 +1680,15 @@ class RibbonTabGuiAcceptanceTest {
 		assertTrue(popup.getComponentCount() > 0, "group proxy has no commands");
 		RibbonTail tail = findRibbonTail(host);
 		assertTrue(onEdt(tail.nextButton()::isShowing), "narrow ribbon must expose its horizontal next control");
+		assertTrue(onEdt(tail.previousButton()::isShowing), "narrow ribbon must expose its horizontal previous control");
+		assertFalse(onEdt(tail.previousButton()::isEnabled), "previous must be visibly disabled at the left endpoint");
+		assertTrue(onEdt(tail.nextButton()::isEnabled));
+		onEdt(() -> {
+			assertScrollDescription(tail.previousButton(), "chrome.ribbonScrollPrevious");
+			assertScrollDescription(tail.nextButton(), "chrome.ribbonScrollNext");
+			return null;
+		});
+		captureVisibleRibbon(robot, "ribbon-scroll-left-end.png", 0);
 		Rectangle initialTitleBounds = ribbonBounds(tail.title());
 		Rectangle initialViewportBounds = viewportBounds(tail.scrollPane());
 		assertTrue(!initialViewportBounds.contains(initialTitleBounds),
@@ -1720,6 +1703,16 @@ class RibbonTabGuiAcceptanceTest {
 		}
 		int finalViewX = onEdt(() -> tail.scrollPane().getViewport().getViewPosition().x);
 		assertTrue(finalViewX > initialViewX, "physical next-arrow clicks did not scroll the ribbon groups");
+		assertEquals(onEdt(() -> tail.scrollPane().getViewport().getViewSize().width
+			- tail.scrollPane().getViewport().getExtentSize().width).intValue(), finalViewX,
+			"the final viewport position must be the real right endpoint, not past the row");
+		assertFalse(onEdt(tail.nextButton()::isEnabled), "next must be visibly disabled at the right endpoint");
+		assertTrue(onEdt(tail.previousButton()::isEnabled));
+		for (int attempt = 0; attempt < 3; attempt++) click(robot, tail.nextButton());
+		robot.waitForIdle();
+		assertEquals(finalViewX, onEdt(() -> tail.scrollPane().getViewport().getViewPosition().x).intValue(),
+			"physical clicks on the disabled endpoint must not scroll into blank space");
+		captureVisibleRibbon(robot, "ribbon-scroll-right-end.png", 0);
 		Rectangle finalViewportBounds = viewportBounds(tail.scrollPane());
 		assertTrue(finalViewportBounds.contains(ribbonBounds(tail.title())),
 			"horizontal navigation must expose the full last group caption");
@@ -1745,6 +1738,16 @@ class RibbonTabGuiAcceptanceTest {
 		robot.keyRelease(KeyEvent.VK_SPACE);
 		GuiAcceptanceSupport.await(tailPopup::isShowing, "Space must reopen the group after Escape without a pointer click");
 		pressEscape(robot);
+		for (int attempt = 0; attempt < 24 && onEdt(tail.previousButton()::isEnabled); attempt++) {
+			click(robot, tail.previousButton());
+			robot.waitForIdle();
+		}
+		assertEquals(0, onEdt(() -> tail.scrollPane().getViewport().getViewPosition().x).intValue());
+		assertFalse(onEdt(tail.previousButton()::isEnabled));
+		assertTrue(onEdt(tail.nextButton()::isEnabled));
+		click(robot, tail.previousButton());
+		robot.waitForIdle();
+		assertEquals(0, onEdt(() -> tail.scrollPane().getViewport().getViewPosition().x).intValue());
 	}
 
 	@Test
@@ -2420,7 +2423,15 @@ class RibbonTabGuiAcceptanceTest {
 			.count();
 	}
 
-	private record RibbonTail(JScrollPane scrollPane, JButton nextButton, JLabel title, AbstractButton command) { }
+	private record RibbonTail(JScrollPane scrollPane, JButton previousButton, JButton nextButton, JLabel title, AbstractButton command) { }
+
+	private static void assertScrollDescription(AbstractButton button, String key) {
+		String description = UsabilityStrings.text(key);
+		assertNotEquals(key, description, "scroll direction needs localized text");
+		assertEquals(description, button.getToolTipText());
+		assertEquals(description, button.getAccessibleContext().getAccessibleName());
+		assertEquals(description, button.getAccessibleContext().getAccessibleDescription());
+	}
 
 	private static RibbonTail findRibbonTail(JPanel host) throws Exception {
 		return onEdt(() -> {
@@ -2429,6 +2440,10 @@ class RibbonTabGuiAcceptanceTest {
 				.filter(button -> Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.SCROLL_NEXT_PROPERTY)))
 				.findFirst().orElseThrow(() -> new AssertionError("narrow ribbon next control is missing"));
 			Container viewportContainer = next.getParent();
+			JButton previous = java.util.Arrays.stream(viewportContainer.getComponents())
+				.filter(JButton.class::isInstance).map(JButton.class::cast)
+				.filter(button -> Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.SCROLL_PREVIOUS_PROPERTY)))
+				.findFirst().orElseThrow(() -> new AssertionError("narrow ribbon previous control is missing"));
 			JScrollPane scrollPane = java.util.Arrays.stream(viewportContainer.getComponents())
 				.filter(JScrollPane.class::isInstance).map(JScrollPane.class::cast)
 				.findFirst().orElseThrow(() -> new AssertionError("ribbon next control has no viewport"));
@@ -2446,7 +2461,7 @@ class RibbonTabGuiAcceptanceTest {
 				.filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
 				.filter(button -> Boolean.TRUE.equals(button.getClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY)))
 				.findFirst().orElseThrow(() -> new AssertionError("last narrow ribbon group has no command proxy"));
-			return new RibbonTail(scrollPane, next, title, command);
+			return new RibbonTail(scrollPane, previous, next, title, command);
 		});
 	}
 

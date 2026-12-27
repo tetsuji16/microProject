@@ -6,6 +6,7 @@ package com.microproject.ui.frame;
 
 import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_DETAILS_FORM;
 import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_FORM;
+import static com.microproject.ui.menu.MenuActionConstants.ACTION_RESOURCES;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.Component;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.configuration.Configuration;
@@ -347,6 +349,82 @@ class FormDraftRebuildTest {
 				assertFalse(form.hasDraft());
 			});
 		}
+	}
+
+	/** Issue #3550: a document without column settings still finds the configured columns. */
+	@ParameterizedTest
+	@CsvSource({ "en-US, ja-JP", "ja-JP, en-US" })
+	void sheetsOpenedAfterALanguageChangeHaveTheirColumns(String first, String second) throws Exception {
+		speak(Locale.forLanguageTag(first));
+		try (var fx = openDocument("Before")) {
+			var cold = new AtomicReference<List<Integer>>();
+			HeadlessDocumentFixture.onEdt(() -> cold.set(columnCounts(fx.frame)));
+			assertTrue(cold.get().stream().allMatch(count -> count > 1), () -> cold.get().toString());
+			HeadlessDocumentFixture.onEdt(fx.frame::activateGanttView);
+			GraphicManager next = rebuild(fx.manager, Locale.forLanguageTag(second));
+			var opened = new AtomicReference<Project>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				opened.set(project("Second"));
+				next.addProjectFrame(opened.get());
+			});
+			HeadlessDocumentFixture.onEdt(() ->
+				assertEquals(cold.get(), columnCounts(next.getFrameForProject(opened.get()))));
+		}
+	}
+
+	/** Issue #3550: the sheet that is on screen during the change is built again with its columns. */
+	@ParameterizedTest
+	@CsvSource({ "en-US, ja-JP", "ja-JP, en-US" })
+	void aResourceSheetOnScreenKeepsItsColumnsThroughALanguageChange(String first, String second) throws Exception {
+		speak(Locale.forLanguageTag(first));
+		try (var fx = openDocument("Before")) {
+			var cold = new AtomicReference<Integer>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.frame.activateView(ACTION_RESOURCES);
+				cold.set(fx.frame.getTopSpreadSheet().getColumnCount());
+			});
+			assertTrue(cold.get() > 1);
+			GraphicManager next = rebuild(fx.manager, Locale.forLanguageTag(second));
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame restored = next.getFrameForProject(fx.project);
+				restored.activateView(ACTION_RESOURCES);
+				assertEquals(cold.get(), restored.getTopSpreadSheet().getColumnCount());
+			});
+		}
+	}
+
+	/** Issue #3592: the column headings of the rebuilt screen are in the new language. */
+	@ParameterizedTest
+	@CsvSource({ "en-US, ja-JP", "ja-JP, en-US" })
+	void columnHeadingsFollowTheDisplayLanguage(String first, String second) throws Exception {
+		speak(Locale.forLanguageTag(first));
+		try (var fx = openDocument("Before")) {
+			String before = Messages.getString("Field.name");
+			HeadlessDocumentFixture.onEdt(() -> assertTrue(headings(fx.frame).contains(before), headings(fx.frame)::toString));
+			GraphicManager next = rebuild(fx.manager, Locale.forLanguageTag(second));
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame restored = next.getFrameForProject(fx.project);
+				assertNotEquals(before, Messages.getString("Field.name"));
+				assertTrue(headings(restored).contains(Messages.getString("Field.name")), headings(restored)::toString);
+			});
+		}
+	}
+
+	private static List<String> headings(DocumentFrame frame) {
+		frame.activateGanttView();
+		var sheet = frame.getTopSpreadSheet();
+		List<String> names = new ArrayList<>();
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			names.add(sheet.getColumnName(column));
+		return names;
+	}
+
+	/** The Gantt table and the resource sheet of a document. */
+	private static List<Integer> columnCounts(DocumentFrame frame) {
+		frame.activateGanttView();
+		int tasks = frame.getTopSpreadSheet().getColumnCount();
+		frame.activateView(ACTION_RESOURCES);
+		return List.of(tasks, frame.getTopSpreadSheet().getColumnCount());
 	}
 
 	/** The steps of a language change around the parts that need a native window. */

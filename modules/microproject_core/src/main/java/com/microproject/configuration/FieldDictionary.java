@@ -115,7 +115,7 @@ public class FieldDictionary {
 			if (field.isApplicable(clazz))
 				list.add(field);
 		 }
-		list.sort(null);
+		list.sort(DISPLAY_ORDER);
 	}
 	
 	Collection<Field> getAllFields() {
@@ -148,47 +148,97 @@ public class FieldDictionary {
 		populateListWithFieldsOfType(resourceAndAssignmentFields,new Class<?>[] {Resource.class,Assignment.class});
 	}
 
+	// Compare a single display key consistently, rather than switching comparison
+	// rules based on the pair's indexed field group. This keeps sorting transitive
+	// even when a user alias puts an indexed field among otherwise unrelated names.
+	private static final java.util.Comparator<Field> DISPLAY_ORDER =
+		java.util.Comparator.comparing(Field::getName,
+			java.util.Comparator.nullsFirst(FieldDictionary::compareDisplayNames))
+			.thenComparing(Field::getId, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+			.thenComparingInt(Field::getIndex);
+
+	/** Shared presentation order for field pickers and filters. */
+	public static java.util.Comparator<Field> displayOrder() {
+		return DISPLAY_ORDER;
+	}
+
+	private static int compareDisplayNames(String left, String right) {
+		int l = 0, r = 0;
+		while (l < left.length() && r < right.length()) {
+			char a = left.charAt(l), b = right.charAt(r);
+			if (a >= '0' && a <= '9' && b >= '0' && b <= '9') {
+				int le = l, re = r;
+				while (le < left.length() && left.charAt(le) >= '0' && left.charAt(le) <= '9') le++;
+				while (re < right.length() && right.charAt(re) >= '0' && right.charAt(re) <= '9') re++;
+				int ls = l, rs = r;
+				while (ls < le - 1 && left.charAt(ls) == '0') ls++;
+				while (rs < re - 1 && right.charAt(rs) == '0') rs++;
+				int digits = Integer.compare(le - ls, re - rs);
+				if (digits != 0) return digits;
+				int number = left.substring(ls, le).compareTo(right.substring(rs, re));
+				if (number != 0) return number;
+				int width = Integer.compare(le - l, re - r);
+				if (width != 0) return width;
+				l = le;
+				r = re;
+			} else {
+				if (a != b) return Character.compare(a, b);
+				l++;
+				r++;
+			}
+		}
+		return Integer.compare(left.length() - l, right.length() - r);
+	}
+
+	/** The dictionary retains field identities, but presentation order follows the current names.
+	 * Return a sorted copy rather than mutating an earlier caller's list after a language switch. */
+	private static LinkedList<Field> currentNameOrder(List<Field> fields) {
+		var sorted = new LinkedList<>(fields);
+		sorted.sort(DISPLAY_ORDER);
+		return sorted;
+	}
+
 	/**
 	 * @return Returns the assignmentFields.
 	 */
 	public LinkedList<Field> getAssignmentFields() {
-		return assignmentFields;
+		return currentNameOrder(assignmentFields);
 	}
 	/**
 	 * @return Returns the dependencyFields.
 	 */
 	public LinkedList<Field> getDependencyFields() {
-		return dependencyFields;
+		return currentNameOrder(dependencyFields);
 	}
 	/**
 	 * @return Returns the projectFields.
 	 */
 	public LinkedList<Field> getProjectFields() {
-		return projectFields;
+		return currentNameOrder(projectFields);
 	}
 	/**
 	 * @return Returns the resourceFields.
 	 */
 	public LinkedList<Field> getResourceFields() {
-		return resourceFields;
+		return currentNameOrder(resourceFields);
 	}
 	/**
 	 * @return Returns the taskAndAssignmentFields.
 	 */
 	public LinkedList<Field> getTaskAndAssignmentFields() {
-		return taskAndAssignmentFields;
+		return currentNameOrder(taskAndAssignmentFields);
 	}
 	/**
 	 * @return Returns the taskFields.
 	 */
 	public LinkedList<Field> getTaskFields() {
-		return taskFields;
+		return currentNameOrder(taskFields);
 	}
 	/**
 	 * @return Returns the resourceAndAssignmentFields.
 	 */
 	public LinkedList<Field> getResourceAndAssignmentFields() {
-		return resourceAndAssignmentFields;
+		return currentNameOrder(resourceAndAssignmentFields);
 	}
 
 /**

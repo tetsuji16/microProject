@@ -92,6 +92,94 @@ public final class DocumentFocusReturn {
 		if (EventQueue.getCurrentEvent() instanceof MouseEvent) returnFocusLater(source);
 	}
 
+	/**
+	 * A popup command which synchronously opens a modal chooser returns only after
+	 * that chooser's nested event loop. The original menu-close restoration can
+	 * run inside that loop; repeat it after the actual command completes, provided
+	 * the user has not moved on in the owning document window.
+	 */
+	static Runnable afterModalMouseCommand(Component source) {
+		if (!(EventQueue.getCurrentEvent() instanceof MouseEvent)) return () -> { };
+		Window owner = owningWindow(source);
+		if (owner == null) return () -> { };
+		WeakReference<Component> expected = LAST_DOCUMENT_FOCUS.get(owner);
+		if (expected == null || expected.get() == null) return () -> { };
+		class Completion extends WindowAdapter implements AWTEventListener {
+			private boolean completed;
+			private boolean queued;
+			private boolean removed;
+			// A focus gain normally follows dialog dismissal immediately. This timer
+			// only releases the temporary listeners if the user stays in another window.
+			private final javax.swing.Timer deadline = new javax.swing.Timer(2000, event -> remove());
+			private final java.beans.PropertyChangeListener focusSettled = event -> schedule();
+			void install() {
+				deadline.setRepeats(false);
+				owner.addWindowListener(this);
+				owner.addWindowFocusListener(this);
+				KeyboardFocusManager.getCurrentKeyboardFocusManager()
+					.addPropertyChangeListener("permanentFocusOwner", focusSettled);
+				Toolkit.getDefaultToolkit().addAWTEventListener(this, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
+			}
+			void remove() {
+				if (removed) return;
+				removed = true;
+				deadline.stop();
+				owner.removeWindowListener(this);
+				owner.removeWindowFocusListener(this);
+				KeyboardFocusManager.getCurrentKeyboardFocusManager()
+					.removePropertyChangeListener("permanentFocusOwner", focusSettled);
+				Toolkit.getDefaultToolkit().removeAWTEventListener(this);
+			}
+			@Override public void eventDispatched(AWTEvent event) {
+				if ((event.getID() != MouseEvent.MOUSE_PRESSED && event.getID() != KeyEvent.KEY_PRESSED)
+						|| !(event.getSource() instanceof Component input)) return;
+				Window inputWindow = input instanceof Window w ? w : SwingUtilities.getWindowAncestor(input);
+				if (inputWindow == null) return;
+				// Input in the modal chooser itself is part of this command, not a
+				// subsequent gesture. Any other application window cancels the return.
+				if (!completed && inputWindow instanceof java.awt.Dialog) {
+					for (Window parent = inputWindow.getOwner(); parent != null; parent = parent.getOwner())
+						if (parent == owner) return;
+				}
+				remove();
+			}
+			@Override public void windowGainedFocus(WindowEvent event) { schedule(); }
+			@Override public void windowClosed(WindowEvent event) { remove(); }
+			void finish() {
+				if (removed) return;
+				completed = true;
+				deadline.start();
+				schedule();
+			}
+			void schedule() {
+				if (removed || !completed || queued || !owner.isFocused()) return;
+				queued = true;
+				SwingUtilities.invokeLater(() -> {
+					queued = false;
+					if (removed || !owner.isFocused()) return;
+					Component target = expected.get();
+					WeakReference<Component> latest = LAST_DOCUMENT_FOCUS.get(owner);
+					if (target == null || latest == null || latest.get() != target
+							|| !target.isShowing() || !isDocumentComponent(target)
+							|| SwingUtilities.getWindowAncestor(target) != owner) {
+						remove();
+						return;
+					}
+					Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+					// Native focus transfer may briefly publish the still-showing chooser
+					// component even though the owner reports focus. Wait for its handoff.
+					if (focus != null && focus.isShowing()
+							&& SwingUtilities.getWindowAncestor(focus) != owner && focus != owner) return;
+					remove();
+					requestDocumentFocus(owner, true);
+				});
+			}
+		}
+		Completion completion = new Completion();
+		completion.install();
+		return completion::finish;
+	}
+
 	/** Called while the menu of {@code trigger} closes. */
 	static void menuClosing(AbstractButton trigger) {
 		AWTEvent current = EventQueue.getCurrentEvent();
@@ -164,13 +252,17 @@ public final class DocumentFocusReturn {
 	}
 
 	private static void requestDocumentFocus(Window window) {
+		requestDocumentFocus(window, false);
+	}
+
+	private static void requestDocumentFocus(Window window, boolean afterModal) {
 		if (!window.isShowing() || !window.isFocused()) return;
 		if (MenuSelectionManager.defaultManager().getSelectedPath().length != 0) {
 			returnWhenEscapeClosesMenus(window);
 			return;
 		}
 		Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		if (owner != null && !isRibbonOrBareWindow(owner)) return;
+		if (owner != null && !isRibbonOrBareWindow(owner) && !(afterModal && !owner.isShowing())) return;
 		WeakReference<Component> remembered = LAST_DOCUMENT_FOCUS.get(window);
 		Component document = remembered == null ? null : remembered.get();
 		if (document != null && document.isShowing() && isDocumentComponent(document)

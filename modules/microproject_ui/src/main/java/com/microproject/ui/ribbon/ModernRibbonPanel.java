@@ -2413,6 +2413,8 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 	/** Keeps the final group-proxy row reachable instead of clipping it or replacing it with a tab launcher. */
 	private final class RibbonBandViewport extends JPanel {
 		private final JScrollPane scrollPane;
+		private final JButton previous;
+		private final JButton next;
 
 		private RibbonBandViewport(JComponent contents) {
 			super(new BorderLayout(2, 0));
@@ -2421,23 +2423,52 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 				JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 			scrollPane.setBorder(BorderFactory.createEmptyBorder());
 			scrollPane.getViewport().setOpaque(false);
-			JButton previous = scrollButton("‹", -1, SCROLL_PREVIOUS_PROPERTY);
-			JButton next = scrollButton("›", 1, SCROLL_NEXT_PROPERTY);
+			previous = scrollButton("‹", -1, SCROLL_PREVIOUS_PROPERTY, "chrome.ribbonScrollPrevious");
+			next = scrollButton("›", 1, SCROLL_NEXT_PROPERTY, "chrome.ribbonScrollNext");
 			add(previous, BorderLayout.WEST);
 			add(scrollPane, BorderLayout.CENTER);
 			add(next, BorderLayout.EAST);
+			scrollPane.getViewport().addChangeListener(event -> synchronizeScrollControls());
+			synchronizeScrollControls();
 		}
 
-		private JButton scrollButton(String label, int direction, String property) {
+		private int maximumScrollX() {
+			var viewport = scrollPane.getViewport();
+			return Math.max(0, viewport.getViewSize().width - viewport.getExtentSize().width);
+		}
+
+		/** Keep all viewport changes (including layout and keyboard reveal) inside the live row. */
+		private void synchronizeScrollControls() {
+			var viewport = scrollPane.getViewport();
+			int extent = viewport.getExtentSize().width;
+			int maximum = extent > 0 ? maximumScrollX() : 0;
+			java.awt.Point position = viewport.getViewPosition();
+			int bounded = Math.max(0, Math.min(maximum, position.x));
+			if (bounded != position.x) {
+				position.x = bounded;
+				viewport.setViewPosition(position);
+			}
+			previous.setEnabled(bounded > 0);
+			next.setEnabled(bounded < maximum);
+		}
+
+		private JButton scrollButton(String label, int direction, String property, String descriptionKey) {
 			JButton button = new JButton(label);
 			button.setFocusable(false);
 			button.putClientProperty(property, Boolean.TRUE);
 			theme.styleSmallButton(button);
+			String description = UsabilityStrings.text(descriptionKey);
+			button.setToolTipText(description);
+			button.getAccessibleContext().setAccessibleName(description);
+			button.getAccessibleContext().setAccessibleDescription(description);
 			button.addActionListener(event -> {
-				int extent = scrollPane.getViewport().getExtentSize().width;
-				java.awt.Point position = scrollPane.getViewport().getViewPosition();
-				position.x = Math.max(0, position.x + direction * Math.max(48, extent * 3 / 4));
-				scrollPane.getViewport().setViewPosition(position);
+				var viewport = scrollPane.getViewport();
+				int extent = viewport.getExtentSize().width;
+				java.awt.Point position = viewport.getViewPosition();
+				position.x = Math.max(0, Math.min(maximumScrollX(),
+					position.x + direction * Math.max(48, extent * 3 / 4)));
+				viewport.setViewPosition(position);
+				synchronizeScrollControls();
 			});
 			return button;
 		}

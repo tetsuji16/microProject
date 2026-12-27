@@ -762,6 +762,34 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()));
 		assertEquals(third, onEdt(() -> firstTask(project).getPercentComplete()));
 
+		// Escape within a formatted number restores its committed display, not a rounded edit.
+		TaskInformationDialog cancelled = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		JTextField resetPercent = onEdt(() -> nameField(cancelled, "33%"));
+		click(robot, screenBounds(resetPercent));
+		TestAwait.awaitTrue(() -> onEdt(resetPercent::isFocusOwner), Duration.ofSeconds(10), "the percent field to take focus");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_5);
+		robot.keyRelease(KeyEvent.VK_5);
+		robot.waitForIdle();
+		assertEquals("5", onEdt(resetPercent::getText));
+		assertTrue(onEdt(cancelled::hasUnconfirmedInput));
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+		assertTrue(onEdt(cancelled::isShowing), "Escape must reset the formatted field before closing the dialog");
+		assertEquals("33%", onEdt(resetPercent::getText));
+		assertFalse(onEdt(cancelled::hasUnconfirmedInput));
+		tab(robot);
+		assertEquals(third, onEdt(() -> firstTask(project).getPercentComplete()));
+		assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		TestAwait.awaitTrue(() -> onEdt(() -> !cancelled.isShowing()), Duration.ofSeconds(10), "Escape to close the dialog");
+
 		// The same text typed by the user is a value of its own.
 		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
 			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
@@ -993,6 +1021,95 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			Locale.getDefault(Locale.Category.DISPLAY), Messages.getString("Text.Language"),
 			EditOption.getInstance().getShortDateFormat().format(example), dateTime, NumberFormat.getInstance().format(1234.5),
 			Money.getPreferredCurrencyCode(), TimeZone.getDefault().getID());
+	}
+
+	/** Issue #3550: the tables keep their exact columns over a language change in both directions. */
+	@Test
+	void tablesKeepTheirColumnsFromEnglishWithGanttVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("en_US", false, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromEnglishWithResourceSheetVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("en_US", true, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromJapaneseWithGanttVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("ja_JP", false, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromJapaneseWithResourceSheetVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("ja_JP", true, folder);
+	}
+
+	private void assertTablesKeepTheirColumnsOverALanguageChange(String firstLocale, boolean resourceSheetShown, Path folder) throws Exception {
+		Path first = folder.resolve("first.mpo");
+		Path second = folder.resolve("second.mpo");
+		write(newProject("First", 893500L), first);
+		write(newProject("Second", 893600L), second);
+		startDesktop(firstLocale);
+		openFiles(first);
+		var cold = columnIds(first);
+		assertTrue(cold.stream().allMatch(columns -> columns.size() > 1), cold::toString);
+		if (resourceSheetShown)
+			SwingUtilities.invokeAndWait(() -> window.getGraphicManager().findFrameForProjectFile(first.toString())
+				.activateView(MenuActionConstants.ACTION_RESOURCES));
+
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		if ("ja".equals(desktopStartLocale.getLanguage()))
+			changeLanguage(robot, "en", "United States", "en_US", first);
+		else
+			changeLanguage(robot, "ja", "Japan", "ja_JP", first);
+		if (resourceSheetShown) onEdt(() -> {
+			var frame = window.getGraphicManager().findFrameForProjectFile(first.toString());
+			assertTrue(frame.getActiveTopView() instanceof com.microproject.ui.view.views.ResourceView);
+			assertEquals(cold.get(1), displayedColumnIds(frame), "resource sheet restored before any view switch");
+			return null;
+		});
+		assertEquals(cold, columnIds(first), "the file that was open during the change");
+		openFiles(second);
+		assertEquals(cold, columnIds(second), "a file opened after the change");
+		Project secondProject = loaded(second);
+		TaskInformationDialog information = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(secondProject), false));
+		String localizedName = com.microproject.ui.util.FlatUiSupport.fieldLabel(Messages.getString("Field.name"));
+		assertTrue(onEdt(() -> descendants(information).stream().filter(javax.swing.JLabel.class::isInstance)
+			.map(javax.swing.JLabel.class::cast).anyMatch(label -> label.isShowing() && localizedName.equals(label.getText()))),
+			"task information must render its current-language name label");
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		TestAwait.awaitTrue(() -> onEdt(() -> !information.isShowing()), Duration.ofSeconds(10), "close task information");
+		Project prior = onEdt(GraphicManager::getProject);
+		assertTrue(onEdt(() -> window.getGraphicManager().doNewProjectNoDialog(null)));
+		TestAwait.awaitTrue(() -> onEdt(() -> GraphicManager.getProject() != null && GraphicManager.getProject() != prior
+			&& !window.getGraphicManager().getJobQueue().hasExecutingJobs()), Duration.ofSeconds(25), "new document after language change");
+		assertEquals(cold, onEdt(() -> columnIds(window.getGraphicManager().getCurrentFrame())), "new document after the change");
+		assertEquals(List.of(), alerts.errors);
+	}
+
+	private List<List<String>> columnIds(Path file) throws Exception {
+		return onEdt(() -> columnIds(window.getGraphicManager().findFrameForProjectFile(file.toString())));
+	}
+
+	private static List<List<String>> columnIds(DocumentFrame frame) {
+		frame.activateGanttView();
+		var tasks = displayedColumnIds(frame);
+		frame.activateView(MenuActionConstants.ACTION_RESOURCES);
+		var resources = displayedColumnIds(frame);
+		frame.activateGanttView();
+		return List.of(tasks, resources);
+	}
+
+	private static List<String> displayedColumnIds(DocumentFrame frame) {
+		var sheet = frame.getTopSpreadSheet();
+		var columns = (com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel) sheet.getColumnModel();
+		List<String> ids = new ArrayList<>();
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			ids.add(columns.getFieldInViewColumn(column).getId());
+		return List.copyOf(ids);
 	}
 
 	private void startDesktop() throws Exception {

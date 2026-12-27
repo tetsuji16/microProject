@@ -93,16 +93,17 @@ class NewProjectCalendarDefaultsGuiAcceptanceTest {
 			try {
 				assertEquals(FIRST, edt(() -> modelClock(modal.getForm().getStartDate())),
 					"warm physical File > New must use session default, not the active 10:00 clock");
-				enterProjectName(app.robot(), modal);
+				enterProjectName(app.robot(), modal, "newforward");
 				click(app.robot(), edt(() -> GuiAcceptanceSupport.findShowingButtonByText(modal,
 					com.microproject.i18n.Messages.getString("ButtonText.OK"))));
 				GuiAcceptanceSupport.await(() -> edtUnchecked(() -> {
 					Project current = GraphicManager.getProject();
-					return current != null && current != unrelated && !modal.isShowing();
+					return current != null && "newforward".equals(current.getName()) && current != unrelated && !modal.isShowing();
 				}),
 					"warm File > New did not create its own document");
 				Project created = edt(GraphicManager::getProject);
 				assertNotSame(unrelated, created);
+				assertEquals("newforward", created.getName());
 				assertCreation(created);
 
 				assertTrue(edt(() -> app.manager().doNewProjectNoDialog(null)));
@@ -126,13 +127,21 @@ class NewProjectCalendarDefaultsGuiAcceptanceTest {
 						((ExtDateField) control(backwards, "startDateChooser")).setValue(DateTime.fromGmt(new Date(tuesday)));
 						return null;
 					});
-					enterProjectName(app.robot(), backwards);
+					// The forward document remains open. A duplicate name invokes the intentional replacement confirmation.
+					enterProjectName(app.robot(), backwards, "newbackward");
 					click(app.robot(), edt(() -> GuiAcceptanceSupport.findShowingButtonByText(backwards,
 						Messages.getString("ButtonText.OK"))));
-					GuiAcceptanceSupport.await(() -> edtUnchecked(() -> {
-						Project current = GraphicManager.getProject();
-						return current != null && current != unrelated && !backwards.isShowing();
-					}), "backward-scheduled physical New did not create a document");
+					try {
+						GuiAcceptanceSupport.await(() -> edtUnchecked(() -> {
+							Project current = GraphicManager.getProject();
+							return current != null && current != unrelated && current != created
+								&& "newbackward".equals(current.getName()) && !backwards.isShowing();
+						}), "backward-scheduled physical New did not create its own named document");
+					} catch (AssertionError failure) {
+						throw new AssertionError("backward-scheduled physical New: " + edt(() -> creationState(backwards)), failure);
+					}
+					assertNotSame(created, edt(GraphicManager::getProject));
+					assertEquals("newbackward", edt(() -> GraphicManager.getProject().getName()));
 					assertFalse(edt(() -> GraphicManager.getProject().isForward()));
 					assertEquals(tuesday + LAST.toSecondOfDay() * 1000L, edt(() -> GraphicManager.getProject().getFinishDate()));
 				} finally {
@@ -442,19 +451,43 @@ class NewProjectCalendarDefaultsGuiAcceptanceTest {
 		return edt(NewProjectCalendarDefaultsGuiAcceptanceTest::showingProjectDialog);
 	}
 
+	private static String creationState(ProjectDialog dialog) {
+		Project current = GraphicManager.getProject();
+		var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+		var windows = java.util.Arrays.stream(Window.getWindows()).filter(Window::isShowing)
+			.map(w -> w.getClass().getName() + "[title=" + (w instanceof java.awt.Dialog d ? d.getTitle()
+				: w instanceof java.awt.Frame f ? f.getTitle() : "") + ",bounds=" + w.getBounds()
+				+ ",labels=" + UiComponentWalker.flatten(w).stream().filter(javax.swing.JLabel.class::isInstance)
+					.map(javax.swing.JLabel.class::cast).map(javax.swing.JLabel::getText).filter(java.util.Objects::nonNull)
+					.limit(12).toList() + "]").toList();
+		return "dialogShowing=" + dialog.isShowing() + ", current=" + (current == null ? "none" : current.getName()
+			+ "/" + current.getUniqueId() + "/forward=" + current.isForward()) + ", focusOwner=" + focus.getFocusOwner()
+			+ ", activeWindow=" + focus.getActiveWindow() + ", showingWindows=" + windows;
+	}
+
 	private static void enterProjectName(Robot robot, ProjectDialog dialog) throws Exception {
+		enterProjectName(robot, dialog, "new");
+	}
+
+	private static void enterProjectName(Robot robot, ProjectDialog dialog, String value) throws Exception {
 		var field = edt(() -> (JTextField) control(dialog, "name"));
 		var position = edt(field::getLocationOnScreen);
 		robot.mouseMove(position.x + 12, position.y + field.getHeight() / 2);
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
-		for (int key : new int[] {java.awt.event.KeyEvent.VK_N, java.awt.event.KeyEvent.VK_E,
-				java.awt.event.KeyEvent.VK_W}) {
+		int modifier = (java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()
+			& InputEvent.META_DOWN_MASK) != 0 ? java.awt.event.KeyEvent.VK_META : java.awt.event.KeyEvent.VK_CONTROL;
+		robot.keyPress(modifier);
+		robot.keyPress(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(java.awt.event.KeyEvent.VK_A);
+		robot.keyRelease(modifier);
+		for (char character : value.toCharArray()) {
+			int key = java.awt.event.KeyEvent.getExtendedKeyCodeForChar(character);
 			robot.keyPress(key);
 			robot.keyRelease(key);
 		}
 		robot.waitForIdle();
-		assertEquals("new", edt(field::getText));
+		assertEquals(value, edt(field::getText));
 	}
 
 	static AbstractButton visibleButton(Component root, String label, String name) {

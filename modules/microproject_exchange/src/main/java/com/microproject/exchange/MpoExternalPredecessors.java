@@ -190,7 +190,9 @@ public final class MpoExternalPredecessors {
 				|| task.getDeadline() != 0 || task.getFixedCost() != 0 || task.getLevelingDelay() != 0
 				|| task.getPriority() != ref.priority() || task.isMarkTaskAsMilestone() || task.isIgnoreResourceCalendar())
 			return true;
-		for (int i = 0; i <= 10; i++) if (task.getSnapshot(i) != null) return true;
+		// Whole-project baselining used to copy the read-only synthetic predecessor's
+		// schedule into a local baseline. That residue does not turn this remembered
+		// link into an authored task; all other local data checks still apply.
 		var fields = task.getCustomFields();
 		for (int i = 0; i < 30; i++) {
 			if (fields.getCustomText(i) != null && !fields.getCustomText(i).isEmpty()) return true;
@@ -225,24 +227,46 @@ public final class MpoExternalPredecessors {
 			(int) predecessor.getId());
 	}
 
+	/** Two open versions of one emitted reference must agree; a single date entry
+	 * cannot represent a conflict. Do not choose a date by traversal order. */
+	private static void rememberLiveDates(Map<String, long[]> dates, String key, Task predecessor) throws Refusal {
+		long[] current = { predecessor.getStart(), predecessor.getEnd() };
+		long[] previous = dates.putIfAbsent(key, current);
+		if (previous != null && !java.util.Arrays.equals(previous, current))
+			throw new Refusal("Message.saveExternalDatesConflict");
+	}
+
 	/** Null when the document has no link to another document. */
 	static byte[] captureDates(Project project) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
 		var dates = new java.util.TreeMap<String, long[]>();
+		var liveDates = new HashMap<String, long[]>();
+		var disagreements = new java.util.HashSet<String>();
 		boolean incomplete = false;
 		for (Task task : project.getTaskList()) {
-			if (task.isExternal()) continue;
+			if (task.isExternal() || !MpoSidecarJson.isWritten(project, task)) continue;
 			for (Object association : task.getPredecessorList()) {
 				if (!(((com.microproject.model.dependency.Dependency) association).getPredecessor() instanceof Task predecessor))
 					continue;
 				String key = referenceOf(project, state, predecessor);
 				if (key == null) continue;
+				if (!predecessor.isExternal() && (state == null || !state.references.containsKey(predecessor)))
+					rememberLiveDates(liveDates, key, predecessor);
 				// The placeholder stands at the project start only because its dates are unknown. Writing
 				// that down would turn the gap into dates that the next reader has to believe.
 				if (state != null && state.undated.contains(predecessor)) incomplete = true;
-				else dates.putIfAbsent(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
+				else {
+					long[] current = { predecessor.getStart(), predecessor.getEnd() };
+					long[] previous = dates.putIfAbsent(key, current);
+					if (previous != null && !java.util.Arrays.equals(previous, current)) disagreements.add(key);
+				}
 			}
 		}
+		// Every live reference must agree with the snapshot which is about to
+		// be written. This also covers capture routes with no loaded placeholders.
+		for (var live : liveDates.entrySet())
+			if (disagreements.contains(live.getKey()) || !java.util.Arrays.equals(live.getValue(), dates.get(live.getKey())))
+				throw new Refusal("Message.saveExternalDatesConflict");
 		if (dates.isEmpty() && !incomplete) return null;
 		ObjectNode document = MpoFileImporter.JSON.createObjectNode();
 		document.put("version", DATES_VERSION);
@@ -299,13 +323,57 @@ public final class MpoExternalPredecessors {
 			}
 			if (saved == null) state.undated.add(entry.getKey());
 			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
-			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
-			// The scheduler does not move an external task: place it where the other document had it.
-			placeholder.getCurrentSchedule().setStart(saved[0]);
-			placeholder.getCurrentSchedule().setEnd(saved[1]);
-			state.pinned.put(placeholder, saved.clone());
+			state.pin(placeholder, saved);
 		}
 		state.warnAboutUndated(project);
+	}
+
+	private void pin(NormalTask placeholder, long[] dates) {
+		placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(dates[1], dates[0], false));
+		// The scheduler does not move an external task: place it where the other document had it.
+		placeholder.getCurrentSchedule().setStart(dates[0]);
+		placeholder.getCurrentSchedule().setEnd(dates[1]);
+		pinned.put(placeholder, dates.clone());
+		undated.remove(placeholder);
+	}
+
+	/**
+	 * A link made to an opened project carries the dates that project has now. An older link to the same task still
+	 * has a placeholder with the dates saved with it, and the dates entry holds one value per reference (#3567). Gives
+	 * such a placeholder the newer dates and reschedules, so that what is saved agrees with them. Call on the model
+	 * thread before saving.
+	 */
+	static void followNewerDates(Project project) throws IOException {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		if (state == null) return;
+		var newer = new HashMap<String, long[]>();
+		var older = new HashMap<String, java.util.List<NormalTask>>();
+		for (Task task : project.getTaskList()) {
+			if (task.isExternal() || !MpoSidecarJson.isWritten(project, task)) continue;
+			for (Object association : task.getPredecessorList()) {
+				if (!(((Dependency) association).getPredecessor() instanceof Task predecessor)) continue;
+				String key = referenceOf(project, state, predecessor);
+				if (key == null) continue;
+				if (state.references.containsKey(predecessor)) {
+					if (predecessor instanceof NormalTask placeholder)
+						older.computeIfAbsent(key, ignored -> new ArrayList<>()).add(placeholder);
+				} else if (!predecessor.isExternal()) {
+					rememberLiveDates(newer, key, predecessor);
+				}
+			}
+		}
+		boolean moved = false;
+		for (var entry : older.entrySet()) {
+			long[] dates = newer.get(entry.getKey());
+			if (dates == null) continue;
+			for (NormalTask placeholder : entry.getValue()) {
+				if (placeholder.getStart() == dates[0] && placeholder.getEnd() == dates[1]
+						&& !state.undated.contains(placeholder)) continue;
+				state.pin(placeholder, dates);
+				moved = true;
+			}
+		}
+		if (moved) project.recalculate();
 	}
 
 	/** The file opens, but recalculation can move the successors of a predecessor without dates: name them. */
@@ -364,6 +432,12 @@ public final class MpoExternalPredecessors {
 	static boolean isUndated(Project project, Task task) {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
 		return state != null && state.undated.contains(task) && state.isWrittenAsLink(task);
+	}
+
+	/** A baseline of a remembered synthetic row has no local record to attach to. */
+	static boolean isLinkOnlyReference(Project project, Task task) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		return state != null && state.isWrittenAsLink(task);
 	}
 
 	static boolean isOrphan(Project project, Task task) {
@@ -481,7 +555,7 @@ public final class MpoExternalPredecessors {
 	/** Do not pair a placeholder with the next local XML row. It keeps the UID written on the link. */
 	static Iterator<Task> localOutline(Project project, org.w3c.dom.Document xml, ObjectNode identities) throws IOException {
 		var state = forSave(project);
-		var outline = project.getTaskOutlineIterator();
+		var outline = MpoSidecarJson.writtenOutline(project);
 		if (state == null) return outline;
 		var external = state.linkedFile ? linkedFileReferences(xml) : linkOnlyReferences(xml);
 		var local = new ArrayList<Task>();

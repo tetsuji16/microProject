@@ -53,10 +53,11 @@ public class SpreadSheetRenderer extends Renderer{
 	/** Measure the complete detached print projection, not the UI viewport. */
 	public void prepareWrappedGeometry() {
 		var columns = new java.util.LinkedHashMap<Integer, TableColumn>();
+		boolean japaneseFallback = com.microproject.ui.view.spreadsheet.renderer.SheetCellFonts.isEnabled();
 		var iterator = params.getColumnIterator();
 		for (int index = 0; iterator.hasNext(); index++) {
 			TableColumn column = iterator.next();
-			if (index > 0 && params.getFieldArray().isCellWrap(index)) columns.put(index, column);
+			if (index > 0 && (japaneseFallback || params.getFieldArray().isCellWrap(index))) columns.put(index, column);
 		}
 		if (columns.isEmpty()) return;
 		RowHeights heights = params.getRowHeights();
@@ -70,8 +71,10 @@ public class SpreadSheetRenderer extends Renderer{
 			for (var entry : columns.entrySet()) {
 				int index = entry.getKey();
 				TableColumn column = entry.getValue();
-				extra = Math.max(extra, WrappedCellLabel.height(componentAt(node, index, column),
-						column.getPreferredWidth(), Locale.getDefault()));
+				JComponent component = componentAt(node, index, column);
+				if (params.getFieldArray().isCellWrap(index))
+					extra = Math.max(extra, WrappedCellLabel.height(component, column.getPreferredWidth(), Locale.getDefault()));
+				extra = Math.max(extra, com.microproject.ui.view.spreadsheet.renderer.SheetCellFonts.substitutedHeight(component));
 			}
 			if (extra > 0) measured.put(heights.rowKeyAt(row), extra);
 		}

@@ -405,17 +405,19 @@ class ScheduleServiceSplitTest {
 		List<String> originalIntervals = assignmentIntervals(assignment);
 		List<String> originalSecondIntervals = assignmentIntervals(secondAssignment);
 		List<String> originalTaskIntervals = taskIntervals(task);
+		long originalDuration = assignment.getDurationMillis();
 		undoController.discardAllEdits();
 
 		boolean changed = ScheduleService.getInstance().split(this, task, splitFrom, splitTo,
 			undoController.getEditSupport());
 
 		assertTrue(changed);
-		List<String> splitIntervals = assignmentIntervals(assignment);
 		List<String> splitTaskIntervals = taskIntervals(task);
-		assertEquals(originalIntervals, splitIntervals, "task-owned split must preserve assignment contours");
-		assertEquals(originalSecondIntervals, assignmentIntervals(secondAssignment),
-			"task-owned split must preserve every assigned resource contour");
+		List<String> splitIntervals = assignmentIntervals(assignment);
+		assertEquals(2, splitIntervals.size(), "the work of every assigned resource is interrupted with its task");
+		assertTrue(splitIntervals.get(1).startsWith(splitTo + ":"), splitIntervals::toString);
+		assertEquals(splitIntervals, assignmentIntervals(secondAssignment));
+		assertEquals(originalDuration, assignment.getDurationMillis(), "the contour holds no gap");
 		assertTrue(splitTaskIntervals.size() > originalTaskIntervals.size());
 		assertTrue(undoController.canUndo());
 		undoController.undo();
@@ -424,7 +426,7 @@ class ScheduleServiceSplitTest {
 		assertEquals(originalTaskIntervals, taskIntervals(task));
 		undoController.redo();
 		assertEquals(splitIntervals, assignmentIntervals(assignment));
-		assertEquals(originalSecondIntervals, assignmentIntervals(secondAssignment));
+		assertEquals(splitIntervals, assignmentIntervals(secondAssignment));
 		assertEquals(splitTaskIntervals, taskIntervals(task));
 		long splitFinish = task.getEnd();
 		project.recalculate();
