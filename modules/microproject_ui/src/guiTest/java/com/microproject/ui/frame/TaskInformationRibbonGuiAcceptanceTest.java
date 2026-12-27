@@ -9133,6 +9133,12 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(clearSelected::isEnabled,
 			"Clear Leveling (Selection) must be enabled for an editable task selection");
 		String activeView = manager.getCurrentFrame().getTopViewId();
+		var selectedSplits = List.copyOf(selected.getLevelingTaskSplitIntervals());
+		var manualSplits = List.copyOf(selected.getManualTaskSplitIntervals());
+		var otherSplits = List.copyOf(other.getLevelingTaskSplitIntervals());
+		boolean dirtyBefore = project.isDirty();
+		long revisionBefore = project.getMutationState().revision();
+		var previousResult = manager.getLastRibbonCommandResult();
 		click(robot, clearSelected);
 		GuiAcceptanceSupport.await(() -> findShowingOptionPane() != null,
 			"Clear selected leveling must ask for confirmation before changing the project");
@@ -9141,12 +9147,26 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"Escape did not cancel Clear Leveling confirmation");
 		assertEquals(86_400_000L, com.microproject.datatype.Duration.millis(selected.getLevelingDelay()),
 			"canceling confirmation must leave selected leveling untouched");
-		assertEquals(1, selected.getLevelingTaskSplitIntervals().size());
+		assertEquals(selectedSplits, selected.getLevelingTaskSplitIntervals());
+		assertEquals(manualSplits, selected.getManualTaskSplitIntervals());
+		assertEquals(172_800_000L, com.microproject.datatype.Duration.millis(other.getLevelingDelay()));
+		assertEquals(otherSplits, other.getLevelingTaskSplitIntervals());
+		assertEquals(dirtyBefore, project.isDirty(), "canceling confirmation must preserve dirty state");
+		assertEquals(revisionBefore, project.getMutationState().revision(), "canceling confirmation must not mutate the model");
 		assertFalse(undo.canUndo(), "canceling confirmation must not add an Undo edit");
+		assertFalse(undo.canRedo(), "canceling confirmation must not add a Redo edit");
 		assertTrue(manager.getCurrentFrame().getSelectedImpls(false).contains(selected),
 			"canceling confirmation must retain the physical task selection");
 		assertEquals(activeView, manager.getCurrentFrame().getTopViewId(), "canceling confirmation must retain the active view");
-		assertEquals(RibbonCommandResult.Status.REJECTED, manager.getLastRibbonCommandResult().status());
+		GuiAcceptanceSupport.await(() -> manager.getLastRibbonCommandResult() != previousResult,
+			"Clear Leveling cancellation did not publish a new command result");
+		var cancelled = manager.getLastRibbonCommandResult();
+		assertEquals(com.microproject.ribbon.CommandId.RESOURCE_CLEAR_LEVEL_SELECTION.actionId(), cancelled.commandId());
+		assertEquals(RibbonCommandResult.Status.NO_CHANGE, cancelled.status());
+		assertEquals("dialog-cancelled", cancelled.reason());
+		assertEquals(List.of(selected.getUniqueId()), cancelled.selectedTaskIds());
+		assertTrue(cancelled.affectedTaskIds().isEmpty());
+		assertEquals(activeView, cancelled.activeViewId());
 		click(robot, clearSelected);
 		GuiAcceptanceSupport.await(() -> findShowingOptionPane() != null,
 			"Clear selected leveling confirmation did not reopen");
