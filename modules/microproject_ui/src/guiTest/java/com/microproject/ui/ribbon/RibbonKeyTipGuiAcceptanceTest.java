@@ -114,6 +114,44 @@ class RibbonKeyTipGuiAcceptanceTest {
         compareGanttToggle("S", "RibbonSlack", false);
     }
 
+	@Test
+	void customTaskGroupKeyTipDoesNotStealTheCopyKey() throws Exception {
+		RibbonCustomization previous = RibbonDisplayPreferences.loadRibbonCustomization();
+		try {
+			RibbonDisplayPreferences.saveRibbonCustomization(new RibbonCustomization(java.util.List.of(),
+				java.util.Set.of(), java.util.List.of(), java.util.Map.of("TaskRibbonTask", java.util.List.of(
+					new RibbonCustomization.CustomGroup("keytip-test-group", "Custom", java.util.List.of("RibbonCriticalTasks"))))));
+			openProject();
+			Point taskCell = onEdt(() -> {
+				var sheet = manager.getCurrentFrame().getActiveSpreadSheet();
+				var cell = sheet.getCellRect(0, 0, true);
+				var location = sheet.getLocationOnScreen();
+				return new Point(location.x + cell.x + cell.width / 2, location.y + cell.y + cell.height / 2);
+			});
+			robot.mouseMove(taskCell.x, taskCell.y);
+			robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "task cell selected before KeyTips");
+			boolean initial = ganttToggle(true);
+			keys("HY0");
+			GuiAcceptanceSupport.await(() -> {
+				try { return ganttToggle(true) != initial; }
+				catch (Exception ex) { throw new AssertionError(ex); }
+			}, "custom Critical Tasks KeyTip must reach the Gantt toggle");
+			assertFalse(onEdt(undo::canUndo));
+			keys("HC");
+			assertEquals(!initial, ganttToggle(true), "standard Copy KeyTip must not invoke Critical Tasks");
+			keys("HY0");
+			GuiAcceptanceSupport.await(() -> {
+				try { return ganttToggle(true) == initial; }
+				catch (Exception ex) { throw new AssertionError(ex); }
+			}, "the custom KeyTip must toggle the view back");
+			assertFalse(onEdt(undo::canUndo));
+		} finally {
+			RibbonDisplayPreferences.saveRibbonCustomization(previous);
+		}
+	}
+
     private void compareGanttToggle(String tip, String command, boolean critical) throws Exception {
         openProject();
         boolean original = ganttToggle(critical);

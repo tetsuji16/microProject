@@ -151,6 +151,20 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 	public void beforeEach(ExtensionContext context) throws Exception {
 		GuiDesktopSessionCoordinator.failIfEnvironmentContended();
 		cleanupDesktop("GUI fixture pre-test cleanup");
+		if (Boolean.getBoolean("microproject.gui.focusedRibbonMatrix")) {
+			String configured = System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts");
+			String name = "focused-" + context.getRequiredTestClass().getSimpleName() + "-" + context.getRequiredTestMethod().getName();
+			writeEnvironmentSnapshot(Path.of(configured), name);
+			if (GraphicsEnvironment.isHeadless()) throw new AssertionError("Focused ribbon matrix requires a real desktop");
+			var actual = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+				.getDefaultConfiguration().getDefaultTransform();
+			double requested = Double.parseDouble(System.getProperty("sun.java2d.uiScale"));
+			if (Math.abs(actual.getScaleX() - requested) > 0.001 || Math.abs(actual.getScaleY() - requested) > 0.001)
+				throw new AssertionError("Requested Java UI scale " + requested + " but actual transform was " + actual);
+			if (!Locale.getDefault().getLanguage().equals(System.getProperty("user.language"))
+					|| !Locale.getDefault().getCountry().equals(System.getProperty("user.country")))
+				throw new AssertionError("Requested locale differs from actual default locale: " + Locale.getDefault());
+		}
 		// The application installs this dispatcher once at startup. Some fixtures put the default back when
 		// they close, so install it for every test: UI callbacks then run on the EDT as in the product.
 		com.microproject.util.UiDispatch.setDispatcher(new com.microproject.ui.util.SwingUiDispatcher());
