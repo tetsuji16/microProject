@@ -328,12 +328,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Path first = folder.resolve("first.mpo");
 		Path second = folder.resolve("second.mpo");
 		write(newProject("First", 893100L), first);
-		Project edited = newProject("Second", 893200L);
-		var nextTask = edited.createScriptedTask();
-		nextTask.setName("Next task");
-		edited.connectTask(nextTask);
-		edited.getTaskOutlines().addToAll(nextTask, null);
-		write(edited, second);
+		write(newProject("Second", 893200L), second);
 		startDesktop();
 		openFiles(first);
 		Project behind = loaded(first);
@@ -359,7 +354,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			duration.setText("3d");
 			window.getGraphicManager().getFrameForProject(front).toggleInformationPane();
 			paneName(front).setText("Pane draft");
-			editNameCell(front, 1, "Typed in the cell");
 		});
 
 		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
@@ -372,7 +366,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			() -> assertEquals("x", onEdt(() -> formField(behindForm, "Field.name").getText()), "form of the document behind"),
 			() -> assertEquals("3d", onEdt(() -> formField(frontForm, "Field.duration").getText()), "form of the front document"),
 			() -> assertEquals("Pane draft", onEdt(() -> paneName(front) == null ? null : paneName(front).getText()), "information pane"),
-			() -> assertTrue(onEdt(() -> front.getTasks().stream().anyMatch(t -> "Typed in the cell".equals(((NormalTask) t).getName()))), "cell"),
 			() -> assertEquals("First task", onEdt(() -> firstTask(behind).getName()), "the rebuild must not confirm the input"));
 
 		SwingUtilities.invokeAndWait(() -> {
@@ -422,6 +415,22 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertNoQuestion();
 		assertEquals("Pane draft", onEdt(() -> paneName(front) == null ? null : paneName(front).getText()));
 		assertEquals("First task", onEdt(() -> firstTask(front).getName()));
+	}
+
+	@Test
+	void aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 893500L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		SwingUtilities.invokeAndWait(() -> editNameCell(project, 0, "Typed in the cell"));
+		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
+		assertEquals("Typed in the cell", onEdt(() -> firstTask(project).getName()));
+		assertNoQuestion();
+		assertEquals(List.of(), alerts.errors);
 	}
 
 	/** The window of {@code project} holds the desktop focus, and nothing moves it for a while. */

@@ -1941,7 +1941,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		java.util.Set<Window> raised = new java.util.HashSet<>();
 		Runnable activate = () -> {
 			Window window = currentDocumentWindow(mainWindow);
-			if (cleanedUp || !window.isDisplayable() || !window.isVisible()) return;
+			if (cleanedUp || !window.isDisplayable() || !window.isVisible() || showingModalDialog() != null) return;
 			raised.add(window);
 			window.setFocusableWindowState(true);
 			if (!window.isAlwaysOnTop()) window.setAlwaysOnTop(true);
@@ -1949,9 +1949,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			window.requestFocus();
 			window.requestFocusInWindow();
 		};
-		mainWindow.addWindowListener(new WindowAdapter() {
+		WindowAdapter opened = new WindowAdapter() {
 			@Override public void windowOpened(WindowEvent event) { activate.run(); }
-		});
+		};
+		mainWindow.addWindowListener(opened);
 		SwingUtilities.invokeLater(activate);
 		// Windows can reject the first foreground request while the launcher is
 		// still handing off focus. Retry briefly without listening to
@@ -1963,12 +1964,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		retry.addActionListener(event -> {
 			Window window = currentDocumentWindow(mainWindow);
 			activeChecks[0] = window.isActive() ? activeChecks[0] + 1 : 0;
-			if (cleanedUp || !window.isDisplayable() || !window.isVisible()
+			Dialog dialog = showingModalDialog();
+			if (cleanedUp || !window.isDisplayable() || !window.isVisible() || dialog != null
 					|| activeChecks[0] >= requiredActiveChecks || ++attempts[0] >= 10) {
 				((javax.swing.Timer) event.getSource()).stop();
+				mainWindow.removeWindowListener(opened);
+				boolean lowered = false;
 				for (Window shown : raised)
-					if (shown.isDisplayable() && shown.isVisible() && shown.isAlwaysOnTop())
+					if (shown.isDisplayable() && shown.isVisible() && shown.isAlwaysOnTop()) {
 						shown.setAlwaysOnTop(false);
+						lowered = true;
+					}
+				// A dialog can belong to another window than the one that was raised over it.
+				if (lowered && dialog != null) dialog.toFront();
 				finishSettlingWindows();
 				return;
 			}
@@ -1995,10 +2003,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		for (DocumentFrame document : getOpenDocumentFrames()) {
 			Window host = SwingUtilities.getWindowAncestor(document);
 			if (document != getCurrentFrame() && host != null && host.isFocused()) {
-				activateDocumentWindow(document); // the user went there before the windows had settled
+				activateDocumentWindow(document); // keys go to this window, so commands have to as well
 				return;
 			}
 		}
+	}
+
+	private static Dialog showingModalDialog() {
+		for (Window window : Window.getWindows())
+			if (window instanceof Dialog dialog && dialog.isShowing() && dialog.isModal()) return dialog;
+		return null;
 	}
 
 	/** Every document but the first has a window of its own. */
@@ -2007,6 +2021,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		Window host = current == null ? null : SwingUtilities.getWindowAncestor(current);
 		return host == null ? mainWindow : host;
 	}
+
 	public void waitInitialization(){
 		synchronized (initializationMonitor) {
 			while (!initialized){

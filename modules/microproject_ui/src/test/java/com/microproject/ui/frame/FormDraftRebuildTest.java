@@ -216,7 +216,13 @@ class FormDraftRebuildTest {
 				TaskFormView form = form(next.getFrameForProject(fx.project));
 				assertEquals("1234,5625d", input(form, "Field.duration").getText());
 				assertEquals("33,3333333", input(form, "Field.percentComplete").getText());
+				// French groups digits with a space.
+				speak(Locale.FRANCE);
+				input(form, "Field.duration").setText("1\u202f234,5625d");
 			});
+			GraphicManager last = rebuild(next, Locale.US);
+			HeadlessDocumentFixture.onEdt(() ->
+				assertEquals("1234.5625d", input(form(last.getFrameForProject(fx.project)), "Field.duration").getText()));
 		}
 	}
 

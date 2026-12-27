@@ -510,12 +510,16 @@ public final class TaskFormView extends JPanel implements BaseView {
 			spellings.add(java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd", java.util.Locale.ROOT)
 				.format(date.toInstant().atOffset(java.time.ZoneOffset.UTC)));
 		}
-		return spellings.stream().filter(text -> value.equals(meaning(field, text))).findFirst().orElse(shown);
+		return spellings.stream().filter(text -> value.equals(meaning(field, text))).findFirst()
+			// The field shows fewer digits than it reads. Rather let OK refuse the input than change it unseen.
+			.orElseGet(() -> meaning(field, input.text()) == null ? input.text() : shown);
 	}
 
 	/** The number as typed, and with the decimal separator of the language now on screen. */
 	private static void addNumberSpellings(List<String> spellings, String text) {
 		char decimal = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
+		spellings.add(text);
+		text = text.replaceAll("(?<=\\d)[\\p{Zs}'\u2019](?=\\d)", ""); // some languages group digits with these
 		spellings.addAll(List.of(text, text.replace('.', decimal), text.replace(',', decimal),
 			text.replace(",", "").replace('.', decimal), text.replace(".", "").replace(',', decimal)));
 	}
