@@ -17,6 +17,9 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
+
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
@@ -76,6 +79,7 @@ class RibbonCtrlF1GuiAcceptanceTest {
 	}
 
 	@Test
+	@GuiJourney(InputMechanism.CONTEXT_HELP)
 	void physicalCtrlF1FromTaskCellDoesNotOpenContextHelp() throws Exception {
 		startWindow();
 		var undo = new com.microproject.undo.DataFactoryUndoController();
@@ -117,7 +121,7 @@ class RibbonCtrlF1GuiAcceptanceTest {
 			GuiAcceptanceSupport.await(ribbon::isCommandSurfaceVisible, "Ctrl+F1 must restore the ribbon");
 			org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(), help, "modified chords must not open help");
 
-			String topic = com.microproject.ui.help.HelpUtil.getHelpURL("Gantt_Chart");
+			String topic = com.microproject.configuration.Settings.HELP_HOME + "?topic=Gantt_Chart";
 			for (int count = 1; count <= 2; count++) {
 				int expected = count;
 				robot.keyPress(KeyEvent.VK_F1);
