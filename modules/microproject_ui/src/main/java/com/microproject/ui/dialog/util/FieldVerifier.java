@@ -138,7 +138,9 @@ public class FieldVerifier extends InputVerifier {
 	public boolean verify(JComponent component) {
 		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
-			return verifyInScope(component);
+			boolean accepted = verifyInScope(component);
+			if (accepted && !updating) typed = false;
+			return accepted;
 		} finally {
 			com.microproject.undo.UndoController.exitDialogEditScope();
 		}
@@ -157,7 +159,6 @@ public class FieldVerifier extends InputVerifier {
 		JComponent c = component;
 		component = valueHoldingComponent(component);
 		boolean unapplied = hasUnappliedText(c);
-		typed = false;
 		
 		component.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
 		c.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
@@ -614,6 +615,11 @@ public class FieldVerifier extends InputVerifier {
 	 */
 	void setValue(Object value) {
 		this.value = value;
+		typed = false;
+	}
+
+	/** A formatted editor explicitly restored its committed value (Escape). */
+	void discardTypedText() {
 		typed = false;
 	}
 

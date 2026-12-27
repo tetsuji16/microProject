@@ -349,7 +349,28 @@ public class ComponentFactory {
 		
 	}
 
+	/** Keep Swing's formatter-specific Escape reset and its enablement. Only this
+	 * explicit reset discards the typed-input intent, not retyping the same text. */
+	private static void trackFormattedReset(JTextComponent text) {
+		if (!(text instanceof JFormattedTextField)) return;
+		Object resetKey = text.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0));
+		if (resetKey == null) return;
+		javax.swing.Action reset = text.getActionMap().get(resetKey);
+		if (reset == null || !"reset-field-edit".equals(resetKey)) return;
+		text.getActionMap().put(resetKey, new javax.swing.AbstractAction() {
+			@Override public boolean isEnabled() { return reset.isEnabled(); }
+			@Override public void actionPerformed(java.awt.event.ActionEvent event) {
+				reset.actionPerformed(event);
+				if (text.getInputVerifier() instanceof FieldVerifier verifier) {
+					verifier.discardTypedText();
+					markComponentAsUnmodified(text);
+				}
+			}
+		});
+	}
+
 	static void installTextStateTracker(JTextComponent trackedText) {
+		trackFormattedReset(trackedText);
 		class FieldStateTracker {
 			void markDirtyIfCommitted(int expectedGeneration) {
 				if (dirtyGeneration(trackedText) != expectedGeneration) return;

@@ -662,6 +662,34 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()));
 		assertEquals(third, onEdt(() -> firstTask(project).getPercentComplete()));
 
+		// Escape within a formatted number restores its committed display, not a rounded edit.
+		TaskInformationDialog cancelled = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		JTextField resetPercent = onEdt(() -> nameField(cancelled, "33%"));
+		click(robot, screenBounds(resetPercent));
+		TestAwait.awaitTrue(() -> onEdt(resetPercent::isFocusOwner), Duration.ofSeconds(10), "the percent field to take focus");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_5);
+		robot.keyRelease(KeyEvent.VK_5);
+		robot.waitForIdle();
+		assertEquals("5", onEdt(resetPercent::getText));
+		assertTrue(onEdt(cancelled::hasUnconfirmedInput));
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		robot.waitForIdle();
+		assertTrue(onEdt(cancelled::isShowing), "Escape must reset the formatted field before closing the dialog");
+		assertEquals("33%", onEdt(resetPercent::getText));
+		assertFalse(onEdt(cancelled::hasUnconfirmedInput));
+		tab(robot);
+		assertEquals(third, onEdt(() -> firstTask(project).getPercentComplete()));
+		assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		TestAwait.awaitTrue(() -> onEdt(() -> !cancelled.isShowing()), Duration.ofSeconds(10), "Escape to close the dialog");
+
 		// The same text typed by the user is a value of its own.
 		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
 			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
