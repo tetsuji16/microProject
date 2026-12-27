@@ -171,8 +171,10 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		SystemFileChooser chooser = prepareFileChooser(save, suggested);
 		if (suggested == null || bareSaveName)
 			chooser.setCurrentDirectory(initialProjectDirectory(homeDirectory.get(), lastProjectDirectory()));
-		if (bareSaveName)
+		if (bareSaveName) {
 			chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), chooser.getSelectedFile().getName()));
+			applySaveStartDirectory(chooser, chooser.getSelectedFile());
+		}
 		return chooser;
 	}
 
@@ -246,6 +248,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		String previousDialogTitle = chooser.getDialogTitle();
 		configureSpecializedChooser(chooser, options);
 		chooser.setSelectedFile(initialSelectedFile(options.selectedFileName()));
+		if (options.save()) applySaveStartDirectory(chooser, chooser.getSelectedFile());
 		if (options.dialogTitle() != null)
 			chooser.setDialogTitle(options.dialogTitle());
 		try {
@@ -318,6 +321,8 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 
 	SystemFileChooser prepareFileChooser(boolean save, String selectedFileName) {
 		SystemFileChooser chooser = getFileChooser();
+		// This chooser is shared. A native save-folder hint must never leak into the next open/save.
+		chooser.putPlatformProperty(SystemFileChooser.WINDOWS_DEFAULT_FOLDER, null);
 		chooser.setSelectedFile(initialSelectedFile(selectedFileName));
 		ensureFileChooserConfigured(save);
 		if (save) {
@@ -326,10 +331,24 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			if (selectedFileName != null) {
 				chooser.setSelectedFile(new File(getSuggestedSaveFileName(selectedFileName, chooser.getFileFilter())));
 			}
+			applySaveStartDirectory(chooser, chooser.getSelectedFile());
 		} else {
 			selectOpenFileFilter(chooser);
 		}
 		return chooser;
+	}
+
+	/** A path-bearing Save As suggestion is an intentional folder choice, including an existing target. */
+	private static void applySaveStartDirectory(SystemFileChooser chooser, File suggested) {
+		File parent = suggested == null ? null : suggested.getParentFile();
+		File directory = parent == null ? null : usableProjectDirectory(parent.getAbsolutePath());
+		if (directory != null) {
+			chooser.setCurrentDirectory(directory);
+			// FlatLaf's Windows existing-file route uses SetSaveAsItem rather than SetFolder.
+			// Also provide the native default-folder hint independently of that selected file.
+		}
+		chooser.putPlatformProperty(SystemFileChooser.WINDOWS_DEFAULT_FOLDER,
+			directory == null ? null : directory.getAbsolutePath());
 	}
 
 	static File initialSelectedFile(String selectedFileName) {
