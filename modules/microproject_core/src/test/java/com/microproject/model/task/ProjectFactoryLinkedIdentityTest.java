@@ -22,6 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
+import com.microproject.session.LocalSession;
+import com.microproject.session.SaveOptions;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
@@ -187,6 +189,93 @@ class ProjectFactoryLinkedIdentityTest {
 			Environment.setClientSide(wasClient);
 			Environment.setBatchMode(wasBatch);
 		}
+	}
+
+	/** Issue #3542: projects compare by name, but each linked file is a document of its own. */
+	@Test
+	void everyChildOfAMasterIsSavedAlsoWhenTheChildrenShareTheirName(@TempDir Path directory) throws Exception {
+		Project master = project("Master");
+		master.setFileName(directory.resolve("master.mpo").toString());
+		Project first = openedChild(directory, "first", "Plan", 42201L);
+		Project second = openedChild(directory, "second", "Plan", 42202L);
+		factory.addProject(master, false, false);
+		link(master, first);
+		link(master, second);
+		markSaved(master, first, second);
+
+		second.setGroupDirty(true);
+		assertSameProjects(List.of(second), factory.collectProjectsForSave(master, new SaveOptions()));
+		first.setGroupDirty(true);
+		assertSameProjects(List.of(first, second), factory.collectProjectsForSave(master, new SaveOptions()));
+		assertSameProjects(List.of(master, first, second), factory.collectProjectsForSave(master, ordinarySave()));
+	}
+
+	@Test
+	void aChildWithTheNameOfItsMasterIsSaved(@TempDir Path directory) throws Exception {
+		Project master = project("Plan");
+		master.setFileName(directory.resolve("master.mpo").toString());
+		Project child = openedChild(directory, "child", "Plan", 42203L);
+		factory.addProject(master, false, false);
+		link(master, child);
+		markSaved(master, child);
+
+		child.setGroupDirty(true);
+		assertSameProjects(List.of(child), factory.collectProjectsForSave(master, new SaveOptions()));
+		master.setGroupDirty(true);
+		assertSameProjects(List.of(master, child), factory.collectProjectsForSave(master, new SaveOptions()));
+	}
+
+	@Test
+	void aChildLinkedTwiceIsSavedOnce(@TempDir Path directory) throws Exception {
+		Project master = project("Master");
+		master.setFileName(directory.resolve("master.mpo").toString());
+		Project child = openedChild(directory, "child", "Plan", 42204L);
+		factory.addProject(master, false, false);
+		link(master, child);
+		link(master, child);
+		markSaved(master, child);
+
+		child.setGroupDirty(true);
+		assertSameProjects(List.of(child), factory.collectProjectsForSave(master, new SaveOptions()));
+		// The same document can also stand below its master in the portfolio.
+		factory.getPortfolio().addSubproject(child, master, master);
+		assertSameProjects(List.of(child), factory.collectProjectsForSave(master, new SaveOptions()));
+	}
+
+	private Project openedChild(Path directory, String folder, String name, long id) throws Exception {
+		Path file = Files.writeString(Files.createDirectory(directory.resolve(folder)).resolve("plan.mpo"), folder);
+		Project child = project(name);
+		child.setUniqueId(id);
+		child.setFileName(file.toString());
+		child.setOpenedFileIdentity(OpenProjectFileIdentity.capture(file.toString()));
+		factory.addProject(child, false, false);
+		return child;
+	}
+
+	private void link(Project master, Project child) {
+		Node node = externalReference(master, Path.of(child.getFileName()), child.getUniqueId());
+		assertSame(child, factory.openSubproject(master, node, false));
+		assertSame(child, ((SubProj) node.getImpl()).getSubproject());
+	}
+
+	private static void markSaved(Project... projects) {
+		for (Project project : projects) {
+			project.markSaved();
+			assertFalse(project.needsSaving());
+		}
+	}
+
+	private static SaveOptions ordinarySave() {
+		var options = new SaveOptions();
+		options.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+		return options;
+	}
+
+	/** {@code assertEquals} would call two projects of one name equal. */
+	private static void assertSameProjects(List<Project> expected, List<Project> actual) {
+		assertEquals(expected.size(), actual.size(), actual::toString);
+		for (int index = 0; index < expected.size(); index++)
+			assertSame(expected.get(index), actual.get(index), "document " + index);
 	}
 
 	private static final class LinkConsent implements AlertPresenter {

@@ -1505,7 +1505,7 @@ public class ProjectFactory {
 		}
 	}
 
-	private List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
+	List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
 		// Save the project and all of its subprojects
 		final List<Project> projects=new ArrayList<>();
 		DeepChildWalker.recursivelyTreatBranch(portfolio.getNodeModel(), project, arg0 -> {
