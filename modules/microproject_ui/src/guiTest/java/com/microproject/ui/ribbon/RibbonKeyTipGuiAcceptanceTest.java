@@ -205,9 +205,7 @@ class RibbonKeyTipGuiAcceptanceTest {
             keys(tab);
             var shown = onEdt(() -> ribbon.keyTipSession().visibleTargets().keySet());
             assertFalse(shown.isEmpty(), "tab " + tab + " must show KeyTips");
-            for (AbstractButton button : onEdt(() -> UiComponentWalker.flatten(ribbon).stream()
-                .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
-                .filter(button -> button.isShowing() && !button.isEnabled()
+            for (AbstractButton button : onEdt(() -> commandsOnTheOpenTab().filter(button -> !button.isEnabled()
                     && button.getClientProperty(RibbonControlPopups.KEY_TIP_PROPERTY) instanceof String).toList())) {
                 String tip = (String) button.getClientProperty(RibbonControlPopups.KEY_TIP_PROPERTY);
                 assertFalse(shown.contains(tip), button.getName() + " is disabled");
@@ -223,6 +221,15 @@ class RibbonKeyTipGuiAcceptanceTest {
         assertTrue(checked > 0, "the fixture must show a disabled command");
         closeKeyTips();
         assertNothingEdited();
+    }
+
+    /** Also the commands that a narrow window keeps inside a collapsed group, as at 150% on a small screen. */
+    private java.util.stream.Stream<AbstractButton> commandsOnTheOpenTab() {
+        return UiComponentWalker.flatten(ribbon).stream().filter(java.awt.Component::isShowing)
+            .filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+            .flatMap(button -> button.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY) instanceof JPopupMenu popup
+                ? UiComponentWalker.flatten(popup).stream().filter(AbstractButton.class::isInstance).map(AbstractButton.class::cast)
+                : java.util.stream.Stream.of(button));
     }
 
     @Test
