@@ -422,6 +422,7 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 		SpreadSheet sheet = activeSheet();
 		for (int attempt = 0; attempt < 3 && sheet.getSelectedRow() != row; attempt++) {
 			if (attempt > 0) activateWindow();
+			awaitStableWindowBounds();
 			// A click soon after another one is a double-click, which opens Task Information.
 			GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(robot);
 			Rectangle cell = cellOnScreen(sheet, row);
@@ -439,6 +440,23 @@ final class RibbonCommandGuiFixture implements AutoCloseable {
 			Rectangle cell = cellOnScreen(sheet, row);
 			throw new AssertionError(unselected.getMessage() + "; " + describeInput(sheet, new Point(cell.x, cell.y)), unselected);
 		}
+	}
+
+	/** Waits until the window manager has finished moving or resizing the window, so cell coordinates stay valid. */
+	private void awaitStableWindowBounds() throws Exception {
+		Rectangle[] previous = new Rectangle[1];
+		GuiAcceptanceSupport.await(() -> {
+			Rectangle current;
+			try {
+				current = onEdt(() -> window.isShowing()
+						? new Rectangle(window.getLocationOnScreen(), window.getSize()) : null);
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+			boolean stable = current != null && current.equals(previous[0]);
+			previous[0] = current;
+			return stable;
+		}, "the project window did not settle its position and size before the row click");
 	}
 
 	/** What a physical click at {@code point} meets: the windows, the sheet and the focus. */

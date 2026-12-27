@@ -326,6 +326,9 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		} else {
 			selectOpenFileFilter(chooser);
 		}
+		File candidate = initialSelectedFile(selectedFileName);
+		if (candidate != null && candidate.isAbsolute() && candidate.getParentFile() != null)
+			chooser.setCurrentDirectory(candidate.getParentFile());
 		return chooser;
 	}
 

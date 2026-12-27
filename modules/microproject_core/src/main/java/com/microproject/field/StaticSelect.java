@@ -24,7 +24,11 @@
 package com.microproject.field;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+
+import com.microproject.i18n.Messages;
 
 import org.apache.commons.collections4.MapIterator;
 import org.apache.commons.collections4.bidimap.DualHashBidiMap;
@@ -40,6 +44,9 @@ public class StaticSelect extends Select {
 	Object[] keyArray = null;
 	ArrayList<Object> orderedValueList = new ArrayList<>();
 	boolean integerValues = true;
+	private final LinkedHashMap<String, Object> rawLabels = new LinkedHashMap<>();
+	private Locale labelsLocale;
+	private long labelsGeneration = -1L;
 	
 	public StaticSelect() {
 	}
@@ -51,7 +58,8 @@ public class StaticSelect extends Select {
 	public void addOption(SelectOption option) {
 		if (integerValues)
 			option.value = Integer.valueOf(option.value.toString());
-		add(option.key, option.value);
+		String rawKey = option.getRawKey();
+		putEntry(rawKey == null ? option.key : rawKey, option.value);
 		Object staticObject = option.getStaticObject();
 		if (staticObject != null) { // if object associated, use it
 			if (objectMap == null)
@@ -65,9 +73,32 @@ public class StaticSelect extends Select {
 	 * @return
 	 */
 	public Object put(Object arg0, Object arg1) {
+		return putEntry(String.valueOf(arg0), arg1);
+	}
+
+	private Object putEntry(String rawKey, Object value) {
+		synchronized (this) {
+			refreshLocalizedLabels();
+			keyArray = null;
+			orderedValueList.add(value);
+			rawLabels.put(rawKey, value);
+			labelsLocale = Locale.getDefault();
+			labelsGeneration = Messages.generation();
+			return stringMap.put(Messages.getStringOrSelf(rawKey), value);
+		}
+	}
+
+	/** Rebuilds the label-to-value map from raw keys when the display language changes. */
+	private void refreshLocalizedLabels() {
+		Locale current = Locale.getDefault();
+		long generation = Messages.generation();
+		if (current.equals(labelsLocale) && generation == labelsGeneration) return;
+		stringMap.clear();
+		for (var entry : rawLabels.entrySet())
+			stringMap.put(Messages.getStringOrSelf(entry.getKey()), entry.getValue());
 		keyArray = null;
-		orderedValueList.add(arg1);
-		return stringMap.put(arg0, arg1);
+		labelsLocale = current;
+		labelsGeneration = generation;
 	}
 	
 	public String toString() {
@@ -82,6 +113,7 @@ public class StaticSelect extends Select {
 	 
 	public Object[] getKeyArrayWithoutNull() {
 		synchronized(this) {
+			refreshLocalizedLabels();
 			if (keyArray == null) {
 				keyArray = new Object[orderedValueList.size()];
 				int index = 0;
@@ -99,6 +131,7 @@ public class StaticSelect extends Select {
 	public Object getValue(Object arg0) throws InvalidChoiceException {
 		if (arg0 == EMPTY && isAllowNull())
 			return null;
+		synchronized (this) { refreshLocalizedLabels(); }
 		Object result = stringMap.get(arg0);
 		if (result == null)
 			throw new InvalidChoiceException(ObjectUtils.toString(arg0));
@@ -106,6 +139,7 @@ public class StaticSelect extends Select {
 	}
 
 	public Object getKey(Object arg0) {
+		synchronized (this) { refreshLocalizedLabels(); }
 		return stringMap.getKey(arg0);		
 	}
 

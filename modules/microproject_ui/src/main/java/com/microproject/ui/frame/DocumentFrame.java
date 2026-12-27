@@ -188,10 +188,11 @@ public class DocumentFrame extends NamedFrame implements
 	 * close, {@link #dropDrafts()} has to follow; until then a refusal elsewhere still leaves the form as it was.
 	 */
 	boolean mayCloseWithDrafts() {
-		return finishInformationEdit() && viewHost.mayCloseWithTaskFormDraft();
+		return (informationPane == null || informationPane.confirmDraft()) && viewHost.mayCloseWithTaskFormDraft();
 	}
 
 	void dropDrafts() {
+		if (informationPane != null) informationPane.discardDraft();
 		viewHost.resetTaskFormDraft();
 	}
 

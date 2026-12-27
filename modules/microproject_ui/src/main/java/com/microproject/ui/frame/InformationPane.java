@@ -166,26 +166,51 @@ final class InformationPane extends JPanel {
 		discard.setEnabled(dirty());
 	}
 
+	/** Resolves an open pane for a panel close, view switch, or save: discard is applied at once. */
 	boolean finish() {
+		if (!confirmDraft()) return false;
+		if (dirty()) load(selected());
+		return true;
+	}
+
+	/**
+	 * Asks about an unapplied name before a document close. Apply writes now; a chosen discard stays in the
+	 * field until {@link #discardDraft()} runs, so another document's refusal keeps the draft (#3524).
+	 */
+	boolean confirmDraft() {
 		if (resolving) return false;
 		if (!dirty()) return true;
 		resolving = true;
 		try {
-			boolean accepted = resolve(frame.getGraphicManager().chooseInformationDraft(this));
-			if (!accepted) name.requestFocusInWindow();
-			return accepted;
+			int choice = frame.getGraphicManager().chooseInformationDraft(this);
+			if (choice == 0) {
+				if (!writeDraft()) return false;
+				load(selected());
+				return true;
+			}
+			if (choice == 1) return true;
+			name.requestFocusInWindow();
+			return false;
 		} finally {
 			resolving = false;
 		}
 	}
 
+	/** Drops a draft that the user already chose to discard when the document closes. */
+	void discardDraft() {
+		if (dirty()) load(selected());
+	}
+
+	private boolean writeDraft() {
+		if (target.write(original, name.getText())) return true;
+		PopupDialogSupport.showMessageDialog(this, text("invalid"), text("title"), JOptionPane.WARNING_MESSAGE);
+		name.requestFocusInWindow();
+		return false;
+	}
+
 	private boolean resolve(int choice) {
 		if (choice != 0 && choice != 1) return false;
-		if (choice == 0 && !target.write(original, name.getText())) {
-			PopupDialogSupport.showMessageDialog(this, text("invalid"), text("title"), JOptionPane.WARNING_MESSAGE);
-			name.requestFocusInWindow();
-			return false;
-		}
+		if (choice == 0 && !writeDraft()) return false;
 		load(selected());
 		return true;
 	}

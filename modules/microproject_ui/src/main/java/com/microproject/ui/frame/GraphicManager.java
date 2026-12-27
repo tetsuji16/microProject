@@ -289,7 +289,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			: recoveryStore == null ? new AutoRecoveryManager(projectFactory, this)
 			: new AutoRecoveryManager(projectFactory, this, recoveryStore, java.util.Objects.requireNonNull(recoveryPreferences));
 		projectFactory.getPortfolio().addObjectListener(this);
-		projectFactory.getPortfolio().addReplacementConsent(documentClose.replacementConsent);
+		projectFactory.getPortfolio().addReplacementConsent(documentClose.replacementConsent, documentClose.closeView);
 
 		this.container=container;
 		if (container instanceof Frame ownerFrame)
@@ -324,6 +324,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
+		informationDialogCoordinator.disposeAll();
 		documentOpen.close();
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
@@ -343,7 +344,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 //		I have submitted a bug report: https://substance.dev.java.net/issues/show_bug.cgi?id=155 with a proposed fix
 
 		projectFactory.getPortfolio().removeObjectListener(this);
-		projectFactory.getPortfolio().removeReplacementConsent(documentClose.replacementConsent);
+		projectFactory.getPortfolio().removeReplacementConsent(documentClose.replacementConsent, documentClose.closeView);
 		if (frameManager != null) {
 			retainingProjectArtifactsDuringFrameCleanup = rebuildingWorkspace;
 			try {
@@ -2693,6 +2694,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	void restartApplication() {
 		applicationRestartCoordinator.restart();
+	}
+
+	/** Settles open information windows before a language change replaces their UI owner (#3540). */
+	boolean prepareForLocaleChange() {
+		return informationDialogCoordinator.prepareForLocaleChange();
 	}
 
 	public Workspace decodeWorkspace() {

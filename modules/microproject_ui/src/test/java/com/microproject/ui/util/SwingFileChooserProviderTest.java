@@ -301,6 +301,26 @@ class SwingFileChooserProviderTest {
 		assertEquals(List.of(selected.toString()), provider.chooseFileNames(false, null, null));
 	}
 
+	@Test
+	void candidateWithAParentFolderStartsInThatFolderInsteadOfTheLastUsedFolder() throws Exception {
+		Path recent = Files.createDirectories(userHome.resolve("recent"));
+		Path current = Files.createDirectories(userHome.resolve("current"));
+		history.put(ORDINARY, recent.toString());
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		Path project = current.resolve("project.mpo");
+		chooser.approve(project.toFile());
+		assertEquals(project.toString(), provider.chooseFileName(true, project.toString(), null));
+		assertEquals(current.toFile(), chooser.start);
+		assertEquals(new File(project.getParent().toString()),
+			provider.prepareFileChooser(false, project.toString()).getCurrentDirectory());
+
+		history.put(ORDINARY, recent.toString());
+		chooser.approve(recent.resolve("plain.mpo").toFile());
+		assertEquals(recent.resolve("plain.mpo").toString(), provider.chooseFileName(false, null, null));
+		assertEquals(recent.toFile(), chooser.start);
+	}
+
 	private SwingFileChooserProvider provider(SelectionChooser chooser) {
 		return new SwingFileChooserProvider(() -> chooser, () -> history, userHome::toFile, (parent, path) -> false);
 	}

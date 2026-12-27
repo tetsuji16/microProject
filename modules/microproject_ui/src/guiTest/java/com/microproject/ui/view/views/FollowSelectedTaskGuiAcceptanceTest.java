@@ -194,7 +194,19 @@ class FollowSelectedTaskGuiAcceptanceTest {
 
 	private void clickCheckBox(Robot robot) throws Exception {
 		String tab = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
-		click(robot, GuiAcceptanceSupport.findShowingButtonByText(window.getRibbonPanel(), tab));
+		java.awt.Component tabButton = GuiAcceptanceSupport.findShowingButtonByText(window.getRibbonPanel(), tab);
+		click(robot, tabButton);
+		GuiAcceptanceSupport.await(() -> {
+			try {
+				return onEdt(() -> "ViewRibbonTask".equals(
+						((com.microproject.ui.ribbon.ModernRibbonPanel) window.getRibbonPanel()).getSelectedTabId())
+						&& tabButton.isShowing() && ((javax.swing.AbstractButton) tabButton).isSelected());
+			} catch (Exception failure) {
+				throw new AssertionError(failure);
+			}
+		}, "the View ribbon tab did not become selected after a click");
+		GuiAcceptanceSupport.awaitLaidOut(window, "the View ribbon did not lay out after its tab became selected",
+				window.getRibbonPanel());
 		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, window.getRibbonPanel(), "RibbonFollowSelectedTask"));
 	}
 

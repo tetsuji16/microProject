@@ -114,6 +114,12 @@ final class ApplicationCommandActions {
 		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
+		if (!manager.prepareForLocaleChange()) {
+			var node = java.util.prefs.Preferences.userNodeForPackage(ConfigurationFile.class);
+			if (previousLocale == null) node.remove("locale");
+			else node.put("locale", previousLocale);
+			return;
+		}
 		manager.getPreferences().applyLocalePreferences();
 		manager.restartApplication();
 	}

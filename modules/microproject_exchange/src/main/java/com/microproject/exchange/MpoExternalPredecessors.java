@@ -25,6 +25,15 @@ public final class MpoExternalPredecessors {
 	private final Map<Task, Reference> references = new IdentityHashMap<>();
 	/** Dates restored from {@link #DATES_ENTRY}; they pin a placeholder where the other document had its task. */
 	private final Map<Task, long[]> pinned = new IdentityHashMap<>();
+	/** Links from files without {@link #DATES_ENTRY}: their placeholder position is not a saved date (#3529). */
+	private final java.util.Set<String> undated = new java.util.HashSet<>();
+
+	/** Linked masters and shared resource pools keep only the saved dates of their placeholders (#3530). */
+	private static final class LinkedDates {
+		final Map<Task, String> keys = new IdentityHashMap<>();
+		final Map<Task, long[]> pinned = new IdentityHashMap<>();
+		final java.util.Set<String> undated = new java.util.HashSet<>();
+	}
 
 	/**
 	 * Start and finish of each external predecessor when the document was saved (issue #2374).
@@ -58,6 +67,14 @@ public final class MpoExternalPredecessors {
 		project.getOrCreateTransientDocumentState(SubprojectAdmission.class, () -> MpoExternalPredecessors::preventsAttachment);
 		project.getOrCreateTransientDocumentState(MpoExternalPredecessors.class, MpoExternalPredecessors::new)
 			.references.put(task, new Reference(file, row, task.getProjectId(), task.getExternalProjectFile(), task.getUniqueId(), task.getName(), task.getPriority()));
+	}
+
+	public static void rememberLinked(Project project, Task task, org.mpxj.Task source) {
+		String file = source.getSubprojectFile();
+		Integer row = source.getSubprojectTaskID();
+		if (file == null || file.isBlank() || row == null || row <= 0) return;
+		project.getOrCreateTransientDocumentState(LinkedDates.class, LinkedDates::new)
+			.keys.put(task, referenceKey(file, row));
 	}
 
 	private Reference reference(Task task) throws IOException {
@@ -147,7 +164,9 @@ public final class MpoExternalPredecessors {
 
 	private static boolean isPinnedSchedule(Project project, NormalTask task) {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		var linked = project.findTransientDocumentState(LinkedDates.class);
 		long[] dates = state == null ? null : state.pinned.get(task);
+		if (dates == null && linked != null) dates = linked.pinned.get(task);
 		return dates != null && task.getConstraintType() == 0 && task.getConstraintDate() == 0
 			&& task.getStart() == dates[0] && task.getEnd() == dates[1];
 	}
@@ -157,10 +176,15 @@ public final class MpoExternalPredecessors {
 	}
 
 	/** The reference the native writer emits for this predecessor, or null for a task of this document. */
-	private static String referenceOf(Project project, MpoExternalPredecessors state, Task predecessor) {
+	private static String referenceOf(Project project, MpoExternalPredecessors state, LinkedDates linked,
+			Task predecessor) {
 		if (state != null) {
 			Reference ref = state.references.get(predecessor);
 			if (ref != null) return referenceKey(ref.file(), ref.row());
+		}
+		if (linked != null) {
+			String key = linked.keys.get(predecessor);
+			if (key != null) return key;
 		}
 		if (predecessor.getOwningProject() == project && !predecessor.isExternal()) return null;
 		String file = predecessor.getExternalProjectFile();
@@ -171,14 +195,17 @@ public final class MpoExternalPredecessors {
 	/** Null when the document has no link to another document. */
 	static byte[] captureDates(Project project) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		var linked = project.findTransientDocumentState(LinkedDates.class);
 		var dates = new java.util.TreeMap<String, long[]>();
 		for (Task task : project.getTaskList()) {
 			if (task.isExternal()) continue;
 			for (Object association : task.getPredecessorList()) {
 				if (!(((com.microproject.model.dependency.Dependency) association).getPredecessor() instanceof Task predecessor))
 					continue;
-				String key = referenceOf(project, state, predecessor);
-				if (key != null) dates.putIfAbsent(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
+				String key = referenceOf(project, state, linked, predecessor);
+				if (key != null && (state == null || !state.undated.contains(key))
+						&& (linked == null || !linked.undated.contains(key)))
+					dates.putIfAbsent(key, new long[] { predecessor.getStart(), predecessor.getEnd() });
 			}
 		}
 		if (dates.isEmpty()) return null;
@@ -202,8 +229,30 @@ public final class MpoExternalPredecessors {
 	/** Pins each placeholder read from this document's links to the dates saved with them. */
 	static void restoreDates(Project project, byte[] data) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		// Without the entry (older files) the placeholders keep the dates they were read with.
-		if (state == null || data == null) return;
+		var linked = project.findTransientDocumentState(LinkedDates.class);
+		if (state == null && linked == null) {
+			var detected = new LinkedDates();
+			for (Task task : project.getTaskList()) {
+				if (task.isExternal()) continue;
+				for (Object edge : task.getPredecessorList()) {
+					if (!(((com.microproject.model.dependency.Dependency) edge).getPredecessor() instanceof Task p)) continue;
+					if (p.getOwningProject() == project && !p.isExternal()) continue;
+					detected.keys.put(p, referenceOf(project, null, null, p));
+				}
+			}
+			if (!detected.keys.isEmpty()) {
+				linked = project.getOrCreateTransientDocumentState(LinkedDates.class, LinkedDates::new);
+				linked.keys.putAll(detected.keys);
+			}
+		}
+		if (state == null && linked == null) return;
+		if (data == null) {
+			if (state != null) for (var entry : state.references.entrySet())
+				state.undated.add(referenceKey(entry.getValue().file(), entry.getValue().row()));
+			if (linked != null) linked.undated.addAll(linked.keys.values());
+			warnUndated(project, state, linked);
+			return;
+		}
 		// Going on without saved dates would silently reschedule the successors (#3345).
 		if (data.length > MAX_DATES_BYTES) throw unreadableDates(null);
 		var dates = new HashMap<String, long[]>();
@@ -221,15 +270,54 @@ public final class MpoExternalPredecessors {
 		} catch (IOException invalid) {
 			throw unreadableDates(invalid);
 		}
-		for (var entry : state.references.entrySet()) {
-			long[] saved = dates.get(referenceKey(entry.getValue().file(), entry.getValue().row()));
-			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
-			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
-			// The scheduler does not move an external task: place it where the other document had it.
-			placeholder.getCurrentSchedule().setStart(saved[0]);
-			placeholder.getCurrentSchedule().setEnd(saved[1]);
-			state.pinned.put(placeholder, saved.clone());
+		if (state != null) for (var entry : state.references.entrySet()) {
+			String key = referenceKey(entry.getValue().file(), entry.getValue().row());
+			long[] saved = dates.get(key);
+			if (saved == null) {
+				state.undated.add(key);
+				continue;
+			}
+			pin(entry.getKey(), saved, state.pinned);
 		}
+		if (linked != null) for (var entry : linked.keys.entrySet()) {
+			long[] saved = dates.get(entry.getValue());
+			if (saved == null) {
+				linked.undated.add(entry.getValue());
+				continue;
+			}
+			pin(entry.getKey(), saved, linked.pinned);
+		}
+	}
+
+	private static void pin(Task task, long[] saved, Map<Task, long[]> pinned) {
+		if (!(task instanceof NormalTask placeholder)) return;
+		placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
+		// The scheduler does not move an external task: place it where the other document had it.
+		placeholder.getCurrentSchedule().setStart(saved[0]);
+		placeholder.getCurrentSchedule().setEnd(saved[1]);
+		pinned.put(placeholder, saved.clone());
+	}
+
+	private static void warnUndated(Project project, MpoExternalPredecessors state, LinkedDates linked) {
+		var affected = new ArrayList<String>();
+		for (Task task : project.getTaskList()) {
+			if (task.isExternal()) continue;
+			for (Object edge : task.getPredecessorList()) {
+				if (!(((com.microproject.model.dependency.Dependency) edge).getPredecessor() instanceof Task predecessor))
+					continue;
+				boolean undated = state != null && state.references.containsKey(predecessor) && state.undated.contains(
+						referenceKey(state.references.get(predecessor).file(), state.references.get(predecessor).row()));
+				if (!undated && linked != null && linked.keys.containsKey(predecessor))
+					undated = linked.undated.contains(linked.keys.get(predecessor));
+				if (!undated) continue;
+				if (task.getName() != null && !task.getName().isBlank() && !affected.contains(task.getName()))
+					affected.add(task.getName());
+				break;
+			}
+		}
+		if (!affected.isEmpty())
+			project.addLoadWarning(com.microproject.i18n.Messages.format("Message.openExternalDatesMissing",
+				String.join(", ", affected)));
 	}
 
 	private static IOException unreadableDates(IOException cause) {

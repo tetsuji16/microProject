@@ -127,4 +127,41 @@ final class InformationDialogCoordinator {
 		if (resourceDialog != null)
 			resourceDialog.objectChanged(event);
 	}
+
+	/** Closes information windows before their old locale and document owner are discarded (#3540). */
+	boolean prepareForLocaleChange() {
+		var open = new java.util.ArrayList<com.microproject.ui.dialog.InformationDialog>(3);
+		for (var dialog : java.util.List.of(projectDialog, taskDialog, resourceDialog)) {
+			if (dialog != null && dialog.isVisible()) open.add(dialog);
+		}
+		java.util.Map<com.microproject.ui.dialog.InformationDialog, Integer> choices = new java.util.IdentityHashMap<>();
+		for (var dialog : open) {
+			if (!dialog.hasPendingLocaleDraft()) continue;
+			int choice = com.microproject.util.Alert.allowPopups()
+					? com.microproject.util.Alert.confirm(
+							com.microproject.i18n.Messages.getString("InformationDialog.LocaleDraft"))
+					: com.microproject.util.Alert.YES_OPTION;
+			if (choice == com.microproject.util.Alert.CANCEL_OPTION) return false;
+			choices.put(dialog, choice);
+		}
+		for (var dialog : open) {
+			Integer choice = choices.get(dialog);
+			if (choice != null && !dialog.settleLocaleDraft(choice == com.microproject.util.Alert.YES_OPTION)) return false;
+		}
+		for (var dialog : open) dialog.dispose();
+		projectDialog = null;
+		taskDialog = null;
+		resourceDialog = null;
+		return true;
+	}
+
+	/** Releases every information window when its manager is torn down. */
+	void disposeAll() {
+		if (projectDialog != null) projectDialog.dispose();
+		if (taskDialog != null) taskDialog.dispose();
+		if (resourceDialog != null) resourceDialog.dispose();
+		projectDialog = null;
+		taskDialog = null;
+		resourceDialog = null;
+	}
 }

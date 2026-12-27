@@ -7,9 +7,13 @@ package com.microproject.ui.frame;
 import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_FORM;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.text.JTextComponent;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +39,8 @@ import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.testsupport.TestAwait;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.ui.view.views.TaskFormView;
+import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.renderer.NameCellComponent;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
@@ -47,10 +54,16 @@ class TaskFormDocumentCloseTest {
 		TaskFormView refused;
 		final List<TaskFormView> asked = new ArrayList<>();
 		int terminations;
+		int informationChoice = 2;
+		int informationPrompts;
 		AskingManager(JPanel host) { super(host); }
 		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
 			asked.add(form);
 			return discard && form != refused;
+		}
+		@Override int chooseInformationDraft(Component owner) {
+			informationPrompts++;
+			return informationChoice;
 		}
 		@Override void finalizeRecoveryForExit() { }
 		@Override void terminateProcess() { terminations++; }
@@ -60,10 +73,14 @@ class TaskFormDocumentCloseTest {
 		final List<Object> questions = new CopyOnWriteArrayList<>();
 		final List<Object> warnings = new CopyOnWriteArrayList<>();
 		volatile int answer = Alert.CANCEL_OPTION;
+		final Deque<Integer> answers = new ArrayDeque<>();
 		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
-		@Override public int confirm(Object message) { questions.add(message); return answer; }
+		@Override public int confirm(Object message) {
+			questions.add(message);
+			return answers.isEmpty() ? answer : answers.removeFirst();
+		}
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
@@ -241,6 +258,222 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
+	@Test
+	void quitKeepsBothDraftsWhenAnotherDocumentRefuses() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.informationChoice = 1;
+			manager.discard = false;
+			var frames = new DocumentFrame[1];
+			var forms = new TaskFormView[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				var second = manager.addProjectFrame(project("Second"));
+				frames[0] = second;
+				second.activateGanttView();
+				second.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				forms[0] = openForm(second);
+				nameField(forms[0]).setText("Second draft");
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = forms[0];
+				manager.setCurrentFrame(fx.frame);
+				fx.frame.toggleInformationPane();
+				paneInput(fx.frame).setText("Info draft");
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				assertEquals(1, manager.informationPrompts, "one question for the information pane");
+				assertEquals(1, manager.asked.size(), "one question for the Task Form");
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Info draft", paneInput(fx.frame).getText());
+				assertTrue(fx.frame.hasInformationDraft());
+				assertEquals("Before", fx.task(0).getName());
+				assertEquals("Second draft", nameField(form).getText());
+			});
+			assertEquals(0, manager.terminations);
+		}
+	}
+
+	@Test
+	void closingKeepsBothDraftsWhenTheFormRefusesAfterThePaneDiscard() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.informationChoice = 1;
+			manager.discard = false;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				fx.frame.toggleInformationPane();
+				var input = paneInput(fx.frame);
+				input.setText("Info draft");
+				manager.closeProject(fx.project);
+				assertEquals(1, manager.informationPrompts);
+				assertEquals(1, manager.asked.size());
+				assertEquals("Info draft", input.getText());
+				assertEquals("Form draft", nameField(form).getText());
+				assertTrue(fx.frame.hasInformationDraft());
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Before", fx.task(0).getName());
+			});
+		}
+	}
+
+	@Test
+	void discardingEveryDraftClosesWithoutApplyingIt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.informationChoice = 1;
+			manager.discard = true;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				fx.frame.toggleInformationPane();
+				paneInput(fx.frame).setText("Info draft");
+				manager.closeProject(fx.project);
+				assertEquals(1, manager.informationPrompts);
+				assertEquals(1, manager.asked.size());
+			});
+			awaitClosed(fx);
+			assertEquals("Before", fx.task(0).getName(), "a discarded draft must not reach the task");
+		}
+	}
+
+	@Test
+	void cancellingTheSavePromptDuringReplacementKeepsTheOpenDocument() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			var added = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.task(0).setName("Changed");
+				fx.task(0).setDirty(true);
+				fx.project.setGroupDirty(true);
+				alerts.answers.add(Alert.YES_OPTION);
+				alerts.answers.add(Alert.CANCEL_OPTION);
+				var replacement = project("Plan");
+				added[0] = replacement;
+				assertFalse(factory.addProject(replacement, false, true));
+				assertEquals(2, alerts.questions.size());
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertNull(factory.findFromId(replacement.getUniqueId()));
+				assertTrue(fx.project.needsSaving());
+				assertEquals("Changed", fx.task(0).getName());
+
+				alerts.answers.add(Alert.YES_OPTION);
+				alerts.answers.add(Alert.CANCEL_OPTION);
+				var newPlan = new CreateOptions();
+				newPlan.setName("Plan");
+				assertNull(factory.createProject(newPlan), "a new project of that name must not appear");
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Changed", fx.task(0).getName());
+
+				alerts.answers.add(Alert.YES_OPTION);
+				alerts.answers.add(Alert.CANCEL_OPTION);
+				assertFalse(factory.addProject(project("Plan"), true, true));
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+
+				var other = project("Other");
+				assertTrue(factory.addProject(other, false, true), "another file still opens");
+				assertSame(other, factory.findFromId(other.getUniqueId()));
+			});
+			assertNotNull(added[0]);
+		}
+	}
+
+	@Test
+	void lateTaskFormInputDuringReplacementKeepsTheOpenDocumentAndDropsTheDuplicate() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			var added = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var form = openForm(fx.frame);
+				alerts.answer = Alert.YES_OPTION;
+				var replacement = project("Plan");
+				added[0] = replacement;
+				assertTrue(factory.addProject(replacement, false, true));
+				nameField(form).setText("Late");
+			});
+			await(() -> alerts.warnings.equals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting"))),
+				"the reason for keeping the open document");
+			await(() -> factory.findFromId(added[0].getUniqueId()) == null, "the duplicate to leave the portfolio");
+			await(() -> {
+				var size = new int[1];
+				try { HeadlessDocumentFixture.onEdt(() -> size[0] = manager.getOpenDocumentFrames().size()); }
+				catch (Exception failure) { throw new AssertionError(failure); }
+				return size[0] == 1;
+			}, "only the original document window remains");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Late", nameField((TaskFormView) fx.frame.getActiveBottomView()).getText());
+				assertEquals("Before", fx.task(0).getName());
+				assertTrue(manager.getOpenDocumentFrames().contains(fx.frame));
+			});
+		}
+	}
+
+	@Test
+	void lateInformationPaneInputDuringReplacementKeepsTheOpenDocument() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			var added = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				fx.frame.toggleInformationPane();
+				alerts.answer = Alert.YES_OPTION;
+				var replacement = project("Plan");
+				added[0] = replacement;
+				assertTrue(factory.addProject(replacement, false, true));
+				paneInput(fx.frame).setText("Late info");
+			});
+			await(() -> alerts.warnings.equals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting"))),
+				"the reason for keeping the open document");
+			await(() -> factory.findFromId(added[0].getUniqueId()) == null, "the duplicate to leave the portfolio");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Late info", paneInput(fx.frame).getText());
+				assertTrue(fx.frame.hasInformationDraft());
+				assertEquals("Before", fx.task(0).getName());
+			});
+		}
+	}
+
+	@Test
+	void lateCellEditDuringReplacementKeepsTheOpenDocument() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			var added = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				alerts.answer = Alert.YES_OPTION;
+				var replacement = project("Plan");
+				added[0] = replacement;
+				assertTrue(factory.addProject(replacement, false, true));
+				SpreadSheet sheet = fx.frame.getTopSpreadSheet();
+				int row = sheet.taskNodeToViewRow(fx.project.getTaskModel().search(fx.task(0)));
+				int column = -1;
+				for (int i = 0; i < sheet.getColumnCount(); i++)
+					if (sheet.isNameFieldColumn(i)) { column = i; break; }
+				assertTrue(row >= 0 && column >= 0 && sheet.editCellAt(row, column));
+				var editor = assertInstanceOf(NameCellComponent.class, sheet.getEditorComponent());
+				((JTextComponent) editor.getTextComponent()).setText("Late cell");
+			});
+			await(() -> alerts.warnings.equals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting"))),
+				"the reason for keeping the open document");
+			await(() -> factory.findFromId(added[0].getUniqueId()) == null, "the duplicate to leave the portfolio");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Before", fx.task(0).getName());
+				assertTrue(fx.frame.getTopSpreadSheet().isEditing(), "the cell edit remains active");
+			});
+		}
+	}
+
 	private static Project project(String name) {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
@@ -360,5 +593,14 @@ class TaskFormDocumentCloseTest {
 	private static JTextField nameField(TaskFormView form) {
 		return UiComponentWalker.flatten(form).stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
 			.filter(field -> "Field.name".equals(field.getName())).findFirst().orElseThrow();
+	}
+
+	private static JTextField paneInput(Component root) {
+		if (root instanceof JTextField field && "informationPane.name".equals(field.getName())) return field;
+		if (root instanceof Container parent) for (Component child : parent.getComponents()) {
+			var found = paneInput(child);
+			if (found != null) return found;
+		}
+		return null;
 	}
 }

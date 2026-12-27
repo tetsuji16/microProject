@@ -71,6 +71,7 @@ import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
 import com.microproject.options.EditOption;
 import com.microproject.ui.theme.ThemeColor;
+import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
@@ -464,6 +465,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 		List<Resource> rows() { return rows; }
 
+		int rowTop(int row) { return rowTops[row]; }
+
 		List<Task> selectedTasks() { return new ArrayList<>(selection); }
 
 		void select(List<Task> tasks) {
@@ -493,18 +496,18 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		 * Assigns slots to lanes and computes the row geometry. Bars of overlapping tasks are stacked when rows are
 		 * expanded; a name beside a bar always gets free space of its own.
 		 */
-		private void layoutRows() {
-			laneOf.clear();
-			nameOf.clear();
-			contentRight = 0;
-			FontMetrics metrics = getFontMetrics(nameFont());
-			rowTops = new int[rows.size()];
+				private void layoutRows() {
+		laneOf.clear();
+		nameOf.clear();
+		contentRight = 0;
+		rowTops = new int[rows.size()];
 			rowHeights = new int[rows.size()];
 			int top = 0;
 			for (int row = 0; row < rows.size(); row++) {
 				List<List<BarNameLayout.Item>> lanes = new ArrayList<>();
 				for (TeamPlannerService.Slot slot : slots) {
 					if (rowOf(slot.resource()) != row) continue;
+					FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(nameFont(), slot.task().getName()));
 					int left = dateToX(slot.start());
 					int right = left + barWidth(slot);
 					// The canvas grows with its contents, so there is always room on the right.
@@ -757,6 +760,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 				BarNameLayout.Name name = nameOf.get(slot);
 				if (name == null) continue;
+				Font slotFont = FontUtil.withJapaneseFallback(nameFont(), slot.task().getName());
+				g2.setFont(slotFont);
 				g2.setColor(name.inside() ? ColorLuminance.textOn(fillOf(slot.task())) : FlatUiSupport.tableForeground());
 				FontMetrics metrics = g2.getFontMetrics();
 				int lineY = y + metrics.getAscent() + (barHeight() - name.lines().size() * metrics.getHeight()) / 2;
@@ -919,7 +924,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			return Math.max(0, periodStartX) + 3;
 		}
 
-		private static String ellipsize(String value, FontMetrics metrics, int width) {
+		static String ellipsize(String value, FontMetrics metrics, int width) {
 			String text = value == null ? "" : value;
 			if (metrics.stringWidth(text) <= width) {
 				return text;
@@ -945,6 +950,24 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			this.canvas = canvas;
 			setOpaque(true);
 			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
+			setToolTipText("");
+			ToolTipManager.sharedInstance().registerComponent(this);
+		}
+
+		@Override
+		public String getToolTipText(MouseEvent event) {
+			int row = rowAt(event.getY());
+			if (row < 0) return null;
+			String name = TeamPlannerService.displayName(canvas.rows.get(row));
+			FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(FlatUiSupport.uiFont(), name));
+			return TeamPlannerCanvas.ellipsize(name, metrics, getWidth() - 20).equals(name) ? null : name;
+		}
+
+		private int rowAt(int y) {
+			for (int row = 0; row < canvas.rowTops.length; row++) {
+				if (y >= canvas.rowTops[row] && y < canvas.rowTops[row] + canvas.rowHeights[row]) return row;
+			}
+			return -1;
 		}
 
 		@Override
@@ -968,6 +991,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					canvas.paintRowBackground(g2, row, getWidth());
 					g2.setColor(FlatUiSupport.tableForeground());
 					String name = TeamPlannerService.displayName(canvas.rows.get(row));
+					g2.setFont(FontUtil.withJapaneseFallback(FlatUiSupport.uiFont(), name));
+					metrics = g2.getFontMetrics();
 					g2.drawString(TeamPlannerCanvas.ellipsize(name, metrics, getWidth() - 20), 10, y + 31);
 				}
 			} finally {

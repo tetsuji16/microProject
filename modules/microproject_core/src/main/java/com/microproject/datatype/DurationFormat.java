@@ -24,6 +24,7 @@
 package com.microproject.datatype;
 
 import java.text.FieldPosition;
+import java.util.Locale;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
 import java.util.StringJoiner;
@@ -139,7 +140,23 @@ public class DurationFormat extends Format {
 	}
 
 	private static final class LocalizedUnits {
-		static final UnitNames NAMES = new UnitNames(Messages::getString);
+		private static volatile UnitNames names;
+		private static volatile Locale locale;
+		private static volatile long generation = -1L;
+
+		/** Rebuilds the unit names after a display-language change so text and parsing follow the new locale. */
+		static UnitNames current() {
+			Locale currentLocale = Locale.getDefault();
+			long currentGeneration = Messages.generation();
+			UnitNames result = names;
+			if (result == null || !currentLocale.equals(locale) || currentGeneration != generation) {
+				result = new UnitNames(Messages::getString);
+				locale = currentLocale;
+				generation = currentGeneration;
+				names = result;
+			}
+			return result;
+		}
 	}
 
 	private DurationFormat(boolean showPlusSign, boolean isWork, boolean canBeNonTemporal) {
@@ -174,7 +191,7 @@ public class DurationFormat extends Format {
 			return null;
 		String durationPart = durationString.substring(pos.getIndex());
 		durationPart = durationPart.trim();
-		UnitMatch unit = LocalizedUnits.NAMES.match(durationPart);
+		UnitMatch unit = LocalizedUnits.current().match(durationPart);
 		if (unit == null)
 			return null;
 		int timeUnit = unit.timeUnit(); // NONE when no unit was typed: use the default below
@@ -288,9 +305,9 @@ public class DurationFormat extends Format {
 		if (addSpace && !isPercent) {
 			toAppendTo.append(" ");
 		}
-		toAppendTo.append(LocalizedUnits.NAMES.display(displayIndex, isSingular, type));
+		toAppendTo.append(LocalizedUnits.current().display(displayIndex, isSingular, type));
 		if (isEstimated)
-			toAppendTo.append(LocalizedUnits.NAMES.estimatedSymbol());
+			toAppendTo.append(LocalizedUnits.current().estimatedSymbol());
 		return toAppendTo.toString();
 	}	
 	

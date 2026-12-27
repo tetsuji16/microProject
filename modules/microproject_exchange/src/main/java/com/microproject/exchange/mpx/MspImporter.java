@@ -1111,6 +1111,7 @@ public class MspImporter {
 			String reference = mpxTask.getUniqueID() == null ? null : nativeLinkOnly.get(mpxTask.getUniqueID().longValue());
 			if (reference == null) {
 				project.addExternalTask(task);
+				if (!standaloneMpo) com.microproject.exchange.MpoExternalPredecessors.rememberLinked(project, task, mpxTask);
 			} else {
 				com.microproject.exchange.MpoExternalPredecessors.remember(project, task, mpxTask, reference);
 				task.markTaskAsNeedingRecalculation();

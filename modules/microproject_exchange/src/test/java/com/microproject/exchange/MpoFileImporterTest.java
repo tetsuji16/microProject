@@ -431,6 +431,168 @@ class MpoFileImporterTest {
 		assertEquals(targetStart, findByName(b, "Target").getStart());
 	}
 
+	@Test
+	void legacyExternalDatesAreNotRecordedAndReopeningWarnsAboutTheTasks(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long projectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long foreignStart = java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		a.setStartDate(foreignStart);
+		b.setStartDate(projectStart);
+		NormalTask foreign = (NormalTask) firstTask(a), target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(87);
+		foreign.setExternalProjectFile("C:/peer.mpo");
+		foreign.setDuration(day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(day);
+		a.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		b.recalculate();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		Path dated = dir.resolve("dated.mpo");
+		saveExternalModel(b, dated);
+		Project datedReload = load(dated.toFile());
+		assertTrue(datedReload.takeLoadWarnings().isEmpty(), "complete dates need no warning");
+		datedReload.recalculate();
+		assertEquals(targetStart, findByName(datedReload, "Target").getStart());
+		assertEquals(targetFinish, findByName(datedReload, "Target").getEnd());
+
+		Path legacy = dir.resolve("legacy.mpo");
+		MpoArchives.rewrite(dated, legacy, MpoExternalPredecessors.DATES_ENTRY, null);
+		Project old = load(legacy.toFile());
+		assertTrue(old.takeLoadWarnings().stream().anyMatch(w -> w.contains("Target")),
+				"the warning names the task that uses the undated link");
+		Path resaved = dir.resolve("legacy-resaved.mpo");
+		saveExternalModel(old, resaved);
+		assertNull(readEntries(Files.readAllBytes(resaved)).get(MpoExternalPredecessors.DATES_ENTRY),
+				"a placeholder position is not recorded as a saved date");
+		Project reopened = load(resaved.toFile());
+		assertTrue(reopened.takeLoadWarnings().stream().anyMatch(w -> w.contains("Target")),
+				"the reopened file still warns about the missing dates");
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "master", "pool" })
+	void nonStandaloneDocumentsKeepExternalDatesAndReportMissingOrBrokenDates(String mode,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long projectStart = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+		long foreignStart = java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321);
+		b.setUniqueId(888);
+		a.setMaster(true);
+		b.setMaster(true);
+		a.setStartDate(foreignStart);
+		b.setStartDate(projectStart);
+		if ("pool".equals(mode)) b.setSharedResourcePoolProjectId(222L);
+		else {
+			Project child = projectForRoundTrip();
+			Path childFile = dir.resolve("child.mpo");
+			saveExternalModel(child, childFile);
+			DefaultSubProj reference = new DefaultSubProj(b, child.getUniqueId());
+			reference.setReferenceId("00000000-0000-0000-0000-000000000083");
+			reference.setName("Child");
+			reference.setSubprojectFile(childFile.toString());
+			b.connectTask(reference);
+			b.addToDefaultOutline(null, NodeFactory.getInstance().createNode(reference));
+		}
+		NormalTask foreign = (NormalTask) firstTask(a), target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(917);
+		foreign.setProjectId(321);
+		foreign.setId(1);
+		foreign.setDuration(day);
+		target.setName("Target");
+		target.setUniqueId(29);
+		target.setDuration(day * 2);
+		a.recalculate();
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 3_600_000L, this);
+		b.recalculate();
+		long foreignFinish = foreign.getEnd();
+		long targetStart = target.getStart(), targetFinish = target.getEnd();
+		assertTrue(targetStart > foreignFinish, "the link places the target after the foreign predecessor");
+		Path file = dir.resolve(mode + ".mpo");
+		saveExternalModel(b, file);
+		assertNotNull(readEntries(Files.readAllBytes(file)).get(MpoExternalPredecessors.DATES_ENTRY));
+		Project reloaded = load(file.toFile());
+		assertTrue(reloaded.takeLoadWarnings().isEmpty());
+		Task placeholder = reloaded.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		reloaded.recalculate();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		assertEquals(targetStart, findByName(reloaded, "Target").getStart());
+		assertEquals(targetFinish, findByName(reloaded, "Target").getEnd());
+
+		Path missing = dir.resolve(mode + "-missing.mpo");
+		MpoArchives.rewrite(file, missing, MpoExternalPredecessors.DATES_ENTRY, null);
+		Project old = load(missing.toFile());
+		assertTrue(old.takeLoadWarnings().stream().anyMatch(w -> w.contains("Target")));
+		Path resaved = dir.resolve(mode + "-resaved.mpo");
+		saveExternalModel(old, resaved);
+		assertNull(readEntries(Files.readAllBytes(resaved)).get(MpoExternalPredecessors.DATES_ENTRY),
+				"a placeholder position is not recorded as a saved date");
+
+		Path broken = dir.resolve(mode + "-broken.mpo");
+		MpoArchives.rewrite(file, broken, MpoExternalPredecessors.DATES_ENTRY,
+				"{broken".getBytes(StandardCharsets.UTF_8));
+		IOException refusal = assertThrows(IOException.class, () -> load(broken.toFile()));
+		assertTrue(refusal.getMessage().contains("external predecessor"), refusal.toString());
+	}
+
+	@Test
+	void savingAfterALocaleChangeMatchesTheUnchangedSave(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		java.util.Locale previousLocale = java.util.Locale.getDefault();
+		try {
+			java.util.Locale.setDefault(java.util.Locale.ENGLISH);
+			com.microproject.i18n.Messages.reset();
+			Project project = projectForRoundTrip();
+			NormalTask task = (NormalTask) firstTask(project);
+			task.setName("固定 3 日");
+			task.setDuration(com.microproject.datatype.Duration.getInstance(3D,
+					com.microproject.datatype.TimeUnit.DAYS));
+			project.recalculate();
+			Path unchanged = dir.resolve("unchanged.mpo");
+			saveExternalModel(project, unchanged);
+			java.util.Locale.setDefault(java.util.Locale.JAPAN);
+			com.microproject.i18n.Messages.reset();
+			Path changed = dir.resolve("changed.mpo");
+			saveExternalModel(project, changed);
+			var expected = readEntries(Files.readAllBytes(unchanged));
+			var actual = readEntries(Files.readAllBytes(changed));
+			assertEquals(expected.keySet(), actual.keySet());
+			for (String name : expected.keySet())
+				assertArrayEquals(withoutExportClock(expected.get(name)), withoutExportClock(actual.get(name)), name);
+			assertArrayEquals(withoutExportClock(expected.get(MpoFileImporter.PROJECT_ENTRY)),
+				withoutExportClock(actual.get(MpoFileImporter.PROJECT_ENTRY)),
+				"locale labels must not change the saved model");
+		} finally {
+			java.util.Locale.setDefault(previousLocale);
+			com.microproject.i18n.Messages.reset();
+		}
+	}
+
+	private static byte[] withoutExportClock(byte[] bytes) {
+		return new String(bytes, StandardCharsets.UTF_8).replaceAll("<CurrentDate>[^<]*</CurrentDate>", "")
+			.replace("\r\n", "\n")
+			.replaceAll("\"profileUid\":-?\\d+", "\"profileUid\":0")
+			.replaceAll("projectUniqueId=\"-?[0-9]+\"", "projectUniqueId=\"0\"")
+			.replaceAll(" applicationVersion=\"[^\"]*\"", "")
+			.replaceAll("projectSha256=\"[0-9a-f]+\"", "projectSha256=\"\"")
+			.replaceAll("\"projectionSha256\":\"[0-9a-f]+\"", "\"projectionSha256\":\"\"")
+			.replaceAll("sha256=\"[0-9a-f]+\"", "sha256=\"\"")
+			.getBytes(StandardCharsets.UTF_8);
+	}
+
 	private void assertUntouchedOnRefusal(Project changed, Path file) throws Exception {
 		var dir = file.getParent();
 		byte[] before = Files.readAllBytes(file);
