@@ -31,8 +31,10 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.text.BadLocationException;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import com.microproject.i18n.Messages;
@@ -74,14 +76,14 @@ class NewProjectCcpmGuiAcceptanceTest {
 			long revisionBefore = onEdt(() -> created.getMutationState().revision());
 			Component initialNetwork = showNetwork(app.robot(), opened);
 			AbstractButton configure = button(initialNetwork, UsabilityStrings.text("ccpm.configure"));
-			assertTrue(onEdt(() -> hasLabel(initialNetwork, UsabilityStrings.text("ccpm.noAppliedPlan"))));
+			assertTrue(onEdt(() -> showsText(initialNetwork, UsabilityStrings.text("ccpm.noAppliedPlan"))));
 			click(app.robot(), configure);
 			await(() -> onEdt(() -> showing(ResourceLevelingDialogBox.class) != null), "Configure did not open CCPM Settings");
 			ResourceLevelingDialogBox settings = onEdt(() -> showing(ResourceLevelingDialogBox.class));
 			AbstractButton apply = button(settings, UsabilityStrings.text("leveling.apply"));
 			boolean offeredApply = onEdt(apply::isEnabled);
 			String addTaskGuide = UsabilityStrings.text("ccpm.addTaskBeforeApply");
-			boolean addTaskGuideShowing = onEdt(() -> hasLabel(settings, addTaskGuide));
+			boolean addTaskGuideShowing = onEdt(() -> showsText(settings, addTaskGuide));
 			click(app.robot(), apply);
 			click(app.robot(), button(settings, UsabilityStrings.text("common.close")));
 			await(() -> onEdt(() -> !settings.isShowing()), "CCPM Settings did not close");
@@ -91,7 +93,7 @@ class NewProjectCcpmGuiAcceptanceTest {
 			var baseline = onEdt(() -> service.findBaseline(created));
 			boolean configureStillShowing = onEdt(() -> UiComponentWalker.flatten(graphView).stream()
 				.anyMatch(c -> c instanceof AbstractButton b && b.isShowing() && UsabilityStrings.text("ccpm.configure").equals(b.getText())));
-			boolean noPlanStillShowing = onEdt(() -> hasLabel(graphView, UsabilityStrings.text("ccpm.noAppliedPlan")));
+			boolean noPlanStillShowing = onEdt(() -> showsText(graphView, UsabilityStrings.text("ccpm.noAppliedPlan")));
 			boolean graphExists = onEdt(() -> visible(graphView, CriticalChainGraphPanel.class) != null);
 			assertAll(
 				() -> assertFalse(offeredApply, "zero entered tasks must not offer Apply"),
@@ -177,9 +179,21 @@ class NewProjectCcpmGuiAcceptanceTest {
 		return MenuDefinitionSupport.menuBundle(Locale.getDefault()).getString(id);
 	}
 
-	private static boolean hasLabel(Component root, String label) {
-		return UiComponentWalker.flatten(root).stream()
-			.anyMatch(c -> c instanceof JLabel l && l.isShowing() && label.equals(l.getText()));
+	/** Whether the words are on screen in full: in a label, or in the text that wraps under the CCPM settings (#3238). */
+	private static boolean showsText(Component root, String text) {
+		return UiComponentWalker.flatten(root).stream().filter(Component::isShowing).anyMatch(c -> {
+			if (c instanceof JLabel label) return text.equals(label.getText());
+			return c instanceof JTextArea area && !area.isEditable() && text.equals(area.getText()) && lastLineShows(area);
+		});
+	}
+
+	private static boolean lastLineShows(JTextArea area) {
+		try {
+			Rectangle end = area.modelToView2D(area.getDocument().getLength()).getBounds();
+			return area.getVisibleRect().contains(new Rectangle(0, end.y, area.getWidth(), end.height));
+		} catch (BadLocationException impossible) {
+			throw new AssertionError(impossible);
+		}
 	}
 
 	private static Component named(Component root, String name) {
