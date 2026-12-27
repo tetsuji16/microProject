@@ -156,14 +156,17 @@ When you are asked to "build and run" or to validate a UI fix, use the installed
 ```powershell
 # CANDIDATE_SHA: 候補作成記録の40桁Git SHA。このSHAが現在のcheckoutであることも検査する。
 # DISTRIBUTION_MSI_SHA256: 同じ記録から独立に取得した64桁の期待値。
+# DISTRIBUTION_ZIP_SHA256: 同じ記録から取得した、ポータブルZIPの64桁の期待値。
 # DISTRIBUTION_MSI_PATH / CANDIDATE_ZIP_PATH / CANDIDATE_UI_JAR_PATH: 用意した実ファイル。
 $evidence = Join-Path $env:RUNNER_TEMP ('distribution-evidence-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
 .\.github\scripts\test-windows-candidate-packages.ps1 `
   -DistributionMsiPath $env:DISTRIBUTION_MSI_PATH -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256 `
-  -ZipPath $env:CANDIDATE_ZIP_PATH -ExpectedUiJar $env:CANDIDATE_UI_JAR_PATH -EvidenceDirectory $evidence
+  -ZipPath $env:CANDIDATE_ZIP_PATH -ExpectedZipSha256 $env:DISTRIBUTION_ZIP_SHA256 `
+  -RequireCanonicalAutoRecovery -RequireBackwardPlan `
+  -ExpectedUiJar $env:CANDIDATE_UI_JAR_PATH -EvidenceDirectory $evidence
 ```
 
-`msi-identity.json` の `mode=Distribution`・`comparison=matched` は **MSIのバイト一致だけ** を示します。アプリの合格ではありません。現行MPOについては `journey-new-first.json` と `journey-new-second.json` の期待値比較・成功、および `journey-new-restart.json` の終了・別プロセス再起動の証跡を確認します。配布モードと再ビルドの両方で、旧MPOの隔離コピーと新規作成の両ケースを必ず実行します。旧MPOでは `journey-legacy-first.json` と `journey-legacy-second.json` の日程、CCPM、原本のSHA-256、別名保存先の再読込結果、および `journey-legacy-restart.json` のプロセス交代を確認します。いずれかが失敗した場合は公開できません。最後にポータブルZIPの起動結果、後片付け、スクリプト全体の終了結果も区別して確認してください。
+`msi-identity.json` の `mode=Distribution`・`comparison=matched` は **MSIのバイト一致だけ** を示します。アプリの合格ではありません。現行MPOについては `journey-new-first.json` と `journey-new-second.json` の期待値比較・成功、および `journey-new-restart.json` の終了・別プロセス再起動の証跡を確認します。配布モードと再ビルドの両方で、旧MPOの隔離コピーと新規作成の両ケースを必ず実行します。旧MPOでは `journey-legacy-first.json` と `journey-legacy-second.json` の日程、CCPM、原本のSHA-256、別名保存先の再読込結果、および `journey-legacy-restart.json` のプロセス交代を確認します。上の2つの指定で、自動回復の後の保存（`journey-canonical2719-*.json`）と、逆算の計画（`journey-backward-*.json`、[確認内容](windows-installed-backward-audit.md)）も実行します。安定版の Release ワークフローも同じ指定です。いずれかが失敗した場合は公開できません。最後にポータブルZIPの起動結果、後片付け、スクリプト全体の終了結果も区別して確認してください。
 
 各ケースで保存直後と再読込後の `meta.xml` と `META-INF/manifest.xml` の両方を固定の現行形式（2.0）と照合します。再起動後は新たな基準を採らず、最初の保存で記録したSHA-256と、開く前・後のファイルを比較します。

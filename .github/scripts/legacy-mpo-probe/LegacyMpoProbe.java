@@ -522,7 +522,8 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 					int x = (int) Math.round(((Number) call(coord, "toX", (start + end) / 2d)).doubleValue());
 					Object ui = call(gantt, "getUI");
 					double barY = ((Number) call(ui, "getBarY", row)).doubleValue();
-					double offset = ((Number) call(node, "getGanttShapeOffset")).doubleValue();
+					Object shape = call(call(ui, "getGanttRenderer"), "barShapeFor", node);
+					double offset = ((Number) call(shape, "offset")).doubleValue();
 					int height = Math.max(4, ((Number) call(gantt, "getRowHeight")).intValue());
 					Rectangle visible = ((javax.swing.JComponent) gantt).getVisibleRect();
 					int baseY = (int) Math.ceil(barY + offset) + 1;
@@ -674,7 +675,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			result.put("schedule", tasks);
 			result.put("calculationState", call(call(project, "getSchedulingAlgorithm"), "getCalculationStateCount"));
 			if (exportStandardMspdi) {
-				// The plain serializer on the document this process loaded, never the MPO writer.
+				// The serializer that Save As XML uses, called on the document this process loaded; not the MPO writer.
 				Object serializer = Class.forName("com.microproject.exchange.serialize.MSPDISerializer", true,
 					project.getClass().getClassLoader()).getConstructor().newInstance();
 				var bytes = new java.io.ByteArrayOutputStream();

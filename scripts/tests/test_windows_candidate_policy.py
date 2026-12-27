@@ -111,6 +111,32 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
                          [("08", "10"), ("10", "12"), ("08", "10")])
         self.assertIn("$BackwardCalculatedFinish = '2030-06-17T12:00:00'", expected)
 
+    def test_probe_calls_only_methods_and_fields_the_application_still_has(self):
+        # The probe reaches the installed application by reflection, so the compiler cannot
+        # notice a renamed method. Without this, only a Windows release run would.
+        probe = (ROOT / ".github/scripts/legacy-mpo-probe/LegacyMpoProbe.java").read_text(encoding="utf-8")
+        body = re.sub(r"//[^\n]*", "", probe)
+        names = set()
+        for start in re.finditer(r"\b(?:call|hasMethod|declaredField)\(", body):
+            # The first string literal at this call's own nesting depth is the member name.
+            depth, index = 1, start.end()
+            while index < len(body) and depth:
+                character = body[index]
+                if character == '"':
+                    end = body.index('"', index + 1)
+                    if depth == 1:
+                        names.add(body[index + 1:end])
+                        break
+                    index = end
+                depth += {"(": 1, ")": -1}.get(character, 0)
+                index += 1
+        self.assertGreater(len(names), 40)
+        sources = "\n".join(path.read_text(encoding="utf-8", errors="replace")
+                            for path in sorted((ROOT / "modules").glob("*/src/main/java/**/*.java")))
+        declared = set(re.findall(r"\b\w+\b", sources))
+        jdk = {"getUI"}
+        self.assertEqual([], sorted(names - declared - jdk))
+
     def test_restart_uses_the_first_process_receipt_before_open_and_after_reopen(self):
         journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
         self.assertIn("$journeyArguments.FirstSavedSha256 = $record.details.savedSha256", self.smoke)

@@ -443,8 +443,9 @@ function Read-BackwardStage([string] $Path, [string] $Stage, [string] $FinishDay
   return $info
 }
 
-# Standard Microsoft Project XML has no backward finish input: its header holds the
-# calculated finish, unlike the MPO header that Test-BackwardArchive reads.
+# Runs the installed application's standard XML serializer on the open document, not the
+# Save As dialog. microProject writes the calculated finish into this header, unlike the
+# MPO header that Test-BackwardArchive reads.
 function Test-BackwardStandardMspdi([string] $Path) {
   $standard = Send-ProbeCommand @('backward-standard-mspdi') 90
   $sheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90

@@ -39,15 +39,16 @@ close and reopen using the same installed executable and a new process. The
 source archive must stay byte-identical; compare the edited copy's hash before
 and after reopen and recalculation too.
 
-The reopened process then writes the same document as standard Microsoft Project
-XML (MSPDI). That format has no backward finish input, so its header must hold the
-finish calculated from the start, 2030-06-17 12:00, and the backward flag. Last, the
+The reopened process then runs the application's standard Microsoft Project XML
+(MSPDI) serializer on the same document, without going through Save As. microProject
+currently writes the finish calculated from the start into that header, so the check
+expects 2030-06-17 12:00 and the backward flag. Last, the
 Project Information checkbox is clicked to schedule from the start: the three tasks
 keep their "start no later than" dates and move to June 17 (the second after the
 first, 10:00–12:00). That plan is saved to a third file, and both backward files must
 stay byte-identical. The expected values are in `installed-journey-expectations.ps1`.
-v0.1.0.1368 and earlier show the second task's finish as 13:00, the end of the lunch
-break, because of a bug that was fixed later (#3174).
+v0.1.0.1368 shows the second task's finish as 13:00, the end of the lunch break,
+because of a bug that was fixed later (#3174).
 
 Evidence: exact package hashes, version, source SHA, installed executable,
 before/after PIDs, both stage receipts and the exported XML. This case is separate
