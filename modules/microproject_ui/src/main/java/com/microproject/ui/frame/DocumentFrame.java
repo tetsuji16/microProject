@@ -183,6 +183,23 @@ public class DocumentFrame extends NamedFrame implements
 		return informationPane == null || informationPane.finish();
 	}
 
+	/**
+	 * Asks about input that is not in the project yet and would be lost with this document. When the document may
+	 * close, {@link #dropDrafts()} has to follow; until then a refusal elsewhere still leaves the form as it was.
+	 */
+	boolean mayCloseWithDrafts() {
+		return finishInformationEdit() && viewHost.mayCloseWithTaskFormDraft();
+	}
+
+	void dropDrafts() {
+		viewHost.resetTaskFormDraft();
+	}
+
+	/** Whether a pane beside the sheets holds input that is not in the project yet. */
+	boolean hasDraft() {
+		return hasInformationDraft() || viewHost.draftedTaskForm() != null;
+	}
+
 	boolean hasInformationDraft() {
 		return informationPane != null && informationPane.dirty();
 	}
