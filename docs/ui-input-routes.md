@@ -36,8 +36,8 @@ Paths are relative to
 | Spreadsheet row header | `view/spreadsheet/common/SpreadSheetRowHeader.java` | one `MouseInputAdapter`, installed once behind `mouseHandlersInstalled` for the life of the sheet | row selection, `TaskHierarchyEditIntent` row move, task popup |
 | Spreadsheet column header | `view/spreadsheet/selection/event/HeaderMouseListener.java` | `mouseClicked` / `mousePressed` / `mouseReleased` | `handleHeaderClick` (sort — only the resource sheet installs a handler, via `ResourceView.sortByViewColumn`; the task sheet falls through), `selectColumnAndAllRows`, `SpreadSheetColumnMenu` |
 | Column width gesture | `view/spreadsheet/SpreadSheet.java` (`columnResizeTracker`) | `mousePressed` / `mouseReleased` on the header | `SpreadSheetColumnModel.markWidthManuallyAdjusted` |
-| Spreadsheet corner (select-all) | `view/spreadsheet/common/SpreadSheetCorner.java` | one `MouseAdapter` | `selectEntireSpreadsheet`, `SpreadSheetColumnsPopupMenu` / `TimeSpreadSheetColumnsPopupMenu` |
-| Chart corner | `view/chart/ChartCorner.java` | one `MouseAdapter` | `TimeChartPanel.getPopupMenu` |
+| Spreadsheet corner (select-all) | `view/spreadsheet/common/SpreadSheetCorner.java` | one `MouseAdapter` installed by `view/spreadsheet/common/GradientCorner.java` | `selectEntireSpreadsheet`, `SpreadSheetColumnsPopupMenu` / `TimeSpreadSheetColumnsPopupMenu` |
+| Chart corner | `view/chart/ChartCorner.java` | one `MouseAdapter` installed by `view/spreadsheet/common/GradientCorner.java` | `TimeChartPanel.getPopupMenu` |
 | Gantt / graph | `view/graph/GraphInteractor.java` | `GraphInteractor` registers once; `dispose()` removes | `view/gantt/GanttInteractor.java` overrides only, it registers no listener of its own |
 
 Popup dispatch for all of the above goes through the shared
@@ -156,21 +156,28 @@ Deliberately still open, so it is not mistaken for finished:
 
 ## Production count record
 
-Measured with `git diff --numstat` against `master` for
-`modules/microproject_ui/src/main` in the two #414 pull requests:
+Count only #414 production Java changes. For each merge, compare its first
+parent to the merge with `git diff --numstat` under `modules/microproject_ui/src/main`.
+The test and documentation merges #1741, #1744 and #1778 contribute zero.
 
-| Item | Before | After |
-|---|---:|---:|
-| Production Java files touched | — | 2 (`ChartCorner`, `SpreadSheetCorner`) |
-| Production lines added / removed | — | +39 / −23 (net +16) |
-| Classes added / removed | — | 0 / 0 |
-| Mouse listeners registered by the corner surfaces | 2 | 2 (one adapter each, now routed through the shared controller) |
-| Ad-hoc popup gates (`isRightMouseButton`) on corner surfaces | 2 | 0 |
+| Change | Added | Removed | Net |
+|---|---:|---:|---:|
+| Corner popup handling (#1677, `e634b961d`) | 39 | 23 | +16 |
+| Dialog button lifecycle (#3438, `9bd8485d6`) | 20 | 23 | −3 |
+| Shared corner gesture handling against `44239fc78` | 31 | 79 | −48 |
+| Total | 90 | 125 | −35 |
 
-The net line count is positive because the corner popup body moved into one
-named method. #414's "more removed than added" criterion is not met by these
-two pull requests; it is evaluated once the remaining duplicates are gone.
+| Metric | Before #414 changes | At `44239fc78` | After |
+|---|---:|---:|---:|
+| Lines in the four files | 507 | 520 | 472 |
+| Named classes | 4 | 4 | 4 |
+| Anonymous corner mouse adapters | 2 | 2 | 1 |
+| Listener registration sites | 7 | 7 | 6 |
+| Runtime mouse listeners per interactive corner | 1 | 1 | 1 |
 
-A third pull request adds only test and documentation coverage (scale-end
-boundary, popup-surface route guard), so it does not change these numbers.
-
+The four files are `ChartCorner`, `SpreadSheetCorner`, `GradientCorner` and
+`PopupDialogSupport`. The first column subtracts the earlier #414 deltas from
+the base, excluding unrelated history. Count source lines including headers,
+named class declarations and calls matching `\badd\w*Listener\(`.
+Each interactive corner installs the shared handler once and owns its own
+press state. The passive corner in `ScaledScrollPane` installs nothing.

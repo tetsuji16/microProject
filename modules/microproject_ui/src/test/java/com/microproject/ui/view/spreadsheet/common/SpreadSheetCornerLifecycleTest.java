@@ -26,6 +26,9 @@ package com.microproject.ui.view.spreadsheet.common;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+
 import javax.swing.SwingUtilities;
 import javax.swing.DefaultListSelectionModel;
 import javax.swing.event.ListSelectionEvent;
@@ -35,6 +38,25 @@ import org.junit.jupiter.api.Test;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
 class SpreadSheetCornerLifecycleTest {
+	@Test
+	void cornerDispatchesOnePopupPerGestureAndOnlySelectsOnOrdinaryLeftPress() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var corner = new GradientCorner();
+			var actions = new ArrayList<String>();
+			corner.installCornerMouseActions(e -> actions.add("popup"), () -> actions.add("select"));
+			click(corner, MouseEvent.BUTTON1, true, false);
+			click(corner, MouseEvent.BUTTON3, false, true);
+			click(corner, MouseEvent.BUTTON3, true, true);
+			click(corner, MouseEvent.BUTTON1, false, false);
+			assertEquals(java.util.List.of("popup", "popup", "popup", "select"), actions);
+		});
+	}
+
+	private static void click(GradientCorner corner, int button, boolean press, boolean release) {
+		corner.dispatchEvent(new MouseEvent(corner, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, press, button));
+		corner.dispatchEvent(new MouseEvent(corner, MouseEvent.MOUSE_RELEASED, 0, 0, 1, 1, 1, release, button));
+	}
+
 	@Test
 	void cleanupRemovesCornerFromBothSelectionModels() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

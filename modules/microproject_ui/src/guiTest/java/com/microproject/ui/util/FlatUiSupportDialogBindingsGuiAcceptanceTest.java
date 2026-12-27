@@ -36,8 +36,12 @@ import com.microproject.ui.util.PopupDialogSupport;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.microproject.ui.testsupport.GuiJourney;
+import com.microproject.ui.testsupport.GuiJourney.InputMechanism;
+
 class FlatUiSupportDialogBindingsGuiAcceptanceTest {
 	@Test
+	@GuiJourney(InputMechanism.DIALOG_KEYS)
 	void enterActivatesTheDefaultButtonOnceAndEscapeDisposesTheDialog() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		Robot robot = new GuiRobot();

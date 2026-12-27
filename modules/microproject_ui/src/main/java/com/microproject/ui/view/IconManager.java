@@ -313,7 +313,7 @@ public class IconManager {
 			URL url = iconName == null ? null : getIconResource(iconName);
 			if (url == null)
 				return null;
-			Dimension logicalSize = getSvgLogicalSize(iconName, url);
+			Dimension logicalSize = logicalIconSize(key);
 			icon = createScalableIcon(url, logicalSize.width, logicalSize.height);
 			if (icon instanceof FlatSVGIcon svgIcon && isTreeExpanderKey(key))
 				svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(IconManager::treeExpanderInk));
@@ -353,30 +353,13 @@ public class IconManager {
 			source.getAlpha());
 	}
 
-	private static Dimension getSvgLogicalSize(String iconName, URL iconUrl) {
-		if (iconUrl.getPath() == null || !iconUrl.getPath().toLowerCase(Locale.ROOT).endsWith(".svg"))
-			return new Dimension(16, 16);
-
-		URL rasterUrl = getIconResourceWithExtension(iconName, null);
-		if (rasterUrl == null || rasterUrl.equals(iconUrl)
-				|| (rasterUrl.getPath() != null && rasterUrl.getPath().toLowerCase(Locale.ROOT).endsWith(".svg"))) {
-			rasterUrl = null;
-			for (String extension : new String[] {".png", ".gif", ".jpg", ".jpeg"}) {
-				URL candidate = getIconResourceWithExtension(iconName, extension);
-				if (candidate != null && !candidate.equals(iconUrl)) {
-					rasterUrl = candidate;
-					break;
-				}
-			}
-		}
-		if (rasterUrl != null) {
-			ImageIcon rasterFallback = new ImageIcon(rasterUrl);
-			int width = rasterFallback.getIconWidth();
-			int height = rasterFallback.getIconHeight();
-			if (width > 0 && height > 0 && width <= 16 && height <= 16)
-				return new Dimension(width, height);
-		}
-		return new Dimension(16, 16);
+	private static Dimension logicalIconSize(String key) {
+		int size = switch (key) {
+			case "spreadsheet.leaf.icon", "spreadsheet.emptyleaf.icon",
+					"spreadsheet.collapsed.icon", "spreadsheet.expanded.icon" -> 9;
+			default -> 16;
+		};
+		return new Dimension(size, size);
 	}
 	public static ImageIcon getRibbonIcon(String key) {
 		return getRibbonIcon(key,48,48);

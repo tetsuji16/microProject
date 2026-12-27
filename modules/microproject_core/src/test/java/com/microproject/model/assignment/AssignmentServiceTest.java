@@ -1417,6 +1417,29 @@ class AssignmentServiceTest {
 		assertNull(task.findAssignment(replacement));
 	}
 
+	@Test
+	void deletingLastAssignmentPreservesProgressAcrossUndoAndRedo() {
+		Project project = createProject();
+		NormalTask task = createTask(project);
+		long day = 8 * 3_600_000L;
+		task.setRawDuration(day);
+		ResourceImpl resource = project.getResourcePool().newResourceInstance();
+		AssignmentService service = AssignmentService.getInstance();
+		service.newAssignments(List.of(task), List.of(resource), 1d, 0L, this, true);
+		task.setPercentComplete(0.25d);
+		assertEquals(day, task.getWork(null));
+		assertEquals(0.25d, task.getPercentComplete(), 1e-9);
+		service.remove(task.findAssignment(resource), this, true);
+		for (int step = 0; step < 6; step++) {
+			if (step % 2 == 0) assertNull(task.findAssignment(resource));
+			else assertNotNull(task.findAssignment(resource));
+			assertEquals(day, task.getWork(null), "step " + step);
+			assertEquals(0.25d, task.getPercentComplete(), 1e-9, "step " + step);
+			if (step % 2 == 0) project.getUndoController().undo();
+			else if (step < 5) project.getUndoController().redo();
+		}
+	}
+
 	private Project createProject() {
 		DataFactoryUndoController undoController = new DataFactoryUndoController();
 		ResourcePool resourcePool = ResourcePool.createRourcePool("test", undoController);

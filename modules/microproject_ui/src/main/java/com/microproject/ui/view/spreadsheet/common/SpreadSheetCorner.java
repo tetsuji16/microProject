@@ -23,14 +23,11 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.common;
 
-import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-import javax.swing.SwingUtilities;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 
-import com.microproject.ui.input.PopupTriggerController;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.SpreadSheetColumnsPopupMenu;
 import com.microproject.ui.view.spreadsheet.selection.TimeSpreadSheetColumnsPopupMenu;
@@ -40,16 +37,9 @@ import com.microproject.i18n.Messages;
 import com.microproject.util.Environment;
 import com.microproject.ui.util.FlatUiSupport;
 
-/**
- *
- */
 public class SpreadSheetCorner extends GradientCorner implements ListSelectionListener {
 	protected CommonSpreadSheet spreadSheet;
-	/**
-	 *
-	 */
 	public SpreadSheetCorner(CommonSpreadSheet spreadSheet) {
-		super();
 		if (spreadSheet.isCanSelectFieldArray())
 			setToolTipText("dummy"); // needed so getToolTipText will be called
 		this.spreadSheet=spreadSheet;
@@ -59,31 +49,12 @@ public class SpreadSheetCorner extends GradientCorner implements ListSelectionLi
 		}
 
 		setBorder(FlatUiSupport.tableHeaderBorder());
-		addMouseListener(new MouseAdapter(){
-			private final PopupTriggerController popupTriggers = new PopupTriggerController();
-
-			public void mousePressed(MouseEvent e){
-				if (popupTriggers.mousePressed(e)) {
-					showColumnsPopup(e);
-				} else if (SwingUtilities.isLeftMouseButton(e)) {
-					spreadSheet.selectEntireSpreadsheet();
-					if (Environment.isMac()) setSelected(true);
-				}
-			}
-
-			public void mouseReleased(MouseEvent e){
-				if (popupTriggers.mouseReleased(e) == PopupTriggerController.ReleaseOutcome.SHOW)
-					showColumnsPopup(e);
-			}
+		installCornerMouseActions(this::showColumnsPopup, () -> {
+			spreadSheet.selectEntireSpreadsheet();
+			if (Environment.isMac()) setSelected(true);
 		});
 	}
 
-	/**
-	 * The corner is the select-all surface, so its popup is the whole-sheet column
-	 * format menu. Popup detection goes through the shared {@link PopupTriggerController}
-	 * rather than a right-button test, so press- and release-triggering platforms
-	 * (and Ctrl+click on macOS) reach the same single route exactly once.
-	 */
 	private void showColumnsPopup(MouseEvent e) {
 		if (spreadSheet.getSpreadSheetCategory() == null || !spreadSheet.isCanSelectFieldArray())
 			return;
@@ -113,14 +84,6 @@ public class SpreadSheetCorner extends GradientCorner implements ListSelectionLi
 			&& spreadSheet.getSelectedRowCount() == spreadSheet.getRowCount();
 		boolean allColumnsSelected = spreadSheet.getColumnCount() > 0
 			&& spreadSheet.getSelectedColumnCount() == spreadSheet.getColumnCount();
-		boolean fullySelected = allRowsSelected && allColumnsSelected;
-		if (Environment.isMac()) {
-			if (selected != fullySelected)
-				setSelected(fullySelected);
-		} else {
-			setSelected(fullySelected);
-		}
+		setSelected(allRowsSelected && allColumnsSelected);
 	}
-
-
 }

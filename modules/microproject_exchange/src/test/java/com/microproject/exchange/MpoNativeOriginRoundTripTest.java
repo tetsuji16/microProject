@@ -416,6 +416,53 @@ class MpoNativeOriginRoundTripTest {
     return MpoNativeOrigin.rawBoundary(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
   }
 
+	@Test void constrainedProjectRejectsStaleStart() throws Exception {
+		checkUnmarkedSave(false, true);
+	}
+
+	@Test void largeProjectRejectsStaleStart() throws Exception {
+		checkUnmarkedSave(true, true);
+	}
+
+	@Test void reenteringSameUnmarkedStartStillMergesIndependentEdits() throws Exception {
+		checkUnmarkedSave(false, false);
+	}
+
+	private void checkUnmarkedSave(boolean large, boolean move) throws Exception {
+		Path file = dir.resolve("unmarked.mpo");
+		var seed = create(3600000L);
+		if (large) seed.findByUniqueId(940003).setNotes("x".repeat(1024 * 1024));
+		else seed.findByUniqueId(940003).setScheduleConstraint(
+			com.microproject.schedule.ConstraintType.Kind.SNET, T + 2 * 86400000L);
+		seed.recalculate();
+		write(seed, file);
+		var local = open(file);
+		var remote = open(file);
+		assertNull(local.getNativeScheduleInput());
+		long start = move ? T + 86400000L : T;
+		remote.setStartDate(start);
+		remote.recalculate();
+		remote.findByUniqueId(940003).setName("Remote");
+		write(remote, file);
+		try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+			assertNull(zip.getEntry(MpoNativeOrigin.ENTRY));
+			if (large) assertTrue(zip.getEntry("content.xml").getSize() > 1024 * 1024);
+		}
+		local.findByUniqueId(940001).setName("Local");
+		if (move) {
+			byte[] before = Files.readAllBytes(file);
+			var conflict = assertThrows(MpoConflictRecoveryException.class, () -> write(local, file));
+			assertArrayEquals(before, Files.readAllBytes(file));
+			assertEquals("Local", open(conflict.recoveryCopy()).findByUniqueId(940001).getName());
+		} else {
+			write(local, file);
+			assertEquals("Local", open(file).findByUniqueId(940001).getName());
+		}
+		var saved = open(file);
+		assertEquals(start, saved.getStart());
+		assertEquals("Remote", saved.findByUniqueId(940003).getName());
+	}
+
   @Test void firstNegativeLeadCannotReplaceAnotherEditorsNewUnmarkedStart() throws Exception {
     var file=dir.resolve("old.mpo");var marked=dir.resolve("marked.mpo");write(create(3600000L),marked);stripOrigin(marked,file);
     var local=open(file); var remote=open(file);
