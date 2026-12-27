@@ -164,11 +164,12 @@ public class FieldVerifier extends InputVerifier {
 				&& field.getValue(objectRef, context) == null)
 			return true;
 		
+		// The shown text can read as another value than the one it stands for, such as "33%" for a third.
+		if ((component instanceof JSpinner || component instanceof ExtDateField) && !hasUnappliedText(c)) return true;
+
 		// avoid validating unchanged controls
 		if (newValue == value || (newValue != null && newValue.equals(value))) { //unchanged
 			if (component instanceof JSpinner || component instanceof ExtDateField) { // if a spinner, check for modified text
-				// Reading the shown text back gives another value, such as "0%" for 0.0, which would post an edit.
-				if (!hasUnappliedText(c)) return true;
 				String text = ((JTextField)c).getText();
 				try {
 					if (component instanceof ExtDateField) {

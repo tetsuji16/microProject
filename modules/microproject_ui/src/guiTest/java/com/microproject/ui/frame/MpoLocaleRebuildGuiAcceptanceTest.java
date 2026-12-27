@@ -626,6 +626,11 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Project project = loaded(file);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
+		// Shown as 33%, which reads back as another value.
+		double third = onEdt(() -> {
+			firstTask(project).setPercentComplete(1D / 3);
+			return firstTask(project).getPercentComplete();
+		});
 		for (int round = 0; round < 2; round++) {
 			TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
 				() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
@@ -644,6 +649,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			TestAwait.awaitTrue(() -> onEdt(() -> !dialog.isShowing()), Duration.ofSeconds(10), "Escape to close the dialog");
 		}
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()));
+		assertEquals(third, onEdt(() -> firstTask(project).getPercentComplete()));
 	}
 
 	/** Dates and numbers are held as values by their controls, so typing in them is found by comparing what they show. */
@@ -681,19 +687,13 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		openInformation(TaskInformationDialog.class,
 			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
 		openInformation(ProjectInformationDialog.class, () -> window.getGraphicManager().doProjectInformationDialog());
-		SwingUtilities.invokeAndWait(() -> {
-			DocumentFrame frame = window.getGraphicManager().getFrameForProject(project);
-			frame.activateView(MenuActionConstants.ACTION_RESOURCES);
-			frame.getActiveSpreadSheet().changeSelection(0, 1, false, false);
-		});
-		openInformation(ResourceInformationDialog.class, () -> window.getGraphicManager().doInformationDialog(false));
+		// Not through the Resource Sheet, which cannot open once another language was used (#3550).
+		openInformation(ResourceInformationDialog.class, () -> window.getGraphicManager().executeInformation(
+			InformationSelectionResolver.InformationTarget.resource(project.getResourcePool().getResourceList().getFirst()), false));
 		assertEquals(3, onEdt(() -> informationDialogs().size()));
 		assertEquals(List.of(), onEdt(() -> informationDialogs().stream().flatMap(dialog -> descendants(dialog).stream())
 			.filter(c -> c instanceof javax.swing.JComponent input && input.getInputVerifier() instanceof FieldVerifier verifier
 				&& verifier.hasUnappliedText(input)).map(Object::toString).toList()), "an untouched field counts as input");
-		// A language change on the Resource Sheet itself fails at times, which #3550 follows up.
-		SwingUtilities.invokeAndWait(() -> window.getGraphicManager().getFrameForProject(project)
-			.activateView(MenuActionConstants.ACTION_GANTT));
 
 		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
 		assertNoQuestion();

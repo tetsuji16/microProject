@@ -161,8 +161,9 @@ public class UndoController extends UndoManager implements EditListener{
 			if (open && currentDialogEditSource() == source) recorded.add(edit);
 		}
 
+		/** Whether an edit of the session is in effect; one that the user took back with Undo is not. */
 		public synchronized boolean hasEdits() {
-			return !recorded.isEmpty();
+			return recorded.stream().anyMatch(UndoableEdit::canUndo);
 		}
 
         /** Settle a private batch as one history step and enroll that step, not its provisional
@@ -209,18 +210,24 @@ public class UndoController extends UndoManager implements EditListener{
 		 */
 		public boolean rollback() {
 			List<UndoableEdit> mine = close();
-			int undone = 0;
-			for (int i = mine.size() - 1; i >= 0; i--) {
-				if (editToBeUndone() != mine.get(i) || !canUndo()) break;
+			boolean complete = true;
+			for (UndoableEdit edit : mine.reversed()) {
+				if (!edit.canUndo()) continue; // the user took it back already
+				complete = editToBeUndone() == edit && UndoController.this.canUndo();
+				if (!complete) break;
 				UndoController.this.undo();
-				undone++;
 			}
 			synchronized (UndoController.this) {
 				// the undone session edits are no longer redoable
-				if (undone > 0 && canRedo())
-					trimEdits(edits.size() - undone, edits.size() - 1);
+				for (int i = 0; i < edits.size(); i++) {
+					UndoableEdit edit = edits.get(i);
+					if (!edit.canUndo() && mine.stream().anyMatch(own -> own == edit)) {
+						trimEdits(i, edits.size() - 1);
+						break;
+					}
+				}
 			}
-			return undone == mine.size();
+			return complete;
 		}
 
 		private synchronized List<UndoableEdit> close() {

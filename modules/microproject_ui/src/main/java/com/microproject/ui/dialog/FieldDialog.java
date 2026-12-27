@@ -157,6 +157,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 			session.commit();
 		} catch (RuntimeException failure) {
 			logger.log(java.util.logging.Level.WARNING, "Could not finish the dialog edit session", failure);
+			return accept;
 		}
 		return true;
 	}

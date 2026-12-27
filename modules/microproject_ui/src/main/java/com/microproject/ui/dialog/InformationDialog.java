@@ -232,7 +232,9 @@ public abstract class InformationDialog extends FieldDialog {
     public boolean discardInput() {
         settleTyping(false);
         pendingFields.clear();
-        return endEditSession(false);
+        boolean complete = endEditSession(false);
+        updateAll(); // typed text must not go in once the focus moves
+        return complete;
     }
 
     /** Closes the dialog as OK or Cancel does. @return false when OK refused the input and the dialog stays open */
