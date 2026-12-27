@@ -46,7 +46,7 @@ final class MpoTaskExtensionsJson {
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
 			tools.jackson.databind.node.ArrayNode tasks = root.putArray("tasks");
-			for (java.util.Iterator<?> it = project.getTaskOutlineIterator(); it.hasNext();) {
+			for (java.util.Iterator<?> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
 				Task task = (Task) it.next();
 				NormalTask normalTask = task instanceof NormalTask normal ? normal : null;
 				Task.LevelingManualDateState manualDates = task.getLevelingManualDateState();
@@ -179,7 +179,7 @@ final class MpoTaskExtensionsJson {
 
 	static byte[] taskMarkedJson(Project project, String taskIdentities) throws IOException {
 		boolean hasMarkedTask = false;
-		for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+		for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext();) {
 			if (((Task) iterator.next()).isMarked()) {
 				hasMarkedTask = true;
 				break;
@@ -202,7 +202,7 @@ final class MpoTaskExtensionsJson {
 	 */
 	static byte[] taskExactValuesJson(Project project, String taskIdentities) throws IOException {
 		boolean any = false;
-		for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext() && !any;)
+		for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext() && !any;)
 			any = !isDefaultExactValues((Task) iterator.next());
 		if (!any) return null;
 		return perTaskOptionsJson(project, taskIdentities, "exact task values", "exact task values",
@@ -495,7 +495,7 @@ final class MpoTaskExtensionsJson {
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 1);
 			var tasks = root.putArray("tasks");
-			for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+			for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext();) {
 				Task task = (Task) iterator.next();
 				if (isDefault.test(task)) continue;
 				JsonNode serializedUid = identities.path(String.valueOf(task.getUniqueId()));
@@ -535,7 +535,7 @@ final class MpoTaskExtensionsJson {
 
 	/** Older MPO snapshots predate these task flags; use the documented Yes defaults. */
 	static void resetLegacyTaskLevelingDefaults(Project project) {
-		for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+		for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext();) {
 			Task task = (Task) iterator.next();
 			task.setLevelingCanSplit(!task.isRecurringTask());
 			task.setLevelAssignments(true);
@@ -644,7 +644,7 @@ final class MpoTaskExtensionsJson {
 			ObjectNode root = JSON.createObjectNode();
 			root.put("version", 2);
 			var assignments = root.putArray("assignments");
-			for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+			for (java.util.Iterator<?> tasks = MpoSidecarJson.writtenOutline(project); tasks.hasNext();) {
 				Task task = (Task) tasks.next();
 				if (!(task instanceof NormalTask normalTask)) continue;
 				for (Object value : normalTask.getAssignments()) {
@@ -731,7 +731,7 @@ final class MpoTaskExtensionsJson {
 	/** One pass over the outline, for callers that would otherwise search it per assignment. */
 	private static java.util.Map<Long, Assignment> assignmentsByUniqueId(Project project) {
 		java.util.Map<Long, Assignment> result = new java.util.HashMap<>();
-		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+		for (java.util.Iterator<?> tasks = MpoSidecarJson.writtenOutline(project); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask normalTask)) continue;
 			for (Object value : normalTask.getAssignments()) {
 				Assignment assignment = (Assignment) value;

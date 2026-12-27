@@ -742,6 +742,110 @@ class MpoFileImporterTest {
 	private static final long HOST_START = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
 
 	/** Another project whose only task runs a week after the host starts, saved to {@code file}. */
+	/** Issue #3566: the rows of an opened subproject are not written to content.xml of the master, so they may not
+	 * take the task identities of the rows below the subproject. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "false,false,false", "false,false,true", "true,false,true", "false,true,false",
+		"false,true,true", "true,true,true" })
+	void savingWithAnOpenedSubprojectKeepsTheRowsBelowIt(boolean sameUids, boolean sharedPool, boolean decorated,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		Object previousFactory = singleton.get(null);
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+			Project child = projectForRoundTrip();
+			child.setUniqueId(4201L);
+			child.setStartDate(HOST_START);
+			NormalTask childFirst = (NormalTask) firstTask(child);
+			childFirst.setName("Child first");
+			childFirst.setUniqueId(101);
+			NormalTask childSecond = (NormalTask) child.createScriptedTask();
+			childSecond.setName("Child second");
+			childSecond.setUniqueId(102);
+			childSecond.setMarked(true);
+			DependencyService.getInstance().newDependency(childFirst, childSecond, DependencyType.Kind.SS, 0L, this);
+			child.recalculate();
+			Path childFile = dir.resolve("child.mpo");
+			child.setFileName(childFile.toString());
+			saveExternalModel(child, childFile);
+			factory.addProject(child, false, false);
+
+			Project master = projectForRoundTrip();
+			master.setUniqueId(888L);
+			master.setStartDate(HOST_START);
+			master.setMaster(true);
+			master.setFileName(dir.resolve("master.mpo").toString());
+			factory.addProject(master, false, false);
+			firstTask(master).setName("Above");
+			firstTask(master).setUniqueId(100);
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			reference.setSubprojectFile(childFile.toString());
+			master.connectTask(reference);
+			var referenceNode = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, referenceNode);
+			NormalTask one = (NormalTask) master.createScriptedTask();
+			one.setName("Below one");
+			one.setUniqueId(sameUids ? 101 : 201);
+			one.setDuration(2 * day);
+			NormalTask two = (NormalTask) master.createScriptedTask();
+			two.setName("Below two");
+			two.setUniqueId(sameUids ? 102 : 202);
+			two.setDuration(3 * day);
+			two.setMarked(decorated);
+			two.setFontBold(decorated);
+			DependencyService.getInstance().newDependency(one, two, DependencyType.Kind.FS, 0L, this);
+			var split = java.util.List.of(new TaskSplitInterval(14_400_000L, 18_000_000L));
+			if (decorated) two.restoreTaskSplitIntervals(this, split);
+			if (sharedPool) {
+				Path poolFile = dir.resolve("pool.mpo");
+				saveExternalModel(projectForRoundTrip(), poolFile);
+				master.setSharedResourcePoolFile(poolFile.toString());
+			}
+			master.recalculate();
+
+			Path closed = dir.resolve("closed.mpo");
+			saveExternalModel(master, closed);
+			var expected = ownRows(load(closed.toFile()));
+			assertSame(child, factory.openSubproject(master, referenceNode, false));
+			assertTrue(childFirst.isInSubproject() || firstTask(child).isInSubproject());
+			Path opened = dir.resolve("opened.mpo");
+			saveExternalModel(master, opened);
+			Project reopened = load(opened.toFile());
+			assertEquals(expected, ownRows(reopened));
+			Task belowTwo = findByName(reopened, "Below two");
+			assertEquals(decorated, belowTwo.isMarked());
+			assertEquals(decorated, belowTwo.isFontBold());
+			assertEquals(decorated ? split : java.util.List.of(), ((NormalTask) belowTwo).getTaskSplitIntervals());
+			assertEquals(1, belowTwo.getPredecessorList().size());
+			assertFalse(findByName(reopened, "Below one").isMarked());
+			assertEquals(0, findByName(reopened, "Below one").getPredecessorList().size());
+
+			// The opened child saves its own rows, not those of the master around it.
+			Path childCopy = dir.resolve("child copy.mpo");
+			saveExternalModel(child, childCopy);
+			Project savedChild = load(childCopy.toFile());
+			assertEquals(java.util.List.of("Child first", "Child second"),
+				savedChild.getTaskList().stream().map(Task::getName).toList());
+			assertTrue(findByName(savedChild, "Child second").isMarked());
+			assertEquals(1, findByName(savedChild, "Child second").getPredecessorList().size());
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	private static java.util.List<String> ownRows(Project project) {
+		var rows = new java.util.ArrayList<String>();
+		project.getTaskOutlineIterator().forEachRemaining(task -> {
+			if (!task.isInSubproject() && !(task instanceof DefaultSubProj))
+				rows.add(task.getName() + " " + task.getStart() + ".." + task.getEnd() + " " + task.isMarked());
+		});
+		return rows;
+	}
+
 	private static Project externalPeer(Path file) throws Exception {
 		Project peer = projectForRoundTrip();
 		peer.setUniqueId(321);
