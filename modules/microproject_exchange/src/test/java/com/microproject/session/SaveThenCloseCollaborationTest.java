@@ -473,8 +473,8 @@ class SaveThenCloseCollaborationTest {
 		var factory = ProjectFactory.createInstance();
 		singleton.set(null, factory); // a reference finds its child through the application's factory
 		try {
-			Project first = openedChild(factory, "first", takenName);
-			Project second = openedChild(factory, "second", takenName);
+			Project first = openedChild(factory, "first", takenName, 42301L);
+			Project second = openedChild(factory, "second", takenName, 42302L);
 			Project master = namedLocalProject("Master");
 			Path masterFile = folder.resolve("master.mpo");
 			master.setFileName(masterFile.toString());
@@ -524,8 +524,9 @@ class SaveThenCloseCollaborationTest {
 		}
 	}
 
-	private Project openedChild(ProjectFactory factory, String folderName, String name) throws Exception {
+	private Project openedChild(ProjectFactory factory, String folderName, String name, long id) throws Exception {
 		Project child = namedLocalProject(name);
+		child.setUniqueId(id); // a reference refuses the negative ids that a fixture can get after an import
 		child.initialize(false, false);
 		child.createScriptedTask().setName(folderName);
 		save(child, Files.createDirectory(folder.resolve(folderName)).resolve(name + ".mpo"));
