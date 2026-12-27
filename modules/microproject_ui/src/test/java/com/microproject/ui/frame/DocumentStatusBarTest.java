@@ -198,6 +198,25 @@ class DocumentStatusBarTest {
 	}
 
 	@Test
+	void aSlightlyNarrowRowClosesItsGapsBeforeCuttingTheTaskGuide() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			DocumentStatusBar bar = new DocumentStatusBar();
+			JLabel guide = (JLabel) bar.items().getComponent(4);
+			guide.setVisible(true);
+			int full = bar.items().getPreferredSize().width;
+			bar.items().setSize(full, 30);
+			bar.items().doLayout();
+			int firstX = bar.items().getComponent(1).getX();
+			// The narrow window of #3534 is some ten pixels short.
+			bar.items().setSize(full - 20, 30);
+			bar.items().doLayout();
+			assertEquals(guide.getPreferredSize().width, guide.getWidth());
+			assertEquals(firstX, bar.items().getComponent(1).getX());
+			assertTrue(guide.getX() + guide.getWidth() <= bar.items().getWidth());
+		});
+	}
+
+	@Test
 	void taskCellExtensionPreservesTheDocumentNoticeAndItsPosition() throws Exception {
 		javax.swing.SwingUtilities.invokeAndWait(() -> {
 			DocumentStatusBar bar = new DocumentStatusBar();

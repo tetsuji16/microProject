@@ -400,7 +400,14 @@ class TaskDateDependencyGuiAcceptanceTest {
 			case "CLICK_OTHER" -> clickCell(robot, sheet, fixture.otherRow, otherColumn);
 			default -> throw new AssertionError(commit);
 		}
-		GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "date edit did not finish");
+		if ("TAB".equals(commit)) {
+			// Tab commits and goes on editing the next editable cell (#3370).
+			GuiAcceptanceSupport.await(() -> sheet.isEditing() && (sheet.getEditingRow() > fixture.targetRow
+					|| sheet.getEditingRow() == fixture.targetRow && sheet.getEditingColumn() > column),
+				"Tab did not commit the date and move to the next cell");
+		} else {
+			GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "date edit did not finish");
+		}
 		robot.waitForIdle();
 		SwingUtilities.invokeAndWait(() -> { });
 		long stored = start ? fixture.target.getStart() : fixture.target.getEnd();
