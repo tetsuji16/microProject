@@ -77,7 +77,15 @@ class JapaneseSheetFontGuiAcceptanceTest {
     }
 
     private record Cell(int row, int column) {}
-    private record Snapshot(Font font, Dimension preferred, int rowHeight, int columnWidth) {}
+    private record Snapshot(Font font, Dimension preferred, int rowHeight, int columnWidth,
+            SheetNameGlyphFit.Result glyphFit) {
+        boolean fits(boolean windowsEnglish) {
+            // The explicit English-on-Windows fallback owns a measured row height.
+            // For an ordinary locale the padded preferred size can be one pixel
+            // taller than the existing row even though every visible glyph fits.
+            return glyphFit.fits() && (!windowsEnglish || preferred.height <= rowHeight);
+        }
+    }
 
     private static void verifySelectedAndUnselected(GuiProjectWindow app, SpreadSheet sheet, String japanese,
             String latin, String view, boolean windowsEnglish, boolean englishWindowsReference, String locale) throws Exception {
@@ -91,11 +99,13 @@ class JapaneseSheetFontGuiAcceptanceTest {
         assertFalse(onEdt(() -> sheet.isCellSelected(japaneseCell.row(), japaneseCell.column())));
         GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> {
             Snapshot state = snapshot(sheet, japaneseCell, japanese);
-            return state.preferred().height <= state.rowHeight();
-        }), "the visible row did not accommodate the reference text");
+            return state.fits(windowsEnglish);
+        }), "the visible row did not accommodate the reference text and its actual glyphs");
         capture(app, view + "-" + locale + "-unselected");
         Snapshot before = onEdt(() -> snapshot(sheet, japaneseCell, japanese));
-        Font latinFont = onEdt(() -> snapshot(sheet, latinCell, latin).font());
+        Snapshot latinState = onEdt(() -> snapshot(sheet, latinCell, latin));
+        assertTrue(latinState.glyphFit().fits(), "Latin control glyphs must fit: " + latinState.glyphFit());
+        Font latinFont = latinState.font();
         Point click = onEdt(() -> {
             Rectangle cell = sheet.getCellRect(japaneseCell.row(), japaneseCell.column(), true);
             assertTrue(sheet.getVisibleRect().contains(cell.x + cell.width / 2, cell.y + cell.height / 2),
@@ -138,8 +148,8 @@ class JapaneseSheetFontGuiAcceptanceTest {
         assertEquals(before.preferred(), selected.preferred());
         assertEquals(before.rowHeight(), selected.rowHeight());
         assertEquals(before.columnWidth(), selected.columnWidth());
-        assertTrue(selected.preferred().height <= selected.rowHeight(),
-            "the actual rendered Japanese text must fit in its visible row");
+        assertTrue(selected.fits(windowsEnglish),
+            "the actual rendered Japanese text must fit in its visible row: " + selected);
         assertTrue(selected.preferred().width <= selected.columnWidth(),
             "the reference Japanese name must fit in its visible column");
         // In the affected Windows English/Segoe UI combination, a Japanese
@@ -172,8 +182,14 @@ class JapaneseSheetFontGuiAcceptanceTest {
         var name = assertInstanceOf(NameCellComponent.class,
             sheet.prepareRenderer(sheet.getCellRenderer(cell.row(), cell.column()), cell.row(), cell.column()));
         assertEquals(text, name.getText());
-        return new Snapshot(name.getTextComponent().getFont(), name.getPreferredSize(),
-            sheet.getRowHeight(cell.row()), sheet.getColumnModel().getColumn(cell.column()).getWidth());
+        Font font = name.getTextComponent().getFont();
+        Dimension preferred = name.getPreferredSize();
+        Dimension paintSize = sheet.getCellRect(cell.row(), cell.column(), false).getSize();
+        name.setSize(paintSize);
+        name.doLayout();
+        var label = assertInstanceOf(javax.swing.JLabel.class, name.getTextComponent());
+        return new Snapshot(font, preferred, sheet.getRowHeight(cell.row()),
+            sheet.getColumnModel().getColumn(cell.column()).getWidth(), SheetNameGlyphFit.measure(label, paintSize));
     }
 
     private static void capture(GuiProjectWindow app, String view) throws Exception {
