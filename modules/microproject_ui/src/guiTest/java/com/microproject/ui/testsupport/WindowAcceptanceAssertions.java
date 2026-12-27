@@ -248,8 +248,10 @@ public final class WindowAcceptanceAssertions {
 				+ ",defaultTransform=" + configuration.getDefaultTransform();
 		});
 		int dpi = Toolkit.getDefaultToolkit().getScreenResolution();
+		Point dpiScaledCandidate = logicalTarget == null ? null : robotPointFor(
+			new Rectangle(logicalTarget.x, logicalTarget.y, 0, 0));
 		return "componentLogicalScreenTarget=" + logicalTarget + ",awtPointerAfterMove=" + awtPointer
-			+ ",toolkitDpi=" + dpi
+			+ ",toolkitDpi=" + dpi + ",robotPointForDpiScaledCandidate=" + dpiScaledCandidate
 			+ ",sun.java2d.uiScale=" + System.getProperty("sun.java2d.uiScale", "default")
 			+ ",componentDevice={" + device[0] + "}";
 	}
@@ -793,14 +795,10 @@ public final class WindowAcceptanceAssertions {
 	 */
 	public static final int NATIVE_TITLE_PRESS_HOLD_MILLIS = 150;
 
-	/**
-	 * The centre of {@code bounds} for {@link Robot#mouseMove}. The Robot and
-	 * {@link Component#getLocationOnScreen} share one coordinate space at every display scale, so
-	 * the resolution the screen reports must not be applied. An Xvfb display reports about 100 dpi
-	 * instead of 96, and scaling by it moved a click on the task table one row down (#3536).
-	 */
 	public static Point robotPointFor(Rectangle bounds) {
-		return new Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		double dpiScale = Toolkit.getDefaultToolkit().getScreenResolution() / 96.0d;
+		return new Point((int) Math.round((bounds.x + bounds.width / 2) * dpiScale),
+			(int) Math.round((bounds.y + bounds.height / 2) * dpiScale));
 	}
 
 	private static void captureDesktop(Robot robot, JFrame frame, String label) throws Exception {

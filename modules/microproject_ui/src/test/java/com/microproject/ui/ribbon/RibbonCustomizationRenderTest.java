@@ -227,7 +227,7 @@ class RibbonCustomizationRenderTest {
 	@Test
 	void customTabReservesLaterCanonicalKeysBeforeFallbackAndKeepsUnassignedCommands() {
 		var customization = custom(List.of(), Set.of(), List.of(new CustomTab("my-tab", "Mine", List.of(
-			new CustomGroup("g1", "Edit", List.of("RibbonCopy", "RibbonCriticalTasks", "RibbonGridlines", "RibbonNewProject")),
+			new CustomGroup("g1", "Edit", List.of("RibbonCopy", "RibbonCriticalTasks", "RibbonGridlines", "RibbonGantt")),
 			new CustomGroup("g2", "Edit too", List.of("RibbonCopy"))))), Map.of());
 		var tab = tab(model(Map.of("RibbonGridlines.keytip", "Y0"), customization), "my-tab");
 		var first = tab.getBands().getFirst().getButtons();
@@ -238,7 +238,7 @@ class RibbonCustomizationRenderTest {
 		assertEquals("Y1", tab.getBands().get(1).getButtons().getFirst().getKeyTip(),
 			"a second placement of the same command has a different key, not a masked duplicate");
 		var removed = custom(List.of(), Set.of(), List.of(new CustomTab("my-tab", "Mine", List.of(
-			new CustomGroup("g1", "Edit", List.of("RibbonCriticalTasks", "RibbonGridlines", "RibbonNewProject"))))), Map.of());
+			new CustomGroup("g1", "Edit", List.of("RibbonCriticalTasks", "RibbonGridlines", "RibbonGantt"))))), Map.of());
 		var after = tab(model(Map.of("RibbonGridlines.keytip", "Y0"), removed), "my-tab").getBands().getFirst().getButtons();
 		assertEquals("C", after.getFirst().getKeyTip(), "removing the conflict restores the canonical key");
 		assertEquals("Y0", after.get(1).getKeyTip());

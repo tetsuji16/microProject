@@ -27,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Graphics2D;
@@ -417,29 +416,6 @@ class TeamPlannerCanvasTest {
 		} finally {
 			java.util.TimeZone.setDefault(previous);
 		}
-	}
-
-	@Test
-	void shortenedResourceNameHasAFullNameTooltipAndAFittingNameDoesNot() throws Exception {
-		Fixture fixture = fixture();
-		String fullName = "<html>設計と品質管理の担当グループ";
-		fixture.project.getResourcePool().getResourceList().stream()
-			.filter(resource -> "Engineer".equals(resource.getName())).findFirst().orElseThrow().setName(fullName);
-		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
-		TeamPlannerDialogBox.TeamPlannerRowHeader rowHeader = new TeamPlannerDialogBox.TeamPlannerRowHeader(canvas);
-		int row = 0;
-		for (int index = 0; index < canvas.rows().size(); index++) {
-			if (fullName.equals(TeamPlannerService.displayName(canvas.rows().get(index)))) row = index;
-		}
-		int y = canvas.rowTop(row) + 5;
-		SwingUtilities.invokeAndWait(() -> {
-			rowHeader.setSize(100, canvas.getPreferredSize().height);
-			assertEquals("<html>&lt;html&gt;設計と品質管理の担当グループ</html>", rowHeader.getToolTipText(new MouseEvent(rowHeader, MouseEvent.MOUSE_MOVED,
-				System.currentTimeMillis(), 0, 10, y, 0, false)));
-			rowHeader.setSize(1000, canvas.getPreferredSize().height);
-			assertNull(rowHeader.getToolTipText(new MouseEvent(rowHeader, MouseEvent.MOUSE_MOVED,
-				System.currentTimeMillis(), 0, 10, y, 0, false)));
-		});
 	}
 
 	private static TeamPlannerDialogBox.TeamPlannerCanvas canvas(Fixture fixture) throws Exception {

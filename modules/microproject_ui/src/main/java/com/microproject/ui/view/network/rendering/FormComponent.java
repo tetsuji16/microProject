@@ -66,13 +66,11 @@ import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.util.Alert;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
-import com.microproject.ui.util.FontUtil;
 
 public class FormComponent extends JPanel{
 	protected int maxRows=3;
 	protected int maxCols=2;
 	protected Map<String, Component> fieldComponents;
-	private final Map<String, Font> baseFonts = new HashMap<>();
 	protected List<BarFormat> selectedFormats;
 	protected boolean editor;
 	protected int zoom;
@@ -139,7 +137,6 @@ public class FormComponent extends JPanel{
 			component.setForeground(component instanceof JTextField ? ThemeColor.of(FlatUiSupport::tableForeground) : getForeground());
 			Font font = NetworkFormFontResolver.resolve(formBoxLayout, box.getFont());
 			if (font!=null) component.setFont(font);
-			if (box.getFieldId()!=null) baseFonts.put(box.getFieldId(), component.getFont());
 			builder.add(component,(box.getAlignment()==null)?
 					cc.xywh(box.getColumn(),box.getRow(),box.getColumnSpan(),box.getRowSpan()):
 					cc.xywh(box.getColumn(),box.getRow(),box.getColumnSpan(),box.getRowSpan(),box.getAlignment()));
@@ -242,7 +239,6 @@ public class FormComponent extends JPanel{
 			if (value != null)
 				stringValue = FieldConverter.toString(value);
 			Component textComp=fieldComponents.get(fieldId);
-			textComp.setFont(FontUtil.withJapaneseFallback(baseFonts.get(fieldId), stringValue));
 			if (textComp instanceof JLabel)
 				((JLabel)textComp).setText(stringValue);
 			else{

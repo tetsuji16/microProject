@@ -8,7 +8,6 @@ package com.microproject.ui.view.views;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -31,7 +30,6 @@ import com.microproject.model.task.Project;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
-import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.theme.MicroProjectTheme;
 import com.microproject.ui.theme.MicroProjectThemeTokens;
 import com.microproject.ui.theme.ThemeColor;
@@ -189,14 +187,10 @@ public final class CriticalChainGraphPanel extends JPanel {
 			g.setStroke(oldStroke);
 		}
 		g.setColor(dark ? tokens.labelForeground() : Color.DARK_GRAY);
-		Font font = g.getFont();
-		g.setFont(FontUtil.withJapaneseFallback(font, node.title()));
 		g.drawString(trim(node.title()), box.x() + 8, box.y() + 19);
-		g.setFont(FontUtil.withJapaneseFallback(font, node.detail()));
 		// Keep long localized durations inside the node; the tooltip retains the full detail.
 		String detail = BasicGraphicsUtils.getClippedString(this, g.getFontMetrics(), node.detail(), box.width() - 16);
 		g.drawString(detail, box.x() + 8, box.y() + 36);
-		g.setFont(font);
 	}
 
 	private void drawLegend(Graphics2D g) {

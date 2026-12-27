@@ -100,7 +100,6 @@ import com.microproject.timescale.TimeInterval;
 import com.microproject.timescale.TimeIterator;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.FlatUiSupport;
-import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.util.GanttColorPalette;
 import com.microproject.ui.util.GanttProgress;
 import com.microproject.ui.util.DateFieldSupport;
@@ -739,6 +738,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Graphics2D g2;
 		protected int yrow;
 		protected int row;
+		FontMetrics fontMetrics;
 		Font annotationFont;
 		private transient Font cachedUiFont;
 		private transient Font cachedPlainFont;
@@ -762,6 +762,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				cachedPlainFont = uiFont.deriveFont(Font.PLAIN);
 			}
 			annotationFont = resolveTaskAnnotationFont(getNodeImpl(node), cachedPlainFont);
+			fontMetrics = g2.getFontMetrics(annotationFont);
 			if (renderedAnnotationKeys == null)
 				renderedAnnotationKeys = new HashSet<String>();
 			else
@@ -788,8 +789,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (getNodeImpl(node) instanceof Task task)
 				s = PrivacyDisplayMode.annotationText(task, field.getId(), s);
 			if (s==null||s.trim().length()==0) return;
-			Font textFont = FontUtil.withJapaneseFallback(annotationFont, s);
-			FontMetrics metrics = g2.getFontMetrics(textFont);
 			int y=yrow+config.getGanttBarYOffset();
 			double x0=measureToX == null ? coord.toX(node.getStart()) : measureToX.applyAsDouble(node.getStart());
 			double x1=measureToX == null ? coord.toX(node.getEnd()) : measureToX.applyAsDouble(node.getEnd());
@@ -805,7 +804,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			int annotationOffset = config.getGanttBarAnnotationXOffset();
 			if (measureToX != null) {
 				annotationRenderedForNode = true;
-				int textWidth = Math.min(metrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth));
+				int textWidth = Math.min(fontMetrics.stringWidth(s), GanttRendererSupport.annotationMaxWidth(measureClipWidth));
 				// The painter also keeps 4 pixels clear at the right edge of the chart.
 				measuredRightEdge = Math.max(measuredRightEdge, 4 + textWidth + GanttRendererSupport.clearOfPoints(
 						(int)Math.ceil(x1) + annotationOffset, textWidth, progressLinePoints(measureToX), PROGRESS_LINE_POINT_SIZE, false));
@@ -814,7 +813,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			Rectangle clipBounds = g2.getClipBounds();
 			if (clipBounds == null)
 				clipBounds = ((GanttParams)graphInfo).getGanttBounds();
-			int estimatedWidth = metrics.stringWidth(s);
+			int estimatedWidth = fontMetrics.stringWidth(s);
 			String annotationPosition = viewSettings().annotationPosition();
 			GanttRendererSupport.AnnotationLayout layout = GanttRendererSupport.resolveAnnotationLayout(
 					clipBounds, x0, x1, annotationOffset, estimatedWidth, annotationPosition);
@@ -824,19 +823,19 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 					PROGRESS_LINE_POINT_SIZE);
 			int x = layout.x;
 			int availableWidth = layout.availableWidth;
-			String clipped = GanttRendererSupport.clipAnnotationText(metrics, s, availableWidth);
+			String clipped = GanttRendererSupport.clipAnnotationText(fontMetrics, s, availableWidth);
 			if (clipped == null || clipped.isEmpty())
 				return;
 			annotationRenderedForNode = true;
 			RowHeights rowHeights = ((GanttParams)graphInfo).getRowHeights();
 			int rowHeight = rowHeights.heightOf(row);
-			int textTop = yrow + Math.max(0, (rowHeight - metrics.getHeight()) / 2);
-			int textBaseline = textTop + metrics.getAscent();
-			int clipHeight = Math.min(rowHeight, Math.max(metrics.getHeight() + 2, h + 2));
+			int textTop = yrow + Math.max(0, (rowHeight - fontMetrics.getHeight()) / 2);
+			int textBaseline = textTop + fontMetrics.getAscent();
+			int clipHeight = Math.min(rowHeight, Math.max(fontMetrics.getHeight() + 2, h + 2));
 			Shape originalClip = g2.getClip();
 			Font oldFont = g2.getFont();
 			Color oldColor = g2.getColor();
-			g2.setFont(textFont);
+			g2.setFont(annotationFont);
 			g2.clipRect(x, textTop, availableWidth, clipHeight);
 			// Dependency connectors are painted before annotations.  Paint an
 			// opaque strip in the color of the row first so a connector cannot remain
@@ -845,7 +844,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				? FlatUiSupport.spreadsheetRangeSelectionBackground() : palette.getChartBackground();
 			if (annotationBackground != null) {
 				g2.setColor(annotationBackground);
-				int backgroundWidth = Math.min(availableWidth, metrics.stringWidth(clipped) + 4);
+				int backgroundWidth = Math.min(availableWidth, fontMetrics.stringWidth(clipped) + 4);
 				g2.fillRect(Math.max(x - 2, clipBounds.x), textTop, backgroundWidth + 2, clipHeight);
 			}
 			g2.setColor(TaskFontStyle.resolveColor(getNodeImpl(node), GanttRendererSupport.resolveAnnotationColor()));
@@ -979,7 +978,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (label.isEmpty()) return;
 			Rectangle bounds = path.getBounds();
 			Font oldFont = g2.getFont();
-			Font labelFont = FontUtil.withJapaneseFallback(oldFont.deriveFont(Math.max(9F, oldFont.getSize2D() - 1F)), label);
+			Font labelFont = oldFont.deriveFont(Math.max(9F, oldFont.getSize2D() - 1F));
 			g2.setFont(labelFont);
 			FontMetrics metrics = g2.getFontMetrics(labelFont);
 			g2.setColor(linkColor.darker());

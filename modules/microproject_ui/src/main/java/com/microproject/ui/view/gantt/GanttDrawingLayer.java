@@ -7,7 +7,6 @@ package com.microproject.ui.view.gantt;
 import com.microproject.model.gantt.GanttDrawing;
 import com.microproject.model.task.ProjectTaskKey;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
-import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
@@ -120,7 +119,6 @@ final class GanttDrawingLayer {
 			Graphics2D text = (Graphics2D) g.create();
 			try {
 				text.clip(rect);
-				text.setFont(FontUtil.withJapaneseFallback(text.getFont(), d.text()));
 				var metrics = text.getFontMetrics();
 				double baseline = y + 2 + metrics.getAscent();
 				for (var lines = d.text().lines().iterator(); baseline - metrics.getAscent() < y + h && lines.hasNext();) {

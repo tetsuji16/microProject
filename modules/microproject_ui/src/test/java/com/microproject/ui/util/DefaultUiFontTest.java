@@ -5,7 +5,6 @@
 package com.microproject.ui.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.Font;
@@ -72,22 +71,6 @@ class DefaultUiFontTest {
 		assertReadable(FontUtil.getFont(null, Environment.NETWORK_FONT));
 		assertReadable(FontUtil.getFont(null, Environment.GANTT_ANNOTATIONS_FONT));
 		assertReadable(FontUtil.getFont("Segoe UI BOLD 14", Environment.DEFAULT_FONT));
-	}
-
-	/** Issue #3400: charts paint each name themselves, and the JDK would take SimSun for a Japanese one. */
-	@Test
-	void chartsPaintJapaneseNamesInYuGothicUiAndLeaveOtherNamesAlone() {
-		Font font = FlatLafSupport.createDefaultFont(Locale.US, Locale.US);
-		for (Font variant : List.of(font, font.deriveFont(Font.BOLD), font.deriveFont(Font.ITALIC, 22f), font.deriveFont(8.5f))) {
-			Font painted = FontUtil.withJapaneseFallback(variant, TASK_NAME);
-			assertEquals("Yu Gothic UI", painted.getFamily(Locale.ROOT));
-			assertEquals(variant.getStyle(), painted.getStyle());
-			assertEquals(variant.getSize2D(), painted.getSize2D());
-			assertEquals(-1, painted.canDisplayUpTo(TASK_NAME));
-			assertSame(variant, FontUtil.withJapaneseFallback(variant, "Design review"));
-		}
-		Font chosen = new Font("MS Gothic", Font.PLAIN, 12);
-		assertSame(chosen, FontUtil.withJapaneseFallback(chosen, TASK_NAME), "a font that has Japanese stays");
 	}
 
 	@Test

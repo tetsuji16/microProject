@@ -68,7 +68,6 @@ import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.FlatUiSupport;
-import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.AlternativeCalendarDisplay;
@@ -389,9 +388,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 					g.fillRoundRect(dragPoint.x - 55, dragPoint.y - 10, 110, 20, 8, 8);
 					// The dragged card is translucent, so judge the colour that results on the surface.
 					g.setColor(ColorLuminance.textOn(ColorLuminance.mix(FlatUiSupport.dataSurfaceBackground(), accent, DRAG_ALPHA / 255F)));
-					String name = PrivacyDisplayMode.taskName(draggedTask);
-					g.setFont(FontUtil.withJapaneseFallback(g.getFont(), name));
-					g.drawString(name, dragPoint.x - 50, dragPoint.y + 5);
+					g.drawString(PrivacyDisplayMode.taskName(draggedTask), dragPoint.x - 50, dragPoint.y + 5);
 				}
 			} finally { g.dispose(); }
 		}
@@ -439,8 +436,7 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 				g.setColor(fill);
 				g.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 7, 7);
 				g.setColor(text); String name = PrivacyDisplayMode.taskName(task);
-				Font previousFont = g.getFont();
-				g.setFont(FontUtil.withJapaneseFallback(barFont, name));
+				Font previousFont = g.getFont(); g.setFont(barFont);
 				while (name.length() > 2 && g.getFontMetrics().stringWidth(name) > bounds.width - 8) name = name.substring(0, name.length() - 2) + "…";
 				g.drawString(name, bounds.x + 4, bounds.y + (bounds.height + barMetrics.getAscent() - barMetrics.getDescent()) / 2); cards.add(new Card(task, bounds));
 				g.setFont(previousFont);
