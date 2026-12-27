@@ -34,9 +34,24 @@ gradlew.bat :microproject_ui:guiTest --tests "*PreferencesDialogGuiAcceptanceTes
 
 The preference test physically cancels, then applies Japanese era or Chinese lunisolar mode, reopens Preferences, saves the open current-format MPO to a separate file and reloads that copy. Task identities and dates, the dirty flag, and the original file bytes must not change. The renderer tests cover the Heisei/Reiwa boundary, 1 Ramadan 1445 at the project day boundary immediately after US spring DST, locale-vs-preference priority, and dates outside the Japanese/Umm al-Qura range. Packaged Windows verification is separate from a source or virtual-desktop test.
 
+### Packaged Windows build (2026-12-27)
+
+Checked in the application image from `packageWindowsAppImage`, built from this change, on Windows 11 with Japanese regional settings (`iCalendarType` 1) and a copy of `samples/CCPM sample English.mpo`:
+
+| Setting | Result |
+|---|---|
+| System regional settings (default) | Gregorian dates only, in the task sheet and the Gantt timescale. |
+| Chinese lunisolar | Start and Finish show the Gregorian date with `農暦…` below it, for example `2027/02/15` over `農暦2027/1/10`. Month headers show `2030年7月 (農暦2030/6/1)`. The setting survives a restart. |
+| Gregorian only | Returns to single-line Gregorian dates without a restart. |
+| Japanese (era years) | `2026/10/26` over `令和8年10月26日`. |
+
+The same open project was saved once under Chinese lunisolar and once under Gregorian only. The two `content.xml` files have 1,151 lines each and differ only in `CurrentDate`, the save time. Reopening the first copy under Japanese era years and saving it again also changed only `CurrentDate`. The calendar choice is not written to `content.xml`, and the source file's bytes did not change.
+
 ## Chinese lunisolar calendar / 中国農暦
 
 This offline display uses the same civil-date year/month table as Microsoft .NET 10's [ChineseLunisolarCalendar](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Globalization/ChineseLunisolarCalendar.cs). Its defined range is **1901-02-19 through 2101-01-28**, inclusive. A date outside that range keeps its primary label. The year is the Gregorian year of Chinese New Year. This is **not** Japanese kyūreki, a universal East Asian calendar, or a new working-time calendar.
+
+Date cells and month headers name this calendar: `Lunar 2025/6/1`, or `Lunar 2025/leap 6/1` in a leap month (Japanese: `農暦2025/6/1`, `農暦2025/閏6/1`). Without the name, the second line would read as another Gregorian date. The full tooltip uses the long form after the calendar's name.
 
 中国農暦では 2025年6月25日が通常の6月1日、7月25日が**閏6月1日**です。開始日・終了日欄の併記や稼働時間カレンダーの日付ツールチップで「閏」を確認できます。表示対象の範囲外では推定値を表示しません。
 
