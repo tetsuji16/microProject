@@ -136,12 +136,54 @@ class BackwardProjectFinishAnchorTest {
 		}
 	}
 
-	@Test void standardMspdiHeaderKeepsItsExistingCalculatedFinish() throws Exception {
+	@Test void standardMspdiHeaderWritesTheEnteredFinish() throws Exception {
 		var p = create();
 		try {
 			var bytes = new ByteArrayOutputStream();
 			new MSPDISerializer().saveProjectOrThrow(p, bytes);
-			assertEquals("2030-06-17T10:00:00", headerFinish(bytes.toByteArray()));
+			assertEquals("2030-07-31T17:00:00", headerFinish(bytes.toByteArray()));
+		} finally {
+			p.dispose();
+		}
+	}
+
+	@Test void standardXmlReopensWithTheSameFinishAndTaskDates(@TempDir Path dir) throws Exception {
+		var source = create();
+		var file = dir.resolve("plan.xml");
+		try {
+			var writer = new MicrosoftImporter();
+			writer.setProject(source);
+			writer.setFileName(file.toString());
+			writer.exportFile();
+		} finally {
+			source.dispose();
+		}
+		var reader = new MicrosoftImporter();
+		reader.setProjectFactory(ProjectFactory.getInstance());
+		reader.setFileName(file.toString());
+		reader.importFile();
+		var reopened = reader.getProject();
+		try {
+			check(reopened);
+			reopened.recalculate();
+			check(reopened);
+		} finally {
+			reopened.dispose();
+		}
+	}
+
+	@Test void standardXmlOfAForwardProjectKeepsItsCalculatedFinish() throws Exception {
+		var p = create();
+		try {
+			p.setForward(true);
+			p.recalculate();
+			var bytes = new ByteArrayOutputStream();
+			new MSPDISerializer().saveProjectOrThrow(p, bytes);
+			var root = MspdiProjectBoundary.parseSecureDocument(bytes.toByteArray()).getDocumentElement();
+			assertEquals("1", MspdiProjectBoundary.childText(root, "ScheduleFromStart", root.getNamespaceURI()));
+			assertEquals(java.time.LocalDateTime.ofEpochSecond(p.getEnd() / 1000, 0, java.time.ZoneOffset.UTC),
+				java.time.LocalDateTime.parse(
+					MspdiProjectBoundary.childText(root, "FinishDate", root.getNamespaceURI())));
 		} finally {
 			p.dispose();
 		}

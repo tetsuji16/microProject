@@ -214,11 +214,10 @@ public class MPXConverter {
 		// a header cannot establish a native declaration, and could become inverted.
 		boolean nativeForward = nativeMpoSnapshot && project.isForward() && input != null && input == project.getStartDate()
 			&& input.equals(MpxDates.toModelWallTime(projectHeader.getStartDate()));
-		// Standard MSPDI retains its existing calculated header. Native backward files
-		// must reopen with the stable scheduler input, not a roll-up of constrained tasks.
+		// Backward files must reopen with the stable scheduler input, not a roll-up of
+		// constrained tasks. Standard XML gets it in MSPDISerializer; MPP keeps its header.
 		if (nativeMpoSnapshot && !project.isForward()) {
-			long finishInput = project.getFinishDate();
-			projectHeader.setFinishDate(finishInput == 0L ? null : MpxDates.fromModelWallTime(finishInput));
+			writeEnteredFinish(project, projectHeader);
 		} else {
 			projectHeader.setFinishDate(nativeForward ? MpxDates.fromModelWallTime(project.getEnd()) : toMpxDate(project.getEnd()));
 		}
@@ -227,6 +226,12 @@ public class MPXConverter {
 		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
 	}
 
+
+	/** A project scheduled from its finish is planned from the entered date, not from the calculated end (#3523). */
+	static void writeEnteredFinish(Project project, ProjectProperties projectHeader) {
+		long finishInput = project.getFinishDate();
+		projectHeader.setFinishDate(finishInput == 0L ? null : MpxDates.fromModelWallTime(finishInput));
+	}
 
 	public static void toMpxCalendar(WorkingCalendar workCalendar,ProjectCalendar mpx) {
 		mpx.setName(workCalendar.getName());

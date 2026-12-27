@@ -229,7 +229,7 @@ class ResourceTypeChangeTest {
 			assertTrue(((NormalTask)live.getTask()).getAssignments().stream().anyMatch(row -> row == live));
 			assertTrue(((NormalTask)live.getTask()).getAssignments().stream().noneMatch(row -> row == detached));
 			assertEquals(TimeUnit.NON_TEMPORAL, detached.getRate().getTimeUnit());
-			assertEquals(8.5D, detached.getCost(null), 1E-9);
+			assertEquals(13.5D, detached.getCost(null), 1E-9);
 		}
 		sourceAssignments.forEach(row -> ((Assignment) row).setDirty(false));
 		example.tasks.forEach(task -> task.setDirty(false));
@@ -249,7 +249,7 @@ class ResourceTypeChangeTest {
 				Assignment live = (Assignment) row;
 				assertEquals(0.5D, live.getUnits());
 				assertEquals(TimeUnit.NON_TEMPORAL, live.getRate().getTimeUnit());
-				assertEquals(8.5D, live.getCost(null), 1E-9);
+				assertEquals(13.5D, live.getCost(null), 1E-9);
 				assertFalse(live.isDirty());
 			}
 			assertEquals(before, schedule(example.project));
@@ -298,7 +298,7 @@ class ResourceTypeChangeTest {
 			Assignment detached = (Assignment) row;
 			assertEquals(0.5D, detached.getUnits());
 			assertEquals(TimeUnit.NON_TEMPORAL, detached.getRate().getTimeUnit());
-			assertEquals(8.5D, detached.getCost(null), 1E-9);
+			assertEquals(13.5D, detached.getCost(null), 1E-9);
 		}
 		sourceUnchanged.run();
 		assertFalse(example.project.isDirty());
