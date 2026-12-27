@@ -628,8 +628,28 @@ public class IconManager {
 		return new ImageIcon(transformRibbonIconState(image, null));
 	}
 
+	// Lines and dark areas of a disabled icon turn into a gray that keeps 3:1 on the light and on the dark ribbon,
+	// lighter areas fade out behind them (issue #765).
+	private static final int DISABLED_INK = 0x80;
+	private static final int DISABLED_INK_RANGE = 0x10;
+	private static final int LIGHTEST_INK = 155;
+
+	/** The lightest colour that counts as a line; the light lines of a dark theme icon are lines too. */
+	private static int lightestInk(BufferedImage source) {
+		int darkest = 255;
+		for (int y = 0; y < source.getHeight(); y++)
+			for (int x = 0; x < source.getWidth(); x++)
+				if ((source.getRGB(x, y) >>> 24) >= 128) darkest = Math.min(darkest, luminance(source.getRGB(x, y)));
+		return darkest == 255 ? 254 : Math.max(LIGHTEST_INK, darkest);
+	}
+
+	private static int luminance(int argb) {
+		return (((argb >>> 16) & 0xff) * 30 + ((argb >>> 8) & 0xff) * 59 + (argb & 0xff) * 11) / 100;
+	}
+
 	private static BufferedImage transformRibbonIconState(BufferedImage source, Color tint) {
 		BufferedImage transformed = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		int lightestInk = tint == null ? lightestInk(source) : 0;
 		for (int y = 0; y < source.getHeight(); y++) {
 			for (int x = 0; x < source.getWidth(); x++) {
 				int argb = source.getRGB(x, y);
@@ -640,12 +660,10 @@ public class IconManager {
 					transformed.setRGB(x, y, (alpha << 24) | (tint.getRed() << 16) | (tint.getGreen() << 8) | tint.getBlue());
 					continue;
 				}
-				int red = (argb >>> 16) & 0xff;
-				int green = (argb >>> 8) & 0xff;
-				int blue = argb & 0xff;
-				int luminance = (red * 30 + green * 59 + blue * 11) / 100;
-				int gray = Math.min(210, 128 + luminance / 3);
-				int disabledAlpha = Math.round(alpha * 0.38f);
+				int luminance = luminance(argb);
+				int gray = DISABLED_INK + Math.min(luminance, lightestInk) * DISABLED_INK_RANGE / lightestInk;
+				float strength = luminance <= lightestInk ? 1f : (255 - luminance) / (float) (255 - lightestInk);
+				int disabledAlpha = Math.round(alpha * Math.max(0.12f, strength));
 				transformed.setRGB(x, y, (disabledAlpha << 24) | (gray << 16) | (gray << 8) | gray);
 			}
 		}

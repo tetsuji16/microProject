@@ -86,7 +86,7 @@ v2 archive内の画像ファイルは6 legディレクトリとfilenameの組合
 | キーボード/支援技術 | KeyTips、Tab/矢印/Space/Enter、Accessible name、selected/disabled | root-paneに一元化したshortcut層はある。全コマンドのKeyTip/accessible state matrixは未確認 | **未検証**。全標準/文脈コマンドのキーボード・支援技術・selection state一覧を生成し、欠落を検出 |
 | 狭幅/折りたたみ | Microsoft Support はリボンの表示状態・カスタマイズを記載するが、Project desktop の各幅境界、tab overflow、具体的なgroup reflowを数値規定しない | `ModernRibbonPanel` はグループを直接コマンド／代表アイコン付きmenuへ縮退。タブ行は幅不足時もFileと選択中タブを直接表示し、その他をローカライズ済み「…」menuから選ぶ。menuは既存 `showTab` 経路に戻る | **製品拡張として視覚確認済み**。tab overflowはMicrosoft/Project機能と主張しない。各6 legの画像でtab strip/focused overflow/popup statesを対応づけた。#810は物理keyboard popup選択、#816はphysical next-arrow後に末尾captionとcommand controlがviewport内に収まり、末尾group popupを開くことをWindows CIで確認。Microsoftの同条件参照画面や幅閾値は公開資料にないため視覚同一性は断定しない。 |
 | 白いcommand surface | タブ直下の白い面、丸みと余白は画像基準 | FlatLaf `JPanel` の `arc: 18` と左右16px insetで白い面を丸角表示。グループを同じ白い面に配置 | **部分実装**。U-40のpixel assertionで外角がchrome色、内側が白であることを確認。提供されたPowerPoint for Macの画像と外形は近づけたが、影とOS別の差まで完全一致したとは判定していない。Microsoft Supportは丸みや余白を規定していない |
-| Visual system | Officeテーマ、選択/hover/pressed/disabled/focus状態とgeometry | 単一Swing renderer。ライト面はchrome `#F3F2F1`、command surface白。Flamingo ribbon rendererは使わない | **部分実装**。値は参照画像からの観測でMicrosoftのRGB normative specではない。#765の画像比較・状態matrixが完了条件 |
+| Visual system | Officeテーマ、選択/hover/pressed/disabled/focus状態とgeometry | 単一Swing renderer。ライト面はchrome `#F3F2F1`、command surface白。Flamingo ribbon rendererは使わない | **部分実装**。値は参照画像からの観測でMicrosoftのRGB normative specではない。値、参照、面ごとの試験は [RIBBON_VISUAL_SPEC_JA.md](RIBBON_VISUAL_SPEC_JA.md)（#765） |
 
 ## Microsoft Support の Ribbon Display Options / customization 監査
 

@@ -77,6 +77,43 @@ class DarkRibbonIconContrastTest {
 		assertArrayEquals(images[0].getRGB(0, 0, SIZE, SIZE, null, 0, SIZE), images[1].getRGB(0, 0, SIZE, SIZE, null, 0, SIZE));
 	}
 
+	/** Issue #765: a command that is switched off can still be recognised, but is gray and weaker than text. */
+	@Test
+	void everyDisabledRibbonIconKeepsThreeToOneWithoutLookingLikeText() throws Exception {
+		List<String> problems = new ArrayList<>();
+		for (boolean dark : new boolean[] { false, true }) {
+			inTheme(dark, () -> {
+				Color ribbon = FlatUiSupport.ribbonSurfaceColor();
+				for (String key : ribbonIconKeys()) {
+					for (int size : new int[] { 16, 20, 32 }) {
+						Icon disabled = IconManager.getRibbonIconDisabled(key, size, size);
+						if (disabled == null) continue;
+						double contrast = lineContrast(disabled, size, ribbon);
+						if (contrast < MINIMUM_CONTRAST || contrast > 4.5)
+							problems.add(String.format("%s %d dark=%s: %.2f", key, size, dark, contrast));
+					}
+				}
+			});
+		}
+		assertEquals(List.of(), problems);
+	}
+
+	/** The contrast that at least a tenth of the visible pixels reaches, enlarged so that no line is all edge. */
+	private static double lineContrast(Icon icon, int size, Color ribbon) {
+		int side = size * 4;
+		BufferedImage image = new BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = image.createGraphics();
+		graphics.scale(4D, 4D);
+		icon.paintIcon(null, graphics, 0, 0);
+		graphics.dispose();
+		List<Double> contrasts = new ArrayList<>();
+		for (int argb : image.getRGB(0, 0, side, side, null, 0, side))
+			if ((argb >>> 24) >= 32)
+				contrasts.add(ColorLuminance.contrast(ColorLuminance.mix(ribbon, new Color(argb), (argb >>> 24) / 255f), ribbon));
+		contrasts.sort(java.util.Comparator.reverseOrder());
+		return contrasts.isEmpty() ? 0D : contrasts.get(contrasts.size() / 10);
+	}
+
 	/** Every icon a command names, and every ribbon or view key, so that a new icon is covered too. */
 	private static Set<String> ribbonIconKeys() {
 		Set<String> keys = new TreeSet<>();

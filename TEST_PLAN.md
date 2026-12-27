@@ -66,6 +66,7 @@ MS Project 互換性に関する形式テストでは read と write を独立�
 | ベータ起動が安定版 feed を取得せず、ファイル引数を保持 | AppImage launcher config 検査（main-class は com.microproject.ui.app.Main） |
 | ダイアログの実際の重なり・文字欠け | 既存共有 assertion。FlatLaf JSpinner の縦 stepper 同士が共有する1px境界だけ除外 |
 | リボンの幅対応再構築後のグループ名基準線 | ModernRibbonPanelBandBaselineTest: 幅1100/1300/1450/1920で全タブのバンド名下端を比較し、幅による再構築で特定タブだけ高さがズレないことを確認 |
+| [#765](https://github.com/tetsuji16/microProject/issues/765) リボンの見た目 | RibbonVisualContractTest: 標準と文脈の全タブで、日英・4 つの幅の文字切れと重なり、明暗の状態の区別と文字のコントラスト、仕様書の値とテーマの一致。DarkRibbonIconContrastTest: 無効アイコンの 3:1。参照、許す差、面ごとの試験は `docs/RIBBON_VISUAL_SPEC_JA.md`。実行は `./gradlew :microproject_ui:test --tests '*RibbonVisualContractTest' --tests '*DarkRibbonIconContrastTest'` |
 | Calendar 書式設定のワークスペース往復 | CalendarViewSettingsTest: 行高さ・バー色・文字書式・レイアウト・タスク一覧の保存復元と、共有 DockableProjectToolView によるワークスペース往復を確認 |
 | ダイアログのサイズ制限がオーナーのモニター基準 | DialogSizingTest と PreferencesDialogGuiAcceptanceTest.initialSizeUsesTheOwnerMonitorInsteadOfThePrimaryOne: 共通クランプとセカンダリ モニターの作業領域を確認 |
 | 全ウィンドウのサイズ契約（[#863](https://github.com/tetsuji16/microProject/issues/863) A3） | WindowSizeContractSweepGuiAcceptanceTest: 23 ダイアログとメインウィンドウを開き、宣言した FIXED_FORM / RESIZABLE 契約、成長時の文字高さと作業面の成長吸収、packed 最小への復帰、usable screen 内を確認。固定フォームの一覧と未カバー画面は docs/dialog-layout-audit.md の "Cross-window resize contract (#863 A3)" |
