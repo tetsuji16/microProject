@@ -184,7 +184,7 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 			System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
 		String factory = com.microproject.testsupport.FilePreferencesFactory.class.getName();
 		String classpath = pathOf(StartupProfileProbe.class) + File.pathSeparator
-			+ pathOf(com.microproject.testsupport.FilePreferencesFactory.class) + File.pathSeparator + libs.resolve("*");
+			+ pathOf(com.microproject.testsupport.FilePreferencesFactory.class) + File.pathSeparator + libs.toString() + File.separator + "*";
 		var child = new ProcessBuilder(javaExe.toString(), "--enable-native-access=ALL-UNNAMED",
 			"-Duser.home=" + home, "-Djava.io.tmpdir=" + tmp, "-Dmicroproject.distribution=store",
 			"-Djava.awt.headless=false", "-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC",
