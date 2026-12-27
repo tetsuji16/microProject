@@ -206,16 +206,16 @@ final class MpoNativeOrigin {
 		// A new resource pool has a model-only pool flag: its archive can report an empty
 		// standalone projection. Never equate that scope change with any actual link.
 		boolean linkedScope = local == null || remote == null;
-		// A document that lost its last subproject or its shared pool still finds its own linked file here,
-		// whose links were never compared. Its placeholders came from that file (#3530).
-		boolean leftLinkedScope = remote == null && MpoExternalPredecessors.openedFromLinkedFile(project);
-		if (linkedScope && (hasLinks(local) && !leftLinkedScope || hasLinks(remote))) return false;
+		// A document opened from a linked file keeps its placeholders when it loses its last subproject or
+		// shared pool, or gains one again (#3530). On either change it still finds its own file as it was before.
+		if (linkedScope && (hasLinks(local) || hasLinks(remote)) && !MpoExternalPredecessors.openedFromLinkedFile(project))
+			return false;
 		var state = project.findTransientDocumentState(MpoNativeOrigin.class);
 		var verified = OpenProjectFileIdentity.capture(file.toString());
-		if (state == null || verified == null) return linkedScope;
+		if (state == null || verified == null) return linkedScope && !hasLinks(remote);
 		synchronized (state) {
 			var receipt = state.written.get(verified.path());
-			if (linkedScope) return receipt == null || !hasLinks(receipt.links());
+			if (linkedScope && !hasLinks(remote)) return receipt == null || !hasLinks(receipt.links());
 			return receipt != null && remote.equals(receipt.links());
 		}
 	}

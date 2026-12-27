@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import com.microproject.i18n.Messages;
+import com.microproject.model.costing.ExpenseType;
 import com.microproject.model.dependency.Dependency;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -98,7 +99,7 @@ public final class MpoExternalPredecessors {
 	private boolean isUnchanged(Task task, Reference ref) {
 		return task.isExternal() && task.isReadOnly() && !task.isWbsParent() && task.getPredecessorList().isEmpty()
 			&& task instanceof NormalTask normal && !normal.hasRealAssignments() && !hasLocalData(normal, ref)
-			&& !(task.getSuccessorList().isEmpty() && hasOrphanData(normal))
+			&& !(task.getSuccessorList().isEmpty() && (hasOrphanData(normal) || linkedFile && hasOrphanAppearance(normal)))
 			&& task.getUniqueId() == ref.uid() && task.getProjectId() == ref.projectId()
 			// Opening a master moves the paths of its embedded projects to where they were extracted.
 			&& (linkedFile || Objects.equals(task.getExternalProjectFile(), ref.path()));
@@ -176,6 +177,12 @@ public final class MpoExternalPredecessors {
 				|| positions != null && positions.getPositions().containsKey(task.getUniqueId())) return true;
 		// Text styles still pass through the strict missing-identity check in perTaskOptionsJson.
 		return false;
+	}
+
+	/** What the user gave this row that is saved by task identity, which a placeholder without a link does not get. */
+	private static boolean hasOrphanAppearance(NormalTask task) {
+		return MpoGanttBarFormats.hasFormat(task.getOwningProject().getGanttBarFormatOverrides().snapshot(), task.getUniqueId())
+			|| !MpoTaskExtensionsJson.hasDefaultTextStyle(task) || task.getExpenseKind() != ExpenseType.Kind.NONE;
 	}
 
 	private static boolean hasLocalData(NormalTask task, Reference ref) {

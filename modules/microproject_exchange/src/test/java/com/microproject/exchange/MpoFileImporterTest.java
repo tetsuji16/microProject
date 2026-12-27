@@ -506,11 +506,14 @@ class MpoFileImporterTest {
 
 	/** Issue #3530: masters and files with shared resources keep the link and its dates over every kind of save. */
 	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(strings = { "master", "master of the peer", "pool file", "pool id" })
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "master", "master of the peer", "pool file", "pool id",
+		"master, link by project ID", "pool file, link by project ID" })
 	void linkedFileKeepsItsExternalPredecessorDatesThroughSaves(String scope,
 			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
 		Path dir = temporary.toRealPath();
-		Project peer = externalPeer(dir.resolve("peer.mpo")), host = linkedHost(scope, dir);
+		Project peer = externalPeer(dir.resolve("peer.mpo")), host = linkedHost(scope.split(",")[0], dir);
+		// A link made between two open documents names the other project by its ID, not by its file.
+		if (scope.endsWith("ID")) firstTask(peer).setExternalProjectFile(null);
 		Path file = dir.resolve("host.mpo");
 		saveExternalModel(host, file); // the save that adds the link then goes over an existing file, as with Ctrl+S
 		linkToPeer(peer, host);
@@ -522,7 +525,8 @@ class MpoFileImporterTest {
 		saveExternalModel(host, file);
 		for (int pass = 0; pass < 3; pass++) {
 			String xml = new String(readEntries(Files.readAllBytes(file)).get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
-			assertTrue(xml.contains("\\1</CrossProjectName>"), "pass " + pass + " keeps the link to the other project");
+			assertTrue(xml.contains((scope.endsWith("ID") ? "<CrossProjectName>321" : "") + "\\1</CrossProjectName>"),
+				"pass " + pass + " keeps the link to the other project");
 			Project reopened = load(file.toFile());
 			assertEquals(List.of(), reopened.takeLoadWarnings());
 			assertEquals(rows, reopened.getTaskList().stream().filter(task -> !task.isExternal()).count(), "pass " + pass);
@@ -583,30 +587,65 @@ class MpoFileImporterTest {
 		}
 	}
 
-	/** Issue #3530: a document that stops sharing resources can go on saving over its own file, with its link. */
-	@Test
-	void linkedFileThatBecomesStandaloneKeepsSavingItsExternalPredecessor(@org.junit.jupiter.api.io.TempDir Path temporary)
+	/** Issue #3530: a document that loses its last subproject or its shared pool, or gains one again, can go on
+	 * saving over its own file, with its link. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "master", "pool file" })
+	void linkedFileKeepsSavingWhenItsScopeChanges(String scope, @org.junit.jupiter.api.io.TempDir Path temporary)
 			throws Exception {
 		Path dir = temporary.toRealPath();
 		Path file = dir.resolve("host.mpo");
-		Project peer = externalPeer(dir.resolve("peer.mpo")), host = linkedHost("pool file", dir);
+		Project peer = externalPeer(dir.resolve("peer.mpo")), host = linkedHost(scope, dir);
 		linkToPeer(peer, host);
 		long targetStart = findByName(host, "Target").getStart();
 		saveExternalModel(host, file);
 		Project reopened = load(file.toFile());
 		reopened.setMaster(true);
-		reopened.setSharedResourcePoolFile(null);
-		reopened.setSharedResourcePoolProjectId(0L);
+		if ("master".equals(scope)) {
+			var model = reopened.getTaskModel();
+			model.remove(model.search(findSubproject(reopened)), com.microproject.node.model.NodeModel.NORMAL);
+		} else {
+			reopened.setSharedResourcePoolFile(null);
+			reopened.setSharedResourcePoolProjectId(0L);
+		}
 		assertTrue(MpoExternalPredecessors.isStandalone(reopened));
-		for (int save = 0; save < 2; save++) {
-			firstTask(reopened).getOwningProject().setNotes("Save " + save);
+		for (int save = 0; save < 4; save++) {
+			if (save == 2) addLinkedScope(scope, reopened, dir);
+			reopened.setNotes("Save " + save);
 			saveExternalModel(reopened, file);
+			assertEquals(save >= 2, MpoFileImporter.readExternalArchive(file.toFile()).externalLinks() == null);
 		}
 		Project again = load(file.toFile());
 		assertEquals(List.of(), again.takeLoadWarnings());
+		assertEquals("Save 3", again.getNotes());
 		again.recalculate();
 		assertEquals(firstTask(peer).getEnd(), onlyExternal(again).getEnd());
 		assertEquals(targetStart, findByName(again, "Target").getStart());
+	}
+
+	/** Issue #3530: a row whose link was deleted leaves the file, unless the user formatted it. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "nothing", "bar", "timeline" })
+	void linkedFileCanBeSavedAfterItsExternalLinkIsDeleted(String formatted,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Path file = dir.resolve("host.mpo");
+		Project host = linkedHost("pool file", dir);
+		linkToPeer(externalPeer(dir.resolve("peer.mpo")), host);
+		saveExternalModel(host, file);
+		Project reopened = load(file.toFile());
+		reopened.setMaster(true);
+		Task placeholder = onlyExternal(reopened);
+		if ("bar".equals(formatted)) reopened.getGanttBarFormatOverrides().set(
+			com.microproject.view.configuration.GanttBarFormatOverrides.STANDARD_VIEW, placeholder.getUniqueId(),
+			com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat.automatic().withFillRgb(0x336699));
+		if ("timeline".equals(formatted)) placeholder.setDisplayOnTimeline(true);
+		DependencyService.getInstance().remove(
+			(Dependency) findByName(reopened, "Target").getPredecessorList().iterator().next(), reopened, true);
+		saveExternalModel(reopened, file);
+		Project again = load(file.toFile());
+		assertEquals(0, findByName(again, "Target").getPredecessorList().size());
+		assertEquals("nothing".equals(formatted) ? 1 : 2, again.getTaskList().size());
 	}
 
 	/** Issue #3556: the UID of a placeholder is made up by this document. When the other project opens, a task that
@@ -680,23 +719,26 @@ class MpoFileImporterTest {
 		return host;
 	}
 
-	/** A host whose file is a master or uses a shared resource pool; both peers are files in {@code dir}. */
 	private static Project linkedHost(String scope, Path dir) throws Exception {
-		Project host = externalHost(), other = projectForRoundTrip();
-		other.setUniqueId(700);
+		Project host = externalHost();
+		addLinkedScope(scope, host, dir);
+		return host;
+	}
+
+	/** Makes {@code host} a master or a user of a shared resource pool. The other files are in {@code dir}. */
+	private static void addLinkedScope(String scope, Project host, Path dir) throws Exception {
+		Project other = projectForRoundTrip();
+		other.setUniqueId("master of the peer".equals(scope) ? 321 : 700);
 		Path otherFile = dir.resolve("other.mpo");
+		Files.deleteIfExists(otherFile);
 		saveExternalModel(other, otherFile);
 		switch (scope) {
 			case "master" -> addEmbeddedReference(host, other, otherFile.toFile());
-			case "master of the peer" -> {
-				other.setUniqueId(321);
-				addEmbeddedReference(host, other, dir.resolve("peer.mpo").toFile());
-			}
+			case "master of the peer" -> addEmbeddedReference(host, other, dir.resolve("peer.mpo").toFile());
 			case "pool file" -> host.setSharedResourcePoolFile(otherFile.toString());
 			case "pool id" -> host.setSharedResourcePoolProjectId(700);
 			default -> throw new IllegalArgumentException(scope);
 		}
-		return host;
 	}
 
 	private void linkToPeer(Project peer, Project host) throws Exception {
