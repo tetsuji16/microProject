@@ -18,6 +18,10 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import com.microproject.util.AlertPresenter;
+import com.microproject.util.Alert;
+import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
+import java.lang.reflect.Proxy;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -425,6 +429,43 @@ class FormDraftRebuildTest {
 		int tasks = frame.getTopSpreadSheet().getColumnCount();
 		frame.activateView(ACTION_RESOURCES);
 		return List.of(tasks, frame.getTopSpreadSheet().getColumnCount());
+	}
+
+	/** An editor that cannot close keeps the screen, instead of losing its text with it. */
+	@Test
+	void aCellStillBeingComposedKeepsTheScreen() throws Exception {
+		var warnings = new ArrayList<Object>();
+		var presenter = Alert.class.getDeclaredField("presenter");
+		presenter.setAccessible(true);
+		Object previous = presenter.get(null);
+		Alert.setPresenter((AlertPresenter) Proxy.newProxyInstance(AlertPresenter.class.getClassLoader(),
+			new Class<?>[] { AlertPresenter.class }, (proxy, method, args) -> {
+				warnings.add(args[0]);
+				return null;
+			}));
+		try (var fx = openDocument("Before")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var sheet = fx.frame.getTopSpreadSheet();
+				int column = 0;
+				while (!sheet.isNameFieldColumn(column)) column++;
+				assertTrue(sheet.editCellAt(0, column));
+				var text = UiComponentWalker.flatten(sheet.getEditorComponent()).stream()
+					.filter(javax.swing.text.JTextComponent.class::isInstance).map(javax.swing.text.JTextComponent.class::cast)
+					.findFirst().orElseThrow();
+				text.setText("Composing");
+				text.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.TRUE);
+
+				assertFalse(fx.manager.settleForRebuild());
+				assertTrue(sheet.isEditing());
+				assertEquals(List.of(Messages.getString("Message.cellInputPending")), warnings);
+
+				text.putClientProperty(ImeTextInputSupport.COMPOSITION_PROPERTY, Boolean.FALSE);
+				assertTrue(fx.manager.settleForRebuild());
+				assertEquals("Composing", fx.task(0).getName());
+			});
+		} finally {
+			Alert.setPresenter((AlertPresenter) previous);
+		}
 	}
 
 	/** The steps of a language change around the parts that need a native window. */

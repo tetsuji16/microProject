@@ -225,16 +225,22 @@ public class DocumentFrame extends NamedFrame implements
 	 * Confirms what is being typed into a cell or a chart drawing, as leaving it does. These editors go with the
 	 * view, and unlike the forms they have no draft of their own.
 	 */
-	void finishCellAndDrawingInput() {
-		finishCellInput(this);
+	/** False when a cell editor refused to close, for example while an input method is composing in it. */
+	boolean finishCellAndDrawingInput() {
+		boolean finished = finishCellInput(this);
 		finishDrawingText();
+		return finished;
 	}
 
-	private static void finishCellInput(java.awt.Container container) {
+	private static boolean finishCellInput(java.awt.Container container) {
+		boolean finished = true;
 		for (Component child : container.getComponents()) {
-			if (child instanceof CommonSpreadSheet sheet) sheet.finishCurrentOperations();
-			else if (child instanceof java.awt.Container nested) finishCellInput(nested);
+			if (child instanceof CommonSpreadSheet sheet) {
+				sheet.finishCurrentOperations();
+				finished &= !sheet.isEditing();
+			} else if (child instanceof java.awt.Container nested) finished &= finishCellInput(nested);
 		}
+		return finished;
 	}
 
 	/** Whether a pane beside the sheets holds input that is not in the project yet. */

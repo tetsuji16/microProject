@@ -470,6 +470,21 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
 	}
 
+	/**
+	 * Whether the screens may be replaced. A cell that cannot take its input yet keeps them, because the new screens
+	 * would not have its text.
+	 */
+	boolean settleForRebuild() {
+		boolean cellsFinished = true;
+		for (DocumentFrame frame : getOpenDocumentFrames())
+			cellsFinished &= frame.finishCellAndDrawingInput();
+		if (!cellsFinished) {
+			Alert.warn(Messages.getString("Message.cellInputPending"), getContainer()); //$NON-NLS-1$
+			return false;
+		}
+		return closeInformationDialogsBeforeRebuild();
+	}
+
 	/** Settles the information dialogs, which would otherwise outlive the screen they belong to (#3540). */
 	boolean closeInformationDialogsBeforeRebuild() {
 		return informationDialogCoordinator.closeBeforeRebuild(this::chooseInformationDialogDraft);

@@ -110,7 +110,7 @@ final class ApplicationCommandActions {
 		FormDrafts[] drafts = { FormDrafts.take(manager) };
 		PreferencesDialogBox.showDialog(manager.getFrame(), manager.getPreferences(),
 			() -> {
-				if (!manager.closeInformationDialogsBeforeRebuild()) return false;
+				if (!manager.settleForRebuild()) return false;
 				drafts[0] = FormDrafts.take(manager); // an information dialog may have changed what the forms show
 				return true;
 			},
@@ -156,7 +156,7 @@ final class ApplicationCommandActions {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
-			if (manager.closeInformationDialogsBeforeRebuild())
+			if (manager.settleForRebuild())
 				manager.restartApplication(FormDrafts.take(manager));
 		}
 	}
