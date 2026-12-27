@@ -80,6 +80,56 @@ class IconManagerRibbonIconTest {
 	private static final List<String> ALIGN_ICON_KEYS = List.of("ribbon.alignLeft", "ribbon.alignCenter", "ribbon.alignRight");
 
 	@Test
+	void everyConfiguredImageLoadsFromTheCurrentAssets() {
+		var images = ResourceBundle.getBundle("com.microproject.ui.view.images", Locale.ROOT);
+		for (String key : images.keySet()) {
+			var icon = IconManager.getIcon(key);
+			assertNotNull(icon, key);
+			assertTrue(icon.getIconWidth() > 0 && icon.getIconHeight() > 0, key);
+			boolean spacer = key.equals("spreadsheet.leaf.icon") || key.equals("spreadsheet.emptyleaf.icon");
+			assertEquals(!spacer, hasVisiblePixel(paint(icon, icon.getIconWidth(), icon.getIconHeight())), key);
+		}
+	}
+
+	@Test
+	void ganttCursorsRetainCanvasDimensions() {
+		for (String key : List.of("gantt.progress.cursor", "gantt.link.cursor", "gantt.split.cursor")) {
+			ImageIcon icon = IconManager.getIcon(key);
+			assertNotNull(icon, key);
+			assertEquals(32, icon.getIconWidth(), key);
+			assertEquals(32, icon.getIconHeight(), key);
+		}
+	}
+
+	@Test
+	void legacyMenuAndPrintCommandsUseSizedVectorIcons() {
+		for (String key : List.of("menu.open", "menu.save", "menu.find", "menu.insertColumn",
+				"menu.assignResources", "menu.link", "menu.changeWorkingTime", "menu.hideColumn", "print.print",
+				"print.format", "print.zoomIn", "print.zoomOut", "print.back", "print.forward", "print.PDF",
+				"print.up", "print.down", "print.first", "print.last", "print.leftView",
+				"print.rightView", "print.leftViewHidden", "print.rightViewHidden", "print.zoomReset",
+				"greenCircle", "yellowCircle", "redCircle", "grayCircle", "man",
+				"menu24.showAllResources", "menu24.showTeamResources", "menu24.delegateTasks")) {
+			assertTrue(IconManager.hasSvgResource(key), () -> key + " must use a vector icon");
+			ImageIcon icon = IconManager.getIcon(key);
+			assertNotNull(icon, key);
+			assertEquals(16, icon.getIconWidth(), key);
+			assertEquals(16, icon.getIconHeight(), key);
+		}
+	}
+
+	@Test
+	void legacyDialogControlsUseSizedVectorIcons() {
+		for (String key : List.of("calendar.back", "calendar.today", "calendar.forward", "dialog.ok", "dialog.cancel")) {
+			assertTrue(IconManager.hasSvgResource(key), () -> key + " must use a vector icon");
+			ImageIcon icon = IconManager.getIcon(key);
+			assertNotNull(icon, key);
+			assertEquals(16, icon.getIconWidth(), key);
+			assertEquals(16, icon.getIconHeight(), key);
+		}
+	}
+
+	@Test
 	void informationIconsRenderScaleSpecificDetailAtCommonScaleFactors() throws Exception {
 		var taskHeader = IconManager.getIcon("infomation.icon");
 		var ribbon = IconManager.getRibbonIcon("ribbon.information", 16, 16);
@@ -166,9 +216,9 @@ class IconManagerRibbonIconTest {
 
 	@Test
 	void pngOnlyRibbonIconUsesFallbackForNormalDisabledAndTintedStates() {
-		String key = "ribbon.saveAll";
+		String key = "application.icon.small";
 		Color tint = new Color(0x5b, 0x6f, 0x91);
-		assertEquals("document-save-all.png", IconManager.getConfiguredIconName(key));
+		assertEquals("microproject-application-16.png", IconManager.getConfiguredIconName(key));
 		assertFalse(IconManager.hasSvgResource(key), "the fallback fixture must remain PNG-only");
 		assertFalse(IconManager.hasSizeSpecificRibbonResource(key, 32),
 			"the fallback fixture must not gain an optically sized SVG");
@@ -286,17 +336,21 @@ class IconManagerRibbonIconTest {
 		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
 		javax.swing.SwingUtilities.invokeAndWait(com.microproject.ui.theme.MicroProjectTheme::installLight);
 		try {
-			for (String[] fixture : List.of(new String[] {"spreadsheet.collapsed.icon", "plus.png"},
-					new String[] {"spreadsheet.expanded.icon", "moins.png"})) {
-				String key = fixture[0];
+			for (String key : List.of("spreadsheet.collapsed.icon", "spreadsheet.expanded.icon")) {
 				assertTrue(IconManager.hasSvgResource(key), key + " must resolve its faithful SVG companion");
 				var icon = IconManager.getIcon(key);
 				assertNotNull(icon);
 				assertEquals(9, icon.getIconWidth(), key + " keeps the source logical width");
 				assertEquals(9, icon.getIconHeight(), key + " keeps the source logical height");
-				BufferedImage original = ImageIO.read(IconManager.class.getResource("images/" + fixture[1]));
-				assertEquals(0, differingPixelCount(original, paint(icon, 9, 9)),
-					key + " vector art must match every opaque and transparent source pixel at 100%");
+				BufferedImage rendered = paint(icon, 9, 9);
+				for (int x = 0; x < 9; x++) {
+					for (int y = 0; y < 9; y++) {
+						boolean frame = x == 0 || y == 0 || x == 8 || y == 8;
+						boolean bar = y == 4 && x >= 2 && x <= 6;
+						boolean stem = key.equals("spreadsheet.collapsed.icon") && x == 4 && y >= 2 && y <= 6;
+						assertEquals(frame || bar || stem ? Color.BLACK.getRGB() : 0, rendered.getRGB(x, y), key);
+					}
+				}
 				for (double scale : new double[] {1.25, 1.5}) {
 					assertScaleSpecificRendering(icon, scale, key);
 				}
@@ -378,15 +432,16 @@ class IconManagerRibbonIconTest {
 	@Test
 	void resourceIndicatorsKeepTheirRoleAndRenderAtHiDpi() throws IOException {
 		List<VectorIconFixture> fixtures = List.of(
-			new VectorIconFixture("indicator.user.external_pm", "user_external_pm.gif", 0xFF8D8D, 0),
-			new VectorIconFixture("indicator.user.external_tm", "user_external_tm.gif", 0x777777, 0),
-			new VectorIconFixture("indicator.user.pm", "user_pm.gif", 0xEE0000, 0),
-			new VectorIconFixture("indicator.user.tm", "user_tm.gif", 0x000000, 0),
-			new VectorIconFixture("indicator.user.admin", "user_admin.gif", 0xEE0000, 0),
-			new VectorIconFixture("indicator.user.inactive", "user_inactive.gif", 0x888888, 0xFF8C00),
-			new VectorIconFixture("indicator.team", "gear.png", 0xC1C1C1, 0xB70C2F));
+			new VectorIconFixture("indicator.user.external_pm", null, 0xFF8D8D, 0),
+			new VectorIconFixture("indicator.user.external_tm", null, 0x777777, 0),
+			new VectorIconFixture("indicator.user.pm", null, 0xEE0000, 0),
+			new VectorIconFixture("indicator.user.tm", null, 0x000000, 0),
+			new VectorIconFixture("indicator.user.admin", null, 0xEE0000, 0),
+			new VectorIconFixture("indicator.user.inactive", null, 0x888888, 0xFF8C00),
+			new VectorIconFixture("indicator.team", null, 0xC1C1C1, 0xB70C2F));
 
-		assertVectorFixtures(fixtures, "resource-indicators-before-after.png");
+		for (var fixture : fixtures)
+			assertVectorFixture(fixture);
 	}
 
 	private static void assertVectorFixtures(List<VectorIconFixture> fixtures, String comparisonName) throws IOException {
@@ -396,17 +451,25 @@ class IconManagerRibbonIconTest {
 	}
 
 	private static void assertVectorFixture(VectorIconFixture fixture) throws IOException {
-		assertEquals(fixture.rasterName(), IconManager.getConfiguredIconName(fixture.key()),
-			fixture.key() + " keeps its raster fallback mapping");
-		BufferedImage original = ImageIO.read(IconManager.class.getResource("images/" + fixture.rasterName()));
-		assertNotNull(original, fixture.key() + " keeps its original raster fallback asset");
+		Rectangle expectedBounds;
+		if (fixture.rasterName() != null) {
+			assertEquals(fixture.rasterName(), IconManager.getConfiguredIconName(fixture.key()));
+			expectedBounds = visibleBounds(ImageIO.read(IconManager.class.getResource("images/" + fixture.rasterName())));
+		} else {
+			expectedBounds = switch (fixture.key()) {
+				case "indicator.team" -> new Rectangle(0, 0, 16, 16);
+				case "indicator.user.admin" -> new Rectangle(0, 1, 16, 15);
+				case "indicator.user.inactive" -> new Rectangle(2, 1, 12, 15);
+				default -> new Rectangle(3, 1, 10, 15);
+			};
+		}
 		assertTrue(IconManager.hasSvgResource(fixture.key()), fixture.key() + " resolves a vector companion");
 		var icon = IconManager.getIcon(fixture.key());
 		assertNotNull(icon, fixture.key() + " icon");
 		BufferedImage rendered = paint(icon, icon.getIconWidth(), icon.getIconHeight());
 		assertEquals(16, icon.getIconWidth(), fixture.key() + " logical width");
 		assertEquals(16, icon.getIconHeight(), fixture.key() + " logical height");
-		assertVisibleBoundsMatch(original, rendered, fixture.key());
+		assertVisibleBoundsMatch(expectedBounds, rendered, fixture.key());
 		assertTrue(containsRgb(rendered, fixture.primaryRgb()), fixture.key() + " keeps its primary color");
 		if (fixture.key().equals("indicator.constraint")) {
 			// The thin clock hand is anti-aliased into the warm face at 16px. Require
@@ -900,8 +963,7 @@ class IconManagerRibbonIconTest {
 		return matchingPixels >= minimumPixels;
 	}
 
-	private static void assertVisibleBoundsMatch(BufferedImage source, BufferedImage rendered, String description) {
-		Rectangle sourceBounds = visibleBounds(source);
+	private static void assertVisibleBoundsMatch(Rectangle sourceBounds, BufferedImage rendered, String description) {
 		Rectangle renderedBounds = visibleBounds(rendered);
 		assertTrue(Math.abs(sourceBounds.x - renderedBounds.x) <= 1
 				&& Math.abs(sourceBounds.y - renderedBounds.y) <= 1

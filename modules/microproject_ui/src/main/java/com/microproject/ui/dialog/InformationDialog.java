@@ -66,7 +66,7 @@ public abstract class InformationDialog extends FieldDialog {
   		if (changeWorkingTimeButton == null) {
 			changeWorkingTimeButton= new JButton();
 			changeWorkingTimeButton.setToolTipText(Messages.getString("InformationDialog.ChangeWorkingTime")); //$NON-NLS-1$
-			ImageIcon icon = IconManager.getIcon("menu.changeWorkingTime"); //$NON-NLS-1$
+			ImageIcon icon = IconManager.getRibbonIcon("ribbon.calendar", 16, 16); //$NON-NLS-1$
 			changeWorkingTimeButton.setIcon(icon);
 			FlatUiSupport.styleToolBarButton(changeWorkingTimeButton);
 			changeWorkingTimeButton.addActionListener(new ActionListener() {
@@ -81,7 +81,7 @@ public abstract class InformationDialog extends FieldDialog {
   		if (assignResourceButton == null) {
 			assignResourceButton= new JButton();
 			assignResourceButton.setToolTipText(Messages.getString("InformationDialog.AssignResources")); //$NON-NLS-1$
-			ImageIcon icon = IconManager.getIcon("menu24.assignResources"); //$NON-NLS-1$
+			ImageIcon icon = IconManager.getRibbonIcon("ribbon.assignResources", 16, 16); //$NON-NLS-1$
 			assignResourceButton.setIcon(icon);
 			FlatUiSupport.styleToolBarButton(assignResourceButton);
 			assignResourceButton.addActionListener(new ActionListener() {
