@@ -68,7 +68,6 @@ import com.microproject.ui.util.ProjectDateSpinner;
 import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.util.DateTime;
 import com.microproject.configuration.Configuration;
-import com.microproject.configuration.Dictionary;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.view.chart.ChartHelper;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
@@ -262,8 +261,8 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	}
 
 	static List<Field> earnedValueCostFields() {
-		var preset = Dictionary.get("taskSpreadsheet", Messages.getString(EARNED_VALUE_COST_PRESET));
-		return preset instanceof SpreadSheetFieldArray fields ? List.copyOf(fields) : List.of();
+		var preset = SpreadSheetFieldArray.getConfiguredFromId("taskSpreadsheet", EARNED_VALUE_COST_PRESET);
+		return preset != null ? List.copyOf(preset) : List.of();
 	}
 
 	private void selectDefaults() {

@@ -895,6 +895,47 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			Money.getPreferredCurrencyCode(), TimeZone.getDefault().getID());
 	}
 
+	/** Issue #3550: the tables keep their columns over a language change, shown or opened later. */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void tablesKeepTheirColumnsOverALanguageChange(boolean resourceSheetShown, @TempDir Path folder) throws Exception {
+		Path first = folder.resolve("first.mpo");
+		Path second = folder.resolve("second.mpo");
+		write(newProject("First", 893500L), first);
+		write(newProject("Second", 893600L), second);
+		startDesktop(ConfigurationFile.SYSTEM_DEFAULT_LOCALE);
+		openFiles(first);
+		List<Integer> cold = columnCounts(first);
+		assertTrue(cold.stream().allMatch(count -> count > 1), cold::toString);
+		if (resourceSheetShown)
+			SwingUtilities.invokeAndWait(() -> window.getGraphicManager().findFrameForProjectFile(first.toString())
+				.activateView(MenuActionConstants.ACTION_RESOURCES));
+
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		if ("ja".equals(desktopStartLocale.getLanguage()))
+			changeLanguage(robot, "en", "United States", "en_US", first);
+		else
+			changeLanguage(robot, "ja", "Japan", "ja_JP", first);
+		assertEquals(cold, columnCounts(first), "the file that was open during the change");
+		openFiles(second);
+		assertEquals(cold, columnCounts(second), "a file opened after the change");
+		assertEquals(List.of(), alerts.errors);
+	}
+
+	/** The Gantt table and the resource sheet of an open document. */
+	private List<Integer> columnCounts(Path file) throws Exception {
+		return onEdt(() -> {
+			DocumentFrame frame = window.getGraphicManager().findFrameForProjectFile(file.toString());
+			frame.activateGanttView();
+			int tasks = frame.getTopSpreadSheet().getColumnCount();
+			frame.activateView(MenuActionConstants.ACTION_RESOURCES);
+			int resources = frame.getTopSpreadSheet().getColumnCount();
+			frame.activateGanttView();
+			return List.of(tasks, resources);
+		});
+	}
+
 	private void startDesktop() throws Exception {
 		startDesktop("en_US");
 	}
