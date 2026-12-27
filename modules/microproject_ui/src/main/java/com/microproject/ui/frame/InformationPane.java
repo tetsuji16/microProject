@@ -122,7 +122,8 @@ final class InformationPane extends JPanel implements Scrollable {
 		setDocument(host, split);
 		// The task inspector can take the left side of the host; the divider counts from where the inspector ends.
 		int available = host.getWidth() - host.getDividerLocation() - host.getDividerSize();
-		int wanted = keptWidth == 0 ? Math.min(FIRST_WIDTH, available / 2) : Math.min(keptWidth, available - DOCUMENT_WIDTH);
+		int wanted = keptWidth == 0 ? Math.min(FIRST_WIDTH, available / 2)
+			: Math.min(keptWidth, available - split.getDividerSize() - DOCUMENT_WIDTH);
 		int pane = Math.max(scroll.getMinimumSize().width, wanted);
 		split.setDividerLocation(Math.max(0, available - pane - split.getDividerSize()));
 		Project project = frame.getProject();
@@ -142,7 +143,9 @@ final class InformationPane extends JPanel implements Scrollable {
 
 	void detach(JSplitPane host) {
 		if (!open()) return;
-		if (split.getRightComponent().getWidth() > 0) keptWidth = split.getRightComponent().getWidth();
+		// Restored before its first layout, the pane can fill the whole document; that is nobody's choice of width.
+		if (split.getRightComponent().getWidth() > 0 && split.getLeftComponent().getWidth() > 0)
+			keptWidth = split.getRightComponent().getWidth();
 		frame.getProject().removeObjectListener(changes);
 		frame.getProject().getResourcePool().removeObjectListener(changes);
 		setDocument(host, frame.getMainView());
