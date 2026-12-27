@@ -234,7 +234,7 @@ class TaskFormFormatGuiAcceptanceTest {
 	}
 
 	/** Selects the task with the mouse, then opens its Task Form from the View tab. */
-	private static TaskFormView openTaskForm(GuiProjectWindow window, Project project, NormalTask task,
+	static TaskFormView openTaskForm(GuiProjectWindow window, Project project, NormalTask task,
 			DataFactoryUndoController undo) throws Exception {
 		onEdt(() -> {
 			window.window().setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
@@ -291,7 +291,7 @@ class TaskFormFormatGuiAcceptanceTest {
 			"Details must still show the pane as open: " + route);
 	}
 
-	private static java.awt.Component findField(TaskFormView form, String name) {
+	static java.awt.Component findField(TaskFormView form, String name) {
 		return UiComponentWalker.flatten(form).stream().filter(c -> name.equals(c.getName())).findFirst().orElse(null);
 	}
 
