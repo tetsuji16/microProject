@@ -133,16 +133,21 @@ final class CommandRollback {
 
 	/** Restores the captures made since the position, newest first. */
 	void restoreSince(int position) {
-		RuntimeException failure = null;
+		Throwable failure = null;
 		while (restores.size() > position) {
 			try {
 				restores.removeLast().run();
-			} catch (RuntimeException current) {
+			} catch (RuntimeException | Error current) {
+				// Do not try to recover from VM failure or thread termination here.
+				if (current instanceof VirtualMachineError || current instanceof ThreadDeath)
+					throw current;
+				// An independent restore must still be attempted after another restore fails.
 				if (failure == null) failure = current;
-				else failure.addSuppressed(current);
+				else if (failure != current) failure.addSuppressed(current);
 			}
 		}
-		if (failure != null) throw failure;
+		if (failure instanceof Error error) throw error;
+		if (failure instanceof RuntimeException runtime) throw runtime;
 	}
 
 	/** Withdraws the revisions and notifications of the documents that already finished inside this command. */
