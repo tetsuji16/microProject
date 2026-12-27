@@ -58,31 +58,61 @@ class LostTitlePressProbeTest {
 	void reportWhatHappensToTheFirstTitlePress() throws Throwable {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"));
+		// Each acceptance class runs in its own JVM, so a lost press is the first one of a new process.
+		// Rounds in one JVM (none lost in 1320) cannot show that; every round here is a new process.
+		var arguments = java.nio.file.Files.createTempFile("probe", ".args");
+		var lines = new ArrayList<String>();
+		for (String option : java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments())
+			if (option.startsWith("-Djava.") || option.startsWith("-Duser.") || option.startsWith("--") || option.startsWith("-Dsun.")
+				|| option.startsWith("-Dflatlaf")) lines.add(quoted(option));
+		lines.add("-Djava.awt.headless=false");
+		lines.add("--enable-native-access=ALL-UNNAMED");
+		lines.add("-cp");
+		lines.add(quoted(System.getProperty("java.class.path")));
+		lines.add(LostTitlePressProbeTest.class.getName());
+		java.nio.file.Files.write(arguments, lines);
 		StringBuilder report = new StringBuilder();
+		String[][] kinds = { { "PLAIN", "bare" }, { "DRAG", "bare" }, { "PLAIN", "hooks" }, { "DRAG", "hooks" } };
+		var counts = new java.util.TreeMap<String, Integer>();
+		int printed = 0;
+		int broken = 0;
+		long end = System.nanoTime() + 780_000_000_000L;
+		for (int round = 0; System.nanoTime() < end; round++) {
+			String[] kind = kinds[round % kinds.length];
+			var process = new ProcessBuilder(System.getProperty("java.home") + "\\bin\\java.exe", "@" + arguments, kind[0], kind[1])
+				.redirectErrorStream(true).start();
+			String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			process.waitFor();
+			String outcome = output.lines().filter(l -> l.startsWith("OUTCOME ")).findFirst().orElse("OUTCOME BROKEN");
+			String word = outcome.split(" ")[1];
+			counts.merge(kind[0] + "/" + kind[1] + "/" + word, 1, Integer::sum);
+			if (word.equals("BROKEN") && broken++ < 2)
+				report.append("\n[PROBE_BROKEN] ").append(output.replace('\n', ' ').replace('\r', ' '), 0, Math.min(1500, output.length()));
+			if (word.equals("LOST") && printed++ < 15) report.append("\n[PROBE] ").append(kind[0]).append('/').append(kind[1]).append(" round=").append(round).append(' ').append(outcome);
+			if (word.equals("OK") && round < 4) report.append("\n[PROBE_OK] ").append(kind[0]).append('/').append(kind[1]).append(' ').append(outcome);
+		}
+		report.append("\n[PROBE_TOTAL] ").append(counts);
+		throw new AssertionError(report.toString());
+	}
+
+	private static String quoted(String value) {
+		return '"' + value.replace("\\", "\\\\") + '"';
+	}
+
+	private static boolean withHooks = true;
+
+	public static void main(String[] args) throws Throwable {
+		withHooks = args[1].equals("hooks");
+		String outcome;
 		try (var arena = Arena.ofShared()) {
 			user32 = SymbolLookup.libraryLookup("user32.dll", arena);
 			callNext = down("CallNextHookEx", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG));
-			// Many rounds of the two failing journeys; the rare loss needs volume, not more kinds.
-			Variant[] order = { Variant.PLAIN, Variant.IME_OPEN, Variant.IME_COMPOSING, Variant.IME_COMPOSING_DRAG, Variant.DRAG };
-			var lost = new java.util.EnumMap<Variant, Integer>(Variant.class);
-			var runs = new java.util.EnumMap<Variant, Integer>(Variant.class);
-			var foreignAtPress = new java.util.EnumMap<Variant, Integer>(Variant.class);
-			int printed = 0;
-			long end = System.nanoTime() + 780_000_000_000L;
-			for (int round = 0; System.nanoTime() < end; round++) {
-				Variant variant = order[round % order.length];
-				String outcome = round(variant, arena);
-				runs.merge(variant, 1, Integer::sum);
-				if (otherForeground) foreignAtPress.merge(variant, 1, Integer::sum);
-				if (outcome.startsWith("LOST")) {
-					lost.merge(variant, 1, Integer::sum);
-					if (printed++ < 12) report.append("\n[PROBE] ").append(variant).append(" round=").append(round).append(' ').append(outcome);
-				}
-			}
-			report.append("\n[PROBE_TOTAL] runs=").append(runs).append(" lost=").append(lost).append(" otherForegroundAtPress=").append(foreignAtPress)
-				.append(" compositionEvents=").append(COMPOSED.get()).append(" inputLocale=").append(java.awt.im.InputContext.getInstance().getLocale());
+			outcome = new LostTitlePressProbeTest().round(Variant.valueOf(args[0]), arena);
+			System.out.println();
+			System.out.println("OUTCOME " + outcome);
+			System.out.flush();
+			Runtime.getRuntime().halt(0);
 		}
-		throw new AssertionError(report.toString());
 	}
 
 	private String round(Variant variant, Arena arena) throws Throwable {
@@ -120,7 +150,7 @@ class LostTitlePressProbeTest {
 			TRACE.clear();
 			started = System.nanoTime();
 			List<MemorySegment> hooks = new ArrayList<>();
-			for (int kind : new int[] { 3, 4, 7 }) hooks.add(hook(kind, toolkitThread, arena));
+			if (withHooks) for (int kind : new int[] { 3, 4, 7 }) hooks.add(hook(kind, toolkitThread, arena));
 			try {
 				SwingUtilities.invokeAndWait(() -> { frames[0].toFront(); frames[0].requestFocus(); });
 				waitFor(frames[0]::isActive, 3000);

@@ -841,7 +841,7 @@ try {
     Invoke-GuiGate "focused-ribbon-$Locale-$safeScale" $focusedArgs 1200 -requiredTests $required
     return
   }
-  $requiresJapaneseIme = $JapaneseImeOnly -or $TestFilter -like '*LostTitlePressProbeTest' -or
+  $requiresJapaneseIme = $JapaneseImeOnly -or
     ($Suite -eq 'full' -and $Part -ne 'visual' -and -not $StableReleaseGate -and [string]::IsNullOrWhiteSpace($TestFilter)) -or
     (($japaneseImeTests + 'com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest') -contains $TestFilter -and $Locale -eq 'ja')
   if ($requiresJapaneseIme) {
