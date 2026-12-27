@@ -193,8 +193,12 @@ class FollowSelectedTaskGuiAcceptanceTest {
 	}
 
 	private void clickCheckBox(Robot robot) throws Exception {
-		String tab = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
-		click(robot, GuiAcceptanceSupport.findShowingButtonByText(window.getRibbonPanel(), tab));
+		String title = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
+		var tab = GuiAcceptanceSupport.findShowingButtonByText(window.getRibbonPanel(), title);
+		click(robot, tab);
+		// The tab shows its commands in the same event that selects it. Before that event the ribbon
+		// still holds the commands of the tab that was open.
+		GuiAcceptanceSupport.await(() -> onEdtUnchecked(tab::isSelected), "the View ribbon tab did not open");
 		click(robot, RibbonGuiSupport.findVisibleOrExpand(robot, window.getRibbonPanel(), "RibbonFollowSelectedTask"));
 	}
 
@@ -253,6 +257,14 @@ class FollowSelectedTaskGuiAcceptanceTest {
 
 	private static boolean focused(Component component) {
 		return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() == component;
+	}
+
+	private static <T> T onEdtUnchecked(Callable<T> callable) {
+		try {
+			return onEdt(callable);
+		} catch (Exception failure) {
+			throw new IllegalStateException(failure);
+		}
 	}
 
 	private static <T> T onEdt(Callable<T> callable) throws Exception {
