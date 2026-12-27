@@ -145,6 +145,8 @@ class AssignmentDialogGuiAcceptanceTest {
 		AbstractButton taskTab = buttonByText(ResourceBundle.getBundle("com.microproject.ui.menu.menu")
 			.getString("ResourceRibbonTask.title"));
 		click(robot, bounds(taskTab));
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Resource ribbon tab activation");
+		GuiAcceptanceSupport.await(taskTab::isSelected, "Robot click did not select the Resource ribbon tab");
 		AbstractButton assignResources = com.microproject.ui.testsupport.RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonAssignResources");
 		GuiAcceptanceSupport.await(assignResources::isEnabled, "Assign Resources remained disabled for a selected task");
 		click(robot, bounds(assignResources));
