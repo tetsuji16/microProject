@@ -85,8 +85,9 @@ class InformationPaneGuiAcceptanceTest {
 			assertSame(first, onEdt(manager::getCurrentFrame), "the other document must not become current before the answer");
 			press(robot, KeyEvent.VK_ESCAPE);
 			awaitClosed(prompt);
-			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == first && window.window().isActive()
-				&& input.isFocusOwner()), "cancel must return to the document and its draft");
+			awaitCurrent(manager, first, "cancel must keep the document current");
+			GuiAcceptanceSupport.await(() -> onEdt(window.window()::isActive), "cancel must bring the window with the draft back");
+			GuiAcceptanceSupport.await(() -> onEdt(input::isFocusOwner), "cancel must return the keyboard to the draft");
 			assertEquals(draft, onEdt(input::getText), "cancel must keep the draft");
 			assertEquals(TASK, onEdt(task::getName), "cancel must not rename the task");
 			assertUntouched(project, undo, "cancel");
@@ -157,6 +158,9 @@ class InformationPaneGuiAcceptanceTest {
 			dragDivider(robot, split, 400);
 			GuiAcceptanceSupport.await(() -> onEdt(viewport::getWidth) < wide, "dragging right must narrow the pane");
 			assertUsable(input, "the name in the narrowest pane");
+			assertEquals(0, onEdt(() -> viewport.getViewPosition().x));
+			assertTrue(onEdt(() -> viewport.getView().getWidth() <= viewport.getWidth()),
+				"the narrowest pane must not hide the right side of its controls");
 			assertUntouched(project, undo, "resizing");
 
 			// At the narrowest width the whole edit still works with the mouse.

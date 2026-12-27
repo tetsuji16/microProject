@@ -183,6 +183,10 @@ public class DocumentFrame extends NamedFrame implements
 		return informationPane == null || informationPane.finish();
 	}
 
+	void resumeInformationEdit() {
+		if (informationPane != null) informationPane.resumeEdit();
+	}
+
 	boolean hasInformationDraft() {
 		return informationPane != null && informationPane.dirty();
 	}

@@ -501,6 +501,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame previousFrame = getCurrentFrame();
 			if (!prepareDocumentSwitch(frame)) {
 				getFrameManager().activateFrame(previousFrame);
+				// Another document's window can already hold the desktop focus; activating the frame does not take it back.
+				previousFrame.resumeInformationEdit();
 				return;
 			}
 			if (previousFrame != frame)

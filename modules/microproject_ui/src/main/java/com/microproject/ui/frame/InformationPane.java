@@ -7,6 +7,7 @@ package com.microproject.ui.frame;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.util.ResourceBundle;
 
 import javax.swing.BorderFactory;
@@ -17,6 +18,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
+import javax.swing.Scrollable;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -30,7 +32,7 @@ import com.microproject.ui.view.spreadsheet.SheetNameTarget;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
-final class InformationPane extends JPanel {
+final class InformationPane extends JPanel implements Scrollable {
 	private final DocumentFrame frame;
 	private final JLabel title = new JLabel();
 	private final JLabel caption = new JLabel(Configuration.getFieldFromId("Field.name").getName());
@@ -83,6 +85,18 @@ final class InformationPane extends JPanel {
 	}
 
 	boolean open() { return split != null; }
+
+	/** Returns to a draft whose document the user chose not to leave, also from another document's window. */
+	void resumeEdit() {
+		if (dirty()) name.requestFocus();
+	}
+
+	@Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+	@Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return name.getPreferredSize().height; }
+	@Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) { return visible.height; }
+	/** A narrow pane shrinks its controls; cut off at the right, a button would not show what it does. */
+	@Override public boolean getScrollableTracksViewportWidth() { return true; }
+	@Override public boolean getScrollableTracksViewportHeight() { return false; }
 
 	void showIn(JSplitPane host) {
 		JScrollPane scroll = new JScrollPane(this);
@@ -148,6 +162,7 @@ final class InformationPane extends JPanel {
 		target = next;
 		original = next == null ? "" : next.value();
 		title.setText(text(next == null ? "empty" : next.object() instanceof NormalTask ? "task" : "resource"));
+		title.setToolTipText(title.getText());
 		name.setText(original);
 		name.setCaretPosition(0);
 		caption.setVisible(next != null);
