@@ -441,8 +441,9 @@ public final class CalendarViewDialogBox extends FlatLafDialog {
 				g.setColor(text); String name = PrivacyDisplayMode.taskName(task);
 				Font previousFont = g.getFont();
 				g.setFont(FontUtil.withJapaneseFallback(barFont, name));
-				while (name.length() > 2 && g.getFontMetrics().stringWidth(name) > bounds.width - 8) name = name.substring(0, name.length() - 2) + "…";
-				g.drawString(name, bounds.x + 4, bounds.y + (bounds.height + barMetrics.getAscent() - barMetrics.getDescent()) / 2); cards.add(new Card(task, bounds));
+				FontMetrics nameMetrics = g.getFontMetrics();
+				while (name.length() > 2 && nameMetrics.stringWidth(name) > bounds.width - 8) name = name.substring(0, name.length() - 2) + "…";
+				g.drawString(name, bounds.x + 4, bounds.y + (bounds.height + nameMetrics.getAscent() - nameMetrics.getDescent()) / 2); cards.add(new Card(task, bounds));
 				g.setFont(previousFont);
 				if (hasDependencies(task)) {
 					g.setColor(text);
