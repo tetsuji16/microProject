@@ -25,19 +25,36 @@ package com.microproject.ui.view.spreadsheet.common;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.function.Consumer;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+
+import com.microproject.ui.input.PopupTriggerController;
 import com.microproject.ui.util.FlatUiSupport;
 
-/**
- *
- */
 public class GradientCorner extends JComponent {
 	protected boolean selected;
-	public GradientCorner() {
-		super();
+
+	protected final void installCornerMouseActions(Consumer<MouseEvent> popup, Runnable selectAll) {
+		addMouseListener(new MouseAdapter() {
+			private final PopupTriggerController triggers = new PopupTriggerController();
+
+			@Override
+			public void mousePressed(MouseEvent e) {
+				if (triggers.mousePressed(e)) popup.accept(e);
+				else if (selectAll != null && SwingUtilities.isLeftMouseButton(e)) selectAll.run();
+			}
+
+			@Override
+			public void mouseReleased(MouseEvent e) {
+				if (triggers.mouseReleased(e) == PopupTriggerController.ReleaseOutcome.SHOW) popup.accept(e);
+			}
+		});
 	}
-	
+
 	protected void paintComponent(Graphics g) {
 		super.paintComponent(g);
 		Color background = selected
@@ -67,4 +84,3 @@ public class GradientCorner extends JComponent {
 	
 
 }
-

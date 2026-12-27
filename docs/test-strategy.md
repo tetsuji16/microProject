@@ -38,6 +38,9 @@ once at L3. Do not multiply the two.
 |---|---|
 | `RIBBON_CLICK` | `TaskInformationRibbonGuiAcceptanceTest.linkAndUnlinkSelectedTasksThroughRibbonRoundTripsDependency` |
 | `KEYBOARD_SHORTCUT` | `TwoDocumentShortcutIsolationGuiAcceptanceTest.physicalCtrlDeleteAndUndoStayWithEachActiveDocument` |
+| `CONTEXT_HELP` | `RibbonCtrlF1GuiAcceptanceTest.physicalCtrlF1FromTaskCellDoesNotOpenContextHelp` |
+| `TITLE_SEARCH` | `TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep` |
+| `DIALOG_KEYS` | `FlatUiSupportDialogBindingsGuiAcceptanceTest.enterActivatesTheDefaultButtonOnceAndEscapeDisposesTheDialog` |
 | `CELL_EDIT` | `U26SpreadsheetInputTransactionGuiAcceptanceTest.robotTypesDurationAndPercentAsOneInputTransaction` |
 | `CELL_NAVIGATION` | `WrapTextFocusGuiAcceptanceTest.nameTailAndGanttHitStayVisibleAcrossMouseAndKeyboardSelection` |
 | `GANTT_DRAG` | `GanttBarDateDragGuiAcceptanceTest.robotDragBetweenBarsCreatesDependencyAndUndoRestoresModel` |
