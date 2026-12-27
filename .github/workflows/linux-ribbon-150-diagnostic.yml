@@ -19,7 +19,6 @@ jobs:
         mode: [historical-requested-1.5, native-2.0]
         method:
           - narrowRibbonExposesCollapsedCommandsThroughMousePopup
-          - highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,6 +41,7 @@ jobs:
         env:
           DIAGNOSTIC_MODE: ${{ matrix.mode }}
           METHOD: ${{ matrix.method }}
+          GUI_RIBBON_POPUP_TRACE: "true"
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |

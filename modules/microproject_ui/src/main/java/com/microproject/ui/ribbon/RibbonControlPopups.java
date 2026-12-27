@@ -732,8 +732,15 @@ final class RibbonControlPopups {
 			private java.awt.event.MouseEvent dismissedBy;
 			private long popupGeneration;
 
+			private void trace(String phase, java.awt.AWTEvent event) {
+				if (RibbonPopupDiagnosticTrace.active())
+					RibbonPopupDiagnosticTrace.record("Toggle." + phase, trigger, popup, event,
+						"generation=" + popupGeneration + " dismissedBy=" + RibbonPopupDiagnosticTrace.id(dismissedBy));
+			}
+
 			@Override
 			public void popupMenuCanceled(PopupMenuEvent event) {
+				trace("canceledBefore", java.awt.EventQueue.getCurrentEvent());
 				// Swing cancels on the outside press, before a JButton acts on release.
 				if (java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.MouseEvent press
 					&& press.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED
@@ -742,6 +749,7 @@ final class RibbonControlPopups {
 				} else {
 					dismissedBy = null;
 				}
+				trace("canceledAfter", java.awt.EventQueue.getCurrentEvent());
 				if (java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.KeyEvent key
 					&& key.getID() == java.awt.event.KeyEvent.KEY_PRESSED
 					&& key.getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
@@ -776,26 +784,32 @@ final class RibbonControlPopups {
 			public void popupMenuWillBecomeVisible(PopupMenuEvent event) {
 				popupGeneration++;
 				dismissedBy = null;
+				trace("visible", java.awt.EventQueue.getCurrentEvent());
 			}
 
 			@Override
 			public void popupMenuWillBecomeInvisible(PopupMenuEvent event) {
+				trace("invisible", java.awt.EventQueue.getCurrentEvent());
 				DocumentFocusReturn.menuClosing(trigger);
 			}
 
 			@Override
 			public void actionPerformed(java.awt.event.ActionEvent event) {
+				trace("action", event);
 				boolean dismissedOnPress = dismissedBy != null;
 				dismissedBy = null;
 				if (dismissedOnPress && java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.MouseEvent release
 					&& release.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED
 					&& release.getComponent() == trigger) {
+					trace("suppressed", event);
 					return;
 				}
 				if (popup.isVisible()) {
+					trace("hide", event);
 					MenuSelectionManager.defaultManager().clearSelectedPath();
 					popup.setVisible(false);
 				} else if (trigger.isShowing() && trigger.isEnabled()) {
+					trace("show", event);
 					show.run();
 				}
 			}
@@ -806,6 +820,7 @@ final class RibbonControlPopups {
 		trigger.addMouseListener(new java.awt.event.MouseAdapter() {
 			@Override
 			public void mousePressed(java.awt.event.MouseEvent event) {
+				toggle.trace("mousePressed", event);
 				if (toggle.dismissedBy != event) {
 					toggle.dismissedBy = null;
 				}

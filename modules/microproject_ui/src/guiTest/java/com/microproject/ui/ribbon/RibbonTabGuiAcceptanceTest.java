@@ -935,11 +935,22 @@ class RibbonTabGuiAcceptanceTest {
 				return p;
 			});
 			robot.mouseMove(center.x, center.y);
-			enqueueGroupGesture(robot, secondClick);
-			// A visible popup canceled by a mouse press may leave Swing focus on the root.
-			// Wait for the old tab to actually lose focus, not for a particular new owner.
-			GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing(),
-				secondClick ? "second click on a pending group opening must close it" : "Escape left a delayed group popup");
+			boolean traceRequested = "true".equals(System.getenv("GUI_RIBBON_POPUP_TRACE"));
+			if (traceRequested) onEdt(() -> { RibbonPopupDiagnosticTrace.start(); return null; });
+			try {
+				enqueueGroupGesture(robot, secondClick);
+				// A visible popup canceled by a mouse press may leave Swing focus on the root.
+				// Wait for the old tab to actually lose focus, not for a particular new owner.
+				GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing(),
+					secondClick ? "second click on a pending group opening must close it" : "Escape left a delayed group popup");
+			} finally {
+				String trace = traceRequested ? onEdt(RibbonPopupDiagnosticTrace::stop) : null;
+				if (trace != null) {
+					var artifacts = java.nio.file.Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts"));
+					java.nio.file.Files.createDirectories(artifacts);
+					java.nio.file.Files.writeString(artifacts.resolve(secondClick ? "popup-double-click-trace.txt" : "popup-escape-trace.txt"), trace);
+				}
+			}
 			// A consumed release must not swallow a later separate click.
 			clickCommand(robot, overflow);
 			GuiAcceptanceSupport.await(popup::isShowing, "next distinct click did not reopen the group");
