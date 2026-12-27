@@ -71,6 +71,8 @@ public class FieldVerifier extends InputVerifier {
 	protected Object value;
 	protected Exception exception = null;
 	protected boolean updating = false;
+	/** The user typed in the control since its value was last read or set, even if it shows the same text again. */
+	private boolean typed;
 	boolean testing = false;
 	/**
 	 * @param value the value that should be compared against the current field state
@@ -113,7 +115,7 @@ public class FieldVerifier extends InputVerifier {
 		if (updating || !component.isEnabled()) return false;
 		if (component instanceof javax.swing.text.JTextComponent text && text.getText().isBlank() && isZero(value)) return false;
 		if (component instanceof JFormattedTextField text) // the editor of a date or a number
-			return !text.getText().equals(shownFor(text));
+			return typed || !text.getText().equals(shownFor(text));
 		Object shown = ComponentFactory.getValueFromComponent(valueHoldingComponent(component), field);
 		return !java.util.Objects.toString(shown, "").equals(java.util.Objects.toString(value, ""));
 	}
@@ -153,6 +155,8 @@ public class FieldVerifier extends InputVerifier {
 		
 		JComponent c = component;
 		component = valueHoldingComponent(component);
+		boolean unapplied = hasUnappliedText(c);
+		typed = false;
 		
 		component.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
 		c.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
@@ -166,7 +170,7 @@ public class FieldVerifier extends InputVerifier {
 			return true;
 		
 		// The shown text can read as another value than the one it stands for, such as "33%" for a third.
-		if ((component instanceof JSpinner || component instanceof ExtDateField) && !hasUnappliedText(c)) return true;
+		if ((component instanceof JSpinner || component instanceof ExtDateField) && !unapplied) return true;
 
 		// avoid validating unchanged controls
 		if (newValue == value || (newValue != null && newValue.equals(value))) { //unchanged
@@ -609,6 +613,12 @@ public class FieldVerifier extends InputVerifier {
 	 */
 	void setValue(Object value) {
 		this.value = value;
+		typed = false;
+	}
+
+	/** Records a change of the text by the user; entering or leaving a number rewrites it as well, for a focus event. */
+	void textChanged(java.awt.AWTEvent cause) {
+		if (!updating && (cause instanceof java.awt.event.InputEvent || cause instanceof java.awt.event.InputMethodEvent)) typed = true;
 	}
 
 	/** A generic listener class that will validate on an event */

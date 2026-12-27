@@ -233,7 +233,7 @@ public abstract class InformationDialog extends FieldDialog {
         settleTyping(false);
         pendingFields.clear();
         boolean complete = endEditSession(false);
-        updateAll(); // typed text must not go in once the focus moves
+        updateAll(); // a date or a number being typed must not go in once the focus moves
         return complete;
     }
 

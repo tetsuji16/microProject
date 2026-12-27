@@ -628,9 +628,11 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		robot.setAutoDelay(50);
 		// Shown as 33%, which reads back as another value.
 		double third = onEdt(() -> {
+			firstTask(project).setDuration(com.microproject.datatype.Duration.getInstance(3, com.microproject.datatype.TimeUnit.DAYS));
 			firstTask(project).setPercentComplete(1D / 3);
 			return firstTask(project).getPercentComplete();
 		});
+		assertEquals(1D / 3, third, 1e-6);
 		for (int round = 0; round < 2; round++) {
 			TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
 				() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
@@ -650,6 +652,30 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		}
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()));
 		assertEquals(third, onEdt(() -> firstTask(project).getPercentComplete()));
+
+		// The same text typed by the user is a value of its own.
+		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		JTextField percent = onEdt(() -> nameField(dialog, "33%"));
+		click(robot, screenBounds(percent));
+		TestAwait.awaitTrue(() -> onEdt(percent::isFocusOwner), Duration.ofSeconds(10), "the percent field to take the focus");
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		robot.keyPress(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_A);
+		robot.keyRelease(KeyEvent.VK_CONTROL);
+		for (int i = 0; i < 2; i++) {
+			robot.keyPress(KeyEvent.VK_3);
+			robot.keyRelease(KeyEvent.VK_3);
+		}
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		robot.keyPress(KeyEvent.VK_5);
+		robot.keyRelease(KeyEvent.VK_5);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		robot.waitForIdle();
+		assertEquals("33%", onEdt(percent::getText));
+		assertTrue(onEdt(dialog::hasUnconfirmedInput));
+		tab(robot);
+		assertEquals(0.33, onEdt(() -> firstTask(project).getPercentComplete()), 1e-6);
 	}
 
 	/** Dates and numbers are held as values by their controls, so typing in them is found by comparing what they show. */
