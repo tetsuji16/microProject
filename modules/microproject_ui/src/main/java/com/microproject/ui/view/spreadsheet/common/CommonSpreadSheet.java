@@ -79,6 +79,7 @@ import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.model.cache.GraphicNode;
 import com.microproject.ui.view.model.cache.NodeModelCache;
+import com.microproject.ui.view.model.cache.ViewNodeModelCache;
 import com.microproject.ui.view.model.cache.ProjectionRowKey;
 import com.microproject.ui.view.model.cache.RevisionedProjectionIndex;
 import com.microproject.ui.view.model.event.CacheListener;
@@ -2734,6 +2735,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		// this checks for invalid conditions and continues
 
 		Workspace ws = (Workspace) w;
+        // Resolve rows through the saved filter before resolving stable row identities or the viewport.
+        if (getCache() instanceof ViewNodeModelCache view) view.restoreUserFilterState(ws.userFilterState);
 		if (getRowCount() > ws.editingRow)
 			setEditingRow(ws.editingRow);
 		if (getColumnCount() > ws.editingColumn)
@@ -2807,6 +2810,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	public WorkspaceSetting createWorkspace(int context) {
 		Workspace ws = new Workspace();
+        if (getCache() instanceof ViewNodeModelCache view) ws.userFilterState = view.captureUserFilterState();
 		ws.editingRow = getEditingRow();
 		ws.editingColumn = getEditingColumn();
 		ws.lastEditingRow = lastEditingRow;
@@ -3046,6 +3050,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		int[] selectedRows=null;
 		int[] selectedColumns=null;
 		String fieldArrayName;
+        String[] userFilterState;
 		Point viewPosition = null;
 		int workspaceVersion = 2;
 		boolean stableTaskSelectionPresent;

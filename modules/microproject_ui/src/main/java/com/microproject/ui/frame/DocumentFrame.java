@@ -2588,8 +2588,24 @@ public class DocumentFrame extends NamedFrame implements
 
 	WorkspaceSetting restoreWorkspaceFor(BaseView view) {
 		WorkspaceSetting ws = getWorkspaceFor(view);
-		if (ws != null)
-			view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+        if (view.getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache cache) {
+            Project owner = getProject();
+            if (owner != null) cache.bindFilterWorkspaceFrame(owner.getUniqueId());
+            if (ws != null) {
+                // A foreign outer snapshot may still restore legacy layout. Its filter is never
+                // adopted, including a sheet whose resource pool happens to be shared.
+                boolean ownerMatches = owner != null && workspace.projectId == owner.getUniqueId();
+                cache.withWorkspaceFilterRestoreAllowed(ownerMatches, () -> {
+                    // Sheets restore their own filter before stable row/viewport identity.
+                    // Non-sheet projections use the same cache contract before geometry.
+                    if (view.getSpreadSheet() == null && workspace.viewFilters != null)
+                        cache.restoreUserFilterState(workspace.viewFilters.get(view.getViewName()));
+                    view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+                });
+            }
+        } else if (ws != null) {
+            view.restoreWorkspace(ws, SavableToWorkspace.VIEW);
+        }
 		return ws;
 	}
 	private WorkspaceSetting getWorkspaceFor(BaseView view) {
@@ -2609,6 +2625,8 @@ public class DocumentFrame extends NamedFrame implements
 		} else if (workspace != null && workspace.views != null
 				&& workspace.views.get(id) instanceof WorkspaceSetting prior) {
 			next.views.put(id, prior);
+            if (workspace.viewFilters != null && workspace.viewFilters.get(id) != null)
+                next.viewFilters.put(id, workspace.viewFilters.get(id).clone());
 		}
 	}
 
@@ -2620,16 +2638,16 @@ public class DocumentFrame extends NamedFrame implements
 		ws.bottomViewName = lastBottomButton;
 		ws.coord = coord.createWorkspace(context);
 		ws.mainView = mainView.createWorkspace(context);
-		ws.saveViewWorkspace(ACTION_GANTT,ganttView);
+		saveDeferredViewWorkspace(ws, ACTION_GANTT, ganttView);
 		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE_DETAIL, taskUsageDetailView);
 		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE_DETAIL, resourceUsageDetailView);
-		ws.saveViewWorkspace(ACTION_NETWORK,pertView);
-		ws.saveViewWorkspace(ACTION_WBS,wbsView);
-		ws.saveViewWorkspace(ACTION_RBS,rbsView);
-		ws.saveViewWorkspace(ACTION_CHARTS,chartView);
-		ws.saveViewWorkspace(ACTION_HISTOGRAM,histogramView);
-		ws.saveViewWorkspace(ACTION_RESOURCES,resourceView);
-		ws.saveViewWorkspace(ACTION_PROJECTS,projectView);
+		saveDeferredViewWorkspace(ws, ACTION_NETWORK, pertView);
+		saveDeferredViewWorkspace(ws, ACTION_WBS, wbsView);
+		saveDeferredViewWorkspace(ws, ACTION_RBS, rbsView);
+		saveDeferredViewWorkspace(ws, ACTION_CHARTS, chartView);
+		saveDeferredViewWorkspace(ws, ACTION_HISTOGRAM, histogramView);
+		saveDeferredViewWorkspace(ws, ACTION_RESOURCES, resourceView);
+		saveDeferredViewWorkspace(ws, ACTION_PROJECTS, projectView);
 		saveDeferredViewWorkspace(ws, ACTION_TASK_USAGE, taskUsageView);
 		saveDeferredViewWorkspace(ws, ACTION_RESOURCE_USAGE, resourceUsageView);
 		ws.saveViewWorkspace(ACTION_REPORT,reportView);
@@ -2651,11 +2669,21 @@ public class DocumentFrame extends NamedFrame implements
 		WorkspaceSetting coord;
 		WorkspaceSetting mainView;
 		HashMap<String, WorkspaceSetting> views = new HashMap<>(20);
+        HashMap<String, String[]> viewFilters = new HashMap<>();
 		public void saveViewWorkspace(String name, BaseView view) {
 			if (views  == null)
 				views = new HashMap<>(20);
-			if (view != null)
+			if (view != null) {
+                var cache = view.getCache() instanceof com.microproject.ui.view.model.cache.ViewNodeModelCache value ? value : null;
+                if (cache != null) cache.bindFilterWorkspaceFrame(projectId);
 				views.put(name, view.createWorkspace(SavableToWorkspace.VIEW));
+                if (view.getSpreadSheet() == null && cache != null) {
+                    if (viewFilters == null) viewFilters = new HashMap<>();
+                    String[] filter = cache.captureUserFilterState();
+                    if (filter != null) viewFilters.put(name, filter);
+                    else viewFilters.remove(name);
+                }
+            }
 		}
 		public final String getBottomViewName() {
 			return bottomViewName;
