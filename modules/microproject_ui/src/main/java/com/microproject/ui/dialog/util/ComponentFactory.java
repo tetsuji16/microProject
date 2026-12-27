@@ -80,6 +80,7 @@ import com.microproject.util.MathUtils;
  */
 public class ComponentFactory {
 	private static final String DIRTY_GENERATION_PROPERTY = ComponentFactory.class.getName() + ".dirtyGeneration";
+	private static final String DEFERRED_REFRESH_PROPERTY = ComponentFactory.class.getName() + ".imeDeferredRefresh";
 	public static final int READ_ONLY = 1;
 	public static final int SOMETIMES_READ_ONLY = 2;
 	
@@ -137,7 +138,7 @@ public class ComponentFactory {
 	/** Refreshes the view of a dialog's private text draft, without posting a focus edit. */
 	public static void restoreDraftText(JComponent component,String text) {
 		var field=getFieldComponent(component);
-		if (!(field instanceof javax.swing.text.JTextComponent input)) return;
+		if (!(field instanceof javax.swing.text.JTextComponent input) || ImeTextInputSupport.isCompositionActive(input)) return;
 		var verifier=input.getInputVerifier() instanceof FieldVerifier v ? v : null;
 		if(verifier!=null) verifier.setUpdating(true);
 		try {
@@ -149,12 +150,14 @@ public class ComponentFactory {
 	 *  Null when the component is not a text field or holds no typing. */
 	public static Runnable keepTypedText(JComponent component) {
 		var field=getFieldComponent(component);
-		if (!(field instanceof javax.swing.text.JTextComponent input) || !(input.getInputVerifier() instanceof FieldVerifier verifier))
+		if (!(field instanceof javax.swing.text.JTextComponent input) || !(input.getInputVerifier() instanceof FieldVerifier verifier)
+				|| ImeTextInputSupport.isCompositionActive(input))
 			return null;
 		String typed=input.getText();
 		Object typedOver=verifier.value;
 		if (java.util.Objects.equals(java.util.Objects.toString(typedOver,""),typed)) return null;
 		return () -> {
+			if (ImeTextInputSupport.isCompositionActive(input)) return;
 			verifier.setUpdating(true);
 			try {
 				if (!typed.equals(input.getText())) input.setText(typed);
@@ -362,6 +365,7 @@ public class ComponentFactory {
 		text.getActionMap().put(resetKey, new javax.swing.AbstractAction() {
 			@Override public boolean isEnabled() { return reset.isEnabled(); }
 			@Override public void actionPerformed(java.awt.event.ActionEvent event) {
+				if (ImeTextInputSupport.isCompositionActive(text)) return;
 				reset.actionPerformed(event);
 				if (text.getInputVerifier() instanceof FieldVerifier verifier) {
 					verifier.discardTypedText();
@@ -377,16 +381,33 @@ public class ComponentFactory {
 			void markDirtyIfCommitted(int expectedGeneration) {
 				if (dirtyGeneration(trackedText) != expectedGeneration) return;
 				if (ImeTextInputSupport.isCompositionActive(trackedText)) return;
-				trackedText.setForeground(ThemeColor.of(FlatUiSupport::accentColor));
 				FieldDialog parentFieldDialog = getParentFieldDialog(trackedText);
+				if (trackedText.getInputVerifier() instanceof FieldVerifier verifier && !verifier.hasUnappliedText(trackedText)) {
+					// A cancelled preedit is not a dirty edit; retire only this field's marker.
+					if (parentFieldDialog != null) parentFieldDialog.clearDirtyComponent(trackedText);
+					markComponentAsUnmodified(trackedText);
+					var deferred = trackedText.getClientProperty(DEFERRED_REFRESH_PROPERTY);
+					trackedText.putClientProperty(DEFERRED_REFRESH_PROPERTY, null);
+					if (deferred instanceof Runnable refresh) refresh.run();
+					return;
+				}
+				// A confirmed draft must retain its original verifier baseline, not be overwritten.
+				trackedText.putClientProperty(DEFERRED_REFRESH_PROPERTY, null);
+				trackedText.setForeground(ThemeColor.of(FlatUiSupport::accentColor));
 				if (parentFieldDialog != null) parentFieldDialog.setDirtyComponent(trackedText);
 			}
 		}
 		FieldStateTracker stateTracker = new FieldStateTracker();
+		ImeTextInputSupport.trackComposition(trackedText);
+		trackedText.addPropertyChangeListener(ImeTextInputSupport.COMPOSITION_PROPERTY, event -> {
+			if (Boolean.FALSE.equals(event.getNewValue())) {
+				int expectedGeneration = dirtyGeneration(trackedText);
+				SwingUtilities.invokeLater(() -> stateTracker.markDirtyIfCommitted(expectedGeneration));
+			}
+		});
 		trackedText.addInputMethodListener(new InputMethodListener() {
 			@Override public void inputMethodTextChanged(InputMethodEvent event) {
-				ImeTextInputSupport.updateCompositionState(trackedText, event);
-				if (!ImeTextInputSupport.isCompositionActive(trackedText)) {
+				if (event.getCommittedCharacterCount() > 0 && !ImeTextInputSupport.isComposing(event)) {
 					int expectedGeneration = dirtyGeneration(trackedText);
 					SwingUtilities.invokeLater(() -> stateTracker.markDirtyIfCommitted(expectedGeneration));
 				}
@@ -423,6 +444,20 @@ public class ComponentFactory {
 	}
 
 	public static void updateValueOfComponent(JComponent component, Field field, ObjectRef objectRef) {
+		JComponent verified = verifiedComponent(component);
+		if (ImeTextInputSupport.hasComposition(component)) {
+			// Same-owner refreshes must not overwrite Swing's composed document text or
+			// the verifier's original baseline. Only a clean settlement may apply the refresh.
+			Object owner = objectRef.getObject(), node = objectRef.getNode(), factory = objectRef.getDataFactory();
+			var members = objectRef.getCollection() == null ? null : new java.util.ArrayList<>(objectRef.getCollection());
+			verified.putClientProperty(DEFERRED_REFRESH_PROPERTY, (Runnable) () -> {
+				if (owner == objectRef.getObject() && node == objectRef.getNode() && factory == objectRef.getDataFactory()
+						&& sameMembers(members, objectRef.getCollection()))
+					updateValueOfComponent(component, field, objectRef);
+			});
+			return;
+		}
+		verified.putClientProperty(DEFERRED_REFRESH_PROPERTY, null);
 		Object value;
 		boolean readOnly = component instanceof JLabel || field.isReadOnly(objectRef,context);
 		// This is ugly
@@ -470,6 +505,22 @@ public class ComponentFactory {
 		markComponentAsUnmodified(component);
 	}
 	
+	private static boolean sameMembers(java.util.Collection<?> expected, java.util.Collection<?> actual) {
+		if (expected == null || actual == null) return expected == actual;
+		if (expected.size() != actual.size()) return false;
+		var a = expected.iterator();
+		var b = actual.iterator();
+		while (a.hasNext()) if (a.next() != b.next()) return false;
+		return true;
+	}
+
+	/** Explicit owner change retires the old text's pending cancellation and refresh. */
+	static void discardCompositionForRebind(JComponent component) {
+		verifiedComponent(component).putClientProperty(DEFERRED_REFRESH_PROPERTY, null);
+		ImeTextInputSupport.clearComposition(component);
+		markComponentAsUnmodified(component);
+	}
+
 	static JComponent verifiedComponent(JComponent component) {
 		if (component instanceof ExtDateField) { // The editor component is what we want
 			return (JComponent) ((ExtDateField)component).getFormattedTextField();
