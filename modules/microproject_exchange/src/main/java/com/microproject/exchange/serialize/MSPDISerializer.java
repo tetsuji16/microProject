@@ -104,6 +104,8 @@ public class MSPDISerializer {
     private static final Logger logger = Logger.getLogger(MSPDISerializer.class.getName());
     protected JobRunnable job=null;
     private final Map<ResourceAssignment, Assignment> exportedAssignments = new IdentityHashMap<>();
+	// A native link-only projection has no local Task XML row to normalize.
+	private final Set<Task> exportedLinkOnlyTasks = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private record ExactWorkRow(long start, long finish, long work) { }
     private record ExactCostRow(long start, long finish, BigDecimal cost) { }
     
@@ -150,6 +152,7 @@ public class MSPDISerializer {
     		MPXConverter.toMPXTask(task,taskData);
 			if (args.length > 2 && args[2] instanceof com.microproject.exchange.MpoExternalPredecessors external
 					&& external.projectReference(task, taskData)) {
+				exportedLinkOnlyTasks.add(task);
 				transformationMap.put(task, taskData);
 				return taskData;
 			}
@@ -355,6 +358,7 @@ public class MSPDISerializer {
 	}
 	private ProjectFile serializeProject(Project project, boolean globalIdsOnly, boolean nativeMpoSnapshot) throws Exception {
 		exportedAssignments.clear();
+		exportedLinkOnlyTasks.clear();
         if (globalIdsOnly) 
         	makeGLobal(project);
         MPXConverter.beginExport(project);
@@ -1167,7 +1171,8 @@ public class MSPDISerializer {
 		Map<String, Map<Integer, Double>> result = new java.util.HashMap<>();
 		for (Map.Entry<?, ?> transformation : taskLinker.getTransformationMap().entrySet()) {
 			if (!(transformation.getKey() instanceof NormalTask task)
-					|| !(transformation.getValue() instanceof org.mpxj.Task exported)) continue;
+					|| !(transformation.getValue() instanceof org.mpxj.Task exported)
+					|| exportedLinkOnlyTasks.contains(task)) continue;
 			if (exported == null || exported.getUniqueID() == null) continue;
 			Map<Integer, Double> costs = new java.util.TreeMap<>();
 			for (int slot = 0; slot <= 10; slot++) {
@@ -1184,7 +1189,8 @@ public class MSPDISerializer {
 		Map<String, Map<Integer, Double>> result = new java.util.HashMap<>();
 		for (Map.Entry<?, ?> transformation : taskLinker.getTransformationMap().entrySet()) {
 			if (!(transformation.getKey() instanceof NormalTask task)
-					|| !(transformation.getValue() instanceof org.mpxj.Task exported)) continue;
+					|| !(transformation.getValue() instanceof org.mpxj.Task exported)
+					|| exportedLinkOnlyTasks.contains(task)) continue;
 			if (exported.getUniqueID() == null) continue;
 			Map<Integer, Double> costs = new java.util.TreeMap<>();
 			for (int slot = 0; slot <= 10; slot++) {

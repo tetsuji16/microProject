@@ -190,7 +190,9 @@ public final class MpoExternalPredecessors {
 				|| task.getDeadline() != 0 || task.getFixedCost() != 0 || task.getLevelingDelay() != 0
 				|| task.getPriority() != ref.priority() || task.isMarkTaskAsMilestone() || task.isIgnoreResourceCalendar())
 			return true;
-		for (int i = 0; i <= 10; i++) if (task.getSnapshot(i) != null) return true;
+		// Whole-project baselining used to copy the read-only synthetic predecessor's
+		// schedule into a local baseline. That residue does not turn this remembered
+		// link into an authored task; all other local data checks still apply.
 		var fields = task.getCustomFields();
 		for (int i = 0; i < 30; i++) {
 			if (fields.getCustomText(i) != null && !fields.getCustomText(i).isEmpty()) return true;
@@ -430,6 +432,12 @@ public final class MpoExternalPredecessors {
 	static boolean isUndated(Project project, Task task) {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
 		return state != null && state.undated.contains(task) && state.isWrittenAsLink(task);
+	}
+
+	/** A baseline of a remembered synthetic row has no local record to attach to. */
+	static boolean isLinkOnlyReference(Project project, Task task) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		return state != null && state.isWrittenAsLink(task);
 	}
 
 	static boolean isOrphan(Project project, Task task) {

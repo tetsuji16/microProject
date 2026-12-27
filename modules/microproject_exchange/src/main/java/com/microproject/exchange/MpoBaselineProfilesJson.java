@@ -51,6 +51,7 @@ final class MpoBaselineProfilesJson {
 			var tasks = root.putArray("tasks");
 			for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext();) {
 				Task task = (Task) iterator.next();
+				if (MpoExternalPredecessors.isLinkOnlyReference(project, task)) continue;
 				JsonNode serializedTaskUid = taskUidMap.path(String.valueOf(task.getUniqueId()));
 				if (!serializedTaskUid.canConvertToLong()) continue;
 				for (int slot = 0; slot < Snapshottable.CURRENT.intValue(); slot++) {
