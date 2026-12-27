@@ -108,7 +108,7 @@ public final class WindowBoundsSupport {
 			settleTimer.setRepeats(false);
 			if (window instanceof Frame frame) {
 				stateListener = event -> {
-					normalBounds.stateChanged(isMaximized(frame));
+					normalBounds.stateChanged(isMaximized(frame), frame.getBounds());
 					settleTimer.restart();
 				};
 				frame.addWindowStateListener(stateListener);
@@ -221,8 +221,11 @@ public final class WindowBoundsSupport {
 
 	static final class NormalBoundsSnapshot {
 		private Rectangle bounds;
+		private Rectangle lastMaximizedBounds;
 		private boolean maximized;
 		private boolean restorePending;
+		private boolean explicitRestorePending;
+		private boolean restoredTargetObserved;
 
 		NormalBoundsSnapshot(Rectangle initialBounds, boolean initiallyMaximized) {
 			bounds = new Rectangle(initialBounds);
@@ -232,43 +235,68 @@ public final class WindowBoundsSupport {
 		void arrangementRequested(Rectangle target, boolean restoring) {
 			bounds = new Rectangle(target);
 			maximized = false;
-			restorePending = restoring || restorePending;
+			restorePending = restoring || restorePending || restoredTargetObserved;
+			explicitRestorePending = restorePending;
+			restoredTargetObserved = false;
 		}
 
-		void stateChanged(boolean nowMaximized) {
+		void stateChanged(boolean nowMaximized, Rectangle currentBounds) {
+			updateState(nowMaximized);
+			if (nowMaximized) rememberMaximizedGeometry(currentBounds);
+			else acknowledgeRestoreTarget(currentBounds);
+		}
+
+		private void updateState(boolean nowMaximized) {
 			if (nowMaximized && !maximized) {
-				restorePending = false;
+				clearRestore();
+				lastMaximizedBounds = null;
 			} else if (!nowMaximized && maximized) {
 				restorePending = true;
 			}
 			maximized = nowMaximized;
 		}
 
+		private void rememberMaximizedGeometry(Rectangle currentBounds) {
+			// The state flag can change before native geometry leaves the saved normal
+			// rectangle; do not mistake that original rectangle for a maximized one.
+			if (!bounds.equals(currentBounds))
+				lastMaximizedBounds = new Rectangle(currentBounds);
+		}
+
+		private void acknowledgeRestoreTarget(Rectangle currentBounds) {
+			if (restorePending && !explicitRestorePending && bounds.equals(currentBounds)) {
+				// The saved normal geometry has been observed on the restored native peer.
+				// Any subsequent ordinary resize must now be honored, even before the
+				// existing geometry-settle timer fires. Explicit tiling still owns its
+				// requested target until the native transition settles.
+				restorePending = false;
+				restoredTargetObserved = true;
+			}
+		}
+
+		private boolean lateMaximizedGeometry(Rectangle currentBounds) {
+			return restoredTargetObserved && currentBounds.equals(lastMaximizedBounds);
+		}
+
+		private void clearRestore() {
+			restorePending = false;
+			explicitRestorePending = false;
+			restoredTargetObserved = false;
+		}
+
 		void geometryChanged(boolean nowMaximized, Rectangle currentBounds) {
-			if (nowMaximized) {
-				maximized = true;
-				return;
-			}
-			if (maximized) {
-				restorePending = true;
-				maximized = false;
-			}
-			if (!restorePending) {
+			stateChanged(nowMaximized, currentBounds);
+			if (!nowMaximized && !restorePending && !lateMaximizedGeometry(currentBounds)) {
 				bounds = new Rectangle(currentBounds);
 			}
 		}
 
 		Rectangle settled(boolean nowMaximized, Rectangle currentBounds) {
-			if (nowMaximized) {
-				maximized = true;
-				return null;
-			}
-			if (restorePending) {
-				restorePending = false;
-				maximized = false;
-				return new Rectangle(bounds);
-			}
-			maximized = false;
+			stateChanged(nowMaximized, currentBounds);
+			if (nowMaximized) return null;
+			boolean restore = restorePending || lateMaximizedGeometry(currentBounds);
+			clearRestore();
+			if (restore) return new Rectangle(bounds);
 			bounds = new Rectangle(currentBounds);
 			return null;
 		}
