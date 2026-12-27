@@ -48,6 +48,10 @@ class ResourceLevelingDocumentIdentityTest {
         resource.setName("Engineer " + directory);
         NormalTask blocker = task(project, "Blocker " + directory);
         NormalTask delayed = task(project, "Delayed " + directory);
+        // Native MPO exports stable positive UIDs but remaps local negative UIDs.
+        // Exercise both cases independent of the session counter left by earlier tests.
+        blocker.setUniqueId(910000L + day);
+        delayed.setUniqueId(-910000L - day);
         AssignmentService.getInstance().newAssignment(blocker, resource, 1D, 0L, this);
         AssignmentService.getInstance().newAssignment(delayed, resource, 1D, 0L, this);
         project.recalculate();
@@ -115,30 +119,59 @@ class ResourceLevelingDocumentIdentityTest {
         Project reopenedA = reopen(a);
         Project reopenedB = reopen(b);
         assertNotSame(reopenedA, reopenedB);
-        report(a, reopenedA, dirtyA, firstStart);
-        report(b, reopenedB, dirtyB, secondStart);
+        var idsA = persistedIds(a);
+        var idsB = persistedIds(b);
+        report(a, reopenedA, idsA, dirtyA, firstStart);
+        report(b, reopenedB, idsB, dirtyB, secondStart);
         assertAll(
                 () -> assertTrue(dirtyA, "document A requires saving"),
                 () -> assertTrue(dirtyB, "document B requires saving"),
                 () -> assertFalse(Arrays.equals(priorA, Files.readAllBytes(a.file)), "document A was rewritten"),
                 () -> assertFalse(Arrays.equals(priorB, Files.readAllBytes(b.file)), "document B was rewritten"),
-                () -> assertReopened(a, reopenedA, firstStart),
-                () -> assertReopened(b, reopenedB, secondStart));
+                () -> assertReopened(a, reopenedA, idsA, firstStart),
+                () -> assertReopened(b, reopenedB, idsB, secondStart));
     }
 
-    private void report(Document original, Project reopened, boolean dirty, long beforeStart) {
-        NormalTask delayed = (NormalTask) reopened.findByUniqueId(original.delayed.getUniqueId());
-        assertNotNull(delayed);
-        System.out.printf("%s dirty=%s before=%d live=%d reopened=%d delay=%d%n",
-                original.file.getParent().getFileName(), dirty, beforeStart,
-                original.delayed.getStart(), delayed.getStart(), Duration.millis(delayed.getLevelingDelay()));
+    private record PersistedIds(long blocker, long delayed) {}
+
+    private PersistedIds persistedIds(Document original) throws Exception {
+        try (var archive = new java.util.zip.ZipFile(original.file.toFile())) {
+            var entry = archive.getEntry(MpoFileImporter.TASK_IDENTITIES_ENTRY);
+            assertNotNull(entry, "native save must include the source-to-persisted task identity map");
+            java.util.Map<Long, Long> identities;
+            try (var input = archive.getInputStream(entry)) {
+                identities = MpoSidecarJson.readTaskIdentities(input.readAllBytes());
+            }
+            Long blocker = identities.get(original.blocker.getUniqueId());
+            Long delayed = identities.get(original.delayed.getUniqueId());
+            assertNotNull(blocker, "missing blocker identity in " + original.file);
+            assertNotNull(delayed, "missing delayed task identity in " + original.file);
+            assertNotEquals(blocker, delayed, "each saved task must have its own UID");
+            assertEquals(original.blocker.getUniqueId(), blocker.longValue(), "positive UID must remain stable");
+            assertTrue(original.delayed.getUniqueId() < 0L, "fixture exercises native local UID remapping");
+            assertTrue(delayed > 0L && delayed <= Integer.MAX_VALUE, "native remapped UID must be positive");
+            assertNotEquals(original.delayed.getUniqueId(), delayed.longValue());
+            return new PersistedIds(blocker, delayed);
+        }
     }
 
-    private void assertReopened(Document original, Project reopened, long beforeStart) {
-        NormalTask delayed = (NormalTask) reopened.findByUniqueId(original.delayed.getUniqueId());
-        NormalTask blocker = (NormalTask) reopened.findByUniqueId(original.blocker.getUniqueId());
+    private void report(Document original, Project reopened, PersistedIds ids, boolean dirty, long beforeStart) {
+        NormalTask delayed = (NormalTask) reopened.findByUniqueId(ids.delayed);
+        assertNotNull(delayed, "saved task UID missing from reopened document");
+        System.out.printf("%s dirty=%s sourceUid=%d persistedUid=%d before=%d live=%d reopened=%d delay=%d%n",
+                original.file.getParent().getFileName(), dirty, original.delayed.getUniqueId(), ids.delayed,
+                beforeStart, original.delayed.getStart(), delayed.getStart(), Duration.millis(delayed.getLevelingDelay()));
+    }
+
+    private void assertReopened(Document original, Project reopened, PersistedIds ids, long beforeStart) {
+        NormalTask delayed = (NormalTask) reopened.findByUniqueId(ids.delayed);
+        NormalTask blocker = (NormalTask) reopened.findByUniqueId(ids.blocker);
         assertNotNull(delayed);
         assertNotNull(blocker);
+        assertNotSame(delayed, blocker);
+        assertEquals(ids.delayed, delayed.getUniqueId());
+        assertEquals(ids.blocker, blocker.getUniqueId());
+        assertSame(reopened, blocker.getOwningProject());
         assertSame(reopened, delayed.getOwningProject());
         assertEquals(original.delayed.getName(), delayed.getName());
         assertEquals(original.blocker.getName(), blocker.getName());
