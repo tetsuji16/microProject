@@ -426,8 +426,22 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Project project = loaded(file);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
-		SwingUtilities.invokeAndWait(() -> editNameCell(project, 0, "Typed in the cell"));
-		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
+		Thread test = Thread.currentThread();
+		var stuck = new java.util.concurrent.atomic.AtomicReference<String>();
+		Thread watch = new Thread(() -> {
+			try { Thread.sleep(35_000); } catch (InterruptedException done) { return; }
+			stuck.set(Thread.getAllStackTraces().entrySet().stream().filter(e -> e.getKey().getName().startsWith("AWT-EventQueue"))
+				.map(e -> e.getKey() + " " + e.getKey().getState() + java.util.Arrays.toString(e.getValue()).replace(", ", "\n  ")).toList().toString());
+			test.interrupt();
+		});
+		watch.setDaemon(true);
+		watch.start();
+		try {
+			SwingUtilities.invokeAndWait(() -> editNameCell(project, 0, "Typed in the cell"));
+			changeLanguage(robot, "ja", "Japan", "ja_JP", file);
+		} catch (Throwable failure) {
+			throw new AssertionError("DIAG " + stuck.get(), failure);
+		} finally { watch.interrupt(); }
 		assertEquals("Typed in the cell", onEdt(() -> firstTask(project).getName()));
 		assertNoQuestion();
 		assertEquals(List.of(), alerts.errors);
@@ -464,7 +478,10 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private void editNameCell(Project project, int row, String text) {
 		var sheet = window.getGraphicManager().getFrameForProject(project).getTopSpreadSheet();
 		int column = 0;
-		while (!sheet.isNameFieldColumn(column)) column++;
+		while (!sheet.isNameFieldColumn(column)) {
+			assertTrue(column < sheet.getColumnCount(), "the name column has to be visible");
+			column++;
+		}
 		assertTrue(sheet.editCellAt(row, column));
 		descendants(sheet.getEditorComponent()).stream().filter(javax.swing.text.JTextComponent.class::isInstance)
 			.map(javax.swing.text.JTextComponent.class::cast).findFirst().orElseThrow().setText(text);
