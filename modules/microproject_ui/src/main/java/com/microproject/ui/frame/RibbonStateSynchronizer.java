@@ -489,7 +489,8 @@ final class RibbonStateSynchronizer {
 		boolean pending = project != null && !project.isReadOnly() && FileHelper.isMpoFile(project.getFileName())
 			&& project.getGanttAnnotationState().pending();
 		menu().setActionEnabled(ACTION_SAVE_PROJECT,
-			project != null && ((!isSaving && project.needsSaving()) || pending));
+			project != null && ((!isSaving && (project.needsSaving()
+				|| !project.isReadOnly() && frame.hasOpenCellEntry())) || pending));
 	}
 
 	private Set<String> getActionSet(){
