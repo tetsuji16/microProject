@@ -86,6 +86,7 @@ jobs:
             ZipPath = "docs/downloads/microProject-$version-app-image.zip"
             ExpectedUiJar = 'modules/microproject_ui/build/install/microproject_ui/lib/microproject_ui.jar'
             EvidenceDirectory = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
+            RequireBackwardPlan = $true
           }
           .\.github\scripts\test-windows-candidate-packages.ps1 @testArgs
 

@@ -267,7 +267,7 @@ final class DocumentShortcuts implements MenuActionConstants {
 		public void actionPerformed(ActionEvent event) {
 			if (!isEnabled())
 				return;
-			manager.applyZoom(zoomIn);
+			new TimescaleCommands(manager).applyZoom(zoomIn);
 		}
 	}
 

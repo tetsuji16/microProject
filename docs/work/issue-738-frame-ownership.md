@@ -2,6 +2,9 @@
 
 対象は `com.microproject.ui.frame.GraphicManager`。行数は末尾の改行を含む行で数える。
 
+責務ごとの移管先、残す理由、現在の件数と行数は `docs/architecture/graphic-manager-responsibilities.md` にある。
+以下は #738 の前半（#3436 まで）の記録として残す。
+
 | 責務 | 所有者 | GraphicManager に残す境界 |
 |---|---|---|
 | 新規文書 | StarterProjectTemplate がローカライズした定義と日数解析を担当 | ProjectFactory で文書を作り、同じウィンドウの addProjectFrame を使う |
@@ -28,4 +31,5 @@
 - RecoveryLoadCallbackTest で非同期成功、読込失敗、初期化例外の完了回数を確認する。
 - 実画面では二文書を開き、選択後に編集を確定し、対象の情報を表示して Undo する。保存・再読込後も相手の文書が変化しないことを確認する。画面再構築と通常終了のそれぞれで復旧通知を数える。
 
-この変更単独で実画面の検証は完了していない。
+この時点では実画面の検証を完了していなかった。最後の分割で、新規、複数文書、切替、終了、最近のファイル、
+開く、保存、ダイアログ、Undo、再読込の Robot 試験をまとめて実行し、結果を PR の本文に記録した。
