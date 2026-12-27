@@ -51,7 +51,7 @@ class RibbonStructureTest {
 			"ProjectRibbonTask", "ViewRibbonTask", "HelpRibbonTask", "FormatRibbonTask",
 			"NetworkFormatRibbonTask", "CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask",
 			"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask",
-			"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"), ribbonTaskIds());
+			"ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask", "ReportTableDesignRibbonTask"), ribbonTaskIds());
 	}
 
 	@Test

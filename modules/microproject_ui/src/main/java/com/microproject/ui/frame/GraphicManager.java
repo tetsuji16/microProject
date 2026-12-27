@@ -1177,7 +1177,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	com.microproject.ui.report.ReportView getActiveNamedTableReport() {
 		DocumentFrame frame = getCurrentFrame();
-		if (frame == null || !ACTION_REPORT_TABLE_DESIGN.equals(frame.getRibbonContextViewId())) return null;
+		if (frame == null || frame.getProject() == null
+				|| !ACTION_REPORT_TABLE_DESIGN.equals(frame.getRibbonContextViewId())) return null;
 		return frame.getActiveTopView() instanceof com.microproject.ui.report.ReportView report
 			&& report.hasSelectedNamedTable() ? report : null;
 	}

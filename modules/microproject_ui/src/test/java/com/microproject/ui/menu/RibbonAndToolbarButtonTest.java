@@ -112,7 +112,7 @@ class RibbonAndToolbarButtonTest {
 			((ModernRibbonPanel) ribbon.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY))
 				.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask",
 					"TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask",
-					"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"));
+					"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask", "ReportTableDesignRibbonTask"));
 			assertAttachedButtonsAreVisible(ribbon, MenuManager.STANDARD_RIBBON);
 		});
 	}
@@ -399,7 +399,7 @@ class RibbonAndToolbarButtonTest {
 				"TaskUsageFormatRibbonTask",
 				"ResourceSheetFormatRibbonTask",
 				"ResourceUsageFormatRibbonTask",
-				"ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"),
+				"ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask", "ReportTableDesignRibbonTask"),
 			ribbonTaskIds());
 	}
 
@@ -721,10 +721,10 @@ class RibbonAndToolbarButtonTest {
 			MenuManager manager = graphicManager.getMenuManager();
 			JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-			// Every contextual Format tab, so the buttons only the Network/Calendar tabs carry are visible too.
+			// Expose every contextual tab, including the selected report table's Design tab.
 			ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask",
 					"TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask",
-				"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"));
+				"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask", "ReportTableDesignRibbonTask"));
 			ResourceBundle labels = menuBundle(Locale.getDefault());
 
 			for (String tabId : ribbonTaskIds()) {
