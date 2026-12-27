@@ -41,6 +41,28 @@ import com.microproject.ui.ribbon.SwingRibbonFactory;
  */
 class RibbonKeyTipCoverageTest {
 
+	@Test
+	void viewCommandsHaveUniqueKeyTipsAndDocumentedViewSequences() {
+		var tab = findTab(buildModel(), "ViewRibbonTask");
+		assertNotNull(tab);
+		Map<String, String> keys = new HashMap<>();
+		int placements = 0;
+		for (var band : tab.getBands()) for (var button : band.getButtons()) {
+			placements++;
+			assertNotNull(button.getKeyTip(), button.getId());
+			assertFalse(button.getKeyTip().isBlank(), button.getId());
+			assertTrue(keys.put(button.getId(), button.getKeyTip()) == null, button.getId());
+		}
+		assertEquals(31, placements);
+		verifyNoConflicts(keys, "View");
+		verifyCsvMatchesProperties(keys, "ViewRibbonTask");
+		assertEquals("GG", keys.get("RibbonGantt"));
+		assertEquals("KK", keys.get("RibbonTaskUsageDetail"));
+		assertEquals("PP", keys.get("RibbonTeamPlanner"));
+		assertEquals("SS", keys.get("RibbonResources"));
+		assertEquals("TL", keys.get("RibbonTimeline"));
+	}
+
     @Test
     void taskTabCommandsHaveKeyTipsNoDuplicates() {
         SwingRibbonModel model = buildModel();

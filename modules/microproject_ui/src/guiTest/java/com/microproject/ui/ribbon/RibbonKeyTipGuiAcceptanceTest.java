@@ -115,6 +115,34 @@ class RibbonKeyTipGuiAcceptanceTest {
     }
 
 	@Test
+	void viewKeyTipsSwitchViewsAndToggleTimelineAtCompactWidth() throws Exception {
+		openProject();
+		var originalBounds = onEdt(frame::getBounds);
+		onEdt(() -> { frame.setSize(840, originalBounds.height); return null; });
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "compact View ribbon");
+		keys("WSS");
+		GuiAcceptanceSupport.await(() -> {
+			try { return onEdt(() -> manager.getCurrentFrame().getActiveTopView()
+				instanceof com.microproject.ui.view.views.ResourceView); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "resource sheet KeyTip must switch views");
+		keys("WGG");
+		GuiAcceptanceSupport.await(() -> {
+			try { return onEdt(() -> manager.getCurrentFrame().getActiveTopView()
+				instanceof com.microproject.ui.view.views.GanttView); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "Gantt KeyTip must restore Gantt");
+		boolean before = onEdt(() -> manager.getCurrentFrame().isTimelineVisible());
+		keys("WTL");
+		GuiAcceptanceSupport.await(() -> {
+			try { return onEdt(() -> manager.getCurrentFrame().isTimelineVisible() != before); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "Timeline KeyTip must change visible timeline state");
+		assertFalse(onEdt(undo::canUndo));
+		assertTrue(onEdt(() -> frame.isActive()), "keyboard focus must stay with the project window");
+	}
+
+	@Test
 	void customTaskGroupKeyTipDoesNotStealTheCopyKey() throws Exception {
 		RibbonCustomization previous = RibbonDisplayPreferences.loadRibbonCustomization();
 		try {
