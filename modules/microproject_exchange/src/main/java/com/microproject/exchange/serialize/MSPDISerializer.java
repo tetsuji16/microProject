@@ -249,7 +249,7 @@ public class MSPDISerializer {
     	taskLinker.setParent(project);
     	taskLinker.setTransformedParent(projectFile);
 		taskLinker.setArgs(new Object[] {resourceMap, nativeMpoSnapshot,
-			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forStandalone(project) : null});
+			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forSave(project) : null});
     	taskLinker.init();
     	taskLinker.addTransformedObjects();
 		taskLinker.addOutline(project.getTaskOutlineRoot());
@@ -321,10 +321,12 @@ public class MSPDISerializer {
 		org.mpxj.Task taskData=externalTasks.get(task);
 		if (taskData!=null)
 			return taskData;
+		int freeId=nextMpxTaskIdentifier(projectFile,false), freeUniqueId=nextMpxTaskIdentifier(projectFile,true);
+		// Follow the UID in the other project if it is higher, so that a new task here seldom moves this one.
+		long ownUniqueId=task.getUniqueId();
+		if (freeUniqueId>0 && ownUniqueId>=freeUniqueId && ownUniqueId<Integer.MAX_VALUE) freeUniqueId=(int)ownUniqueId+1;
 		taskData=projectFile.addTask();
-		MPXConverter.toMPXTask((NormalTask)task,taskData);
-		taskData.setID(nextMpxTaskIdentifier(projectFile,false));
-		taskData.setUniqueID(nextMpxTaskIdentifier(projectFile,true));
+		MPXConverter.toMPXExternalTask((NormalTask)task,taskData,freeId,freeUniqueId);
 		taskData.setOutlineLevel(Integer.valueOf(1));
 		taskData.setExternalTask(true);
 		String externalProjectReference = task.getExternalProjectFile();

@@ -109,7 +109,7 @@ final class MpoGanttBarFormats {
 		project.setGanttBarFormatOverrides(restored);
 	}
 
-	private static boolean hasFormat(GanttBarFormatOverrides.Snapshot formats, long taskUid) {
+	static boolean hasFormat(GanttBarFormatOverrides.Snapshot formats, long taskUid) {
 		return VIEWS.stream().anyMatch(view -> !formats.get(view, taskUid).isAutomatic());
 	}
 

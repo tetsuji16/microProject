@@ -115,11 +115,15 @@ final class MpoTaskExtensionsJson {
 			});
 	}
 
+	static boolean hasDefaultTextStyle(Task task) {
+		return task.getFontFamily() == null && task.getFontSize() == 0 && task.getFontColor() == null
+			&& !task.isFontBold() && !task.isFontItalic() && !task.isFontStrikethrough()
+			&& !task.isFontUnderline() && task.getFontBackground() == null && !task.isDisplayOnTimeline();
+	}
+
 	static byte[] taskTextStylesJson(Project project, String taskIdentities) throws IOException {
 		return perTaskOptionsJson(project, taskIdentities, "text style", "text styles",
-			task -> task.getFontFamily() == null && task.getFontSize() == 0 && task.getFontColor() == null
-				&& !task.isFontBold() && !task.isFontItalic() && !task.isFontStrikethrough()
-				&& !task.isFontUnderline() && task.getFontBackground() == null && !task.isDisplayOnTimeline(),
+			MpoTaskExtensionsJson::hasDefaultTextStyle,
 			(task, node) -> {
 				if (task.getFontFamily() != null) node.put("fontFamily", task.getFontFamily());
 				node.put("fontSize", task.getFontSize());

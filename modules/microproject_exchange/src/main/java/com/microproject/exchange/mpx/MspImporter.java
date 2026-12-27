@@ -498,8 +498,9 @@ public class MspImporter {
 	private RawMspdiData parseRawMspdiData(byte[] xml)
 			throws Exception {
 		org.w3c.dom.Document document = MspdiProjectBoundary.parseSecureDocument(xml);
-		if (state.isNativeMpoSnapshot() && standaloneMpo)
-			nativeLinkOnly = com.microproject.exchange.MpoExternalPredecessors.linkOnlyReferences(document);
+		if (state.isNativeMpoSnapshot())
+			nativeLinkOnly = standaloneMpo ? com.microproject.exchange.MpoExternalPredecessors.linkOnlyReferences(document)
+				: com.microproject.exchange.MpoExternalPredecessors.linkedFileReferences(document);
 		MspdiProjectBoundary.Declarations projectBoundary = MspdiProjectBoundary.declarations(document);
 		String namespace = document.getDocumentElement().getNamespaceURI();
 		List<String> droppedAssignmentFieldIds = com.microproject.exchange.mpx.converter.MpxCustomFieldsConverter
@@ -1155,7 +1156,10 @@ public class MspImporter {
 			if (reference == null) {
 				project.addExternalTask(task);
 			} else {
-				com.microproject.exchange.MpoExternalPredecessors.remember(project, task, mpxTask, reference);
+				if (standaloneMpo)
+					com.microproject.exchange.MpoExternalPredecessors.remember(project, task, mpxTask, reference);
+				else
+					com.microproject.exchange.MpoExternalPredecessors.rememberLinked(project, task, mpxTask, reference);
 				task.markTaskAsNeedingRecalculation();
 			}
 		}
