@@ -244,10 +244,19 @@ class InformationPaneGuiAcceptanceTest {
 				return null;
 			});
 			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTaskInspectorPanel().isShowing()), "the inspector did not open");
+			var host = frame.getTaskInspectorSplit();
+			int opened = onEdt(host::getDividerLocation);
+			dragDivider(robot, host, -60);
+			GuiAcceptanceSupport.await(() -> onEdt(host::getDividerLocation) < opened, "dragging must narrow the inspector");
+			int inspector = onEdt(host::getDividerLocation);
 			JTextField input = openPane(robot, frame);
 			assertUsable(input, "the name beside the inspector");
 			assertWholeCaptions(frame);
 			var viewport = (JViewport) onEdt(() -> SwingUtilities.getAncestorOfClass(JViewport.class, input));
+			assertEquals(inspector, onEdt(host::getDividerLocation), "opening the pane must not move the inspector");
+			int first = onEdt(viewport::getWidth);
+			dragDivider(robot, (JSplitPane) onEdt(() -> frame.getMainView().getParent()), -40);
+			GuiAcceptanceSupport.await(() -> onEdt(viewport::getWidth) > first, "dragging must widen the pane");
 			int width = onEdt(viewport::getWidth);
 			click(robot, scrollTo(robot, viewport, button(frame, "close")));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> !input.isShowing()), "Close must hide the pane");
@@ -255,6 +264,7 @@ class InformationPaneGuiAcceptanceTest {
 			assertUsable(reopened, "the name in the reopened pane");
 			assertEquals(width, onEdt(() -> SwingUtilities.getAncestorOfClass(JViewport.class, reopened).getWidth()),
 				"closing and opening must keep the width");
+			assertEquals(inspector, onEdt(host::getDividerLocation), "closing the pane must not move the inspector");
 		}
 	}
 

@@ -5,6 +5,7 @@
 package com.microproject.ui.frame;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Frame;
 import java.awt.GridLayout;
@@ -36,6 +37,8 @@ import com.microproject.ui.view.spreadsheet.SpreadSheet;
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
 final class InformationPane extends JPanel implements Scrollable {
 	private static final int SIDE_MARGIN = 12;
+	private static final int FIRST_WIDTH = 260;
+	private static final int DOCUMENT_WIDTH = 120;
 	private final DocumentFrame frame;
 	private final JLabel title = new JLabel();
 	private final JLabel caption = new JLabel(Configuration.getFieldFromId("Field.name").getName());
@@ -45,7 +48,7 @@ final class InformationPane extends JPanel implements Scrollable {
 	private final JButton close = button("close");
 	private final ObjectEvent.Listener changes = event -> queueRefresh();
 	private JSplitPane split;
-	private int width = 260;
+	private int keptWidth;
 	private SheetNameTarget target;
 	private String original = "";
 	private boolean resolving;
@@ -115,10 +118,11 @@ final class InformationPane extends JPanel implements Scrollable {
 		split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, frame.getMainView(), scroll);
 		split.setBorder(null);
 		split.setResizeWeight(1);
-		host.setRightComponent(split);
+		setDocument(host, split);
 		// The task inspector can take the left side of the host; the divider counts from where the inspector ends.
 		int available = host.getWidth() - host.getDividerLocation() - host.getDividerSize();
-		int pane = Math.max(scroll.getMinimumSize().width, Math.min(width, available / 2));
+		int wanted = keptWidth == 0 ? Math.min(FIRST_WIDTH, available / 2) : Math.min(keptWidth, available - DOCUMENT_WIDTH);
+		int pane = Math.max(scroll.getMinimumSize().width, wanted);
 		split.setDividerLocation(Math.max(0, available - pane - split.getDividerSize()));
 		Project project = frame.getProject();
 		project.addObjectListener(changes);
@@ -137,12 +141,19 @@ final class InformationPane extends JPanel implements Scrollable {
 
 	void detach(JSplitPane host) {
 		if (!open()) return;
-		if (split.getRightComponent().getWidth() > 0) width = split.getRightComponent().getWidth();
+		if (split.getRightComponent().getWidth() > 0) keptWidth = split.getRightComponent().getWidth();
 		frame.getProject().removeObjectListener(changes);
 		frame.getProject().getResourcePool().removeObjectListener(changes);
-		host.setRightComponent(frame.getMainView());
+		setDocument(host, frame.getMainView());
 		split = null;
 		load(null);
+	}
+
+	/** Swing resets the divider when a side is replaced; the task inspector keeps the width the user gave it. */
+	private static void setDocument(JSplitPane host, Component document) {
+		int inspector = host.getDividerLocation();
+		host.setRightComponent(document);
+		host.setDividerLocation(inspector);
 	}
 
 	void queueRefresh() {
