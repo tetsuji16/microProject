@@ -543,6 +543,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				settleModelListenersOrFail();
 				settleScheduleOrFail();
 			}
+			// Persisted linked owners participate in this same successful command, without
+			// rerunning the scheduler that owns the materialized master projection.
+			if (rollback.isOutermost() && rollback.unrepairedFailure() == null)
+				changed |= rollback.commitProjectedOwners(this);
 		} catch (RuntimeException | Error failure) {
 			finishFailedCommand(mutation, rollback, position, eventCheckpoint, initialPendingEvents, applied[0],
 				restoresItself && !operationDone, failure, ownDirty);
@@ -3456,6 +3460,26 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	final long getDirtyPublicationRevision() {
 		return dirtyPublicationRevision;
+	}
+
+	/** Publishes one projected field command to its exact persisted owner, alongside the display document. */
+	final void commitProjectedTaskFields(boolean ownsCommand) {
+		DirtyState previous = captureDirtyState();
+		long previousPublication = dirtyPublicationRevision;
+		CommandRollback.beforeRestore(() -> {
+			// No transient dirty notification may escape a rollback of the enclosing command.
+			isDirty = previous.dirty();
+			isGroupDirty = previous.groupDirty();
+			DIRTY_PUBLICATION_REVISION.set(this, previousPublication);
+		});
+		if (ownsCommand) {
+			markGroupDirtyCoordinated();
+		} else {
+			try (var mutation = getMutationState().begin()) {
+				markGroupDirtyCoordinated();
+				mutation.commit(true);
+			}
+		}
 	}
 
 	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */

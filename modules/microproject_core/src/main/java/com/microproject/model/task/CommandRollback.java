@@ -32,6 +32,9 @@ final class CommandRollback {
 	private final Set<Project> covered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final Set<Project> scheduleCovered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final List<Runnable> restores = new ArrayList<>();
+	/** Persisted owners of successfully written, projected task fields, by exact identity. */
+	private final Set<Project> projectedOwners = Collections.newSetFromMap(new IdentityHashMap<>());
+
 	private final ProjectMutationState.Checkpoint coordination = ProjectMutationState.checkpoint();
 	private int depth;
 	private Throwable unrepairedFailure;
@@ -98,6 +101,21 @@ final class CommandRollback {
 			|| object instanceof com.microproject.model.resource.ResourcePool
 			|| object instanceof com.microproject.model.calendar.WorkCalendar
 			|| object instanceof com.microproject.schedule.criticalpath.CriticalPath);
+	}
+
+	/** Delays the additional document's dirty/revision update until the enclosing command has succeeded. */
+	static boolean noteProjectedOwner(Project owner) {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback == null) return false;
+		if (rollback.projectedOwners.add(owner) && rollback.hasCaptures())
+			rollback.restores.add(() -> rollback.projectedOwners.remove(owner));
+		return true;
+	}
+
+	boolean commitProjectedOwners(Project commandOwner) {
+		for (Project owner : projectedOwners)
+			owner.commitProjectedTaskFields(owner == commandOwner);
+		return projectedOwners.contains(commandOwner);
 	}
 
 	/** Runs the action when the running command fails, before the state from its start is put back. */

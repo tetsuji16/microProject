@@ -1060,7 +1060,7 @@ public class ProjectFactory {
 			subproject.setReadOnly(true);
 		attachSubproject(parent, subprojectNode, subprojectTask, subproject, creating, false, request);
 		// The master already shows the child, so the portfolio has to own it, also beside an open project of its name.
-		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null && !addProject(subproject, false, true))
+		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null && !portfolio.addLinkedProject(subproject, parent))
 			addProject(subproject, false, false);
 		portfolio.handleExternalTasks(subproject, true, false);
 		subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
