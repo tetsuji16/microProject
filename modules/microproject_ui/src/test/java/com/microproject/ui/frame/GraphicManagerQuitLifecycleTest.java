@@ -379,7 +379,7 @@ class GraphicManagerQuitLifecycleTest {
       boolean kept=!decision.equals("cancel");
       switch(route) {
         case "window", "menu"->{
-          if(route.equals("menu")) SwingUtilities.invokeAndWait(() -> desktop.new ExitAction().actionPerformed(null));
+          if(route.equals("menu")) SwingUtilities.invokeAndWait(() -> new ApplicationCommandActions(desktop).new ExitAction().actionPerformed(null));
           else SwingUtilities.invokeAndWait(desktop::closeApplication);
           if(kept) latch(f.terminated);
           else latch(f.queue.terminal);

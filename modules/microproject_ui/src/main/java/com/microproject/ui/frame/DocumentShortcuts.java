@@ -87,7 +87,7 @@ final class DocumentShortcuts implements MenuActionConstants {
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_PLUS, ACTION_EXPAND, 0, expandAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_ADD, ACTION_EXPAND, 0, expandAction);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_EQUALS, ACTION_EXPAND, 0, expandAction);
-		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_R, ACTION_RECALCULATE, 0, manager.new RecalculateAction());
+		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_R, ACTION_RECALCULATE, 0, new ProjectCommandActions(manager).new RecalculateAction());
 		// Project Windows: Ctrl+Shift+M sets Manual; Ctrl+Shift+A sets Automatic.
 		// Keep the legacy Ctrl+Alt+M as an alias of the same Automatic action.
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_M, ACTION_TASK_MODE_MANUAL,

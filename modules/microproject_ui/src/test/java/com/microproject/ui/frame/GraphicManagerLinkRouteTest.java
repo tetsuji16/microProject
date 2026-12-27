@@ -440,8 +440,8 @@ class GraphicManagerLinkRouteTest {
 			}
 		};
 
-		graphicManager.new OpenSubprojectAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "open"));
-		graphicManager.new RemoveSubprojectAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "remove"));
+		new LinkedProjectCommandActions(graphicManager).new OpenSubprojectAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "open"));
+		new LinkedProjectCommandActions(graphicManager).new RemoveSubprojectAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "remove"));
 
 		assertEquals(List.of(reference), opened);
 		assertEquals(List.of(reference), removed);
@@ -513,7 +513,7 @@ class GraphicManagerLinkRouteTest {
 		Environment.setBatchMode(false);
 		Alert.setPresenter(consent);
 		try {
-			var action = manager.new OpenSubprojectAction();
+			var action = new LinkedProjectCommandActions(manager).new OpenSubprojectAction();
 			var click = new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "open");
 			action.actionPerformed(click);
 			assertEquals(1, consent.prompts, "use the owning master folder, not the active window folder");

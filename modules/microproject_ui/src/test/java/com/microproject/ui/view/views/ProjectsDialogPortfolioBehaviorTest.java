@@ -25,7 +25,6 @@ package com.microproject.ui.view.views;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -117,9 +116,9 @@ class ProjectsDialogPortfolioBehaviorTest {
 		Action recentProjects = graphicManager.getAction(MenuActionConstants.ACTION_RECENT_PROJECTS);
 		Action projectsDialog = graphicManager.getAction(MenuActionConstants.ACTION_PROJECTS_DIALOG);
 
-		assertInstanceOf(GraphicManager.OpenProjectAction.class, openProject);
-		assertInstanceOf(GraphicManager.RecentProjectsAction.class, recentProjects);
-		assertInstanceOf(GraphicManager.ProjectsDialogAction.class, projectsDialog);
+		assertEquals("OpenProjectAction", openProject.getClass().getSimpleName());
+		assertEquals("RecentProjectsAction", recentProjects.getClass().getSimpleName());
+		assertEquals("ProjectsDialogAction", projectsDialog.getClass().getSimpleName());
 	}
 
 	@Test

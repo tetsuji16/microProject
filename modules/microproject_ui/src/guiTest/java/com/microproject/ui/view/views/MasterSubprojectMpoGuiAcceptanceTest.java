@@ -52,6 +52,7 @@ import com.microproject.ui.view.gantt.Gantt;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -786,7 +787,7 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		runtimeMaster.setGroupDirty(false);
 		assertFalse(runtimeMaster.needsSaving(), "fixture must keep the master clean");
 		assertTrue(runtimeChild.needsSaving(), "fixture must keep only the linked child dirty");
-		SwingUtilities.invokeAndWait(() -> graphicManager.new SaveProjectAction().actionPerformed(null));
+		SwingUtilities.invokeAndWait(() -> graphicManager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_SAVE_PROJECT).actionPerformed(null));
 		GuiAcceptanceSupport.await(() -> !runtimeChild.needsSaving(), "the master Save action did not persist the dirty child");
 		Project savedChild = load(new File(runtimeChild.getFileName()));
 		assertTrue(hasTaskNamed(savedChild, "Child value saved through master Save"),
