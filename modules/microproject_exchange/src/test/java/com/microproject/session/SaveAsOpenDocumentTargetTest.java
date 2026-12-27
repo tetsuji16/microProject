@@ -333,7 +333,11 @@ class SaveAsOpenDocumentTargetTest {
 		assertNotNull(job, "the save must be admitted");
 		CountDownLatch saved = new CountDownLatch(1);
 		options.setPostSaving(value -> saved.countDown());
+		// The next save or open needs the reservation of the files, which the job releases after the acknowledgment.
+		CountDownLatch released = new CountDownLatch(1);
+		job.addCompletionRunnable(released::countDown);
 		job.execute();
+		assertTrue(released.await(15, TimeUnit.SECONDS), "the save did not finish");
 		assertTrue(saved.await(15, TimeUnit.SECONDS), "the project was not saved");
 		EventQueue.invokeAndWait(() -> { });
 	}
@@ -371,7 +375,11 @@ class SaveAsOpenDocumentTargetTest {
 		options.setPostSaving(value -> saved.countDown());
 		LocalSession session = new LocalSession();
 		session.setJobQueue(new JobQueue("save-as-open-target-fixture", false));
-		session.getSaveProjectJob(Collections.singletonList(project), options).execute();
+		Job job = session.getSaveProjectJob(Collections.singletonList(project), options);
+		CountDownLatch released = new CountDownLatch(1);
+		job.addCompletionRunnable(released::countDown);
+		job.execute();
+		assertTrue(released.await(15, TimeUnit.SECONDS), "the fixture save did not finish");
 		assertTrue(saved.await(15, TimeUnit.SECONDS), "the fixture project was not saved");
 	}
 
