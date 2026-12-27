@@ -144,14 +144,7 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         if (list==null) return;
 
         boolean preserveHierarchy=transformer.isPreserveHierarchy() && transformer.isKeepOutline();
-        if (!transformer.isShowSummary()){
-        	preserveHierarchy=false;
-        	removeSummaries(list);
-        }
-        Map<GraphicNode,List<GraphicNode>> assignmentsMap=null;
-        if (!transformer.isShowAssignments()) removeAssignments(list);
-        if (!transformer.isShowEmptyLines()) removeVoids(list);
-        if (transformer.isShowEmptyLines()&&!transformer.isShowEndEmptyLines()) removeEndVoids(list);
+        if (!transformer.isShowSummary()) preserveHierarchy=false;
 
         NodeTransformer composition=transformer.getTransformer();
 
@@ -172,13 +165,21 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         NodeGrouper grouper=transformer.getUserGrouper();
         boolean grouping=!transformer.isNoneGrouper();
 
-        if (!filtering&&!sorting&&!grouping) {
+        boolean arranging=filtering||sorting||grouping;
+
+        if (!transformer.isShowAssignments()) removeAssignments(list);
+        if (!transformer.isShowEmptyLines()) removeVoids(list);
+        if (transformer.isShowEmptyLines()&&!transformer.isShowEndEmptyLines()) removeEndVoids(list);
+        // Assignment rows follow their task, with or without an outline: filtering, sorting and grouping
+        // apply to tasks only.  Levels are read before hidden summaries leave the list.
+        Map<GraphicNode,List<GraphicNode>> assignmentsMap=null;
+        if (arranging&&transformer.isShowAssignments()&&!transformer.isTreatAssignmentsAsTasks()) assignmentsMap=extractAssignments(list);
+        if (!transformer.isShowSummary()) removeSummaries(list);
+
+        if (!arranging) {
             insertProjectSummaryRow(list);
             return;
         }
-
-        if (transformer.isShowAssignments()&&preserveHierarchy&&!transformer.isTreatAssignmentsAsTasks()) assignmentsMap=extractAssignments(list);
-
 
         List<GraphicNode> localList=null;
         Deque<GraphicNode> parents=null;

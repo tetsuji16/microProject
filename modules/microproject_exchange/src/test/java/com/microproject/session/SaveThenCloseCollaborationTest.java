@@ -460,6 +460,97 @@ class SaveThenCloseCollaborationTest {
 		assertNull(factory.findFromId(child.getUniqueId()));
 	}
 
+	/**
+	 * Issue #3542: the second of two children with one name must not be left out. An opened child is a document
+	 * beside its master in the portfolio, so only the reference in the master leads to it.
+	 */
+	@ParameterizedTest
+	@CsvSource({"save,Plan", "save,Master", "close,Plan", "close,Master", "quit,Plan", "quit,Master"})
+	void changesOfASecondChildWithATakenNameReachItsFile(String route, String takenName) throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory); // a reference finds its child through the application's factory
+		try {
+			Project first = openedChild(factory, "first", takenName, 42301L);
+			Project second = openedChild(factory, "second", takenName, 42302L);
+			Project master = namedLocalProject("Master");
+			Path masterFile = folder.resolve("master.mpo");
+			master.setFileName(masterFile.toString());
+			factory.addProject(master, false, false);
+			attach(factory, master, first);
+			attach(factory, master, second);
+			save(master, masterFile);
+			first.markSaved();
+			second.markSaved();
+			Path firstFile = Path.of(first.getFileName()), secondFile = Path.of(second.getFileName());
+			second.getTasks().getFirst().setName("Changed in the second child");
+			second.setGroupDirty(true);
+			assertFalse(master.needsSaving() || first.needsSaving());
+
+			AtomicInteger prompts = new AtomicInteger();
+			List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+			Environment.setClientSide(true);
+			Environment.setBatchMode(false);
+			Alert.setPresenter(new AnsweringYes(prompts, warnings));
+			Job job;
+			if (route.equals("save")) {
+				var options = new SaveOptions();
+				options.setLocal(true);
+				LocalSession.configureUserSaveTarget(options, masterFile.toString());
+				job = factory.getSaveProjectJob(master, options);
+			} else if (route.equals("close")) {
+				job = factory.getRemoveProjectJob(master, true, true, false);
+			} else {
+				job = factory.getPortfolio().getRemoveAllProjectsJob(new JobRunnable("exit") {
+					@Override public Object run() { return null; }
+				}, true, null);
+			}
+			CountDownLatch completed = new CountDownLatch(1);
+			job.addCompletionRunnable(completed::countDown);
+			SessionFactory.getInstance().getLocalSession().schedule(job);
+			assertTrue(completed.await(30, TimeUnit.SECONDS), route + " did not finish");
+			assertNull(job.getFailureException());
+			EventQueue.invokeAndWait(() -> { }); // flush completion callbacks posted to Swing
+
+			assertEquals(List.of(), warnings);
+			assertEquals(List.of("Changed in the second child"), taskNames(secondFile), "the changed child after " + route);
+			assertEquals(List.of("first"), taskNames(firstFile), "the other child keeps its own content");
+			assertEquals(route.equals("save") ? 0 : 1, prompts.get(), "closing asks once about the unsaved child");
+			assertFalse(second.needsSaving());
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	private Project openedChild(ProjectFactory factory, String folderName, String name, long id) throws Exception {
+		Project child = namedLocalProject(name);
+		child.setUniqueId(id); // a reference refuses the negative ids that a fixture can get after an import
+		child.initialize(false, false);
+		child.createScriptedTask().setName(folderName);
+		save(child, Files.createDirectory(folder.resolve(folderName)).resolve(name + ".mpo"));
+		factory.addProject(child, false, false);
+		return child;
+	}
+
+	private static void attach(ProjectFactory factory, Project master, Project child) {
+		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setSubprojectFile(child.getFileName());
+		Node node = NodeFactory.getInstance().createNode(reference);
+		master.addToDefaultOutline(null, node);
+		assertSame(child, factory.openSubproject(master, node, false));
+		assertSame(child, reference.getSubproject());
+	}
+
+	private static List<String> taskNames(Path file) throws Exception {
+		var opened = new ProjectMergeService().loadExternalProjectResult(file.toString());
+		assertTrue(opened.isSuccess());
+		List<String> names = new ArrayList<>();
+		opened.getProject().getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+		return names;
+	}
+
 	@ParameterizedTest
 	@CsvSource({"false,false", "true,false", "false,true"})
 	void cleanMasterAnnotationSaveDoesNotScheduleOrRewriteLinkedChildren(boolean readOnly, boolean childDirty)
@@ -517,6 +608,94 @@ class SaveThenCloseCollaborationTest {
 				.contains("<ganttAnnotation value=\"HIDDEN\"/>"));
 		}
 		assertNull(factory.getSaveProjectJob(child, opt), "a root-only intent cannot retarget another document");
+	}
+
+	@Test
+	void savingAnOpenedChildDoesNotPersistItsEnclosingMasterRow() throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project child = namedLocalProject("Child");
+			child.setUniqueId(42301L);
+			child.initialize(false, false);
+			var summary = child.createScriptedTask();
+			summary.setName("Summary");
+			var first = child.createScriptedTask();
+			first.setName("First child task");
+			var second = child.createScriptedTask();
+			second.setName("Second child task");
+			var model = child.getTaskModel();
+			var summaryNode = model.search(summary);
+			assertTrue(model.relocate(List.of(model.search(first), model.search(second)), summaryNode, 0,
+				com.microproject.node.model.NodeModel.SILENT));
+			summary.setWbsChildrenNodes(model.getHierarchy().getChildren(summaryNode));
+			first.setWbsParent(summary);
+			second.setWbsParent(summary);
+			second.setDuration(3L * com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+			second.setMarked(true);
+			second.setFontBold(true);
+			var split = List.of(new com.microproject.model.task.TaskSplitInterval(14_400_000L, 18_000_000L));
+			second.restoreTaskSplitIntervals(this, split);
+			com.microproject.model.dependency.DependencyService.getInstance().newDependency(first, second,
+				com.microproject.model.dependency.DependencyType.Kind.FS, 0L, this);
+			Path childFile = folder.resolve("child.mpo");
+			save(child, childFile);
+			factory.addProject(child, false, false);
+			Project master = namedLocalProject("Master");
+			master.setFileName(folder.resolve("master.mpo").toString());
+			factory.addProject(master, false, false);
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			reference.setSubprojectFile(childFile.toString());
+			Node node = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, node);
+			assertSame(child, factory.openSubproject(master, node, false));
+			long firstStart = first.getStart(), secondStart = second.getStart(), secondEnd = second.getEnd();
+			for (int attempt = 0; attempt < 5; attempt++) {
+				save(child, childFile);
+				var opened = new ProjectMergeService().loadExternalProjectResult(childFile.toString());
+				assertTrue(opened.isSuccess());
+				List<String> names = new ArrayList<>();
+				opened.getProject().getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+				assertEquals(List.of("Summary", "First child task", "Second child task"), names);
+				var tasks = opened.getProject().getTaskOutlineIterator();
+				var loadedSummary = tasks.next();
+				var loadedFirst = tasks.next();
+				var loadedSecond = (com.microproject.model.task.NormalTask) tasks.next();
+				var loadedModel = opened.getProject().getTaskModel();
+				assertSame(loadedModel.search(loadedSummary), loadedModel.search(loadedFirst).getParent());
+				assertSame(loadedModel.search(loadedSummary), loadedModel.search(loadedSecond).getParent());
+				assertEquals(firstStart, loadedFirst.getStart());
+				assertEquals(secondStart, loadedSecond.getStart());
+				assertEquals(secondEnd, loadedSecond.getEnd());
+				assertFalse(loadedFirst.isMarked());
+				assertTrue(loadedSecond.isMarked());
+				assertTrue(loadedSecond.isFontBold());
+				assertEquals(split, loadedSecond.getTaskSplitIntervals());
+				assertNotNull(loadedSecond.getPredecessorList().findLeft(loadedFirst));
+				if (attempt >= 1 && attempt < 4) {
+					factory = ProjectFactory.createInstance();
+					singleton.set(null, factory);
+					child = opened.getProject();
+					child.setUniqueId(42301L);
+					child.setFileName(childFile.toString());
+					child.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(childFile.toString()));
+					factory.addProject(child, false, false);
+					master = namedLocalProject("Master");
+					master.setFileName(folder.resolve("master.mpo").toString());
+					factory.addProject(master, false, false);
+					reference = new DefaultSubProj(master, child.getUniqueId());
+					reference.setSubprojectFile(childFile.toString());
+					node = NodeFactory.getInstance().createNode(reference);
+					master.addToDefaultOutline(null, node);
+					assertSame(child, factory.openSubproject(master, node, false));
+				}
+			}
+		} finally {
+			singleton.set(null, previousFactory);
+		}
 	}
 
 	private static void linkInPortfolio(ProjectFactory factory, Project master, Project child) {

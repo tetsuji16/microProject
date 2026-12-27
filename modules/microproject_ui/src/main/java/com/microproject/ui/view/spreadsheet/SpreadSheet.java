@@ -853,8 +853,9 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	/** Fills the selected block in {@code direction}, skipping cells that are not editable. */
 	public void fillSelection(FillCommand.FillDirection direction) {
 		finishCurrentOperations();
-		int[] rows = getSelectedRows();
-		int[] columns = getSelectedColumns();
+		CellBlock block = cellCommandBlock();
+		int[] rows = block.rows();
+		int[] columns = block.columns();
 		if (columns.length == 0 && getSelectedColumn() >= 0)
 			columns = new int[] { getSelectedColumn() };
 		SheetCellResolver resolver = SheetCellResolver.of(this);
@@ -971,6 +972,10 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		}
 		NodeModel model = ((CommonSpreadSheetModel)getModel()).getCache().getModel();
 		List<Field> fields = getSelectedFields();
+		// One column of text goes into the active field, as copy takes it; a table keeps its columns.
+		CellBlock block = cellCommandBlock();
+		if (fields != null && block.columns().length == 1 && text.get().indexOf('\t') < 0)
+			fields = List.of(((SpreadSheetModel) getModel()).getFieldInViewColumn(block.columns()[0]));
 		if (fields == null || fields.isEmpty()) {
 			fields = getSelectableFields();
 		}
@@ -1145,7 +1150,8 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	 */
 	public boolean clearSelectedCellValues() {
 		int[] rows = finishCurrentOperations();
-		return clearSelectedCellValues(rows == null ? getSelectedRows() : rows, getSelectedColumns());
+		CellBlock block = cellCommandBlock(rows == null ? getSelectedRows() : rows);
+		return clearSelectedCellValues(block.rows(), block.columns());
 	}
 
 	public boolean clearSelectedCellValues(int[] rows, int[] columns) {
@@ -2090,6 +2096,11 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			SpreadSheetModel.TaskFieldEditOutcomeContext outcomeContext) {
 		publishTaskCommandOutcome("SpreadsheetCellEdit", taskResult, outcomeContext.selectedTaskIds(),
 			List.of(task.getUniqueId()));
+	}
+
+	@Override
+	protected boolean selectsWholeRowWithActiveCell() {
+		return tableMouseHandlerInstalled;
 	}
 
 	private void installTableMouseHandler() {

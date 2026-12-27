@@ -181,8 +181,7 @@ public abstract class NetworkRenderer extends GraphRenderer{
 		}
 		private void drawLinkLabel(Graphics2D g, String text, LinkRouting routing) {
 			java.awt.Font oldFont = g.getFont();
-			g.setFont(com.microproject.ui.util.FontUtil.withJapaneseFallback(
-					oldFont.deriveFont(Math.max(8f, oldFont.getSize2D() - 2f)), text));
+			g.setFont(oldFont.deriveFont(Math.max(8f, oldFont.getSize2D() - 2f)));
 			java.awt.FontMetrics metrics = g.getFontMetrics();
 			float x = (routing.getFirstX() + routing.getLastX()) / 2f - metrics.stringWidth(text) / 2f;
 			float y = (routing.getFirstY() + routing.getLastY()) / 2f - 2f;

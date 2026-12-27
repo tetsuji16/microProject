@@ -49,6 +49,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.Collections;
 import java.util.logging.Level;
@@ -98,6 +100,7 @@ import com.microproject.timescale.TimeInterval;
 import com.microproject.timescale.TimeIterator;
 import com.microproject.util.DateTime;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.util.GanttColorPalette;
 import com.microproject.ui.util.GanttProgress;
 import com.microproject.ui.util.DateFieldSupport;
@@ -124,6 +127,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	private transient CriticalChainService.Baseline ccpmBaseline;
 	private transient CriticalChainService.Analysis ccpmAnalysis;
 	private transient Set<Long> ccpmTaskIds = Set.of();
+	/** The buffers drawn by the current paint, by the task whose row they are in. */
+	private transient Map<Task, List<CriticalChainService.AppliedBuffer>> ccpmBuffers = Map.of();
 
     protected GraphicConfiguration config;
     protected JComponent container;
@@ -734,7 +739,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		Graphics2D g2;
 		protected int yrow;
 		protected int row;
-		FontMetrics fontMetrics;
 		Font annotationFont;
 		private transient Font cachedUiFont;
 		private transient Font cachedPlainFont;
@@ -758,7 +762,6 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				cachedPlainFont = uiFont.deriveFont(Font.PLAIN);
 			}
 			annotationFont = resolveTaskAnnotationFont(getNodeImpl(node), cachedPlainFont);
-			fontMetrics = g2.getFontMetrics(annotationFont);
 			if (renderedAnnotationKeys == null)
 				renderedAnnotationKeys = new HashSet<String>();
 			else
@@ -785,12 +788,18 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (getNodeImpl(node) instanceof Task task)
 				s = PrivacyDisplayMode.annotationText(task, field.getId(), s);
 			if (s==null||s.trim().length()==0) return;
-			Font textFont = com.microproject.ui.util.FontUtil.withJapaneseFallback(annotationFont, s);
+			Font textFont = FontUtil.withJapaneseFallback(annotationFont, s);
 			FontMetrics metrics = g2.getFontMetrics(textFont);
 			int y=yrow+config.getGanttBarYOffset();
 			double x0=measureToX == null ? coord.toX(node.getStart()) : measureToX.applyAsDouble(node.getStart());
 			double x1=measureToX == null ? coord.toX(node.getEnd()) : measureToX.applyAsDouble(node.getEnd());
 			x1=CoordinatesConverter.adaptSmallBarEndX(x0,x1,node,config);
+			// The label stands clear of the buffers beside the bar.
+			DoubleUnaryOperator bufferToX = measureToX == null ? coord::toX : measureToX;
+			for (CriticalChainService.AppliedBuffer buffer : ccpmBuffersOf(node)) {
+				x0 = Math.min(x0, bufferToX.applyAsDouble(buffer.start()));
+				x1 = Math.max(x1, bufferToX.applyAsDouble(buffer.end()));
+			}
 
 			int h=config.getGanttBarHeight();
 			int annotationOffset = config.getGanttBarAnnotationXOffset();
@@ -970,7 +979,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			if (label.isEmpty()) return;
 			Rectangle bounds = path.getBounds();
 			Font oldFont = g2.getFont();
-			Font labelFont = oldFont.deriveFont(Math.max(9F, oldFont.getSize2D() - 1F));
+			Font labelFont = FontUtil.withJapaneseFallback(oldFont.deriveFont(Math.max(9F, oldFont.getSize2D() - 1F)), label);
 			g2.setFont(labelFont);
 			FontMetrics metrics = g2.getFontMetrics(labelFont);
 			g2.setColor(linkColor.darker());
@@ -1090,9 +1099,12 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 	 */
 	double barLabelRightEdge(int clipWidth, DoubleUnaryOperator toX) {
 		BarStyles barStyles = graphInfo.getBarStyles();
+		prepareCcpmBuffers();
+		double bufferEdge = ccpmBuffers.values().stream().flatMap(List::stream)
+				.mapToDouble(buffer -> toX.applyAsDouble(buffer.end())).max().orElse(Double.NEGATIVE_INFINITY);
 		if (barStyles == null || graphInfo.getCache() == null
 				|| GlobalPreferences.GANTT_BAR_TEXT_POSITION_LEFT.equals(viewSettings().annotationPosition()))
-			return Double.NEGATIVE_INFINITY;
+			return bufferEdge;
 		Graphics2D g2 = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
 		try {
 			enablePaintHints(g2);
@@ -1106,7 +1118,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				measure.initialize(g2, node, row);
 				barStyles.apply(node.getNode().getImpl(), measure, false, true, false, false);
 			}
-			return measure.measuredRightEdge;
+			return Math.max(bufferEdge, measure.measuredRightEdge);
 		} finally {
 			g2.dispose();
 		}
@@ -1344,7 +1356,82 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			g2.setStroke(oldStroke);
 	}
 
+	private void prepareCcpmBuffers() {
+		Project project = graphInfo instanceof GanttParams params && viewSettings().ccpmBuffersVisible()
+				? params.getBaselineProject() : null;
+		if (project == null) {
+			ccpmBuffers = Map.of();
+			return;
+		}
+		if (ccpmService == null) ccpmService = new CriticalChainService();
+		Map<Task, List<CriticalChainService.AppliedBuffer>> byTask = new IdentityHashMap<>();
+		for (CriticalChainService.AppliedBuffer buffer : ccpmService.appliedBuffers(project))
+			byTask.computeIfAbsent(buffer.task(), task -> new ArrayList<>(1)).add(buffer);
+		ccpmBuffers = byTask;
+	}
+
+	private List<CriticalChainService.AppliedBuffer> ccpmBuffersOf(GraphicNode node) {
+		return !ccpmBuffers.isEmpty() && getNodeImpl(node) instanceof Task task ? ccpmBuffers.getOrDefault(task, List.of()) : List.of();
+	}
+
+	/**
+	 * The buffers of an applied CCPM plan: an outlined bar beside the task, with the part that is used up filled,
+	 * so the amount reads without the colour. They lie under the links and the task bars. A late last task covers the
+	 * used part of the project buffer, so {@code usedStripOnly} marks that part again along the lower edge of the
+	 * finished bar. The buffers are an overlay; no task or date belongs to them.
+	 */
+	private void paintCcpmBuffers(Graphics2D g2, RevisionedProjectionIndex projection, boolean usedStripOnly) {
+		CoordinatesConverter coord = ((GanttParams) graphInfo).getCoord();
+		if (ccpmBuffers.isEmpty() || coord == null)
+			return;
+		Color oldColor = g2.getColor();
+		Stroke oldStroke = g2.getStroke();
+		enablePaintHints(g2);
+		double height = Math.max(5.0d, config.getGanttBarHeight() * 0.6d);
+		g2.setStroke(BUFFER_STROKE);
+		for (GraphicNode node : nodeList) {
+			int row = projection.rowForNode(node);
+			if (row < 0) continue;
+			double barTop = ((GanttParams) graphInfo).getRowHeights().contentYOf(row) + config.getGanttBarYOffset();
+			double top = barTop + (config.getGanttBarHeight() - height) / 2.0d;
+			for (CriticalChainService.AppliedBuffer buffer : ccpmBuffersOf(node)) {
+				Color color = switch (buffer.buffer().status()) {
+					case GREEN -> BUFFER_GREEN;
+					case AMBER -> BUFFER_AMBER;
+					case RED -> BUFFER_RED;
+				};
+				double x0 = coord.toX(buffer.start());
+				double x1 = Math.max(x0 + 2.0d, coord.toX(buffer.end()));
+				// The project buffer is used up to the date at which the plan now ends.
+				double used = buffer.buffer().kind() == CriticalChainService.BufferKind.PROJECT
+					? Math.min(x1, Math.max(x0, coord.toX(buffer.task().getEnd())))
+					: x0 + (x1 - x0) * buffer.buffer().consumptionRatio();
+				if (usedStripOnly) {
+					if (buffer.buffer().kind() != CriticalChainService.BufferKind.PROJECT) continue;
+					g2.setColor(color);
+					g2.fill(new Rectangle2D.Double(x0, barTop + config.getGanttBarHeight() - BUFFER_STRIP, used - x0, BUFFER_STRIP));
+					continue;
+				}
+				g2.setColor(palette.getChartBackground());
+				g2.fill(new Rectangle2D.Double(x0, top, x1 - x0, height));
+				g2.setColor(color);
+				g2.fill(new Rectangle2D.Double(x0, top, used - x0, height));
+				g2.draw(new Rectangle2D.Double(x0, top, x1 - x0, height));
+			}
+		}
+		if (oldColor != null)
+			g2.setColor(oldColor);
+		if (oldStroke != null)
+			g2.setStroke(oldStroke);
+	}
+
 	private static final Color SLACK_COLOR = new Color(0x6B7280, false);
+	// 3:1 or more against both the light and the dark chart.
+	private static final Color BUFFER_GREEN = new Color(0x2E8B57);
+	private static final Color BUFFER_AMBER = new Color(0xB8741A);
+	private static final Color BUFFER_RED = new Color(0xD9372B);
+	private static final Stroke BUFFER_STROKE = new BasicStroke(1.5f);
+	private static final double BUFFER_STRIP = 3.0d;
 	private static final Color SLIPPAGE_LATE_COLOR = new Color(0xD9372B);
 	private static final Color SLIPPAGE_EARLY_COLOR = new Color(0x3C9A4F);
 	private static final Stroke SLIPPAGE_STROKE = new BasicStroke(1.5f);
@@ -1637,6 +1724,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
     public void paint(Graphics g,Rectangle visibleBounds) {
 		Graphics2D g2=(Graphics2D)g;
 		savedBaselines = null;
+		prepareCcpmBuffers();
 
 		Rectangle clipBounds = g2.getClipBounds();
 		Shape savedClip=g2.getClip();
@@ -1680,6 +1768,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			paintNode(g2,node,true,projection);
 		}
 
+		paintCcpmBuffers(g2,projection,false);
 		GraphicDependency dependency;
 		@SuppressWarnings("unchecked")
 		Iterator<GraphicDependency> dependencyIterator = cache.getVisibleDependencies().getIterator();
@@ -1705,6 +1794,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 		// Slack and slippage lie under the labels.
 		paintSlackAndSlippage(g2,projection);
+		paintCcpmBuffers(g2,projection,true);
 		// Keep bar labels in the topmost layer.  Dependency paths can cross the
 		// area beside a task bar, so painting annotations before links makes task
 		// names hard to read.

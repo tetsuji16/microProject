@@ -24,9 +24,7 @@
 package com.microproject.field;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 
 import com.microproject.i18n.Messages;
 
@@ -39,14 +37,17 @@ import org.apache.commons.lang3.ObjectUtils;
  * It is used by Field class
  */
 public class StaticSelect extends Select {
-	DualHashBidiMap<Object, Object> stringMap = new DualHashBidiMap<>();
+	/** One choice as it was added; {@code messageKey} is null for a label that is not translated. */
+	private record Choice(Object label, String messageKey, Object value) {}
+
+	/** The labels of one display language. Never changed after it is published, so readers need no lock. */
+	private record Labels(long generation, DualHashBidiMap<Object, Object> valueByLabel) {}
+
+	private final List<Choice> choices = new ArrayList<>();
+	private volatile Labels labels; // null until the choices are read
 	DualHashBidiMap<Object, Object> objectMap = null;
-	Object[] keyArray = null;
 	ArrayList<Object> orderedValueList = new ArrayList<>();
 	boolean integerValues = true;
-	private final LinkedHashMap<String, Object> rawLabels = new LinkedHashMap<>();
-	private Locale labelsLocale;
-	private long labelsGeneration = -1L;
 	
 	public StaticSelect() {
 	}
@@ -58,8 +59,7 @@ public class StaticSelect extends Select {
 	public void addOption(SelectOption option) {
 		if (integerValues)
 			option.value = Integer.valueOf(option.value.toString());
-		String rawKey = option.getRawKey();
-		putEntry(rawKey == null ? option.key : rawKey, option.value);
+		addChoice(new Choice(option.key, option.getMessageKey(), option.value));
 		Object staticObject = option.getStaticObject();
 		if (staticObject != null) { // if object associated, use it
 			if (objectMap == null)
@@ -73,36 +73,40 @@ public class StaticSelect extends Select {
 	 * @return
 	 */
 	public Object put(Object arg0, Object arg1) {
-		return putEntry(String.valueOf(arg0), arg1);
+		Object previous = valueByLabel().get(arg0);
+		addChoice(new Choice(arg0, null, arg1));
+		return previous;
 	}
 
-	private Object putEntry(String rawKey, Object value) {
-		synchronized (this) {
-			refreshLocalizedLabels();
-			keyArray = null;
-			orderedValueList.add(value);
-			rawLabels.put(rawKey, value);
-			labelsLocale = Locale.getDefault();
-			labelsGeneration = Messages.generation();
-			return stringMap.put(Messages.getStringOrSelf(rawKey), value);
+	private synchronized void addChoice(Choice choice) {
+		choices.add(choice);
+		orderedValueList.add(choice.value());
+		labels = null;
+	}
+
+	/** The choices by their labels in the display language; the labels are read again once the language changed. */
+	private DualHashBidiMap<Object, Object> valueByLabel() {
+		Labels current = labels;
+		if (current == null || current.generation() != Messages.generation()) {
+			synchronized (this) {
+				current = readLabels();
+				labels = current;
+			}
 		}
+		return current.valueByLabel();
 	}
 
-	/** Rebuilds the label-to-value map from raw keys when the display language changes. */
-	private void refreshLocalizedLabels() {
-		Locale current = Locale.getDefault();
+	private Labels readLabels() {
 		long generation = Messages.generation();
-		if (current.equals(labelsLocale) && generation == labelsGeneration) return;
-		stringMap.clear();
-		for (var entry : rawLabels.entrySet())
-			stringMap.put(Messages.getStringOrSelf(entry.getKey()), entry.getValue());
-		keyArray = null;
-		labelsLocale = current;
-		labelsGeneration = generation;
+		DualHashBidiMap<Object, Object> valueByLabel = new DualHashBidiMap<>();
+		for (Choice choice : choices)
+			valueByLabel.put(choice.messageKey() == null ? choice.label() : Messages.getStringOrSelf(choice.messageKey()),
+				choice.value());
+		return new Labels(generation, valueByLabel);
 	}
 	
 	public String toString() {
-		MapIterator<Object, Object> i = stringMap.mapIterator();
+		MapIterator<Object, Object> i = valueByLabel().mapIterator();
 		StringBuilder result = new StringBuilder();
 		while (i.hasNext()) {
 			i.next();
@@ -112,17 +116,8 @@ public class StaticSelect extends Select {
 	}
 	 
 	public Object[] getKeyArrayWithoutNull() {
-		synchronized(this) {
-			refreshLocalizedLabels();
-			if (keyArray == null) {
-				keyArray = new Object[orderedValueList.size()];
-				int index = 0;
-				for (Object n : orderedValueList) {
-					keyArray[index++] = stringMap.getKey(n);
-				}
-			}
-		}
-		return keyArray;
+		DualHashBidiMap<Object, Object> current = valueByLabel();
+		return orderedValueList.stream().map(current::getKey).toArray();
 	}
 	public List<Object> getValueListWithoutNull() {
 		return orderedValueList;
@@ -131,16 +126,14 @@ public class StaticSelect extends Select {
 	public Object getValue(Object arg0) throws InvalidChoiceException {
 		if (arg0 == EMPTY && isAllowNull())
 			return null;
-		synchronized (this) { refreshLocalizedLabels(); }
-		Object result = stringMap.get(arg0);
+		Object result = valueByLabel().get(arg0);
 		if (result == null)
 			throw new InvalidChoiceException(ObjectUtils.toString(arg0));
 		return result;
 	}
 
 	public Object getKey(Object arg0) {
-		synchronized (this) { refreshLocalizedLabels(); }
-		return stringMap.getKey(arg0);		
+		return valueByLabel().getKey(arg0);		
 	}
 
 	public boolean isStatic() {

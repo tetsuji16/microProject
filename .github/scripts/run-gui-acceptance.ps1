@@ -915,8 +915,15 @@ try {
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.physicalLowerFormFocusExposesItsFormatContext',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.refusingToDiscardKeepsTheFormOpenOnEveryClosingRoute',
+      'com.microproject.ui.frame.InformationPaneGuiAcceptanceTest.clickingAnotherDocumentAsksAboutTheUnappliedName',
+      'com.microproject.ui.frame.InformationPaneGuiAcceptanceTest.theSmallestWindowKeepsEveryControlWithinReach',
+      'com.microproject.ui.frame.InformationPaneGuiAcceptanceTest.openingBesideTheTaskInspectorLeavesRoomForThePane',
       'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.fileCloseAndQuitKeepTheDraftOnNoAndFileCloseDropsItOnYes',
       'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.theCloseButtonOfOneOfTwoWindowsAsksForItsOwnDocument',
+      'com.microproject.ui.frame.DocumentReplacementGuiAcceptanceTest.cancellingTheSavePromptOpensNeitherADroppedFileNorANewProject',
+      'com.microproject.ui.frame.DocumentReplacementGuiAcceptanceTest.inputTypedWhileTheReplacedDocumentIsSavedKeepsItOpen',
+      'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.refusingTheFormQuestionAlsoKeepsThePaneInput',
+      'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.refusingToQuitForAnotherDocumentKeepsThePaneInputWithoutAskingAgain',
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.dialog.NewProjectCcpmGuiAcceptanceTest.blankFileNewCannotCreateAppliedCcpmPlanAndNetworkKeepsGuidance',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
@@ -944,6 +951,9 @@ try {
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryRejectsQueuedSelectionsAfterHistoryOrDocumentChanges',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
       'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
@@ -972,7 +982,9 @@ try {
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'
     )
-    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', $required) }
+    # gradlew.bat takes at most 8191 characters. Gradle finds a class by its simple name too, and the full
+    # names in -requiredTests still prove which tests ran.
+    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', ($required -creplace '^([a-z0-9_]+\.)+', '')) }
     Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
   }
 

@@ -58,7 +58,7 @@ public final class ProjectPortCoordinator {
 		var invalid = ProjectExportTargetPolicy.validate(formatKey, request);
 		if (invalid.isPresent())
 			return PortResult.failure(invalid.get());
-		if (project.isContentUncertain() && FilePathUtils.sameFileIdentity(target.toString(), project.getFileName()))
+		if (project.keepsLastGoodState(target.toString()))
 			return failure("EXPORT_CONTENT_UNCERTAIN", "The file keeps the last good state of a project that could not be restored");
 		ProjectFactory factory = ProjectFactory.getInstance();
 		var reservation = factory.tryReserveSaveTargets(List.of(

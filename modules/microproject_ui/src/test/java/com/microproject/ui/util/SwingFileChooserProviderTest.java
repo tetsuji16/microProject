@@ -301,26 +301,6 @@ class SwingFileChooserProviderTest {
 		assertEquals(List.of(selected.toString()), provider.chooseFileNames(false, null, null));
 	}
 
-	@Test
-	void candidateWithAParentFolderStartsInThatFolderInsteadOfTheLastUsedFolder() throws Exception {
-		Path recent = Files.createDirectories(userHome.resolve("recent"));
-		Path current = Files.createDirectories(userHome.resolve("current"));
-		history.put(ORDINARY, recent.toString());
-		var chooser = new SelectionChooser();
-		var provider = provider(chooser);
-		Path project = current.resolve("project.mpo");
-		chooser.approve(project.toFile());
-		assertEquals(project.toString(), provider.chooseFileName(true, project.toString(), null));
-		assertEquals(current.toFile(), chooser.start);
-		assertEquals(new File(project.getParent().toString()),
-			provider.prepareFileChooser(false, project.toString()).getCurrentDirectory());
-
-		history.put(ORDINARY, recent.toString());
-		chooser.approve(recent.resolve("plain.mpo").toFile());
-		assertEquals(recent.resolve("plain.mpo").toString(), provider.chooseFileName(false, null, null));
-		assertEquals(recent.toFile(), chooser.start);
-	}
-
 	private SwingFileChooserProvider provider(SelectionChooser chooser) {
 		return new SwingFileChooserProvider(() -> chooser, () -> history, userHome::toFile, (parent, path) -> false);
 	}
@@ -329,13 +309,40 @@ class SwingFileChooserProviderTest {
 		return new UiServices.FileChooserOptions(true, "report.csv", "Export report", "CSV (*.csv)", "csv");
 	}
 
+	@Test
+	void explicitFolderIsSetAsTheNativeDialogDirectoryAndBareNameUsesHistory() throws Exception {
+		Path requested = Files.createDirectories(userHome.resolve("requested"));
+		Path recent = Files.createDirectories(userHome.resolve("recent"));
+		history.put(ORDINARY, recent.toString());
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		chooser.directoryCalls = 0;
+		provider.chooseFileName(true, requested.resolve("project.mpo").toString(), null);
+		assertTrue(chooser.directoryCalls > 0, "native dialogs need an explicit starting directory");
+		assertEquals(requested.toFile(), chooser.lastDirectory);
+
+		chooser.directoryCalls = 0;
+		provider.chooseFileName(true, "project.mpo", null);
+		assertTrue(chooser.directoryCalls > 0);
+		assertEquals(recent.toFile(), chooser.lastDirectory);
+		assertEquals(recent.resolve("project.mpo").toFile(), chooser.preselected);
+	}
+
 	private static final class SelectionChooser extends SystemFileChooser {
 		File start;
+		File lastDirectory;
+		int directoryCalls;
 		File preselected;
 		boolean multi;
 		int outcome = CANCEL_OPTION;
 		File single;
 		File[] batch;
+
+		@Override public void setCurrentDirectory(File directory) {
+			super.setCurrentDirectory(directory);
+			lastDirectory = directory;
+			directoryCalls++;
+		}
 
 		void approve(File file) {
 			outcome = APPROVE_OPTION;

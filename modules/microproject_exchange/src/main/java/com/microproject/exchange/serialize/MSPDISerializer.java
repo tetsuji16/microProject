@@ -111,6 +111,8 @@ public class MSPDISerializer {
     
     
 	private boolean mppExport;
+	/** Whether an XML file of its own is written, which says a material's type as an MPP does (#3382). */
+	private boolean standaloneXml;
 
 	public static MSPDISerializer forMppExport() {
 		var serializer = new MSPDISerializer();
@@ -125,7 +127,7 @@ public class MSPDISerializer {
     		ProjectFile projectFile=(ProjectFile)transformedParent;
     		ResourceImpl resource=(ResourceImpl)child;
     		org.mpxj.Resource resourceData=projectFile.addResource();
-			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport ? projectFile : null);
+			MPXConverter.toMPXResource(project, resource, resourceData, (Boolean) args[0] || mppExport || standaloneXml ? projectFile : null);
     		            
             transformationMap.put(resource,resourceData);
             return resourceData;
@@ -168,7 +170,7 @@ public class MSPDISerializer {
                         
                         ResourceAssignment assignmentData=taskData.addResourceAssignment(resourceData);
                         if (s==Snapshottable.CURRENT.intValue()){
-							boolean material = mppExport && r.getResourceTypeKind()
+							boolean material = (mppExport || standaloneXml) && r.getResourceTypeKind()
 								== com.microproject.model.resource.ResourceType.Kind.MATERIAL;
 							MPXConverter.toMPXAssignment(assignment, assignmentData, (Boolean) args[1] || material);
 							exportedAssignments.put(assignmentData, assignment);
@@ -247,7 +249,7 @@ public class MSPDISerializer {
     	taskLinker.setParent(project);
     	taskLinker.setTransformedParent(projectFile);
 		taskLinker.setArgs(new Object[] {resourceMap, nativeMpoSnapshot,
-			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forStandalone(project) : null});
+			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forSave(project) : null});
     	taskLinker.init();
     	taskLinker.addTransformedObjects();
 		taskLinker.addOutline(project.getTaskOutlineRoot());
@@ -319,10 +321,12 @@ public class MSPDISerializer {
 		org.mpxj.Task taskData=externalTasks.get(task);
 		if (taskData!=null)
 			return taskData;
+		int freeId=nextMpxTaskIdentifier(projectFile,false), freeUniqueId=nextMpxTaskIdentifier(projectFile,true);
+		// Follow the UID in the other project if it is higher, so that a new task here seldom moves this one.
+		long ownUniqueId=task.getUniqueId();
+		if (freeUniqueId>0 && ownUniqueId>=freeUniqueId && ownUniqueId<Integer.MAX_VALUE) freeUniqueId=(int)ownUniqueId+1;
 		taskData=projectFile.addTask();
-		MPXConverter.toMPXTask((NormalTask)task,taskData);
-		taskData.setID(nextMpxTaskIdentifier(projectFile,false));
-		taskData.setUniqueID(nextMpxTaskIdentifier(projectFile,true));
+		MPXConverter.toMPXExternalTask((NormalTask)task,taskData,freeId,freeUniqueId);
 		taskData.setOutlineLevel(Integer.valueOf(1));
 		taskData.setExternalTask(true);
 		String externalProjectReference = task.getExternalProjectFile();
@@ -365,6 +369,7 @@ public class MSPDISerializer {
 			MPXConverter.toMPXOptions(project, projectHeader);
 
 			MPXConverter.toMPXProject(project, projectHeader, nativeMpoSnapshot);
+			if (!mppExport && !project.isForward() && project.getFinishDate() != 0L) MPXConverter.writeEnteredFinish(project, projectHeader);
 	        if (job!=null) job.setProgress(0.2f);
 	        
 			projectFile.getProjectConfig().setAutoCalendarUniqueID(true);
@@ -550,7 +555,14 @@ public class MSPDISerializer {
 
 	private void saveProjectOrThrow(Project project, OutputStream out, boolean standaloneMspdi) throws Exception {
 		if (standaloneMspdi) validateMspdiDependencyLags(project);
-		ProjectFile data = serializeProject(project, false, !standaloneMspdi);
+		standaloneXml = standaloneMspdi;
+		ProjectFile data;
+		try {
+			data = serializeProject(project, false, !standaloneMspdi);
+		} finally {
+			standaloneXml = false;
+		}
+		if (standaloneMspdi) writeConsumedMaterial();
 		Set<ResourceAssignment> splitWork = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 		if (standaloneMspdi)
 			MspdiSplitWorkProjection.applyAll(exportedAssignments, splitWork);
@@ -567,6 +579,18 @@ public class MSPDISerializer {
 			exactCurrentWork(!standaloneMspdi), standaloneMspdi ? Map.of() : nativeStartedAssignmentsWithStop(), data);
 		out.write(xml);
 		if (job != null) job.setProgress(1.0f);
+	}
+
+	/** A native file keeps material progress in its dates alone; other programs read the consumed quantity. */
+	private void writeConsumedMaterial() {
+		for (Map.Entry<ResourceAssignment, Assignment> exported : exportedAssignments.entrySet()) {
+			if (!exported.getValue().getResource().isMaterial()) continue;
+			ResourceAssignment target = exported.getKey();
+			double total = target.getWork().getDuration();
+			double actual = total * exported.getValue().getPercentComplete();
+			target.setActualWork(org.mpxj.Duration.getInstance(actual, org.mpxj.TimeUnit.HOURS));
+			target.setRemainingWork(org.mpxj.Duration.getInstance(total - actual, org.mpxj.TimeUnit.HOURS));
+		}
 	}
 
 	static void validateMspdiDependencyLags(Project project) throws IOException {

@@ -9,11 +9,14 @@ import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.onEdt;
 import static com.microproject.ui.testsupport.NetworkDiagramGuiSupport.screenBounds;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.Component;
 import java.awt.GraphicsEnvironment;
+import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.lang.reflect.Field;
 
 import javax.swing.AbstractButton;
+import javax.swing.JDialog;
 import javax.swing.JTextField;
 
 import org.junit.jupiter.api.AfterEach;
@@ -29,11 +32,12 @@ import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.ui.testsupport.WindowAcceptanceAssertions;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.view.views.TaskFormView;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Environment;
 
-/** Issue #3516: the real Close commands ask before they drop what was typed into the Task Form. */
+/** The real Close commands ask before they drop what was typed into the Task Form (#3516) or the information pane (#3524). */
 class TaskFormDocumentCloseGuiAcceptanceTest {
 	private final ProjectFactory previousFactory = ProjectFactory.getInstance();
 	private final boolean previousClientSide = Environment.isClientSide();
@@ -118,6 +122,170 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 		}
 	}
 
+	/** Issue #3524: "Discard" for the pane, then "No" for the form, keeps both inputs. */
+	@Test
+	void refusingTheFormQuestionAlsoKeepsThePaneInput() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Pane and form document", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			window.activate();
+			var form = TaskFormFormatGuiAcceptanceTest.openTaskForm(window, project, task, undo);
+			var frame = onEdt(window.manager()::getCurrentFrame);
+			var field = typeDraft(window, form);
+			JTextField pane = openPane(window, frame);
+			typeOver(window, pane);
+
+			clickFileClose(window);
+			answerPane(window, "discard");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
+			assertDraftStillOpen(window, project, frame, form, field, "File > Close");
+			assertEquals("x", onEdt(pane::getText), "No must keep the input of the information pane");
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "one close asks about the pane once");
+
+			clickFileClose(window);
+			answerPane(window, "discard");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> window.manager().getFrameForProject(project) == null),
+				"accepting both questions must close the document");
+			assertEquals("Selected task", onEdt(task::getName), "discarded input must not reach the task");
+		}
+	}
+
+	/** The refused question belongs to another window than the one with the pane. */
+	@Test
+	void refusingToQuitForAnotherDocumentKeepsThePaneInputWithoutAskingAgain() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Pane document", undo);
+		NormalTask task = firstTask(project);
+		Project other = project("Form document", new DataFactoryUndoController());
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			var manager = window.manager();
+			var frame = onEdt(manager::getCurrentFrame);
+			DocumentFrame second = onEdt(() -> manager.addProjectFrame(other));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == second
+				&& second.getTopSpreadSheet() != null && second.getTopSpreadSheet().getRowCount() > 0),
+				"the second document did not open");
+			JTextField field = onEdt(() -> {
+				second.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				second.activateView(MenuActionConstants.ACTION_TASK_FORM);
+				var name = (JTextField) TaskFormFormatGuiAcceptanceTest.findField(
+					(TaskFormView) second.getActiveBottomView(), "Field.name");
+				name.setText("Form draft");
+				return name;
+			});
+			window.activate();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame),
+				"the first window did not become active again");
+			onEdt(() -> {
+				frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				return null;
+			});
+			JTextField pane = openPane(window, frame);
+			typeOver(window, pane);
+
+			javax.swing.SwingUtilities.invokeLater(() ->
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+			answerPane(window, "discard");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
+			window.robot().delay(1000); // the desktop can still hand on the focus after the question closed
+			assertSame(frame, onEdt(manager::getCurrentFrame), "the refused quit must not switch the document");
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "the refused quit must not ask about the pane again");
+			assertSame(frame, onEdt(() -> manager.getFrameForProject(project)));
+			assertSame(second, onEdt(() -> manager.getFrameForProject(other)));
+			assertEquals("x", onEdt(pane::getText), "No in another document must keep the input of the information pane");
+			assertEquals("Form draft", onEdt(field::getText));
+			assertEquals("Selected task", onEdt(task::getName));
+		}
+	}
+
+	/** Issue #3552: between the questions of one quit, the focus goes back to a document window for a moment. */
+	@Test
+	void quittingWithThreeDocumentsAsksAboutThePaneOnce() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Pane document", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			var manager = window.manager();
+			var frame = onEdt(manager::getCurrentFrame);
+			var forms = new java.util.ArrayList<JTextField>();
+			for (String name : new String[] { "Second document", "Third document" }) {
+				Project other = project(name, new DataFactoryUndoController());
+				DocumentFrame opened = onEdt(() -> manager.addProjectFrame(other));
+				GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == opened
+					&& opened.getTopSpreadSheet() != null && opened.getTopSpreadSheet().getRowCount() > 0),
+					name + " did not open");
+				forms.add(onEdt(() -> {
+					opened.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+					opened.activateView(MenuActionConstants.ACTION_TASK_FORM);
+					var field = (JTextField) TaskFormFormatGuiAcceptanceTest.findField(
+						(TaskFormView) opened.getActiveBottomView(), "Field.name");
+					field.setText(name);
+					return field;
+				}));
+			}
+			onEdt(() -> {
+				manager.setCurrentFrame(frame);
+				window.window().toFront();
+				return null;
+			});
+			window.activate();
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame),
+				"the first window did not become active again");
+			onEdt(() -> {
+				frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				return null;
+			});
+			JTextField pane = openPane(window, frame);
+			typeOver(window, pane);
+
+			javax.swing.SwingUtilities.invokeLater(() ->
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+			answerPane(window, "discard");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
+			window.robot().delay(1000); // the desktop hands on the focus while the next question opens
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
+			window.robot().delay(1000);
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "the refused quit must not ask about the pane again");
+			assertSame(frame, onEdt(manager::getCurrentFrame), "the refused quit must not switch the document");
+			assertEquals("x", onEdt(pane::getText), "No must keep the input of the information pane");
+			assertEquals("Second document", onEdt(forms.get(0)::getText));
+			assertEquals("Third document", onEdt(forms.get(1)::getText));
+			assertEquals("Selected task", onEdt(task::getName));
+		}
+	}
+
+	private static JTextField openPane(GuiProjectWindow window, DocumentFrame frame) throws Exception {
+		click(window.robot(), screenBounds(onEdt(() -> named(frame, "informationPane.toggle"))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> named(frame, "informationPane.name") instanceof JTextField name
+			&& name.isShowing() && "Selected task".equals(name.getText())), "the information pane did not show the task");
+		return (JTextField) onEdt(() -> named(frame, "informationPane.name"));
+	}
+
+	private static void answerPane(GuiProjectWindow window, String key) throws Exception {
+		GuiAcceptanceSupport.await(() -> onEdt(() -> dialog(InformationPane.text("title")) != null),
+			"the close must ask about the information pane");
+		JDialog question = onEdt(() -> dialog(InformationPane.text("title")));
+		click(window.robot(), screenBounds(GuiAcceptanceSupport.findShowingButtonByText(question, InformationPane.text(key))));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> !question.isShowing()), "the question about the pane did not close");
+	}
+
+	private static JDialog dialog(String title) {
+		for (Window window : Window.getWindows())
+			if (window instanceof JDialog dialog && dialog.isShowing() && title.equals(dialog.getTitle())) return dialog;
+		return null;
+	}
+
+	private static Component named(DocumentFrame frame, String name) {
+		return UiComponentWalker.flatten(frame).stream().filter(c -> name.equals(c.getName())).findFirst().orElse(null);
+	}
+
 	private static Project project(String name, DataFactoryUndoController undo) {
 		var pool = ResourcePool.createRourcePool(name, undo);
 		pool.setLocal(true);
@@ -139,6 +307,11 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 	private static JTextField typeDraft(GuiProjectWindow window, TaskFormView form) throws Exception {
 		var field = (JTextField) onEdt(() -> TaskFormFormatGuiAcceptanceTest.findField(form, "Field.name"));
 		assertEquals("Selected task", onEdt(field::getText));
+		typeOver(window, field);
+		return field;
+	}
+
+	private static void typeOver(GuiProjectWindow window, JTextField field) throws Exception {
 		click(window.robot(), screenBounds(field));
 		window.robot().keyPress(KeyEvent.VK_CONTROL);
 		window.robot().keyPress(KeyEvent.VK_A);
@@ -148,7 +321,6 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 		window.robot().keyRelease(KeyEvent.VK_X);
 		window.robot().waitForIdle();
 		assertEquals("x", onEdt(field::getText));
-		return field;
 	}
 
 	private static void clickFileClose(GuiProjectWindow window) throws Exception {

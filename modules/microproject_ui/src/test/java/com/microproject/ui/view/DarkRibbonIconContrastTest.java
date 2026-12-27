@@ -5,7 +5,6 @@
  ******************************************************************************/
 package com.microproject.ui.view;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -67,14 +66,78 @@ class DarkRibbonIconContrastTest {
 		});
 	}
 
+	/**
+	 * Issue #765: a command that is switched off can still be recognised, but is gray and weaker than one that is on.
+	 * Each solid pixel is compared; the soft edge of a line has less contrast in both icons.
+	 */
 	@Test
-	void aDisabledTwoColourIconLooksTheSameInBothThemes() throws Exception {
-		BufferedImage[] images = new BufferedImage[2];
-		for (int theme = 0; theme < 2; theme++) {
-			int slot = theme;
-			inTheme(slot == 1, () -> images[slot] = paint(IconManager.getRibbonIconDisabled("ribbon.fontName", SIZE, SIZE)));
+	void everyDisabledRibbonIconIsGrayAndWeakerButKeepsThreeToOne() throws Exception {
+		List<String> problems = new ArrayList<>();
+		for (boolean dark : new boolean[] { false, true }) {
+			inTheme(dark, () -> {
+				Color ribbon = FlatUiSupport.ribbonSurfaceColor();
+				for (String key : ribbonIconKeys()) {
+					for (int size : new int[] { 16, 20, 32 }) {
+						Icon enabled = IconManager.getRibbonIcon(key, size, size);
+						if (enabled == null) continue;
+						String problem = disabledProblem(paint(enabled, size), paint(IconManager.getRibbonIconDisabled(key, size, size), size), ribbon);
+						if (problem != null) problems.add(key + " " + size + " dark=" + dark + ": " + problem);
+					}
+				}
+			});
 		}
-		assertArrayEquals(images[0].getRGB(0, 0, SIZE, SIZE, null, 0, SIZE), images[1].getRGB(0, 0, SIZE, SIZE, null, 0, SIZE));
+		assertEquals(List.of(), problems);
+	}
+
+	/** Issue #765: the lines on a light fill can still be told from it when the command is off. */
+	@Test
+	void aDisabledRibbonIconKeepsItsInnerLines() throws Exception {
+		List<String> problems = new ArrayList<>();
+		for (boolean dark : new boolean[] { false, true }) {
+			inTheme(dark, () -> {
+				for (String key : ribbonIconKeys()) {
+					Icon enabled = IconManager.getRibbonIcon(key, 32, 32);
+					if (enabled == null) continue;
+					double was = innerContrast(paint(enabled, 32));
+					double is = innerContrast(paint(IconManager.getRibbonIconDisabled(key, 32, 32), 32));
+					if (was >= 3 && is < 1.65) problems.add(String.format("%s dark=%b: %.2f became %.2f", key, dark, was, is));
+				}
+			});
+		}
+		assertEquals(List.of(), problems);
+	}
+
+	/** The strongest contrast between two solid places of a glyph that are at most two pixels apart. */
+	private static double innerContrast(BufferedImage image) {
+		double strongest = 1;
+		int last = image.getWidth() - 2;
+		for (int across = 0; across < image.getWidth(); across++)
+			for (int along = 0; along < last; along++)
+				strongest = Math.max(strongest, Math.max(
+					solidContrast(image.getRGB(along, across), image.getRGB(along + 2, across)),
+					solidContrast(image.getRGB(across, along), image.getRGB(across, along + 2))));
+		return strongest;
+	}
+
+	private static double solidContrast(int here, int there) {
+		return (here >>> 24) < 200 || (there >>> 24) < 200 ? 1 : contrast(new Color(here), new Color(there));
+	}
+
+	private static String disabledProblem(BufferedImage enabled, BufferedImage disabled, Color ribbon) {
+		for (int y = 0; y < enabled.getHeight(); y++) {
+			for (int x = 0; x < enabled.getWidth(); x++) {
+				int on = enabled.getRGB(x, y), off = disabled.getRGB(x, y);
+				if ((on >>> 24) != (off >>> 24)) return "another shape at " + x + "," + y;
+				if ((on >>> 24) < 200) continue;
+				Color gray = new Color(off);
+				double was = contrast(new Color(on), ribbon), is = contrast(gray, ribbon);
+				if (gray.getRed() != gray.getGreen() || gray.getGreen() != gray.getBlue()) return "coloured " + gray;
+				// A gray has 256 steps, so allow for one of them.
+				if (is < Math.min(was - 0.1, MINIMUM_CONTRAST) || is > was + 0.1 || was > 3.5 && is >= was)
+					return String.format("%.2f became %.2f at %d,%d", was, is, x, y);
+			}
+		}
+		return null;
 	}
 
 	/** Every icon a command names, and every ribbon or view key, so that a new icon is covered too. */
@@ -84,7 +147,7 @@ class DarkRibbonIconContrastTest {
 		for (String key : menu.keySet())
 			if (key.startsWith("Ribbon") && key.endsWith(".icon")) keys.add(menu.getString(key).trim());
 		for (String key : ResourceBundle.getBundle("com.microproject.ui.view.images", Locale.ROOT).keySet())
-			if (key.startsWith("ribbon.") || key.startsWith("view.")) keys.add(key);
+			if (key.startsWith("ribbon.") || key.startsWith("view")) keys.add(key);
 		return keys;
 	}
 
@@ -135,7 +198,11 @@ class DarkRibbonIconContrastTest {
 	}
 
 	private static BufferedImage paint(Icon icon) {
-		BufferedImage image = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
+		return paint(icon, SIZE);
+	}
+
+	private static BufferedImage paint(Icon icon, int size) {
+		BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = image.createGraphics();
 		icon.paintIcon(null, graphics, 0, 0);
 		graphics.dispose();

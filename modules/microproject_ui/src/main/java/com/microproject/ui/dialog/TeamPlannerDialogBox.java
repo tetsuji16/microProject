@@ -496,18 +496,19 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		 * Assigns slots to lanes and computes the row geometry. Bars of overlapping tasks are stacked when rows are
 		 * expanded; a name beside a bar always gets free space of its own.
 		 */
-				private void layoutRows() {
-		laneOf.clear();
-		nameOf.clear();
-		contentRight = 0;
-		rowTops = new int[rows.size()];
+		private void layoutRows() {
+			laneOf.clear();
+			nameOf.clear();
+			contentRight = 0;
+			Font nameFont = nameFont();
+			rowTops = new int[rows.size()];
 			rowHeights = new int[rows.size()];
 			int top = 0;
 			for (int row = 0; row < rows.size(); row++) {
 				List<List<BarNameLayout.Item>> lanes = new ArrayList<>();
 				for (TeamPlannerService.Slot slot : slots) {
 					if (rowOf(slot.resource()) != row) continue;
-					FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(nameFont(), slot.task().getName()));
+					FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(nameFont, slot.task().getName()));
 					int left = dateToX(slot.start());
 					int right = left + barWidth(slot);
 					// The canvas grows with its contents, so there is always room on the right.
@@ -727,7 +728,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private void paintSlots(Graphics2D g2) {
 			hitAreas.clear();
 			Font base = g2.getFont();
-			g2.setFont(nameFont());
+			Font nameFont = nameFont();
 			for (TeamPlannerService.Slot slot : slots) {
 				int row = rowOf(slot.resource());
 				if (row < 0) {
@@ -760,8 +761,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 				BarNameLayout.Name name = nameOf.get(slot);
 				if (name == null) continue;
-				Font slotFont = FontUtil.withJapaneseFallback(nameFont(), slot.task().getName());
-				g2.setFont(slotFont);
+				g2.setFont(FontUtil.withJapaneseFallback(nameFont, slot.task().getName()));
 				g2.setColor(name.inside() ? ColorLuminance.textOn(fillOf(slot.task())) : FlatUiSupport.tableForeground());
 				FontMetrics metrics = g2.getFontMetrics();
 				int lineY = y + metrics.getAscent() + (barHeight() - name.lines().size() * metrics.getHeight()) / 2;
@@ -950,17 +950,24 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			this.canvas = canvas;
 			setOpaque(true);
 			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
-			setToolTipText("");
 			ToolTipManager.sharedInstance().registerComponent(this);
 		}
 
+		/** The whole name of a resource whose name is shortened in the column. */
 		@Override
 		public String getToolTipText(MouseEvent event) {
 			int row = rowAt(event.getY());
 			if (row < 0) return null;
 			String name = TeamPlannerService.displayName(canvas.rows.get(row));
-			FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(FlatUiSupport.uiFont(), name));
-			return TeamPlannerCanvas.ellipsize(name, metrics, getWidth() - 20).equals(name) ? null : name;
+			return shownName(name).equals(name) ? null : name;
+		}
+
+		private String shownName(String name) {
+			return TeamPlannerCanvas.ellipsize(name, getFontMetrics(nameFont(name)), getWidth() - 20);
+		}
+
+		private static Font nameFont(String name) {
+			return FontUtil.withJapaneseFallback(FlatUiSupport.uiFont(), name);
 		}
 
 		private int rowAt(int y) {
@@ -982,8 +989,6 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			Graphics2D g2 = (Graphics2D) graphics.create();
 			try {
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setFont(FlatUiSupport.uiFont());
-				FontMetrics metrics = g2.getFontMetrics();
 				g2.setColor(FlatUiSupport.panelBackground());
 				g2.fillRect(0, 0, getWidth(), getHeight());
 				for (int row = 0; row < canvas.rowTops.length; row++) {
@@ -991,9 +996,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					canvas.paintRowBackground(g2, row, getWidth());
 					g2.setColor(FlatUiSupport.tableForeground());
 					String name = TeamPlannerService.displayName(canvas.rows.get(row));
-					g2.setFont(FontUtil.withJapaneseFallback(FlatUiSupport.uiFont(), name));
-					metrics = g2.getFontMetrics();
-					g2.drawString(TeamPlannerCanvas.ellipsize(name, metrics, getWidth() - 20), 10, y + 31);
+					g2.setFont(nameFont(name));
+					g2.drawString(shownName(name), 10, y + 31);
 				}
 			} finally {
 				g2.dispose();

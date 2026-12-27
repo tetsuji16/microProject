@@ -6,9 +6,11 @@ package com.microproject.ui.frame;
 
 import java.util.Iterator;
 import java.util.List;
-import java.util.function.Predicate;
+import java.util.Objects;
+import java.util.stream.Stream;
 import javax.swing.SwingUtilities;
 
+import com.microproject.model.task.Portfolio;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
@@ -30,10 +32,7 @@ final class DocumentCloseCommands {
 			if (manager.cleanedUp || manager.frameManager == null || !manager.frameManager.isActive()) return true;
 			DocumentFrame frame = manager.getFrameForProject(project);
 			if (frame == null) return false;
-			SpreadSheet top = frame.getTopSpreadSheet();
-			var lowerView = frame.getActiveBottomView();
-			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
-			return frame.hasDraft() || (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
+			return frame.hasDraft() || sheets(frame).anyMatch(SpreadSheet::isEditing);
 		}
 		@Override public WorkspaceSetting captureWorkspace(Project project) {
 			DocumentFrame frame = manager.getFrameForProject(project);
@@ -42,11 +41,29 @@ final class DocumentCloseCommands {
 	};
 
 	/** Opening another file of the same name can replace, and so close, an open document. */
-	final Predicate<Project> replacementConsent;
+	final Portfolio.ReplacementGuard replacementGuard = new Portfolio.ReplacementGuard() {
+		@Override public boolean mayReplace(Project open) {
+			DocumentFrame frame = manager.getFrameForProject(open);
+			// A file can be dropped while a cell is open, and the questions do not close its editor. Confirm it as
+			// leaving the cell does: an editor that stays open keeps the document, and one that rejects its text
+			// warns and drops it (a date).
+			if (frame != null && !sheets(frame).allMatch(
+					sheet -> !sheet.isEditing() || sheet.getCellEditor().stopCellEditing())) return false;
+			return settleInput(frame);
+		}
+		@Override public ProjectFactory.CloseView closeView(Project open) {
+			return manager.getFrameForProject(open) == null ? null : closeView;
+		}
+	};
 
 	DocumentCloseCommands(GraphicManager manager) {
 		this.manager = manager;
-		replacementConsent = project -> settleInput(manager.getFrameForProject(project));
+	}
+
+	private static Stream<SpreadSheet> sheets(DocumentFrame frame) {
+		var lowerView = frame.getActiveBottomView();
+		return Stream.of(frame.getTopSpreadSheet(), lowerView == null ? null : lowerView.getSpreadSheet())
+			.filter(Objects::nonNull);
 	}
 
 	void close(Project project){
@@ -55,10 +72,7 @@ final class DocumentCloseCommands {
 
 	/** Every close of a document settles the input that is not in the project yet, before the save prompt. */
 	private boolean settleInput(DocumentFrame frame) {
-		if (frame != null) {
-			if (!frame.mayCloseWithDrafts()) return false;
-			frame.dropDrafts();
-		}
+		if (frame != null && !GraphicManager.settleDraftsBeforeClose(List.of(frame))) return false;
 		manager.finishDrawingTexts();
 		return true;
 	}

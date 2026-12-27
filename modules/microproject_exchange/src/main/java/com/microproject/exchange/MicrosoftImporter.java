@@ -203,6 +203,7 @@ public class MicrosoftImporter extends FileImporter {
 				}
 			}
 
+			project.requireLastGoodFileKept(file);
 			if (!SafeFileReplace.replace(tmpFile, file)) {
 				throw new IOException("Failed to replace " + file + " with temporary file " + tmpFile);
 			}

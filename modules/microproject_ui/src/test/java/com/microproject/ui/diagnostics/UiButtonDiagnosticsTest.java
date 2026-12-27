@@ -190,6 +190,22 @@ class UiButtonDiagnosticsTest {
 	}
 
 	@Test
+	void modalCloseDoesNotMaskFailureOrUnobservedMutation() {
+		assertEquals("dialog-closed", UiButtonDiagnostics.noChangeDiagnosticReason(null, true, List.of("closed")));
+		assertEquals("dialog-closed", UiButtonDiagnostics.noChangeDiagnosticReason(
+			RibbonCommandResult.dispatched("Test"), true, List.of("cancelled", "closed")));
+		assertEquals("dialog-cancelled", UiButtonDiagnostics.noChangeDiagnosticReason(null, true, List.of("cancelled")));
+		assertEquals(null, UiButtonDiagnostics.noChangeDiagnosticReason(null, false, List.of("closed")));
+		assertEquals(null, UiButtonDiagnostics.noChangeDiagnosticReason(null, true, List.of("accepted")));
+		for (var result : List.of(RibbonCommandResult.changed("Test"),
+				RibbonCommandResult.rejected("Test", "invalid"),
+				RibbonCommandResult.failed("Test", new IllegalStateException()))) {
+			for (String outcome : List.of("closed", "cancelled"))
+				assertEquals(null, UiButtonDiagnostics.noChangeDiagnosticReason(result, true, List.of(outcome)));
+		}
+	}
+
+	@Test
 	void intentionalModalCancelTakesPrecedenceOverGenericNoChangeClassification() {
 		RibbonCommandResult cancelled = new RibbonCommandResult("UpdateTasks",
 			RibbonCommandResult.Status.NO_CHANGE, "dialog-cancelled");

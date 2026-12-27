@@ -31,6 +31,7 @@ import java.util.logging.Logger;
 
 import javax.swing.InputVerifier;
 import javax.swing.JComponent;
+import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import com.microproject.undo.EditSupport;
 import com.microproject.undo.UndoController;
@@ -288,19 +289,42 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	 * @return false if a pending edit was rejected
 	 */
 	protected boolean commitPendingEdit() {
-		List<JComponent> pending = new ArrayList<>(2);
-		if (dirtyComponent != null)
-			pending.add(dirtyComponent);
-		java.awt.Component focusOwner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		if (focusOwner instanceof JComponent focused && focused != dirtyComponent
-				&& SwingUtilities.isDescendingFrom(focused, this))
-			pending.add(focused);
-		for (JComponent component : pending) {
+		for (JComponent component : pendingComponents(
+				java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner())) {
 			InputVerifier verifier = component.getInputVerifier();
 			if (verifier != null && !verifier.shouldYieldFocus(component))
 				return false;
 		}
 		return true;
+	}
+
+	private List<JComponent> pendingComponents(java.awt.Component focusOwner) {
+		List<JComponent> pending = new ArrayList<>(2);
+		if (dirtyComponent != null)
+			pending.add(dirtyComponent);
+		if (focusOwner instanceof JComponent focused && focused != dirtyComponent
+				&& SwingUtilities.isDescendingFrom(focused, this))
+			pending.add(focused);
+		return pending;
+	}
+
+	/**
+	 * Whether Cancel would lose something that was entered since the dialog opened. Text that is still being typed
+	 * counts, although this window need not have the focus: another window can ask while this one stays open.
+	 */
+	public boolean hasUnconfirmedInput() {
+		if (!isVisible())
+			return false;
+		java.awt.Component typing = getMostRecentFocusOwner();
+		if (SwingUtilities.getAncestorOfClass(JTable.class, typing) instanceof JTable table && table.isEditing()
+				&& !table.getCellEditor().stopCellEditing())
+			return true;
+		for (JComponent component : pendingComponents(typing)) {
+			InputVerifier verifier = component.getInputVerifier();
+			if (verifier != null && !verifier.verify(component))
+				return true; // text that is not valid yet
+		}
+		return editSession != null && editSession.hasEdits();
 	}
 
 /**

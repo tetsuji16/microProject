@@ -390,6 +390,82 @@ class CriticalChainServiceTest {
 		assertEquals(0L, service.analysis(project).feedingBuffers().get(id).consumedMillis());
 	}
 
+	/** Issue #453: what the Gantt chart draws, next to the bars and with the values of the status screens. */
+	@Test
+	void appliedBuffersStandAtTheChainAndMatchTheAnalysisWithoutChangingTheProject() throws Exception {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		NormalTask driver = datedTask(fixture, "2026-08-20", "Driver");
+		NormalTask feeder = datedTask(fixture, "2026-08-20", "Feeder");
+		NormalTask merge = datedTask(fixture, "2026-08-20", "Merge");
+		driver.setDuration(15L * HOUR);
+		DependencyService.getInstance().newDependency(driver, merge, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(feeder, merge, DependencyType.FS, 0L, this);
+		project.recalculate();
+		CriticalChainService service = new CriticalChainService();
+		assertEquals(List.of(), service.appliedBuffers(project), "nothing is applied yet");
+		applyWithFullDurationBuffer(fixture);
+
+		var buffers = service.appliedBuffers(project);
+		assertEquals(2, buffers.size());
+		var feeding = buffers.get(0);
+		assertSame(merge, feeding.task());
+		assertEquals(CriticalChainService.BufferKind.FEEDING, feeding.buffer().kind());
+		assertEquals(projectTime("2026-08-20", "16:00"), feeding.start(), "eight working hours before the merge");
+		assertEquals(projectTime("2026-08-21", "16:00"), feeding.end());
+		var promised = buffers.get(1);
+		assertSame(merge, promised.task(), "the task that finishes last carries the project buffer");
+		assertEquals(CriticalChainService.BufferKind.PROJECT, promised.buffer().kind());
+		assertEquals(projectTime("2026-08-24", "16:00"), promised.start());
+		assertEquals(projectTime("2026-08-27", "15:00"), promised.end(), "23 working hours, nights not counted");
+		assertEquals(0L, promised.buffer().consumedMillis());
+
+		driver.setDuration(17L * HOUR);
+		project.recalculate();
+		byte[] before = serialize(project);
+		long revision = project.getMutationState().revision();
+		buffers = service.appliedBuffers(project);
+		assertEquals(revision, project.getMutationState().revision());
+		org.junit.jupiter.api.Assertions.assertArrayEquals(before, serialize(project));
+		assertEquals(projectTime("2026-08-24", "16:00"), buffers.get(1).start(), "the promise does not move");
+		assertEquals(projectTime("2026-08-27", "15:00"), buffers.get(1).end());
+		assertEquals(merge.getStart(), buffers.get(0).end());
+		var analysis = service.analysis(project);
+		assertEquals(2L * HOUR, buffers.get(1).buffer().consumedMillis());
+		assertEquals(analysis.projectBuffer(), buffers.get(1).buffer());
+		assertEquals(analysis.feedingBuffers().get(merge.getUniqueId()), buffers.get(0).buffer());
+
+		service.clear(project);
+		assertEquals(List.of(), service.appliedBuffers(project));
+	}
+
+	/** Eight hours before Monday morning is Friday morning, not Thursday evening. */
+	@Test
+	void anAppliedFeedingBufferBeforeAWeekendStartsInTheMorning() throws Exception {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		NormalTask driver = datedTask(fixture, "2026-08-20", "Driver");
+		NormalTask feeder = datedTask(fixture, "2026-08-20", "Feeder");
+		NormalTask merge = datedTask(fixture, "2026-08-20", "Merge");
+		NormalTask delivered = datedTask(fixture, "2026-08-20", "Delivered");
+		driver.setDuration(16L * HOUR);
+		delivered.setDuration(0L);
+		DependencyService.getInstance().newDependency(driver, merge, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(feeder, merge, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(merge, delivered, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals(projectTime("2026-08-24", "08:00"), merge.getStart(), "fixture");
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+
+		var buffers = service.appliedBuffers(project);
+		assertEquals(projectTime("2026-08-21", "08:00"), buffers.get(0).start());
+		assertEquals(merge.getEnd(), delivered.getEnd(), "fixture");
+		assertSame(delivered, buffers.get(1).task(), "the finish milestone is the end of the plan");
+
+		feeder.setUniqueId(merge.getUniqueId());
+		assertEquals(List.of(), service.appliedBuffers(project), "an ID of two tasks names neither");
+	}
+
 	@Test
 	void actualFinishEditUpdatesCurrentBufferWithoutChangingBaselineOrHistory() {
 		Fixture fixture = fixture();
@@ -670,6 +746,53 @@ class CriticalChainServiceTest {
 		assertTrue(analysis.resourceBuffers().values().stream().allMatch(buffer ->
 			buffer.kind() == CriticalChainService.BufferKind.RESOURCE
 				&& buffer.consumedMillis() <= buffer.plannedMillis()));
+	}
+
+	@Test
+	void dependencyChainKeepsTwoFeedingBuffersAtTheirOwnMerges() throws Exception {
+		Fixture fixture = fixture();
+		String monday = "2026-08-17";
+		NormalTask driver = datedTask(fixture, monday, "Driver");
+		NormalTask first = datedTask(fixture, monday, "First merge");
+		NormalTask second = datedTask(fixture, monday, "Second merge");
+		NormalTask early = datedTask(fixture, monday, "Early feeder");
+		NormalTask late = datedTask(fixture, monday, "Late feeder");
+		driver.setDuration(16L * HOUR);
+		late.setDuration(4L * HOUR);
+		var dependencies = DependencyService.getInstance();
+		dependencies.newDependency(driver, first, DependencyType.FS, 0L, this);
+		dependencies.newDependency(first, second, DependencyType.FS, 0L, this);
+		dependencies.newDependency(early, first, DependencyType.FS, 0L, this);
+		dependencies.newDependency(late, second, DependencyType.FS, 0L, this);
+		fixture.project.recalculate();
+
+		var baseline = applyWithFullDurationBuffer(fixture).findBaseline(fixture.project);
+		assertEquals(List.of(driver.getUniqueId(), first.getUniqueId(), second.getUniqueId()), baseline.criticalTaskIds());
+		assertEquals(java.util.Map.of(first.getUniqueId(), 8L * HOUR, second.getUniqueId(), 4L * HOUR),
+			baseline.feedingBufferMillis());
+		assertEquals(projectTime("2026-08-19", "08:00"), first.getStart());
+		assertEquals(projectTime("2026-08-20", "08:00"), second.getStart());
+	}
+
+	@Test
+	void applyPreservesFixedStartAndCompletedWork() throws Exception {
+		Fixture fixture = fixture();
+		NormalTask completed = datedTask(fixture, "2026-08-17", "Done");
+		NormalTask fixed = datedTask(fixture, "2026-08-17", "Fixed");
+		long start = projectTime("2026-08-20", "08:00");
+		fixed.setConstraintType(com.microproject.schedule.ConstraintType.MSO);
+		fixed.setConstraintDate(start);
+		completed.setPercentComplete(1D);
+		fixture.project.recalculate();
+		assertEquals(start, fixed.getStart());
+		long finish = completed.getActualFinish();
+
+		applyWithFullDurationBuffer(fixture);
+		assertEquals(com.microproject.schedule.ConstraintType.MSO, fixed.getConstraintType());
+		assertEquals(start, fixed.getConstraintDate());
+		assertEquals(start, fixed.getStart());
+		assertEquals(1D, completed.getPercentComplete());
+		assertEquals(finish, completed.getActualFinish());
 	}
 
 	@Test

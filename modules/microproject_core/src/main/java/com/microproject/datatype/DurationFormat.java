@@ -24,7 +24,6 @@
 package com.microproject.datatype;
 
 import java.text.FieldPosition;
-import java.util.Locale;
 import java.text.NumberFormat;
 import java.text.ParsePosition;
 import java.util.StringJoiner;
@@ -140,22 +139,20 @@ public class DurationFormat extends Format {
 	}
 
 	private static final class LocalizedUnits {
-		private static volatile UnitNames names;
-		private static volatile Locale locale;
-		private static volatile long generation = -1L;
+		private record Loaded(long generation, UnitNames names) {}
 
-		/** Rebuilds the unit names after a display-language change so text and parsing follow the new locale. */
+		// One reference, so that a reader on another thread never pairs the names of one language with the next.
+		private static volatile Loaded loaded;
+
+		/** The unit names of the display language; read again once the language changed. */
 		static UnitNames current() {
-			Locale currentLocale = Locale.getDefault();
-			long currentGeneration = Messages.generation();
-			UnitNames result = names;
-			if (result == null || !currentLocale.equals(locale) || currentGeneration != generation) {
-				result = new UnitNames(Messages::getString);
-				locale = currentLocale;
-				generation = currentGeneration;
-				names = result;
+			long generation = Messages.generation();
+			Loaded result = loaded;
+			if (result == null || result.generation() != generation) {
+				result = new Loaded(generation, new UnitNames(Messages::getString));
+				loaded = result;
 			}
-			return result;
+			return result.names();
 		}
 	}
 

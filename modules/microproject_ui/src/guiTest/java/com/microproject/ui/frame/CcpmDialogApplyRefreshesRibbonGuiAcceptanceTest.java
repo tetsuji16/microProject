@@ -110,7 +110,15 @@ class CcpmDialogApplyRefreshesRibbonGuiAcceptanceTest {
 		assertNotNull(apply, "Apply button must exist");
 		GuiAcceptanceSupport.await(() -> onEdt(apply::isEnabled), "Apply must be enabled for a CCPM plan with tasks");
 
-		SwingUtilities.invokeAndWait(apply::doClick);
+		SwingUtilities.invokeAndWait(() -> document.getGanttView().getGantt().setCcpmBuffersVisible(true));
+		RepaintCounter repaints = new RepaintCounter(document);
+		SwingUtilities.invokeAndWait(() -> {
+			javax.swing.RepaintManager.setCurrentManager(repaints);
+			apply.doClick();
+		});
+		GuiAcceptanceSupport.await(() -> repaints.requests.get() > 0,
+			"the chart must show the new buffers right after Apply, even when no task moved (#453)");
+		SwingUtilities.invokeAndWait(() -> javax.swing.RepaintManager.setCurrentManager(null));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getAction(MenuActionConstants.ACTION_CCPM_CLEAR).isEnabled()),
 			"Clear CCPM must be enabled right after Apply, while the dialog is still open");
 		assertTrue(onEdt(dialog::isShowing), "the dialog must still be open when Clear CCPM becomes enabled");
@@ -141,6 +149,21 @@ class CcpmDialogApplyRefreshesRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(clearReturned::get, "Clear CCPM did not return after confirmation");
 		if (failure.get() != null) throw new IllegalStateException(failure.get());
 		assertFalse(onEdt(clear::isEnabled), "Clear CCPM must be disabled after the CCPM plan is cleared");
+	}
+
+	private static final class RepaintCounter extends javax.swing.RepaintManager {
+		final java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+		private final Component document;
+
+		RepaintCounter(Component document) {
+			this.document = document;
+		}
+
+		@Override
+		public void addDirtyRegion(javax.swing.JComponent component, int x, int y, int width, int height) {
+			if (component == document) requests.incrementAndGet();
+			super.addDirtyRegion(component, x, y, width, height);
+		}
 	}
 
 	private static <T> T onEdt(java.util.concurrent.Callable<T> task) {

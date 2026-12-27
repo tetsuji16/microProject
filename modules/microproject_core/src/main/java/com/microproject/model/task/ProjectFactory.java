@@ -1058,8 +1058,9 @@ public class ProjectFactory {
 		if (requestedReadOnly)
 			subproject.setReadOnly(true);
 		attachSubproject(parent, subprojectNode, subprojectTask, subproject, creating, false, request);
-		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null)
-			addProject(subproject, false, true);
+		// The master already shows the child, so the portfolio has to own it, also beside an open project of its name.
+		if (portfolio.findByUniqueId(subproject.getUniqueId()) == null && !addProject(subproject, false, true))
+			addProject(subproject, false, false);
 		portfolio.handleExternalTasks(subproject, true, false);
 		subprojectTask.setLoadStatus(SubProj.LoadStatus.OPEN);
 		if (subproject.isReadOnly())
@@ -1354,10 +1355,13 @@ public class ProjectFactory {
 	}
 
 	/** The file keeps the state from before an edit that could not be taken back. */
-	private static boolean warnIfSaveReplacesTheLastGoodFile(List<Project> projects, Project root, String target) {
-		for (Project member : projects) {
-			if (!member.isContentUncertain() || member.getFileName() == null) continue;
-			if (member != root || target == null || FilePathUtils.sameFileIdentity(target, member.getFileName())) {
+	private static boolean warnIfSaveReplacesTheLastGoodFile(Project root, List<Project> leftOut, String target) {
+		if (target == null ? root.isContentUncertain() && root.getFileName() != null : root.keepsLastGoodState(target)) {
+			Alert.warn(Messages.format("Message.contentUncertain", root.getName()));
+			return true;
+		}
+		for (Project member : leftOut) {
+			if (member.keepsLastGoodState(target)) {
 				Alert.warn(Messages.format("Message.contentUncertain", member.getName()));
 				return true;
 			}
@@ -1365,11 +1369,9 @@ public class ProjectFactory {
 		return false;
 	}
 
-	/** The user keeps the content of the root in a new file; the linked files stay as they were last saved. */
-	private static List<Project> withoutUncertainLinks(List<Project> projects, Project root) {
-		List<Project> saved = new ArrayList<>(projects);
-		saved.removeIf(member -> member != root && member.isContentUncertain());
-		return saved;
+	/** Linked projects that could not be restored are not written; their files stay as they were last saved. */
+	private static List<Project> uncertainLinks(List<Project> projects, Project root) {
+		return projects.stream().filter(member -> member != root && member.isContentUncertain()).toList();
 	}
 
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
@@ -1418,13 +1420,23 @@ public class ProjectFactory {
 				}
 			}
 		}
-		if (opt.isSaveAs() && project.isContentUncertain()) projects = withoutUncertainLinks(projects, project);
-		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(projects, project, opt.getFileName()))
+		// A recovered document no longer knows that its content is uncertain, so saving it
+		// would replace the last good file. An earlier snapshot, if any, stays.
+		if (opt.isRecoverySnapshot() && project.isContentUncertain()) return null;
+		List<Project> leftOut = uncertainLinks(projects, project);
+		if (!leftOut.isEmpty()) {
+			projects = new ArrayList<>(projects);
+			projects.removeAll(leftOut);
+		}
+		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(project, leftOut, opt.getFileName()))
 			return null;
 		// Issue #2300: a chosen target that is another open document's file would
 		// replace that file while its window keeps its own edits and binding.
 		if (!opt.isRecoverySnapshot() && warnIfSaveTargetsAnotherOpenDocument(project, opt.getFileName()))
 			return null;
+		if (!opt.isRecoverySnapshot() && !leftOut.isEmpty())
+			Alert.warn(Messages.format("Message.linkedNotSavedContentUncertain",
+				leftOut.stream().map(Project::getName).collect(java.util.stream.Collectors.joining(", "))));
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.
@@ -1504,7 +1516,7 @@ public class ProjectFactory {
 		}
 	}
 
-	private List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
+	List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
 		// Save the project and all of its subprojects
 		final List<Project> projects=new ArrayList<>();
 		DeepChildWalker.recursivelyTreatBranch(portfolio.getNodeModel(), project, arg0 -> {
@@ -1523,7 +1535,8 @@ public class ProjectFactory {
 		// reference before it is represented as a portfolio branch.  Include that
 		// real master hierarchy as well, otherwise Save on a clean master loses a
 		// dirty child that is visible in the consolidated Gantt.
-		collectLinkedProjectsForSave(project, opt, projects, new HashSet<>());
+		// Projects compare by name, but two linked files can hold projects of one name: compare identities.
+		collectLinkedProjectsForSave(project, opt, projects, java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
 		return projects;
 	}
 
@@ -1550,7 +1563,7 @@ public class ProjectFactory {
 			List<Project> projects, Set<Project> visited) {
 		if (project == null || !visited.add(project))
 			return;
-		if (shouldIncludeInBranchSave(project, options) && !projects.contains(project)) {
+		if (shouldIncludeInBranchSave(project, options) && projects.stream().noneMatch(saved -> saved == project)) {
 			projects.add(project);
 		}
 		for (Iterator<Task> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {

@@ -38,9 +38,6 @@ import com.microproject.i18n.Messages;
 public class SpecialDateFormat extends SimpleDateFormat {
 	private static final long serialVersionUID = -840488840311383862L;
 
-	private static final String NO_END=Messages.getString("Date.NoEnd");
-	private static final String NO_START=Messages.getString("Date.NoStart");
-	
 	public static String DATE_FORMAT="EEE MM/dd/yy H:mm";
 
 	private final DateFormat defaultInstance;
@@ -64,19 +61,19 @@ public class SpecialDateFormat extends SimpleDateFormat {
 	
 	public StringBuffer format(Date date, StringBuffer arg1, FieldPosition arg2) {
 		if (date.equals(DateTime.getMaxDate())) {
-			arg1.append(NO_END);
+			arg1.append(Messages.getString("Date.NoEnd"));
 			return arg1;
 		} else if (date.equals(DateTime.NA_TIME)) {
-			arg1.append(NO_START);
+			arg1.append(Messages.getString("Date.NoStart"));
 			return arg1;
 		}
 		return defaultInstance.format(date,arg1,arg2);
 	}
 	public Date parse(String arg0, ParsePosition arg1) {
 		arg0 = FullWidthInput.normalize(arg0);
-		if (arg0.equals(NO_END))
+		if (arg0.equals(Messages.getString("Date.NoEnd")))
 			return DateTime.getMaxDate();
-		else if (arg0.equals(NO_START))
+		else if (arg0.equals(Messages.getString("Date.NoStart")))
 			return DateTime.NA_TIME;
 		return defaultInstance.parse(arg0, arg1);
 	}

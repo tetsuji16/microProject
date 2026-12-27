@@ -4,9 +4,19 @@
  ******************************************************************************/
 package com.microproject.ui.frame;
 
+import static com.microproject.ui.frame.InformationPane.APPLY;
+import static com.microproject.ui.frame.InformationPane.DISCARD;
+
 import java.awt.Frame;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.ToIntFunction;
+import java.util.stream.Stream;
 
 import com.microproject.document.ObjectEvent;
+import com.microproject.ui.dialog.InformationDialog;
 import com.microproject.ui.dialog.ProjectInformationDialog;
 import com.microproject.ui.dialog.ResourceInformationDialog;
 import com.microproject.ui.dialog.TaskInformationDialog;
@@ -128,40 +138,41 @@ final class InformationDialogCoordinator {
 			resourceDialog.objectChanged(event);
 	}
 
-	/** Closes information windows before their old locale and document owner are discarded (#3540). */
-	boolean prepareForLocaleChange() {
-		var open = new java.util.ArrayList<com.microproject.ui.dialog.InformationDialog>(3);
-		for (var dialog : java.util.List.of(projectDialog, taskDialog, resourceDialog)) {
-			if (dialog != null && dialog.isVisible()) open.add(dialog);
+	/**
+	 * Closes the dialogs before the screens are built again, because each of them belongs to a screen that is thrown
+	 * away (#3540). All questions come first, so that Cancel leaves every dialog as it was.
+	 *
+	 * @param question asks whether to keep the input of a dialog
+	 * @return false when the screens have to stay: the user cancelled, or a dialog refused its input
+	 */
+	boolean closeBeforeRebuild(ToIntFunction<InformationDialog> question) {
+		List<InformationDialog> open = dialogs().filter(InformationDialog::isVisible).toList();
+		Map<InformationDialog, Boolean> apply = new IdentityHashMap<>();
+		for (InformationDialog dialog : open) {
+			if (!dialog.hasUnconfirmedInput()) continue;
+			int answer = question.applyAsInt(dialog);
+			if (answer != APPLY && answer != DISCARD) return false;
+			apply.put(dialog, answer == APPLY);
 		}
-		java.util.Map<com.microproject.ui.dialog.InformationDialog, Integer> choices = new java.util.IdentityHashMap<>();
-		for (var dialog : open) {
-			if (!dialog.hasPendingLocaleDraft()) continue;
-			int choice = com.microproject.util.Alert.allowPopups()
-					? com.microproject.util.Alert.confirm(
-							com.microproject.i18n.Messages.getString("InformationDialog.LocaleDraft"))
-					: com.microproject.util.Alert.YES_OPTION;
-			if (choice == com.microproject.util.Alert.CANCEL_OPTION) return false;
-			choices.put(dialog, choice);
-		}
-		for (var dialog : open) {
-			Integer choice = choices.get(dialog);
-			if (choice != null && !dialog.settleLocaleDraft(choice == com.microproject.util.Alert.YES_OPTION)) return false;
-		}
-		for (var dialog : open) dialog.dispose();
-		projectDialog = null;
-		taskDialog = null;
-		resourceDialog = null;
+		for (InformationDialog dialog : open)
+			if (!dialog.close(apply.getOrDefault(dialog, false))) return false;
+		dispose();
 		return true;
 	}
 
-	/** Releases every information window when its manager is torn down. */
-	void disposeAll() {
-		if (projectDialog != null) projectDialog.dispose();
-		if (taskDialog != null) taskDialog.dispose();
-		if (resourceDialog != null) resourceDialog.dispose();
+	/** Releases the dialogs of a screen that is thrown away. */
+	void dispose() {
+		List<InformationDialog> released = dialogs().toList();
 		projectDialog = null;
 		taskDialog = null;
 		resourceDialog = null;
+		for (InformationDialog dialog : released) {
+			dialog.close(false);
+			dialog.dispose();
+		}
+	}
+
+	private Stream<InformationDialog> dialogs() {
+		return Stream.of(projectDialog, taskDialog, resourceDialog).filter(Objects::nonNull);
 	}
 }

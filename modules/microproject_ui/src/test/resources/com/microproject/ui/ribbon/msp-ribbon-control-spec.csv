@@ -141,6 +141,7 @@ RibbonLabelResourceNames,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/G
 RibbonLabelTaskName,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,LN,規則による割り当て
 RibbonGridlines,GridlinesMenu,MENU,POPUP,DOCUMENTED,FormatRibbonTask/GanttFormatRibbonBand,Gridlines / Progress Lines,GR,規則による割り当て
 RibbonToggleCriticalChain,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,R,規則による割り当て
+RibbonToggleCcpmBuffers,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,BF,規則による割り当て
 RibbonTimescale,Timescale,BUTTON,DIALOG,DOCUMENTED,FormatRibbonTask/GanttFormatExtrasRibbonBand,,TM,規則による割り当て
 RibbonGanttDrawings,,BUTTON,DIALOG,BASELINE,FormatRibbonTask/GanttFormatExtrasRibbonBand,product-only,GD,規則による割り当て
 RibbonDrawRectangle,DrawFilledRectangle,BUTTON,COMMAND,DOCUMENTED,FormatRibbonTask/GanttDrawingRibbonBand,Drawing group in Format the bar chart of a Gantt Chart view (support.microsoft.com format-the-bar-chart-of-a-gantt-chart-view),DR,図形を選んだあとチャート上をドラッグして描く。ダイアログは開かない

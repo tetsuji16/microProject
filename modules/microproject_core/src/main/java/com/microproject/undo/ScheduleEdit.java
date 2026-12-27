@@ -23,6 +23,7 @@
  *******************************************************************************/
 package com.microproject.undo;
 
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -137,6 +138,35 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 		postProjectSnapshotEdit(project, before, beforeCalculationStates, afterCalculationStates, source, true, targets);
 	}
 
+	/**
+	 * Task entries that also change progress, each assignment and the dates that follow (#3357). Writing the old
+	 * value back cannot restore those. Start, finish, duration and percent complete have edits of their own.
+	 */
+	private static final java.util.Set<String> DERIVING_FIELD_IDS = java.util.Set.of("Field.actualFinish",
+		"Field.actualWork", "Field.work", "Field.remainingWork", "Field.percentWorkComplete");
+
+	public static boolean needsTaskSnapshot(String fieldId) {
+		return fieldId != null && DERIVING_FIELD_IDS.contains(fieldId); // Set.of refuses null
+	}
+
+	/** Captures the tasks of an entry for which {@link #needsTaskSnapshot} holds, before it is made. */
+	public static TaskEntry beginTaskEntry(Project project, java.util.Collection<? extends Task> tasks) {
+		return new TaskEntry(ProjectTaskSnapshot.captureTasks(project, tasks), generations(tasks), List.copyOf(tasks));
+	}
+
+	private static Map<Task, Integer> generations(java.util.Collection<? extends Task> tasks) {
+		Map<Task, Integer> states = new java.util.IdentityHashMap<>();
+		for (Task task : tasks) states.put(task, task.getCalculationStateCount());
+		return states;
+	}
+
+	/** An entry in progress; {@link #post} records it as one Undo step once it has been accepted. */
+	public record TaskEntry(ProjectTaskSnapshot before, Map<Task, Integer> calculationStates, List<Task> tasks) {
+		public void post(Project project, Object source) {
+			postProjectSnapshotEdit(project, before, calculationStates, generations(tasks), source, false, tasks);
+		}
+	}
+
 	/** Posts one exact authored progress edit instead of replaying an old fraction. */
 	public static void postAuthoredProgressEdit(Project project, com.microproject.model.task.ReversibleModelChange change) {
 		postAuthoredProgressEdit(project, change, null);
@@ -203,8 +233,7 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 			this.project = project;
 			this.before = before;
 			this.beforeCalculationStates = beforeCalculationStates;
-			this.after = before.includesSchedulingState()
-				? ProjectTaskSnapshot.captureWithScheduling(project) : ProjectTaskSnapshot.capture(project);
+			this.after = before.captureAgain();
 			this.afterCalculationStates = afterCalculationStates;
 			this.source = source;
 			this.exactRestore = exactRestore;

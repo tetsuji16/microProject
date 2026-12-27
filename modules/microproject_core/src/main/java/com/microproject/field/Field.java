@@ -446,10 +446,6 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		return t;
 
 	}
-	private String toText(Object value, Object object) {
-		return toText(value, object, null);
-	}
-
 	private String toText(Object value, Object object, FieldContext context) {
 		java.util.function.Supplier<Duration> displayDuration = null;
 		if ("Field.duration".equals(getId()) && object instanceof com.microproject.model.task.NormalTask task)
@@ -458,11 +454,12 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			getDisplayType(), displayDuration, context);
 	}
 
-	public String toExternalText(Object value,Object obj) {
+	/** The text of {@code value} as this field shows it, with the units that {@code context} defines. */
+	public String toExternalText(Object value, Object obj, FieldContext context) {
 		if (hasOptions())
 			return convertValueToStringUsingOptions(value);
 		else
-			return toText(value,obj);
+			return toText(value, obj, context);
 	}
 	public final String getText(Object object, FieldContext context) {
 		if (!isApplicable(object))

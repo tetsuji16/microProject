@@ -11,6 +11,7 @@ import java.awt.GridLayout;
 import java.text.FieldPosition;
 import java.text.MessageFormat;
 import java.text.NumberFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.ResourceBundle;
@@ -40,6 +41,7 @@ import com.microproject.field.Field;
 import com.microproject.field.FieldContext;
 import com.microproject.field.FieldConverter;
 import com.microproject.field.FieldParseException;
+import com.microproject.field.FieldTextParser;
 import com.microproject.i18n.Messages;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.dependency.Dependency;
@@ -308,7 +310,10 @@ public final class TaskFormView extends JPanel implements BaseView {
 	}
 
 	private Object validateDraft(int index, Field field, FieldContext context) throws FieldParseException {
-		String text = fields[index].getText();
+		return validateInput(fields[index].getText(), field, context);
+	}
+
+	private Object validateInput(String text, Field field, FieldContext context) throws FieldParseException {
 		Object value = field.isBoolean() ? field.parseYesNo(text) : text;
 		// Compare durations and dates in the same units and representation
 		// used by Field.setValue, rather than comparing text to a typed value.
@@ -436,6 +441,87 @@ public final class TaskFormView extends JPanel implements BaseView {
 	/** Drops the draft and shows the selected task again, for a form that stays open. */
 	public void resetDraft() {
 		load(selectedRow());
+	}
+
+	/**
+	 * Input that OK has not confirmed, for the form of a rebuilt screen. {@code expected} holds the task values the
+	 * input was typed over, so OK still refuses it when the task has changed since.
+	 */
+	public record Draft(Node row, List<Object> expected, List<Input> inputs) {
+		/** @param value what the text means, or null when the field cannot read it */
+		record Input(int index, String text, Object value) { }
+	}
+
+	/** @return the draft, or null when there is none; the form keeps it */
+	public Draft captureDraft() {
+		if (!hasDraft()) return null;
+		List<Draft.Input> inputs = new ArrayList<>();
+		for (int i = 0; i < fields.length; i++)
+			if (changed(i))
+				inputs.add(new Draft.Input(i, fields[i].getText(),
+					meaning(Configuration.getFieldFromId(TASK_FIELDS[i]), fields[i].getText())));
+		return new Draft(editingRow, java.util.Arrays.asList(expected.clone()), inputs);
+	}
+
+	/** Shows the task of {@code draft} with the input that another instance of this form held. */
+	public void restoreDraft(Draft draft) {
+		load(draft.row());
+		draft.expected().toArray(expected);
+		for (Draft.Input input : draft.inputs()) {
+			int i = input.index();
+			String text = textFor(input, Configuration.getFieldFromId(TASK_FIELDS[i]));
+			if (choices[i] != null) choices[i].setSelectedItem(text);
+			fields[i].setText(text);
+		}
+	}
+
+	private Object meaning(Field field, String text) {
+		if (field == null) return null;
+		try {
+			Object value = validateInput(text, field, context());
+			if (field.hasOptions()) return field.mapStringToValue(text);
+			return field.isPercent() ? FieldTextParser.parsePercentText(text) : value;
+		} catch (FieldParseException unreadable) {
+			return null;
+		}
+	}
+
+	/**
+	 * The input for the language now on screen, which can read the typed text as another date or number. Keeps the
+	 * text as typed where it still means the same, and otherwise takes the first spelling that does.
+	 */
+	private String textFor(Draft.Input input, Field field) {
+		Object value = input.value();
+		if (value == null || value instanceof String) return input.text();
+		String shown = field.toExternalText(value, null, context());
+		// The typed Yes or No reads in every language, but only one belongs to the screen.
+		if (value instanceof Boolean) return shown;
+		List<String> spellings = new ArrayList<>();
+		addNumberSpellings(spellings, input.text());
+		spellings.add(shown);
+		if (field.isPercent()) {
+			NumberFormat percent = NumberFormat.getPercentInstance(); // the field itself shows whole percents only
+			percent.setMaximumFractionDigits(6);
+			spellings.add(percent.format(value));
+			// Some languages read a percent sign only after a certain space, but every one reads the bare number.
+			addNumberSpellings(spellings, input.text().replaceAll("[%\\p{Zs}]", ""));
+		} else if (value instanceof java.util.Date date) {
+			// Every language reads this one, and it keeps the century that a two-digit year drops.
+			spellings.add(java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd", java.util.Locale.ROOT)
+				.format(date.toInstant().atOffset(java.time.ZoneOffset.UTC)));
+		}
+		return spellings.stream().filter(text -> value.equals(meaning(field, text))).findFirst()
+			// The field can show fewer digits than it reads, so rather keep input that OK then refuses.
+			.orElseGet(() -> meaning(field, input.text()) == null ? input.text() : shown);
+	}
+
+	/** The number as typed, and with the decimal separator of the language now on screen. */
+	private static void addNumberSpellings(List<String> spellings, String text) {
+		char decimal = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
+		spellings.add(text);
+		text = text.replaceAll("(?<=\\d)[\\p{Zs}'\u2019](?=\\d)", ""); // some languages group digits with these
+		spellings.addAll(List.of(text, text.replace('.', decimal), text.replace(',', decimal),
+			text.replace(",", "").replace('.', decimal), text.replace(".", "").replace(',', decimal)));
 	}
 
 	private boolean promptDiscardChanges() {

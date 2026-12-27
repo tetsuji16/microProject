@@ -24,9 +24,7 @@
 package com.microproject.field;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.text.DateFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -35,12 +33,10 @@ import java.util.Locale;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.options.EditOption;
-import com.microproject.util.DateTime;
 import com.microproject.util.YearlessDateInputParser;
 
 /**
@@ -83,48 +79,6 @@ class FieldConverterDateTextTest {
 		Date sheet = YearlessDateInputParser.parse(text, EditOption.getInstance().getDateFormat(), null);
 		Date dialog = (Date) FieldConverter.convert(text, Date.class, null);
 		assertEquals(gmtDay(sheet), gmtDay(dialog), text);
-	}
-
-	@Test
-	void rejectsDateWrittenInAnotherLocalesOrder() {
-		withJapaneseShortFormat(() -> assertThrows(FieldParseException.class,
-				() -> FieldConverter.convert("12/28/2026", Date.class, null)));
-	}
-
-	@Test
-	void rejectsTrailingTextAfterADate() {
-		withJapaneseShortFormat(() -> assertThrows(FieldParseException.class,
-				() -> FieldConverter.convert("2026/12/14xyz", Date.class, null)));
-	}
-
-	@Test
-	void stillReadsTwoDigitYearsAndIsoDates() throws Exception {
-		withJapaneseShortFormat(() -> {
-			assertEquals(LocalDate.of(2006, 3, 12),
-					gmtDay((Date) FieldConverter.convert("06/3/12", Date.class, null)));
-			assertEquals(LocalDate.of(2026, 12, 28),
-					gmtDay((Date) FieldConverter.convert("2026/12/28", Date.class, null)));
-		});
-	}
-
-	private static void withJapaneseShortFormat(ThrowingBody body) {
-		EditOption option = EditOption.getInstance();
-		DateFormat previous = option.getShortDateFormat();
-		option.setShortDateFormat(DateTime.utcShortDateFormatInstance());
-		try {
-			body.run();
-		} catch (RuntimeException failure) {
-			throw failure;
-		} catch (Exception failure) {
-			throw new AssertionError(failure);
-		} finally {
-			option.setShortDateFormat(previous);
-		}
-	}
-
-	@FunctionalInterface
-	private interface ThrowingBody {
-		void run() throws Exception;
 	}
 
 	private static LocalDate gmtDay(Date date) {

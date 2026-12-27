@@ -214,11 +214,10 @@ public class MPXConverter {
 		// a header cannot establish a native declaration, and could become inverted.
 		boolean nativeForward = nativeMpoSnapshot && project.isForward() && input != null && input == project.getStartDate()
 			&& input.equals(MpxDates.toModelWallTime(projectHeader.getStartDate()));
-		// Standard MSPDI retains its existing calculated header. Native backward files
-		// must reopen with the stable scheduler input, not a roll-up of constrained tasks.
+		// Backward files must reopen with the stable scheduler input, not a roll-up of
+		// constrained tasks. Standard XML gets it in MSPDISerializer; MPP keeps its header.
 		if (nativeMpoSnapshot && !project.isForward()) {
-			long finishInput = project.getFinishDate();
-			projectHeader.setFinishDate(finishInput == 0L ? null : MpxDates.fromModelWallTime(finishInput));
+			writeEnteredFinish(project, projectHeader);
 		} else {
 			projectHeader.setFinishDate(nativeForward ? MpxDates.fromModelWallTime(project.getEnd()) : toMpxDate(project.getEnd()));
 		}
@@ -227,6 +226,12 @@ public class MPXConverter {
 		projectHeader.setStatusDate(project.isStatusDateSet() ? toMpxDate(project.getStatusDate()) : null);
 	}
 
+
+	/** A project scheduled from its finish is planned from the entered date, not from the calculated end (#3523). */
+	static void writeEnteredFinish(Project project, ProjectProperties projectHeader) {
+		long finishInput = project.getFinishDate();
+		projectHeader.setFinishDate(finishInput == 0L ? null : MpxDates.fromModelWallTime(finishInput));
+	}
 
 	public static void toMpxCalendar(WorkingCalendar workCalendar,ProjectCalendar mpx) {
 		mpx.setName(workCalendar.getName());
@@ -505,6 +510,8 @@ public class MPXConverter {
 			mpxAssignment.setActualFinish(toMpxDate(assignment.getActualFinish()));
     	mpxAssignment.setUnits(MathUtils.roundToDecentPrecision(assignment.getUnits()*100.0D));
 		mpxAssignment.setRemainingWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getRemainingWork()), defaults)); //2007
+		if (assignment.hasOvertimeWork())
+			writeOvertime(assignment, mpxAssignment, defaults);
     	long delay = Duration.millis(assignment.getDelay());
     	if (delay != 0) {
 			mpxAssignment.setDelay(MPXConverter.toMPXDuration(assignment.getDelay(), defaults));
@@ -526,6 +533,18 @@ public class MPXConverter {
 		writeAssignmentBaselines(assignment, mpxAssignment, defaults);
 
 
+	}
+
+	/** Work above includes the overtime; without these elements a reader takes all of it as regular work (#3360). */
+	private static void writeOvertime(Assignment assignment, ResourceAssignment mpxAssignment, DurationDefaults defaults) {
+		long overtime = assignment.getDetail().getOvertimeWork();
+		long actual = assignment.getActualOvertimeWork();
+		mpxAssignment.setOvertimeWork(toMPXDuration(overtime, defaults));
+		mpxAssignment.setActualOvertimeWork(toMPXDuration(actual, defaults));
+		mpxAssignment.setRemainingOvertimeWork(toMPXDuration(overtime - actual, defaults));
+		mpxAssignment.setOvertimeCost(assignment.getOvertimeCost());
+		mpxAssignment.setActualOvertimeCost(assignment.getActualOvertimeCost());
+		mpxAssignment.setRemainingOvertimeCost(assignment.getRemainingOvertimeCost());
 	}
 
 	private static void writeAssignmentBaselines(Assignment assignment, ResourceAssignment mpxAssignment,
@@ -629,9 +648,11 @@ public class MPXConverter {
 			long remainingTotal = appendProfileTimephasedWork(remaining,
 				assignment.getContour(Assignment.REMAINING_WORK), assignment.getStart(), assignment.getDuration(),
 				assignment.getEffectiveWorkCalendar());
-			if (actualTotal != assignment.getActualWork(null)
-					|| remainingTotal != assignment.getRemainingWork()
-					|| Math.addExact(actualTotal, remainingTotal) != assignment.getWork(null))
+			long regular = assignment.regularWork(assignment.getStart(), assignment.getEnd());
+			long regularActual = assignment.regularActualWork(assignment.getStart(), assignment.getEnd());
+			if (actualTotal != regularActual
+					|| remainingTotal != assignment.regularRemainingWork(assignment.getStart(), assignment.getEnd())
+					|| Math.addExact(actualTotal, remainingTotal) != regular)
 				throw new IllegalArgumentException("Imported timephased profiles do not match assignment totals");
 			mpxAssignment.set(org.mpxj.AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK, actual);
 			mpxAssignment.set(org.mpxj.AssignmentField.RAW_TIMEPHASED_REMAINING_REGULAR_WORK, remaining);
@@ -648,11 +669,11 @@ public class MPXConverter {
 			long end = calendar.add(cursor, duration, true);
 			// The model truncates the running sum of the contour, not each bucket: take each row from the same
 			// running total, so that per-bucket truncation cannot lose a millisecond (#3248).
-			long cumulativeWork = assignment.work(assignment.getStart(), end);
+			long cumulativeWork = assignment.regularWork(assignment.getStart(), end);
 			long work = cumulativeWork - totalBefore;
 			long actualDuration = stop <= cursor ? 0L : Math.min(duration, calendar.compare(Math.min(stop, end), cursor, false));
 			long actualWork = actualDuration <= 0L ? 0L
-				: assignment.actualWork(assignment.getStart(), Math.min(stop, end)) - actualTotal;
+				: assignment.regularActualWork(assignment.getStart(), Math.min(stop, end)) - actualTotal;
 			long remainingWork = work - actualWork;
 			if (duration > 0L && end <= cursor)
 				throw new IllegalArgumentException("Cannot export a personal contour bucket without a calendar interval");
@@ -666,8 +687,8 @@ public class MPXConverter {
 			remainingTotal = Math.addExact(remainingTotal, remainingWork);
 			cursor = calendarStart(end, calendar);
 		}
-		if (actualTotal != assignment.getActualWork(null)
-				|| Math.addExact(actualTotal, remainingTotal) != assignment.getWork(null))
+		if (actualTotal != assignment.regularActualWork(assignment.getStart(), stop)
+				|| Math.addExact(actualTotal, remainingTotal) != assignment.regularWork(assignment.getStart(), assignment.getEnd()))
 			throw new IllegalArgumentException("Personal contour does not match assignment work/actual-work totals");
 		mpxAssignment.set(org.mpxj.AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK, actual);
 		mpxAssignment.set(org.mpxj.AssignmentField.RAW_TIMEPHASED_REMAINING_REGULAR_WORK, remaining);
@@ -754,13 +775,23 @@ private static int autoId = 0;
 
 	}
 	public static  void toMPXTask(NormalTask sourceTask, Task mpxTask) {
+		toMPXTask(sourceTask, mpxTask, exportId(IdNamespace.TASK_ROW, sourceTask.getId()),
+			exportId(IdNamespace.TASK, sourceTask.getUniqueId()));
+	}
+
+	/** Writes a task of another project with free IDs. Its own UID can belong to a task of this project, which
+	 * would lose its assignments, and a blank row written later must not get the same one (#3530). */
+	static void toMPXExternalTask(NormalTask sourceTask, Task mpxTask, int freeId, int freeUniqueId) {
+		toMPXTask(sourceTask, mpxTask, freeId, exportId(IdNamespace.TASK, freeUniqueId));
+	}
+
+	private static void toMPXTask(NormalTask sourceTask, Task mpxTask, int taskId, int uniqueId) {
 		mpxTask.setName(removeInvalidChars(sourceTask.getName()));
 		if (sourceTask.getWbs() != null)
 			mpxTask.setWBS(removeInvalidChars(sourceTask.getWbs()));
 		mpxTask.setNotes(removeInvalidChars(sourceTask.getNotes()));
-		int taskId = exportId(IdNamespace.TASK_ROW, sourceTask.getId());
 		mpxTask.setID(taskId);
-		mpxTask.setUniqueID(exportId(IdNamespace.TASK, sourceTask.getUniqueId()));
+		mpxTask.setUniqueID(uniqueId);
 		mpxTask.setCreateDate(com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(sourceTask.getCreated()));
 		DurationDefaults defaults = sourceTask.getProject().getDurationDefaults();
 		mpxTask.setDuration(toTaskDuration(sourceTask, defaults)); // set duration without controls

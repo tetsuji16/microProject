@@ -136,7 +136,7 @@ public final class YearlessDateInputParser {
 	 * in a spreadsheet editor because a typo can move a task to an unrelated
 	 * date.  Require the complete input to parse and disable lenient rollover.
 	 */
-	public static Date parseStrict(DateFormat format, String text) throws ParseException {
+	private static Date parseStrict(DateFormat format, String text) throws ParseException {
 		if (format == null) {
 			throw new ParseException(text, 0);
 		}

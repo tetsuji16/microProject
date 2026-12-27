@@ -216,19 +216,14 @@ public abstract class InformationDialog extends FieldDialog {
         pendingFields.clear();
         super.onCancel();
     }
-    /** True when a display-language rebuild must settle input before this window closes (#3540). */
-    public boolean hasPendingLocaleDraft() {
-        return pendingFields != null && pendingFields.changed();
+    @Override public boolean hasUnconfirmedInput() {
+        return super.hasUnconfirmedInput() || isVisible() && pendingFields.changed();
     }
 
-    /** Applies or discards a pending draft before the window is disposed for a language rebuild. */
-    public boolean settleLocaleDraft(boolean apply) {
-        if (!apply) {
-            onCancel();
-            setVisible(false);
-            return true;
-        }
-        onOk();
+    /** Closes the dialog as OK or Cancel does. @return false when OK refused the input and the dialog stays open */
+    public boolean close(boolean apply) {
+        if (apply) onOk();
+        else if (isVisible()) onCancel();
         return !isVisible();
     }
 

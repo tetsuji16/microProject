@@ -95,6 +95,55 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
                                                "saved new project manifest format version", "reopened saved new project manifest format version",
                                                "backward copy manifest format version", "reopened backward copy manifest format version"])
 
+    def test_backward_plan_is_written_from_the_checked_zip_and_checked_against_fixed_values(self):
+        self.assertIn("RequireBackwardPlan = $true", self.workflow)
+        checked = self.smoke.index("throw 'Portable ZIP bytes do not match the independently pinned SHA-256.'")
+        writer = self.smoke.index("BackwardAnchorFixture $backwardFixture", checked)
+        self.assertLess(self.smoke.index("throw 'The portable ZIP does not hold exactly one UI JAR from this build.'", checked), writer)
+        self.assertLess(writer, self.smoke.index("$caseOrder += 'backward'"))
+        journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
+        reopened = journey.split("Add-BackwardHash 'after fresh-process recalculation'", 1)[1].split("elseif ($Case -eq 'legacy')", 1)[0]
+        for check in ("Test-BackwardStandardMspdi $openPath", "Test-BackwardDirectionChange $openPath"):
+            self.assertIn(check, reopened)
+        expected = (ROOT / ".github/scripts/installed-journey-expectations.ps1").read_text(encoding="utf-8")
+        plan = re.search(r"(?ms)^\$BackwardForwardPlan = @\(\n(.*?)^\)", expected).group(1)
+        self.assertEqual(re.findall(r"start = '2030-06-17T(\d\d):00:00'; finish = '2030-06-17T(\d\d):00:00'", plan),
+                         [("08", "10"), ("10", "12"), ("08", "10")])
+        self.assertIn("$BackwardStandardMspdiFinish = '2030-08-07T17:00:00'", expected)
+
+    def test_probe_calls_only_methods_and_fields_the_application_still_has(self):
+        # The probe reaches the installed application by reflection, so the compiler cannot
+        # notice a removed method. Without this, only a Windows release run would. It looks for
+        # the names only: a member that moved to another class still needs the Windows run.
+        probe = (ROOT / ".github/scripts/legacy-mpo-probe/LegacyMpoProbe.java").read_text(encoding="utf-8")
+        body = re.sub(r"//[^\n]*", "", probe)
+        names = set()
+        for start in re.finditer(r"\b(?:call|hasMethod|declaredField)\(", body):
+            # The first string literal at this call's own nesting depth is the member name.
+            depth, index = 1, start.end()
+            while index < len(body) and depth:
+                character = body[index]
+                if character == '"':
+                    end = body.index('"', index + 1)
+                    if depth == 1:
+                        names.add(body[index + 1:end])
+                        break
+                    index = end
+                depth += {"(": 1, ")": -1}.get(character, 0)
+                index += 1
+        names.update(re.findall(r'\bget(?:Declared)?(?:Method|Field)\("(\w+)"', body))
+        self.assertGreater(len(names), 40)
+        sources = "\n".join(path.read_text(encoding="utf-8", errors="replace")
+                            for path in sorted((ROOT / "modules").glob("*/src/main/java/**/*.java")))
+        declared = set(re.findall(r"\b\w+\b", sources))
+        jdk = {"getUI"}
+        self.assertEqual([], sorted(names - declared - jdk))
+        types = set(re.findall(r'"(com\.microproject\.[\w.$]+)"', body))
+        self.assertGreater(len(types), 3)
+        root = "modules/*/src/main/java/"
+        self.assertEqual([], sorted(name for name in types
+                                    if not any(ROOT.glob(root + name.split("$")[0].replace(".", "/") + ".java"))))
+
     def test_restart_uses_the_first_process_receipt_before_open_and_after_reopen(self):
         journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
         self.assertIn("$journeyArguments.FirstSavedSha256 = $record.details.savedSha256", self.smoke)

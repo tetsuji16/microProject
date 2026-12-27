@@ -66,6 +66,23 @@ public class MpxImportState {
 	public void setVariableRateAssignments(java.util.Set<Long> ids) { variableRateAssignments = ids; }
 	public boolean declaresVariableRate(Long assignmentId) { return variableRateAssignments.contains(assignmentId); }
 	public void addImportWarning(String warning) { importWarnings.add(warning); }
+	/** Assignments whose overtime could not be kept as the file states it; they are named together. */
+	private final java.util.Set<com.microproject.model.assignment.Assignment> overtimeNotKept = new java.util.HashSet<>();
+	public void addOvertimeNotKept(com.microproject.model.assignment.Assignment assignment) { overtimeNotKept.add(assignment); }
+	public boolean isOvertimeNotKept(com.microproject.model.assignment.Assignment assignment) {
+		return overtimeNotKept.contains(assignment);
+	}
+	/** Assignments whose overtime contradicts their work and was therefore not taken over. */
+	private final java.util.Set<String> ignoredOvertime = new java.util.LinkedHashSet<>();
+	public void addIgnoredOvertime(String name) {
+		ignoredOvertime.add(name);
+		addImportWarning(ignoredOvertimeWarning(java.util.List.of(name)));
+	}
+	public java.util.Set<String> getIgnoredOvertime() { return ignoredOvertime; }
+	public static String ignoredOvertimeWarning(java.util.Collection<String> names) {
+		return java.text.MessageFormat.format(
+			com.microproject.i18n.Messages.getString("Message.overtimeInconsistent"), String.join(", ", names));
+	}
 	/** Amounts of the file that could not be kept, each named once; they are reported together. */
 	private final java.util.Set<String> lostAmounts = new java.util.LinkedHashSet<>();
 	public void addLostAmount(String lost) { lostAmounts.add(lost); }

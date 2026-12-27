@@ -13,6 +13,7 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.util.function.BooleanSupplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -78,16 +79,25 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 		showDialog(owner, preferences, localeAction, autoSaveControl, showLocaleTab ? CATEGORY_LANGUAGE : CATEGORY_GENERAL);
 	}
 
-	/** Opens preferences with the category named by one of the {@code CATEGORY_*} IDs selected; an unknown ID selects the first. */
 	public static void showDialog(Frame owner, GlobalPreferences preferences, Runnable localeAction,
 			AutoSaveControl autoSaveControl, String categoryId) {
-		PreferencesDialogBox dialog = new PreferencesDialogBox(owner, preferences, autoSaveControl, categoryId);
+		showDialog(owner, preferences, () -> true, localeAction, autoSaveControl, categoryId);
+	}
+
+	/**
+	 * Opens preferences with the category named by one of the {@code CATEGORY_*} IDs selected; an unknown ID selects the first.
+	 *
+	 * @param beforeLocaleChange runs before another display language is stored; false keeps the dialog open and stores nothing
+	 */
+	public static void showDialog(Frame owner, GlobalPreferences preferences, BooleanSupplier beforeLocaleChange,
+			Runnable localeAction, AutoSaveControl autoSaveControl, String categoryId) {
+		PreferencesDialogBox dialog = new PreferencesDialogBox(owner, preferences, beforeLocaleChange, autoSaveControl, categoryId);
 		dialog.setVisible(true);
 		if (dialog.applied && localeAction != null) localeAction.run();
 	}
 
-	private PreferencesDialogBox(Frame owner, GlobalPreferences preferences, AutoSaveControl autoSaveControl,
-			String initialCategory) {
+	private PreferencesDialogBox(Frame owner, GlobalPreferences preferences, BooleanSupplier beforeLocaleChange,
+			AutoSaveControl autoSaveControl, String initialCategory) {
 		super(owner, UsabilityStrings.text("preferences.title"), true);
 		FlatUiSupport.styleDialogRoot(getRootPane());
 		PopupDialogSupport.bindEscapeToDispose(this);
@@ -264,6 +274,7 @@ public final class PreferencesDialogBox extends FlatLafDialog {
 					UsabilityStrings.text("preferences.title"), JOptionPane.ERROR_MESSAGE);
 				return;
 			}
+			if (localeSettings.changesLocale() && !beforeLocaleChange.getAsBoolean()) return;
 			if (!localeSettings.savePreferencesContent()) return;
 			applied = true;
 			preferences.setUserName(userName.getText());

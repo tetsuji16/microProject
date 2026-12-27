@@ -37,6 +37,9 @@ final class MpoDependencyLags {
 		Map<Long, Long> serializedIds = MpoSidecarJson.readTaskIdentities(
 			taskIdentities.getBytes(StandardCharsets.UTF_8));
 		List<LinkValue> values = new ArrayList<>();
+		// A predecessor in another open project can have the UID of a task of this one (#3576).
+		Set<Task> ownTasks = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		ownTasks.addAll(project.getTaskList());
 		for (Task successor : project.getTaskList()) {
 			Long successorId = serializedIds.get(Long.valueOf(successor.getUniqueId()));
 			if (successorId == null || successor.isExternal()) continue;
@@ -44,7 +47,7 @@ final class MpoDependencyLags {
 				if (!(value instanceof Dependency dependency)
 						|| !(dependency.getPredecessor() instanceof Task predecessor)) continue;
 				Long predecessorId = serializedIds.get(Long.valueOf(predecessor.getUniqueId()));
-				if (predecessorId == null || predecessor.isExternal()) continue;
+				if (predecessorId == null || predecessor.isExternal() || !ownTasks.contains(predecessor)) continue;
 				long lag = dependency.getLag();
 				// Legacy POD encodes a zero lag with arbitrary unit bits. Preserve meaningful exact
 				// milliseconds, but canonicalize this semantic zero like the MSPDI projection does.

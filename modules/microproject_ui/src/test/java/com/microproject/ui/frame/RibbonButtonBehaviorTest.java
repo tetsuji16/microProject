@@ -1903,14 +1903,14 @@ class RibbonButtonBehaviorTest {
 		// real view activation to populate Recent, then refuse one attempted switch.
 		harness.manager.acceptViewSwitch = true;
 		harness.invoke("RibbonCharts");
-		assertEquals(List.of(MenuActionConstants.ACTION_CHARTS), harness.manager.recentReportActions);
+		assertEquals(List.of(MenuActionConstants.ACTION_CHARTS), harness.manager.recentReports.actionIds);
 		harness.manager.acceptViewSwitch = false;
 		harness.invoke("RibbonReport");
-		assertEquals(List.of(MenuActionConstants.ACTION_CHARTS), harness.manager.recentReportActions);
+		assertEquals(List.of(MenuActionConstants.ACTION_CHARTS), harness.manager.recentReports.actionIds);
 		harness.manager.acceptViewSwitch = true;
 		harness.invoke("RibbonReport");
 		assertEquals(List.of(MenuActionConstants.ACTION_REPORT, MenuActionConstants.ACTION_CHARTS),
-			harness.manager.recentReportActions);
+			harness.manager.recentReports.actionIds);
 		harness.resetCalls();
 		harness.manager.acceptViewSwitch = false;
 		harness.invoke("RibbonReportRecent");
@@ -2790,6 +2790,7 @@ class RibbonButtonBehaviorTest {
 			"RibbonLabelResourceNames",
 			"RibbonLabelTaskName",
 				"RibbonToggleCriticalChain",
+				"RibbonToggleCcpmBuffers",
 			"RibbonPrivacyMask");
 		add(map, Strategy.STRUCTURAL_ONLY,
 			"RibbonTopBarUndo",

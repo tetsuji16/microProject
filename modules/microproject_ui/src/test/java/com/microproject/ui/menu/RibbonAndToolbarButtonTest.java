@@ -505,6 +505,7 @@ class RibbonAndToolbarButtonTest {
 			"CCPMBufferStatus",
 			"CCPMNetwork",
 			"ToggleCriticalChain",
+			"ToggleCcpmBuffers",
 			"CalendarOptions",
 			"Expand",
 			"Collapse",
@@ -538,7 +539,8 @@ class RibbonAndToolbarButtonTest {
 			for (var entry : java.util.Map.of(
 				"RibbonLabelResourceNames", "LabelResourceNames",
 				"RibbonLabelTaskName", "LabelTaskName",
-					"RibbonToggleCriticalChain", "ToggleCriticalChain").entrySet()) {
+					"RibbonToggleCriticalChain", "ToggleCriticalChain",
+					"RibbonToggleCcpmBuffers", "ToggleCcpmBuffers").entrySet()) {
 				AbstractButton toggle = firstButton(manager.getToolButtonsFromId(entry.getKey()));
 				assertTrue(toggle instanceof JToggleButton, entry.getKey() + " must expose persistent selection");
 				assertFalse(toggle.isSelected());

@@ -69,19 +69,6 @@ final class ResourceInformationTextDrafts {
 		}
 	}
 	private static final String NAME="Field.name";
-	private static final String INITIALS="Field.initials";
-	/** The name setter fills blank initials without an edit of its own. Fill them first as an edit of
-	 *  this session, so one Undo restores the blank initials and the name, in that order (#2492). */
-	private static boolean fillBlankInitials(Resource owner,com.microproject.node.model.NodeModel outline,
-			com.microproject.node.Node node,Object source,FieldContext context,String name) throws FieldParseException {
-		String current=owner.getInitials();
-		if ((current!=null && !current.isEmpty()) || name==null || name.isEmpty()) return true;
-		Field initials=com.microproject.configuration.Configuration.getFieldFromId(INITIALS);
-		if (initials==null) return false;
-		String filled=name.substring(0,1);
-		outline.setFieldValue(initials,node,source,filled,context,com.microproject.node.model.NodeModel.NORMAL);
-		return Objects.equals(owner.getInitials(),filled);
-	}
 	boolean accept(Object owner, Object source, java.util.function.BooleanSupplier stillAdmitted) {
 		return accept(owner,source,stillAdmitted,source instanceof InformationDialog dialog ? dialog.currentEditSession() : null);
     }
@@ -104,8 +91,6 @@ final class ResourceInformationTextDrafts {
 				try {
 					for (var pending:batch) {
 						if (!stillAdmitted.getAsBoolean() || !pending.current(owner)) return false;
-						if (owner instanceof Resource resource && NAME.equals(pending.field.getId()) && !edits.containsKey(INITIALS)
-								&& !fillBlankInitials(resource,outline,node,source,pending.context,(String)pending.next)) return false;
 						// The same pool-owned node-model operation used by the resource sheet. It owns
 						// revision, notifications, Undo and all projects sharing this pool.
 						outline.setFieldValue(pending.field,node,source,pending.next,pending.context,

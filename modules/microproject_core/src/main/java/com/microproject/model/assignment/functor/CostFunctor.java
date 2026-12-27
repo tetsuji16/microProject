@@ -28,6 +28,7 @@ import com.microproject.model.assignment.contour.AbstractContourBucket;
 import com.microproject.model.assignment.contour.ContourBucketIntervalGenerator;
 import com.microproject.model.calendar.WorkCalendar;
 import com.microproject.model.costing.CostRate;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.time.HasStartAndEnd;
 
 
@@ -97,8 +98,11 @@ public class CostFunctor extends AssignmentFieldOvertimeFunctor {
 						if (interval.getStart() > fixedCostDate || interval.getEnd() < fixedCostDate)
 							return; // not in range
 					}
-					// Notice how the cost per use is multiplied by the assignment units, which itself is the peak units used.  
-					double bucketFixed = fraction * costPerUse * assignment.getUnits();
+					// Work and cost resources multiply the cost per use by the assignment units, which are the peak units used.
+					// A material's cost per use is charged once, however much of it is consumed (#3385).
+					double uses = assignment.getResource().getResourceTypeKind() == ResourceType.Kind.MATERIAL
+						? 1.0D : assignment.getUnits();
+					double bucketFixed = fraction * costPerUse * uses;
 					fixedValue += bucketFixed;
 					value += bucketFixed;
 				}
