@@ -57,7 +57,10 @@ final class InformationPane extends JPanel implements Scrollable {
 	private JSplitPane split;
 	private int keptWidth;
 	private SheetNameTarget target;
+	// Preserve the raw model value for optimistic ownership checks. The single-line
+	// Swing document may normalize a multiline name when it is displayed.
 	private String original = "";
+	private String originalDisplay = "";
 	private boolean resolving;
 	private boolean pending;
 
@@ -228,6 +231,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		title.setText(text(next == null ? "empty" : next.object() instanceof NormalTask ? "task" : "resource"));
 		title.setToolTipText(title.getText());
 		name.setText(original);
+		originalDisplay = name.getText();
 		name.setCaretPosition(0);
 		caption.setVisible(next != null);
 		name.setVisible(next != null);
@@ -236,7 +240,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		updateButtons();
 	}
 
-	boolean dirty() { return target != null && !original.equals(name.getText()); }
+	boolean dirty() { return target != null && !originalDisplay.equals(name.getText()); }
 
 	private void updateButtons() {
 		boolean editable = target != null && target.editable();
@@ -279,11 +283,11 @@ final class InformationPane extends JPanel implements Scrollable {
 	}
 
 	/** The name being typed, and the name of the row when typing began. */
-	record Draft(Node row, String original, String text) { }
+	record Draft(Node row, String original, String originalDisplay, String text) { }
 
 	/** @return the draft, or null when there is none; the pane keeps it */
 	Draft captureDraft() {
-		return dirty() ? new Draft(target.node(), original, name.getText()) : null;
+		return dirty() ? new Draft(target.node(), original, originalDisplay, name.getText()) : null;
 	}
 
 	/** Continues the draft of another pane on the same row, which this selects. The pane has to be open. */
@@ -295,7 +299,9 @@ final class InformationPane extends JPanel implements Scrollable {
 		row.restoreSelection();
 		load(row);
 		original = draft.original();
+		originalDisplay = draft.originalDisplay();
 		name.setText(draft.text());
+		updateButtons();
 	}
 
 	private boolean resolve(int choice) {
