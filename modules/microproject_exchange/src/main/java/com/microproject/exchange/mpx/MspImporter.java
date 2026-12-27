@@ -217,6 +217,8 @@ public class MspImporter {
 		importResourcePool(project);
 		progress.updateProgress(0.5f, "Resources converted");
 		importTasks(project);
+		// An MPO states the unassigned share itself, in its baseline profiles.
+		if (!state.isNativeMpoSnapshot()) importUnassignedBaselineShares(project);
 		importWarnings.addAll(state.drainImportWarnings());
 		progress.updateProgress(0.7f, "Tasks converted");
 		importDependencies(project);
@@ -573,9 +575,14 @@ public class MspImporter {
 				}
 				Double fixedCost = rawFixedCost == null ? null
 					: Double.valueOf(parseMspdiCurrency(rawFixedCost, "MSPDI baseline FixedCost"));
-				if (durationMillis == null && fixedCost == null) continue;
+				String rawWork = xmlChildText(baseline, "Work", namespace);
+				Long workMillis = parseMspdiDuration(rawWork);
+				if (workMillis != null && workMillis.longValue() < 0L)
+					throw new IllegalArgumentException("MSPDI baseline work cannot be negative");
+				if (workMillis != null && workMillis.longValue() == 0L) workMillis = null;
+				if (durationMillis == null && fixedCost == null && workMillis == null) continue;
 				MpxImportState.RawMspdiTaskBaseline previous = baselines.put(Integer.valueOf(slot),
-					new MpxImportState.RawMspdiTaskBaseline(durationMillis, durationFormat, fixedCost));
+					new MpxImportState.RawMspdiTaskBaseline(durationMillis, durationFormat, fixedCost, workMillis));
 				if (previous != null) throw new IllegalArgumentException("MSPDI task contains duplicate baseline slots");
 			}
 			if (!baselines.isEmpty() && taskBaselines.put(Long.valueOf(uid), Map.copyOf(baselines)) != null)
@@ -1307,6 +1314,76 @@ public class MspImporter {
 		}
 	}
 
+	/**
+	 * A task Baseline/Work beyond what its assignments' baselines add up to was set while no resource was
+	 * assigned (#3391). A summary's value is a roll-up of its subtasks and is never taken as such a share.
+	 */
+	private void importUnassignedBaselineShares(Project project) {
+		for (org.mpxj.Task mpxTask : mpxProjectFile.getTasks()) {
+			Integer uid = mpxTask.getUniqueID();
+			if (uid == null || mpxTask.getSummary() || !mpxTask.getChildTasks().isEmpty()
+					|| !(state.getTask(mpxTask) instanceof NormalTask task)) continue;
+			for (int slot = 0; slot <= 10; slot++) {
+				var raw = state.getRawMspdiTaskBaseline(Long.valueOf(uid.longValue()), slot);
+				if (raw == null || raw.workMillis() == null
+						|| !(task.getSnapshot(Integer.valueOf(slot)) instanceof TaskSnapshot snapshot)) continue;
+				// The task scalar is authoritative when present. An external file
+				// does not prove historical assignment ownership: retain a positive
+				// residual as the unassigned share, at the same precision as Work.
+				BaselineLaborWork stated = statedLaborBaselineWork(mpxTask, snapshot, slot);
+				long share = raw.workMillis().longValue() - stated.total();
+				if (share <= 0L) continue;
+				Assignment unassigned = task.getBaselineAssignment(ResourceImpl.getUnassignedInstance(),
+						Integer.valueOf(slot), true);
+				long start = unassigned.getStart();
+				long finish = snapshot.getCurrentSchedule().getFinish();
+				boolean dated = finish != 0L && task.getEffectiveWorkCalendar().compare(finish, start, false) > 0L;
+				unassigned.importBaselineValues((Long) null, dated ? Long.valueOf(finish) : null,
+						Long.valueOf(Math.addExact(share, stated.unassigned())));
+			}
+		}
+	}
+
+	/** Use the same scalar/interval precedence as the exporter; effective model work
+	 * can differ by a fraction after duration-to-rate conversion. Never turn that
+	 * difference into historical unassigned work when the source rows state it.
+	 */
+	private record BaselineLaborWork(long total, long unassigned) { }
+
+	private BaselineLaborWork statedLaborBaselineWork(org.mpxj.Task mpxTask, TaskSnapshot snapshot, int slot) {
+		long total = 0L;
+		long unassigned = 0L;
+		for (org.mpxj.ResourceAssignment row : mpxTask.getResourceAssignments()) {
+			boolean placeholder = isUnassignedAssignment(row);
+			Resource resource = placeholder ? ResourceImpl.getUnassignedInstance() : state.getResource(row.getResource());
+			if (resource == null) {
+				// Preserve the existing effective fallback for an unresolved owner.
+				Assignment defaultRow = snapshot.findAssignment(ResourceImpl.getUnassignedInstance());
+				return new BaselineLaborWork(snapshot.work(0L, Long.MAX_VALUE),
+						defaultRow == null ? 0L : defaultRow.work(0L, Long.MAX_VALUE));
+			}
+			if (!resource.isLabor()) continue;
+			Long uid = row.getUniqueID() == null ? null : Long.valueOf(row.getUniqueID().longValue());
+			var raw = state.getRawMspdiAssignmentBaseline(uid, slot);
+			Long work = raw == null ? null : raw.work();
+			if (work == null) {
+				var intervals = state.getRawMspdiAssignmentBaselineWork(uid, slot);
+				if (intervals != null) {
+					long sum = 0L;
+					for (var interval : intervals) sum = Math.addExact(sum, interval.work());
+					work = Long.valueOf(sum);
+				}
+			}
+			if (work == null) {
+				Assignment baseline = snapshot.findAssignment(resource);
+				work = Long.valueOf(baseline == null ? 0L : baseline.work(0L, Long.MAX_VALUE));
+			}
+			total = Math.addExact(total, work.longValue());
+			if (placeholder) unassigned = Math.addExact(unassigned, work.longValue());
+		}
+		return new BaselineLaborWork(total, unassigned);
+	}
+
 	private Date getTaskBaselineStart(org.mpxj.Task mpxTask, int snapshotId) {
 		if (snapshotId==0)
 			return com.microproject.exchange.mpx.converter.MpxDates.toDate(mpxTask.getBaselineStart());
@@ -1404,8 +1481,13 @@ public class MspImporter {
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			boolean unassigned = isUnassignedAssignment(mpxAssignment);
 			var legacy = mpxAssignment.getUniqueID() == null ? null : legacyRows.get(mpxAssignment.getUniqueID().longValue());
-			if (unassigned && legacy == null && !com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+			if (unassigned && legacy == null && !com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment)) {
+				// The default assignment already stands for this row, but only the row carries its baselines (#3388).
+				Assignment placeholder = task instanceof NormalTask normal
+						? normal.findAssignment(ResourceImpl.getUnassignedInstance()) : null;
+				if (placeholder != null) new MpxAssignmentConverter().importBaselines(mpxAssignment, placeholder, state);
 				continue;
+			}
 			MpxAssignmentConverter converter = new MpxAssignmentConverter();
 			Assignment assignment;
 			if (unassigned) {
