@@ -162,6 +162,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
     private final AssignmentDialogCoordinator assignmentDialogCoordinator = new AssignmentDialogCoordinator();
 	private final InformationDialogCoordinator informationDialogCoordinator = new InformationDialogCoordinator();
+	/** The document whose window the user just chose not to switch to, until a window of a document gets the focus again. */
+	private DocumentFrame refusedDocumentWindow;
     private final ApplicationInfoDialogCoordinator applicationInfoDialogCoordinator = new ApplicationInfoDialogCoordinator();
 	final ResourceMappingDialogCoordinator resourceMappingDialogCoordinator = new ResourceMappingDialogCoordinator();
 	ProjectFactory projectFactory = null;
@@ -483,6 +485,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			DocumentFrame previousFrame = getCurrentFrame();
 			if (!prepareDocumentSwitch(frame)) {
 				getFrameManager().activateFrame(previousFrame);
+				// The other document's window can already have the desktop focus; activating the frame does not take it back.
+				previousFrame.resumeInformationEdit();
 				return;
 			}
 			if (previousFrame != frame)
@@ -655,7 +659,17 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Called by an independent project window when it receives desktop focus. */
 	public void activateDocumentWindow(DocumentFrame frame) {
-		if (frame != null) setCurrentFrame(frame, false);
+		if (frame == null) return;
+		DocumentFrame refused = refusedDocumentWindow;
+		refusedDocumentWindow = null;
+		DocumentFrame current = getCurrentFrame();
+		if (frame == refused && current != null && current != frame && current.hasInformationDraft()) {
+			// The desktop gave the focus back to this window because the question closed. Asking again would never end.
+			current.resumeInformationEdit();
+			return;
+		}
+		setCurrentFrame(frame, false);
+		if (getCurrentFrame() != frame) refusedDocumentWindow = frame;
 	}
 
 	void doProjectInformationDialog() {

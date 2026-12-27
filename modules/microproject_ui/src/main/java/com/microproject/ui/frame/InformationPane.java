@@ -5,8 +5,12 @@
 package com.microproject.ui.frame;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Frame;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
+import java.awt.Window;
 import java.util.ResourceBundle;
 
 import javax.swing.BorderFactory;
@@ -17,6 +21,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
+import javax.swing.Scrollable;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -30,7 +35,10 @@ import com.microproject.ui.view.spreadsheet.SheetNameTarget;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
-final class InformationPane extends JPanel {
+final class InformationPane extends JPanel implements Scrollable {
+	private static final int SIDE_MARGIN = 12;
+	private static final int FIRST_WIDTH = 260;
+	private static final int DOCUMENT_WIDTH = 120;
 	private final DocumentFrame frame;
 	private final JLabel title = new JLabel();
 	private final JLabel caption = new JLabel(Configuration.getFieldFromId("Field.name").getName());
@@ -40,7 +48,7 @@ final class InformationPane extends JPanel {
 	private final JButton close = button("close");
 	private final ObjectEvent.Listener changes = event -> queueRefresh();
 	private JSplitPane split;
-	private int width = 260;
+	private int keptWidth;
 	private SheetNameTarget target;
 	private String original = "";
 	private boolean resolving;
@@ -63,7 +71,7 @@ final class InformationPane extends JPanel {
 		name.setName("informationPane.name");
 		caption.setLabelFor(name);
 		JPanel fields = new JPanel(new GridLayout(0, 1, 0, 6));
-		fields.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+		fields.setBorder(BorderFactory.createEmptyBorder(10, SIDE_MARGIN, 10, SIDE_MARGIN));
 		fields.add(title);
 		fields.add(caption);
 		fields.add(name);
@@ -84,28 +92,72 @@ final class InformationPane extends JPanel {
 
 	boolean open() { return split != null; }
 
+	/** Returns to a draft whose document the user chose not to leave, also from another document's window. */
+	void resumeEdit() {
+		// The other window is still handling the click that activated it; take the focus back once that is over.
+		SwingUtilities.invokeLater(() -> {
+			if (!dirty()) return;
+			Window window = SwingUtilities.getWindowAncestor(this);
+			if (window instanceof Frame minimized && (minimized.getExtendedState() & Frame.ICONIFIED) != 0)
+				minimized.setExtendedState(minimized.getExtendedState() & ~Frame.ICONIFIED);
+			if (window != null && !window.isActive()) window.toFront();
+			name.requestFocus();
+		});
+	}
+
+	@Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+	@Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return name.getPreferredSize().height; }
+	@Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) { return visible.height; }
+	/** A narrow pane shrinks its controls; cut off at the right, a button would not show what it does. */
+	@Override public boolean getScrollableTracksViewportWidth() { return true; }
+	@Override public boolean getScrollableTracksViewportHeight() { return false; }
+
 	void showIn(JSplitPane host) {
+		setLocation(0, 0); // open at the top, not where the last scroll bar left it
 		JScrollPane scroll = new JScrollPane(this);
-		scroll.setMinimumSize(new Dimension(90, 60));
+		scroll.setMinimumSize(new Dimension(narrowestWidth(scroll), 60));
 		split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, frame.getMainView(), scroll);
 		split.setBorder(null);
 		split.setResizeWeight(1);
-		host.setRightComponent(split);
-		split.setDividerLocation(Math.max(0, host.getWidth() - Math.min(width, host.getWidth() / 2)));
+		setDocument(host, split);
+		// The task inspector can take the left side of the host; the divider counts from where the inspector ends.
+		int available = host.getWidth() - host.getDividerLocation() - host.getDividerSize();
+		int wanted = keptWidth == 0 ? Math.min(FIRST_WIDTH, available / 2)
+			: Math.min(keptWidth, available - split.getDividerSize() - DOCUMENT_WIDTH);
+		int pane = Math.max(scroll.getMinimumSize().width, wanted);
+		split.setDividerLocation(Math.max(0, available - pane - split.getDividerSize()));
 		Project project = frame.getProject();
 		project.addObjectListener(changes);
 		project.getResourcePool().addObjectListener(changes);
 		refresh();
 	}
 
+	/** The width at which every button still shows its whole caption beside a vertical scroll bar. */
+	private int narrowestWidth(JScrollPane scroll) {
+		int buttons = 0;
+		for (JButton button : new JButton[] { apply, discard, close })
+			buttons = Math.max(buttons, button.getPreferredSize().width);
+		return buttons + 2 * SIDE_MARGIN + scroll.getVerticalScrollBar().getPreferredSize().width
+			+ scroll.getInsets().left + scroll.getInsets().right;
+	}
+
 	void detach(JSplitPane host) {
 		if (!open()) return;
-		if (split.getRightComponent().getWidth() > 0) width = split.getRightComponent().getWidth();
+		// Restored before its first layout, the pane can fill the whole document; that is nobody's choice of width.
+		if (split.getRightComponent().getWidth() > 0 && split.getLeftComponent().getWidth() > 0)
+			keptWidth = split.getRightComponent().getWidth();
 		frame.getProject().removeObjectListener(changes);
 		frame.getProject().getResourcePool().removeObjectListener(changes);
-		host.setRightComponent(frame.getMainView());
+		setDocument(host, frame.getMainView());
 		split = null;
 		load(null);
+	}
+
+	/** Swing resets the divider when a side is replaced; the task inspector keeps the width the user gave it. */
+	private static void setDocument(JSplitPane host, Component document) {
+		int inspector = host.getDividerLocation();
+		host.setRightComponent(document);
+		host.setDividerLocation(inspector);
 	}
 
 	void queueRefresh() {
@@ -148,6 +200,7 @@ final class InformationPane extends JPanel {
 		target = next;
 		original = next == null ? "" : next.value();
 		title.setText(text(next == null ? "empty" : next.object() instanceof NormalTask ? "task" : "resource"));
+		title.setToolTipText(title.getText());
 		name.setText(original);
 		name.setCaretPosition(0);
 		caption.setVisible(next != null);
