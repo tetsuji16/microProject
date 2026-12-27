@@ -482,7 +482,8 @@ final class DocumentViewHost implements MenuActionConstants {
 	 * the draft and the selectors stay as they are, and the route must not continue.
 	 */
 	boolean mayHideBottomView() {
-		if (!(frame.activeBottomView instanceof TaskFormView form) || !form.hasDraft())
+		TaskFormView form = draftedTaskForm();
+		if (form == null)
 			return true;
 		if (frame.getGraphicManager().confirmTaskFormDiscard(form)) {
 			form.discardDraft();
@@ -491,6 +492,25 @@ final class DocumentViewHost implements MenuActionConstants {
 		if (frame.ownsSharedViewControls())
 			frame.setBottomActionSelected(frame.lastBottomButton);
 		return false;
+	}
+
+	/**
+	 * Asks about an unconfirmed Task Form draft before the whole document closes. The form stays open and filled,
+	 * because the close can still be cancelled at the save prompt.
+	 */
+	boolean finishTaskFormDraft() {
+		TaskFormView form = draftedTaskForm();
+		if (form == null)
+			return true;
+		if (!frame.getGraphicManager().confirmTaskFormDiscardOnDocumentClose(form))
+			return false;
+		form.resetDraft();
+		return true;
+	}
+
+	/** @return the open Task Form when it holds input that OK has not confirmed, otherwise null */
+	TaskFormView draftedTaskForm() {
+		return frame.activeBottomView instanceof TaskFormView form && form.hasDraft() ? form : null;
 	}
 
 	/** @return false when the user keeps the draft of the form that the new view would replace */

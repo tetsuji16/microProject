@@ -1625,7 +1625,8 @@ public class ProjectFactory {
 		return options;
 	}
 
-	static String getDisplayNameForSavePrompt(Project project) {
+	/** The name that a question about closing a document shows for it. */
+	public static String getDisplayNameForSavePrompt(Project project) {
 		if (project == null)
 			return Messages.getString("Text.Untitled");
 		String fileName = project.getFileName();

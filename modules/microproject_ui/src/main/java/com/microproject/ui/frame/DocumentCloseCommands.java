@@ -32,7 +32,7 @@ final class DocumentCloseCommands {
 			SpreadSheet top = frame.getTopSpreadSheet();
 			var lowerView = frame.getActiveBottomView();
 			SpreadSheet bottom = lowerView == null ? null : lowerView.getSpreadSheet();
-			return frame.hasInformationDraft() || (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
+			return frame.hasDraft() || (top != null && top.isEditing()) || (bottom != null && bottom.isEditing());
 		}
 		@Override public WorkspaceSetting captureWorkspace(Project project) {
 			DocumentFrame frame = manager.getFrameForProject(project);
@@ -46,7 +46,7 @@ final class DocumentCloseCommands {
 
 	void close(Project project){
 		DocumentFrame frame = manager.getFrameForProject(project);
-		if (frame != null && !frame.finishInformationEdit()) return;
+		if (frame != null && !frame.finishDraftsBeforeClose()) return;
 		manager.finishDrawingTexts();
 		requestClose(project);
 	}
@@ -66,7 +66,7 @@ final class DocumentCloseCommands {
 		manager.getJobQueue();
 		manager.setMeAsLastGraphicManager();
 		Project project = frame.getProject();
-		if (!frame.finishInformationEdit()) return;
+		if (!frame.finishDraftsBeforeClose()) return;
 		manager.finishDrawingTexts();
 		boolean unregisteredClean = !project.needsSaving()
 			&& manager.projectFactory.findFromId(project.getUniqueId()) != project;

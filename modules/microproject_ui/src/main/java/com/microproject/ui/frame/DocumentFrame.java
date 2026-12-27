@@ -182,6 +182,19 @@ public class DocumentFrame extends NamedFrame implements
 		return informationPane == null || informationPane.finish();
 	}
 
+	/**
+	 * Asks about input that is not in the project yet and would be lost with this document. Every route that closes
+	 * the document or the application comes through here before it looks for changes to save.
+	 */
+	boolean finishDraftsBeforeClose() {
+		return finishInformationEdit() && viewHost.finishTaskFormDraft();
+	}
+
+	/** Whether a pane beside the sheets holds input that is not in the project yet. */
+	boolean hasDraft() {
+		return hasInformationDraft() || viewHost.draftedTaskForm() != null;
+	}
+
 	boolean hasInformationDraft() {
 		return informationPane != null && informationPane.dirty();
 	}

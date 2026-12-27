@@ -46,7 +46,7 @@ class TaskFormDocumentCloseTest {
 		final List<TaskFormView> asked = new ArrayList<>();
 		int terminations;
 		AskingManager(JPanel host) { super(host); }
-		boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) { asked.add(form); return discard; }
+		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) { asked.add(form); return discard; }
 		@Override void finalizeRecoveryForExit() { }
 		@Override void terminateProcess() { terminations++; }
 	}

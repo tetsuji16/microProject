@@ -481,6 +481,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return form.confirmDiscardOnClose();
 	}
 
+	/** The same decision when the document of the form is about to close, on its own or with the application. */
+	boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
+		return form.confirmDiscardOnDocumentClose();
+	}
+
 	/** Resolve the departing document before changing ownership or publishing a new one. */
 	boolean prepareDocumentSwitch(DocumentFrame target) {
 		DocumentFrame current = getCurrentFrame();
@@ -3154,8 +3159,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
 	}
 
-	boolean finishInformationEdits() {
-		return liveDocumentFrames().allMatch(DocumentFrame::finishInformationEdit);
+	boolean finishDraftsBeforeExit() {
+		return liveDocumentFrames().allMatch(DocumentFrame::finishDraftsBeforeClose);
 	}
 
 	/**
