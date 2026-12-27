@@ -943,6 +943,69 @@ class ResourceLevelingServiceTest {
 		assertTrue(second.getLevelingDelay() > 0L);
 	}
 
+	/** Issue #3570: projects compare by name, but each of them is a document of its own. */
+	@Test
+	void levelingTwoProjectsWithOneNameRecalculatesUndoesAndRedoesBoth() {
+		TwoPlans plans = twoPlans();
+		long[] before = dates(plans.first, plans.second);
+		var undo = plans.fixtures.get(0).project.getUndoController();
+		undo.clear();
+
+		plans.plan.apply(undo.getEditSupport());
+		long[] leveled = dates(plans.first, plans.second);
+		for (NormalTask delayed : List.of(plans.first, plans.second)) {
+			assertTrue(delayed.getStart() > before[0], "the delayed task is rescheduled");
+			assertTrue(delayed.getOwningProject().needsSaving(), "the delay has to be saved");
+		}
+
+		plans.fixtures.forEach(fixture -> fixture.project.setGroupDirty(false));
+		undo.undo();
+		assertArrayEquals(before, dates(plans.first, plans.second));
+		plans.fixtures.forEach(fixture -> assertTrue(fixture.project.needsSaving()));
+		undo.redo();
+		assertArrayEquals(leveled, dates(plans.first, plans.second));
+	}
+
+	@Test
+	void failedLevelingOfTwoProjectsWithOneNameRestoresBoth() throws Exception {
+		TwoPlans plans = twoPlans();
+		long[] before = dates(plans.first, plans.second);
+		var apply = ResourceLevelingService.Plan.class.getDeclaredMethod("applyAtomically",
+			com.microproject.undo.EditSupport.class, java.util.Collection.class, Runnable.class, Runnable.class);
+		apply.setAccessible(true);
+		var failure = new IllegalArgumentException("injected after the changes");
+		Runnable invariant = () -> { throw failure; };
+
+		assertThrows(java.lang.reflect.InvocationTargetException.class,
+			() -> apply.invoke(plans.plan, null, List.of(), null, invariant));
+
+		assertEquals(0L, plans.first.getLevelingDelay());
+		assertEquals(0L, plans.second.getLevelingDelay());
+		assertArrayEquals(before, dates(plans.first, plans.second));
+	}
+
+	private record TwoPlans(List<Fixture> fixtures, NormalTask first, NormalTask second, ResourceLevelingService.Plan plan) { }
+
+	/** Two projects named "Plan", each with two overlapping tasks; the plan delays the second task of each. */
+	private TwoPlans twoPlans() {
+		List<Fixture> fixtures = List.of(fixture(), fixture());
+		List<NormalTask> delayed = new ArrayList<>();
+		for (Fixture fixture : fixtures) {
+			fixture.project.setName("Plan");
+			NormalTask first = task(fixture.project, "First", 1L);
+			NormalTask second = task(fixture.project, "Second", 1L);
+			AssignmentService.getInstance().newAssignment(first, fixture.resource, 1D, 0L, this);
+			AssignmentService.getInstance().newAssignment(second, fixture.resource, 1D, 0L, this);
+			fixture.project.recalculate();
+			fixture.project.markSaved();
+			delayed.add(second);
+		}
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(
+			fixtures.stream().map(Fixture::resource).toList(), wholeTaskOptions());
+		assertEquals(2, plan.changes().size());
+		return new TwoPlans(fixtures, delayed.get(0), delayed.get(1), plan);
+	}
+
 	@Test
 	void scopedClearRemovesOnlyGeneratedSplitsAndIsUndoable() {
 		Fixture fixture = fixture();
