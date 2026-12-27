@@ -607,6 +607,10 @@ class TaskInformationRibbonGuiAcceptanceTest {
 			"the window did not restore its ordinary width");
 		robot.waitForIdle();
 		applyPhysicalMoreColors(robot, "RibbonFontColor", 0x336699);
+		GuiAcceptanceSupport.await(() -> Integer.valueOf(0x336699).equals(task.getFontColor()),
+			"More Colors closed without applying the chosen color");
+		assertEquals(selectedCell, selectionState(sheet), "More Colors changed the selected cell");
+		assertEquals(0, MenuSelectionManager.defaultManager().getSelectedPath().length, "modal color command left an overflow menu open");
 		checkFocus(robot, sheet, "More Colors", problems);
 
 		click(robot, findVisibleOrOverflowButton(robot, "RibbonTaskInformation"));
@@ -696,8 +700,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		robot.delay(300);
 		SwingUtilities.invokeAndWait(() -> {
 			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-			if (owner != expected) problems.add(step + ": the focus is on "
-				+ (owner == null ? null : owner.getClass().getSimpleName() + " " + owner.getName()));
+			if (owner != expected) {
+				var ancestors = new java.util.ArrayList<String>();
+				for (Component c = owner; c != null; c = c.getParent())
+					ancestors.add(c.getClass().getName() + "[name=" + c.getName() + ",showing=" + c.isShowing() + "]"
+						+ (c instanceof AbstractButton button ? "[text=" + button.getText() + ",action=" + button.getActionCommand() + "]" : ""));
+				var focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
+				problems.add(step + ": focus chain=" + ancestors + ", focusedWindow=" + focus.getFocusedWindow()
+					+ ", menuPath=" + MenuSelectionManager.defaultManager().getSelectedPath().length);
+			}
 		});
 	}
 
