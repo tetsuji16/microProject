@@ -623,6 +623,42 @@ class MpoFileImporterTest {
 		assertEquals(targetStart, findByName(again, "Target").getStart());
 	}
 
+	/** Issue #3530: a blank row below a linked task does not take the UID of the external predecessor. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "standalone", "master", "pool file" })
+	void externalPredecessorsKeepTheirLinksNextToABlankRow(String scope, @org.junit.jupiter.api.io.TempDir Path temporary)
+			throws Exception {
+		Path dir = temporary.toRealPath();
+		Project host = "standalone".equals(scope) ? externalHost() : linkedHost(scope, dir);
+		NormalTask after = (NormalTask) host.createLocalTaskNode(null).getImpl();
+		after.setName("After");
+		var model = host.getTaskModel();
+		var root = model.getHierarchy().getRoot();
+		model.add((com.microproject.node.Node) root, NodeFactory.getInstance().createVoidNode(),
+			model.getIndexOfChild(root, model.search(after)), com.microproject.node.model.NodeModel.SILENT);
+		linkToPeer(externalPeer(dir.resolve("peer.mpo")), host);
+		saveExternalModel(host, dir.resolve("first.mpo"));
+		assertTrue(new String(readEntries(Files.readAllBytes(dir.resolve("first.mpo"))).get(MpoFileImporter.PROJECT_ENTRY),
+			StandardCharsets.UTF_8).contains("<IsNull>1</IsNull>"), "the file has the blank row");
+
+		Project reopened = load(dir.resolve("first.mpo").toFile());
+		reopened.setMaster(true);
+		assertTrue(onlyExternal(reopened).isExternal());
+		Project second = externalPeer(dir.resolve("second.mpo"));
+		second.setUniqueId(322);
+		firstTask(second).setProjectId(322);
+		linkToPeer(second, reopened);
+		saveExternalModel(reopened, dir.resolve("both.mpo"));
+		Project both = load(dir.resolve("both.mpo").toFile());
+		assertEquals(List.of(), both.takeLoadWarnings());
+		assertEquals(2, findByName(both, "Target").getPredecessorList().size());
+		for (Object link : findByName(both, "Target").getPredecessorList()) {
+			Task predecessor = (Task) ((Dependency) link).getPredecessor();
+			assertTrue(predecessor.isExternal());
+			assertEquals(firstTask(second).getEnd(), predecessor.getEnd());
+		}
+	}
+
 	/** Issue #3530: a row whose link was deleted leaves the file, unless the user formatted it. */
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(strings = { "nothing", "bar", "timeline" })
@@ -646,6 +682,10 @@ class MpoFileImporterTest {
 		Project again = load(file.toFile());
 		assertEquals(0, findByName(again, "Target").getPredecessorList().size());
 		assertEquals("nothing".equals(formatted) ? 1 : 2, again.getTaskList().size());
+		Task row = again.getTaskList().stream().map(Task.class::cast).filter(task -> !"Target".equals(task.getName())).findFirst().orElse(null);
+		if ("timeline".equals(formatted)) assertTrue(row.isDisplayOnTimeline());
+		if ("bar".equals(formatted)) assertEquals(0x336699, again.getGanttBarFormatOverrides().get(
+			com.microproject.view.configuration.GanttBarFormatOverrides.STANDARD_VIEW, row.getUniqueId()).getMiddleRgb());
 	}
 
 	/** Issue #3556: the UID of a placeholder is made up by this document. When the other project opens, a task that

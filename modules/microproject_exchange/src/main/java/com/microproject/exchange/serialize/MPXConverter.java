@@ -131,6 +131,11 @@ public class MPXConverter {
 		return allocator.get(namespace, sourceId);
 	}
 
+	/** Keeps the free UID of an external predecessor from being given to a blank row written after it. */
+	static int reserveTaskUniqueId(int uniqueId) {
+		return exportId(IdNamespace.TASK, uniqueId);
+	}
+
 	/** Returns the exact MSPDI UID assigned to a resource during the active export. */
 	public static int exportedResourceUniqueId(ResourceImpl resource) {
 		long uid = resource.getExternalId();

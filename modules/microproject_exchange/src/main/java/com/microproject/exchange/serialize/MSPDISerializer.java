@@ -324,7 +324,7 @@ public class MSPDISerializer {
 		taskData=projectFile.addTask();
 		MPXConverter.toMPXTask((NormalTask)task,taskData);
 		taskData.setID(nextMpxTaskIdentifier(projectFile,false));
-		taskData.setUniqueID(nextMpxTaskIdentifier(projectFile,true));
+		taskData.setUniqueID(MPXConverter.reserveTaskUniqueId(nextMpxTaskIdentifier(projectFile,true)));
 		taskData.setOutlineLevel(Integer.valueOf(1));
 		taskData.setExternalTask(true);
 		String externalProjectReference = task.getExternalProjectFile();
