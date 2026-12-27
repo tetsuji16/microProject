@@ -524,6 +524,83 @@ class SaveThenCloseCollaborationTest {
 		}
 	}
 
+	/** Issue #3580: saving a master writes the master and the changed, writable linked projects only. */
+	@ParameterizedTest
+	@CsvSource({"false", "true"})
+	void savingAMasterLeavesUnchangedAndReadOnlyChildFilesAsTheyAre(boolean saveAs) throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project unchanged = openedChild(factory, "unchanged", "Unchanged", 42401L);
+			Project readOnly = openedChild(factory, "readonly", "Read only", 42402L);
+			Project readOnlyChanged = openedChild(factory, "readonly-changed", "Read only changed", 42403L);
+			Project changed = openedChild(factory, "changed", "Changed", 42404L);
+			Project annotated = openedChild(factory, "annotated", "Annotated", 42405L);
+			readOnly.setReadOnly(true);
+			readOnlyChanged.setReadOnly(true);
+			Project master = namedLocalProject("Master");
+			Path masterFile = folder.resolve("master.mpo");
+			master.setFileName(masterFile.toString());
+			factory.addProject(master, false, false);
+			List<Project> children = List.of(unchanged, readOnly, readOnlyChanged, changed, annotated);
+			for (Project child : children)
+				attach(factory, master, child);
+			save(master, masterFile);
+			var oldTime = java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-04-06T00:00:00Z"));
+			java.util.Map<Project, byte[]> bytes = new java.util.IdentityHashMap<>();
+			java.util.Map<Project, java.nio.file.attribute.FileTime> times = new java.util.IdentityHashMap<>();
+			for (Project child : children) {
+				child.markSaved();
+				Path file = Path.of(child.getFileName());
+				Files.setLastModifiedTime(file, oldTime);
+				bytes.put(child, Files.readAllBytes(file));
+				times.put(child, Files.getLastModifiedTime(file));
+			}
+			for (Project child : List.of(readOnlyChanged, changed)) {
+				child.getTasks().getFirst().setName("Changed " + child.getName());
+				child.setGroupDirty(true);
+			}
+			annotated.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+
+			List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+			Environment.setClientSide(true);
+			Environment.setBatchMode(false);
+			Alert.setPresenter(new AnsweringYes(new AtomicInteger(), warnings));
+			Path target = saveAs ? folder.resolve("master-copy.mpo") : masterFile;
+			var options = new SaveOptions();
+			options.setLocal(true);
+			options.setSaveAs(saveAs);
+			LocalSession.configureUserSaveTarget(options, target.toString());
+			Job job = factory.getSaveProjectJob(master, options);
+			CountDownLatch completed = new CountDownLatch(1);
+			job.addCompletionRunnable(completed::countDown);
+			SessionFactory.getInstance().getLocalSession().schedule(job);
+			assertTrue(completed.await(30, TimeUnit.SECONDS), "the save did not finish");
+			assertNull(job.getFailureException());
+			EventQueue.invokeAndWait(() -> { }); // flush completion callbacks posted to Swing
+
+			assertTrue(Files.size(target) > 0);
+			// Save As keeps writing the unchanged writable projects; only an ordinary save leaves them out.
+			List<Project> untouched = saveAs ? List.of(readOnly, readOnlyChanged)
+				: List.of(unchanged, readOnly, readOnlyChanged);
+			for (Project child : untouched) {
+				Path file = Path.of(child.getFileName());
+				assertArrayEquals(bytes.get(child), Files.readAllBytes(file), child.getName());
+				assertEquals(times.get(child), Files.getLastModifiedTime(file), child.getName());
+			}
+			assertEquals(List.of("Changed Changed"), taskNames(Path.of(changed.getFileName())));
+			assertFalse(changed.needsSaving());
+			assertFalse(annotated.getGanttAnnotationState().pending(), "the view choice of a child is saved");
+			assertTrue(readOnlyChanged.needsSaving(), "its changes are still unsaved");
+			assertEquals(List.of(Messages.format("Message.linkedNotSavedReadOnly", readOnlyChanged.getName())), warnings);
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
 	private Project openedChild(ProjectFactory factory, String folderName, String name, long id) throws Exception {
 		Project child = namedLocalProject(name);
 		child.setUniqueId(id); // a reference refuses the negative ids that a fixture can get after an import
