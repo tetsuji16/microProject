@@ -444,8 +444,8 @@ function Read-BackwardStage([string] $Path, [string] $Stage, [string] $FinishDay
 }
 
 # Runs the installed application's standard XML serializer on the open document, not the
-# Save As dialog. microProject writes the calculated finish into this header, unlike the
-# MPO header that Test-BackwardArchive reads.
+# Save As dialog. Like the MPO header that Test-BackwardArchive reads, this header holds the
+# entered finish.
 function Test-BackwardStandardMspdi([string] $Path) {
   $standard = Send-ProbeCommand @('backward-standard-mspdi') 90
   $sheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90
@@ -466,7 +466,7 @@ function Test-BackwardStandardMspdi([string] $Path) {
   foreach ($field in @('FinishDate', 'ScheduleFromStart')) {
     Add-Check "standard MSPDI has one $field header" '1' $doc.SelectNodes("/m:Project/m:$field", $ns).Count
   }
-  Add-Check 'standard MSPDI calculated finish' $BackwardCalculatedFinish $doc.SelectSingleNode('/m:Project/m:FinishDate', $ns).InnerText
+  Add-Check 'standard MSPDI entered finish' $BackwardStandardMspdiFinish $doc.SelectSingleNode('/m:Project/m:FinishDate', $ns).InnerText
   Add-Check 'standard MSPDI backward flag' '0' $doc.SelectSingleNode('/m:Project/m:ScheduleFromStart', $ns).InnerText
   Add-BackwardHash 'after standard MSPDI export'
   Add-Check 'saved MPO unchanged after standard MSPDI export' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash

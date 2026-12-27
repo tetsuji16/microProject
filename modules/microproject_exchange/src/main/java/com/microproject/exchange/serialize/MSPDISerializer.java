@@ -367,6 +367,7 @@ public class MSPDISerializer {
 			MPXConverter.toMPXOptions(project, projectHeader);
 
 			MPXConverter.toMPXProject(project, projectHeader, nativeMpoSnapshot);
+			if (!mppExport && !project.isForward() && project.getFinishDate() != 0L) MPXConverter.writeEnteredFinish(project, projectHeader);
 	        if (job!=null) job.setProgress(0.2f);
 	        
 			projectFile.getProjectConfig().setAutoCalendarUniqueID(true);

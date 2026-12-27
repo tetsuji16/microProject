@@ -109,7 +109,7 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
         plan = re.search(r"(?ms)^\$BackwardForwardPlan = @\(\n(.*?)^\)", expected).group(1)
         self.assertEqual(re.findall(r"start = '2030-06-17T(\d\d):00:00'; finish = '2030-06-17T(\d\d):00:00'", plan),
                          [("08", "10"), ("10", "12"), ("08", "10")])
-        self.assertIn("$BackwardCalculatedFinish = '2030-06-17T12:00:00'", expected)
+        self.assertIn("$BackwardStandardMspdiFinish = '2030-08-07T17:00:00'", expected)
 
     def test_probe_calls_only_methods_and_fields_the_application_still_has(self):
         # The probe reaches the installed application by reflection, so the compiler cannot

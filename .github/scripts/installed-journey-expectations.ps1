@@ -63,9 +63,9 @@ $BackwardForwardPlan = @(
   [ordered]@{ name = 'Backward QA T2'; constraintDate = '2030-06-24T08:00:00'; start = '2030-06-17T10:00:00'; finish = '2030-06-17T12:00:00' }
   [ordered]@{ name = 'Backward QA T3'; constraintDate = '2030-07-01T08:00:00'; start = '2030-06-17T08:00:00'; finish = '2030-06-17T10:00:00' }
 )
-# The standard MSPDI header currently holds the finish calculated from the start, not the
-# backward finish that was typed (see BackwardProjectFinishAnchorTest).
-$BackwardCalculatedFinish = '2030-06-17T12:00:00'
+# The standard MSPDI header holds the backward finish that was typed, here the edited one
+# (see BackwardProjectFinishAnchorTest).
+$BackwardStandardMspdiFinish = '2030-08-07T17:00:00'
 
 # Only called for newly saved copies (never to impose the current format on a legacy input).
 function Read-MpoMeta([string] $Path) {
