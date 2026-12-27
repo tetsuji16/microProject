@@ -208,11 +208,7 @@ class InformationPaneGuiAcceptanceTest {
 			assertEquals(0, onEdt(() -> viewport.getViewPosition().x));
 			assertTrue(onEdt(() -> viewport.getView().getWidth() <= viewport.getWidth()),
 				"the narrowest pane must not hide the right side of its controls");
-			for (String key : new String[] { "apply", "discard", "close" }) {
-				JButton button = button(frame, key);
-				assertTrue(onEdt(() -> button.getWidth() >= button.getPreferredSize().width),
-					"the narrowest pane must show the whole caption: " + button.getText());
-			}
+			assertWholeCaptions(frame);
 			assertUntouched(project, undo, "resizing");
 
 			// At the narrowest width the whole edit still works with the mouse.
@@ -224,6 +220,41 @@ class InformationPaneGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> !input.isShowing()), "Close must hide the pane");
 			assertSame(frame.getMainView(), onEdt(() -> ((JSplitPane) frame.getMainView().getParent()).getRightComponent()),
 				"the document must get the whole width back");
+		}
+	}
+
+	@Test
+	void openingBesideTheTaskInspectorLeavesRoomForThePane() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Pane beside the inspector", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			Robot robot = window.robot();
+			DocumentFrame frame = onEdt(window.manager()::getCurrentFrame);
+			onEdt(() -> {
+				window.window().setSize(MainRibbonFrame.MINIMUM_SIZE);
+				window.window().setLocation(40, 40);
+				return null;
+			});
+			window.activate();
+			selectTask(robot, frame, project, task);
+			onEdt(() -> {
+				frame.showTaskInspector(true);
+				return null;
+			});
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getTaskInspectorPanel().isShowing()), "the inspector did not open");
+			JTextField input = openPane(robot, frame);
+			assertUsable(input, "the name beside the inspector");
+			assertWholeCaptions(frame);
+			var viewport = (JViewport) onEdt(() -> SwingUtilities.getAncestorOfClass(JViewport.class, input));
+			int width = onEdt(viewport::getWidth);
+			click(robot, scrollTo(robot, viewport, button(frame, "close")));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> !input.isShowing()), "Close must hide the pane");
+			JTextField reopened = openPane(robot, frame);
+			assertUsable(reopened, "the name in the reopened pane");
+			assertEquals(width, onEdt(() -> SwingUtilities.getAncestorOfClass(JViewport.class, reopened).getWidth()),
+				"closing and opening must keep the width");
 		}
 	}
 
@@ -367,6 +398,14 @@ class InformationPaneGuiAcceptanceTest {
 		return (JButton) named(frame, "informationPane." + key);
 	}
 
+	private static void assertWholeCaptions(DocumentFrame frame) {
+		for (String key : new String[] { "apply", "discard", "close" }) {
+			JButton button = button(frame, key);
+			assertTrue(onEdt(() -> button.getWidth() >= button.getPreferredSize().width),
+				"the pane must show the whole caption: " + button.getText());
+		}
+	}
+
 	private static Component named(DocumentFrame frame, String name) {
 		return onEdt(() -> UiComponentWalker.flatten(frame).stream().filter(c -> name.equals(c.getName())).findFirst().orElse(null));
 	}
@@ -442,7 +481,9 @@ class InformationPaneGuiAcceptanceTest {
 
 	private static JDialog awaitPrompt(String message) throws Exception {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> dialog(InformationPane.text("title")) != null), message);
-		return onEdt(() -> dialog(InformationPane.text("title")));
+		JDialog prompt = onEdt(() -> dialog(InformationPane.text("title")));
+		GuiAcceptanceSupport.await(() -> onEdt(prompt::isFocused), "the question did not get the keyboard");
+		return prompt;
 	}
 
 	private static JDialog dialog(String title) {
