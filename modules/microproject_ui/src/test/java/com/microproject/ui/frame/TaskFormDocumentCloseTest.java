@@ -9,10 +9,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -60,10 +65,15 @@ class TaskFormDocumentCloseTest {
 		final List<Object> questions = new CopyOnWriteArrayList<>();
 		final List<Object> warnings = new CopyOnWriteArrayList<>();
 		volatile int answer = Alert.CANCEL_OPTION;
+		/** Answers for the next questions; after them {@link #answer} counts again. */
+		final Deque<Integer> nextAnswers = new ArrayDeque<>();
 		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
-		@Override public int confirm(Object message) { questions.add(message); return answer; }
+		@Override public int confirm(Object message) {
+			questions.add(message);
+			return nextAnswers.isEmpty() ? answer : nextAnswers.removeFirst();
+		}
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
@@ -239,6 +249,51 @@ class TaskFormDocumentCloseTest {
 			await(() -> manager.getFrameForProject(fx.project) == null, "the replaced document to close");
 			assertEquals("Before", fx.task(0).getName());
 		}
+	}
+
+	/** Issue #3525: "Cancel" at the save prompt of the open document calls the whole replacement off. */
+	@Test
+	void cancellingTheSavePromptOfTheOpenDocumentDoesNotOpenAnotherOneOfItsName() throws Exception {
+		try (var fx = openDocument()) {
+			var factory = ProjectFactory.getInstance();
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.task(0).setName("Unsaved");
+				fx.project.setGroupDirty(true);
+				var newPlan = new CreateOptions();
+				newPlan.setName("Plan");
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION));
+				assertNull(factory.createProject(newPlan), "a new project of that name must not appear");
+				assertEquals(2, alerts.questions.size(), "the replacement and the unsaved changes");
+
+				Project opened = project("Plan");
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION));
+				assertFalse(factory.addProject(opened, false, true), "an opened file must not appear either");
+				assertEquals(4, alerts.questions.size());
+			});
+			await(() -> !fx.manager.getJobQueue().hasExecutingJobs(), "queued work");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertOpen(fx.manager, fx.project);
+				assertFalse(factory.hasPendingClose(fx.project));
+				assertTrue(fx.project.needsSaving());
+				assertEquals("Unsaved", fx.task(0).getName());
+
+				assertTrue(factory.addProject(project("Another plan"), false, true), "other files still open");
+			});
+			assertEquals(List.of(), alerts.warnings);
+		}
+	}
+
+	/** The portfolio and the windows hold exactly these documents. Projects compare by name, so this compares identities. */
+	private static void assertOpen(GraphicManager manager, Project... expected) {
+		Set<Project> projects = Collections.newSetFromMap(new IdentityHashMap<>());
+		projects.addAll(List.of(expected));
+		Set<Project> registered = Collections.newSetFromMap(new IdentityHashMap<>());
+		ProjectFactory.getInstance().getPortfolio().forProjects(registered::add);
+		Set<Project> shown = Collections.newSetFromMap(new IdentityHashMap<>());
+		manager.getOpenDocumentFrames().forEach(frame -> shown.add(frame.getProject()));
+		assertEquals(projects, registered, "registered documents");
+		assertEquals(projects, shown, "document windows");
 	}
 
 	private static Project project(String name) {

@@ -96,7 +96,7 @@ final class StandaloneMpoChooserReplacementTest {
 	private static final int LOG_TAIL_BYTES = 32_768;
 
 	private enum Scenario {
-		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DECLINE_LAUNCH, DISMISS, CANCEL_CLOSE, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
+		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DECLINE_LAUNCH, DISMISS, CANCEL_CLOSE, CANCEL_CLOSE_LAUNCH, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
 		VISIBLE_GANTT_ESCAPE, DOCUMENT_ESCAPE_OWNER, BOTTOM_USAGE_EDITOR, BOTTOM_TIME_EDITOR,
 		DISPOSED_ESCAPE_MANAGER
 	}
@@ -210,6 +210,7 @@ final class StandaloneMpoChooserReplacementTest {
 				case DECLINE_LAUNCH -> test.exerciseRefusedReplacement(Alert.NO_OPTION, true);
 				case DISMISS -> test.exerciseRefusedReplacement(Alert.CLOSED_OPTION, false);
 				case CANCEL_CLOSE -> test.exerciseRefusedReplacement(Alert.YES_OPTION, false);
+				case CANCEL_CLOSE_LAUNCH -> test.exerciseRefusedReplacement(Alert.YES_OPTION, true);
 				case ACCEPT -> test.exerciseAcceptedReplacement();
 				case CACHED_FILE -> test.exerciseReentrantOccupancy(true);
 				case CACHED_SIDECAR -> test.exerciseReentrantOccupancy(false);
@@ -756,6 +757,12 @@ final class StandaloneMpoChooserReplacementTest {
 	@Test
 	void declinedReplacementOfADroppedFileDoesNotShowIt() throws Exception {
 		runInOwnJvm(Scenario.DECLINE_LAUNCH);
+	}
+
+	/** Issue #3525: "Cancel" at the save prompt has the same result for a dropped or launched file as for File/Open. */
+	@Test
+	void cancellingTheSavePromptForADroppedFileDoesNotShowIt() throws Exception {
+		runInOwnJvm(Scenario.CANCEL_CLOSE_LAUNCH);
 	}
 
 	private void exerciseRefusedReplacement(int answer, boolean launchQueue) throws Exception {
