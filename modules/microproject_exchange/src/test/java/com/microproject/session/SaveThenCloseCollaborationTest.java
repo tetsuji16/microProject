@@ -524,23 +524,229 @@ class SaveThenCloseCollaborationTest {
 		}
 	}
 
+	/** Issue #3580: saving a master writes the master and the changed, writable linked projects only. */
+	@ParameterizedTest
+	@CsvSource({"false", "true"})
+	void savingAMasterLeavesUnchangedAndReadOnlyChildFilesAsTheyAre(boolean saveAs) throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project unchanged = openedChild(factory, "unchanged", "Unchanged", 42401L);
+			Project readOnly = openedChild(factory, "readonly", "Read only", 42402L);
+			Project readOnlyChanged = openedChild(factory, "readonly-changed", "Read only changed", 42403L);
+			Project changed = openedChild(factory, "changed", "Changed", 42404L);
+			Project annotated = openedChild(factory, "annotated", "Annotated", 42405L);
+			Project readOnlyAnnotated = openedChild(factory, "readonly-annotated", "Read only annotation", 42406L);
+			readOnly.setReadOnly(true);
+			readOnlyChanged.setReadOnly(true);
+			readOnlyAnnotated.setReadOnly(true);
+			Project master = namedLocalProject("Master");
+			Path masterFile = folder.resolve("master.mpo");
+			master.setFileName(masterFile.toString());
+			factory.addProject(master, false, false);
+			List<Project> children = List.of(unchanged, readOnly, readOnlyChanged, changed, annotated, readOnlyAnnotated);
+			for (Project child : children)
+				attach(factory, master, child);
+			save(master, masterFile);
+			var oldTime = java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-04-06T00:00:00Z"));
+			java.util.Map<Project, byte[]> bytes = new java.util.IdentityHashMap<>();
+			java.util.Map<Project, java.nio.file.attribute.FileTime> times = new java.util.IdentityHashMap<>();
+			for (Project child : children) {
+				child.markSaved();
+				Path file = Path.of(child.getFileName());
+				Files.setLastModifiedTime(file, oldTime);
+				bytes.put(child, Files.readAllBytes(file));
+				times.put(child, Files.getLastModifiedTime(file));
+			}
+			for (Project child : List.of(readOnlyChanged, changed)) {
+				child.getTasks().getFirst().setName("Changed " + child.getName());
+				child.setGroupDirty(true);
+			}
+			annotated.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+			readOnlyAnnotated.chooseGanttAnnotation(Project.GanttAnnotation.HIDDEN);
+			assertFalse(readOnlyAnnotated.needsSaving(), "view-only choice is not a dirty task edit");
+			assertTrue(readOnlyAnnotated.getGanttAnnotationState().pending());
+
+			List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+			Environment.setClientSide(true);
+			Environment.setBatchMode(false);
+			Alert.setPresenter(new AnsweringYes(new AtomicInteger(), warnings));
+			// An excluded linked file is still an owned file. Saving the master to
+			// an alias of that path must not replace either document.
+			Path childFile = Path.of(readOnly.getFileName());
+			SaveOptions collision = new SaveOptions();
+			collision.setLocal(true);
+			collision.setSaveAs(true);
+			LocalSession.configureUserSaveTarget(collision, childFile.getParent().resolve(".").resolve(childFile.getFileName()).toString());
+			assertNull(factory.getSaveProjectJob(master, collision));
+			EventQueue.invokeAndWait(() -> { });
+			assertEquals(List.of(Messages.format("Message.saveTargetOpenInAnotherWindow", childFile.getFileName())), warnings);
+			assertArrayEquals(bytes.get(readOnly), Files.readAllBytes(childFile));
+			assertEquals(times.get(readOnly), Files.getLastModifiedTime(childFile));
+			warnings.clear();
+			Path target = saveAs ? folder.resolve("master-copy.mpo") : masterFile;
+			var options = new SaveOptions();
+			options.setLocal(true);
+			options.setSaveAs(saveAs);
+			LocalSession.configureUserSaveTarget(options, target.toString());
+			Job job = factory.getSaveProjectJob(master, options);
+			CountDownLatch completed = new CountDownLatch(1);
+			job.addCompletionRunnable(completed::countDown);
+			SessionFactory.getInstance().getLocalSession().schedule(job);
+			assertTrue(completed.await(30, TimeUnit.SECONDS), "the save did not finish");
+			assertNull(job.getFailureException());
+			EventQueue.invokeAndWait(() -> { }); // flush completion callbacks posted to Swing
+
+			assertTrue(Files.size(target) > 0);
+			// Save As keeps writing the unchanged writable projects; only an ordinary save leaves them out.
+			List<Project> untouched = saveAs ? List.of(readOnly, readOnlyChanged, readOnlyAnnotated)
+				: List.of(unchanged, readOnly, readOnlyChanged, readOnlyAnnotated);
+			for (Project child : untouched) {
+				Path file = Path.of(child.getFileName());
+				assertArrayEquals(bytes.get(child), Files.readAllBytes(file), child.getName());
+				assertEquals(times.get(child), Files.getLastModifiedTime(file), child.getName());
+			}
+			assertEquals(List.of("Changed Changed"), taskNames(Path.of(changed.getFileName())));
+			assertFalse(changed.needsSaving());
+			assertFalse(annotated.getGanttAnnotationState().pending(), "the view choice of a child is saved");
+			assertTrue(readOnlyChanged.needsSaving(), "its changes are still unsaved");
+			assertTrue(readOnlyAnnotated.getGanttAnnotationState().pending(), "read-only view choice remains pending");
+			try (var in = Files.newInputStream(Path.of(annotated.getFileName()))) {
+				assertEquals(Project.GanttAnnotation.HIDDEN, new com.microproject.exchange.MpoFileImporter()
+					.loadProject(in).getGanttAnnotationState().current());
+			}
+			if (saveAs)
+				assertNotEquals(times.get(unchanged), Files.getLastModifiedTime(Path.of(unchanged.getFileName())),
+					"Save As retains the existing writable child write policy");
+			assertEquals(List.of(Messages.format("Message.linkedNotSavedReadOnly",
+				readOnlyChanged.getName() + ", " + readOnlyAnnotated.getName())), warnings);
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	/** A read-only insertion of an independently writable child is not a save delegation. */
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"direct", "transitive", "empty-transitive", "alternate"})
+	void savingAMasterRespectsReadOnlyLinkPaths(String route) throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project parent = openedChild(factory, "parent", "Parent", 42501L, !route.equals("empty-transitive"));
+			Project target = route.equals("direct") ? parent : openedChild(factory, "parent/target", "Target", 42502L);
+			if (target != parent) attachWithMode(factory, parent, target, false);
+			Project master = namedLocalProject("Master");
+			Path masterFile = folder.resolve("master.mpo");
+			master.setFileName(masterFile.toString());
+			factory.addProject(master, false, false);
+			DefaultSubProj readOnly = attachWithMode(factory, master, parent, true);
+			assertTrue(readOnly.isSubprojectReadOnly());
+			assertSame(parent, readOnly.getSubproject());
+			assertFalse(parent.isReadOnly(), "the independently open document stays writable");
+			if (route.equals("alternate")) {
+				DefaultSubProj alternate = attachWithMode(factory, master, target, false);
+				assertFalse(alternate.isSubprojectReadOnly());
+				assertSame(target, alternate.getSubproject());
+			}
+			save(master, masterFile);
+			parent.markSaved();
+			target.markSaved();
+			Path targetFile = Path.of(target.getFileName());
+			Files.setLastModifiedTime(targetFile, java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2020-04-06T00:00:00Z")));
+			var oldTime = Files.getLastModifiedTime(targetFile);
+			byte[] oldBytes = Files.readAllBytes(targetFile);
+			target.getTasks().getFirst().setName("Independent edit");
+			target.setGroupDirty(true);
+			assertTrue(target.needsSaving());
+			assertFalse(target.isReadOnly(), "the edit belongs to the independently writable document");
+
+			List<Object> warnings = new java.util.concurrent.CopyOnWriteArrayList<>();
+			Environment.setClientSide(true);
+			Environment.setBatchMode(false);
+			Alert.setPresenter(new AnsweringYes(new AtomicInteger(), warnings));
+			runOrdinarySave(factory, master, masterFile);
+			if (route.equals("alternate")) {
+				assertEquals(List.of("Independent edit"), taskNames(targetFile));
+				assertFalse(target.needsSaving(), "a writable path to the same document is sufficient");
+				assertEquals(List.of(), warnings);
+			} else {
+				assertArrayEquals(oldBytes, Files.readAllBytes(targetFile), "read-only link must not delegate writing");
+				assertEquals(oldTime, Files.getLastModifiedTime(targetFile));
+				assertTrue(target.needsSaving());
+				assertEquals(List.of(Messages.format("Message.linkedNotSavedReadOnlyReference", target.getName())), warnings);
+				warnings.clear();
+				byte[] savedMaster = Files.readAllBytes(masterFile);
+				assertNull(factory.getRemoveProjectJob(master, true, true, false),
+					"close cannot write a dirty child through a read-only reference");
+				EventQueue.invokeAndWait(() -> { });
+				assertArrayEquals(savedMaster, Files.readAllBytes(masterFile));
+				assertArrayEquals(oldBytes, Files.readAllBytes(targetFile));
+				assertEquals(oldTime, Files.getLastModifiedTime(targetFile));
+				assertTrue(target.needsSaving());
+				assertEquals(List.of(Messages.format("Message.linkedNotSavedReadOnlyReference", target.getName())), warnings);
+				warnings.clear();
+				// Saving this document itself is still a valid explicit choice.
+				runOrdinarySave(factory, target, targetFile);
+				assertEquals(List.of("Independent edit"), taskNames(targetFile));
+				assertFalse(target.needsSaving());
+				assertEquals(List.of(), warnings);
+			}
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	private static void runOrdinarySave(ProjectFactory factory, Project project, Path target) throws Exception {
+		SaveOptions options = new SaveOptions();
+		options.setLocal(true);
+		LocalSession.configureUserSaveTarget(options, target.toString());
+		Job job = factory.getSaveProjectJob(project, options);
+		assertNotNull(job, "explicit save must create a job");
+		CountDownLatch completed = new CountDownLatch(1);
+		job.addCompletionRunnable(completed::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(job);
+		assertTrue(completed.await(30, TimeUnit.SECONDS), "the save did not finish");
+		assertNull(job.getFailureException());
+		var queue = SessionFactory.getInstance().getLocalSession().getJobQueue();
+		long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+		while (queue.hasExecutingJobs() && System.nanoTime() < until) Thread.sleep(20);
+		assertFalse(queue.hasExecutingJobs(), "job completion did not drain the queue");
+		EventQueue.invokeAndWait(() -> { });
+	}
+
+	private static DefaultSubProj attachWithMode(ProjectFactory factory, Project master, Project child, boolean readOnly) {
+		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setSubprojectFile(child.getFileName());
+		reference.setSubprojectReadOnly(readOnly);
+		Node node = NodeFactory.getInstance().createNode(reference);
+		master.addToDefaultOutline(null, node);
+		assertSame(child, factory.openSubproject(master, node, false));
+		assertSame(child, reference.getSubproject());
+		return reference;
+	}
+
 	private Project openedChild(ProjectFactory factory, String folderName, String name, long id) throws Exception {
+		return openedChild(factory, folderName, name, id, true);
+	}
+
+	private Project openedChild(ProjectFactory factory, String folderName, String name, long id, boolean withTask) throws Exception {
 		Project child = namedLocalProject(name);
 		child.setUniqueId(id); // a reference refuses the negative ids that a fixture can get after an import
 		child.initialize(false, false);
-		child.createScriptedTask().setName(folderName);
+		if (withTask) child.createScriptedTask().setName(folderName);
 		save(child, Files.createDirectory(folder.resolve(folderName)).resolve(name + ".mpo"));
 		factory.addProject(child, false, false);
 		return child;
 	}
 
 	private static void attach(ProjectFactory factory, Project master, Project child) {
-		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
-		reference.setSubprojectFile(child.getFileName());
-		Node node = NodeFactory.getInstance().createNode(reference);
-		master.addToDefaultOutline(null, node);
-		assertSame(child, factory.openSubproject(master, node, false));
-		assertSame(child, reference.getSubproject());
+		attachWithMode(factory, master, child, false);
 	}
 
 	private static List<String> taskNames(Path file) throws Exception {
