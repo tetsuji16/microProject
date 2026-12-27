@@ -818,7 +818,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	private AssignmentFieldFunctor work(SelectFrom clause, Object type) {
 		ContourBucketIntervalGenerator contour = contourGeneratorInstance(type);
-		double overtimeUnits = detail.hasImportedTimephasedWork() && type != WORK ? 0.0D : detail.calcOvertimeUnits();
+		// An imported actual or remaining profile holds regular work, so overtime is spread over its periods too (#3360).
+		double overtimeUnits = detail.calcOvertimeUnits();
 		WorkFunctor workF = WorkFunctor.getInstance(this, contour.getWorkCalendar(), contour, overtimeUnits);
 		clause.select(workF).from(contour);
 		return workF;
@@ -1663,14 +1664,75 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			return NO_VALUE_LONG;
 		if (!isLabor())
 			return 0;
+		return (long) actualWorkFunctor(start, end).getValue();
+	}
+
+	private WorkFunctor actualWorkFunctor(long start, long end) {
 		Query query = Query.getInstance();
 		long queryStart = Math.max(start, detail.getStart());
 		long queryEnd = Math.min(end, detail.hasImportedTimephasedWork() ? detail.getFinish() : getStop());
 		SelectFrom clause = SelectFrom.getInstance().whereInRange(queryStart, queryEnd);
+		WorkFunctor functor = (WorkFunctor) work(clause, ACTUAL_WORK);
 		query.selectFrom(clause)
-			.action(work(clause, ACTUAL_WORK))
+			.action(functor)
 			.execute();
-		return (long) ((DoubleValue)query.getActionVisitor()).getValue();
+		return functor;
+	}
+
+	private WorkFunctor remainingWorkFunctor(long start, long end) {
+		Query query = Query.getInstance();
+		long queryStart = Math.max(start, detail.hasImportedTimephasedWork() ? detail.getStart() : detail.getStop());
+		SelectFrom clause = SelectFrom.getInstance().whereInRange(queryStart, Math.min(end, getEnd()));
+		WorkFunctor functor = (WorkFunctor) work(clause, REMAINING_WORK);
+		query.selectFrom(clause)
+			.action(functor)
+			.execute();
+		return functor;
+	}
+
+	/** Remaining work between the two dates without the overtime (#3360). */
+	public long regularRemainingWork(long start, long end) {
+		return isLabor() ? regular(remainingWorkFunctor(start, end)) : 0;
+	}
+
+	/** Work between the two dates without the overtime, which the contour alone describes (#3360). */
+	public long regularWork(long start, long end) {
+		Query query = Query.getInstance();
+		SelectFrom clause = SelectFrom.getInstance().whereInRange(start, end);
+		WorkFunctor functor = (WorkFunctor) work(clause, WORK);
+		query.selectFrom(clause)
+			.action(functor)
+			.execute();
+		return regular(functor);
+	}
+
+	/** Work done between the two dates without the overtime (#3360). */
+	public long regularActualWork(long start, long end) {
+		if (!isLabor())
+			return 0;
+		WorkFunctor functor = actualWorkFunctor(start, end);
+		return regular(functor);
+	}
+
+	/** Truncates like the total does when there is no overtime, and otherwise removes the float error. */
+	private static long regular(WorkFunctor functor) {
+		return functor.getOvertimeValue() == 0D ? (long) functor.getValue()
+			: Math.round(functor.getValue() - functor.getOvertimeValue());
+	}
+
+	/** The part of the actual work that is overtime, spread over the working time like the overtime itself. */
+	public long getActualOvertimeWork() {
+		if (!isLabor() || !hasOvertimeWork())
+			return 0L;
+		return Math.round(actualWorkFunctor(FieldContext.start(null), FieldContext.end(null)).getOvertimeValue());
+	}
+
+	public double getOvertimeCost() {
+		return cost(FieldContext.start(null), FieldContext.end(null), true);
+	}
+
+	public double getActualOvertimeCost() {
+		return actualCost(FieldContext.start(null), FieldContext.end(null), true);
 	}
 
 	public long remainingWork(long start, long end) {
@@ -1681,13 +1743,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			return NO_VALUE_LONG;
 		if (!isLabor())
 			return 0;
-		Query query = Query.getInstance();
-		long queryStart = Math.max(start, detail.hasImportedTimephasedWork() ? detail.getStart() : detail.getStop());
-		SelectFrom clause = SelectFrom.getInstance().whereInRange(queryStart, Math.min(end, getEnd()));
-		query.selectFrom(clause)
-			.action(work(clause, REMAINING_WORK))
-			.execute();
-		return (long) ((DoubleValue)query.getActionVisitor()).getValue();
+		return (long) remainingWorkFunctor(start, end).getValue();
 	}
 
 	public double baselineCost(long start, long end) {

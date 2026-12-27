@@ -32,7 +32,6 @@ import java.util.Map;
 import org.mpxj.Duration;
 import org.mpxj.AssignmentField;
 import org.mpxj.TimephasedWork;
-import com.microproject.field.FieldContext;
 import com.microproject.core.time.TimeUtil;
 import com.microproject.exchange.mpxj.MpxjApi;
 import com.microproject.model.assignment.Assignment;
@@ -46,7 +45,6 @@ import com.microproject.model.resource.EnterpriseResource;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.task.Task;
-import com.microproject.model.time.ImmutableInterval;
 
 /**
  * Converts an MPXJ ResourceAssignment into a microproject Assignment.
@@ -88,26 +86,30 @@ public class MpxAssignmentConverter {
 		long sourceRemainingWork = rawWork != null && rawWork.remainingWork() != null
 				? rawWork.remainingWork().longValue() : hasSourceRemainingWork ? toLong(mpxAssignment.getRemainingWork(), state)
 				: Math.max(0L, sourceWork - sourceActualWork);
-		// The domain adds overtime to its regular contour. MPP totals already include it.
-		long overtime = snapshotId == 0 && mpxAssignment.getParentFile().getProjectProperties().getMppFileType() != null
-			? toLong(mpxAssignment.getOvertimeWork(), state) : 0;
+		// The domain adds overtime to its regular contour. The totals of MPP and MSPDI already include it.
+		long overtime = snapshotId == 0 ? toLong(mpxAssignment.getOvertimeWork(), state) : 0;
 		long actualOvertime = overtime == 0 ? 0 : toLong(mpxAssignment.getActualOvertimeWork(), state);
 		if (!overtimeFitsTotals(overtime, actualOvertime, sourceWork, sourceActualWork, sourceRemainingWork)) {
 			// Contradictory overtime must not stop the file from opening: keep its total work.
-			state.addImportWarning("Ignored inconsistent MPP overtime of assignment " + mpxAssignment.getUniqueID());
+			state.addIgnoredOvertime(task.getName() + " (" + resource.getName() + ")");
+			overtime = 0;
+		} else if (overtime != 0 && overtime >= sourceWork) {
+			// The model spreads overtime over the regular work, so work that is all overtime stays regular work.
+			state.addOvertimeNotKept(assignment);
 			overtime = 0;
 		}
 		if (overtime != 0) {
 			sourceWork -= overtime;
-			sourceActualWork -= actualOvertime;
-			sourceRemainingWork -= overtime - actualOvertime;
+			sourceActualWork = Math.max(0L, sourceActualWork - actualOvertime);
+			sourceRemainingWork = Math.max(0L, sourceRemainingWork - (overtime - actualOvertime));
 		}
 		// More actual work than work raises the work, as an edit does; setting it on the smaller work would
 		// discard the progress (#3299). Timephased contours are checked against their own rows instead.
 		if (!customWorkContour && sourceActualWork > sourceWork)
 			sourceWork = Math.addExact(sourceActualWork, sourceRemainingWork);
 		CustomWorkPlan customWorkPlan = customWorkContour
-				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork, state) : null;
+				? customWorkPlan(mpxAssignment, sourceWork, sourceActualWork, sourceRemainingWork, rawWork,
+					overtime - actualOvertime, actualOvertime, assignment, state) : null;
 		// The plan has checked that its actual and remaining rows add up to Work exactly.
 		if (customWorkPlan != null) sourceRemainingWork = sourceWork - sourceActualWork;
 		assignment.setTaskAndResource(task, resource);
@@ -344,11 +346,22 @@ public class MpxAssignmentConverter {
 	 */
 	private CustomWorkPlan customWorkPlan(org.mpxj.ResourceAssignment source, long sourceWork,
 			long sourceActualWork, long sourceRemainingWork, MpxImportState.RawMspdiAssignmentWork rawWork,
-			MpxImportState state) {
+			long remainingOvertime, long actualOvertime, Assignment target, MpxImportState state) {
 		List<WorkInterval> actual = rawWork == null ? readIntervals(source.getRawTimephasedActualRegularWork(), state)
 				: readRawIntervals(rawWork, 2);
 		List<WorkInterval> remaining = rawWork == null ? readIntervals(source.getRawTimephasedRemainingRegularWork(), state)
 				: readRawIntervals(rawWork, 1);
+		if (actualOvertime != 0L || remainingOvertime != 0L) {
+			// Another program may write rows of the whole work; the profile holds the regular work only.
+			List<WorkInterval> regularActual = withoutOvertime(actual, sourceActualWork, actualOvertime,
+				rawWork == null ? List.of() : readRawIntervals(rawWork, 3));
+			List<WorkInterval> regularRemaining = withoutOvertime(remaining, sourceRemainingWork, remainingOvertime,
+				List.of());
+			if (regularActual != actual || regularRemaining != remaining)
+				state.addOvertimeNotKept(target);
+			actual = regularActual;
+			remaining = regularRemaining;
+		}
 		long actualTotal = sumWork(actual);
 		long remainingTotal = sumWork(remaining);
 		// The model truncates RemainingWork to a whole millisecond on its own, so the stated value can be
@@ -370,6 +383,46 @@ public class MpxAssignmentConverter {
 					+ assignmentStart + ".." + assignmentFinish);
 		}
 		return new CustomWorkPlan(assignmentStart, assignmentFinish, actual, remaining);
+	}
+
+	/**
+	 * Rows that hold the regular work are returned as they are. Rows that also hold the overtime lose it: by the
+	 * rows of actual overtime where those account for it, and otherwise in proportion.
+	 */
+	private List<WorkInterval> withoutOvertime(List<WorkInterval> rows, long regular, long overtime,
+			List<WorkInterval> overtimeRows) {
+		long total = sumWork(rows);
+		if (overtime == 0L || withinRoundingTolerance(total, regular)
+				|| !withinRoundingTolerance(total, Math.addExact(regular, overtime)))
+			return rows;
+		List<WorkInterval> result = new ArrayList<>(rows.size());
+		for (WorkInterval row : rows) {
+			long inRow = 0L;
+			for (WorkInterval extra : overtimeRows)
+				if (extra.start() >= row.start() && extra.end() <= row.end())
+					inRow += extra.work();
+			if (inRow <= row.work())
+				result.add(new WorkInterval(row.start(), row.end(), row.work() - inRow));
+		}
+		if (result.size() == rows.size() && sumWork(result) == regular)
+			return result;
+		result.clear();
+		long before = 0L, shared = 0L, cumulative = 0L;
+		for (WorkInterval row : rows) {
+			cumulative += row.work();
+			// Shares of the running total add up to the regular work without a rounding remainder.
+			shared = Math.round((double) cumulative / total * regular);
+			result.add(new WorkInterval(row.start(), row.end(), shared - before));
+			before = shared;
+		}
+		return result;
+	}
+
+	/** Whether the finished assignment holds other work or actual overtime than the file states. */
+	public boolean overtimeChanged(org.mpxj.ResourceAssignment source, Assignment target, MpxImportState state) {
+		return target.hasOvertimeWork()
+			&& (Math.abs(target.getActualOvertimeWork() - toLong(source.getActualOvertimeWork(), state)) > 60_000L
+				|| Math.abs(target.getWork(null) - toLong(source.getWork(), state)) > 60_000L);
 	}
 
 	private List<WorkInterval> readRawIntervals(MpxImportState.RawMspdiAssignmentWork rawWork, int type) {
@@ -487,9 +540,10 @@ public class MpxAssignmentConverter {
 
 	private void validateAppliedCustomWorkPlan(Assignment target, CustomWorkPlan plan, List<WorkSegment> segments,
 			long sourceWork, long sourceActualWork, long sourceRemainingWork) {
-		long work = target.getWork(null);
-		long actual = target.getActualWork(null);
-		long remaining = target.getRemainingWork();
+		// The source rows are regular work; the check can run after the overtime has been set.
+		long work = target.regularWork(target.getStart(), target.getEnd());
+		long actual = target.regularActualWork(target.getStart(), target.getEnd());
+		long remaining = target.hasOvertimeWork() ? work - actual : target.getRemainingWork();
 		if (work != sourceWork || actual != sourceActualWork
 				|| !withinRoundingTolerance(remaining, sourceRemainingWork)) {
 			throw new IllegalArgumentException("Custom MSPDI work intervals do not preserve assignment totals: "
@@ -501,10 +555,8 @@ public class MpxAssignmentConverter {
 				+ ", contour=" + target.getWorkContour().getContourBuckets());
 		}
 		for (WorkSegment segment : segments) {
-			FieldContext interval = new FieldContext();
-			interval.setInterval(new ImmutableInterval(segment.start(), segment.end()));
-			long segmentActual = target.getActualWork(interval);
-			long segmentRemaining = target.getRemainingWork(interval);
+			long segmentActual = target.regularActualWork(segment.start(), segment.end());
+			long segmentRemaining = target.regularRemainingWork(segment.start(), segment.end());
 			if (!withinRoundingTolerance(segmentActual, segment.actualWork())
 					|| !withinRoundingTolerance(segmentRemaining, segment.remainingWork())) {
 				throw new IllegalArgumentException("Custom MSPDI work interval cannot be represented by the assignment profile "
@@ -762,7 +814,10 @@ public class MpxAssignmentConverter {
 
 	/** Whether overtime can be separated from the totals that include it. */
 	static boolean overtimeFitsTotals(long overtime, long actualOvertime, long work, long actualWork, long remainingWork) {
-		return overtime == 0 || overtime > 0 && actualOvertime >= 0 && actualOvertime <= overtime
-			&& actualOvertime <= actualWork && overtime - actualOvertime <= remainingWork && overtime <= work;
+		// Files state minutes, so parts that were rounded on their own can be up to a minute apart.
+		long slack = 60_000L;
+		return overtime == 0 || overtime > 0 && actualOvertime >= 0 && actualOvertime <= overtime + slack
+			&& actualOvertime <= actualWork + slack && overtime - actualOvertime <= remainingWork + slack
+			&& overtime <= work + slack;
 	}
 }
