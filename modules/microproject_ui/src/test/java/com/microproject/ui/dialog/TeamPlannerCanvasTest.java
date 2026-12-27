@@ -183,6 +183,51 @@ class TeamPlannerCanvasTest {
 		});
 	}
 
+	/** Issue #3594: the planner must not show real names while the privacy display is on. */
+	@Test
+	void privacyDisplayMasksBarsResourceColumnAndTooltipsAndRestoresThem() throws Exception {
+		Fixture fixture = fixture();
+		var resource = (ResourceImpl) fixture.project.getResourcePool().getResourceList().get(0);
+		fixture.project.recalculate();
+		assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project));
+		try {
+			assertPlannerNames(fixture, "Task 01", "Resource 01", "Project 01",
+				"Planned work", "Engineer", "team-planner-canvas");
+		} finally {
+			com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project);
+		}
+		assertPlannerNames(fixture, "Planned work", "Engineer", "team-planner-canvas",
+			"Task 01", resource.getName() + " 01", "Project 01");
+	}
+
+	private static void assertPlannerNames(Fixture fixture, String task, String resource, String project,
+			String... hidden) throws Exception {
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
+		Point bar = findBar(canvas, task);
+		assertNotNull(bar, "the bar tooltip names " + task);
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
+			canvas.setSize(canvas.getPreferredSize());
+			paint(canvas);
+			assertEquals(task, canvas.names().values().stream().map(name -> String.join(" ", name.lines()))
+				.findFirst().orElseThrow());
+			TeamPlannerDialogBox.TeamPlannerRowHeader header = new TeamPlannerDialogBox.TeamPlannerRowHeader(canvas);
+			// A header without a width shortens every name, so the tooltip gives the whole one.
+			String headerTip = header.getToolTipText(new MouseEvent(header, MouseEvent.MOUSE_MOVED, 0L, 0, 5,
+				canvas.rowTop(1) + 5, 0, false));
+			assertTrue(headerTip.contains(resource), headerTip);
+			canvas.getActionMap().get("DOWN").actionPerformed(null);
+			String readout = canvas.getAccessibleContext().getAccessibleDescription();
+			assertTrue(readout.contains(resource), readout);
+			Point heat = new Point(5, canvas.getHeight() - 8);
+			String cell = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, heat));
+			assertTrue(cell.contains(resource), cell);
+		});
+		String tooltip = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, findBar(canvas, task)));
+		assertTrue(tooltip.contains(project), tooltip);
+		for (String name : hidden) assertFalse(tooltip.contains(name), tooltip);
+	}
+
 	private static BufferedImage image(TeamPlannerDialogBox.TeamPlannerCanvas canvas) {
 		BufferedImage image = new BufferedImage(canvas.getWidth(), canvas.getHeight(), BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();

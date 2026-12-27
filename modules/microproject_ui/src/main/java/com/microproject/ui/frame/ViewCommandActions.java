@@ -119,6 +119,8 @@ final class ViewCommandActions {
 				frame.getEmbeddedCalendarDialog().repaint();
 			}
 			if (frame.getTimelineView() != null) frame.getTimelineView().repaint();
+			if (frame.getEmbeddedTeamPlannerDialog() != null) frame.getEmbeddedTeamPlannerDialog().settingsChanged();
+			frame.refreshTaskDiagnostics();
 			frame.setTabTitle(masked ? "Project (Masked)" : frame.getProject().getName());
 		}
 	}

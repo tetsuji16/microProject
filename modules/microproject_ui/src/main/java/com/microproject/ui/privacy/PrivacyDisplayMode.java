@@ -42,6 +42,16 @@ public final class PrivacyDisplayMode {
 		return state == null ? task.getName() : state.taskNames.getOrDefault(task.getUniqueId(), "Task " + task.getUniqueId());
 	}
 
+	/**
+	 * The name shown for a task in a view of {@code viewed}. A view of a master project also lists tasks that belong
+	 * to subprojects, so the mask follows the document that is on screen rather than the task's own project.
+	 */
+	public static String taskName(Project viewed, Task task) {
+		if (task == null) return null;
+		State state = state(viewed);
+		return state == null ? task.getName() : state.taskNames.getOrDefault(task.getUniqueId(), "Task " + task.getUniqueId());
+	}
+
 	public static String projectName(Project project) {
 		State state = state(project);
 		return state == null ? project == null ? null : project.getName() : "Project 01";

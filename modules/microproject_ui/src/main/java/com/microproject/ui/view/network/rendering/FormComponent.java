@@ -47,6 +47,9 @@ import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormBorders;
 import com.microproject.ui.layout.CellConstraints;
 import com.microproject.ui.layout.FormLayout;
+import com.microproject.model.resource.Resource;
+import com.microproject.model.task.Task;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.theme.ThemeColor;
 import com.microproject.ui.view.ChangeAwareComponent;
 import com.microproject.ui.view.ChangeAwareTextField;
@@ -242,6 +245,8 @@ public class FormComponent extends JPanel{
 			if (value != null)
 				stringValue = FieldConverter.toString(value);
 			Component textComp=fieldComponents.get(fieldId);
+			if (textComp instanceof JLabel)
+				stringValue = shownText(node.getImpl(), fieldId, stringValue);
 			textComp.setFont(FontUtil.withJapaneseFallback(baseFonts.get(fieldId), stringValue));
 			if (textComp instanceof JLabel)
 				((JLabel)textComp).setText(stringValue);
@@ -253,6 +258,15 @@ public class FormComponent extends JPanel{
 	}
 	
 	
+	/** The read-only text of a diagram box, with names replaced while the privacy display is on. */
+	private static String shownText(Object impl, String fieldId, String value) {
+		if (impl instanceof Task task)
+			return PrivacyDisplayMode.annotationText(task, fieldId, value);
+		if (impl instanceof Resource resource && "Field.name".equals(fieldId))
+			return PrivacyDisplayMode.resourceName(resource);
+		return value;
+	}
+
 	public List<FieldChange> getChange(){
 		ArrayList<FieldChange> change = new ArrayList<>();
 		for (String fieldId : fieldComponents.keySet()){

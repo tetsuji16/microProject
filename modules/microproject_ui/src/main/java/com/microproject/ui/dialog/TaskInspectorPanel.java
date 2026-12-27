@@ -39,6 +39,7 @@ import com.microproject.datatype.DurationFormat;
 import com.microproject.model.task.ScheduleDiagnosticsService;
 import com.microproject.model.task.Task;
 import com.microproject.i18n.Messages;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.ui.util.WorkingHoursDisplay;
 
@@ -88,8 +89,8 @@ public final class TaskInspectorPanel extends JPanel {
 			content.repaint();
 			return;
 		}
-		title.setText(selected.getName());
-		title.setToolTipText(selected.getName());
+		title.setText(shownName(selected, selected));
+		title.setToolTipText(shownName(selected, selected));
 		section(Messages.getString("TaskInspector.TaskDates"), date(selected.getStart()) + " – " + date(selected.getEnd()));
 		section(Messages.getString("TaskInspector.ActualStartAssignments"), format("TaskInspector.ActualStartValue", date(selected.getActualStart())) + assignmentSummary(selected));
 		section(Messages.getString("TaskInspector.LevelingDelay"), selected.getLevelingDelay() == 0
@@ -135,7 +136,7 @@ public final class TaskInspectorPanel extends JPanel {
 		StringBuilder value = new StringBuilder("\n").append(Messages.getString("TaskInspector.Assignments")).append(':');
 		for (var association : normal.getAssignments()) {
 			if (association instanceof Assignment assignment)
-				value.append("\n• ").append(assignment.getResourceName()).append(" — ")
+				value.append("\n• ").append(PrivacyDisplayMode.resourceNames(selected.getProject(), assignment.getResourceName())).append(" — ")
 					.append(format("TaskInspector.AssignmentActualStart", date(assignment.getActualStart())));
 		}
 		return value.toString();
@@ -148,11 +149,12 @@ public final class TaskInspectorPanel extends JPanel {
 			Dependency dependency = (Dependency) value;
 			Task predecessor = (Task) dependency.getPredecessor();
 			String identity = isAmbiguous(selected, predecessor) ? identity(selected, predecessor) : null;
-			String shown = identity == null ? predecessor.getName() : predecessor.getName() + " (" + identity + ")";
+			String name = shownName(selected, predecessor);
+			String shown = identity == null ? name : name + " (" + identity + ")";
 			JButton link = new ShrinkingButton(format("TaskInspector.PredecessorValue", shown,
 				dependency.getDependencyKind(), formatDuration(selected, dependency.getLeadValue())));
 			if (identity != null) {
-				String full = predecessor.getName() + " (" + identity + ")";
+				String full = name + " (" + identity + ")";
 				link.setToolTipText(full);
 				link.getAccessibleContext().setAccessibleName(full);
 			}
@@ -163,6 +165,10 @@ public final class TaskInspectorPanel extends JPanel {
 		if (rows.getComponentCount() == 0)
 			rows.add(new JLabel(Messages.getString("TaskInspector.None")));
 		return rows;
+	}
+
+	private static String shownName(Task selected, Task task) {
+		return PrivacyDisplayMode.taskName(selected.getProject(), task);
 	}
 
 	/** True when the predecessor's name alone cannot identify it: it lives in another document or shares its name with another task. */
@@ -186,9 +192,10 @@ public final class TaskInspectorPanel extends JPanel {
 	private static String identity(Task selected, Task predecessor) {
 		StringBuilder path = new StringBuilder();
 		for (Task parent = predecessor.getWbsParentTask(); parent != null; parent = parent.getWbsParentTask()) {
-			if (parent.getName() == null || parent.getName().isEmpty()) continue;
+			String parentName = shownName(selected, parent);
+			if (parentName == null || parentName.isEmpty()) continue;
 			if (path.length() > 0) path.insert(0, " › ");
-			path.insert(0, parent.getName());
+			path.insert(0, parentName);
 		}
 		String wbs = predecessor.getWbs() == null ? "" : predecessor.getWbs();
 		String text = format("TaskInspector.PredecessorIdentity", Long.toString(predecessor.getId()), wbs,
@@ -196,7 +203,8 @@ public final class TaskInspectorPanel extends JPanel {
 		String document = null;
 		if (predecessor.isExternal()) document = predecessor.getExternalProjectFile();
 		else if (predecessor.getOwningProject() != selected.getOwningProject() && predecessor.getOwningProject() != null)
-			document = predecessor.getOwningProject().getName();
+			document = PrivacyDisplayMode.isMasked(selected.getProject())
+				? PrivacyDisplayMode.projectName(selected.getProject()) : predecessor.getOwningProject().getName();
 		if (document != null && !document.isEmpty())
 			text += ", " + format("TaskInspector.PredecessorDocument", document);
 		return text;
@@ -213,7 +221,7 @@ public final class TaskInspectorPanel extends JPanel {
 					if (task.getStart() == selected.getStart()) matchingBounds += " — " + Messages.getString("TaskInspector.MatchesSummaryStart");
 					if (task.getEnd() == selected.getEnd()) matchingBounds += " — " + Messages.getString("TaskInspector.MatchesSummaryFinish");
 				}
-				names.add(task.getName() + " (" + date(task.getStart()) + " – " + date(task.getEnd()) + ")" + matchingBounds);
+				names.add(shownName(selected, task) + " (" + date(task.getStart()) + " – " + date(task.getEnd()) + ")" + matchingBounds);
 			}
 		}
 		return String.join("\n", names);

@@ -46,6 +46,34 @@ class TaskInspectorPanelTest {
 		assertEquals("先行タスクは現在のフィルターまたはグループ化で非表示です。", japanese.getString(key));
 	}
 
+	/** Issue #3594: the inspector names the task, its predecessors and subtasks as the other views do. */
+	@Test
+	void privacyDisplayMasksTheSelectedAndPredecessorNames() throws Exception {
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("inspector-privacy", undo), undo);
+		project.initialize(false, false);
+		NormalTask first = new NormalTask(project);
+		first.setName("Secret design");
+		project.connectTask(first);
+		NormalTask second = new NormalTask(project);
+		second.setName("Secret build");
+		project.connectTask(second);
+		DependencyService.getInstance().newDependency(first, second, DependencyType.FS, 0L, this);
+
+		assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(project));
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				TaskInspectorPanel panel = new TaskInspectorPanel(t -> { }, t -> { }, t -> false);
+				panel.showTask(second);
+				String rendered = renderedText(panel);
+				assertTrue(!rendered.contains("Secret") && !findButtonContaining(panel, "Secret"), rendered);
+				assertTrue(findButtonContaining(panel, com.microproject.ui.privacy.PrivacyDisplayMode.taskName(first)), rendered);
+			});
+		} finally {
+			com.microproject.ui.privacy.PrivacyDisplayMode.toggle(project);
+		}
+	}
+
 	@Test
 	void constraintWithoutADateShowsOnlyTheConstraintName() throws Exception {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
@@ -245,6 +273,14 @@ class TaskInspectorPanelTest {
 
 	private static String renderedButtons(java.util.List<JButton> buttons) {
 		return buttons.stream().map(b -> b.getText() + "|" + b.getToolTipText()).toList().toString();
+	}
+
+	private static boolean findButtonContaining(Container container, String text) {
+		for (Component component : container.getComponents()) {
+			if (component instanceof JButton button && button.getText().contains(text)) return true;
+			if (component instanceof Container nested && findButtonContaining(nested, text)) return true;
+		}
+		return false;
 	}
 
 	private static String renderedText(Container container) {
