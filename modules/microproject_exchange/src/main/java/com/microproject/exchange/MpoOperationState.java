@@ -30,15 +30,12 @@ final class MpoOperationState {
 		parentSnapshots.clear();
 		dependencySnapshots.clear();
 		assignmentSnapshots.clear();
+		dependencySnapshots.addAll(ownDependencies(project));
 		for (java.util.Iterator<?> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
 			Task task = (Task) it.next();
 			Long id = Long.valueOf(task.getUniqueId());
 			snapshots.put(id, signature(task));
 			parentSnapshots.put(id, parentId(task));
-			for (java.util.Iterator<?> links = task.getSuccessorList().iterator(); links.hasNext();) {
-				Dependency dependency = (Dependency) links.next();
-				dependencySnapshots.add(dependencyKey(dependency));
-			}
 			if (task instanceof NormalTask) {
 				for (java.util.Iterator<?> assignments = ((NormalTask) task).getAssignments().iterator(); assignments.hasNext();) {
 					Assignment assignment = (Assignment) assignments.next();
@@ -104,11 +101,10 @@ final class MpoOperationState {
 			}
 		}
 		for (Long id : snapshots.keySet()) if (!seen.contains(id)) { operations.add(new OperationLog.Operation(java.util.UUID.randomUUID().toString(), actorId, ++sequence, java.util.Set.of(), "task.delete", java.util.UUID.nameUUIDFromBytes((documentId + ":" + id).getBytes(StandardCharsets.UTF_8)).toString(), java.util.Map.of("legacyUniqueId", id))); changed = true; }
-		java.util.Set<String> dependencies = new java.util.LinkedHashSet<>();
+		java.util.Set<String> dependencies = ownDependencies(project);
 		java.util.Map<String, Assignment> assignments = new java.util.LinkedHashMap<>();
 		for (java.util.Iterator<Task> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
 			Task task = it.next();
-			for (Object link : task.getSuccessorList()) dependencies.add(dependencyKey((Dependency) link));
 			if (task instanceof NormalTask normal)
 				for (Object value : normal.getAssignments()) {
 					Assignment assignment = (Assignment) value;
@@ -175,6 +171,28 @@ final class MpoOperationState {
 				java.util.Set.of(), kind, entityId, payload));
 	}
 	static Long parentId(com.microproject.model.task.Task task) { return task.getWbsParentTask() == null ? null : Long.valueOf(task.getWbsParentTask().getUniqueId()); }
+	/**
+	 * The links between tasks of this document. The merge knows the ends of a link only by their UIDs, so a link to
+	 * a task of another project would be replayed on the own task with the same UID (#3583).
+	 */
+	private static java.util.Set<String> ownDependencies(Project project) {
+		java.util.Set<Task> own = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		for (java.util.Iterator<Task> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
+			Task task = it.next();
+			if (!task.isExternal()) own.add(task);
+		}
+		java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+		for (java.util.Iterator<Task> it = MpoSidecarJson.writtenOutline(project); it.hasNext();) {
+			Task task = it.next();
+			for (java.util.Iterator<?> links = task.getSuccessorList().iterator(); links.hasNext();) {
+				Dependency dependency = (Dependency) links.next();
+				if (own.contains(dependency.getPredecessor()) && own.contains(dependency.getSuccessor()))
+					keys.add(dependencyKey(dependency));
+			}
+		}
+		return keys;
+	}
+
 	static String dependencyKey(Dependency dependency) { return dependency.getPredecessorId() + ":" + dependency.getSuccessorId() + ":" + dependency.getDependencyType() + ":" + dependency.getLag(); }
 	// Lag is mutable relationship data, not part of the relationship identity.
 	// Keeping it out of entityId lets concurrent lag changes conflict instead of
