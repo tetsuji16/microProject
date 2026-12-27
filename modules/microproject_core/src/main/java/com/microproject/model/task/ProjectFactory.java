@@ -1516,7 +1516,7 @@ public class ProjectFactory {
 		}
 	}
 
-	private List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
+	List<Project> collectProjectsForSave(Project project, SaveOptions opt) {
 		// Save the project and all of its subprojects
 		final List<Project> projects=new ArrayList<>();
 		DeepChildWalker.recursivelyTreatBranch(portfolio.getNodeModel(), project, arg0 -> {
@@ -1535,7 +1535,8 @@ public class ProjectFactory {
 		// reference before it is represented as a portfolio branch.  Include that
 		// real master hierarchy as well, otherwise Save on a clean master loses a
 		// dirty child that is visible in the consolidated Gantt.
-		collectLinkedProjectsForSave(project, opt, projects, new HashSet<>());
+		// Projects compare by name, but two linked files can hold projects of one name: compare identities.
+		collectLinkedProjectsForSave(project, opt, projects, java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
 		return projects;
 	}
 
@@ -1562,7 +1563,7 @@ public class ProjectFactory {
 			List<Project> projects, Set<Project> visited) {
 		if (project == null || !visited.add(project))
 			return;
-		if (shouldIncludeInBranchSave(project, options) && !projects.contains(project)) {
+		if (shouldIncludeInBranchSave(project, options) && projects.stream().noneMatch(saved -> saved == project)) {
 			projects.add(project);
 		}
 		for (Iterator<Task> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
