@@ -65,9 +65,13 @@ class CcpmClearAfterReloadTest {
 		project.setStartConstraint(monday);
 		var resource = pool.newResourceInstance();
 		resource.setName("Engineer");
+		// Temporary negative IDs can be reassigned on the first native save.
+		resource.setUniqueId(101L);
 		resource.setBookingTypeKind(BookingType.Kind.COMMITTED);
+		long taskId = 201L;
 		for (String name : List.of("Design", "Review")) {
 			var task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			task.setUniqueId(taskId++);
 			task.setName(name);
 			task.getCurrentSchedule().setStart(monday);
 			task.setDuration(8L * 60 * 60 * 1000);
