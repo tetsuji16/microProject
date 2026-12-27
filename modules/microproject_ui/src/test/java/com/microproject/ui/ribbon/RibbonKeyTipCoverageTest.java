@@ -8,6 +8,7 @@ package com.microproject.ui.ribbon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -26,6 +27,8 @@ import java.util.ResourceBundle;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.MenuActionMapSupport;
@@ -36,55 +39,51 @@ import com.microproject.ribbon.SwingRibbonModel;
 import com.microproject.ui.ribbon.SwingRibbonFactory;
 
 /**
- * Verifies that every visible command in the Task and Format tabs has a KeyTip,
+ * Verifies that every command of the standard tabs and the Gantt Format tab has a KeyTip,
  * no duplicate or prefix KeyTips exist within each tab, and CSV spec matches properties.
  */
 class RibbonKeyTipCoverageTest {
 
-    @Test
-    void taskTabCommandsHaveKeyTipsNoDuplicates() {
-        SwingRibbonModel model = buildModel();
-        SwingRibbonModel.RibbonTab taskTab = findTab(model, "TaskRibbonTask");
-        assertNotNull(taskTab, "TaskRibbonTask must exist");
+    @ParameterizedTest
+    @ValueSource(strings = {"TaskRibbonTask", "ResourceRibbonTask", "ReportRibbonTask", "ProjectRibbonTask",
+        "ViewRibbonTask", "HelpRibbonTask", "FormatRibbonTask"})
+    void tabCommandsHaveKeyTipsNoDuplicates(String tabId) {
+        SwingRibbonModel.RibbonTab tab = findTab(buildModel(), tabId);
+        assertNotNull(tab, tabId + " must exist");
 
         Map<String, String> commandKeyTips = new HashMap<>();
-        for (SwingRibbonModel.RibbonBand band : taskTab.getBands()) {
+        for (SwingRibbonModel.RibbonBand band : tab.getBands()) {
             for (SwingRibbonModel.RibbonButton button : band.getButtons()) {
                 String keyTip = button.getKeyTip();
-                assertNotNull(keyTip, "Command " + button.getId() + " in Task tab must have a KeyTip");
+                assertNotNull(keyTip, "Command " + button.getId() + " in " + tabId + " must have a KeyTip");
                 assertFalse(keyTip.isBlank(), "Command " + button.getId() + " KeyTip must not be blank");
                 commandKeyTips.put(button.getId(), keyTip);
             }
         }
-
-        // Verify no duplicates or prefix conflicts within Task tab
-        verifyNoConflicts(commandKeyTips, "Task");
-
-        // Verify CSV matches properties for Task tab commands
-        verifyCsvMatchesProperties(commandKeyTips, "TaskRibbonTask");
+        assertFalse(commandKeyTips.isEmpty(), tabId + " must hold commands");
+        verifyNoConflicts(commandKeyTips, tabId);
+        verifyCsvMatchesProperties(commandKeyTips, tabId);
     }
 
-    @Test
-    void formatTabCommandsHaveKeyTipsNoDuplicates() {
-        SwingRibbonModel model = buildModel();
-        SwingRibbonModel.RibbonTab formatTab = findTab(model, "FormatRibbonTask");
-        assertNotNull(formatTab, "FormatRibbonTask must exist");
-
-        Map<String, String> commandKeyTips = new HashMap<>();
-        for (SwingRibbonModel.RibbonBand band : formatTab.getBands()) {
-            for (SwingRibbonModel.RibbonButton button : band.getButtons()) {
-                String keyTip = button.getKeyTip();
-                assertNotNull(keyTip, "Command " + button.getId() + " in Format tab must have a KeyTip");
-                assertFalse(keyTip.isBlank(), "Command " + button.getId() + " KeyTip must not be blank");
-                commandKeyTips.put(button.getId(), keyTip);
+    /** Two tabs with one key leave the second tab, and every KeyTip on it, out of reach. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "ja"})
+    void everyStandardTabHasItsOwnAccessKey(String language) {
+        ResourceBundle[] bundles = MenuDefinitionSupport.ribbonBundles(Locale.of(language));
+        ExtToolBarFactory factory = new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles);
+        SwingRibbonModel model = new SwingRibbonFactory(new MenuRibbonCommandSource(factory), bundles)
+            .createModel(MenuManager.STANDARD_RIBBON);
+        Map<String, String> owners = new HashMap<>();
+        for (SwingRibbonModel.RibbonTab tab : model.getTabs()) {
+            String accessKey = tab.getAccessKey();
+            if (accessKey == null || accessKey.isBlank()) {
+                assertTrue(tab.isContextual(), "Standard tab " + tab.getId() + " must have an access key");
+                continue;
             }
+            String previous = owners.put(accessKey.trim().toUpperCase(Locale.ROOT), tab.getId());
+            assertNull(previous, "Tabs " + previous + " and " + tab.getId() + " share the key " + accessKey);
         }
-
-        // Verify no duplicates or prefix conflicts within Format tab
-        verifyNoConflicts(commandKeyTips, "Format");
-
-        // Verify CSV matches properties for Format tab commands
-        verifyCsvMatchesProperties(commandKeyTips, "FormatRibbonTask");
+        assertEquals("HelpRibbonTask", owners.get("L"));
     }
 
     @Test
@@ -105,6 +104,7 @@ class RibbonKeyTipCoverageTest {
         assertKeyTip(model, "RibbonCopy", "C");
         assertKeyTip(model, "RibbonCut", "X");
         assertKeyTip(model, "RibbonFormatPainter", "FP");
+        assertKeyTip(model, "RibbonCustomFields", "FI");
 
         // Tab access keys
         ResourceBundle internal = MenuDefinitionSupport.menuInternalBundle();
