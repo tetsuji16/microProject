@@ -176,8 +176,31 @@ public class FieldComponentMap implements ObjectRef {
 		return object;
 	}
 	public void setObject(Object object) {
+		if (this.object == object) return;
+		var composing = retireComposingControls();
 		this.object = object;
+		setDataFactoryFromObject(object);
+		if (object != null) refillRetiredControls(composing);
 	}
+
+	private java.util.List<String> retireComposingControls() {
+		var composing = new java.util.ArrayList<String>();
+		for (var entry : map.entrySet()) {
+			if (com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(entry.getValue())) {
+				ComponentFactory.discardCompositionForRebind(entry.getValue());
+				composing.add(entry.getKey());
+			}
+		}
+		return composing;
+	}
+
+	// A direct map rebind is an explicit owner change, not a refresh of the previous
+	// draft. Fill any formerly composing controls now, before they can verify.
+	private void refillRetiredControls(java.util.List<String> composing) {
+		for (String id : composing)
+			ComponentFactory.updateValueOfComponent(map.get(id), Configuration.getFieldFromId(id), this);
+	}
+
 	/**
 	 * @return Returns the collection.
 	 */
@@ -188,9 +211,15 @@ public class FieldComponentMap implements ObjectRef {
 	 * @param collection The collection to set.
 	 */
 	public void setCollection(Collection<?> collection) {
+		if (this.collection == collection) return;
+		var composing = retireComposingControls();
 		this.collection = collection;
+		if (collection != null && !collection.isEmpty()) {
+			setDataFactoryFromObject(collection.iterator().next());
+			refillRetiredControls(composing);
+		}
 	}
-	
+
 	public void setFieldDialog(FieldDialog fieldDialog) {
 		this.fieldDialog = fieldDialog;
 	}

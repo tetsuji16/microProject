@@ -102,6 +102,7 @@ final class ViewCommandActions {
 			DocumentFrame frame = manager.getCurrentFrame();
 			if (!frame.finishInformationEdit()) return;
 			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
+			frame.refreshNamedReportDisplay();
 			frame.refreshInformationPane();
 			frame.syncPrivacyMaskToggle();
 			GanttView ganttView = frame.getGanttView();
@@ -119,6 +120,7 @@ final class ViewCommandActions {
 				frame.getEmbeddedCalendarDialog().repaint();
 			}
 			if (frame.getTimelineView() != null) frame.getTimelineView().repaint();
+			if (frame.getEmbeddedTeamPlannerDialog() != null) frame.getEmbeddedTeamPlannerDialog().settingsChanged();
 			frame.setTabTitle(masked ? "Project (Masked)" : frame.getProject().getName());
 		}
 	}

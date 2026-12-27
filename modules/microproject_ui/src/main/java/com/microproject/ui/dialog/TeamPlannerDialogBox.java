@@ -77,6 +77,7 @@ import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.resource.TeamPlannerService;
+import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.model.task.Task;
 import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.PopupDialogSupport;
@@ -265,8 +266,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 	/** Model reloads update both the timeline and its side-list projections. */
 	private void refreshSideTaskLists() {
 		TeamPlannerService service = new TeamPlannerService();
-		updateTaskList(unassignedModel, service.unassignedTasks(project).stream().map(Task::getName).toList());
-		updateTaskList(unscheduledModel, service.unscheduledTasks(project).stream().map(Task::getName).toList());
+		updateTaskList(unassignedModel, service.unassignedTasks(project).stream().map(task -> PrivacyDisplayMode.taskName(project, task)).toList());
+		updateTaskList(unscheduledModel, service.unscheduledTasks(project).stream().map(task -> PrivacyDisplayMode.taskName(project, task)).toList());
 	}
 
 	private static void updateTaskList(DefaultListModel<String> model, List<String> names) {
@@ -523,11 +524,11 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				List<List<BarNameLayout.Item>> lanes = new ArrayList<>();
 				for (TeamPlannerService.Slot slot : slots) {
 					if (rowOf(slot.resource()) != row) continue;
-					FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(nameFont, slot.task().getName()));
+					FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(nameFont, taskLabel(slot.task())));
 					int left = dateToX(slot.start());
 					int right = left + barWidth(slot);
 					// The canvas grows with its contents, so there is always room on the right.
-					BarNameLayout.Name name = BarNameLayout.place(slot.task().getName(), metrics, left, right, 5, true,
+					BarNameLayout.Name name = BarNameLayout.place(taskLabel(slot.task()), metrics, left, right, 5, true,
 						settings.getTextLines(), 0, Integer.MAX_VALUE);
 					BarNameLayout.Item item = BarNameLayout.Item.of(slot.start(), slot.end(), left, right, name);
 					nameOf.put(slot, name);
@@ -712,7 +713,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			if (heatRow > 0 && heatRow < rows.size()) {
 				var resource = rows.get(heatRow);
 				long end = nextTimescaleStart(heatPeriod, getTimescale());
-				description = TeamPlannerHeatmap.describe(resource, heatPeriod, end, heatmap.cell(resource, heatPeriod, end));
+				description = TeamPlannerHeatmap.describe(resourceLabel(resource), heatPeriod, end, heatmap.cell(resource, heatPeriod, end));
 			}
 			getAccessibleContext().setAccessibleDescription(description);
 		}
@@ -776,7 +777,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 				BarNameLayout.Name name = nameOf.get(slot);
 				if (name == null) continue;
-				g2.setFont(FontUtil.withJapaneseFallback(nameFont, slot.task().getName()));
+				g2.setFont(FontUtil.withJapaneseFallback(nameFont, taskLabel(slot.task())));
 				g2.setColor(name.inside() ? ColorLuminance.textOn(fillOf(slot.task())) : FlatUiSupport.tableForeground());
 				FontMetrics metrics = g2.getFontMetrics();
 				int lineY = y + metrics.getAscent() + (barHeight() - name.lines().size() * metrics.getHeight()) / 2;
@@ -842,17 +843,28 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				long start = timescaleStart(atX(event.getX()),getTimescale());
 				long end = nextTimescaleStart(start,getTimescale());
 				var r = rows.get(row);
-				return TeamPlannerHeatmap.describe(r,start,end,heatmap.cell(r,start,end));
+				return TeamPlannerHeatmap.describe(resourceLabel(r),start,end,heatmap.cell(r,start,end));
 			}
 			Project sourceProject = slot.task().getOwningProject();
-			String source = sourceProject == null ? null : sourceProject.getName();
+			String source = sourceProject == null ? null : PrivacyDisplayMode.isMasked(project)
+				? PrivacyDisplayMode.projectName(project) : sourceProject.getName();
 			java.text.DateFormat dates = EditOption.getInstance().getShortDateFormat();
-			return "<html><b>" + MarkupEscape.escapeHtml(slot.task().getName()) + "</b><br>"
+			return "<html><b>" + MarkupEscape.escapeHtml(taskLabel(slot.task())) + "</b><br>"
 				+ (source == null || source.isBlank() ? "" : UsabilityStrings.text("team.tip.project") + " " + MarkupEscape.escapeHtml(source) + "<br>")
 				+ dates.format(new java.util.Date(slot.start())) + " – "
 				+ dates.format(new java.util.Date(slot.end())) + "<br>"
 				+ java.text.MessageFormat.format(UsabilityStrings.text("team.tip.units"), Math.round(slot.units() * 100D))
 				+ (slot.overallocated() ? "<br><b>" + UsabilityStrings.text("team.tip.overallocated") + "</b>" : "") + "</html>";
+		}
+
+		private String taskLabel(Task task) {
+			return PrivacyDisplayMode.taskName(project, task);
+		}
+
+		private String resourceLabel(Resource resource) {
+			return resource == null || resource == ResourceImpl.getUnassignedInstance()
+				|| !PrivacyDisplayMode.isMasked(project)
+					? TeamPlannerService.displayName(resource) : PrivacyDisplayMode.resourceName(project, resource);
 		}
 
 		private TeamPlannerService.Slot slotAt(Point point) {
@@ -973,7 +985,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		public String getToolTipText(MouseEvent event) {
 			int row = rowAt(event.getY());
 			if (row < 0) return null;
-			String name = TeamPlannerService.displayName(canvas.rows.get(row));
+			String name = canvas.resourceLabel(canvas.rows.get(row));
 			return shownName(name).equals(name) ? null : "<html>" + MarkupEscape.escapeHtml(name) + "</html>";
 		}
 
@@ -1010,7 +1022,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					int y = canvas.rowTops[row];
 					canvas.paintRowBackground(g2, row, getWidth());
 					g2.setColor(FlatUiSupport.tableForeground());
-					String name = TeamPlannerService.displayName(canvas.rows.get(row));
+					String name = canvas.resourceLabel(canvas.rows.get(row));
 					g2.setFont(nameFont(name));
 					g2.drawString(shownName(name), 10, y + 31);
 				}

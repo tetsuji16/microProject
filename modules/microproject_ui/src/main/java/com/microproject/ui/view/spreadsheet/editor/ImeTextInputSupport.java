@@ -4,9 +4,12 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.editor;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.InputMethodEvent;
+import java.awt.event.InputMethodListener;
 import java.awt.im.InputContext;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
@@ -24,6 +27,17 @@ import com.microproject.ui.frame.DocumentFrame;
 /** Shared boundary between Swing commands and text-input methods. */
 public final class ImeTextInputSupport {
 	public static final String COMPOSITION_PROPERTY = "microproject.input.composing";
+	private static final String TRACKED_PROPERTY = "microproject.input.compositionTracked";
+	private static final String DRAFT_PROPERTY = "microproject.input.compositionDraft";
+
+	/** Text and selection before the first preedit replaces the selected text. */
+	private record CompositionDraft(javax.swing.text.Document document, String text, int dot, int mark, boolean committed, boolean settling) {
+		String withoutSelection() {
+			return text.substring(0, Math.min(dot, mark)) + text.substring(Math.max(dot, mark));
+		}
+		CompositionDraft withCommit() { return new CompositionDraft(document, text, dot, mark, true, false); }
+		CompositionDraft settlingDraft() { return new CompositionDraft(document, text, dot, mark, committed, true); }
+	}
 	public static final String RECONVERT_ACTION_KEY = "spreadsheet.imeReconvert";
 	/**
 	 * {@code REQUESTED} means the request was passed on, not that text changed; on
@@ -57,6 +71,83 @@ public final class ImeTextInputSupport {
 
 	public static boolean isCompositionActive(JComponent component) {
 		return component != null && Boolean.TRUE.equals(component.getClientProperty(COMPOSITION_PROPERTY));
+	}
+
+	/** Records the composition state of every text component in the tree, so {@link #hasComposition} sees it. */
+	public static void trackComposition(Component root) {
+		if (root instanceof JTextComponent text && !Boolean.TRUE.equals(text.getClientProperty(TRACKED_PROPERTY))) {
+			text.putClientProperty(TRACKED_PROPERTY, Boolean.TRUE);
+			text.addInputMethodListener(new InputMethodListener() {
+				@Override public void inputMethodTextChanged(InputMethodEvent event) {
+					trackCompositionEvent(text, event);
+				}
+				@Override public void caretPositionChanged(InputMethodEvent event) { }
+			});
+		}
+		if (root instanceof Container container)
+			for (Component child : container.getComponents()) trackComposition(child);
+	}
+
+	/**
+	 * Swing removes the selected text when preedit starts and does not restore it on
+	 * cancellation. Retain the previous draft until at least one character commits.
+	 * The listener runs before Swing applies the event, so cancellation settles afterward.
+	 */
+	private static void trackCompositionEvent(JTextComponent text, InputMethodEvent event) {
+		CompositionDraft draft = (CompositionDraft) text.getClientProperty(DRAFT_PROPERTY);
+		if (draft != null && draft.settling()) {
+			completeCancellation(text, draft);
+			draft = null;
+		}
+		boolean composing = isComposing(event);
+		boolean committed = event.getCommittedCharacterCount() > 0;
+		if (composing) {
+			if (draft == null)
+				draft = new CompositionDraft(text.getDocument(), text.getText(), text.getCaret().getDot(), text.getCaret().getMark(), committed, false);
+			else if (committed)
+				draft = draft.withCommit();
+			text.putClientProperty(DRAFT_PROPERTY, draft);
+			updateCompositionState(text, event);
+		} else if (draft != null && !draft.committed() && !committed) {
+			CompositionDraft settling = draft.settlingDraft();
+			text.putClientProperty(DRAFT_PROPERTY, settling);
+			// The existing composing flag remains true until Swing's cancellation has finished.
+			SwingUtilities.invokeLater(() -> completeCancellation(text, settling));
+		} else {
+			text.putClientProperty(DRAFT_PROPERTY, null);
+			updateCompositionState(text, event);
+		}
+	}
+
+	private static void completeCancellation(JTextComponent text, CompositionDraft draft) {
+		if (text.getClientProperty(DRAFT_PROPERTY) != draft) return;
+		if (text.getDocument() == draft.document() && text.getText().equals(draft.withoutSelection())) {
+			if (!text.getText().equals(draft.text())) text.setText(draft.text());
+			text.getCaret().setDot(draft.mark());
+			text.getCaret().moveDot(draft.dot());
+		}
+		// If another edit already changed the text, do not overwrite that newer draft.
+		text.putClientProperty(DRAFT_PROPERTY, null);
+		text.putClientProperty(COMPOSITION_PROPERTY, Boolean.FALSE);
+	}
+
+	/** Whether any still attached text component contains unconfirmed input. Hidden tabs may also be bound on OK. */
+	public static boolean hasComposition(Component root) {
+		if (root instanceof JTextComponent text && isCompositionActive(text)) return true;
+		if (root instanceof Container container)
+			for (Component child : container.getComponents())
+				if (hasComposition(child)) return true;
+		return false;
+	}
+
+	/** Retire tracking state only when the containing dialog explicitly cancels and discards its input. */
+	public static void clearComposition(Component root) {
+		if (root instanceof JTextComponent text) {
+			text.putClientProperty(DRAFT_PROPERTY, null);
+			text.putClientProperty(COMPOSITION_PROPERTY, Boolean.FALSE);
+		}
+		if (root instanceof Container container)
+			for (Component child : container.getComponents()) clearComposition(child);
 	}
 
 	/**

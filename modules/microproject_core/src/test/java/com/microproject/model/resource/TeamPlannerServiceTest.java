@@ -510,6 +510,7 @@ class TeamPlannerServiceTest {
 		project.setCollaborationSession(local);
 		try {
 			assertTrue(other.tryAcquireTaskLock(move.task));
+			assertEquals("other-editor", local.describeLockOwner(move.task));
 			project.markSaved();
 			move.task.setDirty(false);
 			Work before = Work.from(move.source);
@@ -517,7 +518,8 @@ class TeamPlannerServiceTest {
 			long originalStart = move.task.getStart();
 			var problem = assertThrows(IllegalArgumentException.class,
 				() -> new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this));
-			assertTrue(problem.getMessage().contains("locked"));
+			assertEquals(Messages.format("Collaboration.TaskLockedBy", "other-editor"), problem.getMessage());
+			assertEquals("other-editor", local.describeLockOwner(move.task));
 			assertEquals(originalStart, move.task.getStart());
 			assertEquals(before, Work.from(move.source));
 			assertEquals(peer, Work.from(move.peer));

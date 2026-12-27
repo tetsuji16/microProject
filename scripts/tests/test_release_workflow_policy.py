@@ -365,18 +365,31 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertNotIn("run-gui-acceptance.ps1", diagnostics)
 		self.assertNotIn("gradlew", diagnostics)
 
-	def test_supplemental_gui_tests_fit_on_a_windows_command_line(self):
+	def test_supplemental_gui_methods_use_exact_file_selectors_not_long_command_line(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8-sig")
 		block = re.search(r"\$supplementalTests = @\((.*?)\n    \)", runner, re.S).group(1)
 		names = re.findall(r"^\s*'([\w.]+)'", block, re.M)
 		self.assertGreater(len(names), 50)
-		self.assertIn("-creplace '^([a-z0-9_]+\\.)+', ''", runner)
-		selectors = [re.sub(r"^([a-z0-9_]+\.)+", "", name) for name in names]
-		self.assertLess(sum(len(" --tests ") + len(selector) for selector in selectors), 7500,
-			"gradlew.bat takes at most 8191 characters; run these tests in a second gate or by class")
-		classes = [path.stem for path in (REPO_ROOT / "modules/microproject_ui/src/guiTest/java").rglob("*Test.java")]
-		for selector in selectors:
-			self.assertEqual(1, classes.count(selector.split(".")[0]), selector)
+		self.assertEqual(len(names), len(set(names)))
+		self.assertGreater(sum(len(" --tests ") + len(name) for name in names), 8191,
+			"real fully qualified selectors must exceed the Windows cmd.exe limit to exercise file transport")
+		self.assertIn("-requiredTests $supplementalTests -FileSelectors", runner)
+		self.assertNotIn("foreach ($required in $supplementalTests)", runner)
+		self.assertIn("WriteAllLines($selectorFile, $requiredTests", runner)
+		self.assertIn("-PguiTestSelectorsFile=$selectorFile", runner)
+		self.assertIn("Assert-ExactGuiTestEvidence $label $resultFiles $requiredTests $invocationStartedUtc", runner)
+		build = (REPO_ROOT / "modules/microproject_ui/build.gradle.kts").read_text(encoding="utf-8")
+		self.assertIn('gradleProperty("guiTestSelectorsFile")', build)
+		self.assertIn("selectors.forEach { includeTestsMatching(it) }", build)
+		self.assertIn("inputs.file(selectorFile)", build)
+		self.assertIn("exactMethod.matches(it)", build)
+		self.assertIn('guiTestSelectorsFile cannot be combined with --tests', build)
+		self.assertIn('gradle.startParameter.taskNames.none', build)
+		selector_pattern = re.search(r'val exactMethod = Regex\("""(.*?)"""\)', build).group(1)
+		self.assertTrue(all(re.fullmatch(selector_pattern, name) for name in names))
+		for invalid in ("*", "OtherClass.*", "com.microproject.ui.frame.CellInputGuiAcceptanceTest", "com.microproject.ui.Frame.Inner", names[0] + " "):
+			self.assertIsNone(re.fullmatch(selector_pattern, invalid))
+
 
 if __name__ == "__main__":
 	unittest.main()
