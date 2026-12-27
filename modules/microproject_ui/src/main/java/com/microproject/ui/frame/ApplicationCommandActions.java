@@ -106,8 +106,8 @@ final class ApplicationCommandActions {
 
 	private void showPreferences(String categoryId) {
 		String previousLocale = ConfigurationFile.getLocaleChoice();
-		// Applying the dialog can change the date pattern before the language, so read the typed dates now.
-		FormDrafts drafts = FormDrafts.of(manager);
+		// Applying the dialog changes how dates and numbers read, so take what was typed before it.
+		FormDrafts drafts = FormDrafts.take(manager);
 		PreferencesDialogBox.showDialog(manager.getFrame(), manager.getPreferences(),
 			() -> applyLocaleChange(previousLocale, drafts),
 			manager.autoRecoveryManager, categoryId);
@@ -117,8 +117,6 @@ final class ApplicationCommandActions {
 		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
-		// A cell reads what was typed in the language it was typed in.
-		manager.finishCellAndDrawingInput();
 		manager.getPreferences().applyLocalePreferences();
 		manager.restartApplication(drafts);
 	}
@@ -153,8 +151,7 @@ final class ApplicationCommandActions {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
-			manager.finishCellAndDrawingInput();
-			manager.restartApplication(FormDrafts.of(manager));
+			manager.restartApplication(FormDrafts.take(manager));
 		}
 	}
 }

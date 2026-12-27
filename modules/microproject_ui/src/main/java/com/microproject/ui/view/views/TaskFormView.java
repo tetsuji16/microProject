@@ -444,10 +444,10 @@ public final class TaskFormView extends JPanel implements BaseView {
 	}
 
 	/**
-	 * Input that OK has not confirmed, for the form of a rebuilt screen. {@code stale} means that the task changed
-	 * under the input, so OK refuses it.
+	 * Input that OK has not confirmed, for the form of a rebuilt screen. {@code expected} holds the task values the
+	 * input was typed over, so OK still refuses it when the task has changed since.
 	 */
-	public record Draft(Node row, boolean stale, List<Input> inputs) {
+	public record Draft(Node row, List<Object> expected, List<Input> inputs) {
 		/** @param value what the text means, or null when the field cannot read it */
 		record Input(int index, String text, Object value) { }
 	}
@@ -455,21 +455,18 @@ public final class TaskFormView extends JPanel implements BaseView {
 	/** @return the draft, or null when there is none; the form keeps it */
 	public Draft captureDraft() {
 		if (!hasDraft()) return null;
-		boolean stale = false;
 		List<Draft.Input> inputs = new ArrayList<>();
-		for (int i = 0; i < fields.length; i++) {
-			Field field = Configuration.getFieldFromId(TASK_FIELDS[i]);
-			stale |= field == null || !Objects.deepEquals(expected[i], currentValue(editingTask, field, context()));
-			if (changed(i)) inputs.add(new Draft.Input(i, fields[i].getText(), meaning(field, fields[i].getText())));
-		}
-		return new Draft(editingRow, stale, inputs);
+		for (int i = 0; i < fields.length; i++)
+			if (changed(i))
+				inputs.add(new Draft.Input(i, fields[i].getText(),
+					meaning(Configuration.getFieldFromId(TASK_FIELDS[i]), fields[i].getText())));
+		return new Draft(editingRow, java.util.Arrays.asList(expected.clone()), inputs);
 	}
 
 	/** Shows the task of {@code draft} with the input that another instance of this form held. */
 	public void restoreDraft(Draft draft) {
 		load(draft.row());
-		// No task value equals this, so OK keeps refusing.
-		if (draft.stale()) java.util.Arrays.fill(expected, new Object());
+		draft.expected().toArray(expected);
 		for (Draft.Input input : draft.inputs()) {
 			int i = input.index();
 			String text = textFor(input, Configuration.getFieldFromId(TASK_FIELDS[i]));
@@ -489,22 +486,29 @@ public final class TaskFormView extends JPanel implements BaseView {
 		}
 	}
 
-	/** The text as typed, unless it now reads as another value: a changed language writes dates and choices differently. */
+	/**
+	 * The input for the language now on screen, which can read the typed text as another date or number. Keeps the
+	 * text as typed where it still means the same, and otherwise takes the first spelling that does.
+	 */
 	private String textFor(Draft.Input input, Field field) {
-		// Yes and No also read in every other language, but belong to the one on screen.
-		if (input.value() == null || input.value() instanceof String
-				|| !(input.value() instanceof Boolean) && input.value().equals(meaning(field, input.text())))
-			return input.text();
+		Object value = input.value();
+		if (value == null || value instanceof String) return input.text();
+		String shown = field.toExternalText(value, null, context());
+		// The typed Yes or No reads in every language, but only one belongs to the screen.
+		if (value instanceof Boolean) return shown;
+		char decimal = java.text.DecimalFormatSymbols.getInstance().getDecimalSeparator();
+		List<String> spellings = new ArrayList<>(List.of(input.text(), input.text().replace('.', decimal),
+			input.text().replace(',', decimal), shown));
 		if (field.isPercent()) {
-			NumberFormat percent = NumberFormat.getPercentInstance();
-			percent.setMaximumFractionDigits(6); // the field itself shows whole percents only
-			return percent.format(input.value());
+			NumberFormat percent = NumberFormat.getPercentInstance(); // the field itself shows whole percents only
+			percent.setMaximumFractionDigits(6);
+			spellings.add(percent.format(value));
+		} else if (value instanceof java.util.Date date) {
+			// Every language reads this one, and it keeps the century that a two-digit year drops.
+			spellings.add(java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd", java.util.Locale.ROOT)
+				.format(date.toInstant().atOffset(java.time.ZoneOffset.UTC)));
 		}
-		String text = field.toExternalText(input.value(), null, context());
-		// A two-digit year can stand for another century; every language reads this form.
-		return input.value() instanceof java.util.Date date && !date.equals(meaning(field, text))
-			? java.time.format.DateTimeFormatter.ofPattern("uuuu/MM/dd", java.util.Locale.ROOT)
-				.format(date.toInstant().atOffset(java.time.ZoneOffset.UTC)) : text;
+		return spellings.stream().filter(text -> value.equals(meaning(field, text))).findFirst().orElse(shown);
 	}
 
 	private boolean promptDiscardChanges() {

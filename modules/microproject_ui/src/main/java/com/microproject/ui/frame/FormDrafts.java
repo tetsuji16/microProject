@@ -25,13 +25,16 @@ final class FormDrafts {
 		this.entries = entries;
 	}
 
-	/** Reads the drafts in the current language; the documents keep them. */
-	static FormDrafts of(GraphicManager manager) {
+	/**
+	 * Reads the drafts in the current language; the documents keep them. Input without a draft of its own, in a cell
+	 * or a chart drawing, goes into its document first, as with every command that opens a dialog.
+	 */
+	static FormDrafts take(GraphicManager manager) {
+		manager.getOpenDocumentFrames().forEach(DocumentFrame::finishCellAndDrawingInput);
 		return new FormDrafts(manager.getOpenDocumentFrames().stream().map(DocumentFrame::captureDrafts)
 			.filter(Objects::nonNull).toList());
 	}
 
-	/** Call this after every document has its window: showing another document settles the pane of the one before. */
 	void restore(GraphicManager manager) {
 		for (Entry entry : entries) {
 			DocumentFrame frame = manager.getFrameForProject(entry.project());

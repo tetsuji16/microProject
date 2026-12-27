@@ -86,6 +86,8 @@ public class DefaultFrameManager implements FrameManager {
 	private final Map<Window, WindowFocusListener> documentWindowFocusListeners = new LinkedHashMap<>();
 	/** The document retained in the application's primary ribbon frame. */
 	private boolean changingProjectSelection;
+	/** The windows of a restored workspace appear together; only the selected document may take the desktop focus. */
+	private boolean restoringWorkspace;
 	private NamedFrame primaryFrame;
 	private Window primaryWindow;
 	private WindowFocusListener primaryWindowFocusListener;
@@ -277,8 +279,12 @@ public class DefaultFrameManager implements FrameManager {
 			previous = frame;
 			setProjectComboSelection(frame);
 			frame.setActive(true);
-			if (!documentWindow.isShowing()) documentWindow.setVisible(true);
-			if (requestNativeFocus && !documentWindow.isActive()) {
+			if (!documentWindow.isShowing()) {
+				documentWindow.setAutoRequestFocus(!restoringWorkspace);
+				documentWindow.setVisible(true);
+				documentWindow.setAutoRequestFocus(true);
+			}
+			if (requestNativeFocus && !restoringWorkspace && !documentWindow.isActive()) {
 				documentWindow.toFront();
 				documentWindow.requestFocus();
 			}
@@ -797,6 +803,21 @@ public class DefaultFrameManager implements FrameManager {
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		FrameWorkspace ws = (FrameWorkspace) w;
 		workspace = ws;
+		restoringWorkspace = true;
+		try {
+			restoreDocuments(ws, context);
+		} finally {
+			restoringWorkspace = false;
+		}
+		getProjectComboBox().setSelectedIndex(ws.getSelectedIndex());
+		Window selected = previous == null ? null : javax.swing.SwingUtilities.getWindowAncestor(previous);
+		if (selected != null && !documentWindows.isEmpty()) {
+			selected.toFront();
+			selected.requestFocus();
+		}
+	}
+
+	private void restoreDocuments(FrameWorkspace ws, int context) {
 		for (Object item : ws.list) {
 			DocumentFrame.Workspace documentFrameWorkspace = (DocumentFrame.Workspace) item;
 			long projectId = documentFrameWorkspace.getProjectId();
@@ -805,7 +826,6 @@ public class DefaultFrameManager implements FrameManager {
 			DocumentFrame documentFrame = graphicManager.addProjectFrame(project); // will add to combo
 			documentFrame.restoreWorkspace(documentFrameWorkspace, context); // a little ugly, in that the worspace is used above to create the frame
 		}
-		getProjectComboBox().setSelectedIndex(ws.getSelectedIndex());
 	}
 
 	static Project projectForFrame(long projectId, java.util.function.LongFunction<Project> find,

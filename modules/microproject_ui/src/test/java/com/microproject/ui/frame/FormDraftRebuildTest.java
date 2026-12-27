@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.JButton;
@@ -186,6 +187,48 @@ class FormDraftRebuildTest {
 	}
 
 	@Test
+	void aDurationKeepsItsDecimals() throws Exception {
+		try (var fx = openDocument("Before")) {
+			HeadlessDocumentFixture.onEdt(() ->
+				input(openForm(fx.frame, ACTION_TASK_FORM), "Field.duration").setText("1.0625d"));
+			GraphicManager next = rebuild(fx.manager, Locale.GERMANY);
+			HeadlessDocumentFixture.onEdt(() -> {
+				TaskFormView form = form(next.getFrameForProject(fx.project));
+				assertEquals("1,0625d", input(form, "Field.duration").getText());
+				pressOk(form);
+				assertFalse(form.hasDraft());
+				assertEquals(8.5 * 3_600_000, com.microproject.datatype.Duration.millis(fx.task(0).getDuration()), 1);
+			});
+		}
+	}
+
+	@Test
+	void aFormOnAnotherRowThanTheSelectionStaysThere() throws Exception {
+		try (var fx = openDocument("Before", "Other")) {
+			var drafts = new AtomicReference<FormDrafts>();
+			HeadlessDocumentFixture.onEdt(() -> {
+				input(openForm(fx.frame, ACTION_TASK_FORM), "Field.name").setText("After");
+				drafts.set(FormDrafts.take(fx.manager));
+			});
+			GraphicManager next = rebuild(fx.manager, Locale.JAPAN);
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame frame = next.getFrameForProject(fx.project);
+				// As when the user selected another row and declined to discard the draft for it.
+				form(frame).discardDraft();
+				frame.getTopSpreadSheet().setRowSelectionInterval(1, 1);
+				drafts.get().restore(next);
+				TaskFormView form = form(frame);
+				assertEquals("After", input(form, "Field.name").getText());
+				assertEquals(1, frame.getTopSpreadSheet().getSelectedRow());
+				assertFalse(named(form, "TaskForm.button.ok").isEnabled());
+				frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				assertTrue(named(form, "TaskForm.button.ok").isEnabled());
+			});
+			assertEquals(0, CountingManager.questions);
+		}
+	}
+
+	@Test
 	void aDateKeepsItsCenturyWhereTheNewLanguageShowsTwoDigits() throws Exception {
 		try (var fx = openDocument("Before")) {
 			HeadlessDocumentFixture.onEdt(() ->
@@ -216,15 +259,17 @@ class FormDraftRebuildTest {
 		}
 	}
 
-	@Test
-	void inputThatOkRefusedBecauseTheTaskChangedIsStillRefused() throws Exception {
+	/** The task can also change after the input was read, while the options are still open. */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void okStillRefusesInputTypedBeforeTheTaskChanged(boolean whileTheOptionsAreOpen) throws Exception {
 		try (var fx = openDocument("Before")) {
 			HeadlessDocumentFixture.onEdt(() -> {
-				TaskFormView form = openForm(fx.frame, ACTION_TASK_DETAILS_FORM);
-				input(form, "Field.wbs").setText("A.1");
-				fx.task(0).setName("Changed elsewhere");
+				input(openForm(fx.frame, ACTION_TASK_DETAILS_FORM), "Field.wbs").setText("A.1");
+				if (!whileTheOptionsAreOpen) fx.task(0).setName("Changed elsewhere");
 			});
-			GraphicManager next = rebuild(fx.manager, Locale.US);
+			GraphicManager next = rebuild(fx.manager, Locale.JAPAN,
+				() -> { if (whileTheOptionsAreOpen) fx.task(0).setName("Changed elsewhere"); });
 			HeadlessDocumentFixture.onEdt(() -> {
 				TaskFormView form = form(next.getFrameForProject(fx.project));
 				assertEquals("A.1", input(form, "Field.wbs").getText());
@@ -275,10 +320,18 @@ class FormDraftRebuildTest {
 
 	/** The steps of a language change around the parts that need a native window. */
 	private GraphicManager rebuild(GraphicManager old, Locale language) throws Exception {
+		return rebuild(old, language, () -> { });
+	}
+
+	private GraphicManager rebuild(GraphicManager old, Locale language, Runnable meanwhile) throws Exception {
+		var failures = new CopyOnWriteArrayList<Throwable>();
+		var previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+		// The question of a form about its selection has no seam, and fails without a display.
+		Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> failures.add(failure));
 		var result = new AtomicReference<GraphicManager>();
 		HeadlessDocumentFixture.onEdt(() -> {
-			FormDrafts drafts = FormDrafts.of(old);
-			old.finishCellAndDrawingInput();
+			FormDrafts drafts = FormDrafts.take(old);
+			meanwhile.run();
 			speak(language);
 			old.encodeWorkspace();
 			old.cleanUpForWorkspaceRebuild();
@@ -295,6 +348,8 @@ class FormDraftRebuildTest {
 		// Selection and model events that the rebuild queued must not touch the input either.
 		HeadlessDocumentFixture.onEdt(() -> { });
 		HeadlessDocumentFixture.onEdt(() -> { });
+		Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+		assertEquals(List.of(), failures);
 		return result.get();
 	}
 

@@ -2696,9 +2696,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		applicationRestartCoordinator.restart(drafts);
 	}
 
-	void finishCellAndDrawingInput() {
-		getOpenDocumentFrames().forEach(DocumentFrame::finishCellAndDrawingInput);
-	}
 
 	public Workspace decodeWorkspace() {
 		WorkspaceSetting workspace = WorkspaceTransferStore.restore();

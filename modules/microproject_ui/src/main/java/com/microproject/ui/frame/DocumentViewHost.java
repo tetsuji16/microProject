@@ -507,7 +507,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			form.resetDraft();
 	}
 
-	/** Puts a draft back into the form of a rebuilt screen, on the selected row it was typed for. */
+	/** Puts a draft back into the form of a rebuilt screen. As before, OK waits until the row of the draft is selected. */
 	void restoreTaskFormDraft(String viewName, TaskFormView.Draft draft) {
 		if (!(frame.activeBottomView instanceof TaskFormView open && viewName.equals(open.getViewName())))
 			activateView(viewName);
@@ -518,8 +518,6 @@ final class DocumentViewHost implements MenuActionConstants {
 		// The form follows the lead row, which a restored multiple selection does not remember.
 		if (row >= 0 && sheet.isRowSelected(row))
 			sheet.addRowSelectionInterval(row, row);
-		else if (row >= 0)
-			sheet.setRowSelectionInterval(row, row);
 		form.restoreDraft(draft);
 	}
 

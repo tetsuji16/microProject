@@ -328,7 +328,12 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Path first = folder.resolve("first.mpo");
 		Path second = folder.resolve("second.mpo");
 		write(newProject("First", 893100L), first);
-		write(newProject("Second", 893200L), second);
+		Project edited = newProject("Second", 893200L);
+		var nextTask = edited.createScriptedTask();
+		nextTask.setName("Next task");
+		edited.connectTask(nextTask);
+		edited.getTaskOutlines().addToAll(nextTask, null);
+		write(edited, second);
 		startDesktop();
 		openFiles(first);
 		Project behind = loaded(first);
@@ -354,10 +359,12 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			duration.setText("3d");
 			window.getGraphicManager().getFrameForProject(front).toggleInformationPane();
 			paneName(front).setText("Pane draft");
+			editNameCell(front, 1, "Typed in the cell");
 		});
 
 		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
-		robot.waitForIdle();
+		awaitFrontDocument(robot, front);
+		assertNoQuestion();
 		TaskFormView behindForm = onEdt(() -> taskForm(behind));
 		TaskFormView frontForm = onEdt(() -> taskForm(front));
 		assertAll("typed input after the rebuild",
@@ -365,6 +372,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			() -> assertEquals("x", onEdt(() -> formField(behindForm, "Field.name").getText()), "form of the document behind"),
 			() -> assertEquals("3d", onEdt(() -> formField(frontForm, "Field.duration").getText()), "form of the front document"),
 			() -> assertEquals("Pane draft", onEdt(() -> paneName(front) == null ? null : paneName(front).getText()), "information pane"),
+			() -> assertTrue(onEdt(() -> front.getTasks().stream().anyMatch(t -> "Typed in the cell".equals(((NormalTask) t).getName()))), "cell"),
 			() -> assertEquals("First task", onEdt(() -> firstTask(behind).getName()), "the rebuild must not confirm the input"));
 
 		SwingUtilities.invokeAndWait(() -> {
@@ -379,12 +387,77 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			.filter(c -> "informationPane.apply".equals(c.getName())).findFirst().orElseThrow());
 		SwingUtilities.invokeAndWait(apply::doClick);
 		assertEquals("Pane draft", onEdt(() -> firstTask(front).getName()));
-		assertEquals(0, alerts.prompts, "keeping the input needs no question");
+		assertNoQuestion();
+		assertEquals(0, alerts.prompts);
 		assertEquals(List.of(), alerts.errors);
+	}
+
+	/** Every window is new after the rebuild, and the desktop moves the focus between them. That is not the user leaving. */
+	@Test
+	void theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange(@TempDir Path folder) throws Exception {
+		Path first = folder.resolve("first.mpo");
+		Path second = folder.resolve("second.mpo");
+		write(newProject("First", 893300L), first);
+		write(newProject("Second", 893400L), second);
+		startDesktop();
+		openFiles(first, second);
+		Project front = loaded(first);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
 		SwingUtilities.invokeAndWait(() -> {
-			behind.markSaved();
-			front.markSaved();
+			window.toFront();
+			window.requestFocus();
+			window.getGraphicManager().setCurrentFrame(window.getGraphicManager().getFrameForProject(front));
 		});
+		awaitFrontDocument(robot, front);
+		SwingUtilities.invokeAndWait(() -> {
+			DocumentFrame frame = window.getGraphicManager().getFrameForProject(front);
+			frame.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+			frame.toggleInformationPane();
+			paneName(front).setText("Pane draft");
+		});
+
+		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
+		awaitFrontDocument(robot, front);
+		assertNoQuestion();
+		assertEquals("Pane draft", onEdt(() -> paneName(front) == null ? null : paneName(front).getText()));
+		assertEquals("First task", onEdt(() -> firstTask(front).getName()));
+	}
+
+	/** The window of {@code project} holds the desktop focus, and nothing moves it for a while. */
+	private void awaitFrontDocument(Robot robot, Project project) throws Exception {
+		long[] since = { System.nanoTime() };
+		TestAwait.awaitTrue(() -> {
+			boolean front = onEdt(() -> {
+				var manager = window.getGraphicManager();
+				DocumentFrame frame = manager.getCurrentFrame();
+				Window host = frame == null ? null : SwingUtilities.getWindowAncestor(frame);
+				return questions().isEmpty() && frame != null && frame.getProject() == project && host != null && host.isFocused();
+			});
+			if (!front) since[0] = System.nanoTime();
+			return !questions().isEmpty() || System.nanoTime() - since[0] > 700_000_000L;
+		}, Duration.ofSeconds(15), "the front document to settle");
+		robot.waitForIdle();
+	}
+
+	/** Neither form asks through {@link Alert}, so look at what is on the screen. */
+	private static void assertNoQuestion() {
+		assertEquals(List.of(), questions(), "keeping the input needs no question");
+	}
+
+	private static List<String> questions() {
+		return onEdt(() -> java.util.Arrays.stream(Window.getWindows())
+			.filter(w -> w instanceof javax.swing.JDialog dialog && dialog.isShowing() && dialog.isModal())
+			.map(w -> ((javax.swing.JDialog) w).getTitle()).toList());
+	}
+
+	private void editNameCell(Project project, int row, String text) {
+		var sheet = window.getGraphicManager().getFrameForProject(project).getTopSpreadSheet();
+		int column = 0;
+		while (!sheet.isNameFieldColumn(column)) column++;
+		assertTrue(sheet.editCellAt(row, column));
+		descendants(sheet.getEditorComponent()).stream().filter(javax.swing.text.JTextComponent.class::isInstance)
+			.map(javax.swing.text.JTextComponent.class::cast).findFirst().orElseThrow().setText(text);
 	}
 
 	private TaskFormView openTaskForm(Project project) {
