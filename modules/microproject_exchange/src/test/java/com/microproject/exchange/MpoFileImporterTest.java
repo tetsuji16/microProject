@@ -373,6 +373,7 @@ class MpoFileImporterTest {
 		List<String> expected = switch (missing) {
 			case "one link" -> { links.remove(1); yield List.of("Second"); }
 			case "every link" -> { links.removeAll(); yield List.of("First", "Second"); }
+			case "whole entry" -> List.of("First", "Second"); // an older file, written before the entry existed (#3529)
 			case "one finish" -> { ((tools.jackson.databind.node.ObjectNode) links.get(1)).remove("finish"); yield List.of(); }
 			default -> List.of();
 		};
@@ -396,8 +397,9 @@ class MpoFileImporterTest {
 		saveExternalModel(reloaded, copy);
 		Project again = load(copy.toFile());
 		assertMissingDatesWarning(expected, again);
+		assertEquals(2 - expected.size(), MpoFileImporter.readTree(readEntries(Files.readAllBytes(copy))
+			.get(MpoExternalPredecessors.DATES_ENTRY)).path("links").size(), "a made-up position is not saved as a date");
 		again.recalculate();
-		if ("whole entry".equals(missing)) return;
 		// Only the successor of a predecessor without dates moves, which is what the warning says.
 		for (String name : List.of("First", "Second")) {
 			long before = "First".equals(name) ? firstStart : secondStart, after = findByName(again, name).getStart();
@@ -460,6 +462,211 @@ class MpoFileImporterTest {
 		assertEquals(foreignStart, placeholder.getStart());
 		assertEquals(foreignFinish, placeholder.getEnd());
 		assertEquals(targetStart, findByName(repaired, "Target").getStart());
+	}
+
+	/** Issue #3529: a file that an older version reopened and saved has the placeholder at the project start in its
+	 * task schedules. That position is made up as well, so it must not pass for a saved date. */
+	@Test
+	void olderFileSavedAfterAReopeningStillReportsItsExternalPredecessor(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		Project peer = externalPeer(dir.resolve("peer.mpo")), host = externalHost();
+		linkToPeer(peer, host);
+		long targetStart = findByName(host, "Target").getStart();
+		Path first = dir.resolve("first.mpo"), second = dir.resolve("second.mpo"), undated = dir.resolve("undated.mpo"),
+			older = dir.resolve("older.mpo"), copy = dir.resolve("copy.mpo");
+		saveExternalModel(host, first);
+		Project reopened = load(first.toFile());
+		reopened.setMaster(true);
+		long placeholder = onlyExternal(reopened).getUniqueId();
+		saveExternalModel(reopened, second);
+		var schedules = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(
+			readEntries(Files.readAllBytes(second)).get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
+		int moved = 0;
+		for (var row : schedules.path("tasks")) {
+			if (row.path("taskUid").longValue() != placeholder) continue;
+			((tools.jackson.databind.node.ObjectNode) row).put("start", HOST_START).put("finish", HOST_START);
+			moved++;
+		}
+		assertEquals(1, moved);
+		MpoArchives.rewrite(second, undated, MpoExternalPredecessors.DATES_ENTRY, null);
+		MpoArchives.rewrite(undated, older, MpoFileImporter.TASK_SCHEDULES_ENTRY, MpoFileImporter.jsonBytes(schedules));
+
+		for (Path file : List.of(older, copy)) {
+			Project opened = load(file.toFile());
+			var warnings = opened.takeLoadWarnings();
+			assertEquals(1, warnings.size(), warnings::toString);
+			assertTrue(warnings.getFirst().contains("Target"), warnings::toString);
+			assertEquals(targetStart, findByName(opened, "Target").getStart(), "opening keeps the saved schedule");
+			opened.setMaster(true);
+			if (file == older) saveExternalModel(opened, copy);
+		}
+		assertEquals("{\"version\":1,\"links\":[]}", new String(readEntries(Files.readAllBytes(copy))
+			.get(MpoExternalPredecessors.DATES_ENTRY), StandardCharsets.UTF_8).replaceAll("\\s", ""));
+	}
+
+	/** Issue #3530: masters and files with shared resources keep the link and its dates over every kind of save. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "master", "master of the peer", "pool file", "pool id" })
+	void linkedFileKeepsItsExternalPredecessorDatesThroughSaves(String scope,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Project peer = externalPeer(dir.resolve("peer.mpo")), host = linkedHost(scope, dir);
+		Path file = dir.resolve("host.mpo");
+		saveExternalModel(host, file); // the save that adds the link then goes over an existing file, as with Ctrl+S
+		linkToPeer(peer, host);
+		Task foreign = firstTask(peer);
+		long start = foreign.getStart(), finish = foreign.getEnd();
+		long targetStart = findByName(host, "Target").getStart(), targetFinish = findByName(host, "Target").getEnd();
+		int rows = host.getTaskList().size();
+		assertTrue(targetStart >= finish, "the predecessor delays the target");
+		saveExternalModel(host, file);
+		for (int pass = 0; pass < 3; pass++) {
+			String xml = new String(readEntries(Files.readAllBytes(file)).get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8);
+			assertTrue(xml.contains("\\1</CrossProjectName>"), "pass " + pass + " keeps the link to the other project");
+			Project reopened = load(file.toFile());
+			assertEquals(List.of(), reopened.takeLoadWarnings());
+			assertEquals(rows, reopened.getTaskList().stream().filter(task -> !task.isExternal()).count(), "pass " + pass);
+			assertFalse(MpoExternalPredecessors.preventsAttachment(reopened), "the link still resolves by itself");
+			for (int recalculation = 0; recalculation < 2; recalculation++) {
+				if (recalculation == 1) reopened.recalculate();
+				String evidence = "pass " + pass + ", recalculation " + recalculation;
+				assertEquals(start, onlyExternal(reopened).getStart(), evidence);
+				assertEquals(finish, onlyExternal(reopened).getEnd(), evidence);
+				assertEquals(targetStart, findByName(reopened, "Target").getStart(), evidence);
+				assertEquals(targetFinish, findByName(reopened, "Target").getEnd(), evidence);
+				assertEquals(1, findByName(reopened, "Target").getPredecessorList().size(), evidence);
+			}
+			reopened.setMaster(true);
+			if (pass == 1) file = dir.resolve("copy.mpo");
+			saveExternalModel(reopened, file);
+		}
+	}
+
+	/** Issue #3530: missing dates are reported and unreadable ones refused, as in a standalone file. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "master,link", "master,entry", "master,finish",
+		"pool file,link", "pool file,entry", "pool file,finish" })
+	void linkedFileReportsExternalPredecessorsWithoutSavedDates(String scope, String missing,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Project peer = externalPeer(dir.resolve("peer.mpo")), host = linkedHost(scope, dir);
+		linkToPeer(peer, host);
+		long targetStart = findByName(host, "Target").getStart();
+		Path saved = dir.resolve("host.mpo"), altered = dir.resolve("altered.mpo"), copy = dir.resolve("copy.mpo");
+		saveExternalModel(host, saved);
+		var dates = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(
+			readEntries(Files.readAllBytes(saved)).get(MpoExternalPredecessors.DATES_ENTRY));
+		var links = (tools.jackson.databind.node.ArrayNode) dates.path("links");
+		assertEquals(1, links.size());
+		if ("link".equals(missing)) links.removeAll();
+		if ("finish".equals(missing)) ((tools.jackson.databind.node.ObjectNode) links.get(0)).remove("finish");
+		MpoArchives.rewrite(saved, altered, MpoExternalPredecessors.DATES_ENTRY,
+			"entry".equals(missing) ? null : MpoFileImporter.jsonBytes(dates));
+		if ("finish".equals(missing)) {
+			byte[] original = Files.readAllBytes(altered);
+			Throwable cause = assertThrows(Exception.class, () -> load(altered.toFile()));
+			while (cause.getCause() != null) cause = cause.getCause();
+			assertEquals(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause.getMessage());
+			assertArrayEquals(original, Files.readAllBytes(altered));
+			return;
+		}
+		for (Path file : List.of(altered, copy)) {
+			Project opened = load(file.toFile());
+			var warnings = opened.takeLoadWarnings();
+			assertEquals(1, warnings.size(), warnings::toString);
+			assertTrue(warnings.getFirst().contains("Target") && warnings.getFirst().contains("peer.mpo\\1"), warnings::toString);
+			assertEquals(targetStart, findByName(opened, "Target").getStart(), "opening keeps the saved schedule");
+			opened.setMaster(true);
+			if (file == altered) saveExternalModel(opened, copy);
+			opened.recalculate();
+			assertTrue(findByName(opened, "Target").getStart() < targetStart, "this is the move that the warning announces");
+		}
+	}
+
+	/** Issue #3530: opening the other project still replaces the placeholder by its task, whose dates then count. */
+	@Test
+	void linkedFileStillResolvesItsExternalPredecessorWhenThePeerOpens(@org.junit.jupiter.api.io.TempDir Path temporary)
+			throws Exception {
+		Path dir = temporary.toRealPath();
+		Path peerFile = dir.resolve("peer.mpo"), file = dir.resolve("host.mpo");
+		Project peer = externalPeer(peerFile), host = linkedHost("pool file", dir);
+		linkToPeer(peer, host);
+		long targetStart = findByName(host, "Target").getStart();
+		saveExternalModel(host, file);
+		Project reopened = load(file.toFile());
+		Task placeholder = onlyExternal(reopened), real = firstTask(peer);
+		real.setUniqueId(placeholder.getUniqueId()); // resolution compares this ID
+		reopened.handleExternalTasks(peer, true, false);
+		Task target = findByName(reopened, "Target");
+		assertSame(real, ((Dependency) target.getPredecessorList().iterator().next()).getPredecessor());
+		assertFalse(reopened.getTaskList().contains(placeholder));
+		reopened.setMaster(true);
+		saveExternalModel(reopened, file);
+		Project again = load(file.toFile());
+		assertEquals(List.of(), again.takeLoadWarnings());
+		again.recalculate();
+		assertEquals(real.getStart(), onlyExternal(again).getStart());
+		assertEquals(targetStart, findByName(again, "Target").getStart());
+	}
+
+	private static final long HOST_START = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+
+	/** Another project whose only task runs a week after the host starts, saved to {@code file}. */
+	private static Project externalPeer(Path file) throws Exception {
+		Project peer = projectForRoundTrip();
+		peer.setUniqueId(321);
+		peer.setMaster(true);
+		peer.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		NormalTask foreign = (NormalTask) firstTask(peer);
+		foreign.setName("Foreign");
+		foreign.setProjectId(321);
+		foreign.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		peer.recalculate();
+		saveExternalModel(peer, file);
+		foreign.setId(1);
+		foreign.setExternalProjectFile(file.toString());
+		peer.setFileName(file.toString());
+		return peer;
+	}
+
+	private static Project externalHost() {
+		Project host = projectForRoundTrip();
+		host.setUniqueId(888);
+		host.setMaster(true);
+		host.setStartDate(HOST_START);
+		firstTask(host).setName("Target");
+		((NormalTask) firstTask(host)).setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		return host;
+	}
+
+	/** A host whose file is a master or uses a shared resource pool; both peers are files in {@code dir}. */
+	private static Project linkedHost(String scope, Path dir) throws Exception {
+		Project host = externalHost(), other = projectForRoundTrip();
+		other.setUniqueId(700);
+		Path otherFile = dir.resolve("other.mpo");
+		saveExternalModel(other, otherFile);
+		switch (scope) {
+			case "master" -> addEmbeddedReference(host, other, otherFile.toFile());
+			case "master of the peer" -> {
+				other.setUniqueId(321);
+				addEmbeddedReference(host, other, dir.resolve("peer.mpo").toFile());
+			}
+			case "pool file" -> host.setSharedResourcePoolFile(otherFile.toString());
+			case "pool id" -> host.setSharedResourcePoolProjectId(700);
+			default -> throw new IllegalArgumentException(scope);
+		}
+		return host;
+	}
+
+	private void linkToPeer(Project peer, Project host) throws Exception {
+		DependencyService.getInstance().newDependency(firstTask(peer), findByName(host, "Target"), DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+	}
+
+	private static Task onlyExternal(Project project) {
+		var external = project.getTaskList().stream().filter(Task::isExternal).toList();
+		assertEquals(1, external.size());
+		return external.getFirst();
 	}
 
 	/** Issue #3345: a long list of links without saved dates is cut, and the warning says how many are left out. */
@@ -838,7 +1045,7 @@ class MpoFileImporterTest {
 			saveExternalModel(host, file);
 			assertNull(MpoFileImporter.readExternalArchive(file.toFile()).externalLinks());
 			Project reloaded = load(file.toFile());
-			assertNull(reloaded.findTransientDocumentState(MpoExternalPredecessors.class));
+			assertFalse(MpoExternalPredecessors.preventsAttachment(reloaded));
 			assertTrue(reloaded.getTaskList().stream().anyMatch(Task::isExternal));
 			saveExternalModel(reloaded, dir.resolve(mode + " copy.mpo"));
 			if (!"master".equals(mode)) saveExternalModel(reloaded, file);
