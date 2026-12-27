@@ -15,7 +15,8 @@ the `Windows candidate package` workflow runs it on a rebuilt one.
 - JDK 25.
 
 Run `.github/scripts/test-windows-candidate-packages.ps1` with its normal
-arguments, adding `-RequireBackwardPlan`. **After** the ZIP hash is checked, the
+arguments, adding `-RequireBackwardPlan`. **After** the ZIP is checked (its pinned
+hash in Distribution mode, and its UI JAR against the build in both modes), the
 script writes an isolated plan with
 `.github/scripts/legacy-mpo-probe/BackwardAnchorFixture.java` and the ZIP's own
 classes, in English/US and Asia/Tokyo. The generator refuses an existing target and

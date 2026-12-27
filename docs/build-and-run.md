@@ -156,7 +156,7 @@ When you are asked to "build and run" or to validate a UI fix, use the installed
 ```powershell
 # CANDIDATE_SHA: 候補作成記録の40桁Git SHA。このSHAが現在のcheckoutであることも検査する。
 # DISTRIBUTION_MSI_SHA256: 同じ記録から独立に取得した64桁の期待値。
-# DISTRIBUTION_ZIP_SHA256: 同じ記録から取得した、ポータブルZIPの64桁の期待値。
+# DISTRIBUTION_ZIP_SHA256: 同じ記録から取得した、ポータブルZIPの64桁の期待値（大文字）。
 # DISTRIBUTION_MSI_PATH / CANDIDATE_ZIP_PATH / CANDIDATE_UI_JAR_PATH: 用意した実ファイル。
 $evidence = Join-Path $env:RUNNER_TEMP ('distribution-evidence-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null

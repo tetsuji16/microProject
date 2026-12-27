@@ -113,7 +113,8 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
 
     def test_probe_calls_only_methods_and_fields_the_application_still_has(self):
         # The probe reaches the installed application by reflection, so the compiler cannot
-        # notice a renamed method. Without this, only a Windows release run would.
+        # notice a removed method. Without this, only a Windows release run would. It looks for
+        # the names only: a member that moved to another class still needs the Windows run.
         probe = (ROOT / ".github/scripts/legacy-mpo-probe/LegacyMpoProbe.java").read_text(encoding="utf-8")
         body = re.sub(r"//[^\n]*", "", probe)
         names = set()
@@ -130,12 +131,18 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
                     index = end
                 depth += {"(": 1, ")": -1}.get(character, 0)
                 index += 1
+        names.update(re.findall(r'\bget(?:Declared)?(?:Method|Field)\("(\w+)"', body))
         self.assertGreater(len(names), 40)
         sources = "\n".join(path.read_text(encoding="utf-8", errors="replace")
                             for path in sorted((ROOT / "modules").glob("*/src/main/java/**/*.java")))
         declared = set(re.findall(r"\b\w+\b", sources))
         jdk = {"getUI"}
         self.assertEqual([], sorted(names - declared - jdk))
+        types = set(re.findall(r'"(com\.microproject\.[\w.$]+)"', body))
+        self.assertGreater(len(types), 3)
+        root = "modules/*/src/main/java/"
+        self.assertEqual([], sorted(name for name in types
+                                    if not any(ROOT.glob(root + name.split("$")[0].replace(".", "/") + ".java"))))
 
     def test_restart_uses_the_first_process_receipt_before_open_and_after_reopen(self):
         journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
