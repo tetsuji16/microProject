@@ -1,0 +1,69 @@
+# Temporary: removed from this branch before it is merged. Reads the published v0.1.0.1368 files only.
+name: QA 2337 legacy, new and backward plans on published v0.1.0.1368
+on:
+  push:
+    branches: ['qa/windows-candidate-2337-backward-gate']
+permissions:
+  contents: read
+jobs:
+  published-msi:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CANDIDATE_SHA: 53cd5860091226a00f93aa6b7927fdbc4f3ca0ed
+      MSI_SHA256: 2CDC2B7B30E6BA31A9967BEBC6992471626FA19FFD4E240A3658B8B084C7838C
+      ZIP_SHA256: D75727B64738BA94E377FC305B09872F8D19915A4B31C94883EA3C94FA87F7F9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 53cd5860091226a00f93aa6b7927fdbc4f3ca0ed
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run every journey on the published MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD).Trim() -cne $env:CANDIDATE_SHA) { throw 'Published source SHA mismatch.' }
+          $stage = Join-Path $env:RUNNER_TEMP 'published'
+          $evidence = Join-Path $env:RUNNER_TEMP 'evidence'
+          New-Item -ItemType Directory -Path $stage, $evidence | Out-Null
+          $msi = Join-Path $stage 'microProject-latest.msi'
+          $zip = Join-Path $stage 'microProject-latest-app-image.zip'
+          $origin = 'https://github.com/tetsuji16/microProject/releases/download/v0.1.0.1368'
+          Invoke-WebRequest -Uri "$origin/microProject-latest.msi" -OutFile $msi
+          Invoke-WebRequest -Uri "$origin/microProject-latest-app-image.zip" -OutFile $zip
+          if ((Get-FileHash -LiteralPath $msi).Hash -cne $env:MSI_SHA256 -or (Get-FileHash -LiteralPath $zip).Hash -cne $env:ZIP_SHA256) {
+            throw 'The published files do not match the recorded release hashes.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $stage 'zip')
+          $uiJar = @(Get-ChildItem -LiteralPath (Join-Path $stage 'zip') -Recurse -File -Filter 'microproject_ui.jar')
+          if ($uiJar.Count -ne 1) { throw 'Expected one UI JAR.' }
+          # Only the test harness comes from this branch; the product files stay as published.
+          Copy-Item -Path 'harness/.github/scripts/*' -Destination '.github/scripts' -Recurse -Force
+          # v0.1.0.1368 predates the lunch-break fix (#3174): a task that ends at 12:00 is stored as 13:00.
+          $expectations = '.github/scripts/installed-journey-expectations.ps1'
+          $text = [IO.File]::ReadAllText($expectations)
+          if ([regex]::Matches($text, "'2030-06-17T12:00:00'").Count -ne 2) { throw 'Unexpected expectation file.' }
+          [IO.File]::WriteAllText($expectations, $text.Replace("'2030-06-17T12:00:00'", "'2030-06-17T13:00:00'"))
+          .\.github\scripts\test-windows-candidate-packages.ps1 `
+            -DistributionMsiPath $msi -ExpectedMsiSha256 $env:MSI_SHA256 -ZipPath $zip -ExpectedZipSha256 $env:ZIP_SHA256 `
+            -RequireCanonicalAutoRecovery -RequireBackwardPlan -ExpectedUiJar $uiJar[0].FullName -EvidenceDirectory $evidence
+          $summary = Get-Content -LiteralPath (Join-Path $evidence 'journey-summary.json') -Raw | ConvertFrom-Json
+          $cases = ($summary.PSObject.Properties.Name | Sort-Object) -join ','
+          if ($cases -cne 'backward,canonical2719,legacy,new') { throw "Unexpected journeys: $cases" }
+          if ((Get-FileHash -LiteralPath $msi).Hash -cne $env:MSI_SHA256) { throw 'The MSI changed during the test.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: published-v1368-evidence
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 90
