@@ -1,0 +1,129 @@
+name: Temporary EN100 named report physical diagnostic
+
+# QA only. Do not merge this workflow or its capture-only test instrumentation.
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  named-report-en:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/report-en-3651' && contains(github.event.pull_request.body, '<!-- named-report-en:3651 -->') }}
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify exact V5 production and QA-only delta
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_HEAD) { throw 'Wrong diagnostic HEAD.' }
+          $base = (git rev-parse HEAD^).Trim()
+          if ($LASTEXITCODE -ne 0 -or $base -cne '8cff321435a6b43bc96ce6a670f159c1002870fc') { throw 'Diagnostic must directly descend from exact reviewed V5.' }
+          $paths = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 2 -or
+              $paths -cnotcontains '.github/workflows/qa-named-report-en-3651.yml' -or
+              $paths -cnotcontains 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/report/NamedTableReportGuiAcceptanceTest.java') {
+            throw "Unexpected source delta: $($paths -join ', ')"
+          }
+          git diff --check HEAD^ HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic diff check failed.' }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @(
+            '## Temporary EN100 report evidence',
+            "- Diagnostic HEAD: $actual",
+            "- Exact V5 production parent: $base",
+            '- Only diagnostic workflow and success screenshot capture differ; no release, not the required gate.'
+          )
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run two named report methods through existing GUI runner
+        shell: pwsh
+        timeout-minutes: 25
+        env:
+          # Existing GuiEnvironmentExtension validates the actual Java transform
+          # and Locale and writes a receipt before every focused method.
+          JAVA_TOOL_OPTIONS: '-Dmicroproject.gui.focusedRibbonMatrix=true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $class = 'com.microproject.ui.report.NamedTableReportGuiAcceptanceTest'
+          $required = @('savedNamedTablesOpenInReportViewAndExportTheSelectedRows',
+                        'physicalNamedTableSelectionBandedRowsUndoAndMpoRoundTrip')
+          $started = [datetime]::UtcNow
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter $class -Locale en -Scale '1.0'
+          $results = @(Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter '*.xml' -File)
+          if ($results.Count -ne 1 -or $results[0].LastWriteTimeUtc -lt $started) { throw 'Expected one fresh JUnit XML suite.' }
+          [xml]$report = Get-Content -LiteralPath $results[0].FullName -Raw
+          $suite = $report.DocumentElement
+          $cases = @($report.SelectNodes('//testcase'))
+          if ($suite.PSBase.Name -cne 'testsuite' -or $suite.GetAttribute('name') -cne $class -or
+              @($report.SelectNodes('//testsuite')).Count -ne 1 -or $suite.GetAttribute('tests') -cne '2' -or
+              $suite.GetAttribute('failures') -cne '0' -or $suite.GetAttribute('errors') -cne '0' -or
+              $suite.GetAttribute('skipped') -cne '0' -or $cases.Count -ne 2 -or
+              $null -ne $report.SelectSingleNode('//failure|//error|//skipped')) { throw 'Expected exactly two successful named tests and no skips.' }
+          if ($suite.GetAttribute('timestamp') -cnotmatch 'Z\z') { throw 'Missing UTC JUnit suite timestamp.' }
+          $stamp = [datetimeoffset]::Parse($suite.GetAttribute('timestamp'), [Globalization.CultureInfo]::InvariantCulture)
+          if ($stamp.UtcDateTime -lt $started) { throw 'Stale JUnit suite timestamp.' }
+          $methods = @($cases | ForEach-Object {
+            if ($_.GetAttribute('classname') -cne $class -or $_.PSBase.ParentNode -ne $suite) { throw 'Wrong testcase class.' }
+            $match = [regex]::Match($_.GetAttribute('name'), '\A([A-Za-z_$][A-Za-z0-9_$]*)(?:\([^()]*\))?\z')
+            if (-not $match.Success) { throw 'Wrong testcase name.' }
+            $match.Groups[1].Value
+          })
+          $root = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          foreach ($name in $required) {
+            if (@($methods | Where-Object { $_ -ceq $name }).Count -ne 1) { throw "Missing or duplicate named method: $name" }
+            $receipts = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter "focused-NamedTableReportGuiAcceptanceTest-$name.environment.txt")
+            if ($receipts.Count -ne 1 -or $receipts[0].LastWriteTimeUtc -lt $started) { throw "Missing fresh environment receipt: $name" }
+            $lines = Get-Content -LiteralPath $receipts[0].FullName
+            if ($lines -cnotcontains 'locale.default=en-US' -or $lines -cnotcontains 'java2d.uiScale=1.0' -or
+                @($lines | Where-Object { $_ -match '^screen=.* scale=1\.0x1\.0$' }).Count -lt 1) {
+              throw "Wrong actual EN100 environment: $name"
+            }
+          }
+          foreach ($name in @('before', 'before-control', 'after')) {
+            $images = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter "named-report-en-narrow-$name.png")
+            if ($images.Count -ne 1 -or $images[0].Length -le 0 -or $images[0].LastWriteTimeUtc -lt $started) {
+              throw "Missing fresh narrow report screenshot: $name"
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '- Actual EN/US 100%: 2/2 exact methods, zero failures/errors/skips; narrow before/control/after captures present.'
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload exact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: named-report-en100-3651-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts

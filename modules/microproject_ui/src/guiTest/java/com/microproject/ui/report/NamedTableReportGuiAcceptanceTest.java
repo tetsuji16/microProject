@@ -309,14 +309,39 @@ class NamedTableReportGuiAcceptanceTest {
 			WindowAcceptanceAssertions.clickComponent(opened.robot(), narrowDesign);
 			var narrowBand = RibbonGuiSupport.findVisibleOrExpand(opened.robot(), opened.window(), "RibbonReportTableBandedRows");
 			assertTrue(narrowBand.isEnabled() && narrowBand.isSelected());
+			captureNarrowReport(opened, "before", narrowBand);
 			WindowAcceptanceAssertions.clickComponent(opened.robot(), narrowBand);
 			GuiAcceptanceSupport.await(() -> !view.getPrintable().bandedRows(), "narrow table style did not change");
 			assertEquals(styled.get("Beta report"), reopened.snapshotCustomReportPresets().get("Beta report"));
 			assertNotEquals(styled.get("Alpha report"), reopened.snapshotCustomReportPresets().get("Alpha report"));
 			assertEquals(java.awt.Color.WHITE, new java.awt.Color(reportPixel(opened, view, 500, 138)));
+			captureNarrowReport(opened, "after", null);
 			clickReportPoint(opened, view, 300, 60);
 			GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedTable(), "narrow outside click did not clear selection");
 			assertNull(reportDesignTab(opened, false), "deselected narrow report retained Table Design");
+		}
+	}
+
+	// Temporary QA-only capture: keep existing behavior assertions and crop to the application.
+	private static void captureNarrowReport(GuiProjectWindow opened, String name,
+			javax.swing.AbstractButton control) throws Exception {
+		opened.robot().waitForIdle();
+		java.awt.Rectangle[] frame = new java.awt.Rectangle[1];
+		java.awt.Rectangle[] button = new java.awt.Rectangle[1];
+		SwingUtilities.invokeAndWait(() -> {
+			frame[0] = new java.awt.Rectangle(opened.window().getLocationOnScreen(), opened.window().getSize())
+				.intersection(opened.window().getGraphicsConfiguration().getBounds());
+			if (control != null) button[0] = new java.awt.Rectangle(control.getLocationOnScreen(), control.getSize());
+		});
+		Path artifacts = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts"));
+		Files.createDirectories(artifacts);
+		assertFalse(frame[0].isEmpty(), "narrow application capture is empty");
+		assertTrue(javax.imageio.ImageIO.write(opened.robot().createScreenCapture(frame[0]), "png",
+			artifacts.resolve("named-report-en-narrow-" + name + ".png").toFile()));
+		if (button[0] != null) {
+			assertFalse(button[0].isEmpty(), "narrow style control capture is empty");
+			assertTrue(javax.imageio.ImageIO.write(opened.robot().createScreenCapture(button[0]), "png",
+				artifacts.resolve("named-report-en-narrow-" + name + "-control.png").toFile()));
 		}
 	}
 
