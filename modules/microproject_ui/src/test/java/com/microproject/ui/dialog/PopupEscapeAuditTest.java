@@ -69,7 +69,9 @@ class PopupEscapeAuditTest {
 		String file = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/FileCommandActions.java");
 		assertTrue(file.contains("PopupDialogSupport.showConfirmDialog("));
 		String linked = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/LinkedProjectCommandActions.java");
-		for (String owner : new String[] { source, open, save, create, close, transform, format, collaborationSessions, welcome, file, linked }) {
+		String edit = source("modules/microproject_ui/src/main/java/com/microproject/ui/frame/EditCommandActions.java");
+		assertTrue(edit.contains("PopupDialogSupport.showConfirmDialog("));
+		for (String owner : new String[] { source, open, save, create, close, transform, format, collaborationSessions, welcome, file, linked, edit }) {
 			assertFalse(owner.contains("JOptionPane.showOptionDialog("));
 			assertFalse(owner.contains("JOptionPane.showConfirmDialog("));
 		}

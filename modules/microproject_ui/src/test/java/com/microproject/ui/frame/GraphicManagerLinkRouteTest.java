@@ -312,8 +312,8 @@ class GraphicManagerLinkRouteTest {
 	void findAndGoToActionsAreDisabledWhenTheDocumentFrameIsDetached() {
 		GraphicManager graphicManager = new GraphicManager(new JPanel());
 
-		assertFalse(graphicManager.new FindAction().allowed(true));
-		assertFalse(graphicManager.new GoToAction().allowed(true));
+		assertFalse(new EditCommandActions(graphicManager).new FindAction().allowed(true));
+		assertFalse(new EditCommandActions(graphicManager).new GoToAction().allowed(true));
 	}
 
 	@Test
@@ -374,8 +374,8 @@ class GraphicManagerLinkRouteTest {
 			}
 		};
 
-		graphicManager.new LinkAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "link"));
-		graphicManager.new UnlinkAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "unlink"));
+		new TaskCommandActions(graphicManager).new LinkAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "link"));
+		new TaskCommandActions(graphicManager).new UnlinkAction().actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "unlink"));
 
 		assertEquals(List.of("link", "unlink"), routedActions);
 		assertFalse(routedActions.isEmpty());
@@ -392,7 +392,7 @@ class GraphicManagerLinkRouteTest {
 			@Override public DocumentFrame getCurrentFrame() { return documentFrame; }
 		};
 
-		javax.swing.Action link = graphicManager.new LinkAction();
+		javax.swing.Action link = new TaskCommandActions(graphicManager).new LinkAction();
 		link.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "Link"));
 
 		assertEquals(RibbonCommandResult.Status.REJECTED,
@@ -411,7 +411,7 @@ class GraphicManagerLinkRouteTest {
 			@Override public DocumentFrame getCurrentFrame() { return documentFrame; }
 		};
 
-		javax.swing.Action unlink = graphicManager.new UnlinkAction();
+		javax.swing.Action unlink = new TaskCommandActions(graphicManager).new UnlinkAction();
 		unlink.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "Unlink"));
 
 		assertEquals(RibbonCommandResult.Status.REJECTED,
