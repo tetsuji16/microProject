@@ -45,10 +45,15 @@ public final class SelectedTasksTimescaleZoom {
 	/** Blank space kept before the project start and after the project end on a chart. */
 	private static final int CHART_MARGIN = 16;
 
-	/** What a chart draws right of its bars, in the pixel coordinates given by {@code toX}. */
+	/** What a chart draws beside its bars; the right edge is in the pixel coordinates given by {@code toX}. */
 	@FunctionalInterface
 	public interface BarContent {
 		double rightEdge(int viewportWidth, DoubleUnaryOperator toX);
+
+		/** The first time the chart draws something at, no later than the project start. */
+		default long firstTime(long projectStart) {
+			return projectStart;
+		}
 	}
 
 	private SelectedTasksTimescaleZoom() {
@@ -94,7 +99,7 @@ public final class SelectedTasksTimescaleZoom {
 				&& zoom(java.util.List.of(project), coord, scrollPane, barContent, stillValid);
 	}
 
-	/** True while the project and the text right of its bars are inside the visible chart. */
+	/** True while the project and what the chart draws beside its bars are inside the visible chart. */
 	static boolean isProjectVisible(Project project, CoordinatesConverter coord, ScaledScrollPane scrollPane,
 			BarContent barContent) {
 		DateRange range = resolve(java.util.List.of(project));
@@ -104,7 +109,7 @@ public final class SelectedTasksTimescaleZoom {
 		int left = viewport.getViewPosition().x;
 		int width = viewport.getExtentSize().width;
 		double right = Math.max(coord.toX(range.end()), barContent.rightEdge(width, time -> coord.toX(time)));
-		return Math.floor(coord.toX(range.start())) >= left && Math.floor(right) <= left + width;
+		return Math.floor(coord.toX(barContent.firstTime(range.start()))) >= left && Math.floor(right) <= left + width;
 	}
 
 	/** Zoom Entire Project: fits the whole project span (Microsoft ZoomTimescale Entire Project). */
@@ -143,10 +148,11 @@ public final class SelectedTasksTimescaleZoom {
 		boolean unscheduled = barContent != null && range.end() <= range.start();
 		long minimumEnd = range.start() + (unscheduled ? UNSCHEDULED_RANGE_MILLIS : MINIMUM_RANGE_MILLIS);
 		long fitEnd = Math.max(range.end(), minimumEnd);
+		long fitStart = barContent == null ? range.start() : barContent.firstTime(range.start());
 		int targetScale = manager.getScaleCount() - 1;
 		for (int scale = 0; scale < manager.getScaleCount(); scale++) {
 			var candidate = manager.getScale(scale);
-			double startX = candidate.toX(range.start() - coord.getOrigin());
+			double startX = candidate.toX(fitStart - coord.getOrigin());
 			double endX = candidate.toX(fitEnd - coord.getOrigin());
 			int left = (int) Math.floor(startX) - margin;
 			double right = endX + margin;
@@ -162,8 +168,8 @@ public final class SelectedTasksTimescaleZoom {
 		coord.zoomTo(targetScale);
 		if (barContent != null) {
 			// The chart must be wide enough to scroll to the margin and to draw the last label.
-			coord.ensureRangeIncludes((long) coord.toTime(coord.toX(range.start()) - margin), 0);
-			double right = Math.max(coord.toX(range.start()) - margin + viewportWidth,
+			coord.ensureRangeIncludes((long) coord.toTime(coord.toX(fitStart) - margin), 0);
+			double right = Math.max(coord.toX(fitStart) - margin + viewportWidth,
 					barContent.rightEdge(viewportWidth, time -> coord.toX(time)));
 			coord.ensureRangeIncludes((long) coord.toTime(right), 0);
 		}
@@ -172,7 +178,7 @@ public final class SelectedTasksTimescaleZoom {
 				if (barContent != null)
 					scrollPane.validate();
 				scrollPane.getHorizontalScrollBar().setValue(Math.max(0,
-						(int) Math.floor(coord.toX(range.start())) - margin));
+						(int) Math.floor(coord.toX(fitStart)) - margin));
 			}
 		});
 		return true;

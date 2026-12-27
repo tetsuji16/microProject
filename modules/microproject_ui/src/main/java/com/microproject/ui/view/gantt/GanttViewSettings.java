@@ -47,7 +47,7 @@ public record GanttViewSettings(
 		boolean timescaleMinorLineVisible, int timescaleMinorLineStyle, Color timescaleMinorLineColor,
 		boolean nonWorkingBoundaryVisible, int nonWorkingBoundaryStyle, Color nonWorkingBoundaryColor,
 		boolean baselineVisible, boolean criticalTasksVisible, boolean slackVisible, boolean slippageVisible,
-		boolean lateTasksVisible, TaskPathAnalyzer.Kind taskPathKind, Set<Task> taskPathTasks,
+		boolean ccpmBuffersVisible, boolean lateTasksVisible, TaskPathAnalyzer.Kind taskPathKind, Set<Task> taskPathTasks,
 		boolean trackingBarStyle, GanttBarColorScheme barColorScheme, String formatViewName,
 		boolean progressLineEnabled, String annotationFieldId, String annotationPosition,
 		Integer defaultTaskBarColor, String defaultMilestoneShape) {
@@ -62,7 +62,7 @@ public record GanttViewSettings(
 			false, 7, null,
 			false, 7, null,
 			true, true, false, false,
-			false, null, Set.of(),
+			false, false, null, Set.of(),
 			false, GanttBarColorScheme.DEFAULT, GanttBarFormatOverrides.STANDARD_VIEW,
 			false, null, GlobalPreferences.GANTT_BAR_TEXT_POSITION_AUTO,
 			null, null);
@@ -80,7 +80,7 @@ public record GanttViewSettings(
 				timescaleMinorLineVisible, timescaleMinorLineStyle, timescaleMinorLineColor,
 				nonWorkingBoundaryVisible, nonWorkingBoundaryStyle, nonWorkingBoundaryColor,
 				baselineVisible, criticalTasksVisible, slackVisible, slippageVisible,
-				lateTasksVisible, taskPathKind, taskPathTasks,
+				ccpmBuffersVisible, lateTasksVisible, taskPathKind, taskPathTasks,
 				trackingBarStyle, barColorScheme, formatViewName,
 				progressLineEnabled, annotationFieldId, annotationPosition,
 				defaultTaskBarColor, defaultMilestoneShape);
@@ -95,7 +95,7 @@ public record GanttViewSettings(
 				timescaleMinorLineVisible, timescaleMinorLineStyle, timescaleMinorLineColor,
 				nonWorkingBoundaryVisible, nonWorkingBoundaryStyle, nonWorkingBoundaryColor,
 				visible, criticalTasksVisible, slackVisible, slippageVisible,
-				lateTasksVisible, taskPathKind, taskPathTasks,
+				ccpmBuffersVisible, lateTasksVisible, taskPathKind, taskPathTasks,
 				trackingBarStyle, barColorScheme, formatViewName,
 				progressLineEnabled, annotationFieldId, annotationPosition,
 				defaultTaskBarColor, defaultMilestoneShape);

@@ -183,14 +183,8 @@ final class RibbonStateSynchronizer {
 		menu().setActionEnabled(ACTION_TEAM_PLANNER, project != null);
 		menu().setActionEnabled(ACTION_RECENT_REPORTS, project != null);
 		menu().setActionEnabled(ACTION_TOGGLE_CRITICAL_CHAIN,hasCcpmPlan && manager.isActiveGanttView());
-		Action criticalChainAction = menu().getActionFromId(ACTION_TOGGLE_CRITICAL_CHAIN);
-		if (criticalChainAction != null) {
-			String criticalChainTip = hasCcpmPlan
-				? menu().getFullTipText(ACTION_TOGGLE_CRITICAL_CHAIN)
-				: com.microproject.ui.dialog.UsabilityStrings.text("ccpm.toggleUnavailable");
-			criticalChainAction.putValue(Action.SHORT_DESCRIPTION, criticalChainTip);
-			criticalChainAction.putValue(Action.LONG_DESCRIPTION, criticalChainTip);
-		}
+		describeCcpmToggle(ACTION_TOGGLE_CRITICAL_CHAIN, hasCcpmPlan);
+		updateCcpmBufferToggle(project);
 		menu().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN,
 			hasCcpmPlan && com.microproject.ui.view.gantt.CriticalChainDisplayState.isVisible(project));
 		menu().setActionEnabled(ACTION_DELEGATE_TASKS, !readOnly && hasEditableTaskSelection);
@@ -285,6 +279,26 @@ final class RibbonStateSynchronizer {
 		}
 	}
 
+	/** The CCPM display toggles need an applied plan; the tip says so while there is none. */
+	private void describeCcpmToggle(String actionId, boolean hasCcpmPlan) {
+		Action action = menu().getActionFromId(actionId);
+		if (action == null) return;
+		String tip = hasCcpmPlan ? menu().getFullTipText(actionId)
+			: com.microproject.ui.dialog.UsabilityStrings.text("ccpm.toggleUnavailable");
+		action.putValue(Action.SHORT_DESCRIPTION, tip);
+		action.putValue(Action.LONG_DESCRIPTION, tip);
+	}
+
+	private void updateCcpmBufferToggle(Project project) {
+		boolean hasCcpmPlan = project != null
+			&& new com.microproject.schedule.ccpm.CriticalChainService().findBaseline(project) != null;
+		boolean available = hasCcpmPlan && manager.isActiveGanttView();
+		menu().setActionEnabled(ACTION_TOGGLE_CCPM_BUFFERS, available);
+		menu().setActionSelected(ACTION_TOGGLE_CCPM_BUFFERS,
+			available && manager.getCurrentFrame().getGanttView().isCcpmBuffersVisible());
+		describeCcpmToggle(ACTION_TOGGLE_CCPM_BUFFERS, hasCcpmPlan);
+	}
+
 	void syncGanttViewRibbonState() {
 		boolean ganttActive = manager.isActiveGanttView();
 		menu().setActionEnabled("TaskSplit", ganttActive && manager.canStartSplitOnActiveGantt());
@@ -360,6 +374,7 @@ final class RibbonStateSynchronizer {
 		menu().setActionSelected(ACTION_GFMT_LATE_TASKS, ganttActive && manager.getCurrentFrame().getGanttView().isLateTasksVisible());
 		menu().setActionSelected(ACTION_GFMT_BASELINE, ganttActive && manager.getCurrentFrame().getGanttView().isBaselineVisible());
 		menu().setActionSelected(ACTION_GFMT_SLIPPAGE, ganttActive && manager.getCurrentFrame().getGanttView().isSlippageVisible());
+		updateCcpmBufferToggle(manager.getCurrentFrame() == null ? null : manager.getCurrentFrame().getProject());
 		menu().setActionSelected(ACTION_GFMT_OUTLINE_NUMBERS, sheetActive && sheetView.isOutlineNumbersVisible());
 		menu().setActionSelected(ACTION_GFMT_SUMMARY_TASKS, summaryView != null && summaryView.isSummaryTasksVisible());
 		menu().setActionSelected(ACTION_GFMT_PROJECT_SUMMARY_TASK, sheetView != null && sheetView.isProjectSummaryTaskVisible());

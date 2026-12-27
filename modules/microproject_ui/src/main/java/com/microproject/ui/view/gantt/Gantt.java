@@ -40,6 +40,7 @@ import java.util.function.Consumer;
 
 import javax.swing.JToolTip;
 import javax.swing.JViewport;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.undo.AbstractUndoableEdit;
 
@@ -65,6 +66,7 @@ import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.Task;
 import com.microproject.schedule.ScheduleInterval;
+import com.microproject.schedule.ccpm.CriticalChainService;
 import com.microproject.model.task.TaskPathAnalyzer;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.ui.view.views.RowHeights;
@@ -96,6 +98,8 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	private boolean lateTasksVisible;
 	private boolean baselineVisible = true;
 	private boolean slippageVisible;
+	/** The buffers of an applied CCPM plan; off until the user asks for them. */
+	private boolean ccpmBuffersVisible;
 	private GanttBarColorScheme barColorScheme = GanttBarColorScheme.DEFAULT;
 	/** Task Path highlight: null when off, otherwise the kind and the tasks it currently covers. */
 	private TaskPathAnalyzer.Kind taskPathKind;
@@ -576,6 +580,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 	}
 
 	@Override protected void paintComponent(Graphics graphics) {
+		growRangeForCcpmBuffers();
 		super.paintComponent(graphics);
 		if (!isPaintingForPrint() && drawingStart != null && drawingPointer != null) {
 			var rect = drawingBounds(drawingStart, drawingPointer);
@@ -755,6 +760,46 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		repaint();
 	}
 
+	public boolean isCcpmBuffersVisible() {
+		return ccpmBuffersVisible;
+	}
+
+	public void setCcpmBuffersVisible(boolean ccpmBuffersVisible) {
+		this.ccpmBuffersVisible = ccpmBuffersVisible;
+		repaint();
+	}
+
+	/**
+	 * A project buffer can be longer than the empty margin after the project, so let the chart, or its printed
+	 * copy, reach the end of it. The schedule does not change.
+	 */
+	public static void includeCcpmBuffersInRange(Project project, CoordinatesConverter coord) {
+		if (project == null || coord == null) return;
+		for (CriticalChainService.AppliedBuffer buffer : new CriticalChainService().appliedBuffers(project)) {
+			coord.ensureRangeIncludes(buffer.start(), 1);
+			coord.ensureRangeIncludes(buffer.end(), 1);
+		}
+	}
+
+	/** The earliest start of a shown CCPM buffer, or {@code start} when none begins before it. */
+	public long firstBufferTime(long start) {
+		if (!ccpmBuffersVisible) return start;
+		return new CriticalChainService().appliedBuffers(getProject()).stream()
+			.mapToLong(CriticalChainService.AppliedBuffer::start).reduce(start, Math::min);
+	}
+
+	/** Every edit can move a buffer, so the range is checked here; it must not change while painting. */
+	private void growRangeForCcpmBuffers() {
+		CoordinatesConverter coord = getCoord();
+		if (!ccpmBuffersVisible || isPaintingForPrint() || coord == null) return;
+		for (CriticalChainService.AppliedBuffer buffer : new CriticalChainService().appliedBuffers(getProject())) {
+			if (buffer.start() < coord.getOrigin() || buffer.end() > coord.getEnd()) {
+				SwingUtilities.invokeLater(() -> includeCcpmBuffersInRange(getProject(), getCoord()));
+				return;
+			}
+		}
+	}
+
 	public GanttBarColorScheme getBarColorScheme() {
 		return barColorScheme;
 	}
@@ -882,7 +927,7 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 				timescaleMinorLineVisible, timescaleMinorLineStyle, timescaleMinorLineColor,
 				nonWorkingBoundaryVisible, nonWorkingBoundaryStyle, nonWorkingBoundaryColor,
 				baselineVisible, criticalTasksVisible, slackVisible, slippageVisible,
-				lateTasksVisible, taskPathKind, taskPathTasks,
+				ccpmBuffersVisible, lateTasksVisible, taskPathKind, taskPathTasks,
 				trackingBarStyle, barColorScheme, formatViewName,
 				isProgressLineEnabled(), annotationFieldId, annotationPosition,
 				renderer == null ? null : renderer.getDefaultTaskBarColor(),
