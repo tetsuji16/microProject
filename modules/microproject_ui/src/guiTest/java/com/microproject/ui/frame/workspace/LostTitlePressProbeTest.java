@@ -51,7 +51,7 @@ class LostTitlePressProbeTest {
 	private static MethodHandle callNext;
 	private static boolean otherForeground;
 
-	private enum Variant { PLAIN, FOREIGN_BEFORE_SHOW, FOREIGN_AFTER_SHOW, CHILD_PROCESS, TOOLKIT_BUSY, POPUP_LEFT, MODAL_LEFT, NO_DELAY, DRAG, FOREIGN_AT_PRESS, CPU_LOAD }
+	private enum Variant { PLAIN, FOREIGN_BEFORE_SHOW, FOREIGN_AFTER_SHOW, CHILD_PROCESS, TOOLKIT_BUSY, POPUP_LEFT, MODAL_LEFT, NO_DELAY, DRAG, FOREIGN_AT_PRESS, CPU_LOAD, IME_OPEN, IME_COMPOSING, IME_COMPOSING_DRAG }
 
 	@Test
 	@org.junit.jupiter.api.Timeout(1000)
@@ -63,7 +63,7 @@ class LostTitlePressProbeTest {
 			user32 = SymbolLookup.libraryLookup("user32.dll", arena);
 			callNext = down("CallNextHookEx", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG));
 			// Many rounds of the two failing journeys; the rare loss needs volume, not more kinds.
-			Variant[] order = { Variant.PLAIN, Variant.DRAG, Variant.PLAIN, Variant.DRAG, Variant.CPU_LOAD, Variant.FOREIGN_AT_PRESS };
+			Variant[] order = { Variant.PLAIN, Variant.IME_OPEN, Variant.IME_COMPOSING, Variant.IME_COMPOSING_DRAG, Variant.DRAG };
 			var lost = new java.util.EnumMap<Variant, Integer>(Variant.class);
 			var runs = new java.util.EnumMap<Variant, Integer>(Variant.class);
 			var foreignAtPress = new java.util.EnumMap<Variant, Integer>(Variant.class);
@@ -79,7 +79,8 @@ class LostTitlePressProbeTest {
 					if (printed++ < 12) report.append("\n[PROBE] ").append(variant).append(" round=").append(round).append(' ').append(outcome);
 				}
 			}
-			report.append("\n[PROBE_TOTAL] runs=").append(runs).append(" lost=").append(lost).append(" otherForegroundAtPress=").append(foreignAtPress);
+			report.append("\n[PROBE_TOTAL] runs=").append(runs).append(" lost=").append(lost).append(" otherForegroundAtPress=").append(foreignAtPress)
+				.append(" compositionEvents=").append(COMPOSED.get()).append(" inputLocale=").append(java.awt.im.InputContext.getInstance().getLocale());
 		}
 		throw new AssertionError(report.toString());
 	}
@@ -87,6 +88,7 @@ class LostTitlePressProbeTest {
 	private String round(Variant variant, Arena arena) throws Throwable {
 		if (variant == Variant.POPUP_LEFT || variant == Variant.MODAL_LEFT) leaveSomethingBehind(variant);
 		if (variant == Variant.FOREIGN_BEFORE_SHOW) foregroundToTaskbar();
+		if (variant == Variant.IME_COMPOSING || variant == Variant.IME_COMPOSING_DRAG) leaveComposition();
 		MainRibbonFrame[] frames = new MainRibbonFrame[3];
 		AtomicBoolean closing = new AtomicBoolean();
 		SwingUtilities.invokeAndWait(() -> {
@@ -129,6 +131,12 @@ class LostTitlePressProbeTest {
 					target[0] = close.getLocationOnScreen();
 					target[0].translate(close.getWidth() / 2, close.getHeight() / 2);
 				});
+				if (variant == Variant.IME_OPEN) SwingUtilities.invokeAndWait(() -> {
+					var context = frames[0].getInputContext();
+					if (context != null && context.selectInputMethod(java.util.Locale.JAPANESE)) {
+						try { context.setCompositionEnabled(true); } catch (UnsupportedOperationException none) { mark("no composition"); }
+					} else mark("no Japanese input method");
+				});
 				if (variant == Variant.TOOLKIT_BUSY) delayMoveMillis = 400;
 				if (variant == Variant.FOREIGN_AT_PRESS) foregroundToTaskbar();
 				List<Thread> load = new ArrayList<>();
@@ -136,12 +144,12 @@ class LostTitlePressProbeTest {
 				if (busy.get()) for (int i = 0; i < Runtime.getRuntime().availableProcessors() * 3; i++)
 					load.add(Thread.ofPlatform().daemon().start(() -> { while (busy.get()) System.getProperties().toString(); }));
 				Point before = frames[0].getLocation();
-				if (variant == Variant.DRAG) drag(robot, new Point(before.x + 300, before.y + 15), hwnd);
+				if (isDrag(variant)) drag(robot, new Point(before.x + 300, before.y + 15), hwnd);
 				else click(robot, target[0], hwnd);
 				delayMoveMillis = 0;
-				if (variant == Variant.DRAG) waitFor(() -> !frames[0].getLocation().equals(before), 1200);
+				if (isDrag(variant)) waitFor(() -> !frames[0].getLocation().equals(before), 1200);
 				else waitFor(closing::get, 1200);
-				boolean first = variant == Variant.DRAG ? !frames[0].getLocation().equals(before) : closing.get();
+				boolean first = isDrag(variant) ? !frames[0].getLocation().equals(before) : closing.get();
 				busy.set(false);
 				for (Thread thread : load) thread.join();
 				if (first) return "OK trace=" + String.join(" | ", TRACE);
@@ -181,6 +189,46 @@ class LostTitlePressProbeTest {
 		robot.delay(150);
 		mark("robot release");
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+	}
+
+	private static boolean isDrag(Variant variant) {
+		return variant == Variant.DRAG || variant == Variant.IME_COMPOSING_DRAG;
+	}
+
+	private static final java.util.concurrent.atomic.AtomicInteger COMPOSED = new java.util.concurrent.atomic.AtomicInteger();
+
+	/** An earlier window that goes away while its Japanese text is still being composed. */
+	private static void leaveComposition() throws Exception {
+		MainRibbonFrame[] owner = new MainRibbonFrame[1];
+		var field = new javax.swing.JTextField(20);
+		field.addInputMethodListener(new java.awt.event.InputMethodListener() {
+			@Override public void inputMethodTextChanged(java.awt.event.InputMethodEvent e) { if (e.getText() != null) COMPOSED.incrementAndGet(); }
+			@Override public void caretPositionChanged(java.awt.event.InputMethodEvent e) { }
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			owner[0] = new MainRibbonFrame("Earlier text", null);
+			owner[0].setBounds(20, 10, 640, 340);
+			owner[0].getContentPane().add(field, java.awt.BorderLayout.SOUTH);
+			owner[0].setVisible(true);
+			owner[0].toFront();
+			field.requestFocus();
+		});
+		waitFor(field::isFocusOwner, 3000);
+		SwingUtilities.invokeAndWait(() -> {
+			var context = field.getInputContext();
+			if (context != null && context.selectInputMethod(java.util.Locale.JAPANESE)) {
+				try { context.setCompositionEnabled(true); } catch (UnsupportedOperationException none) { mark("no composition"); }
+			}
+		});
+		Robot robot = new Robot();
+		robot.setAutoDelay(30);
+		for (int key : new int[] { java.awt.event.KeyEvent.VK_K, java.awt.event.KeyEvent.VK_A }) {
+			robot.keyPress(key);
+			robot.keyRelease(key);
+		}
+		robot.waitForIdle();
+		Thread.sleep(80);
+		SwingUtilities.invokeAndWait(owner[0]::dispose);
 	}
 
 	/** A popup or modal dialog that its owner's disposal takes down, as an earlier test can leave it. */
