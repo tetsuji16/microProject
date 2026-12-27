@@ -165,6 +165,27 @@ public final class GuiEnvironmentExtension implements BeforeAllCallback, AfterAl
 					|| !Locale.getDefault().getCountry().equals(System.getProperty("user.country")))
 				throw new AssertionError("Requested locale differs from actual default locale: " + Locale.getDefault());
 		}
+		// Historical Linux runs requested 1.5 from X11, which only exposes integral
+		// Java transforms. This separate diagnostic records the actual 1.0 display;
+		// it is not a focused/native 150% pass and cannot weaken the strict guard above.
+		if ("true".equals(System.getenv("GUI_LEGACY_REQUESTED_SCALE_DIAGNOSTIC"))) {
+			String method = context.getRequiredTestMethod().getName();
+			if (!"Linux".equals(System.getProperty("os.name"))
+					|| !"com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest".equals(context.getRequiredTestClass().getName())
+					|| !java.util.Set.of("narrowRibbonExposesCollapsedCommandsThroughMousePopup",
+							"highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping").contains(method)
+					|| Boolean.getBoolean("microproject.gui.focusedRibbonMatrix")
+					|| GraphicsEnvironment.isHeadless())
+				throw new AssertionError("Historical requested-only Linux ribbon diagnostic has the wrong environment or target");
+			String configured = System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts");
+			writeEnvironmentSnapshot(Path.of(configured), "historical-requested-1.5-actual-1.0-" + method);
+			var transform = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+				.getDefaultConfiguration().getDefaultTransform();
+			if (!"1.5".equals(System.getProperty("sun.java2d.uiScale"))
+					|| Math.abs(transform.getScaleX() - 1.0) > 0.001 || Math.abs(transform.getScaleY() - 1.0) > 0.001
+					|| !Locale.JAPAN.equals(Locale.getDefault()))
+				throw new AssertionError("Historical requested-only diagnostic requires requested 1.5, actual 1.0, ja-JP: " + transform);
+		}
 		// The application installs this dispatcher once at startup. Some fixtures put the default back when
 		// they close, so install it for every test: UI callbacks then run on the EDT as in the product.
 		com.microproject.util.UiDispatch.setDispatcher(new com.microproject.ui.util.SwingUiDispatcher());
