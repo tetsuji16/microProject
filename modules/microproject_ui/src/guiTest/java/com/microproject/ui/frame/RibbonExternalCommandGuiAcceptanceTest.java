@@ -1931,6 +1931,139 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"native Ribbon Open Cancel must not open a project");
 	}
 
+	/** #3504: observe the real native chooser's relative-name resolution after selecting each Backstage folder. */
+	@Test
+	void nativeSaveAsUsesTheSelectedCurrentAndRecentFolders() throws Exception {
+		assertFalse(GraphicsEnvironment.isHeadless(), "Windows desktop required");
+		assertTrue(FlatNativeWindowsLibrary.isLoaded(), "Windows native chooser required");
+		previousNewLook = Environment.isNewLook();
+		previousClientSide = Environment.isClientSide();
+		previousChooser = UiServices.getFileChooserProvider();
+		previousSystemChooserProperty = System.getProperty("flatlaf.useSystemFileChooser");
+		System.clearProperty("flatlaf.useSystemFileChooser");
+		Environment.setClientSide(true);
+		Environment.setNewLook(true);
+		mppSaveDirectory = Files.createTempDirectory("native-save-as-folder-");
+		Path current = Files.createDirectories(mppSaveDirectory.resolve("current"));
+		Path recent = Files.createDirectories(mppSaveDirectory.resolve("recent"));
+		Path history = Files.createDirectories(mppSaveDirectory.resolve("history"));
+		Path original = current.resolve("project.mpo");
+		Path recentFile = recent.resolve("previous.mpo");
+		writeMpoProject(original, "Current folder fixture");
+		writeMpoProject(recentFile, "Recent folder fixture");
+		byte[] originalBytes = Files.readAllBytes(original);
+		createWindow("microProject — native Save As folder acceptance (#3504)");
+		SwingUtilities.invokeAndWait(() -> {
+			manager.recentProjectStore.recordOpened(recentFile.toString());
+			manager.openLocalProjectsSequentially(new String[] {original.toString()});
+		});
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() ->
+			manager.getCurrentFrame() != null && manager.findFrameForProjectFile(original.toString()) == manager.getCurrentFrame()),
+			"current fixture must be the actual open document");
+		SwingFileChooserProvider provider = new SwingFileChooserProvider();
+		AtomicBoolean started = new AtomicBoolean();
+		AtomicBoolean returned = new AtomicBoolean();
+		AtomicReference<String> hint = new AtomicReference<>();
+		AtomicReference<String> result = new AtomicReference<>();
+		UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+			@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+				assertTrue(save, "Backstage Save As must invoke the save chooser");
+				hint.set(selectedFileName);
+				started.set(true);
+				try {
+					result.set(provider.chooseFileName(true, selectedFileName, parent));
+					// Observe the actual approved native result without allowing a document write.
+					return null;
+				} finally { returned.set(true); }
+			}
+		});
+		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+		robot.setAutoDelay(45);
+		var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+		var previousClipboard = clipboard.getContents(null);
+		try {
+			for (Path expected : List.of(current, recent)) {
+				// Seed real Windows chooser history with a distinct, genuinely approved absolute path.
+				Path seed = history.resolve("seed.mpo");
+				started.set(false); returned.set(false); result.set(null);
+				observeNativeSaveSelection(robot, () -> SwingUtilities.invokeLater(() -> {
+					started.set(true);
+					try { result.set(provider.chooseFileName(true, seed.toString(), window)); }
+					finally { returned.set(true); }
+				}), started, returned, seed.toString(), "seed-history-before-" + expected.getFileName());
+				assertNotNull(result.get(), "history seed must be approved");
+				assertTrue(Files.isSameFile(history, Path.of(result.get()).getParent()), "seed must establish distinct chooser history");
+				started.set(false); returned.set(false); result.set(null); hint.set(null);
+				String relative = "relative-" + expected.getFileName() + ".mpo";
+				observeNativeSaveSelection(robot, () -> clickBackstageSaveFolder(robot, expected, expected.equals(current)),
+					started, returned, relative, "folder-" + expected.getFileName());
+				assertNotNull(hint.get(), "the actual selected row must pass a suggested path");
+				assertTrue(Files.isSameFile(expected, Path.of(hint.get()).getParent()), "Backstage must pass the selected row's directory\n" + hint.get());
+				assertEquals("project.mpo", Path.of(hint.get()).getFileName().toString());
+				assertNotNull(result.get(), "the native chooser must approve the typed relative filename");
+				Path selected = Path.of(result.get());
+				assertEquals(relative, selected.getFileName().toString());
+				assertTrue(Files.isSameFile(expected, selected.getParent()),
+					"relative name resolves against the actual displayed directory, not history: " + selected);
+				assertFalse(Files.exists(selected), "observing approval must not write a file");
+				assertArrayEquals(originalBytes, Files.readAllBytes(original));
+			}
+		} finally {
+			if (previousClipboard != null) clipboard.setContents(previousClipboard, null);
+		}
+	}
+
+	private void clickBackstageSaveFolder(Robot robot, Path folder, boolean current) throws Exception {
+		if (findNamedOnEdt(window, "officeBackstageOverlay") == null) {
+			click(robot, findRibbonTab(window.getRibbonPanel(), "File", "ファイル"));
+			GuiAcceptanceSupport.await(() -> findNamedOnEdt(window, "officeBackstageView") != null, "File Backstage");
+		}
+		click(robot, findNamedOnEdt(window, "officeBackstageNav-saveAs"));
+		AtomicReference<AbstractButton> selected = new AtomicReference<>();
+		GuiAcceptanceSupport.await(() -> SwingUiDispatcher.callAndWait(() -> {
+			for (Component component : flatten(window)) {
+				if (!(component instanceof AbstractButton button) || !button.isShowing() || !button.isEnabled()) continue;
+				String name = button.getName();
+				if (name == null || !(current ? name.equals("officeBackstageSaveAsCurrentFolder") : name.startsWith("officeBackstageSaveAsFolder-"))) continue;
+				if (folder.toString().equals(button.getToolTipText())) { selected.set(button); return true; }
+			}
+			return false;
+		}), "actual Backstage folder row must be visible: " + folder);
+		click(robot, selected.get());
+	}
+
+	private void observeNativeSaveSelection(Robot robot, GuiCommand open, AtomicBoolean started,
+			AtomicBoolean returned, String enteredName, String route) throws Exception {
+		activateWindowForRobot(robot, false);
+		try (PreparedNativeChooserProbe probe = PreparedNativeChooserProbe.start(route)) {
+			probe.awaitPrepared();
+			open.run();
+			probe.startReadinessDeadline();
+			GuiAcceptanceSupport.await(started::get, route + " native save provider entered");
+			requireNativeCancelControl(awaitNativeChooserSnapshot(probe, route), route);
+			assertFalse(returned.get(), route + " native chooser must still be modal");
+			captureNativeChooserScreen(robot, "issue-3504-" + route + "-before-filename.png");
+			Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(enteredName), null);
+			robot.keyPress(java.awt.event.KeyEvent.VK_ALT);
+			try { robot.keyPress(java.awt.event.KeyEvent.VK_N); robot.keyRelease(java.awt.event.KeyEvent.VK_N); }
+			finally { robot.keyRelease(java.awt.event.KeyEvent.VK_ALT); }
+			robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+			try {
+				robot.keyPress(java.awt.event.KeyEvent.VK_A); robot.keyRelease(java.awt.event.KeyEvent.VK_A);
+				robot.keyPress(java.awt.event.KeyEvent.VK_V); robot.keyRelease(java.awt.event.KeyEvent.VK_V);
+			} finally { robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL); }
+			robot.keyPress(java.awt.event.KeyEvent.VK_ENTER); robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(returned::get, route + " native chooser returned after approving the typed filename");
+			SwingUtilities.invokeAndWait(() -> {});
+		} finally {
+			if (started.get() && !returned.get()) {
+				robot.keyPress(java.awt.event.KeyEvent.VK_ESCAPE); robot.keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+				robot.waitForIdle();
+			}
+		}
+	}
+
 	@Test
 	void nativeChooserOverlayDetectionAcceptsAWhiteDialogWithVisibleChrome() {
 		BufferedImage before = new BufferedImage(400, 300, BufferedImage.TYPE_INT_RGB);

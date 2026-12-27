@@ -328,11 +328,41 @@ class SwingFileChooserProviderTest {
 		assertEquals(recent.resolve("project.mpo").toFile(), chooser.preselected);
 	}
 
+	@Test
+	void explicitExistingAndNewSaveHintsSupplyNativeFolderWithoutLeakingToOtherRoutes() throws Exception {
+		Path requested = Files.createDirectories(userHome.resolve("requested-native"));
+		Path recent = Files.createDirectories(userHome.resolve("recent-native"));
+		Path existing = Files.createFile(requested.resolve("project.mpo"));
+		history.put(ORDINARY, recent.toString());
+		var chooser = new SelectionChooser();
+		var provider = provider(chooser);
+		for (Path target : List.of(existing, requested.resolve("new.mpo"))) {
+			assertNull(provider.chooseFileName(true, target.toString(), null));
+			assertEquals(requested.toFile(), chooser.start);
+			assertEquals(target.toFile(), chooser.preselected);
+			assertEquals(requested.toString(), chooser.nativeDefaultFolder);
+		}
+		assertNull(provider.chooseFileName(true, "project.mpo", null));
+		assertEquals(recent.toFile(), chooser.start);
+		assertEquals(recent.resolve("project.mpo").toFile(), chooser.preselected);
+		assertEquals(recent.toString(), chooser.nativeDefaultFolder);
+		assertNull(provider.chooseFileName(false, null, null));
+		assertNull(chooser.nativeDefaultFolder, "open must not inherit save folder hint");
+		assertNull(provider.chooseFileName(new UiServices.FileChooserOptions(true, requested.resolve("report.csv").toString(),
+			"Export report", "CSV (*.csv)", "csv"), null));
+		assertEquals(requested.toFile(), chooser.start);
+		assertEquals(requested.toString(), chooser.nativeDefaultFolder);
+		assertNull(provider.chooseFileName(reportExport(), null));
+		assertNull(chooser.nativeDefaultFolder, "bare specialized suggestion retains its old directory policy");
+		assertEquals(recent.toString(), history.get(ORDINARY, null), "cancellation does not write ordinary history");
+	}
+
 	private static final class SelectionChooser extends SystemFileChooser {
 		File start;
 		File lastDirectory;
 		int directoryCalls;
 		File preselected;
+		String nativeDefaultFolder;
 		boolean multi;
 		int outcome = CANCEL_OPTION;
 		File single;
@@ -362,6 +392,7 @@ class SwingFileChooserProviderTest {
 		private int show() {
 			start = getCurrentDirectory();
 			preselected = getSelectedFile();
+			nativeDefaultFolder = getPlatformProperty(SystemFileChooser.WINDOWS_DEFAULT_FOLDER);
 			multi = isMultiSelectionEnabled();
 			setSelectedFiles(batch);
 			if (single != null) setSelectedFile(single);
