@@ -85,11 +85,14 @@ class TaskFormDocumentCloseTest {
 		volatile int answer = Alert.CANCEL_OPTION;
 		/** Answers for the next questions; after them {@link #answer} counts again. */
 		final Deque<Integer> nextAnswers = new ArrayDeque<>();
+		/** What the desktop does while a question is open. */
+		volatile Runnable whileAsking = () -> { };
 		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
 		@Override public int confirm(Object message) {
 			questions.add(message);
+			whileAsking.run();
 			return nextAnswers.isEmpty() ? answer : nextAnswers.removeFirst();
 		}
 		@Override public boolean okCancel(Object message) { return false; }
@@ -325,7 +328,50 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
-	/** A file that finishes loading during the question opens behind the document in front. */
+	/** The question about the closing document gives the focus back to its window, also when a save prompt follows. */
+	@Test
+	void agreeingToCloseADocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_DISCARD;
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				manager.closeDocumentWindow(second);
+				assertEquals(1, alerts.questions.size(), "the save prompt, which is cancelled");
+				assertEquals(0, manager.paneAsked);
+				assertEquals("Pane draft", pane.getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				assertSame(second, manager.getFrameForProject(second.getProject()));
+			});
+		}
+	}
+
+	/** The selected row can also go away under the question, so the pane has to settle its draft. */
+	@Test
+	void thePaneDoesNotSettleItsDraftDuringAQuitQuestion() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_DISCARD;
+				manager.whileAsking = form -> assertFalse(fx.frame.finishInformationEdit());
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				assertEquals(1, manager.paneAsked);
+				assertEquals("Pane draft", pane.getText());
+			});
+		}
+	}
+
+	/** A file that finishes loading during the question is registered without taking the place in front. */
 	@Test
 	void aDocumentThatFinishesLoadingDuringAQuitQuestionDoesNotAskAboutThePaneAgain() throws Exception {
 		try (var fx = openDocument()) {

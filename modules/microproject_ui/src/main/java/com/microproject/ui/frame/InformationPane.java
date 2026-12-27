@@ -244,6 +244,8 @@ final class InformationPane extends JPanel implements Scrollable {
 	private boolean settle(boolean closing) {
 		if (resolving) return false;
 		if (!dirty()) return true;
+		// Settling drops or writes the draft at once, but a later answer can still call the close off.
+		if (!closing && GraphicManager.isAskingBeforeClose()) return false;
 		resolving = true;
 		try {
 			int choice = frame.getGraphicManager().chooseInformationDraft(this);

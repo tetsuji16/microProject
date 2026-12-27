@@ -162,8 +162,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
     private final AssignmentDialogCoordinator assignmentDialogCoordinator = new AssignmentDialogCoordinator();
 	private final InformationDialogCoordinator informationDialogCoordinator = new InformationDialogCoordinator();
-	/** The document whose window the user just chose not to switch to, until a window of a document gets the focus again. */
-	private DocumentFrame refusedDocumentWindow;
+	/**
+	 * The document whose window gets the focus back because its question closed, not because the user chose it. It
+	 * counts until a window of a document gets the focus again.
+	 */
+	private DocumentFrame questionedDocument;
 	/** True while the questions before a close or quit are open, in any window. Only the EDT uses it. */
 	private static boolean askingBeforeClose;
     private final ApplicationInfoDialogCoordinator applicationInfoDialogCoordinator = new ApplicationInfoDialogCoordinator();
@@ -468,10 +471,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Resolve the departing document before changing ownership or publishing a new one. */
 	boolean prepareDocumentSwitch(DocumentFrame target) {
 		DocumentFrame current = getCurrentFrame();
-		if (current == null || current == target) return true;
-		// A second question about the pane would drop its draft at once, also when a later answer calls the close off.
-		if (askingBeforeClose && current.hasInformationDraft()) return false;
-		return current.finishInformationEdit();
+		return current == null || current == target || current.finishInformationEdit();
 	}
 
 	/** Requests an existing document transition and reports whether it became active. */
@@ -664,19 +664,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Called by an independent project window when it receives desktop focus. */
 	public void activateDocumentWindow(DocumentFrame frame) {
-		// Between two questions the desktop gives the focus to a window that the user did not choose. The window that
-		// has it after the last question reports it then.
+		// Between two questions the desktop gives the focus to a window that the user did not choose. The last question
+		// takes the focus as well, so a window reports it again when that one closes.
 		if (frame == null || askingBeforeClose) return;
-		DocumentFrame refused = refusedDocumentWindow;
-		refusedDocumentWindow = null;
+		DocumentFrame questioned = questionedDocument;
+		questionedDocument = null;
 		DocumentFrame current = getCurrentFrame();
-		if (frame == refused && current != null && current != frame && current.hasInformationDraft()) {
+		if (frame == questioned && current != null && current != frame && current.hasInformationDraft()) {
 			// The desktop gave the focus back to this window because the question closed. Asking again would never end.
 			current.resumeInformationEdit();
 			return;
 		}
 		setCurrentFrame(frame, false);
-		if (getCurrentFrame() != frame) refusedDocumentWindow = frame;
+		if (getCurrentFrame() != frame) questionedDocument = frame;
 	}
 
 	void doProjectInformationDialog() {
@@ -1653,16 +1653,18 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return settleDraftsBeforeClose(liveDocumentFrames().toList());
 	}
 
+	static boolean isAskingBeforeClose() {
+		return askingBeforeClose;
+	}
+
 	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
 	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
 		boolean outerQuestions = askingBeforeClose;
 		askingBeforeClose = true;
 		try {
 			for (DocumentFrame frame : closing) {
-				if (frame.mayCloseWithDrafts()) continue;
-				// The closed question gives the focus back to this window; that is no request to switch to it.
-				frame.getGraphicManager().refusedDocumentWindow = frame;
-				return false;
+				if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
+				if (!frame.mayCloseWithDrafts()) return false;
 			}
 		} finally {
 			askingBeforeClose = outerQuestions;

@@ -244,19 +244,19 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 			typeOver(window, pane);
 
 			long start = System.nanoTime();
-			java.awt.event.AWTEventListener observer = event -> System.out.println("[OBSERVE-3552] "
-				+ (System.nanoTime() - start) / 1_000_000 + " ms " + event.paramString() + " on " + title(event.getSource()));
+			java.awt.event.AWTEventListener observer = event -> LOG.add(""
+				+ (System.nanoTime() - start) / 1_000_000 + " ms " + event.paramString().replaceAll(",.*", "") + " on " + title(event.getSource()));
 			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(observer, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK);
 			try {
 				javax.swing.SwingUtilities.invokeLater(() ->
 					manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
 				answerPane(window, "discard");
-				System.out.println("[OBSERVE-3552] pane answered");
+				LOG.add("pane answered");
 				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
-				System.out.println("[OBSERVE-3552] second document answered");
+				LOG.add("second document answered");
 				window.robot().delay(1000);
 				boolean askedByItself = onEdt(() -> dialog(InformationPane.text("title")) != null);
-				System.out.println("[OBSERVE-3552] pane question back by itself: " + askedByItself);
+				LOG.add("pane question back by itself: " + askedByItself);
 				Window second = onEdt(() -> javax.swing.SwingUtilities.getWindowAncestor(forms.get(0)));
 				javax.swing.SwingUtilities.invokeLater(() -> {
 					second.toFront();
@@ -265,7 +265,7 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 				window.robot().delay(1000);
 				assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
 				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
-				System.out.println("[OBSERVE-3552] third document answered");
+				LOG.add("third document answered");
 				GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
 				window.robot().delay(1000); // the desktop can still hand on the focus after the question closed
 			} finally {
@@ -277,8 +277,11 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 			assertEquals("Second document", onEdt(forms.get(0)::getText));
 			assertEquals("Third document", onEdt(forms.get(1)::getText));
 			assertEquals("Selected task", onEdt(task::getName));
+			fail("[OBSERVE-3552] " + String.join(" | ", LOG));
 		}
 	}
+
+	private static final java.util.List<String> LOG = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	private static String title(Object window) {
 		return window instanceof java.awt.Dialog dialog ? "dialog " + dialog.getTitle()
