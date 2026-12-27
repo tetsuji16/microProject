@@ -1,0 +1,150 @@
+name: Temporary JA100 and EN100 sheet font oracle diagnostic
+
+# QA only. Do not merge this fixed-branch caller.
+on:
+  push:
+    branches: [qa/sheet-font-oracle-3711]
+
+permissions:
+  contents: read
+
+jobs:
+  sheet-font:
+    if: ${{ github.event_name == 'push' && github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/sheet-font-oracle-3711' }}
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - locale: ja
+            expectedLocale: ja-JP
+            fontReference: 'false'
+          - locale: en
+            expectedLocale: en-US
+            fontReference: 'true'
+    name: Sheet font ${{ matrix.locale }} native100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify exact reviewed source and sole QA caller
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+          FIXED_SOURCE_HEAD: b41ebca859cd0a7f8bdc908990e00b1001232e6a
+          FIXED_SOURCE_TREE: 1ef83b1230f154a17d971889f1cff0db10dbfb60
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_HEAD) { throw 'Wrong diagnostic HEAD.' }
+          $base = (git rev-parse HEAD^).Trim()
+          if ($LASTEXITCODE -ne 0 -or $base -cne $env:FIXED_SOURCE_HEAD) { throw 'Wrong exact reviewed source parent.' }
+          if ((git rev-list --parents -n 1 HEAD).Trim() -cne "$actual $base") { throw 'Diagnostic must have one direct source parent.' }
+          $parentTree = (git rev-parse 'HEAD^1^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $parentTree -cne $env:FIXED_SOURCE_TREE) { throw 'Wrong exact reviewed tree.' }
+          $paths = @(git diff --name-status HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 1 -or $paths[0] -cne "A`t.github/workflows/qa-sheet-font-oracle-3711.yml") {
+            throw "Unexpected source delta: $($paths -join ', ')"
+          }
+          $expectedBlobs = [ordered]@{
+            'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/JapaneseSheetFontGuiAcceptanceTest.java' = '29db1887a2e7be0420937d863cfb98c4fbdd96b5'
+            'modules/microproject_ui/src/test/java/com/microproject/ui/frame/SheetNameGlyphFit.java' = '1fe53b9b16d96e4458efef89b7b99eaf0cbde7fa'
+            'modules/microproject_ui/src/test/java/com/microproject/ui/frame/SheetNameGlyphFitTest.java' = 'bbb6060dac0de3a40b441828b27c961f3afa8eec'
+          }
+          foreach ($entry in $expectedBlobs.GetEnumerator()) {
+            $blob = (git rev-parse ("HEAD:" + $entry.Key)).Trim()
+            if ($LASTEXITCODE -ne 0 -or $blob -cne $entry.Value) { throw "Wrong reviewed test blob: $($entry.Key)" }
+          }
+          git diff --check HEAD^ HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic diff check failed.' }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @(
+            "- Diagnostic HEAD: $actual",
+            "- Exact reviewed production and test source: $base",
+            "- Parent tree: $parentTree",
+            '- Only one diagnostic caller added; no release, no ordinary gate replacement.'
+          )
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run the one exact physical font method and verify its evidence
+        shell: pwsh
+        timeout-minutes: 25
+        env:
+          JAVA_TOOL_OPTIONS: '-Dmicroproject.gui.focusedRibbonMatrix=true'
+          GUI_FONT_REFERENCE_3593: ${{ matrix.fontReference }}
+          EXPECTED_LOCALE: ${{ matrix.expectedLocale }}
+          FOCUSED_LOCALE: ${{ matrix.locale }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $class = 'com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest'
+          $method = 'physicalTaskAndResourceNameFontsAndGeometryMatchUiLocale'
+          $started = [datetime]::UtcNow
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter "$class.$method" -Locale $env:FOCUSED_LOCALE -Scale '1.0'
+          $results = @(Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter '*.xml' -File)
+          if ($results.Count -ne 1 -or $results[0].LastWriteTimeUtc -lt $started) { throw 'Expected exactly one fresh JUnit XML suite.' }
+          [xml]$report = Get-Content -LiteralPath $results[0].FullName -Raw
+          $suite = $report.DocumentElement
+          $cases = @($report.SelectNodes('//testcase'))
+          if ($suite.GetAttribute('name') -cne $class -or $suite.GetAttribute('tests') -cne '1' -or
+              $suite.GetAttribute('errors') -cne '0' -or $suite.GetAttribute('skipped') -cne '0' -or
+              $suite.GetAttribute('failures') -cne '0' -or $cases.Count -ne 1 -or
+              $cases[0].GetAttribute('classname') -cne $class -or
+              $cases[0].GetAttribute('name') -cnotin @($method, "$method()") -or
+              $null -ne $report.SelectSingleNode('//failure|//error|//skipped')) {
+            throw 'Expected exactly the one successful real font method, no error or skip.'
+          }
+          $root = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          $receipts = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter "focused-JapaneseSheetFontGuiAcceptanceTest-$method.environment.txt")
+          if ($receipts.Count -ne 1 -or $receipts[0].LastWriteTimeUtc -lt $started) { throw 'Missing fresh actual focused environment receipt.' }
+          $lines = Get-Content -LiteralPath $receipts[0].FullName
+          if ($lines -cnotcontains "locale.default=$env:EXPECTED_LOCALE" -or $lines -cnotcontains 'java2d.uiScale=1.0' -or
+              @($lines | Where-Object { $_ -match '^screen=.* scale=1\.0x1\.0$' }).Count -lt 1) {
+            throw 'Wrong actual native 100% and locale.'
+          }
+          $dir = $receipts[0].DirectoryName
+          foreach ($view in @('task-sheet', 'resource-sheet')) {
+            foreach ($state in @('unselected', 'selected')) {
+              $name = 'japanese-font-{0}-{1}-{2}.png' -f $view, $env:FOCUSED_LOCALE, $state
+              $file = Join-Path $dir $name
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing physical screenshot: $name" }
+              $image = Get-Item -LiteralPath $file
+              if ($image.Length -le 0 -or $image.LastWriteTimeUtc -lt $started) { throw "Empty or stale physical screenshot: $name" }
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @(
+            "- Actual $env:EXPECTED_LOCALE native100: one exact method passed without failure/error/skip.",
+            "- English Windows font reference required: $env:GUI_FONT_REFERENCE_3593",
+            '- Four actual task/resource selected/unselected screenshots present.'
+          )
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload exact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sheet-font-oracle-3711-${{ matrix.locale }}-100-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
