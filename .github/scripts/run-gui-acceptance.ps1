@@ -979,7 +979,10 @@ try {
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'
     )
-    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', $required) }
+    # As --tests arguments this list passes the 8191 characters that cmd.exe, and so gradlew.bat, accepts.
+    $supplementalSelectors = Join-Path $PWD "$gateLogs/supplemental-ja-100-tests.txt"
+    [System.IO.File]::WriteAllLines($supplementalSelectors, [string[]]$supplementalTests)
+    $supplementalArgs += "-PguiTestSelectorsFile=$supplementalSelectors"
     Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
   }
 
