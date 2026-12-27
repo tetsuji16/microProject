@@ -51,6 +51,7 @@ import org.apache.commons.collections4.Transformer;
 import com.microproject.field.Field;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
@@ -133,23 +134,17 @@ public class NodeListTransferHandler extends TransferHandler {
 		ArrayList<Field> fields = copyFields(spreadSheet.getSelectedFields());
 		boolean nodeSelection=(fields==null);
 		if (fields==null) fields=copyFields(spreadSheet.getSelectableFields());
-		int[] rows=spreadSheet.getSelectedRows();
-		int[] columns=spreadSheet.getSelectedColumns();
-		// A normal task-table click deliberately highlights the whole row while
-		// retaining the clicked cell as the active cell.  The row highlight is a
-		// navigation affordance, not a request to copy every field in that row.
-		// Exporting the raw JTable selection here turned a one-cell copy into a
-		// multi-column copy/paste.  A row-header selection remains the explicit
-		// way to copy complete task rows (and therefore keeps its node flavor).
-		if (!nodeSelection && isSingleActiveCellWithinWholeRowSelection(spreadSheet, rows, columns)) {
-			int activeRow = spreadSheet.getSelection().getActiveRow();
-			int activeColumn = spreadSheet.getSelection().getActiveColumn();
-			Field activeField = ((SpreadSheetModel)spreadSheet.getModel()).getFieldInViewColumn(activeColumn);
+		// The row highlight around an active cell is a navigation affordance, not a request to
+		// copy every field in that row.  A row-header selection remains the explicit way to
+		// copy complete task rows (and therefore keeps its node flavor).
+		CommonSpreadSheet.CellBlock block=spreadSheet.cellCommandBlock();
+		int[] rows=block.rows();
+		int[] columns=block.columns();
+		if (!nodeSelection && columns.length!=spreadSheet.getSelectedColumnCount()) {
+			Field activeField = ((SpreadSheetModel)spreadSheet.getModel()).getFieldInViewColumn(columns[0]);
 			if (activeField != null) {
 				fields = new ArrayList<Field>();
 				fields.add(activeField);
-				rows = new int[] { activeRow };
-				columns = new int[] { activeColumn };
 			}
 		}
 		if (action==TransferHandler.MOVE && nodeSelection) {
@@ -208,20 +203,6 @@ public class NodeListTransferHandler extends TransferHandler {
 			}
 		}
 		return refusal;
-	}
-
-	static boolean isSingleActiveCellWithinWholeRowSelection(SpreadSheet spreadSheet, int[] rows, int[] columns) {
-		if (spreadSheet.isRowHeaderSelectionActive() || spreadSheet.isHeaderColumnSelectionActive()
-				|| spreadSheet.getSelection() == null || spreadSheet.getSelection().hasExplicitCellRange()
-				|| rows.length != 1
-				|| columns.length != spreadSheet.getColumnCount()) {
-			return false;
-		}
-		int activeRow = spreadSheet.getSelection().getActiveRow();
-		int activeColumn = spreadSheet.getSelection().getActiveColumn();
-		return activeRow == rows[0]
-				&& activeColumn >= 0
-				&& activeColumn < spreadSheet.getColumnCount();
 	}
 
 	protected void exportDone(JComponent source, Transferable data, int action) {

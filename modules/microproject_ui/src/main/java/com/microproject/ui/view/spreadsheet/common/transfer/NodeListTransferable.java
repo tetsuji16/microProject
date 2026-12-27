@@ -52,6 +52,7 @@ import com.microproject.ui.view.spreadsheet.PasteValuesCommand;
 import com.microproject.ui.view.spreadsheet.SheetCellResolver;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
+import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheetModel;
 import com.microproject.field.BooleanText;
 import com.microproject.field.Field;
@@ -282,10 +283,9 @@ public class NodeListTransferable implements Transferable {
 	}
 
 	public static boolean pasteString(String s,SpreadSheet spreadsheet){
-		int[] rows=spreadsheet.getSelectedRows();
-		int[] cols=spreadsheet.getSelectedColumns();
-		if (NodeListTransferHandler.isSingleActiveCellWithinWholeRowSelection(spreadsheet, rows, cols))
-			return pasteString(s, spreadsheet, rows[0], spreadsheet.getSelection().getActiveColumn());
+		CommonSpreadSheet.CellBlock block=spreadsheet.cellCommandBlock();
+		int[] rows=block.rows();
+		int[] cols=block.columns();
 		if (rows.length>0&&cols.length>0){
 			int result=pasteStringIntoSelection(s,spreadsheet,rows,cols);
 			if (result==PASTE_APPLIED||result==PASTE_FAILED)

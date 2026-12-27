@@ -608,6 +608,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				e.consume();
 				return;
 			}
+			if (e.getID() == KeyEvent.KEY_PRESSED)
+				collapseRowBeforeExtension(e);
 			if (e.getID() == KeyEvent.KEY_PRESSED && (moveInsideTaskCellRange(e) || moveActiveCellWithArrowKey(e))) {
 				e.consume();
 				return;
@@ -648,6 +650,80 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			}
 		}
 		super.processKeyEvent(e);
+		// Without an active cell the Swing key map performs the move and selects one cell.
+		if (e != null && e.getID() == KeyEvent.KEY_PRESSED && !isEditing() && !e.isShiftDown()
+				&& isNavigationKey(e.getKeyCode()) && hasSelectionModel()
+				&& getSelectedRowCount() == 1 && getSelectedColumnCount() == 1)
+			selectRowOfActiveCell(getSelection().getActiveRow(), getSelection().getActiveColumn());
+	}
+
+	/**
+	 * Whether this sheet highlights the complete row of the active cell, as a plain
+	 * click does (#347).  Keyboard moves keep the same selection state.
+	 */
+	protected boolean selectsWholeRowWithActiveCell() {
+		return false;
+	}
+
+	/** Moves the active cell, leaving the selection a plain click on that cell would leave. */
+	protected void moveActiveCellTo(int row, int column) {
+		changeSelection(row, column, false, false);
+		selectRowOfActiveCell(row, column);
+	}
+
+	private void selectRowOfActiveCell(int row, int column) {
+		if (!selectsWholeRowWithActiveCell() || !hasSelectionModel()
+				|| row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount())
+			return;
+		selectRowAndAllColumns(row);
+		setRowHeaderSelectionActive(false);
+		getSelection().setActiveCell(row, column);
+	}
+
+	/** The selection is only the highlight of the active cell's row, not a chosen row or range. */
+	private boolean isWholeRowAroundActiveCell() {
+		return hasSelectionModel() && !headerColumnSelectionActive && !rowHeaderSelectionActive
+				&& !getSelection().hasExplicitCellRange() && getSelectedRowCount() == 1
+				&& getSelectedColumnCount() == getColumnCount()
+				&& getSelectedRow() == getSelection().getActiveRow() && getSelection().getActiveColumn() >= 0;
+	}
+
+	/** The view rows and columns that a command reading or writing cell values acts on. */
+	public record CellBlock(int[] rows, int[] columns) {
+	}
+
+	/** The selection, narrowed to the active cell while the row around it is only highlighted. */
+	public CellBlock cellCommandBlock() {
+		return cellCommandBlock(getSelectedRows());
+	}
+
+	/** As {@link #cellCommandBlock()}, for rows captured before an edit was finished. */
+	public CellBlock cellCommandBlock(int[] selectedRows) {
+		if (isWholeRowAroundActiveCell())
+			return new CellBlock(new int[] {getSelection().getActiveRow()},
+					new int[] {getSelection().getActiveColumn()});
+		return new CellBlock(selectedRows, getSelectedColumns());
+	}
+
+	/** A cell range extended with Shift starts from the active cell, not from the highlighted row. */
+	private void collapseRowBeforeExtension(KeyEvent event) {
+		if (!event.isShiftDown() || event.isAltDown() || event.isMetaDown()
+				|| event.getKeyCode() == KeyEvent.VK_TAB || event.getKeyCode() == KeyEvent.VK_ENTER
+				|| event.isControlDown() && (event.getKeyCode() == KeyEvent.VK_LEFT
+						|| event.getKeyCode() == KeyEvent.VK_RIGHT)
+				|| !isNavigationKey(event.getKeyCode()) || !selectsWholeRowWithActiveCell()
+				|| !isWholeRowAroundActiveCell())
+			return;
+		changeSelection(getSelection().getActiveRow(), getSelection().getActiveColumn(), false, false);
+	}
+
+	private static boolean isNavigationKey(int keyCode) {
+		return switch (keyCode) {
+		case KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_HOME,
+				KeyEvent.VK_END, KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN, KeyEvent.VK_TAB,
+				KeyEvent.VK_ENTER -> true;
+		default -> false;
+		};
 	}
 
 
@@ -879,7 +955,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			targetColumn += shift ? -1 : 1;
 		}
 		case KeyEvent.VK_ENTER -> {
-			if (control || getSelectedRowCount() > 1 || !SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory()))
+			if (control || getSelectedRowCount() > 1 || !(selectsWholeRowWithActiveCell() && isWholeRowAroundActiveCell())
+					&& !SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory()))
 				return false;
 			targetRow += shift ? -1 : 1;
 		}
@@ -900,13 +977,22 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			if (control)
 				targetRow = Math.max(0, lastNavigableRow());
 		}
+		// The Swing action moves from the lead column, which a whole-row selection leaves on the last field.
+		case KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN -> {
+			if (shift || control || !selectsWholeRowWithActiveCell())
+				return false;
+			int page = Math.max(1, getVisibleRect().height / Math.max(1, getRowHeight()));
+			targetRow = event.getKeyCode() == KeyEvent.VK_PAGE_UP
+				? Math.max(0, row - page)
+				: Math.max(row, Math.min(lastNavigableRow(), row + page));
+		}
 		default -> {
 			return false;
 		}
 		}
 		if (targetRow < 0 || targetRow >= getRowCount() || targetColumn < 0 || targetColumn >= getColumnCount())
 			return true;
-		changeSelection(targetRow, targetColumn, false, false);
+		moveActiveCellTo(targetRow, targetColumn);
 		scrollRectToVisible(getCellRect(targetRow, targetColumn, true));
 		return true;
 	}
@@ -1445,7 +1531,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 					var old = resolver.locateVisible(source);
 					if (old != null && editCellAt(old.viewRow(), old.viewColumn(),
 							new StartEditEvent(this, false, null, false, false))) {
-						changeSelection(old.viewRow(), old.viewColumn(), false, false);
+						moveActiveCellTo(old.viewRow(), old.viewColumn());
 						var restored = getEditorTextComponent();
 						if (restored != null) restored.setText(draft);
 						requestEditorFocus();
@@ -1464,7 +1550,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			var start = new StartEditEvent(this, true, null, false, false);
 			start.prelockedNode = now.node();
 			if (editCellAt(r, c, start)) {
-				changeSelection(r, c, false, false);
+				moveActiveCellTo(r, c);
 				scrollRectToVisible(getCellRect(r, c, true));
 				reservation.retain();
 			}
@@ -1499,7 +1585,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				int targetRow = Math.min(Math.max(row + 1, 0), getRowCount() - 1);
 				int targetColumn = Math.min(Math.max(column, 0), getColumnCount() - 1);
 				requestFocusInWindow();
-				changeSelection(targetRow, targetColumn, false, false);
+				moveActiveCellTo(targetRow, targetColumn);
 				scrollRectToVisible(getCellRect(targetRow, targetColumn, true));
 			}
 		});
