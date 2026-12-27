@@ -71,6 +71,7 @@ import com.microproject.timescale.TimeScale;
 import com.microproject.timescale.TimeScaleManager;
 import com.microproject.options.EditOption;
 import com.microproject.ui.theme.ThemeColor;
+import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.view.timescale.TimeScaleComponent;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.resource.ResourcePool;
@@ -499,7 +500,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			laneOf.clear();
 			nameOf.clear();
 			contentRight = 0;
-			FontMetrics metrics = getFontMetrics(nameFont());
+			Font nameFont = nameFont();
 			rowTops = new int[rows.size()];
 			rowHeights = new int[rows.size()];
 			int top = 0;
@@ -507,6 +508,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				List<List<BarNameLayout.Item>> lanes = new ArrayList<>();
 				for (TeamPlannerService.Slot slot : slots) {
 					if (rowOf(slot.resource()) != row) continue;
+					FontMetrics metrics = getFontMetrics(FontUtil.withJapaneseFallback(nameFont, slot.task().getName()));
 					int left = dateToX(slot.start());
 					int right = left + barWidth(slot);
 					// The canvas grows with its contents, so there is always room on the right.
@@ -726,7 +728,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		private void paintSlots(Graphics2D g2) {
 			hitAreas.clear();
 			Font base = g2.getFont();
-			g2.setFont(nameFont());
+			Font nameFont = nameFont();
 			for (TeamPlannerService.Slot slot : slots) {
 				int row = rowOf(slot.resource());
 				if (row < 0) {
@@ -759,6 +761,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 				}
 				BarNameLayout.Name name = nameOf.get(slot);
 				if (name == null) continue;
+				g2.setFont(FontUtil.withJapaneseFallback(nameFont, slot.task().getName()));
 				g2.setColor(name.inside() ? ColorLuminance.textOn(fillOf(slot.task())) : FlatUiSupport.tableForeground());
 				FontMetrics metrics = g2.getFontMetrics();
 				int lineY = y + metrics.getAscent() + (barHeight() - name.lines().size() * metrics.getHeight()) / 2;
@@ -960,7 +963,11 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 		}
 
 		private String shownName(String name) {
-			return TeamPlannerCanvas.ellipsize(name, getFontMetrics(FlatUiSupport.uiFont()), getWidth() - 20);
+			return TeamPlannerCanvas.ellipsize(name, getFontMetrics(nameFont(name)), getWidth() - 20);
+		}
+
+		private static Font nameFont(String name) {
+			return FontUtil.withJapaneseFallback(FlatUiSupport.uiFont(), name);
 		}
 
 		private int rowAt(int y) {
@@ -982,7 +989,6 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			Graphics2D g2 = (Graphics2D) graphics.create();
 			try {
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setFont(FlatUiSupport.uiFont());
 				g2.setColor(FlatUiSupport.panelBackground());
 				g2.fillRect(0, 0, getWidth(), getHeight());
 				for (int row = 0; row < canvas.rowTops.length; row++) {
@@ -990,6 +996,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					canvas.paintRowBackground(g2, row, getWidth());
 					g2.setColor(FlatUiSupport.tableForeground());
 					String name = TeamPlannerService.displayName(canvas.rows.get(row));
+					g2.setFont(nameFont(name));
 					g2.drawString(shownName(name), 10, y + 31);
 				}
 			} finally {
