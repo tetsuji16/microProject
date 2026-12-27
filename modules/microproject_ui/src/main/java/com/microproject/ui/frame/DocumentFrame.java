@@ -757,6 +757,9 @@ public class DocumentFrame extends NamedFrame implements
 		if (customReportDialog == null || !customReportDialog.isDisplayable()) {
 			var dialog = new CustomReportDialogBox(getGraphicManager().getFrame(), project);
 			customReportDialog = dialog;
+			dialog.setPresetChangedListener(() -> {
+				if (reportView != null) reportView.refreshNamedReports();
+			});
 			dialog.addWindowListener(new java.awt.event.WindowAdapter() {
 				@Override public void windowClosed(java.awt.event.WindowEvent event) {
 					if (customReportDialog == dialog) customReportDialog = null;
@@ -2134,6 +2137,11 @@ public class DocumentFrame extends NamedFrame implements
 		if (enable)
 			syncPrivacyMaskToggle();
 
+	}
+
+	/** Refresh only an existing named report; never instantiate an unopened workspace on privacy toggle. */
+	void refreshNamedReportDisplay() {
+		if (reportView != null) reportView.refreshNamedReportDisplay();
 	}
 
 	/** Privacy Mask is pressed while this document's presentation is masked; the state is the document's, not the button's. */
