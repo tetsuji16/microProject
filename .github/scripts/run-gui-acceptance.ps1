@@ -892,6 +892,7 @@ try {
     $supplementalTests = @(
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalReportGanttOutputUsesTheDocumentGanttWithoutLeavingReport',
       'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.physicalLowerFormFocusExposesItsFormatContext',
+      'com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest.refusingToDiscardKeepsTheFormOpenOnEveryClosingRoute',
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',

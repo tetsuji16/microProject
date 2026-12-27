@@ -178,6 +178,89 @@ class TaskFormFormatGuiAcceptanceTest {
 		}
 	}
 
+	/** Declining the discard prompt keeps the form open, whichever route tried to close it. */
+	@Test
+	void refusingToDiscardKeepsTheFormOpenOnEveryClosingRoute() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = Project.createProject(ResourcePool.createRourcePool("Task form close proof", undo), undo);
+		project.initialize(false, false);
+		NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName("Selected task");
+		project.recalculate();
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			window.activate();
+			var frame = onEdt(window.manager()::getCurrentFrame);
+			var sheet = onEdt(frame::getTopSpreadSheet);
+			onEdt(() -> {
+				window.window().setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+				undo.discardAllEdits();
+				int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+				sheet.changeSelection(row, 1, false, false);
+				return null;
+			});
+			var menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
+			String viewTab = menu.getString("ViewRibbonTask.title");
+			clickTab(window, "ViewRibbonTask", viewTab);
+			click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
+				&& form.isShowing()), "Task Form did not open");
+			var form = onEdt(() -> (TaskFormView) frame.getActiveBottomView());
+			var field = (JTextField) onEdt(() -> findField(form, "Field.name"));
+			assertEquals("Selected task", onEdt(field::getText));
+			click(window.robot(), screenBounds(field));
+			window.robot().keyPress(KeyEvent.VK_CONTROL);
+			window.robot().keyPress(KeyEvent.VK_A);
+			window.robot().keyRelease(KeyEvent.VK_A);
+			window.robot().keyRelease(KeyEvent.VK_CONTROL);
+			window.robot().keyPress(KeyEvent.VK_X);
+			window.robot().keyRelease(KeyEvent.VK_X);
+			window.robot().waitForIdle();
+			assertEquals("x", onEdt(field::getText));
+			clickTab(window, "ViewRibbonTask", viewTab);
+
+			clickCommand(window, "RibbonDetails");
+			answerDiscard(window, false);
+			assertDraftStillOpen(window, frame, form, field, "Details button");
+
+			Rectangle divider = screenBounds(onEdt(() ->
+				((javax.swing.plaf.basic.BasicSplitPaneUI) frame.getMainView().getUI()).getDivider()));
+			window.robot().mouseMove(divider.x + divider.width / 3, divider.y + divider.height / 2);
+			for (int press = 0; press < 2; press++) {
+				window.robot().mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				window.robot().mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			}
+			answerDiscard(window, false);
+			assertDraftStillOpen(window, frame, form, field, "divider double click");
+
+			click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskUsage")));
+			answerDiscard(window, false);
+			assertDraftStillOpen(window, frame, form, field, "another lower view");
+
+			clickCommand(window, "RibbonResources");
+			answerDiscard(window, false);
+			assertDraftStillOpen(window, frame, form, field, "an upper view without tasks");
+			assertSame(sheet, onEdt(frame::getTopSpreadSheet));
+
+			assertEquals("Selected task", onEdt(task::getName));
+			clickCommand(window, "RibbonDetails");
+			answerDiscard(window, true);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() == null && !form.isShowing()),
+				"accepting the prompt must close the form");
+			assertEquals("Selected task", onEdt(task::getName), "a discarded draft must not reach the task");
+			assertFalse(onEdt(undo::canUndo));
+		}
+	}
+
+	private static void assertDraftStillOpen(GuiProjectWindow window, DocumentFrame frame, TaskFormView form,
+			JTextField field, String route) throws Exception {
+		assertSame(form, onEdt(frame::getActiveBottomView), "No must keep the lower pane: " + route);
+		assertTrue(onEdt(form::isShowing), "No must keep the form visible: " + route);
+		assertEquals("x", onEdt(field::getText), "No must keep the draft: " + route);
+		assertEquals("Gantt", onEdt(frame::getTopViewId), "No must keep the upper view: " + route);
+		assertTrue(onEdt(command(window, "RibbonDetails")::isSelected), "Details must still show the pane as open: " + route);
+	}
+
 	private static java.awt.Component findField(TaskFormView form, String name) {
 		return UiComponentWalker.flatten(form).stream().filter(c -> name.equals(c.getName())).findFirst().orElse(null);
 	}
