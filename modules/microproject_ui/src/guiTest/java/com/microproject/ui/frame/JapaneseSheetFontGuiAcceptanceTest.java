@@ -108,10 +108,30 @@ class JapaneseSheetFontGuiAcceptanceTest {
         app.robot().mousePress(InputEvent.BUTTON1_DOWN_MASK);
         app.robot().mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
         app.robot().waitForIdle();
-        GuiAcceptanceSupport.await(() -> onEdtUnchecked(() ->
-            sheet.getSelectedRow() == japaneseCell.row() && sheet.getSelectedColumn() == japaneseCell.column()
-                && sheet.isCellSelected(japaneseCell.row(), japaneseCell.column())),
-            "the physical click did not select the exact Japanese name cell");
+        // A task-table click intentionally selects the whole row. JTable.getSelectedColumn()
+        // reports the smallest selected column (the Indicators column), not the clicked field.
+        // Require the exact active cell and row membership in both views.
+        try {
+            GuiAcceptanceSupport.await(() -> onEdtUnchecked(() ->
+                sheet.getSelectedRowCount() == 1 && sheet.getSelectedRow() == japaneseCell.row()
+                    && sheet.getSelection().isActiveCell(japaneseCell.row(), japaneseCell.column())
+                    && sheet.isCellSelected(japaneseCell.row(), japaneseCell.column())
+                    && !sheet.isCellSelected(latinCell.row(), latinCell.column())
+                    && !sheet.isHeaderColumnSelectionActive() && !sheet.isRowHeaderSelectionActive()
+                    && (!"task-sheet".equals(view) || sheet.isRowFullySelected(japaneseCell.row()))),
+                "the physical click did not activate the exact Japanese name cell and its expected selection");
+        } catch (AssertionError failure) {
+            capture(app, view + "-" + locale + "-selection-failure");
+            throw new AssertionError(onEdt(() ->
+                "expected=" + japaneseCell + ", selectedRows=" + java.util.Arrays.toString(sheet.getSelectedRows())
+                    + ", selectedColumns=" + java.util.Arrays.toString(sheet.getSelectedColumns())
+                    + ", activeRow=" + sheet.getSelection().getActiveRow()
+                    + ", activeColumn=" + sheet.getSelection().getActiveColumn()
+                    + ", headerColumn=" + sheet.isHeaderColumnSelectionActive()
+                    + ", rowHeader=" + sheet.isRowHeaderSelectionActive()
+                    + ", focus=" + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+                    + ", click=" + click), failure);
+        }
         capture(app, view + "-" + locale + "-selected");
         Snapshot selected = onEdt(() -> snapshot(sheet, japaneseCell, japanese));
         assertEquals(before.font(), selected.font());
