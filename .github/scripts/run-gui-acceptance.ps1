@@ -946,6 +946,8 @@ try {
       'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.refusingToQuitForAnotherDocumentKeepsThePaneInputWithoutAskingAgain',
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.dialog.NewProjectCcpmGuiAcceptanceTest.blankFileNewCannotCreateAppliedCcpmPlanAndNetworkKeepsGuidance',
+      'com.microproject.ui.frame.NewProjectCalendarDefaultsGuiAcceptanceTest.physicalFileNewAndNoDialogUseTheSessionSnapshotInsteadOfTheActiveDocument',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.ribbonCommandsReturnTheFocusToTheTable',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
       'com.microproject.ui.dialog.TaskInformationCrossProjectGuiAcceptanceTest.sameNamedDocumentsOfferBothPredecessorAndSuccessorChoices',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
