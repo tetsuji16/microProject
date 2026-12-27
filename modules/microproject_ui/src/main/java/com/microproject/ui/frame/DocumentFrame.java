@@ -183,6 +183,10 @@ public class DocumentFrame extends NamedFrame implements
 		return informationPane == null || informationPane.finish();
 	}
 
+	void resumeInformationEdit() {
+		if (informationPane != null) informationPane.resumeEdit();
+	}
+
 	/**
 	 * Asks about input that is not in the project yet and would be lost with this document. When the document may
 	 * close, {@link #dropDrafts()} has to follow; until then a refusal elsewhere still leaves the input as it was.
@@ -626,7 +630,8 @@ public class DocumentFrame extends NamedFrame implements
 			return (changed.isEmpty() ? RibbonCommandResult.noChange(commandId)
 				: RibbonCommandResult.changed(commandId, changed)).withActiveView("task");
 		}
-		return RibbonCommandResult.rejected(commandId, "dialog-cancelled").withActiveView("task");
+		return new RibbonCommandResult(commandId, RibbonCommandResult.Status.NO_CHANGE,
+				"dialog-cancelled").withActiveView("task");
 	}
 
 	void doDefineCodeDialog() {
