@@ -1,8 +1,0 @@
--proc:none
--Xmaxerrs
-5000
--d
-/tmp/o
-modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentFrame.java
-modules/microproject_ui/src/main/java/com/microproject/ui/frame/GraphicManager.java
-modules/microproject_ui/src/main/java/com/microproject/ui/frame/InformationPane.java
