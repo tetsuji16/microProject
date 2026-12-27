@@ -54,6 +54,26 @@ class LostTitlePressProbeTest {
 
 	private enum Variant { PLAIN, FOREIGN_BEFORE_SHOW, FOREIGN_AFTER_SHOW, CHILD_PROCESS, TOOLKIT_BUSY, POPUP_LEFT, MODAL_LEFT, NO_DELAY, DRAG, FOREIGN_AT_PRESS, CPU_LOAD, IME_OPEN, IME_COMPOSING, IME_COMPOSING_DRAG }
 
+	/** Fails on purpose, so that the gate prints the trace of one ordinary press and of one caption. */
+	@Test
+	void showTheTrace() throws Exception {
+		MainRibbonFrame[] frame = new MainRibbonFrame[1];
+		SwingUtilities.invokeAndWait(() -> {
+			frame[0] = new MainRibbonFrame("Trace", null);
+			frame[0].setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+			frame[0].setBounds(20, 10, 640, 340);
+			frame[0].setVisible(true);
+		});
+		Robot robot = new Robot();
+		robot.waitForIdle();
+		var trace = WindowAcceptanceAssertions.nativeTitleTrace(frame[0]);
+		trace.sample("caption");
+		trace.print("caption");
+		WindowAcceptanceAssertions.clickNativeTitleButton(robot, frame[0], "Close");
+		SwingUtilities.invokeAndWait(frame[0]::dispose);
+		throw new AssertionError("trace printed");
+	}
+
 	@Test
 	@org.junit.jupiter.api.Timeout(1000)
 	void reportWhatHappensToTheFirstTitlePress() throws Throwable {
