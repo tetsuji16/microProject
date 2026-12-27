@@ -106,16 +106,21 @@ final class ApplicationCommandActions {
 
 	private void showPreferences(String categoryId) {
 		String previousLocale = ConfigurationFile.getLocaleChoice();
-		PreferencesDialogBox.showDialog(manager.getFrame(), manager.getPreferences(), () -> applyLocaleChange(previousLocale),
+		// Applying the dialog can change the date pattern before the language, so read the typed dates now.
+		FormDrafts drafts = FormDrafts.of(manager);
+		PreferencesDialogBox.showDialog(manager.getFrame(), manager.getPreferences(),
+			() -> applyLocaleChange(previousLocale, drafts),
 			manager.autoRecoveryManager, categoryId);
 	}
 
-	private void applyLocaleChange(String previousLocale) {
+	private void applyLocaleChange(String previousLocale, FormDrafts drafts) {
 		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
 			return;
 		}
+		// A cell reads what was typed in the language it was typed in.
+		manager.finishCellAndDrawingInput();
 		manager.getPreferences().applyLocalePreferences();
-		manager.restartApplication();
+		manager.restartApplication(drafts);
 	}
 
 	private final class PaletteAction extends MenuActionsMap.GlobalMenuAction {
@@ -148,7 +153,8 @@ final class ApplicationCommandActions {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
-			manager.restartApplication();
+			manager.finishCellAndDrawingInput();
+			manager.restartApplication(FormDrafts.of(manager));
 		}
 	}
 }

@@ -25,9 +25,11 @@ import com.microproject.configuration.Configuration;
 import com.microproject.document.ObjectEvent;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.node.Node;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.view.spreadsheet.SheetNameTarget;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
+import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
 final class InformationPane extends JPanel {
@@ -177,6 +179,25 @@ final class InformationPane extends JPanel {
 		} finally {
 			resolving = false;
 		}
+	}
+
+	/** The name being typed, and the name of the row when typing began. */
+	record Draft(Node row, String original, String text) { }
+
+	/** @return the draft, or null when there is none; the pane keeps it */
+	Draft captureDraft() {
+		return dirty() ? new Draft(target.node(), original, name.getText()) : null;
+	}
+
+	/** Continues the draft of another pane on the same row, which this selects. The pane has to be open. */
+	void restoreDraft(Draft draft) {
+		SpreadSheet sheet = frame.getTopSpreadSheet();
+		if (sheet == null || !(sheet.getModel() instanceof SpreadSheetModel model)) return;
+		SheetNameTarget row = new SheetNameTarget(frame.getProject(), sheet, model, draft.row(), draft.row().getImpl());
+		row.restoreSelection();
+		load(row);
+		original = draft.original();
+		name.setText(draft.text());
 	}
 
 	private boolean resolve(int choice) {

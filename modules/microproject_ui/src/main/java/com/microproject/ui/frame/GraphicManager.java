@@ -2691,8 +2691,13 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getLafManager().setColorTheme(viewName);
 	}
 
-	void restartApplication() {
-		applicationRestartCoordinator.restart();
+	/** Replaces this screen over the same open documents and gives {@code drafts} to the new one. */
+	void restartApplication(FormDrafts drafts) {
+		applicationRestartCoordinator.restart(drafts);
+	}
+
+	void finishCellAndDrawingInput() {
+		getOpenDocumentFrames().forEach(DocumentFrame::finishCellAndDrawingInput);
 	}
 
 	public Workspace decodeWorkspace() {
@@ -2786,7 +2791,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (!startupInitializationInProgress) documentOpen.ready();
  	}
 
-	void setRestartAction(Runnable restartAction) {
+	void setRestartAction(java.util.function.Consumer<FormDrafts> restartAction) {
 		applicationRestartCoordinator.setRestartAction(restartAction);
 	}
 

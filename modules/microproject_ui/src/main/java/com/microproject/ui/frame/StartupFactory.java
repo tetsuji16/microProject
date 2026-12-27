@@ -78,6 +78,14 @@ public abstract class StartupFactory {
 	 */
 	public GraphicManager restart(GraphicManager old) {
 		return SwingUiDispatcher.callAndWait(() -> {
+			old.finishCellAndDrawingInput();
+			return restart(old, FormDrafts.of(old));
+		});
+	}
+
+	/** @param drafts input to show again, read before a change of language gave the texts another meaning */
+	private GraphicManager restart(GraphicManager old, FormDrafts drafts) {
+		return SwingUiDispatcher.callAndWait(() -> {
 			RootPaneContainer con = (RootPaneContainer) old.getContainer();
 			old.encodeWorkspace();
 			AutoRecoveryManager recovery = old.handoffRecoveryForWorkspaceRebuild();
@@ -86,6 +94,7 @@ public abstract class StartupFactory {
 				con.getContentPane().removeAll();
 				GraphicManager replacement = instanceFromExistingSession((Container) con, recovery);
 				rebound = true;
+				drafts.restore(replacement);
 				return replacement;
 			} finally {
 				if (!rebound) recovery.stop();
@@ -103,7 +112,7 @@ public abstract class StartupFactory {
 		DebugUtils.isMemoryOk(true);
 
 		final GraphicManager graphicManager = new GraphicManager(container, retainedRecovery);
-		graphicManager.setRestartAction(() -> restart(graphicManager));
+		graphicManager.setRestartAction(drafts -> restart(graphicManager, drafts));
 		SessionFactory.getInstance().setJobQueue(graphicManager.getJobQueue());
 		graphicManager.initLookAndFeel();
 		SwingUiDispatcher.runAndWait(() -> {
@@ -138,7 +147,7 @@ public abstract class StartupFactory {
 
 		return completeColdUiStartup(() -> {
 			GraphicManager newGraphicManager = new GraphicManager(frameFactory.get());
-			newGraphicManager.setRestartAction(() -> restart(newGraphicManager));
+			newGraphicManager.setRestartAction(drafts -> restart(newGraphicManager, drafts));
 			Environment.setUser(new com.microproject.user.DefaultUser());
 			newGraphicManager.setConnected(true);
 			newGraphicManager.initLookAndFeel();

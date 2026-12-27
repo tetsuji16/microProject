@@ -195,6 +195,42 @@ public class DocumentFrame extends NamedFrame implements
 		viewHost.resetTaskFormDraft();
 	}
 
+	/** @return what a rebuilt screen has to show again, or null when that is nothing */
+	FormDrafts.Entry captureDrafts() {
+		TaskFormView form = viewHost.draftedTaskForm();
+		boolean paneOpen = informationPane != null && informationPane.open();
+		return form == null && !paneOpen ? null : new FormDrafts.Entry(project, paneOpen,
+			paneOpen ? informationPane.captureDraft() : null, form == null ? null : form.getViewName(),
+			form == null ? null : form.captureDraft());
+	}
+
+	void restoreDrafts(FormDrafts.Entry drafts) {
+		if (drafts.paneOpen()) {
+			// The pane takes its width from the laid-out window.
+			var window = SwingUtilities.getWindowAncestor(this);
+			if (window != null) window.validate();
+			toggleInformationPane();
+			if (drafts.pane() != null) informationPane.restoreDraft(drafts.pane());
+		}
+		if (drafts.form() != null) viewHost.restoreTaskFormDraft(drafts.formView(), drafts.form());
+	}
+
+	/**
+	 * Confirms what is being typed into a cell or a chart drawing, as leaving it does. These editors go with the
+	 * view, and unlike the forms they have no draft of their own.
+	 */
+	void finishCellAndDrawingInput() {
+		finishCellInput(this);
+		finishDrawingText();
+	}
+
+	private static void finishCellInput(java.awt.Container container) {
+		for (Component child : container.getComponents()) {
+			if (child instanceof CommonSpreadSheet sheet) sheet.finishCurrentOperations();
+			else if (child instanceof java.awt.Container nested) finishCellInput(nested);
+		}
+	}
+
 	/** Whether a pane beside the sheets holds input that is not in the project yet. */
 	boolean hasDraft() {
 		return hasInformationDraft() || viewHost.draftedTaskForm() != null;
