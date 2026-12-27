@@ -119,6 +119,34 @@ class RibbonKeyTipGuiAcceptanceTest {
     }
 
 	@Test
+	void viewKeyTipsSwitchViewsAndToggleTimelineAtCompactWidth() throws Exception {
+		openProject();
+		var originalBounds = onEdt(frame::getBounds);
+		onEdt(() -> { frame.setSize(840, originalBounds.height); return null; });
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "compact View ribbon");
+		keys("WSS");
+		GuiAcceptanceSupport.await(() -> {
+			try { return onEdt(() -> manager.getCurrentFrame().getActiveTopView()
+				instanceof com.microproject.ui.view.views.ResourceView); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "resource sheet KeyTip must switch views");
+		keys("WGG");
+		GuiAcceptanceSupport.await(() -> {
+			try { return onEdt(() -> manager.getCurrentFrame().getActiveTopView()
+				instanceof com.microproject.ui.view.views.GanttView); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "Gantt KeyTip must restore Gantt");
+		boolean before = onEdt(() -> manager.getCurrentFrame().isTimelineVisible());
+		keys("WTL");
+		GuiAcceptanceSupport.await(() -> {
+			try { return onEdt(() -> manager.getCurrentFrame().isTimelineVisible() != before); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, "Timeline KeyTip must change visible timeline state");
+		assertFalse(onEdt(undo::canUndo));
+		assertTrue(onEdt(() -> frame.isActive()), "keyboard focus must stay with the project window");
+	}
+
+	@Test
 	void customTaskGroupKeyTipDoesNotStealTheCopyKey() throws Exception {
 		RibbonCustomization previous = RibbonDisplayPreferences.loadRibbonCustomization();
 		try {
@@ -161,10 +189,10 @@ class RibbonKeyTipGuiAcceptanceTest {
         openProject();
         boolean timeline = onEdt(() -> manager.getCurrentFrame().isTimelineVisible());
         for (int round = 0; round < 2; round++) {
-            keys("WRS");
-            awaitTrue(() -> "Resources".equals(manager.getTopViewId()), "Alt, W, RS must open the Resource Sheet");
-            keys("WGA");
-            awaitTrue(() -> "Gantt".equals(manager.getTopViewId()), "Alt, W, GA must return to the Gantt chart");
+            keys("WSS");
+            awaitTrue(() -> "Resources".equals(manager.getTopViewId()), "Alt, W, SS must open the Resource Sheet");
+            keys("WGG");
+            awaitTrue(() -> "Gantt".equals(manager.getTopViewId()), "Alt, W, GG must return to the Gantt chart");
         }
         keys("WTL");
         awaitTrue(() -> manager.getCurrentFrame().isTimelineVisible() != timeline, "Alt, W, TL must toggle the Timeline");
@@ -238,8 +266,8 @@ class RibbonKeyTipGuiAcceptanceTest {
         onEdt(() -> { project.getResourcePool().createScriptedResource().setName("KeyTip resource"); undo.clear();
             project.setDirty(false); return null; });
         assertMenuOpensAndCloses("RRV", "RibbonResourceViews");
-        keys("WRS");
-        awaitTrue(() -> "Resources".equals(manager.getTopViewId()), "Alt, W, RS must open the Resource Sheet");
+        keys("WSS");
+        awaitTrue(() -> "Resources".equals(manager.getTopViewId()), "Alt, W, SS must open the Resource Sheet");
         clickFirstRow();
         assertDialogOpensAndCloses("RRI", com.microproject.ui.dialog.ResourceInformationDialog.class);
         assertEquals(0, onEdt(() -> manager.getCurrentFrame().getActiveSpreadSheet().getSelectedRow()),

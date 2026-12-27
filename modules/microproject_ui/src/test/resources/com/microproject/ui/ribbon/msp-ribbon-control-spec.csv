@@ -105,19 +105,19 @@ RibbonSaveBaseline,SetBaselineMenu,MENU,POPUP,DOCUMENTED,ProjectRibbonTask/Proje
 RibbonClearBaseline,BaselineClear,BUTTON,DIALOG,DOCUMENTED,ProjectRibbonTask/ProjectScheduleRibbonBand,,CB,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonCCPMSettings,,BUTTON,DIALOG,BASELINE,ProjectRibbonTask/ProjectCcpmRibbonBand,product-only,CS,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonCCPMClear,,BUTTON,COMMAND,BASELINE,ProjectRibbonTask/ProjectCcpmRibbonBand,product-only,CC,製品固有mnemonic（ネイティブ完全一致未確認）
-RibbonGantt,GanttChartViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + task view list; xlsx: gallery (split gallery),GA,製品固有mnemonic（ネイティブ完全一致未確認）
+RibbonGantt,GanttChartViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + task view list; xlsx: gallery (split gallery),GG,Microsoft Project 2016-2024 https://support.microsoft.com/en-us/accessibility/project/use-a-screen-reader-to-work-with-views-in-project
 RibbonTrackingGantt,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only,TG,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonTaskSheet,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only,TS,製品固有mnemonic（ネイティブ完全一致未確認）
-RibbonTimeline,TimelineViewShow,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,ViewRibbonTask/ViewSplitRibbonBand,Timeline check box in Split View,TL,製品固有mnemonic（ネイティブ完全一致未確認）
+RibbonTimeline,TimelineViewShow,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,ViewRibbonTask/ViewSplitRibbonBand,Timeline check box in Split View,TL,Microsoft Project 2016-2024 https://support.microsoft.com/en-us/accessibility/project/use-a-screen-reader-to-work-with-views-in-project
 RibbonCalendarView,CalendarViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),CV,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonNetwork,NetworkDiagramGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),NW,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonWBS,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only,WB,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonCCPMNetwork,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewTaskRibbonBand,product-only: selected product document view,CN,製品固有mnemonic（ネイティブ完全一致未確認）
-RibbonResources,ResourceSheetViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewResourceRibbonBand,Toggle current view + resource view list; xlsx: gallery (split gallery),RS,製品固有mnemonic（ネイティブ完全一致未確認）
+RibbonResources,ResourceSheetViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewResourceRibbonBand,Toggle current view + resource view list; xlsx: gallery (split gallery),SS,Microsoft Project 2016-2024 https://support.microsoft.com/en-us/accessibility/project/use-a-screen-reader-to-work-with-views-in-project
 RibbonRBS,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewResourceRibbonBand,product-only,RB,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonProjects,,TOGGLE_BUTTON,EXCLUSIVE_VIEW,BASELINE,ViewRibbonTask/ViewResourceRibbonBand,product-only,PJ,製品固有mnemonic（ネイティブ完全一致未確認）
-RibbonTaskUsageDetail,TaskUsageViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),TU,製品固有mnemonic（ネイティブ完全一致未確認）
-RibbonTeamPlanner,TeamPlannerViewGallery,GALLERY,POPUP,DOCUMENTED,ViewRibbonTask/ViewResourceRibbonBand,Team Planner view,TP,製品固有mnemonic（ネイティブ完全一致未確認）
+RibbonTaskUsageDetail,TaskUsageViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewTaskRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),KK,Microsoft Project 2016-2024 https://support.microsoft.com/en-us/accessibility/project/use-a-screen-reader-to-work-with-views-in-project
+RibbonTeamPlanner,TeamPlannerViewGallery,GALLERY,POPUP,DOCUMENTED,ViewRibbonTask/ViewResourceRibbonBand,Team Planner view,PP,Product gallery key; documented view sequence requires a further selection
 RibbonResourceUsageDetail,ResourceUsageViewGallery,SPLIT_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,ViewRibbonTask/ViewResourceRibbonBand,Toggle current view + view list; xlsx: gallery (split gallery),RU,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonSwitchWindows,WindowSwitchWindowsMenuWord,MENU,POPUP,DOCUMENTED,ViewRibbonTask/ViewWindowRibbonBand,Lists the open projects,SW,製品固有mnemonic（ネイティブ完全一致未確認）
 RibbonArrangeAll,WindowsArrangeAll,BUTTON,COMMAND,DOCUMENTED,ViewRibbonTask/ViewWindowRibbonBand,,AA,製品固有mnemonic（ネイティブ完全一致未確認）

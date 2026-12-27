@@ -44,6 +44,18 @@ import com.microproject.ui.ribbon.SwingRibbonFactory;
  */
 class RibbonKeyTipCoverageTest {
 
+    @Test
+    void viewKeyTipsFollowTheDocumentedSequences() {
+        Map<String, String> keys = new HashMap<>();
+        for (var band : findTab(buildModel(), "ViewRibbonTask").getBands())
+            for (var button : band.getButtons()) keys.put(button.getId(), button.getKeyTip());
+        assertEquals("GG", keys.get("RibbonGantt"));
+        assertEquals("KK", keys.get("RibbonTaskUsageDetail"));
+        assertEquals("PP", keys.get("RibbonTeamPlanner"));
+        assertEquals("SS", keys.get("RibbonResources"));
+        assertEquals("TL", keys.get("RibbonTimeline"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"TaskRibbonTask", "ResourceRibbonTask", "ReportRibbonTask", "ProjectRibbonTask",
         "ViewRibbonTask", "HelpRibbonTask", "FormatRibbonTask"})
