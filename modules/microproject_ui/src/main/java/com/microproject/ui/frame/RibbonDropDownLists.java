@@ -54,8 +54,8 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 		if (GraphicManager.RIBBON_RECENT_REPORTS_ID.equals(commandId)) {
 			if (!manager.isDocumentActive())
 				return List.of();
-			List<String> names = new ArrayList<>(manager.recentReportActions.size());
-			for (String actionId : manager.recentReportActions)
+			List<String> names = new ArrayList<>(manager.recentReports.actionIds.size());
+			for (String actionId : manager.recentReports.actionIds)
 				names.add(manager.getMenuManager().getString("Ribbon" + actionId + ".text"));
 			return names;
 		}
@@ -111,7 +111,7 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 		}
 		if (GraphicManager.RIBBON_RECENT_REPORTS_ID.equals(commandId)) {
 			manager.setMeAsLastGraphicManager();
-			manager.openRecentReport(index);
+			manager.recentReports.open(index);
 			return;
 		}
 		if (isHistoryCommand(commandId)) historyPopupSnapshot(commandId).choose().accept(index);
@@ -168,9 +168,9 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 		if (GraphicManager.RIBBON_TIMESCALE_ID.equals(commandId)) {
 			TeamPlannerDialogBox planner = manager.getActiveTeamPlannerDialog();
 			if (planner != null)
-				return GraphicManager.teamPlannerTimescaleLabel(planner.getTimescale());
+				return TimescaleCommands.teamPlannerTimescaleLabel(planner.getTimescale());
 			GanttView ganttView = manager.getActiveGanttView();
-			List<String> labels = manager.timescaleLabels(ganttView);
+			List<String> labels = new TimescaleCommands(manager).timescaleLabels(ganttView);
 			int scale = ganttView == null ? -1 : ganttView.getScale();
 			return scale >= 0 && scale < labels.size() ? labels.get(scale) : null;
 		}
@@ -200,8 +200,8 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 	public List<String> choices(String commandId) {
 		if (GraphicManager.RIBBON_TIMESCALE_ID.equals(commandId))
 			return manager.getActiveTeamPlannerDialog() != null
-				? List.of(GraphicManager.teamPlannerTimescaleLabels())
-				: manager.timescaleLabels(manager.getActiveGanttView());
+				? List.of(TimescaleCommands.teamPlannerTimescaleLabels())
+				: new TimescaleCommands(manager).timescaleLabels(manager.getActiveGanttView());
 		if (GraphicManager.RIBBON_FONT_NAME_ID.equals(commandId))
 			return List.of(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
 		if (GraphicManager.RIBBON_FONT_SIZE_ID.equals(commandId))
@@ -227,7 +227,7 @@ final class RibbonDropDownLists implements RibbonDropDownSource {
 		if (GraphicManager.RIBBON_TIMESCALE_ID.equals(commandId)) {
 			TeamPlannerDialogBox planner = manager.getActiveTeamPlannerDialog();
 			if (planner != null) {
-				if (!GraphicManager.chooseTeamPlannerTimescale(planner, index))
+				if (!TimescaleCommands.chooseTeamPlannerTimescale(planner, index))
 					return;
 				manager.setMeAsLastGraphicManager();
 				manager.setZoomButtons();

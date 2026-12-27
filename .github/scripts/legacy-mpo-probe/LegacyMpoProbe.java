@@ -131,8 +131,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			case "link" -> link(args.get(0), args.get(1), result);
 			case "backstage" -> backstage(args.get(0), args.get(1), result);
 			case "ccpm" -> ccpm(result);
-			case "backward-info" -> backwardInfo(null, result);
-			case "backward-edit-finish" -> backwardInfo(args.get(0), result);
+			case "backward-info" -> backwardInfo(null, false, result);
+			case "backward-standard-mspdi" -> backwardInfo(null, true, result);
+			case "backward-edit-finish" -> backwardInfo(args.get(0), false, result);
+			case "backward-toggle-direction" -> toggleBackwardDirection(result);
 			case "backward-history" -> backwardHistory(args.get(0), result);
 			case "backward-recalculate" -> projectRibbonCommand("RibbonRecalculate", result);
 			case "dependencies" -> dependencies(result);
@@ -520,7 +522,8 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 					int x = (int) Math.round(((Number) call(coord, "toX", (start + end) / 2d)).doubleValue());
 					Object ui = call(gantt, "getUI");
 					double barY = ((Number) call(ui, "getBarY", row)).doubleValue();
-					double offset = ((Number) call(node, "getGanttShapeOffset")).doubleValue();
+					Object shape = call(call(ui, "getGanttRenderer"), "barShapeFor", node);
+					double offset = ((Number) call(shape, "offset")).doubleValue();
 					int height = Math.max(4, ((Number) call(gantt, "getRowHeight")).intValue());
 					Rectangle visible = ((javax.swing.JComponent) gantt).getVisibleRect();
 					int baseY = (int) Math.ceil(barY + offset) + 1;
@@ -573,8 +576,39 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		result.put("command", commandId);
 	}
 
+	/** Physically switches a backward plan to forward scheduling in Project Information. */
+	private void toggleBackwardDirection(Map<String, Object> result) throws Exception {
+		backstage("info", "RibbonBackstageProjectInformation", result);
+		Window dialog = awaitValue("Project Information for the direction change", 20, () -> {
+			for (Window window : Window.getWindows())
+				if (window.isShowing() && window.getClass().getName().endsWith(".ProjectInformationDialog")) return window;
+			return null;
+		});
+		javax.swing.JCheckBox forward = (javax.swing.JCheckBox) onEdt(() -> {
+			List<?> maps = (List<?>) declaredField(dialog, "maps");
+			return call(maps.get(0), "existingComponent", "Field.forward");
+		});
+		Object project = onEdt(() -> call(dialog, "getObject"));
+		if (forward == null || !onEdt(() -> forward.isShowing() && forward.isEnabled()))
+			throw new IllegalStateException("The Project Information direction switch is not available");
+		if (onEdt(forward::isSelected) || onEdt(() -> Boolean.TRUE.equals(call(project, "isForward"))))
+			throw new IllegalStateException("Expected backward scheduling before the direction change");
+		result.put("boundPath", onEdt(() -> String.valueOf(call(project, "getFileName"))));
+		activate(dialog);
+		click(forward);
+		awaitValue("direction checkbox selected by the click", 10, () -> forward.isSelected() ? Boolean.TRUE : null);
+		result.put("afterClick", onEdt(forward::isSelected) ? "forward" : "backward");
+		AbstractButton ok = (AbstractButton) onEdt(() -> declaredField(dialog, "ok"));
+		if (ok == null || !onEdt(() -> ok.isShowing() && ok.isEnabled()))
+			throw new IllegalStateException("Project Information OK is not available");
+		click(ok);
+		awaitValue("Project Information closed via OK", 15, () -> !dialog.isShowing() ? Boolean.TRUE : null);
+		result.put("dialogResult", onEdt(() -> call(dialog, "getDialogResult")));
+		result.put("afterOk", onEdt(() -> Boolean.TRUE.equals(call(project, "isForward"))) ? "forward" : "backward");
+	}
+
 	/** Physically opens Project Information and reads its visible controls and bound document. */
-	private void backwardInfo(String editFinish, Map<String, Object> result) throws Exception {
+	private void backwardInfo(String editFinish, boolean exportStandardMspdi, Map<String, Object> result) throws Exception {
 		backstage("info", "RibbonBackstageProjectInformation", result);
 		Window dialog = awaitValue("Project Information", 20, () -> {
 			for (Window window : Window.getWindows()) {
@@ -640,6 +674,14 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			}
 			result.put("schedule", tasks);
 			result.put("calculationState", call(call(project, "getSchedulingAlgorithm"), "getCalculationStateCount"));
+			if (exportStandardMspdi) {
+				// The serializer that Save As XML uses, called on the document this process loaded; not the MPO writer.
+				Object serializer = Class.forName("com.microproject.exchange.serialize.MSPDISerializer", true,
+					project.getClass().getClassLoader()).getConstructor().newInstance();
+				var bytes = new java.io.ByteArrayOutputStream();
+				call(serializer, "saveProjectOrThrow", project, bytes);
+				result.put("standardMspdiBase64", java.util.Base64.getEncoder().encodeToString(bytes.toByteArray()));
+			}
 			return null;
 		});
 		AbstractButton cancel = (AbstractButton) onEdt(() -> declaredField(dialog, "cancel"));
@@ -728,10 +770,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			return null;
 		});
 		String status = awaitValue("CCPM status", 40, () -> {
-			List<JLabel> labels = new ArrayList<>();
-			collect(dialog, JLabel.class, labels);
-			for (JLabel label : labels)
-				if (label.isShowing() && label.getText() != null && label.getText().contains("Critical chain:")) return label.getText();
+			List<JTextComponent> texts = new ArrayList<>();
+			collect(dialog, JTextComponent.class, texts);
+			for (JTextComponent text : texts)
+				if (text.isShowing() && text.getText() != null && text.getText().contains("Critical chain:")) return text.getText();
 			return null;
 		});
 		java.util.regex.Matcher matcher = java.util.regex.Pattern

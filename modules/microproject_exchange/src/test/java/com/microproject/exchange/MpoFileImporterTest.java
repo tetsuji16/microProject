@@ -340,6 +340,195 @@ class MpoFileImporterTest {
 		}
 	}
 
+	/** Issue #3345: a link without saved dates opens with a warning that names it, and saving does not hide the gap. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "nothing", "one link", "every link", "one finish", "whole entry" })
+	void openingReportsExternalPredecessorsWithoutSavedDates(String missing, @org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321); b.setUniqueId(888);
+		a.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		b.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		a.setMaster(true); b.setMaster(true);
+		for (int row = 1; row <= 2; row++) {
+			NormalTask foreign = (NormalTask) (row == 1 ? firstTask(a) : a.createScriptedTask());
+			NormalTask target = (NormalTask) (row == 1 ? firstTask(b) : b.createScriptedTask());
+			foreign.setUniqueId(917 + row); foreign.setProjectId(321); foreign.setId(row);
+			foreign.setExternalProjectFile("C:/peer.mpo");
+			foreign.setDuration(day);
+			target.setName(row == 1 ? "First" : "Second");
+			target.setDuration(day);
+			DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		}
+		a.recalculate(); b.recalculate();
+		long firstStart = findByName(b, "First").getStart(), secondStart = findByName(b, "Second").getStart();
+		Path saved = dir.resolve("B.mpo"), altered = dir.resolve("altered.mpo"), copy = dir.resolve("copy.mpo");
+		saveExternalModel(b, saved);
+		var dates = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(
+			readEntries(Files.readAllBytes(saved)).get(MpoExternalPredecessors.DATES_ENTRY));
+		var links = (tools.jackson.databind.node.ArrayNode) dates.path("links");
+		assertEquals(2, links.size());
+		assertEquals("C:/peer.mpo\\2", links.get(1).path("reference").asText());
+		List<String> expected = switch (missing) {
+			case "one link" -> { links.remove(1); yield List.of("Second"); }
+			case "every link" -> { links.removeAll(); yield List.of("First", "Second"); }
+			case "one finish" -> { ((tools.jackson.databind.node.ObjectNode) links.get(1)).remove("finish"); yield List.of(); }
+			default -> List.of();
+		};
+		MpoArchives.rewrite(saved, altered, MpoExternalPredecessors.DATES_ENTRY,
+			"whole entry".equals(missing) ? null : MpoFileImporter.jsonBytes(dates));
+		byte[] original = Files.readAllBytes(altered);
+		if ("one finish".equals(missing)) {
+			Throwable cause = assertThrows(Exception.class, () -> load(altered.toFile()));
+			while (cause.getCause() != null) cause = cause.getCause();
+			assertEquals(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause.getMessage());
+			assertArrayEquals(original, Files.readAllBytes(altered));
+			return;
+		}
+
+		Project reloaded = load(altered.toFile());
+		assertMissingDatesWarning(expected, reloaded);
+		assertArrayEquals(original, Files.readAllBytes(altered));
+		assertEquals(firstStart, findByName(reloaded, "First").getStart(), "opening keeps the saved schedule");
+		assertEquals(secondStart, findByName(reloaded, "Second").getStart(), "opening keeps the saved schedule");
+		reloaded.setMaster(true);
+		saveExternalModel(reloaded, copy);
+		Project again = load(copy.toFile());
+		assertMissingDatesWarning(expected, again);
+		again.recalculate();
+		if ("whole entry".equals(missing)) return;
+		// Only the successor of a predecessor without dates moves, which is what the warning says.
+		for (String name : List.of("First", "Second")) {
+			long before = "First".equals(name) ? firstStart : secondStart, after = findByName(again, name).getStart();
+			assertEquals(1, findByName(again, name).getPredecessorList().size());
+			if (expected.contains(name)) assertTrue(after < before, name + " moved to " + java.time.Instant.ofEpochMilli(after));
+			else assertEquals(before, after, name);
+		}
+	}
+
+	private static void assertMissingDatesWarning(List<String> successors, Project opened) {
+		var warnings = opened.takeLoadWarnings();
+		if (successors.isEmpty()) {
+			assertEquals(List.of(), warnings);
+			return;
+		}
+		assertEquals(1, warnings.size(), warnings::toString);
+		String heading = com.microproject.i18n.Messages.format("Message.externalDatesMissing", successors.size()) + "\n";
+		assertTrue(warnings.getFirst().startsWith(heading), warnings::toString);
+		List<String> lines = warnings.getFirst().substring(heading.length()).lines().toList();
+		assertEquals(successors.size(), lines.size(), warnings::toString);
+		for (int i = 0; i < successors.size(); i++) {
+			String row = "First".equals(successors.get(i)) ? "C:/peer.mpo\\1" : "C:/peer.mpo\\2";
+			assertTrue(lines.get(i).contains(successors.get(i)) && lines.get(i).contains(row), lines.get(i));
+		}
+	}
+
+	/** Issue #3345: a document saved after a reopening also has the dates in its task schedules, so nothing is missing. */
+	@Test
+	void savedTaskScheduleFillsAMissingExternalPredecessorDate(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321); b.setUniqueId(888);
+		a.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		b.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		a.setMaster(true); b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a), target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(918); foreign.setProjectId(321); foreign.setId(1);
+		foreign.setExternalProjectFile("C:/peer.mpo");
+		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		a.recalculate(); b.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd(), targetStart = target.getStart();
+		Path first = dir.resolve("first.mpo"), second = dir.resolve("second.mpo"), altered = dir.resolve("altered.mpo"),
+			copy = dir.resolve("copy.mpo");
+		saveExternalModel(b, first);
+		Project reopened = load(first.toFile());
+		reopened.setMaster(true);
+		saveExternalModel(reopened, second);
+		MpoArchives.rewrite(second, altered, MpoExternalPredecessors.DATES_ENTRY,
+			"{\"version\":1,\"links\":[]}".getBytes(StandardCharsets.UTF_8));
+
+		Project repaired = load(altered.toFile());
+		assertEquals(List.of(), repaired.takeLoadWarnings());
+		repaired.setMaster(true);
+		saveExternalModel(repaired, copy);
+		assertTrue(new String(readEntries(Files.readAllBytes(copy)).get(MpoExternalPredecessors.DATES_ENTRY),
+			StandardCharsets.UTF_8).contains(Long.toString(foreignFinish)), "the next save writes the dates again");
+		repaired.recalculate();
+		Task placeholder = repaired.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		assertEquals(targetStart, findByName(repaired, "Target").getStart());
+	}
+
+	/** Issue #3345: a long list of links without saved dates is cut, and the warning says how many are left out. */
+	@Test
+	void warningAboutMissingExternalDatesListsTenLinks(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321); b.setUniqueId(888);
+		a.setMaster(true); b.setMaster(true);
+		Task foreign = firstTask(a);
+		foreign.setUniqueId(918); foreign.setProjectId(321); foreign.setId(1);
+		for (int i = 1; i <= 12; i++) {
+			Task target = i == 1 ? firstTask(b) : b.createScriptedTask();
+			target.setName("Target " + i);
+			DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		}
+		Path saved = dir.resolve("B.mpo"), altered = dir.resolve("altered.mpo");
+		saveExternalModel(b, saved);
+		MpoArchives.rewrite(saved, altered, MpoExternalPredecessors.DATES_ENTRY,
+			"{\"version\":1,\"links\":[]}".getBytes(StandardCharsets.UTF_8));
+		var warnings = load(altered.toFile()).takeLoadWarnings();
+		assertEquals(1, warnings.size(), warnings::toString);
+		String heading = com.microproject.i18n.Messages.format("Message.externalDatesMissing", 12) + "\n";
+		assertTrue(warnings.getFirst().startsWith(heading), warnings::toString);
+		List<String> lines = warnings.getFirst().substring(heading.length()).lines().toList();
+		assertEquals(11, lines.size(), warnings::toString);
+		assertEquals(com.microproject.i18n.Messages.format("Message.assignmentsNotRestoredMore", 2), lines.getLast());
+	}
+
+	/** Issue #3345: a complete child opened from its master file keeps its dates although its links are rewritten. */
+	@Test
+	void childOfAPortableMasterKeepsItsExternalPredecessorDates(@org.junit.jupiter.api.io.TempDir Path temporary)
+			throws Exception {
+		Path dir = temporary.toRealPath();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project peer = projectForRoundTrip(), child = projectForRoundTrip();
+		peer.setUniqueId(9202); child.setUniqueId(9201);
+		peer.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		child.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		peer.setMaster(true); child.setMaster(true);
+		Path peerFile = dir.resolve("peer.mpo"), childFile = dir.resolve("child.mpo");
+		NormalTask foreign = (NormalTask) firstTask(peer), target = (NormalTask) firstTask(child);
+		foreign.setUniqueId(918); foreign.setProjectId(9202); foreign.setId(1);
+		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
+		peer.recalculate();
+		saveExternalModel(peer, peerFile);
+		foreign.setExternalProjectFile(peerFile.toString());
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		child.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd(), targetStart = target.getStart();
+		saveExternalModel(child, childFile);
+		Project master = projectForRoundTrip();
+		master.setUniqueId(9200);
+		master.setMaster(true);
+		addEmbeddedReference(master, child, childFile.toFile());
+		addEmbeddedReference(master, peer, peerFile.toFile());
+		ByteArrayOutputStream archive = new ByteArrayOutputStream();
+		new MpoFileImporter().saveProject(master, archive);
+
+		Project reopened = loadFromBytes(archive.toByteArray());
+		Project extracted = load(new File(findSubprojectForId(reopened, 9201).getSubprojectFile()));
+		Task placeholder = extracted.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		assertFalse(peerFile.toString().equals(placeholder.getExternalProjectFile()), "the link follows the extracted peer");
+		assertEquals(List.of(), extracted.takeLoadWarnings());
+		extracted.recalculate();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		assertEquals(targetStart, findByName(extracted, "Target").getStart());
+	}
+
 	/** Issue #2454: an external predecessor that finishes before this project's start cannot pull the successor before it. */
 	@org.junit.jupiter.params.ParameterizedTest
 	@org.junit.jupiter.params.provider.ValueSource(longs = { 0L, 3_600_000L, -3_600_000L })

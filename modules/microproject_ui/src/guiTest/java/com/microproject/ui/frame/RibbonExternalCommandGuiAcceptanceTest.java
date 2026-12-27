@@ -963,6 +963,94 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		}
 	}
 
+	/** #3345: opening shows which links have no saved predecessor dates, then keeps the saved schedule. */
+	@Test
+	void openingWarnsAboutExternalPredecessorsWithoutSavedDates(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+		installFixtureSwingDispatcher();
+		Path file = directory.resolve("missing-external-dates.mpo").toAbsolutePath();
+		long savedStart = writePlanWithoutExternalDates(file);
+		Robot robot = openLegacySampleTestWindow();
+		byte[] before = Files.readAllBytes(file);
+		String warning = Messages.format("Message.externalDatesMissing", 1) + "\n"
+			+ Messages.format("Message.externalDatesMissingLink", "Install equipment", "C:/plans/supplier.mpo\\1");
+		activateWindowForRobot(robot, false);
+		// The route File/Open takes once a file is chosen; the chooser has its own tests.
+		SwingUtilities.invokeLater(() -> manager.loadLocalDocument(file.toString(), false));
+		GuiAcceptanceSupport.await(() -> optionOwnsKeyboard(warning), "missing external dates warning text missing");
+		Path picture = guiArtifactDirectory().resolve("external-dates-missing-warning-" + Locale.getDefault().getLanguage() + ".png");
+		Files.createDirectories(picture.getParent());
+		ImageIO.write(captureScreen(robot), "png", picture.toFile());
+		ccpmHistoryPress(robot, java.awt.event.KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> legacyOptionWithMessage(warning) == null, "missing external dates warning did not close");
+		GuiAcceptanceSupport.await(() -> manager.findFrameForProjectFile(file.toString()) != null, "the file did not open");
+		Project opened = manager.findFrameForProjectFile(file.toString()).getProject();
+		Task successor = opened.getTaskList().stream().filter(task -> "Install equipment".equals(task.getName())).findFirst().orElseThrow();
+		assertEquals(savedStart, successor.getStart());
+		assertFalse(opened.needsSaving());
+		assertArrayEquals(before, Files.readAllBytes(file));
+	}
+
+	/** Saves a plan linked to a task of an unopened project, then empties the saved dates of that task. */
+	private static long writePlanWithoutExternalDates(Path file) throws Exception {
+		long[] start = new long[1];
+		SwingUtilities.invokeAndWait(() -> {
+			try {
+				var projects = new Project[2];
+				var tasks = new com.microproject.model.task.NormalTask[2];
+				for (int i = 0; i < 2; i++) {
+					DataFactoryUndoController undo = new DataFactoryUndoController();
+					projects[i] = Project.createProject(ResourcePool.createRourcePool("external dates " + i, undo), undo);
+					projects[i].initialize(false, false);
+					projects[i].setStartDate(Instant.parse(i == 0 ? "2030-06-10T08:00:00Z" : "2030-06-03T08:00:00Z").toEpochMilli());
+					tasks[i] = projects[i].createScriptedTask();
+					tasks[i].setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+				}
+				tasks[0].setId(1);
+				tasks[0].setExternalProjectFile("C:/plans/supplier.mpo");
+				tasks[1].setName("Install equipment");
+				com.microproject.model.dependency.DependencyService.getInstance().newDependency(tasks[0], tasks[1],
+					com.microproject.model.dependency.DependencyType.Kind.FS, 0L, file);
+				projects[0].recalculate();
+				projects[1].recalculate();
+				start[0] = tasks[1].getStart();
+				assertTrue(start[0] > projects[1].getStartDate(), "the link must delay the task");
+				MpoFileImporter writer = new MpoFileImporter();
+				writer.setFileName(file.toString());
+				writer.setProject(projects[1]);
+				writer.exportFile();
+			} catch (Exception failure) {
+				throw new AssertionError("could not write the fixture", failure);
+			}
+		});
+		Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+		try (var zip = new java.util.zip.ZipInputStream(Files.newInputStream(file))) {
+			for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
+				entries.put(entry.getName(), zip.readAllBytes());
+		}
+		byte[] empty = "{\"version\":1,\"links\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		byte[] dates = entries.put("microproject/external-predecessor-dates-v1.json", empty);
+		assertNotNull(dates, "the fixture must have saved predecessor dates");
+		entries.replaceAll((name, content) -> !name.endsWith("manifest.xml") ? content
+			: new String(content, java.nio.charset.StandardCharsets.UTF_8).replace(sha256(dates), sha256(empty))
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(file))) {
+			for (var entry : entries.entrySet()) {
+				zip.putNextEntry(new java.util.zip.ZipEntry(entry.getKey()));
+				zip.write(entry.getValue());
+				zip.closeEntry();
+			}
+		}
+		return start[0];
+	}
+
+	private static String sha256(byte[] content) {
+		try {
+			return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(content));
+		} catch (java.security.NoSuchAlgorithmException impossible) {
+			throw new AssertionError(impossible);
+		}
+	}
+
 	private void assertRenderedAggregateCellsAndEditing(Robot robot, DocumentFrame frame, String language) throws Exception {
 		var sheet = frame.getTopSpreadSheet();
 		var project = frame.getProject();

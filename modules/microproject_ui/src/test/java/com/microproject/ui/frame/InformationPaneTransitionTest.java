@@ -238,7 +238,7 @@ class InformationPaneTransitionTest {
 			HeadlessDocumentFixture.onEdt(() -> {
 				var charts = gm.getAction(MenuActionConstants.ACTION_CHARTS);
 				charts.actionPerformed(new java.awt.event.ActionEvent(gm, java.awt.event.ActionEvent.ACTION_PERFORMED, "charts"));
-				assertEquals(java.util.List.of(MenuActionConstants.ACTION_CHARTS), gm.recentReportActions);
+				assertEquals(java.util.List.of(MenuActionConstants.ACTION_CHARTS), gm.recentReports.actionIds);
 				fx.frame.toggleInformationPane();
 				var input = paneInput(fx.frame);
 				input.setText("Draft");
@@ -248,13 +248,13 @@ class InformationPaneTransitionTest {
 				assertTrue(fx.frame.isStandardGanttViewActive());
 				assertEquals("Draft", input.getText());
 				assertEquals("Before", fx.task(0).getName());
-				assertEquals(java.util.List.of(MenuActionConstants.ACTION_CHARTS), gm.recentReportActions);
+				assertEquals(java.util.List.of(MenuActionConstants.ACTION_CHARTS), gm.recentReports.actionIds);
 				gm.choice = 1;
 				report.actionPerformed(new java.awt.event.ActionEvent(gm, java.awt.event.ActionEvent.ACTION_PERFORMED, "report"));
 				assertEquals(2, gm.prompts);
 				assertEquals(MenuActionConstants.ACTION_REPORT, fx.frame.getTopViewId());
 				assertEquals(java.util.List.of(MenuActionConstants.ACTION_REPORT, MenuActionConstants.ACTION_CHARTS),
-					gm.recentReportActions);
+					gm.recentReports.actionIds);
 				assertFalse(fx.frame.hasInformationDraft());
 			});
 		}
