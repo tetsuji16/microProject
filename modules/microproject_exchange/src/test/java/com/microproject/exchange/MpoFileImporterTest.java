@@ -965,6 +965,198 @@ class MpoFileImporterTest {
 		assertEquals(0, findByName(stale, "Task 6").getPredecessorList().size());
 	}
 
+	/** Issue #3567: a link made anew to the opened other project carries newer dates than an old link to the same
+	 * task, which still has the dates saved with it. Both successors must follow the newer ones. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "standalone,Second,path", "standalone,Target,path",
+		"master,Second,path", "master,Target,path", "pool file,Second,path", "pool file,Target,path",
+		"standalone,Second,id", "master,Target,id" })
+	void aRenewedExternalLinkBringsTheOldOneToItsDates(String scope, String relinked, String reference,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Path file = dir.resolve("host.mpo"), peerFile = dir.resolve("peer.mpo");
+		boolean byPath = "path".equals(reference);
+		Project peer = externalPeer(peerFile);
+		if (!byPath) firstTask(peer).setExternalProjectFile(null);
+		Project host = externalHost();
+		if (!"standalone".equals(scope)) addLinkedScope(scope, host, dir);
+		NormalTask second = (NormalTask) host.createScriptedTask();
+		second.setName("Second");
+		second.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		linkToPeer(peer, host);
+		DependencyService.getInstance().newDependency(firstTask(peer), second, DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		long oldStart = findByName(host, "Target").getStart();
+		saveExternalModel(host, file);
+
+		// One date per external task: nothing changes.
+		Project reopened = load(file.toFile());
+		// File/Open makes independently opened local projects masters. Preserve
+		// that desktop mode for the raw exchange test helper.
+		reopened.setMaster(true);
+		saveExternalModel(reopened, file);
+		reopened = load(file.toFile());
+		reopened.setMaster(true);
+		assertEquals(oldStart, findByName(reopened, "Target").getStart());
+		assertEquals(oldStart, findByName(reopened, "Second").getStart());
+
+		peer.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peer.recalculate();
+		NormalTask foreign = (NormalTask) firstTask(peer);
+		foreign.setId(1);
+		assertTrue(foreign.getStart() > oldStart);
+		Task successor = findByName(reopened, relinked);
+		var old = (Dependency) successor.getPredecessorList().iterator().next();
+		Task oldPlaceholder = (Task) old.getPredecessor();
+		Task unchangedSuccessor = findByName(reopened, "Target".equals(relinked) ? "Second" : "Target");
+		var unchangedLink = (Dependency) unchangedSuccessor.getPredecessorList().iterator().next();
+		assertSame(oldPlaceholder, unchangedLink.getPredecessor(), "the other existing link still names its old placeholder");
+		byte[] peerBytes = Files.readAllBytes(peerFile);
+		DependencyService.getInstance().remove(old, this, false);
+		DependencyService.getInstance().newDependency(foreign, successor, DependencyType.Kind.FS, 0L, this);
+		reopened.recalculate();
+		saveExternalModel(reopened, file);
+		long inMemory = findByName(reopened, relinked).getStart();
+		assertTrue(inMemory > foreign.getEnd() - 1);
+		assertEquals(inMemory, unchangedSuccessor.getStart(), "the saved older link also reschedules in memory");
+		assertSame(oldPlaceholder, unchangedLink.getPredecessor(), "refresh dates, not the original link object");
+		assertSame(foreign, ((Dependency) successor.getPredecessorList().iterator().next()).getPredecessor());
+		assertEquals(foreign.getStart(), oldPlaceholder.getStart());
+		assertEquals(foreign.getEnd(), oldPlaceholder.getEnd());
+		assertArrayEquals(peerBytes, Files.readAllBytes(peerFile), "saving a host must not write its external peer");
+		var savedEntries = readEntries(Files.readAllBytes(file));
+		var dates = MpoFileImporter.readTree(savedEntries.get(MpoExternalPredecessors.DATES_ENTRY)).path("links");
+		assertEquals(1, dates.size(), "one date entry for the shared external reference");
+		assertEquals(foreign.getStart(), dates.get(0).path("start").longValue());
+		assertEquals(foreign.getEnd(), dates.get(0).path("finish").longValue());
+		String expectedReference = (byPath ? peerFile.toString() : "321") + "\\1";
+		assertEquals(expectedReference, dates.get(0).path("reference").asText());
+		var snapshot = MspdiProjectBoundary.parseSecureDocument(savedEntries.get(MpoFileImporter.PROJECT_ENTRY));
+		var xmlLinks = snapshot.getElementsByTagName("CrossProjectName");
+		assertEquals(2, xmlLinks.getLength(), "both links remain cross-project in the saved archive");
+		for (int i = 0; i < xmlLinks.getLength(); i++)
+			assertEquals(expectedReference, xmlLinks.item(i).getTextContent());
+		if (!"standalone".equals(scope)) {
+			var embedded = savedEntries.entrySet().stream().filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+			assertEquals(1, embedded.size(), "the existing embedded linked document must not disappear");
+			assertArrayEquals(Files.readAllBytes(dir.resolve("other.mpo")), embedded.getFirst().getValue());
+		}
+		Project result = load(file.toFile());
+		for (int pass = 0; pass < 2; pass++) {
+			assertEquals(inMemory, findByName(result, "Target").getStart(), "pass " + pass);
+			assertEquals(inMemory, findByName(result, "Second").getStart(), "pass " + pass);
+			for (Task placeholder : result.getTaskList().stream().filter(Task::isExternal).toList())
+				assertEquals(foreign.getEnd(), placeholder.getEnd(), "pass " + pass);
+			result.recalculate();
+			if (pass == 0) {
+				result.setMaster(true);
+				Path copy = dir.resolve("copy.mpo");
+				saveExternalModel(result, copy);
+				result = load(copy.toFile());
+				assertArrayEquals(peerBytes, Files.readAllBytes(peerFile));
+			}
+		}
+	}
+
+	/** A reference has only one wire date entry: different live versions do not identify a unique newer date. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"standalone", "master"})
+	void conflictingLiveVersionsOfOneExternalReferenceRefuseBeforeChangingOldDates(String scope,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path peerFile = dir.resolve("peer.mpo"), hostFile = dir.resolve("host.mpo");
+		Project peerA = externalPeer(peerFile);
+		Project host = externalHost();
+		if ("master".equals(scope)) addLinkedScope(scope, host, dir);
+		for (String name : List.of("Second", "Third")) {
+			NormalTask task = (NormalTask) host.createScriptedTask();
+			task.setName(name);
+			task.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		}
+		var service = DependencyService.getInstance();
+		linkToPeer(peerA, host);
+		service.newDependency(firstTask(peerA), findByName(host, "Second"), DependencyType.Kind.FS, 0L, this);
+		service.newDependency(firstTask(peerA), findByName(host, "Third"), DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		saveExternalModel(host, hostFile);
+
+		Project peerB = load(peerFile.toFile());
+		Task foreignA = firstTask(peerA), foreignB = firstTask(peerB);
+		foreignB.setProjectId(321);
+		foreignB.setExternalProjectFile(peerFile.toString());
+		peerA.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peerB.setStartDate(java.time.Instant.parse("2030-06-24T08:00:00Z").toEpochMilli());
+		peerA.recalculate(); peerB.recalculate();
+		foreignA.setId(1); foreignB.setId(1);
+		assertNotEquals(foreignA.getStart(), foreignB.getStart());
+
+		Project reopened = load(hostFile.toFile());
+		reopened.setMaster(true);
+		for (var entry : Map.of("Second", foreignA, "Third", foreignB).entrySet()) {
+			Task target = findByName(reopened, entry.getKey());
+			service.remove((Dependency) target.getPredecessorList().iterator().next(), this, false);
+			service.newDependency(entry.getValue(), target, DependencyType.Kind.FS, 0L, this);
+		}
+		reopened.recalculate();
+		Task old = (Task) ((Dependency) findByName(reopened, "Target").getPredecessorList().iterator().next()).getPredecessor();
+		long oldStart = old.getStart(), oldFinish = old.getEnd();
+		var oldRows = ownRows(reopened);
+		byte[] hostBytes = Files.readAllBytes(hostFile), peerBytes = Files.readAllBytes(peerFile);
+		var failure = assertThrows(IOException.class, () -> saveExternalModel(reopened, hostFile));
+		assertTrue(failure.toString().contains("Message.saveExternalDatesConflict"), failure.toString());
+		assertTrue(failure instanceof MpoExternalPredecessors.Refusal);
+		String feedback = ((MpoExternalPredecessors.Refusal) failure).userFacingMessage();
+		assertEquals(com.microproject.i18n.Messages.getString("Message.saveExternalDatesConflict"), feedback);
+		assertNotEquals("Message.saveExternalDatesConflict", feedback);
+		assertArrayEquals(hostBytes, Files.readAllBytes(hostFile));
+		assertArrayEquals(peerBytes, Files.readAllBytes(peerFile));
+		assertEquals(oldRows, ownRows(reopened));
+		assertEquals(oldStart, old.getStart());
+		assertEquals(oldFinish, old.getEnd());
+	}
+
+
+	/** The initial archive capture cannot choose between two open versions of the same reference either. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void initialCaptureOfTwoLiveVersionsRequiresMatchingDates(boolean matching,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path peerFile = dir.resolve("peer.mpo"), hostFile = dir.resolve("host.mpo");
+		Project peerA = externalPeer(peerFile), peerB = load(peerFile.toFile());
+		Task foreignA = firstTask(peerA), foreignB = firstTask(peerB);
+		foreignB.setProjectId(321);
+		foreignB.setExternalProjectFile(peerFile.toString());
+		peerA.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peerB.setStartDate(java.time.Instant.parse(matching ? "2030-06-17T08:00:00Z" : "2030-06-24T08:00:00Z").toEpochMilli());
+		peerA.recalculate(); peerB.recalculate();
+		foreignA.setId(1); foreignB.setId(1);
+		assertEquals(matching, foreignA.getStart() == foreignB.getStart());
+		Project host = externalHost();
+		NormalTask second = (NormalTask) host.createScriptedTask();
+		second.setName("Second");
+		second.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		saveExternalModel(host, hostFile);
+		byte[] original = Files.readAllBytes(hostFile), peerBytes = Files.readAllBytes(peerFile);
+		linkToPeer(peerA, host);
+		DependencyService.getInstance().newDependency(foreignB, second, DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		if (matching) {
+			saveExternalModel(host, hostFile);
+			var dates = MpoFileImporter.readTree(readEntries(Files.readAllBytes(hostFile))
+				.get(MpoExternalPredecessors.DATES_ENTRY)).path("links");
+			assertEquals(1, dates.size());
+			assertEquals(foreignA.getStart(), dates.get(0).path("start").longValue());
+			assertEquals(foreignB.getEnd(), dates.get(0).path("finish").longValue());
+			Project result = load(hostFile.toFile());
+			assertEquals(findByName(result, "Target").getStart(), findByName(result, "Second").getStart());
+		} else {
+			var failure = assertThrows(IOException.class, () -> saveExternalModel(host, hostFile));
+			assertTrue(failure.toString().contains("Message.saveExternalDatesConflict"), failure.toString());
+			assertArrayEquals(original, Files.readAllBytes(hostFile));
+		}
+		assertArrayEquals(peerBytes, Files.readAllBytes(peerFile));
+	}
+
+
 	/** Another project whose only task runs a week after the host starts, saved to {@code file}. */
 	private static Project externalPeer(Path file) throws Exception {
 		Project peer = projectForRoundTrip();
