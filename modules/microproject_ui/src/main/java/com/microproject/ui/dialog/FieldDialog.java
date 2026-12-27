@@ -41,6 +41,7 @@ import org.apache.commons.lang3.StringUtils;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.FieldComponentMap;
+import com.microproject.ui.dialog.util.FieldVerifier;
 import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
@@ -289,8 +290,11 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	 * @return false if a pending edit was rejected
 	 */
 	protected boolean commitPendingEdit() {
-		for (JComponent component : pendingComponents(
-				java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner())) {
+		return commit(pendingComponents(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()));
+	}
+
+	private static boolean commit(List<JComponent> pending) {
+		for (JComponent component : pending) {
 			InputVerifier verifier = component.getInputVerifier();
 			if (verifier != null && !verifier.shouldYieldFocus(component))
 				return false;
@@ -310,21 +314,42 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 
 	/**
 	 * Whether Cancel would lose something that was entered since the dialog opened. Text that is still being typed
-	 * counts, although this window need not have the focus: another window can ask while this one stays open.
+	 * counts, although this window need not have the focus: another window can ask while this one stays open. Asking
+	 * changes nothing, neither the object nor its history.
 	 */
 	public boolean hasUnconfirmedInput() {
 		if (!isVisible())
 			return false;
-		java.awt.Component typing = getMostRecentFocusOwner();
-		if (SwingUtilities.getAncestorOfClass(JTable.class, typing) instanceof JTable table && table.isEditing()
-				&& !table.getCellEditor().stopCellEditing())
+		if (dirtyComponent != null || editSession != null && editSession.hasEdits() || !editingTables().isEmpty())
 			return true;
-		for (JComponent component : pendingComponents(typing)) {
-			InputVerifier verifier = component.getInputVerifier();
-			if (verifier != null && !verifier.verify(component))
-				return true; // text that is not valid yet
+		return getMostRecentFocusOwner() instanceof JComponent focused
+			&& focused.getInputVerifier() instanceof FieldVerifier verifier && verifier.hasUnappliedText(focused);
+	}
+
+	/**
+	 * Ends what is being typed, before this window is closed from another one. Clicking OK or Cancel moves the focus,
+	 * which does the same.
+	 *
+	 * @return false if the input was rejected
+	 */
+	protected final boolean settleTyping(boolean accept) {
+		for (JTable table : editingTables())
+			if (!accept) table.getCellEditor().cancelCellEditing();
+			else if (!table.getCellEditor().stopCellEditing()) return false;
+		return !accept || commit(pendingComponents(getMostRecentFocusOwner()));
+	}
+
+	private List<JTable> editingTables() {
+		List<JTable> editing = new ArrayList<>(1);
+		collectEditingTables(this, editing);
+		return editing;
+	}
+
+	private static void collectEditingTables(java.awt.Container parent, List<JTable> editing) {
+		for (java.awt.Component child : parent.getComponents()) {
+			if (child instanceof JTable table && table.isEditing()) editing.add(table);
+			else if (child instanceof java.awt.Container container) collectEditingTables(container, editing);
 		}
-		return editSession != null && editSession.hasEdits();
 	}
 
 /**

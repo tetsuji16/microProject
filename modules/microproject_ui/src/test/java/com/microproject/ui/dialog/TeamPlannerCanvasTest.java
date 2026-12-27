@@ -422,7 +422,7 @@ class TeamPlannerCanvasTest {
 	@Test
 	void shortenedResourceNameHasAFullNameTooltipAndAFittingNameDoesNot() throws Exception {
 		Fixture fixture = fixture();
-		String fullName = "設計と品質管理の担当グループ";
+		String fullName = "<html>設計と品質管理の担当グループ";
 		fixture.project.getResourcePool().getResourceList().stream()
 			.filter(resource -> "Engineer".equals(resource.getName())).findFirst().orElseThrow().setName(fullName);
 		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
@@ -434,7 +434,7 @@ class TeamPlannerCanvasTest {
 		int y = canvas.rowTop(row) + 5;
 		SwingUtilities.invokeAndWait(() -> {
 			rowHeader.setSize(100, canvas.getPreferredSize().height);
-			assertEquals(fullName, rowHeader.getToolTipText(new MouseEvent(rowHeader, MouseEvent.MOUSE_MOVED,
+			assertEquals("<html>&lt;html&gt;設計と品質管理の担当グループ</html>", rowHeader.getToolTipText(new MouseEvent(rowHeader, MouseEvent.MOUSE_MOVED,
 				System.currentTimeMillis(), 0, 10, y, 0, false)));
 			rowHeader.setSize(1000, canvas.getPreferredSize().height);
 			assertNull(rowHeader.getToolTipText(new MouseEvent(rowHeader, MouseEvent.MOUSE_MOVED,

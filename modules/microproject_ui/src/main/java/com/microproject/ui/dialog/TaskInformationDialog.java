@@ -133,6 +133,15 @@ public class TaskInformationDialog extends InformationDialog {
 			generalPanel.apply(task, getGantt());
 	}
 
+	/** The colours are not fields, so they reach the task only when OK binds them. */
+	@Override
+	public boolean hasUnconfirmedInput() {
+		if (super.hasUnconfirmedInput()) return true;
+		return isVisible() && getObject() instanceof Task task && !task.isReadOnly()
+			&& (generalPanel != null && getGantt() != null && !generalPanel.barFormat().equals(currentBarFormat(task))
+				|| textStylePanel != null && !java.util.Objects.equals(textStylePanel.fontColor(), task.getFontColor()));
+	}
+
 	private void refreshBarColorFields() {
 		Task task = (Task) getObject();
 		if (task == null || generalPanel == null)

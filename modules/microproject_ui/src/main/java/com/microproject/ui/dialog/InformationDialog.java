@@ -191,7 +191,10 @@ public abstract class InformationDialog extends FieldDialog {
     @Override public void onOk() {
         // Refuse before bind(false), which can also commit unrelated task formatting.
         if (pendingFields.changed() && !admitDraft(getObject(),true)) {
-            com.microproject.util.Alert.warn(Messages.getString("InformationDialog.DraftConflict")); return;
+            var frame=documentOwner==null ? null : documentOwner.get();
+            boolean behind=frame!=null && frame.getGraphicManager().getCurrentFrame()!=frame;
+            com.microproject.util.Alert.warn(Messages.getString(behind
+                ? "InformationDialog.PendingTarget" : "InformationDialog.DraftConflict")); return;
         }
         super.onOk();
     }
@@ -222,6 +225,7 @@ public abstract class InformationDialog extends FieldDialog {
 
     /** Closes the dialog as OK or Cancel does. @return false when OK refused the input and the dialog stays open */
     public boolean close(boolean apply) {
+        if (isVisible() && !settleTyping(apply)) return false;
         if (apply) onOk();
         else if (isVisible()) onCancel();
         return !isVisible();

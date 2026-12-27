@@ -983,9 +983,6 @@ class MpoFileImporterTest {
 			assertEquals(expected.keySet(), actual.keySet());
 			for (String name : expected.keySet())
 				assertArrayEquals(withoutExportClock(expected.get(name)), withoutExportClock(actual.get(name)), name);
-			assertArrayEquals(withoutExportClock(expected.get(MpoFileImporter.PROJECT_ENTRY)),
-				withoutExportClock(actual.get(MpoFileImporter.PROJECT_ENTRY)),
-				"locale labels must not change the saved model");
 		} finally {
 			java.util.Locale.setDefault(previousLocale);
 			com.microproject.i18n.Messages.reset();

@@ -116,8 +116,12 @@ final class TaskGeneralPanel {
 	void apply(Task task, Gantt gantt) {
 		if (task == null || task.isReadOnly() || gantt == null)
 			return;
-		gantt.applyBarFormat(task, new BarFormat(barColorEditor.getStart().getRgb(),
-				barColorEditor.getMiddle().getRgb(), barColorEditor.getEnd().getRgb()));
+		gantt.applyBarFormat(task, barFormat());
+	}
+
+	/** The colours that are selected now, confirmed or not. */
+	BarFormat barFormat() {
+		return barColorEditor.getFormat();
 	}
 
 	static void refreshBarColorFields(BarColorEditorPanel editor, BarFormat format, boolean readOnly) {

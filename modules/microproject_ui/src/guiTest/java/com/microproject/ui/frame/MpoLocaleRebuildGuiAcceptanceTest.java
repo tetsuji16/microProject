@@ -34,6 +34,7 @@ import java.util.prefs.Preferences;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
+import javax.swing.JFormattedTextField;
 import javax.swing.JOptionPane;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -67,6 +68,7 @@ import com.microproject.ui.dialog.ProjectInformationDialog;
 import com.microproject.ui.dialog.ResourceInformationDialog;
 import com.microproject.ui.dialog.TaskInformationDialog;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.dialog.util.FieldVerifier;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -487,6 +489,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 				() -> assertTrue(onEdt(preferences::isShowing), "the settings stay open"),
 				() -> assertTrue(onEdt(dialog::isShowing), "the dialog stays open"),
 				() -> assertEquals("Typed", onEdt(() -> nameField(dialog, "Typed").getText())),
+				() -> assertEquals("First task", onEdt(() -> firstTask(project).getName()), "asking must not commit the input"),
 				() -> assertEquals("en_US", preference.get("locale", "missing"), "the language stays"));
 			SwingUtilities.invokeAndWait(preferences::dispose);
 			click(robot, screenBounds(buttonOf(dialog, Messages.getString("ButtonText.Cancel"))));
@@ -514,6 +517,83 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals("Again", onEdt(() -> firstTask(project).getName()));
 	}
 
+	/** The colours of Task Information are not fields: they are only read when OK is pressed. */
+	@Test
+	void aColourChosenInTaskInformationIsInputAsWell(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 893800L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		assertFalse(onEdt(dialog::hasUnconfirmedInput));
+		for (int field = 0; field < 4; field++) {
+			int index = field;
+			var colour = onEdt(() -> descendants(dialog).stream().filter(com.microproject.ui.view.gantt.BarColorField.class::isInstance)
+				.map(com.microproject.ui.view.gantt.BarColorField.class::cast).toList().get(index));
+			Integer before = onEdt(colour::getRgb);
+			SwingUtilities.invokeAndWait(() -> colour.setRgb(0x123456));
+			assertTrue(onEdt(dialog::hasUnconfirmedInput), "colour " + index);
+			SwingUtilities.invokeAndWait(() -> colour.setRgb(before));
+			assertFalse(onEdt(dialog::hasUnconfirmedInput), "colour " + index + " back");
+		}
+	}
+
+	/** Their edits share one history, where the older input cannot be taken back alone, so nothing is decided for the user. */
+	@Test
+	void twoInformationDialogsWithInputStopTheLanguageChange(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 893900L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		ProjectInformationDialog first = openInformation(ProjectInformationDialog.class,
+			() -> window.getGraphicManager().doProjectInformationDialog());
+		typeName(robot, first, "First", "Typed project");
+		TaskInformationDialog second = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		typeName(robot, second, "First task", "Typed task");
+
+		GraphicManager old = onEdt(window::getGraphicManager);
+		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "Japan");
+		String several = Messages.getString("InformationDialog.RebuildSeveralDrafts");
+		TestAwait.awaitTrue(() -> alerts.warnings.contains(several), Duration.ofSeconds(10), "the message about both dialogs");
+		robot.waitForIdle();
+		assertAll("nothing is lost and nothing is applied",
+			() -> assertSame(old, onEdt(window::getGraphicManager)),
+			() -> assertTrue(onEdt(preferences::isShowing)),
+			() -> assertEquals("en_US", preference.get("locale", "missing")),
+			() -> assertEquals("Typed project", onEdt(() -> nameField(first, "Typed project").getText())),
+			() -> assertEquals("Typed task", onEdt(() -> nameField(second, "Typed task").getText())),
+			() -> assertEquals("First", onEdt(project::getName)),
+			() -> assertEquals("First task", onEdt(() -> firstTask(project).getName())),
+			() -> assertFalse(onEdt(() -> project.getUndoController().canUndo())));
+	}
+
+	/** Dates and numbers are held as values by their controls, so typing in them is found by comparing what they show. */
+	@Test
+	void typingInADateOrANumberOfProjectInformationIsInput(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 894000L), file);
+		startDesktop();
+		openFiles(file);
+		ProjectInformationDialog dialog = openInformation(ProjectInformationDialog.class,
+			() -> window.getGraphicManager().doProjectInformationDialog());
+		List<JFormattedTextField> fields = onEdt(() -> descendants(dialog).stream().filter(JFormattedTextField.class::isInstance)
+			.map(JFormattedTextField.class::cast).filter(field -> field.isEnabled() && field.getInputVerifier() instanceof FieldVerifier).toList());
+		assertTrue(fields.size() > 2, "start, current and status date");
+		for (JFormattedTextField field : fields) SwingUtilities.invokeAndWait(() -> {
+			String before = field.getText();
+			field.setText(before.isBlank() ? "7" : before.replaceFirst("[0-9]", before.startsWith("1") ? "2" : "1"));
+			assertTrue(((FieldVerifier) field.getInputVerifier()).hasUnappliedText(field), field.getText() + " typed over " + before);
+			field.setText(before);
+			assertFalse(((FieldVerifier) field.getInputVerifier()).hasUnappliedText(field), before);
+		});
+	}
+
 	/** A dialog without input closes without a question, whichever of the three it is. */
 	@Test
 	void informationDialogsWithoutInputCloseOnALanguageChange(@TempDir Path folder) throws Exception {
@@ -535,6 +615,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		});
 		openInformation(ResourceInformationDialog.class, () -> window.getGraphicManager().doInformationDialog(false));
 		assertEquals(3, onEdt(() -> informationDialogs().size()));
+		assertEquals(List.of(), onEdt(() -> informationDialogs().stream().flatMap(dialog -> descendants(dialog).stream())
+			.filter(c -> c instanceof javax.swing.JComponent input && input.getInputVerifier() instanceof FieldVerifier verifier
+				&& verifier.hasUnappliedText(input)).map(Object::toString).toList()), "an untouched field counts as input");
 
 		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
 		assertNoQuestion();
@@ -880,9 +963,10 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 
 	private static final class Alerts implements AlertPresenter {
 		final List<Object> errors = new CopyOnWriteArrayList<>();
+		final List<Object> warnings = new CopyOnWriteArrayList<>();
 		volatile int answer = Alert.YES_OPTION;
 		volatile int prompts;
-		@Override public void warn(Object message, Object parent) { }
+		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { errors.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
 		@Override public int confirm(Object message) { prompts++; return answer; }

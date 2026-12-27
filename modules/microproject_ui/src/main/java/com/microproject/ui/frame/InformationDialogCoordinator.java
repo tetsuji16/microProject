@@ -8,14 +8,13 @@ import static com.microproject.ui.frame.InformationPane.APPLY;
 import static com.microproject.ui.frame.InformationPane.DISCARD;
 
 import java.awt.Frame;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
 
 import com.microproject.document.ObjectEvent;
+import com.microproject.i18n.Messages;
 import com.microproject.ui.dialog.InformationDialog;
 import com.microproject.ui.dialog.ProjectInformationDialog;
 import com.microproject.ui.dialog.ResourceInformationDialog;
@@ -23,6 +22,7 @@ import com.microproject.ui.dialog.TaskInformationDialog;
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.Task;
+import com.microproject.util.Alert;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 
 /** Owns reusable project, task, and resource information dialog lifecycles. */
@@ -140,22 +140,23 @@ final class InformationDialogCoordinator {
 
 	/**
 	 * Closes the dialogs before the screens are built again, because each of them belongs to a screen that is thrown
-	 * away (#3540). All questions come first, so that Cancel leaves every dialog as it was.
+	 * away (#3540). Two dialogs with input share one history, in which the input of the first cannot be taken back
+	 * below that of the second, so the user settles those in the dialogs themselves.
 	 *
 	 * @param question asks whether to keep the input of a dialog
-	 * @return false when the screens have to stay: the user cancelled, or a dialog refused its input
+	 * @return false when the screens have to stay: the user cancelled, a dialog refused its input, or several have some
 	 */
 	boolean closeBeforeRebuild(ToIntFunction<InformationDialog> question) {
-		List<InformationDialog> open = dialogs().filter(InformationDialog::isVisible).toList();
-		Map<InformationDialog, Boolean> apply = new IdentityHashMap<>();
-		for (InformationDialog dialog : open) {
-			if (!dialog.hasUnconfirmedInput()) continue;
-			int answer = question.applyAsInt(dialog);
-			if (answer != APPLY && answer != DISCARD) return false;
-			apply.put(dialog, answer == APPLY);
+		List<InformationDialog> changed = dialogs().filter(InformationDialog::hasUnconfirmedInput).toList();
+		if (changed.size() > 1) {
+			changed.forEach(InformationDialog::toFront);
+			Alert.warn(Messages.getString("InformationDialog.RebuildSeveralDrafts"), changed.getLast());
+			return false;
 		}
-		for (InformationDialog dialog : open)
-			if (!dialog.close(apply.getOrDefault(dialog, false))) return false;
+		for (InformationDialog dialog : changed) {
+			int answer = question.applyAsInt(dialog);
+			if (answer != APPLY && answer != DISCARD || !dialog.close(answer == APPLY)) return false;
+		}
 		dispose();
 		return true;
 	}

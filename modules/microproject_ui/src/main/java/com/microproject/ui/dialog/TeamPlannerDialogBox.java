@@ -959,7 +959,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			int row = rowAt(event.getY());
 			if (row < 0) return null;
 			String name = TeamPlannerService.displayName(canvas.rows.get(row));
-			return shownName(name).equals(name) ? null : name;
+			return shownName(name).equals(name) ? null : "<html>" + MarkupEscape.escapeHtml(name) + "</html>";
 		}
 
 		private String shownName(String name) {

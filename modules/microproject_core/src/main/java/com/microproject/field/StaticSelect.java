@@ -133,7 +133,7 @@ public class StaticSelect extends Select {
 	}
 
 	public Object getKey(Object arg0) {
-		return valueByLabel().getKey(arg0);		
+		return valueByLabel().getKey(arg0);
 	}
 
 	public boolean isStatic() {

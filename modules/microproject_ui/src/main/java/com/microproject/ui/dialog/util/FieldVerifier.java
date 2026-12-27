@@ -34,6 +34,7 @@ import java.util.List;
 
 import javax.swing.InputVerifier;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
 import com.microproject.ui.theme.ThemeColor;
@@ -107,6 +108,29 @@ public class FieldVerifier extends InputVerifier {
 
 
 	
+	/** Whether the control shows something else than the value it was filled with. Changes nothing. */
+	public boolean hasUnappliedText(JComponent component) {
+		if (updating || !component.isEnabled()) return false;
+		if (component instanceof JFormattedTextField text) // the editor of a date or a number
+			return !text.getText().equals(shownFor(text)) && !(text.getText().isBlank() && isZero(value));
+		Object shown = ComponentFactory.getValueFromComponent(valueHoldingComponent(component), field);
+		return !java.util.Objects.toString(shown, "").equals(java.util.Objects.toString(value, ""));
+	}
+
+	private String shownFor(JFormattedTextField text) {
+		if (value == null || com.microproject.util.DateTime.getZeroDate().equals(value)) return "";
+		try {
+			return text.getFormatter() == null ? value.toString() : text.getFormatter().valueToString(value);
+		} catch (ParseException notShown) {
+			return "";
+		}
+	}
+
+	/** Some numbers leave the control empty instead of showing zero. */
+	private static boolean isZero(Object value) {
+		return value instanceof Number number && number.doubleValue() == 0D;
+	}
+
 	public boolean verify(JComponent component) {
 		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
