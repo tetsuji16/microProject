@@ -1,0 +1,107 @@
+name: Linux ribbon 150% diagnostic
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  focused-linux-ribbon:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- linux-ribbon-150:3582 -->') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        method:
+          - narrowRibbonExposesCollapsedCommandsThroughMousePopup
+          - highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Install X server and real window manager
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth x11-utils openbox fonts-noto-cjk
+      - name: Build dependencies
+        run: |
+          python scripts/resolve_dependencies.py
+          bash ./gradlew installDist --console=plain
+      - name: Repeat physical GUI method ten times
+        env:
+          METHOD: ${{ matrix.method }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          case "$METHOD" in
+            narrowRibbonExposesCollapsedCommandsThroughMousePopup|highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping) ;;
+            *) exit 2 ;;
+          esac
+          export ROOT="$PWD"
+          evidence="$ROOT/linux-ribbon-150/$METHOD"
+          mkdir -p "$evidence"
+          { git rev-parse HEAD; java -version; openbox --version; uname -a; } >"$evidence/provenance.txt" 2>&1
+          failures=0
+          completed=0
+          for n in $(seq 1 10); do
+            export ATTEMPT="$evidence/$n"
+            mkdir -p "$ATTEMPT"
+            rm -f "$ROOT/modules/microproject_ui/build/test-results/guiTest/"*.xml
+            rc=0
+            # A fresh virtual desktop and WM for each attempt; readiness is an observed WM property.
+            timeout --signal=TERM --kill-after=10s 360s xvfb-run -a -s '-screen 0 1920x1080x24 -dpi 96 -nolisten tcp' bash -euo pipefail -c '
+              openbox >"$ATTEMPT/openbox.log" 2>&1 &
+              wm=$!
+              trap "kill $wm 2>/dev/null || true" EXIT
+              for i in $(seq 1 100); do
+                kill -0 "$wm"
+                if xprop -root _NET_SUPPORTING_WM_CHECK | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then break; fi
+                sleep .1
+              done
+              kill -0 "$wm"
+              xprop -root _NET_SUPPORTING_WM_CHECK | tee "$ATTEMPT/wm.txt" | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"
+              xdpyinfo >"$ATTEMPT/display.txt"
+              bash ./gradlew :microproject_ui:guiTest --no-daemon --max-workers=1 --console=plain -PguiTestLocale=ja -PguiTestUiScale=1.5 -PguiTestSuite=full -PguiTestFocusedRibbonMatrix=true "-PguiTestArtifactsDir=$ATTEMPT/artifacts" --tests "com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.$METHOD"
+              kill -0 "$wm"
+            ' >"$ATTEMPT/gradle.log" 2>&1 || rc=$?
+            mkdir -p "$ATTEMPT/junit"
+            cp "$ROOT/modules/microproject_ui/build/test-results/guiTest/"*.xml "$ATTEMPT/junit/" 2>/dev/null || true
+            echo "$rc" >"$ATTEMPT/process-exit.txt"
+            completed=$n
+            # No skip/missing/failing/incorrect method counts as success.
+            if ! python - "$ATTEMPT" "$METHOD" "$rc" <<'PY'
+          import pathlib, sys, xml.etree.ElementTree as ET
+          attempt, method, rc = pathlib.Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+          cases = []
+          for p in (attempt / 'junit').glob('*.xml'):
+              cases.extend(ET.parse(p).getroot().iter('testcase'))
+          good = (rc == 0 and len(cases) == 1
+                  and cases[0].get('classname') == 'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest'
+                  and cases[0].get('name') in (method, method + '()')
+                  and all(cases[0].find(x) is None for x in ('failure', 'error', 'skipped')))
+          print(f'{method}: actual receipts={len(cases)} processExit={rc} result={"PASS" if good else "FAIL"}')
+          sys.exit(0 if good else 1)
+          PY
+            then failures=$((failures+1)); break; fi
+          done
+          printf '%s: %s failed in %s/10 attempts\n' "$METHOD" "$failures" "$completed" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$failures" = 0 && test "$completed" = 10
+      - name: Upload every attempt, successful and failed
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-ribbon-150-${{ matrix.method }}-${{ github.run_id }}
+          path: linux-ribbon-150/
+          if-no-files-found: error
