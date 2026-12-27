@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -941,6 +942,141 @@ class ResourceLevelingServiceTest {
 		assertEquals(0L, second.getLevelingDelay());
 		undo.redo();
 		assertTrue(second.getLevelingDelay() > 0L);
+	}
+
+	/** Issue #3570: projects compare by name, but each of them is a document of its own. */
+	@ParameterizedTest
+	@CsvSource({"0", "1"})
+	void levelingTwoProjectsWithOneNameRecalculatesUndoesAndRedoesBoth(int historyOwner) {
+		TwoPlans plans = twoPlans();
+		long[] before = dates(plans.first, plans.second);
+		long[] unchangedBlockers = dates(plans.blockers.toArray(NormalTask[]::new));
+		var undo = plans.fixtures.get(historyOwner).project.getUndoController();
+		var peerUndo = plans.fixtures.get(1 - historyOwner).project.getUndoController();
+		undo.clear();
+		peerUndo.clear();
+
+		plans.plan.apply(undo.getEditSupport());
+		long[] leveled = dates(plans.first, plans.second);
+		assertLeveledBoth(plans, before);
+		assertArrayEquals(unchangedBlockers, dates(plans.blockers.toArray(NormalTask[]::new)));
+		assertTrue(undo.canUndo());
+		assertEquals(1, undo.getEditNames().size());
+		assertFalse(peerUndo.canUndo(), "the edit belongs only to the requested history");
+
+		plans.fixtures.forEach(fixture -> fixture.project.markSaved());
+		plans.fixtures.forEach(fixture -> assertFalse(fixture.project.needsSaving()));
+		undo.undo();
+		assertArrayEquals(before, dates(plans.first, plans.second));
+		assertEquals(0L, plans.first.getLevelingDelay());
+		assertEquals(0L, plans.second.getLevelingDelay());
+		plans.fixtures.forEach(fixture -> assertTrue(fixture.project.needsSaving()));
+		assertTrue(undo.canRedo());
+		plans.fixtures.forEach(fixture -> fixture.project.markSaved());
+		undo.redo();
+		assertArrayEquals(leveled, dates(plans.first, plans.second));
+		assertLeveledBoth(plans, before);
+		assertArrayEquals(unchangedBlockers, dates(plans.blockers.toArray(NormalTask[]::new)));
+	}
+
+	@Test
+	void failedLevelingOfTwoProjectsWithOneNameRestoresBoth() throws Exception {
+		TwoPlans plans = twoPlans();
+		long[] before = dates(plans.first, plans.second);
+		long[] revisions = plans.fixtures.stream().mapToLong(f -> f.project.getMutationState().revision()).toArray();
+		AtomicInteger published = new AtomicInteger();
+		for (Fixture f : plans.fixtures) {
+			f.project.getUndoController().clear();
+			f.project.addObjectListener(event -> published.incrementAndGet());
+			f.project.addScheduleListener(event -> published.incrementAndGet());
+		}
+		var apply = ResourceLevelingService.Plan.class.getDeclaredMethod("applyAtomically",
+			com.microproject.undo.EditSupport.class, java.util.Collection.class, Runnable.class, Runnable.class);
+		apply.setAccessible(true);
+		var failure = new IllegalArgumentException("injected after the changes");
+		Runnable invariant = () -> { throw failure; };
+		var owner = plans.fixtures.getFirst().project.getUndoController();
+		var thrown = assertThrows(java.lang.reflect.InvocationTargetException.class,
+			() -> apply.invoke(plans.plan, owner.getEditSupport(), List.of(), null, invariant));
+		assertSame(failure, thrown.getCause().getCause().getCause());
+
+		assertEquals(0L, plans.first.getLevelingDelay());
+		assertEquals(0L, plans.second.getLevelingDelay());
+		assertArrayEquals(before, dates(plans.first, plans.second));
+		assertArrayEquals(revisions, plans.fixtures.stream().mapToLong(f -> f.project.getMutationState().revision()).toArray());
+		plans.fixtures.forEach(fixture -> {
+			assertFalse(fixture.project.needsSaving());
+			assertFalse(fixture.project.getUndoController().canUndo());
+		});
+		assertEquals(0, published.get(), "rejected plan must not publish either project");
+		// A fresh commit of the restored plan also proves both event batches closed.
+		plans.plan.apply(owner.getEditSupport());
+		assertLeveledBoth(plans, before);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"false", "true"})
+	void levelingTwoProjectsWithOneNameDoesNotRequireAnUndoController(boolean recordHistory) {
+		TwoPlans plans = twoPlans();
+		long[] before = dates(plans.first, plans.second);
+		var undo = plans.fixtures.getFirst().project.getUndoController();
+		undo.clear();
+		plans.fixtures.getLast().project.setUndoController(null);
+		plans.plan.apply(recordHistory ? undo.getEditSupport() : null);
+		assertLeveledBoth(plans, before);
+		assertEquals(recordHistory, undo.canUndo());
+		if (recordHistory) {
+			undo.undo();
+			assertArrayEquals(before, dates(plans.first, plans.second));
+		}
+	}
+
+	private void assertLeveledBoth(TwoPlans plans, long[] before) {
+		for (int index = 0; index < 2; index++) {
+			NormalTask task = index == 0 ? plans.first : plans.second;
+			assertSame(plans.fixtures.get(index).project, task.getOwningProject());
+			assertTrue(task.getStart() > before[index * 3], "delayed task is rescheduled for document " + index);
+			assertTrue(task.getStart() >= plans.blockers.get(index).getEnd(), "separate capacity resolved for document " + index);
+			assertEquals(CalendarOption.getInstance().getMillisPerDay(),
+				com.microproject.datatype.Duration.millis(task.getLevelingDelay()));
+			assertTrue(task.getOwningProject().needsSaving(), "delay must be saved for document " + index);
+		}
+	}
+
+	private record TwoPlans(List<Fixture> fixtures, List<NormalTask> blockers, NormalTask first,
+		NormalTask second, ResourceLevelingService.Plan plan) { }
+
+	/** Two distinct projects named "Plan" with different dates and per-document resource conflicts. */
+	private TwoPlans twoPlans() {
+		List<Fixture> fixtures = List.of(fixture(), fixture());
+		assertNotSame(fixtures.getFirst().project, fixtures.getLast().project);
+		List<NormalTask> delayed = new ArrayList<>();
+		List<NormalTask> blockers = new ArrayList<>();
+		for (int index = 0; index < fixtures.size(); index++) {
+			Fixture fixture = fixtures.get(index);
+			fixture.project.setName("Plan");
+			fixture.project.setStartDate(com.microproject.util.DateTime.calendarInstance(
+				2030, java.util.Calendar.JUNE, index == 0 ? 3 : 10).getTimeInMillis());
+			NormalTask first = task(fixture.project, "First", 1L);
+			NormalTask second = task(fixture.project, "Second", 1L);
+			AssignmentService.getInstance().newAssignment(first, fixture.resource, 1D, 0L, this);
+			AssignmentService.getInstance().newAssignment(second, fixture.resource, 1D, 0L, this);
+			fixture.project.recalculate();
+			fixture.project.markSaved();
+			assertFalse(fixture.project.needsSaving());
+			assertEquals(first.getStart(), second.getStart());
+			assertEquals(0L, second.getLevelingDelay());
+			blockers.add(first);
+			delayed.add(second);
+		}
+		assertEquals(fixtures.getFirst().project, fixtures.getLast().project, "name equality is the collision under test");
+		assertNotEquals(delayed.getFirst().getStart(), delayed.getLast().getStart());
+		ResourceLevelingService.Plan plan = new ResourceLevelingService().preview(
+			fixtures.stream().map(Fixture::resource).toList(), wholeTaskOptions());
+		assertEquals(2, plan.changes().size());
+		for (NormalTask task : delayed)
+			assertTrue(plan.changes().stream().anyMatch(change -> change.task() == task));
+		return new TwoPlans(fixtures, blockers, delayed.get(0), delayed.get(1), plan);
 	}
 
 	@Test
