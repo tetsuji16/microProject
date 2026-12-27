@@ -138,7 +138,7 @@ final class DocumentSaveCommands {
 		DocumentFrame origin = manager.getCurrentFrame();
 		Project project = origin == null ? null : origin.getProject();
 		if (project == null || manager.projectFactory.warnIfSaveBlockedByClose(project)) return false;
-		if (!origin.finishInformationEdit()) return false;
+		if (!origin.finishInformationEdit() || !commitOpenEntries(origin, project)) return false;
 		manager.finishDrawingTexts();
 		boolean wasRegistered = manager.projectFactory.findFromId(project.getUniqueId()) == project;
 		String fileName = project.getFileName();
@@ -155,6 +155,11 @@ final class DocumentSaveCommands {
 			|| manager.projectFactory.warnIfSaveBlockedByClose(project)) return false;
 		saveTo(fileName, chooseSaveAs);
 		return true;
+	}
+
+	private static boolean commitOpenEntries(DocumentFrame origin, Project project) {
+		// The window the command came from may not be registered with a manager yet.
+		return origin.commitOpenCellEntries() && GraphicManager.commitOpenCellEntries(project);
 	}
 
 	private static String chooseDocumentSaveFile(DocumentFrame origin, String suggested) {
@@ -178,6 +183,7 @@ final class DocumentSaveCommands {
 		DocumentFrame frame = manager.getCurrentFrame();
 		Project project = frame == null ? null : frame.getProject();
 		if (project == null || !project.isMaster() || manager.projectFactory.warnIfSaveBlockedByClose(project)) return false;
+		if (!commitOpenEntries(frame, project)) return false;
 		boolean wasRegistered = manager.projectFactory.findFromId(project.getUniqueId()) == project;
 		String suggested = ProjectFilePolicies.defaultSaveAsFileName(project.getFileName());
 		if (suggested == null || suggested.isBlank()) suggested = project.getGuessedFileName();
