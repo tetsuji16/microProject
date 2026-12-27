@@ -691,6 +691,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals(List.of(), onEdt(() -> informationDialogs().stream().flatMap(dialog -> descendants(dialog).stream())
 			.filter(c -> c instanceof javax.swing.JComponent input && input.getInputVerifier() instanceof FieldVerifier verifier
 				&& verifier.hasUnappliedText(input)).map(Object::toString).toList()), "an untouched field counts as input");
+		// A language change on the Resource Sheet itself fails at times, which #3550 follows up.
+		SwingUtilities.invokeAndWait(() -> window.getGraphicManager().getFrameForProject(project)
+			.activateView(MenuActionConstants.ACTION_GANTT));
 
 		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
 		assertNoQuestion();

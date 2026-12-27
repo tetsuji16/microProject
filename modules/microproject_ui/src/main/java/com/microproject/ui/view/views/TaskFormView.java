@@ -498,6 +498,9 @@ public final class TaskFormView extends JPanel implements BaseView {
 		if (value instanceof Boolean) return shown;
 		List<String> spellings = new ArrayList<>();
 		addNumberSpellings(spellings, input.text());
+		// The unit belongs to the language it was typed in.
+		if (value instanceof com.microproject.datatype.Duration)
+			addNumberSpellings(spellings, input.text().replaceFirst("\\D+$", "") + shown.replaceFirst(".*\\d", ""));
 		spellings.add(shown);
 		if (field.isPercent()) {
 			NumberFormat percent = NumberFormat.getPercentInstance(); // the field itself shows whole percents only

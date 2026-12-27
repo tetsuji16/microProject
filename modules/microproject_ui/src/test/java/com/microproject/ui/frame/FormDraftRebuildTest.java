@@ -222,7 +222,14 @@ class FormDraftRebuildTest {
 			});
 			GraphicManager last = rebuild(next, Locale.US);
 			HeadlessDocumentFixture.onEdt(() ->
-				assertEquals("1234.5625d", input(form(last.getFrameForProject(fx.project)), "Field.duration").getText()));
+				assertEquals("1234.5625 days", input(form(last.getFrameForProject(fx.project)), "Field.duration").getText()));
+			HeadlessDocumentFixture.onEdt(() -> {
+				speak(Locale.JAPAN);
+				input(form(last.getFrameForProject(fx.project)), "Field.duration").setText("1,234.5625\u65e5");
+			});
+			GraphicManager english = rebuild(last, Locale.US);
+			HeadlessDocumentFixture.onEdt(() ->
+				assertEquals("1,234.5625 days", input(form(english.getFrameForProject(fx.project)), "Field.duration").getText()));
 		}
 	}
 
