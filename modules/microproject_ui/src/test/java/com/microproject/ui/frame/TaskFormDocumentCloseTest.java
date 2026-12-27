@@ -7,6 +7,7 @@ package com.microproject.ui.frame;
 import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_FORM;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.Component;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -23,10 +24,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.text.JTextComponent;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.microproject.i18n.Messages;
 import com.microproject.job.JobQueue;
@@ -47,15 +51,24 @@ import com.microproject.util.UiDispatch;
 
 /** Issue #3516: closing a document or quitting asks about input that the Task Form has not confirmed. */
 class TaskFormDocumentCloseTest {
+	private static final int PANE_DISCARD = 1;
+	private static final int PANE_CANCEL = 2;
+
 	private static final class AskingManager extends GraphicManager {
 		boolean discard;
 		TaskFormView refused;
 		final List<TaskFormView> asked = new ArrayList<>();
+		int paneChoice = PANE_CANCEL;
+		int paneAsked;
 		int terminations;
 		AskingManager(JPanel host) { super(host); }
 		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
 			asked.add(form);
 			return discard && form != refused;
+		}
+		@Override int chooseInformationDraft(Component owner) {
+			paneAsked++;
+			return paneChoice;
 		}
 		@Override void finalizeRecoveryForExit() { }
 		@Override void terminateProcess() { terminations++; }
@@ -251,6 +264,89 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
+	private enum LateInput { TASK_FORM, INFORMATION_PANE, CELL }
+
+	/** Issue #3528: until the replaced document closes, its window still takes input. That input must not go with it. */
+	@ParameterizedTest
+	@EnumSource(LateInput.class)
+	void inputTypedAfterAgreeingToAReplacementKeepsBothDocuments(LateInput where) throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			alerts.answer = Alert.YES_OPTION;
+			var opened = new Project[1];
+			var input = new JTextComponent[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				if (where == LateInput.TASK_FORM) input[0] = nameField(openForm(fx.frame));
+				if (where == LateInput.INFORMATION_PANE) input[0] = openPane(fx.frame);
+				opened[0] = project("Plan");
+				assertTrue(factory.addProject(opened[0], false, true));
+				if (where == LateInput.CELL) input[0] = editNameCell(fx.frame);
+				input[0].setText("Late");
+			});
+			await(() -> !manager.getJobQueue().hasExecutingJobs(), "the close job");
+			await(() -> alerts.warnings.equals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting"))),
+				"the reason for staying open");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertOpen(manager, fx.project, opened[0]);
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Late", input[0].getText());
+				assertEquals(where != LateInput.CELL, fx.frame.hasDraft());
+				assertEquals(where == LateInput.CELL, fx.frame.getTopSpreadSheet().isEditing());
+				assertEquals("Before", fx.task(0).getName());
+				assertFalse(factory.hasPendingClose(fx.project), "the document must stay usable");
+				assertEquals(0, manager.asked.size() + manager.paneAsked, "nothing was typed when the user agreed");
+
+				manager.discard = true;
+				manager.paneChoice = PANE_DISCARD;
+				if (where == LateInput.CELL) fx.frame.getTopSpreadSheet().getCellEditor().cancelCellEditing();
+				manager.closeProject(fx.project);
+			});
+			awaitClosed(fx);
+			HeadlessDocumentFixture.onEdt(() -> assertOpen(manager, opened[0]));
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	/** File > New shows the window of the new project at once, so the project may not wait for the close to succeed. */
+	@Test
+	void aNewProjectStaysRegisteredWhenLateInputKeepsTheDocumentOfItsName() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			alerts.answer = Alert.YES_OPTION;
+			var created = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var name = nameField(openForm(fx.frame));
+				var newPlan = new CreateOptions();
+				newPlan.setName("Plan");
+				created[0] = ProjectFactory.getInstance().createProject(newPlan);
+				assertNotNull(created[0]);
+				manager.registerNewProjectFrame(created[0]);
+				name.setText("Late");
+			});
+			await(() -> !manager.getJobQueue().hasExecutingJobs(), "the close and the registration");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertOpen(manager, fx.project, created[0]);
+				assertEquals("Late", nameField((TaskFormView) fx.frame.getActiveBottomView()).getText());
+			});
+		}
+	}
+
+	private static JTextComponent editNameCell(DocumentFrame frame) {
+		var sheet = frame.getTopSpreadSheet();
+		for (int column = 0; column < sheet.getColumnCount(); column++) {
+			if (!sheet.isNameFieldColumn(column)) continue;
+			assertTrue(sheet.editCellAt(0, column));
+			return UiComponentWalker.flatten(sheet.getEditorComponent()).stream().filter(JTextComponent.class::isInstance)
+				.map(JTextComponent.class::cast).findFirst().orElseThrow();
+		}
+		throw new AssertionError("The sheet has no name column");
+	}
+
 	/** Issue #3525: "Cancel" at the save prompt of the open document calls the whole replacement off. */
 	@Test
 	void cancellingTheSavePromptOfTheOpenDocumentDoesNotOpenAnotherOneOfItsName() throws Exception {
@@ -410,6 +506,14 @@ class TaskFormDocumentCloseTest {
 		assertEquals("Before", nameField(form).getText());
 		assertTrue(nameField(form).isEnabled());
 		return form;
+	}
+
+	private static JTextField openPane(DocumentFrame frame) {
+		frame.toggleInformationPane();
+		var name = UiComponentWalker.flatten(frame).stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
+			.filter(field -> "informationPane.name".equals(field.getName())).findFirst().orElseThrow();
+		assertEquals("Before", name.getText());
+		return name;
 	}
 
 	private static JTextField nameField(TaskFormView form) {

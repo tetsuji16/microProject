@@ -79,6 +79,7 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.time.TimeSpreadSheetModel;
 import com.microproject.ui.menu.MenuActionConstants;
+import com.microproject.ui.menu.testsupport.UiComponentWalker;
 import javax.swing.KeyStroke;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -96,7 +97,7 @@ final class StandaloneMpoChooserReplacementTest {
 	private static final int LOG_TAIL_BYTES = 32_768;
 
 	private enum Scenario {
-		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DECLINE_LAUNCH, DISMISS, CANCEL_CLOSE, CANCEL_CLOSE_LAUNCH, ACCEPT, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
+		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DECLINE_LAUNCH, DISMISS, CANCEL_CLOSE, CANCEL_CLOSE_LAUNCH, ACCEPT, LATE_INPUT, LATE_INPUT_LAUNCH, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
 		VISIBLE_GANTT_ESCAPE, DOCUMENT_ESCAPE_OWNER, BOTTOM_USAGE_EDITOR, BOTTOM_TIME_EDITOR,
 		DISPOSED_ESCAPE_MANAGER
 	}
@@ -212,6 +213,8 @@ final class StandaloneMpoChooserReplacementTest {
 				case CANCEL_CLOSE -> test.exerciseRefusedReplacement(Alert.YES_OPTION, false);
 				case CANCEL_CLOSE_LAUNCH -> test.exerciseRefusedReplacement(Alert.YES_OPTION, true);
 				case ACCEPT -> test.exerciseAcceptedReplacement();
+				case LATE_INPUT -> test.exerciseLateInput(false);
+				case LATE_INPUT_LAUNCH -> test.exerciseLateInput(true);
 				case CACHED_FILE -> test.exerciseReentrantOccupancy(true);
 				case CACHED_SIDECAR -> test.exerciseReentrantOccupancy(false);
 				case ATTACH_MISS -> test.exerciseExactAttachMiss();
@@ -832,6 +835,52 @@ final class StandaloneMpoChooserReplacementTest {
 			assertSame(frame, fixture.desktop.getCurrentFrame());
 			assertEquals(1, fixture.desktop.frames().size());
 			assertEquals(1, fixture.alerts.confirmations.get());
+			pair.assertUnchanged();
+		}
+	}
+
+	/** Issue #3528: the window of the replaced document takes input until its queued close runs. */
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void inputTypedBeforeTheQueuedCloseKeepsTheOriginalBesideTheOpenedFile(boolean launchQueue) throws Exception {
+		runInOwnJvm(launchQueue ? Scenario.LATE_INPUT_LAUNCH : Scenario.LATE_INPUT);
+	}
+
+	private void exerciseLateInput(boolean launchQueue) throws Exception {
+		try (var fixture = new Fixture(root)) {
+			var pair = fixture.sameNamePair();
+			var original = fixture.openFirst(pair);
+			var frame = fixture.desktop.frames().getFirst();
+			var session = original.getCollaborationSession();
+			var name = SwingUiDispatcher.callAndWait(() -> {
+				frame.activateGanttView();
+				var sheet = frame.getTopSpreadSheet();
+				int row = sheet.taskNodeToViewRow(original.getTaskModel().search(original.getTaskOutlineIterator().next()));
+				sheet.setRowSelectionInterval(row, row);
+				frame.toggleInformationPane();
+				return UiComponentWalker.flatten(frame).stream().filter(c -> "informationPane.name".equals(c.getName()))
+					.map(JTextComponent.class::cast).findFirst().orElseThrow();
+			});
+			assertEquals("left task", name.getText());
+			// The new document is published after the user agreed and before the close can run.
+			fixture.factory.getPortfolio().addObjectListener(event -> {
+				if (event.isCreate() && event.getObject() instanceof Project opened && opened != original) name.setText("Late");
+			});
+			fixture.alerts.replies.add(Alert.YES_OPTION);
+			fixture.request(launchQueue, pair.right.file);
+			fixture.settle(() -> fixture.desktop.wasPublished(pair.right.file));
+			assertEquals(1, fixture.alerts.confirmations.get());
+			assertNull(fixture.alerts.lastError.get());
+			assertSame(original, fixture.factory.findFromId(pair.left.id), "the late input must keep the original open");
+			assertSame(frame, fixture.desktop.getFrameForProject(original));
+			assertEquals("Late", name.getText());
+			assertSame(session, original.getCollaborationSession());
+			assertFalse(fixture.factory.hasPendingClose(original));
+			var opened = fixture.factory.findFromId(pair.right.id);
+			assertNotNull(opened);
+			assertNotNull(fixture.desktop.getFrameForProject(opened));
+			assertEquals(2, fixture.openProjects().size());
+			assertEquals(2, fixture.desktop.frames().size());
 			pair.assertUnchanged();
 		}
 	}

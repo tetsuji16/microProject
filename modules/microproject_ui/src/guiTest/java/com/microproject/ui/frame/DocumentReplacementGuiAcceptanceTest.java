@@ -21,6 +21,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.swing.JOptionPane;
 import javax.swing.JTextField;
@@ -46,6 +48,7 @@ import com.microproject.ui.testsupport.GuiProjectWindow;
 import com.microproject.undo.DataFactoryUndoController;
 import com.microproject.util.Alert;
 import com.microproject.util.Environment;
+import com.microproject.util.UiServices;
 
 /** A document that another one of the same name should replace, driven through the real questions. */
 class DocumentReplacementGuiAcceptanceTest {
@@ -109,6 +112,66 @@ class DocumentReplacementGuiAcceptanceTest {
 		}
 	}
 
+	/** Issue #3528: saving the replaced document takes a while, and its window still takes input. */
+	@Test
+	void inputTypedWhileTheReplacedDocumentIsSavedKeepsItOpen(@TempDir Path temp) throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		Path dropped = write(temp.resolve(NAME + ".mpo"), NAME, "Task in the file");
+		Path saved = Files.createDirectory(temp.resolve("saved")).resolve(NAME + ".mpo");
+		var undo = new DataFactoryUndoController();
+		Project project = project(NAME, "Selected task", undo);
+		var task = (NormalTask) project.getTaskOutlineIterator().next();
+		ProjectFactory.getInstance().addProject(project, false, false);
+		var writing = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project);
+				AutoCloseable writer = CloseSaveWorkspaceGuiAcceptanceTest.replaceMpoWriter(() -> new MpoFileImporter() {
+					@Override public void exportFile() throws Exception {
+						writing.countDown();
+						if (!release.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("the test did not go on");
+						super.exportFile();
+					}
+				})) {
+			var manager = window.manager();
+			window.activate();
+			var form = TaskFormFormatGuiAcceptanceTest.openTaskForm(window, project, task, undo);
+			var frame = onEdt(manager::getCurrentFrame);
+			var field = (JTextField) onEdt(() -> TaskFormFormatGuiAcceptanceTest.findField(form, "Field.name"));
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String suggestion, Object parent) {
+					return save ? saved.toString() : null;
+				}
+			});
+			onEdt(() -> {
+				project.setDirty(true);
+				project.setGroupDirty(true);
+				return null;
+			});
+			try {
+				drop(window, dropped);
+				answer(window, Messages.getString("Message.projectAlreadyExists"), YES);
+				answer(window, savePrompt(project), YES);
+				assertTrue(writing.await(20, TimeUnit.SECONDS), "the replaced document was not saved");
+				GuiAcceptanceSupport.await(() -> onEdt(() -> manager.findFrameForProjectFile(dropped.toString()) != null),
+					"the dropped file did not open");
+				window.activate();
+				typeOver(window, field, KeyEvent.VK_X);
+			} finally {
+				release.countDown();
+			}
+			answer(window, Messages.getString("Message.closeDocumentChangedWhileWaiting"), 0);
+			GuiAcceptanceSupport.await(() -> !manager.getJobQueue().hasExecutingJobs(), "work left after the replacement");
+			assertTrue(Files.isRegularFile(saved));
+			assertSame(frame, onEdt(() -> manager.getFrameForProject(project)), "the late input must keep its document open");
+			assertTrue(onEdt(form::isShowing));
+			assertEquals("x", onEdt(field::getText));
+			assertEquals("Selected task", onEdt(task::getName));
+			assertEquals(2, onEdt(manager::getOpenDocumentFrames).size());
+			assertTrue(onEdt(() -> manager.getOpenDocumentFrames().stream().allMatch(open -> openProjects().stream()
+				.anyMatch(registered -> registered == open.getProject()))), "every window must belong to a registered document");
+		}
+	}
+
 	private static void assertOnlyDocument(GuiProjectWindow window, DocumentFrame frame, Project project, String route)
 			throws Exception {
 		GuiAcceptanceSupport.await(() -> !window.manager().getJobQueue().hasExecutingJobs(), "work left after " + route);
@@ -148,11 +211,7 @@ class DocumentReplacementGuiAcceptanceTest {
 		ProjectDialog dialog = onEdt(DocumentReplacementGuiAcceptanceTest::projectDialog);
 		var field = onEdt(() -> UiComponentWalker.flatten(dialog).stream().filter(JTextField.class::isInstance)
 			.map(JTextField.class::cast).filter(text -> text.isShowing() && text.isEditable()).findFirst().orElseThrow());
-		click(robot, screenBounds(field));
-		robot.keyPress(KeyEvent.VK_CONTROL);
-		press(window, KeyEvent.VK_A);
-		robot.keyRelease(KeyEvent.VK_CONTROL);
-		for (char c : name.toCharArray()) press(window, KeyEvent.getExtendedKeyCodeForChar(c));
+		typeOver(window, field, name.chars().map(KeyEvent::getExtendedKeyCodeForChar).toArray());
 		GuiAcceptanceSupport.await(() -> onEdt(() -> name.equals(field.getText())), "the name was not typed");
 		click(robot, screenBounds(GuiAcceptanceSupport.findShowingButtonByText(dialog, Messages.getString("ButtonText.OK"))));
 	}
@@ -171,6 +230,16 @@ class DocumentReplacementGuiAcceptanceTest {
 	private static Component named(Component root, String name) {
 		return UiComponentWalker.flatten(root).stream().filter(c -> c.isShowing() && name.equals(c.getName()))
 			.findFirst().orElse(null);
+	}
+
+	private static void typeOver(GuiProjectWindow window, JTextField field, int... keys) throws Exception {
+		click(window.robot(), screenBounds(field));
+		GuiAcceptanceSupport.await(() -> onEdt(field::isFocusOwner), "the click did not reach the field");
+		window.robot().keyPress(KeyEvent.VK_CONTROL);
+		press(window, KeyEvent.VK_A);
+		window.robot().keyRelease(KeyEvent.VK_CONTROL);
+		for (int key : keys) press(window, key);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> field.getText().length() == keys.length), "typing did not reach the field");
 	}
 
 	private static void press(GuiProjectWindow window, int key) {
@@ -200,7 +269,10 @@ class DocumentReplacementGuiAcceptanceTest {
 	}
 
 	private static Project project(String name, String task) {
-		var undo = new DataFactoryUndoController();
+		return project(name, task, new DataFactoryUndoController());
+	}
+
+	private static Project project(String name, String task, DataFactoryUndoController undo) {
 		var pool = ResourcePool.createRourcePool(name, undo);
 		pool.setLocal(true);
 		Project project = Project.createProject(pool, undo);

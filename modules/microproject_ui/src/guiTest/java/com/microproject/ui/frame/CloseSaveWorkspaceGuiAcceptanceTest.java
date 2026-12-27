@@ -351,7 +351,7 @@ class CloseSaveWorkspaceGuiAcceptanceTest {
 
 	/** LocalSession's registry is process-scoped; this isolated GUI class restores it after the real-writer probe. */
 	@SuppressWarnings("unchecked")
-	private static AutoCloseable replaceMpoWriter(Supplier<? extends SessionImporter> factory) throws Exception {
+	static AutoCloseable replaceMpoWriter(Supplier<? extends SessionImporter> factory) throws Exception {
 		var registry = LocalSession.class.getDeclaredField("IMPORTER_REGISTRY");
 		registry.setAccessible(true);
 		var factoriesField = SessionImporterRegistry.class.getDeclaredField("factories");
