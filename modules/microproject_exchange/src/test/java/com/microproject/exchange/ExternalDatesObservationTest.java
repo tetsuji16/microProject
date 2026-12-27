@@ -84,7 +84,7 @@ class ExternalDatesObservationTest {
 			host.connectTask(sub);
 			var node = NodeFactory.getInstance().createNode(sub);
 			host.addToDefaultOutline(null, node);
-			for (int i = 1; i <= 2; i++) { var t = (NormalTask) host.createLocalTaskNode(null).getImpl(); t.setName("Below " + i); t.setDuration(day * (i + 1)); t.setMarked(i == 2); }
+			for (int i = 1; i <= 2; i++) { var t = (NormalTask) host.createLocalTaskNode(null).getImpl(); t.setName("Below " + i); t.setDuration(day * (i + 1)); }
 			if (open) {
 				var factory = ProjectFactory.getInstance();
 				factory.addProject(host, false, false); factory.addProject(child, false, false);
