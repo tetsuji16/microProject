@@ -176,6 +176,34 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("'ime-reconversion.txt'", script)
 		self.assertIn("reconverted:", script)
 
+	def test_rehearsal_runs_the_stable_jobs_but_can_never_publish(self):
+		dispatch_inputs = re.search(r"(?ms)^  workflow_dispatch:\r?\n    inputs:\r?\n(.*?)(?=^\S)", self.release).group(1)
+		self.assertRegex(dispatch_inputs, r"(?m)^      rehearsal:\r?\n(?:        .*\r?\n)*?        default: false\r?\n        type: boolean\r?$")
+		jobs = self.release.split("\njobs:\n", 1)[1]
+		job_ids = re.findall(r"(?m)^  ([a-z][a-z-]*):$", jobs)
+		bodies = dict(zip(job_ids, re.split(r"(?m)^  [a-z][a-z-]*:$", jobs)[1:]))
+		# The guard must be a plain leading conjunct: nothing after it may turn publishing back on.
+		condition = re.search(r"(?m)^    if: \$\{\{ (.*) \}\}$", bodies["release"]).group(1)
+		self.assertTrue(condition.startswith("!inputs.rehearsal && always() && !cancelled() && "), condition)
+		depth = 0
+		for index, character in enumerate(condition):
+			depth += {"(": 1, ")": -1}.get(character, 0)
+			self.assertFalse(depth == 0 and condition.startswith("||", index), "top-level || bypasses the rehearsal guard")
+		# Only the release job publishes, and Pages follows it: a skipped release leaves Pages skipped too.
+		for job_id, body in bodies.items():
+			if job_id != "release":
+				self.assertNotRegex(body, r"action-gh-release|gh release|git push|git tag", job_id)
+		self.assertRegex(bodies["pages"], r"(?m)^    needs: release$")
+		self.assertNotRegex(re.search(r"(?m)^    if: (.*)$", bodies["pages"]).group(1), r"always\(\)|failure\(\)|cancelled\(\)")
+		# The rehearsal still runs the jobs a stable release depends on.
+		for job_id in ("windows-release", "windows-gui-gate", "windows-responsiveness-soak", "windows-japanese-ime", "gui-gate-plan"):
+			self.assertNotRegex(bodies[job_id], r"(?m)^ +if: .*rehearsal")
+		# Only a rehearsal may leave the release branch or go on with a stale file ledger.
+		guard = bodies["windows-release"].index("if ('${{ inputs.rehearsal }}' -ne 'true') {")
+		self.assertLess(guard, bodies["windows-release"].index("throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'"))
+		self.assertEqual(1, self.release.count("continue-on-error:"))
+		self.assertIn("continue-on-error: ${{ inputs.rehearsal == true }}\n        run: python scripts/license_audit.py --check", bodies["windows-release"])
+
 	def test_stable_publication_rechecks_latest_master_and_open_work(self):
 		publisher = self.release.split("\n  release:\n", 1)[1]
 		guard = publisher.index("- name: Recheck the stable candidate and open work")

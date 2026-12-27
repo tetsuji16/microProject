@@ -32,6 +32,11 @@ on:
         required: false
         default: ''
         type: string
+      rehearsal:
+        description: 'Run every selected build and gate on any branch, but never publish'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -75,7 +80,9 @@ jobs:
           set -euo pipefail
           base_version=$(sed -nE 's/.*version = .*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' build.gradle.kts | head -n 1)
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ '${{ inputs.release_channel }}' == stable ]]; then
+            if [[ '${{ inputs.release_channel }}' == stable && '${{ inputs.rehearsal }}' == true ]]; then
+              channel=stable
+            elif [[ '${{ inputs.release_channel }}' == stable ]]; then
               [[ "$GITHUB_REF_NAME" =~ ^release/stable-([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo 'Invalid stable release branch.' >&2; exit 1; }
               [[ "${BASH_REMATCH[1]}" == "$base_version" ]] || { echo 'Stable branch version mismatch.' >&2; exit 1; }
               channel=stable
@@ -158,6 +165,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Require a file ledger that lists every tracked file
+        # The ledger is brought up to date just before a release. A rehearsal reports a stale one and goes on.
+        continue-on-error: ${{ inputs.rehearsal == true }}
         run: python scripts/license_audit.py --check
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -192,11 +201,14 @@ jobs:
               $releaseVersion = "$baseVersion.$env:GITHUB_RUN_NUMBER"
               $prerelease = 'true'
             } else {
-              if ($env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -notmatch '^release/stable-(\d+\.\d+\.\d+)$') {
-                throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'
+              # A rehearsal cannot publish, so it may check any branch, such as a pull request's.
+              if ('${{ inputs.rehearsal }}' -ne 'true') {
+                if ($env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -notmatch '^release/stable-(\d+\.\d+\.\d+)$') {
+                  throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'
+                }
+                if ($Matches[1] -ne $baseVersion) { throw "Stable branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
               }
-              if ($Matches[1] -ne $baseVersion) { throw "Stable branch base $($Matches[1]) does not match build.gradle.kts version $baseVersion." }
-              $releaseTag = "v$($Matches[1]).$env:GITHUB_RUN_NUMBER"
+              $releaseTag = "v$baseVersion.$env:GITHUB_RUN_NUMBER"
               $releaseVersion = "$baseVersion.$env:GITHUB_RUN_NUMBER"
               $prerelease = 'false'
             }
@@ -505,7 +517,7 @@ jobs:
 
   release:
     needs: [windows-release, windows-gui-gate, windows-responsiveness-soak, windows-japanese-ime, unix-packages]
-    if: ${{ always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
+    if: ${{ !inputs.rehearsal && always() && !cancelled() && needs.windows-release.result == 'success' && needs.windows-gui-gate.result == 'success' && (needs.windows-responsiveness-soak.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-responsiveness-soak.result == 'skipped')) && (needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')) && (needs.unix-packages.result == 'success' || needs.unix-packages.result == 'skipped') }}
     name: Publish verified release
     runs-on: ubuntu-latest
     timeout-minutes: 15
