@@ -133,8 +133,10 @@ final class SheetWrapRows {
         int count = heights.getRowCount();
         int anchor = count == 0 ? -1 : Math.max(0, Math.min(count - 1, heights.rowAt(visible.y)));
         int offset = anchor < 0 ? 0 : visible.y - heights.yOf(anchor);
+        boolean japaneseFallback = com.microproject.ui.view.spreadsheet.renderer.SheetCellFonts.isEnabled();
         if (!(sheet.getColumnModel() instanceof SpreadSheetColumnModel columns)
-                || (!columns.hasWrappedCells() && !sheet.measuresSecondaryCalendarDates()) || !heights.hasRowKeys()) {
+                || (!columns.hasWrappedCells() && !sheet.measuresSecondaryCalendarDates() && !japaneseFallback)
+                || !heights.hasRowKeys()) {
             measured.clear();
             publish(heights, anchor, offset);
             return 0;
@@ -147,16 +149,19 @@ final class SheetWrapRows {
         last = Math.min(count, last);
         var wrapped = new ArrayList<Integer>();
         var dates = new ArrayList<Integer>();
+        var fallback = new ArrayList<Integer>();
         boolean secondaryDates = sheet.measuresSecondaryCalendarDates();
         for (int column = 0; column < columns.getColumnCount(); column++) {
             if (secondaryDates && sheet.isCalendarDateColumn(column)) dates.add(column);
             if (columns.isCellWrap(column)) wrapped.add(column);
+            else if (japaneseFallback && !(secondaryDates && sheet.isCalendarDateColumn(column))) fallback.add(column);
         }
         int visited = 0;
         for (int row = first; row < last; row++) {
             int height = 0;
             for (int column : wrapped) height = Math.max(height, sheet.measureWrappedCell(row, column));
             for (int column : dates) height = Math.max(height, sheet.measureSecondaryCalendarCell(row, column));
+            for (int column : fallback) height = Math.max(height, sheet.measureJapaneseFallbackCell(row, column));
             Object key = heights.rowKeyAt(row);
             if (height > 0) measured.put(key, height);
             else measured.remove(key);
