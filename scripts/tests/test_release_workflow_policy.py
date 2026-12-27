@@ -297,7 +297,33 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		class_block = re.search(r"\$visualClasses = @\((.*?)\n\)", runner, re.S).group(1)
 		classes = re.findall(r"'([^']+GuiAcceptanceTest)'", class_block)
 		task_info = "com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest"
-		self.assertEqual(12, len(classes))
+		# The full visual matrix keeps its reviewed class coverage. The English 100%
+		# font reference is a separate opt-in smoke leg, not another visual class.
+		expected_classes = {
+			"com.microproject.ui.dialog.ProjectDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.BaselineDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.ResourceMappingDialogGuiAcceptanceTest",
+			"com.microproject.ui.view.spreadsheet.TaskInformationGuiAcceptanceTest",
+			"com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest",
+			"com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest",
+			"com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest",
+			"com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest",
+			"com.microproject.ui.dialog.FlatLafLegacyDialogRefreshGuiAcceptanceTest",
+			"com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest",
+			"com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest",
+		}
+		self.assertEqual(expected_classes, set(classes))
+		self.assertEqual(len(expected_classes), len(classes))
+		font_method = "com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest.physicalTaskAndResourceNameFontsAndGeometryMatchUiLocale"
+		self.assertNotIn(font_method, class_block)
+		self.assertIn("GUI_FONT_REFERENCE_3593: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- gui-font-reference:3593 -->') }}", self.gui)
+		font_block = re.search(r"(?ms)^    if \(\$env:GUI_FONT_REFERENCE_3593 -eq 'true'\) \{\n(.*?)^    \}", runner).group(1)
+		self.assertIn(f"$sheetFontReferenceTest = '{font_method}'", font_block)
+		self.assertIn("'-PguiTestLocale=en', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'", font_block)
+		self.assertIn("Invoke-GuiGate 'supplemental-sheet-font-en-100' $sheetFontReferenceArgs 1200 -requiredTests @($sheetFontReferenceTest)", font_block)
+		self.assertEqual(1, runner.count("Invoke-GuiGate 'supplemental-sheet-font-en-100'"))
 		self.assertNotIn(task_info, classes)
 		self.assertIn("foreach ($testClass in $visualTests)", runner)
 		self.assertIn('$visualTests = @($visualClasses + @($taskInformationVisualMethods | ForEach-Object { "$taskInformationTestClass.$_" }))', runner)
@@ -365,18 +391,31 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertNotIn("run-gui-acceptance.ps1", diagnostics)
 		self.assertNotIn("gradlew", diagnostics)
 
-	def test_supplemental_gui_tests_fit_on_a_windows_command_line(self):
+	def test_supplemental_gui_methods_use_exact_file_selectors_not_long_command_line(self):
 		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8-sig")
 		block = re.search(r"\$supplementalTests = @\((.*?)\n    \)", runner, re.S).group(1)
 		names = re.findall(r"^\s*'([\w.]+)'", block, re.M)
 		self.assertGreater(len(names), 50)
-		self.assertIn("-creplace '^([a-z0-9_]+\\.)+', ''", runner)
-		selectors = [re.sub(r"^([a-z0-9_]+\.)+", "", name) for name in names]
-		self.assertLess(sum(len(" --tests ") + len(selector) for selector in selectors), 7500,
-			"gradlew.bat takes at most 8191 characters; run these tests in a second gate or by class")
-		classes = [path.stem for path in (REPO_ROOT / "modules/microproject_ui/src/guiTest/java").rglob("*Test.java")]
-		for selector in selectors:
-			self.assertEqual(1, classes.count(selector.split(".")[0]), selector)
+		self.assertEqual(len(names), len(set(names)))
+		self.assertGreater(sum(len(" --tests ") + len(name) for name in names), 8191,
+			"real fully qualified selectors must exceed the Windows cmd.exe limit to exercise file transport")
+		self.assertIn("-requiredTests $supplementalTests -FileSelectors", runner)
+		self.assertNotIn("foreach ($required in $supplementalTests)", runner)
+		self.assertIn("WriteAllLines($selectorFile, $requiredTests", runner)
+		self.assertIn("-PguiTestSelectorsFile=$selectorFile", runner)
+		self.assertIn("Assert-ExactGuiTestEvidence $label $resultFiles $requiredTests $invocationStartedUtc", runner)
+		build = (REPO_ROOT / "modules/microproject_ui/build.gradle.kts").read_text(encoding="utf-8")
+		self.assertIn('gradleProperty("guiTestSelectorsFile")', build)
+		self.assertIn("selectors.forEach { includeTestsMatching(it) }", build)
+		self.assertIn("inputs.file(selectorFile)", build)
+		self.assertIn("exactMethod.matches(it)", build)
+		self.assertIn('guiTestSelectorsFile cannot be combined with --tests', build)
+		self.assertIn('gradle.startParameter.taskNames.none', build)
+		selector_pattern = re.search(r'val exactMethod = Regex\("""(.*?)"""\)', build).group(1)
+		self.assertTrue(all(re.fullmatch(selector_pattern, name) for name in names))
+		for invalid in ("*", "OtherClass.*", "com.microproject.ui.frame.CellInputGuiAcceptanceTest", "com.microproject.ui.Frame.Inner", names[0] + " "):
+			self.assertIsNone(re.fullmatch(selector_pattern, invalid))
+
 
 if __name__ == "__main__":
 	unittest.main()

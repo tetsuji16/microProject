@@ -560,7 +560,20 @@ function Get-GuiTestProgress([string]$logText) {
   return "finished tests=$finished; running test=$names"
 }
 
-function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests) {
+# Transport exact named selectors without expanding a long list through cmd.exe.
+function New-GuiTestSelectorFile([string]$artifactDirectory, [string[]]$requiredTests) {
+  if (-not $requiredTests -or @($requiredTests | Where-Object { $_ -cnotmatch '^com\.microproject(?:\.[a-z0-9_]+)+\.[A-Z][A-Za-z0-9_$]*\.[a-z_$][A-Za-z0-9_$]*$' }).Count -ne 0) {
+    throw 'GUI selector file requires fully qualified named test methods.'
+  }
+  if (@($requiredTests | Sort-Object -Unique -CaseSensitive).Count -ne $requiredTests.Count) {
+    throw 'GUI selector file contains duplicate named test methods.'
+  }
+  $selectorFile = Join-Path $artifactDirectory 'gui-test-selectors.txt'
+  [System.IO.File]::WriteAllLines($selectorFile, $requiredTests, [System.Text.UTF8Encoding]::new($false))
+  return $selectorFile
+}
+
+function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSeconds, [string[]]$requiredTests, [switch]$FileSelectors) {
   if ($script:isGitHubActions) {
     Start-HostedWarningWatcher
     Minimize-HostedRunnerConsole
@@ -582,6 +595,11 @@ function Invoke-GuiGate([string]$label, [string[]]$arguments, [int]$timeoutSecon
   # The named evidence check additionally rejects pre-invocation XML receipts.
   $invocationStartedUtc = [datetime]::UtcNow
   $gradleArguments = @($arguments + "-PguiTestArtifactsDir=$guiArtifacts" + "-PguiTestContentionMarker=$contentionMarker")
+  if ($FileSelectors) {
+    if (@($arguments | Where-Object { $_ -ceq '--tests' -or $_ -clike '--tests=*' }).Count -ne 0) { throw 'File selectors must not be combined with command-line selectors.' }
+    $selectorFile = New-GuiTestSelectorFile $guiArtifacts $requiredTests
+    $gradleArguments += "-PguiTestSelectorsFile=$selectorFile"
+  }
   $gradleInvocation = @{
     WorkingDirectory = $PWD.Path
     GradleWrapper = Join-Path $PWD 'gradlew.bat'
@@ -961,6 +979,13 @@ try {
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.cancelButtonWarnsWhenLaterEditKeepsInput',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.escapeWarnsWhenLaterEditKeepsInput',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.windowCloseWarnsWhenLaterEditKeepsInput',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.cancelButtonRollsBackWithoutLaterEdit',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.escapeRollsBackWithoutLaterEdit',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.windowCloseRollsBackWithoutLaterEdit',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.okKeepsEarlierDialogAndLaterEditWithoutWarning',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
       'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
@@ -989,10 +1014,8 @@ try {
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'
     )
-    # gradlew.bat takes at most 8191 characters. Gradle finds a class by its simple name too, and the full
-    # names in -requiredTests still prove which tests ran.
-    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', ($required -creplace '^([a-z0-9_]+\.)+', '')) }
-    Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
+    # Use the exact same full selectors for the file and the receipt check.
+    Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests -FileSelectors
 
     if ($env:GUI_FONT_REFERENCE_3593 -eq 'true') {
       # The English Windows Japanese-name font regression does not occur in the

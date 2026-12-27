@@ -172,14 +172,24 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	public void setVisible(boolean visible) {
 		if (visible)
 			beginEditSession();
-		else
-			endEditSession(accepting);
+		else if (accepting)
+			endEditSession(true);
+		else if (editSession != null)
+			rollbackAndRefresh();
 		super.setVisible(visible);
 	}
 
-	protected void onCancel() {
-		endEditSession(false);
+	private void rollbackAndRefresh() {
+		boolean complete = endEditSession(false);
 		updateAll();
+		// History is shared with other views. Do not undo their newer edits
+		// to reach this dialog's changes; tell the user what was retained.
+		if (!complete)
+			com.microproject.util.Alert.warn(Messages.getString("InformationDialog.RebuildKeptEdits"), this);
+	}
+
+	protected void onCancel() {
+		rollbackAndRefresh();
 		super.onCancel();
 	}
 
