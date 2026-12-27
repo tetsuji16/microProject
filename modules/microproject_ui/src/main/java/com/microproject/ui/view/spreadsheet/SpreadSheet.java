@@ -2092,6 +2092,11 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			List.of(task.getUniqueId()));
 	}
 
+	@Override
+	protected boolean selectsWholeRowWithActiveCell() {
+		return tableMouseHandlerInstalled;
+	}
+
 	private void installTableMouseHandler() {
 		if (tableMouseHandlerInstalled)
 			return;

@@ -321,7 +321,7 @@ class SpreadSheetKeyboardNavigationTest {
 			sheet.processKeyEvent(new KeyEvent(sheet, KeyEvent.KEY_TYPED, System.currentTimeMillis(),
 				InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_UNDEFINED, '\b'));
 
-			assertActiveCell(sheet, 1, 2);
+			assertSingleCell(sheet, 1, 2);
 			assertFalse(sheet.isRowHeaderSelectionActive());
 			assertFalse(sheet.isEditing(), "reducing the selection must not start clearing the field");
 			assertEquals(before, sheet.getValueAt(1, 2), "the field must not be cleared");
@@ -339,7 +339,7 @@ class SpreadSheetKeyboardNavigationTest {
 
 			sheet.selectColumnAndAllRows(2);
 			press(sheet, KeyEvent.VK_BACK_SPACE, InputEvent.SHIFT_DOWN_MASK);
-			assertActiveCell(sheet, 0, 2);
+			assertSingleCell(sheet, 0, 2);
 			assertFalse(sheet.isHeaderColumnSelectionActive());
 			assertFalse(sheet.isEditing());
 		});
@@ -495,7 +495,7 @@ class SpreadSheetKeyboardNavigationTest {
 			assertRangeFocus(sheet, 1, 1, new int[] {1}, new int[] {1, 2});
 			press(sheet, KeyEvent.VK_ESCAPE, 0);
 			press(sheet, KeyEvent.VK_DOWN, 0);
-			assertRangeFocus(sheet, 2, 1, new int[] {2}, new int[] {1});
+			assertRowOfActiveCell(sheet, 2, 1);
 			assertEquals(value, sheet.getValueAt(1, 2));
 			assertFalse(sheet.isEditing());
 		});
@@ -508,7 +508,7 @@ class SpreadSheetKeyboardNavigationTest {
 			sheet.changeSelection(0, 1, false, false);
 			press(sheet, KeyEvent.VK_F8, InputEvent.SHIFT_DOWN_MASK);
 			press(sheet, KeyEvent.VK_DOWN, 0);
-			assertRangeFocus(sheet, 1, 1, new int[] {1}, new int[] {1});
+			assertRowOfActiveCell(sheet, 1, 1);
 			press(sheet, KeyEvent.VK_F8, 0);
 			sheet.editActiveCell();
 			assertTrue(sheet.isEditing());
@@ -516,7 +516,7 @@ class SpreadSheetKeyboardNavigationTest {
 			assertTrue(sheet.isEditing());
 			sheet.getCellEditor().cancelCellEditing();
 			press(sheet, KeyEvent.VK_DOWN, 0);
-			assertRangeFocus(sheet, 2, 1, new int[] {2}, new int[] {1});
+			assertRowOfActiveCell(sheet, 2, 1);
 		});
 	}
 
@@ -728,6 +728,81 @@ class SpreadSheetKeyboardNavigationTest {
 		assertRangeFocus(sheet, 1, 1, new int[] {1}, new int[] {1});
 	}
 
+	@Test
+	void anArrowKeyLeavesTheRowSelectedAndPaintedAsAClickDoes() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet clicked = createSheet();
+			click(clicked, 2, 1);
+			SpreadSheet moved = createSheet();
+			click(moved, 1, 1);
+			press(moved, KeyEvent.VK_DOWN, 0);
+
+			assertRowOfActiveCell(moved, 2, 1);
+			assertRowOfActiveCell(clicked, 2, 1);
+			for (int column = 0; column < moved.getColumnCount(); column++)
+				assertEquals(background(clicked, 2, column), background(moved, 2, column), "column " + column);
+			assertFalse(background(moved, 2, 0).equals(background(moved, 0, 0)), "the row is highlighted");
+		});
+	}
+
+	@Test
+	void everyKeyboardMoveKeepsTheWholeRowSelected() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			click(sheet, 0, 1);
+			int[][] moves = {{KeyEvent.VK_DOWN, 0}, {KeyEvent.VK_UP, 0}, {KeyEvent.VK_RIGHT, 0},
+				{KeyEvent.VK_LEFT, 0}, {KeyEvent.VK_TAB, 0}, {KeyEvent.VK_TAB, InputEvent.SHIFT_DOWN_MASK},
+				{KeyEvent.VK_ENTER, 0}, {KeyEvent.VK_END, 0}, {KeyEvent.VK_HOME, 0},
+				{KeyEvent.VK_DOWN, InputEvent.CTRL_DOWN_MASK}, {KeyEvent.VK_UP, InputEvent.CTRL_DOWN_MASK},
+				{KeyEvent.VK_PAGE_DOWN, 0}, {KeyEvent.VK_PAGE_UP, 0}};
+			for (int[] move : moves) {
+				press(sheet, move[0], move[1]);
+				assertRowOfActiveCell(sheet, sheet.getSelection().getActiveRow(), sheet.getSelection().getActiveColumn());
+			}
+			click(sheet, 0, 1);
+			press(sheet, KeyEvent.VK_PAGE_DOWN, 0);
+			assertEquals(1, sheet.getSelection().getActiveColumn(), "Page Down stays in the field");
+		});
+	}
+
+	@Test
+	void shiftArrowSelectsOnlyACellRangeFromTheActiveCell() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			click(sheet, 0, 1);
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			press(sheet, KeyEvent.VK_DOWN, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 2, 1, new int[] {1, 2}, new int[] {1});
+
+			click(sheet, 1, 1);
+			press(sheet, KeyEvent.VK_RIGHT, InputEvent.SHIFT_DOWN_MASK);
+			assertRangeFocus(sheet, 1, 2, new int[] {1}, new int[] {1, 2});
+		});
+	}
+
+	private static void assertRowOfActiveCell(SpreadSheet sheet, int row, int column) {
+		assertRangeFocus(sheet, row, column, new int[] {row}, range(0, sheet.getColumnCount() - 1));
+		assertFalse(sheet.isRowHeaderSelectionActive(), "a moved cell is not a row-header selection");
+	}
+
+	private static java.awt.Color background(SpreadSheet sheet, int row, int column) {
+		return sheet.prepareRenderer(sheet.getCellRenderer(row, column), row, column).getBackground();
+	}
+
+	/** The sheet's own press route; a dispatched mouse event needs a display. */
+	private static void click(SpreadSheet sheet, int row, int column) {
+		var bounds = sheet.getCellRect(row, column, true);
+		try {
+			var press = SpreadSheet.class.getDeclaredMethod("handleTableMousePressed", java.awt.event.MouseEvent.class);
+			press.setAccessible(true);
+			press.invoke(sheet, new java.awt.event.MouseEvent(sheet, java.awt.event.MouseEvent.MOUSE_PRESSED,
+				System.currentTimeMillis(), 0, bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, 1, false,
+				java.awt.event.MouseEvent.BUTTON1));
+		} catch (ReflectiveOperationException exception) {
+			throw new AssertionError(exception);
+		}
+	}
+
 	private static int[] range(int from, int to) {
 		return java.util.stream.IntStream.rangeClosed(from, to).toArray();
 	}
@@ -744,7 +819,11 @@ class SpreadSheetKeyboardNavigationTest {
 		assertEquals(column, sheet.getSelection().getActiveColumn(), "active column");
 		assertTrue(sheet.isCellSelected(row, column), "the active cell must be selected");
 		assertEquals(1, sheet.getSelectedRowCount(), "navigation collapses the selection to one row");
-		assertEquals(1, sheet.getSelectedColumnCount(), "navigation collapses the selection to one column");
+		assertEquals(sheet.getColumnCount(), sheet.getSelectedColumnCount(), "navigation highlights the whole row");
+	}
+
+	private static void assertSingleCell(SpreadSheet sheet, int row, int column) {
+		assertRangeFocus(sheet, row, column, new int[] {row}, new int[] {column});
 	}
 
 	private static void press(SpreadSheet sheet, int keyCode, int modifiers) {
