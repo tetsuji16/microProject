@@ -217,7 +217,8 @@ public final class UiButtonDiagnostics {
 
 		private RibbonCommandResult freshSemanticResult(RibbonCommandResult outcomeBefore) {
 			RibbonCommandResult current = semanticResult();
-			return current != null && current != outcomeBefore && buttonId.equals(current.commandId()) ? current : null;
+			// The result names the command, which has another ID than its ribbon button. This action holds it only since it ran.
+			return current != outcomeBefore ? current : null;
 		}
 	}
 
