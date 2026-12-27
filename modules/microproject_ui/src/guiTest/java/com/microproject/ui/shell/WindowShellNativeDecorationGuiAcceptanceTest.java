@@ -120,7 +120,10 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		robot.waitForIdle();
 		Point start = awaitOwnedNativeCaptionPoint(frame, title[0], robot);
 		WindowAcceptanceAssertions.logNativeInputState("before caption drag", title[0]);
+		var nativeTrace = WindowAcceptanceAssertions.nativeTitleTrace(frame);
+		nativeTrace.sample("before-press");
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+		nativeTrace.sample("pressed");
 		// Hold and move in small steps, as a person drags: Windows starts the native move
 		// only after it has handled the caption press, which waits for FlatLaf's hit test
 		// on the AWT toolkit thread.
@@ -130,8 +133,11 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		for (int step = 1; step <= 12; step++)
 			robot.mouseMove(start.x + 2 * step, start.y + 2 * step);
 		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
+		nativeTrace.sample("before-release");
 		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
 		robot.waitForIdle();
+		nativeTrace.sample("released");
+		nativeTrace.print("caption");
 		WindowAcceptanceAssertions.logNativeInputState("after caption drag", title[0]);
 		GuiAcceptanceSupport.await(() -> !before.equals(frame.getLocation()), "native caption drag did not move the window: before="
 			+ before + ", after=" + frame.getLocation() + ", dragTarget=" + start
