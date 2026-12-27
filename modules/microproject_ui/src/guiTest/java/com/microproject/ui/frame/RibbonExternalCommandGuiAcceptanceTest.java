@@ -1810,10 +1810,13 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		activateWindowForRobot(robot);
 		int documentsBefore = manager.getFrameManager().getAllFrames().size();
 
+		com.microproject.ui.testsupport.EdtSamples first = com.microproject.ui.testsupport.EdtSamples.start();
+		long started = System.nanoTime();
 		clickBackstageOpenTile(robot);
-		awaitWithWindowTrace(() -> visibleFileChooserDialog() != null,
-			() -> "File/Open did not show the Swing file chooser; providerStarted=" + chooserCallStarted.get()
-				+ ", providerReturned=" + chooserCallReturned.get());
+		com.microproject.ui.testsupport.TestAwait.awaitTrue(() -> visibleFileChooserDialog() != null,
+			java.time.Duration.ofSeconds(60), "MEASURED no chooser");
+		String measured = "first=" + (System.nanoTime() - started) / 1_000_000 + " ms\n" + first.summary();
+		first.close();
 		Window escapeChooser = visibleFileChooserDialog();
 		GuiAcceptanceSupport.await(() -> {
 			Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
@@ -1826,9 +1829,13 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
 			"Escape cancellation must not open a project");
 
+		com.microproject.ui.testsupport.EdtSamples second = com.microproject.ui.testsupport.EdtSamples.start();
+		started = System.nanoTime();
 		clickBackstageOpenTile(robot);
 		GuiAcceptanceSupport.await(() -> visibleFileChooserDialog() != null,
 			"File/Open did not reopen after Escape cancellation");
+		measured += "\nsecond=" + (System.nanoTime() - started) / 1_000_000 + " ms\n" + second.summary();
+		second.close();
 		Window cancelChooser = visibleFileChooserDialog();
 		AbstractButton cancel = findFileChooserCancelButton(cancelChooser);
 		assertTrue(cancel != null && cancel.isShowing(), "File/Open chooser has no visible Cancel button");
@@ -1837,6 +1844,7 @@ class RibbonExternalCommandGuiAcceptanceTest {
 			"Physical Cancel did not close File/Open");
 		assertEquals(documentsBefore, manager.getFrameManager().getAllFrames().size(),
 			"Cancel must not open a project");
+		org.junit.jupiter.api.Assertions.fail("MEASURED " + measured);
 	}
 
 	/** #398: exercise Escape against the default Windows native chooser, not only FlatLaf's Swing fallback. */
