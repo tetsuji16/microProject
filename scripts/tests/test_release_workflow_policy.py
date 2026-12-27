@@ -199,7 +199,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertRegex(header, r"(?m)^permissions:\n  contents: read\n\n")
 		for job_id, body in bodies.items():
 			if job_id not in ("release", "pages"):
-				self.assertNotRegex(body, r"(?m)^    permissions:|\bwrite\b|secrets\.", job_id)
+				self.assertNotRegex(body, r"(?m)^    permissions:|\bwrite\b|\bsecrets\b", job_id)
 				self.assertNotRegex(body, r"(?m)^    if: .*rehearsal", job_id)
 		self.assertIn("group: release-and-pages-${{ github.ref }}${{ inputs.rehearsal && '-rehearsal' || '' }}", header)
 		# Only a rehearsal may leave the release branch or go on with a stale file ledger.
