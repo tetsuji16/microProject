@@ -25,17 +25,22 @@ package com.microproject.ui.view.spreadsheet.time;
 
 import static com.microproject.view.configuration.SpreadSheetCategories.timeSpreadsheetCategory;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -53,13 +58,16 @@ import com.microproject.model.task.Project;
 import com.microproject.node.Node;
 import com.microproject.node.NodeFactory;
 import com.microproject.node.model.NodeModel;
+import com.microproject.ui.testsupport.SwingDispatchExtension;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.util.UiDispatch;
 import com.microproject.view.configuration.SpreadSheetFieldArray;
 
 /** A time-phased cell of a usage view opens an editor only when typing there changes its value (#3209). */
+@ExtendWith(SwingDispatchExtension.class)
 class TimeSpreadSheetCellEditabilityTest {
 	private static final long HOUR = 3_600_000L;
 	private static final long MONDAY = Instant.parse("2030-03-04T00:00:00Z").toEpochMilli();
@@ -85,6 +93,24 @@ class TimeSpreadSheetCellEditabilityTest {
 		boolean expected = TIME_PHASED_INPUT.contains(fieldId)
 			&& (row.endsWith(":assignment") || row.equals("task:parent"));
 		assertEquals(expected ? "applied" : "read-only", outcome[0]);
+	}
+
+	/**
+	 * A project without a start recalculates later. The application does that on the thread that owns the sheet;
+	 * on any other thread the sheet's date columns are rebuilt while they are being read (#3527).
+	 */
+	@Test
+	void deferredProjectWorkStaysOnTheThreadThatOwnsTheSheet() throws Exception {
+		var onSwingThread = new CompletableFuture<Boolean>();
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			var project = Project.createProject(ResourcePool.createRourcePool("deferred work", undo), undo);
+			project.initialize(false, false);
+			// Queued behind what initialize deferred, on the same dispatcher.
+			UiDispatch.invokeLater(() -> onSwingThread.complete(SwingUtilities.isEventDispatchThread()));
+		});
+
+		assertTrue(onSwingThread.get(60, TimeUnit.SECONDS), "deferred project work must run on the Swing thread");
 	}
 
 	private static String typeInto(String rowSpec, String fieldId) {
