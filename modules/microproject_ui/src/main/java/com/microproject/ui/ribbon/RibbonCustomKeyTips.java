@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,6 +41,12 @@ final class RibbonCustomKeyTips {
 	}
 
 	static List<RibbonBand> resolve(String tabId, List<RibbonBand> defaults, List<RibbonBand> custom) {
+		return resolve(tabId, defaults, custom, fallbackCandidates());
+	}
+
+	/** @param candidates the fallback keys in order of preference; one pass serves every placement of the tab */
+	static List<RibbonBand> resolve(String tabId, List<RibbonBand> defaults, List<RibbonBand> custom,
+			Iterator<String> candidates) {
 		Set<String> used = new HashSet<>();
 		for (RibbonBand band : defaults) {
 			for (RibbonButton button : band.getButtons()) {
@@ -65,7 +72,7 @@ final class RibbonCustomKeyTips {
 		}
 		for (Placement placement : placements) {
 			if (assigned.containsKey(placement)) continue;
-			String tip = fallback(used);
+			String tip = nextFree(candidates, used);
 			assigned.put(placement, tip);
 			if (tip != null) {
 				used.add(tip);
@@ -90,13 +97,18 @@ final class RibbonCustomKeyTips {
 		return result;
 	}
 
-	private static String fallback(Set<String> used) {
-		for (char lead : LEADS.toCharArray()) {
-			for (char trail : TRAILS.toCharArray()) {
-				String tip = new String(new char[] {lead, trail});
-				if (!conflicts(used, tip)) return tip;
-			}
+	/** Used keys are never released while a tab is resolved, so a candidate that was passed over stays unavailable. */
+	private static String nextFree(Iterator<String> candidates, Set<String> used) {
+		while (candidates.hasNext()) {
+			String tip = candidates.next();
+			if (!conflicts(used, tip)) return tip;
 		}
 		return null;
+	}
+
+	static Iterator<String> fallbackCandidates() {
+		return LEADS.chars().boxed()
+			.flatMap(lead -> TRAILS.chars().mapToObj(trail -> new String(new char[] {(char) lead.intValue(), (char) trail})))
+			.iterator();
 	}
 }

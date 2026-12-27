@@ -245,6 +245,51 @@ class RibbonCustomizationRenderTest {
 	}
 
 	@Test
+	void fallbackKeysComeFromOnePassAndMatchASearchFromTheStart() {
+		assertOnePassMatchesRestart(List.of("C", "Y3", "ZA"), 40);
+		// More placements than keys: the search must end once, not once for each remaining placement.
+		var allButTwoLeads = "ABCDEFGHIJKLMNOPQRSTUVWX0123456789".chars().mapToObj(Character::toString).toList();
+		assertOnePassMatchesRestart(allButTwoLeads, 100);
+	}
+
+	private static void assertOnePassMatchesRestart(List<String> standardKeys, int placements) {
+		var standard = new java.util.ArrayList<SwingRibbonModel.RibbonButton>();
+		for (String key : standardKeys) standard.add(keyed("standard-" + key, key));
+		var mine = new java.util.ArrayList<SwingRibbonModel.RibbonButton>();
+		for (int i = 0; i < placements; i++) mine.add(keyed("custom-%04d".formatted(i), "C"));
+		var candidates = RibbonCustomKeyTips.fallbackCandidates();
+		var examined = new java.util.ArrayList<String>();
+		var resolved = RibbonCustomKeyTips.resolve("one-pass", List.of(new SwingRibbonModel.RibbonBand("standard", "Standard", standard)),
+			List.of(new SwingRibbonModel.RibbonBand("mine", "Mine", mine)), new java.util.Iterator<>() {
+				@Override public boolean hasNext() { return candidates.hasNext(); }
+				@Override public String next() {
+					String tip = candidates.next();
+					examined.add(tip);
+					return tip;
+				}
+			});
+
+		var all = new java.util.ArrayList<String>();
+		RibbonCustomKeyTips.fallbackCandidates().forEachRemaining(all::add);
+		assertEquals(36 * 36, Set.copyOf(all).size());
+		var used = new java.util.HashSet<>(standardKeys);
+		var expected = new java.util.ArrayList<String>();
+		for (int i = 0; i < placements; i++) {
+			String tip = all.stream().filter(key -> !RibbonCustomKeyTips.conflicts(used, key)).findFirst().orElse(null);
+			if (tip != null) used.add(tip);
+			expected.add(tip);
+		}
+		assertEquals(expected, resolved.getFirst().getButtons().stream().map(button -> button.getKeyTip()).toList(),
+			"the chosen keys must not change");
+		assertEquals(examined.size(), Set.copyOf(examined).size(), "no candidate may be examined twice");
+	}
+
+	private static SwingRibbonModel.RibbonButton keyed(String id, String keyTip) {
+		return new SwingRibbonModel.RibbonButton(id, SwingRibbonModel.ButtonPriority.MEDIUM)
+			.withControl(com.microproject.ribbon.RibbonControlKind.BUTTON, List.of(), keyTip);
+	}
+
+	@Test
 	void exhaustingEveryLegalPrefixKeepsTheCustomButtonWithoutAnAmbiguousKey() throws Exception {
 		var canonical = factory().createModel(MenuManager.STANDARD_RIBBON, null, RibbonCustomization.none());
 		var line = tab(canonical, "FormatRibbonTask").getBands().stream().flatMap(band -> band.getButtons().stream())
