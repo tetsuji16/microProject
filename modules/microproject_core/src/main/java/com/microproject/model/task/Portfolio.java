@@ -117,7 +117,8 @@ public class Portfolio implements Document, NodeModelDataFactory {
 				return false;
 			}else{
 				job=getRemoveProjectJob((Project)oldNode.getImpl(),true);
-				if (job!=null&&!createJob){
+				if (job==null) return false; // The open project stays, for example after "Cancel" at its save prompt.
+				if (!createJob){
 					// Do not wait synchronously here; it deadlocks the shared job queue.
 					SessionFactory.getInstance().getLocalSession().schedule(job);
 				}
