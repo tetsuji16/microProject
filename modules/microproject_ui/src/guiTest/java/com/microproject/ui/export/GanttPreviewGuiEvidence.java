@@ -56,11 +56,16 @@ public final class GanttPreviewGuiEvidence {
     }
 
     public static String saveOnce(Robot robot, PrintPreviewFrame preview, Path target) throws Exception {
+        return saveOnce(robot, preview, target, null);
+    }
+
+    /** Also checks the product-suggested PDF filename before choosing the test target. */
+    public static String saveOnce(Robot robot, PrintPreviewFrame preview, Path target, String expectedSuggestedName) throws Exception {
         String key = "flatlaf.useSystemFileChooser";
         String previous = System.getProperty(key);
         System.setProperty(key, "false");
         try {
-            return String.join("\n", choose(robot, preview, target, false));
+            return String.join("\n", choose(robot, preview, target, false, () -> { }, expectedSuggestedName));
         } finally {
             if (previous == null) System.clearProperty(key); else System.setProperty(key, previous);
         }
@@ -142,6 +147,11 @@ public final class GanttPreviewGuiEvidence {
 
     private static String[] choose(Robot robot, PrintPreviewFrame preview, Path target, boolean cancel,
             AfterApproval afterApproval) throws Exception {
+        return choose(robot, preview, target, cancel, afterApproval, null);
+    }
+
+    private static String[] choose(Robot robot, PrintPreviewFrame preview, Path target, boolean cancel,
+            AfterApproval afterApproval, String expectedSuggestedName) throws Exception {
         assertFalse(Files.exists(target));
         var opener = new AtomicReference<AbstractButton>();
         SwingUtilities.invokeAndWait(() -> opener.set(UiComponentWalker.flatten(preview).stream()
@@ -162,7 +172,13 @@ public final class GanttPreviewGuiEvidence {
             } catch (Exception error) { throw new AssertionError(error); }
             return chooser.get() != null;
         }, "preview did not open its document-owned PDF chooser");
-        SwingUtilities.invokeAndWait(() -> chooser.get().setSelectedFile(target.toFile()));
+        SwingUtilities.invokeAndWait(() -> {
+            if (expectedSuggestedName != null) {
+                assertNotNull(chooser.get().getSelectedFile(), "PDF chooser has no suggested filename");
+                org.junit.jupiter.api.Assertions.assertEquals(expectedSuggestedName, chooser.get().getSelectedFile().getName());
+            }
+            chooser.get().setSelectedFile(target.toFile());
+        });
         var button = GuiAcceptanceSupport.findShowingButtonByText(chooser.get(),
             UIManager.getString(cancel ? "FileChooser.cancelButtonText" : "FileChooser.saveButtonText", chooser.get().getLocale()));
         click(robot, button);
