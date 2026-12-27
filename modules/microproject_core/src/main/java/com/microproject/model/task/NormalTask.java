@@ -2983,7 +2983,8 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
-		return false;
+		// A manually scheduled task accepts totals, but not authored time-phased actual work.
+		return FieldContext.hasInterval(fieldContext) && isManuallyScheduled();
 	}
 
 	/**

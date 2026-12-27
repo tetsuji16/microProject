@@ -2542,7 +2542,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	}
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
-		return recordedTotals() != null;
+		return recordedTotals() != null
+			|| (FieldContext.hasInterval(fieldContext) && getTask().isManuallyScheduled());
 	}
 	public boolean isReadOnlyRemainingWork(FieldContext fieldContext) {
 		return isReadOnlyWork(fieldContext);
