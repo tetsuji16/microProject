@@ -612,7 +612,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		MpoMppDocumentFields.restore(project, entries.get(MpoMppDocumentFields.ENTRY));
 		MpoMppResourceFields.restore(project, entries.get(MpoMppResourceFields.ENTRY));
 		MpoCivilFinishDay.restore(project, entries.get(MpoCivilFinishDay.ENTRY), projectXml);
-		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY));
+		MpoExternalPredecessors.restoreDates(project, entries.get(MpoExternalPredecessors.DATES_ENTRY), entries.get(TASK_SCHEDULES_ENTRY));
 		if (entries.containsKey(TASK_SPLITS_ENTRY))
 			MpoTaskExtensionsJson.restoreTaskSplits(project, entries.get(TASK_SPLITS_ENTRY));
 		if (entries.containsKey(TASK_LEVELING_OPTIONS_ENTRY))
