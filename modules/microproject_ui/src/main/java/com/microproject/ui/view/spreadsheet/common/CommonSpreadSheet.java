@@ -680,12 +680,29 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		getSelection().setActiveCell(row, column);
 	}
 
+	/** The selection is only the highlight of the active cell's row, not a chosen row or range. */
 	private boolean isWholeRowAroundActiveCell() {
-		return selectsWholeRowWithActiveCell() && hasSelectionModel()
-				&& !headerColumnSelectionActive && !rowHeaderSelectionActive
+		return hasSelectionModel() && !headerColumnSelectionActive && !rowHeaderSelectionActive
 				&& !getSelection().hasExplicitCellRange() && getSelectedRowCount() == 1
 				&& getSelectedColumnCount() == getColumnCount()
 				&& getSelectedRow() == getSelection().getActiveRow() && getSelection().getActiveColumn() >= 0;
+	}
+
+	/** The view rows and columns that a command reading or writing cell values acts on. */
+	public record CellBlock(int[] rows, int[] columns) {
+	}
+
+	/** The selection, narrowed to the active cell while the row around it is only highlighted. */
+	public CellBlock cellCommandBlock() {
+		return cellCommandBlock(getSelectedRows());
+	}
+
+	/** As {@link #cellCommandBlock()}, for rows captured before an edit was finished. */
+	public CellBlock cellCommandBlock(int[] selectedRows) {
+		if (isWholeRowAroundActiveCell())
+			return new CellBlock(new int[] {getSelection().getActiveRow()},
+					new int[] {getSelection().getActiveColumn()});
+		return new CellBlock(selectedRows, getSelectedColumns());
 	}
 
 	/** A cell range extended with Shift starts from the active cell, not from the highlighted row. */
@@ -694,7 +711,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				|| event.getKeyCode() == KeyEvent.VK_TAB || event.getKeyCode() == KeyEvent.VK_ENTER
 				|| event.isControlDown() && (event.getKeyCode() == KeyEvent.VK_LEFT
 						|| event.getKeyCode() == KeyEvent.VK_RIGHT)
-				|| !isNavigationKey(event.getKeyCode()) || !isWholeRowAroundActiveCell())
+				|| !isNavigationKey(event.getKeyCode()) || !selectsWholeRowWithActiveCell()
+				|| !isWholeRowAroundActiveCell())
 			return;
 		changeSelection(getSelection().getActiveRow(), getSelection().getActiveColumn(), false, false);
 	}
@@ -937,7 +955,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			targetColumn += shift ? -1 : 1;
 		}
 		case KeyEvent.VK_ENTER -> {
-			if (control || getSelectedRowCount() > 1 || !isWholeRowAroundActiveCell()
+			if (control || getSelectedRowCount() > 1 || !(selectsWholeRowWithActiveCell() && isWholeRowAroundActiveCell())
 					&& !SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory()))
 				return false;
 			targetRow += shift ? -1 : 1;

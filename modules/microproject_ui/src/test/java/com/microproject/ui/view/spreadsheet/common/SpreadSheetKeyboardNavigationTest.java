@@ -803,6 +803,137 @@ class SpreadSheetKeyboardNavigationTest {
 		}
 	}
 
+	@Test
+	void ctrlDeleteChangesOnlyTheActiveCellAfterAMoveOrAClickAndOneUndoRestores() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (boolean moved : new boolean[] {true, false}) {
+				SpreadSheet sheet = createSheet();
+				int name = nameColumn(sheet);
+				activate(sheet, name, moved);
+				var before = rowValues(sheet, 1);
+				var undo = undoController(sheet);
+				undo.clear();
+
+				assertTrue(sheet.clearSelectedCellValues());
+
+				assertOnlyCleared(sheet, before, name);
+				undo.undo();
+				assertEquals(before, rowValues(sheet, 1));
+			}
+		});
+	}
+
+	@Test
+	void cutChangesOnlyTheActiveCellAfterAMoveOrAClick() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (boolean moved : new boolean[] {true, false}) {
+				SpreadSheet sheet = createSheet();
+				int name = nameColumn(sheet);
+				activate(sheet, name, moved);
+				var before = rowValues(sheet, 1);
+				var undo = undoController(sheet);
+				undo.clear();
+
+				new com.microproject.ui.view.spreadsheet.common.transfer.NodeListTransferHandler(sheet)
+					.exportToClipboard(sheet, new java.awt.datatransfer.Clipboard("cut"), javax.swing.TransferHandler.MOVE);
+
+				assertOnlyCleared(sheet, before, name);
+				undo.undo();
+				assertEquals(before, rowValues(sheet, 1));
+			}
+		});
+	}
+
+	@Test
+	void fillChangesNothingBeyondTheActiveCellAfterAMoveOrAClick() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			for (boolean moved : new boolean[] {true, false}) {
+				for (var direction : com.microproject.ui.view.spreadsheet.FillCommand.FillDirection.values()) {
+					SpreadSheet sheet = createSheet();
+					showNameAndText(sheet);
+					activate(sheet, 0, moved);
+					var before = java.util.List.of(sheet.getValueAt(1, 0), sheet.getValueAt(1, 1));
+					var undo = undoController(sheet);
+					undo.clear();
+
+					sheet.fillSelection(direction);
+
+					assertEquals(before, java.util.List.of(sheet.getValueAt(1, 0), sheet.getValueAt(1, 1)),
+						direction + " moved=" + moved);
+					assertFalse(undo.canUndo(), direction + " moved=" + moved);
+				}
+			}
+		});
+	}
+
+	/** Two text columns with different values, so that a fill across the row would succeed and show. */
+	private static void showNameAndText(SpreadSheet sheet) {
+		// A fresh array: the editing methods of the shared one register copies in the dictionary.
+		var fields = new com.microproject.view.configuration.SpreadSheetFieldArray();
+		fields.add(((com.microproject.view.configuration.SpreadSheetFieldArray) sheet.getFieldArray()).get(0));
+		for (String id : new String[] {"Field.name", "Field.notes"})
+			fields.add(com.microproject.configuration.Configuration.getFieldFromId(id));
+		sheet.setFieldArray(fields);
+		var model = (SpreadSheetModel) sheet.getModel();
+		model.setValueAt("Note", 1, model.getModelColumnForViewColumn(1));
+		assertEquals("Note", sheet.getValueAt(1, 1));
+	}
+
+	@Test
+	void aRowChosenByItsNumberStillClearsAsAWholeRow() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			SpreadSheet sheet = createSheet();
+			sheet.selectRowAndAllColumns(1);
+
+			var block = sheet.cellCommandBlock();
+
+			org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {1}, block.rows());
+			org.junit.jupiter.api.Assertions.assertArrayEquals(range(0, sheet.getColumnCount() - 1), block.columns());
+		});
+	}
+
+	/** Puts the name cell of the second task under the cursor, by keyboard or by click. */
+	private static void activate(SpreadSheet sheet, int column, boolean moved) {
+		// Scheduled before the snapshot, so that only the command under test changes values.
+		var scheduled = (NormalTask) ((SpreadSheetModel) sheet.getModel()).getNodeInRow(1).getImpl();
+		// A second clearable value in the row, so that a command widened to the row shows.
+		var worker = scheduled.getProject().getResourcePool().newResourceInstance();
+		worker.setName("Worker");
+		com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(scheduled, worker, 1.0D, 0L, sheet);
+		scheduled.getProject().recalculate();
+		if (moved) {
+			click(sheet, 0, column);
+			press(sheet, KeyEvent.VK_DOWN, 0);
+		} else {
+			click(sheet, 1, column);
+		}
+		assertRowOfActiveCell(sheet, 1, column);
+	}
+
+	private static int nameColumn(SpreadSheet sheet) {
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			if (sheet.isNameFieldColumn(column))
+				return column;
+		throw new AssertionError("no name column");
+	}
+
+	private static java.util.List<String> rowValues(SpreadSheet sheet, int row) {
+		// Column 0 holds the indicators, which describe the row and have no value of their own.
+		return java.util.stream.IntStream.range(1, sheet.getColumnCount())
+			.mapToObj(column -> String.valueOf(sheet.getValueAt(row, column))).toList();
+	}
+
+	private static void assertOnlyCleared(SpreadSheet sheet, java.util.List<String> before, int column) {
+		var expected = new java.util.ArrayList<>(before);
+		expected.set(column - 1, "");
+		assertEquals(expected, rowValues(sheet, 1));
+	}
+
+	private static DataFactoryUndoController undoController(SpreadSheet sheet) {
+		var task = (NormalTask) ((SpreadSheetModel) sheet.getModel()).getNodeInRow(1).getImpl();
+		return (DataFactoryUndoController) task.getProject().getUndoController();
+	}
+
 	private static int[] range(int from, int to) {
 		return java.util.stream.IntStream.rangeClosed(from, to).toArray();
 	}
