@@ -426,7 +426,18 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		Project project = loaded(file);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
-		TestAwait.awaitTrue(() -> onEdt(() -> nameColumn(project) >= 0), Duration.ofSeconds(10), "the task names to show");
+		onEdt(() -> {
+			DocumentFrame frame = window.getGraphicManager().getFrameForProject(project);
+			var sheet = frame.getTopSpreadSheet();
+			var seen = new ArrayList<String>();
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+			for (int c = 0; c < sheet.getColumnCount(); c++) {
+				var field = model.getFieldInViewColumn(c);
+				seen.add(field == null ? "null" : field.getId() + "/" + field.isNameField());
+			}
+			assertTrue(nameColumn(project) >= 0, "DIAG " + sheet.getClass() + " view " + frame.getTopViewId() + " " + seen);
+			return null;
+		});
 		SwingUtilities.invokeAndWait(() -> editNameCell(project, 0, "Typed in the cell"));
 		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
 		assertEquals("Typed in the cell", onEdt(() -> firstTask(project).getName()));
