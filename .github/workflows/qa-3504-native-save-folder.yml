@@ -1,0 +1,113 @@
+name: QA 3504 native Save As folder (temporary)
+
+# Temporary, read-only evidence on this exact QA branch. Do not merge this caller.
+on:
+  push:
+    branches: [qa/3504-native-save-folder]
+
+permissions:
+  contents: read
+
+jobs:
+  native-save-folder:
+    if: ${{ github.repository == 'tetsuji16/microProject' && github.repository_owner == 'tetsuji16' && github.ref == 'refs/heads/qa/3504-native-save-folder' }}
+    name: QA native Save As current and recent folders (JA100)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify exact diagnostic source and record immutable identity
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'b11fc16c3b80b6857330148531c2b3459b8404ad'
+          $baseTree = '69d843272502239beec23632f570c0574c9045cc'
+          $test = 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/RibbonExternalCommandGuiAcceptanceTest.java'
+          $testBlob = '74bd712d6632980c0ac9514e918a6bb34cc335a7'
+          $caller = '.github/workflows/qa-3504-native-save-folder.yml'
+          $actual = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_HEAD) { throw 'Wrong diagnostic head.' }
+          $parent = (git rev-parse 'HEAD^').Trim()
+          if ($LASTEXITCODE -ne 0 -or $parent -cne $base) { throw 'Wrong diagnostic parent.' }
+          $actualBaseTree = (git rev-parse "${base}^{tree}").Trim()
+          if ($LASTEXITCODE -ne 0 -or $actualBaseTree -cne $baseTree) { throw 'Wrong diagnostic base tree.' }
+          $changed = @(git diff --name-only $base HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 2 -or $test -cnotin $changed -or $caller -cnotin $changed) {
+            throw 'Unexpected diagnostic source paths.'
+          }
+          $actualTestBlob = (git rev-parse "HEAD:$test").Trim()
+          if ($LASTEXITCODE -ne 0 -or $actualTestBlob -cne $testBlob) { throw 'Wrong diagnostic test blob.' }
+          $tree = (git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify candidate tree.' }
+          $identity = @(
+            "head=$actual", "tree=$tree", "base=$base", "baseTree=$baseTree", "testBlob=$actualTestBlob",
+            'locale=ja; scale=1.0; native Windows chooser required; one fixed test method'
+          ) -join [Environment]::NewLine
+          $identity | Write-Host
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $identity
+          $evidence = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          Set-Content -LiteralPath (Join-Path $evidence 'qa-3504-identity.txt') -Value $identity
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run only the native Save As folder journey
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -TestFilter 'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.nativeSaveAsUsesTheSelectedCurrentAndRecentFolders' -Locale ja -Scale '1.0'
+
+      - name: Require exactly one named non-skipped JUnit result
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem -LiteralPath 'modules/microproject_ui/build/test-results/guiTest' -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue)
+          if ($files.Count -ne 1) { throw "Expected one JUnit result, observed $($files.Count)." }
+          [xml]$xml = Get-Content -LiteralPath $files[0].FullName -Raw
+          $suites = @($xml.SelectNodes('//testsuite'))
+          $cases = @($xml.SelectNodes('//testcase'))
+          if ($suites.Count -ne 1 -or $cases.Count -ne 1 -or
+              $cases[0].classname -cne 'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest' -or
+              $cases[0].name -cnotin @('nativeSaveAsUsesTheSelectedCurrentAndRecentFolders()', 'nativeSaveAsUsesTheSelectedCurrentAndRecentFolders') -or
+              [int]$suites[0].tests -ne 1 -or [int]$suites[0].skipped -ne 0 -or
+              [int]$suites[0].failures -ne 0 -or [int]$suites[0].errors -ne 0 -or
+              $null -ne $cases[0].SelectSingleNode('failure|error|skipped')) {
+            throw 'The exact native folder test did not execute and pass without skips.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'Exact named native Save As folder test: 1/1 passed, zero skips.'
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-native-save-folder-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
