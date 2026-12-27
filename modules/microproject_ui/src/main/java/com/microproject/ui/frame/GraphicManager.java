@@ -1666,18 +1666,23 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return askingBeforeClose;
 	}
 
-	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
-	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
+	/** Runs questions about a close; a window that gets the focus between them was not chosen by the user. */
+	static <T> T askingBeforeClose(java.util.function.Supplier<T> questions) {
 		boolean outerQuestions = askingBeforeClose;
 		askingBeforeClose = true;
 		try {
-			for (DocumentFrame frame : closing) {
-				if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
-				if (!frame.mayCloseWithDrafts()) return false;
-			}
+			return questions.get();
 		} finally {
 			askingBeforeClose = outerQuestions;
 		}
+	}
+
+	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
+	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
+		if (!askingBeforeClose(() -> closing.stream().allMatch(frame -> {
+			if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
+			return frame.mayCloseWithDrafts();
+		}))) return false;
 		closing.forEach(DocumentFrame::dropDrafts);
 		return true;
 	}

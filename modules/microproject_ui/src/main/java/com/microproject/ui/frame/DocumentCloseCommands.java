@@ -7,6 +7,7 @@ package com.microproject.ui.frame;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.swing.SwingUtilities;
 
@@ -26,6 +27,8 @@ final class DocumentCloseCommands {
 
 	/** What the core close job asks the window before it removes a project. */
 	final ProjectFactory.CloseView closeView = new ProjectFactory.CloseView() {
+		private boolean answered;
+
 		@Override public boolean hasUncommittedEdit(Project project) {
 			// A warm rebuild can replace this editor owner while reusing Project.
 			// The old manager may not approve a close for the replacement's UI.
@@ -38,9 +41,18 @@ final class DocumentCloseCommands {
 			DocumentFrame frame = manager.getFrameForProject(project);
 			return frame == null ? null : frame.createWorkspace(SavableToWorkspace.VIEW);
 		}
-		@Override public void questionAnswered(Project project) {
+		/** A warning can follow the answer, so only the end of all of them gives the focus back for good. */
+		@Override public <T> T whileAsking(Project project, Supplier<T> questions) {
 			DocumentFrame frame = manager.getFrameForProject(project);
-			if (frame != null) manager.expectFocusAfterQuestion(frame);
+			answered = false;
+			try {
+				return GraphicManager.askingBeforeClose(questions);
+			} finally {
+				if (answered && frame != null) manager.expectFocusAfterQuestion(frame);
+			}
+		}
+		@Override public void questionAnswered(Project project) {
+			answered = true;
 		}
 	};
 

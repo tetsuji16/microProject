@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.Component;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -50,6 +52,7 @@ import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
+import com.microproject.util.UiServices;
 
 /** Closing a document or quitting asks about input that the Task Form (#3516) or the information pane (#3524) holds. */
 class TaskFormDocumentCloseTest {
@@ -88,7 +91,10 @@ class TaskFormDocumentCloseTest {
 		final Deque<Integer> nextAnswers = new ArrayDeque<>();
 		/** What the desktop does while a question is open. */
 		volatile Runnable whileAsking = () -> { };
-		@Override public void warn(Object message, Object parent) { warnings.add(message); }
+		@Override public void warn(Object message, Object parent) {
+			warnings.add(message);
+			whileAsking.run();
+		}
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
 		@Override public int confirm(Object message) {
@@ -381,6 +387,50 @@ class TaskFormDocumentCloseTest {
 				assertEquals(1, manager.paneAsked, "the user chooses the window");
 				assertEquals("Pane draft", pane.getText());
 			});
+		}
+	}
+
+	/** Issue #3603: a warning after the answer gives the focus back too. */
+	@ParameterizedTest
+	@ValueSource(strings = { "open.mpo", "table.xlsx" })
+	void aWarningAfterTheSavePromptOfADocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront(String target,
+			@TempDir Path directory) throws Exception {
+		UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			String destination = directory.resolve(target).toString();
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+					manager.activateDocumentWindow(second);
+					return destination;
+				}
+				@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+					return List.of();
+				}
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setFileName(directory.resolve("open.mpo").toString());
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				alerts.answer = Alert.YES_OPTION;
+				manager.closeDocumentWindow(second);
+				assertEquals(1, alerts.questions.size(), "the save prompt");
+				assertEquals(1, alerts.warnings.size(), "the refused target");
+				manager.activateDocumentWindow(second); // the warning gives the focus back
+				assertEquals(0, manager.paneAsked, "the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+				assertSame(second, manager.getFrameForProject(second.getProject()));
+
+				manager.activateDocumentWindow(second);
+				assertEquals(1, manager.paneAsked, "the user chooses the window");
+			});
+		} finally {
+			UiServices.setFileChooserProvider(previousChooser);
 		}
 	}
 
