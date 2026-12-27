@@ -7,6 +7,7 @@ package com.microproject.session;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,7 +26,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.i18n.Messages;
 import com.microproject.job.JobQueue;
 import com.microproject.model.resource.ResourcePool;
@@ -163,6 +167,47 @@ class UncertainDocumentSaveTest {
 		assertArrayEquals(good, Files.readAllBytes(childFile));
 	}
 
+	/** #3587: projects compare by name, but only the document that could not be restored may be left out. */
+	@ParameterizedTest
+	@CsvSource({"damaged first,Plan,false", "damaged last,Plan,false", "damaged first,Master,false", "damaged last,Master,false",
+		"damaged first,Plan,true", "damaged last,Plan,true", "damaged first,Master,true", "damaged last,Master,true"})
+	void onlyTheDamagedLinkedProjectIsLeftOutWhenOthersShareItsName(String order, String takenName, boolean saveAs) throws Exception {
+		SessionFactory.getInstance().getLocalSession().setJobQueue(new JobQueue("uncertain", false));
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		ProjectFactory factory = ProjectFactory.createInstance();
+		singleton.set(null, factory); // a reference finds its child through the application's factory
+		try {
+			Project damaged = openedChild(factory, "damaged", takenName, 58701L);
+			Project healthy = openedChild(factory, "healthy", takenName, 58702L);
+			Path damagedFile = Path.of(damaged.getFileName()), healthyFile = Path.of(healthy.getFileName());
+			byte[] good = Files.readAllBytes(damagedFile);
+			failWithoutAWayBack(damaged);
+			Project master = projectWithTask("Master");
+			Path masterFile = folder.resolve("master.mpo");
+			master.setFileName(masterFile.toString());
+			factory.addProject(master, false, false);
+			for (Project child : order.equals("damaged first") ? List.of(damaged, healthy) : List.of(healthy, damaged))
+				attach(factory, master, child);
+			assertFalse(master.isContentUncertain() || healthy.isContentUncertain(), "only one linked project is damaged");
+			healthy.getTasks().getFirst().setName("Changed in the healthy child");
+			healthy.setGroupDirty(true);
+			master.setGroupDirty(true);
+
+			shown.clear();
+			Path target = saveAs ? folder.resolve("copy.mpo") : masterFile;
+			saveToTheEnd(factory, master, options(target, saveAs));
+
+			assertEquals(List.of(Messages.format("Message.linkedNotSavedContentUncertain", damaged.getName())), shown);
+			assertArrayEquals(good, Files.readAllBytes(damagedFile));
+			assertTrue(taskNames(target).contains("Task of Master"), "the chosen file holds the master");
+			assertEquals(List.of("Changed in the healthy child"), taskNames(healthyFile));
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
 	@Test
 	void aFailureAfterSaveWasPressedDoesNotReplaceTheLastSavedFile() throws Exception {
 		SessionFactory.getInstance().getLocalSession().setJobQueue(new JobQueue("uncertain", false));
@@ -243,6 +288,46 @@ class UncertainDocumentSaveTest {
 		project.createScriptedTask().setName("Task of " + name);
 		project.recalculate();
 		return project;
+	}
+
+	private Project openedChild(ProjectFactory factory, String directory, String name, long id) throws Exception {
+		Project child = projectWithTask(name);
+		child.setUniqueId(id); // a reference refuses the negative ids that a fixture can get after an import
+		child.getTasks().getFirst().setName(directory);
+		saveToTheEnd(factory, child, options(Files.createDirectory(folder.resolve(directory)).resolve("plan.mpo"), false));
+		factory.addProject(child, false, false);
+		return child;
+	}
+
+	private static void attach(ProjectFactory factory, Project master, Project child) {
+		DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+		reference.setSubprojectFile(child.getFileName());
+		Node node = NodeFactory.getInstance().createNode(reference);
+		master.addToDefaultOutline(null, node);
+		assertSame(child, factory.openSubproject(master, node, false));
+		assertSame(child, reference.getSubproject());
+	}
+
+	/** Returns when the job has also given the file back, so that the next save can take it. */
+	private static void saveToTheEnd(ProjectFactory factory, Project project, SaveOptions options) throws Exception {
+		CountDownLatch saved = new CountDownLatch(1);
+		options.setPostSaving(ignored -> saved.countDown());
+		var job = factory.getSaveProjectJob(project, options);
+		assertNotNull(job);
+		CountDownLatch completed = new CountDownLatch(1);
+		job.addCompletionRunnable(completed::countDown);
+		SessionFactory.getInstance().getLocalSession().schedule(job);
+		assertTrue(completed.await(30, TimeUnit.SECONDS), "the save did not finish");
+		assertNull(job.getFailureException());
+		assertTrue(saved.await(30, TimeUnit.SECONDS), "the saved state was not taken over");
+	}
+
+	private static List<String> taskNames(Path file) throws Exception {
+		var opened = new ProjectMergeService().loadExternalProjectResult(file.toString());
+		assertTrue(opened.isSuccess());
+		List<String> names = new ArrayList<>();
+		opened.getProject().getTaskOutlineIterator().forEachRemaining(task -> names.add(task.getName()));
+		return names;
 	}
 
 	private static void failWithoutAWayBack(Project project) {
