@@ -241,6 +241,94 @@ class TaskInformationCrossProjectGuiAcceptanceTest {
 		ImageIO.write(robot.createScreenCapture(dialog.getBounds()), "png", artifact.toFile());
 	}
 
+	/** #3571: both actual dependency choosers include each same-named document exactly once. */
+	@org.junit.jupiter.api.Test
+	void sameNamedDocumentsOfferBothPredecessorAndSuccessorChoices() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
+		Fixture fixture = fixture();
+		fixture.first.setName("Plan");
+		fixture.second.setName("Plan");
+		assertEquals(fixture.first, fixture.second, "fixture must exercise name equality");
+		org.junit.jupiter.api.Assertions.assertNotSame(fixture.first, fixture.second);
+		NormalTask local = task(fixture.first, "Local candidate");
+		var firstUndo = fixture.first.getUndoController().getUndoNames(10);
+		var secondUndo = fixture.second.getUndoController().getUndoNames(10);
+		var dirty = fixture.first.captureDirtyState();
+		var incoming = List.copyOf(fixture.current.getPredecessorList());
+		var outgoing = List.copyOf(fixture.current.getSuccessorList());
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				frame = new TestFrame(fixture);
+				frame.manager.installDocumentShortcuts(frame);
+				DocumentFrame documentFrame = new DocumentFrame(frame.manager, fixture.first, "same-name-dependency-gui-test") {
+					private static final long serialVersionUID = 1L;
+					@Override public com.microproject.undo.UndoController getUndoController() {
+						return fixture.first.getUndoController();
+					}
+					@Override public void activateGanttView() { }
+					@Override public void activateResourceView() { }
+				};
+				documentFrame.setActive(true);
+				frame.manager.setDocumentFrame(documentFrame);
+				frame.setSize(720, 420);
+				frame.setLocationByPlatform(true);
+				frame.setVisible(true);
+			});
+			Robot robot = new com.microproject.ui.testsupport.GuiRobot();
+			robot.setAutoDelay(40);
+			dialog = showTaskInformation(robot, fixture);
+			Rectangle bounds = new Rectangle();
+			SwingUtilities.invokeAndWait(() -> bounds.setBounds(dialog.getBounds()));
+			robot.mouseMove(bounds.x + bounds.width / 2, bounds.y + 12);
+			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			robot.waitForIdle();
+			GuiAcceptanceSupport.await(() -> dialog.isActive() && dialog.isFocused(), "Task Information did not acquire focus");
+			for (String name : List.of("newPredecessorLink", "newSuccessorLink")) {
+				JTabbedPane tabs = findTabbedPane(dialog.getContentPane());
+				AbstractButton add = null;
+				for (int index = 0; index < tabs.getTabCount() && add == null; index++) {
+					int selected = index;
+					SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(selected));
+					add = findVisibleButton(dialog, name);
+				}
+				assertTrue(add != null && add.isEnabled(), name + " must be reachable");
+				click(robot, add);
+				// The local choice exists even before the fix, so a missing foreign row
+				// fails the explicit identity assertion below rather than a timeout.
+				JComboBox<?> combo = awaitComboContaining("Local candidate");
+				SwingUtilities.invokeAndWait(() -> {
+					var offered = new java.util.ArrayList<Task>();
+					for (int index = 0; index < combo.getItemCount(); index++)
+						if (combo.getItemAt(index) instanceof TaskDependencyChoices.Choice choice)
+							offered.add(choice.task());
+					assertEquals(1L, offered.stream().filter(task -> task == local).count(), name + " local identity");
+					assertEquals(1L, offered.stream().filter(task -> task == fixture.crossProjectTask).count(), name + " foreign identity");
+					assertEquals(0L, offered.stream().filter(task -> task == fixture.current).count(), name + " current task");
+				});
+				Window choiceWindow = SwingUtilities.getWindowAncestor(combo);
+				assertTrue(choiceWindow instanceof JDialog && choiceWindow != dialog);
+				// Cancel the standard chooser before entering link type/lag.
+				SwingUtilities.invokeAndWait(() -> {
+					var option = (javax.swing.JOptionPane) SwingUtilities.getAncestorOfClass(javax.swing.JOptionPane.class, combo);
+					assertTrue(option != null);
+					option.setValue(javax.swing.JOptionPane.CANCEL_OPTION);
+				});
+				GuiAcceptanceSupport.await(() -> !choiceWindow.isShowing(), "dependency chooser did not close");
+			}
+			assertEquals(incoming, List.copyOf(fixture.current.getPredecessorList()));
+			assertEquals(outgoing, List.copyOf(fixture.current.getSuccessorList()));
+			assertEquals(firstUndo, fixture.first.getUndoController().getUndoNames(10));
+			assertEquals(secondUndo, fixture.second.getUndoController().getUndoNames(10));
+			assertEquals(dirty, fixture.first.captureDirtyState());
+		} finally {
+			// The normal test cleanup disposes the visible dialogs/frame before releasing models.
+			closeWindows();
+			fixture.second.dispose();
+			fixture.first.dispose();
+		}
+	}
+
 	private static Stream<DependencyType.Kind> dependencyKinds() {
 		return Stream.of(DependencyType.Kind.FS, DependencyType.Kind.SS,
 				DependencyType.Kind.FF, DependencyType.Kind.SF);

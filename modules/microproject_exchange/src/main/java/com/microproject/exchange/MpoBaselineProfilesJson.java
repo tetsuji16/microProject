@@ -20,6 +20,7 @@ import com.microproject.model.assignment.BaselineAssignmentProfile;
 import com.microproject.model.assignment.BaselineAssignmentProfile.Bucket;
 import com.microproject.model.assignment.BaselineAssignmentProfile.Contour;
 import com.microproject.model.resource.Resource;
+import com.microproject.model.resource.ResourceImpl;
 import com.microproject.model.snapshot.Snapshottable;
 import com.microproject.model.task.TaskSnapshot;
 import com.microproject.model.calendar.WorkingCalendar;
@@ -48,8 +49,9 @@ final class MpoBaselineProfilesJson {
 			root.put("version", 2);
 			CalendarTable calendars = new CalendarTable(root.putArray("calendars"));
 			var tasks = root.putArray("tasks");
-			for (java.util.Iterator<?> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
+			for (java.util.Iterator<?> iterator = MpoSidecarJson.writtenOutline(project); iterator.hasNext();) {
 				Task task = (Task) iterator.next();
+				if (MpoExternalPredecessors.isLinkOnlyReference(project, task)) continue;
 				JsonNode serializedTaskUid = taskUidMap.path(String.valueOf(task.getUniqueId()));
 				if (!serializedTaskUid.canConvertToLong()) continue;
 				for (int slot = 0; slot < Snapshottable.CURRENT.intValue(); slot++) {
@@ -64,6 +66,7 @@ final class MpoBaselineProfilesJson {
 					var profiles = taskNode.putArray("profiles");
 					for (BaselineAssignmentProfile profile : snapshot.captureBaselineProfiles(task, slot))
 						writeBaselineProfile(profiles.addObject(), profile, resourceIdentities, calendars);
+					writeUnassigned(taskNode, task, snapshot);
 					var fixedCostProfiles = taskNode.putArray("rolledUpFixedCosts");
 					for (TaskSnapshot.FixedCostProfile profile : snapshot.getRolledUpFixedCostProfiles())
 						writeFixedCostProfile(fixedCostProfiles.addObject(), profile, calendars);
@@ -102,6 +105,46 @@ final class MpoBaselineProfilesJson {
 		writeContour(node.putObject("workContour"), profile.workContour());
 		writeContour(node.putObject("costContour"), profile.costContour());
 		node.put("calendarRef", calendars.reference(profile.calendarCopy()));
+	}
+
+	/**
+	 * The baseline work set before a resource was assigned. An unassigned task states it in the embedded
+	 * XML, as its unassigned assignment; an assigned one has no such row (#3391).
+	 */
+	private static void writeUnassigned(ObjectNode taskNode, Task task, TaskSnapshot snapshot) {
+		if (!(task instanceof NormalTask normal) || !normal.hasRealAssignments()) return;
+		Assignment unassigned = snapshot.findAssignment(ResourceImpl.getUnassignedInstance());
+		if (unassigned == null) return;
+		long work = unassigned.work(0L, Long.MAX_VALUE);
+		if (work <= 0L) return;
+		ObjectNode node = taskNode.putObject("unassigned");
+		node.put("start", unassigned.getStart());
+		node.put("finish", unassigned.getFinish());
+		node.put("work", work);
+	}
+
+	private record UnassignedShare(long start, long finish, long work) { }
+
+	private static UnassignedShare readUnassigned(JsonNode node) throws IOException {
+		if (node.isMissingNode()) return null;
+		long start = integralLong(node.path("start"), "start");
+		long finish = integralLong(node.path("finish"), "finish");
+		long work = integralLong(node.path("work"), "work");
+		if (work <= 0L || finish < start) throw new IOException("Invalid mpo unassigned baseline share");
+		return new UnassignedShare(start, finish, work);
+	}
+
+	private static void restoreUnassigned(BaselineProfilesReplacement replacement) throws IOException {
+		UnassignedShare share = replacement.unassigned();
+		if (share == null) return;
+		try {
+			Assignment unassigned = replacement.task().getBaselineAssignment(ResourceImpl.getUnassignedInstance(),
+					Integer.valueOf(replacement.slot()), true);
+			unassigned.importBaselineValues(Long.valueOf(share.start()),
+					share.finish() > share.start() ? Long.valueOf(share.finish()) : null, Long.valueOf(share.work()));
+		} catch (RuntimeException exception) {
+			throw new IOException("Invalid mpo unassigned baseline share", exception);
+		}
 	}
 
 	private static void writeFixedCostProfile(ObjectNode node, TaskSnapshot.FixedCostProfile profile,
@@ -184,12 +227,13 @@ final class MpoBaselineProfilesJson {
 			if (fixedCostCalendar == null) fixedCostCalendar = normalTask.getEffectiveWorkCalendar();
 			fixedCostCalendar = TaskSnapshot.copyCalendarForSnapshot(fixedCostCalendar);
 			replacements.add(new BaselineProfilesReplacement(normalTask, slot, snapshot, assignments,
-				fixedCostAccrual, fixedCostCalendar, rolledUpFixedCosts));
+				fixedCostAccrual, fixedCostCalendar, rolledUpFixedCosts, readUnassigned(taskNode.path("unassigned"))));
 		}
 		calendars.requireAllUsed();
 		for (BaselineProfilesReplacement replacement : replacements)
 			replacement.snapshot().replaceBaselineRollupAssignments(replacement.task(), replacement.slot(),
 				replacement.assignments());
+		for (BaselineProfilesReplacement replacement : replacements) restoreUnassigned(replacement);
 		for (BaselineProfilesReplacement replacement : replacements)
 			if (replacement.fixedCostAccrual() != null)
 				replacement.snapshot().setFixedCostAccrual(replacement.fixedCostAccrual().intValue());
@@ -323,5 +367,5 @@ final class MpoBaselineProfilesJson {
 	private record BaselineProfilesReplacement(NormalTask task, int slot, TaskSnapshot snapshot,
 		java.util.List<Assignment> assignments, Integer fixedCostAccrual,
 		com.microproject.model.calendar.WorkCalendar fixedCostCalendar,
-		java.util.List<TaskSnapshot.FixedCostProfile> rolledUpFixedCosts) { }
+		java.util.List<TaskSnapshot.FixedCostProfile> rolledUpFixedCosts, UnassignedShare unassigned) { }
 }

@@ -186,7 +186,10 @@ public final class TeamPlannerService {
 		List<Task> result = new ArrayList<>();
 		for (Task task : ProjectHierarchyQueries.outline(project)) {
 			if (task instanceof NormalTask normalTask && !task.isSummary() && !task.isInactiveTask()
-				&& normalTask.getAssignments().isEmpty())
+				// Normal tasks carry a default assignment for the unassigned lane.
+				// Only a real resource, regardless of its type, excludes the task.
+				&& normalTask.getAssignments().stream().map(Assignment.class::cast)
+					.noneMatch(assignment -> !assignment.isDefault() && assignment.getResource() != null))
 				result.add(task);
 		}
 		return List.copyOf(result);

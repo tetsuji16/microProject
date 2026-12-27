@@ -32,6 +32,7 @@ import com.microproject.model.calendar.WorkCalendar;
 public class ContourBucketIntervalGenerator implements IntervalGenerator {
 	protected final int BEFORE_START = -1; 
 	protected final int AFTER_END = -2;
+	private final java.util.Map<AbstractContourBucket, AbstractContourBucket> sources = new java.util.IdentityHashMap<>();
 	protected long consumedDuration = 0; // how much used up of planned duration - see DoubleContourBucketIntervalGenerator
 	protected int index = BEFORE_START;
 	long durationLeftUntilRemainingStartDependency = Long.MAX_VALUE;
@@ -48,10 +49,15 @@ public class ContourBucketIntervalGenerator implements IntervalGenerator {
 	AbstractContourBucket specialBucket = null;
 	boolean didSplit = false;
 	public static ContourBucketIntervalGenerator getInstance(Assignment assignment, Object type) {
-		return new ContourBucketIntervalGenerator(assignment,type);		
+		return new ContourBucketIntervalGenerator(assignment,type,true);
 	}
-	
-	protected ContourBucketIntervalGenerator(Assignment assignment, Object type) {
+
+	/** Traverses the work profile as it is stored, without the gaps of a split task (#3366). */
+	public static ContourBucketIntervalGenerator profileInstance(Assignment assignment, Object type) {
+		return new ContourBucketIntervalGenerator(assignment,type,false);
+	}
+
+	protected ContourBucketIntervalGenerator(Assignment assignment, Object type, boolean withSplitGaps) {
 		workCalendar = assignment.getEffectiveWorkCalendar();
 		assignmentUnits = assignment.getUnits();
 		contourBuckets = assignment.getContour(type);
@@ -60,7 +66,11 @@ public class ContourBucketIntervalGenerator implements IntervalGenerator {
 		boolean importedWorkProfile = assignment.hasImportedTimephasedWork()
 			&& (type == com.microproject.model.assignment.HasTimeDistributedData.ACTUAL_WORK
 				|| type == com.microproject.model.assignment.HasTimeDistributedData.REMAINING_WORK);
-		assignmentActualDuration = importedWorkProfile ? 0L : assignment.getActualDuration();
+		// The gaps of a split task are part of the timeline that is traversed (#3366).
+		if (withSplitGaps) contourBuckets = assignment.withSplitGaps(contourBuckets, sources);
+		assignmentActualDuration = importedWorkProfile ? 0L
+			: withSplitGaps ? assignment.offsetWithSplitGaps(assignment.getActualDuration(), true)
+			: assignment.getActualDuration();
 		long assignmentStart = assignment.getStart();
 		end = assignmentStart; // treat 0th bucket as all time before contour begins
 		
@@ -78,6 +88,11 @@ public class ContourBucketIntervalGenerator implements IntervalGenerator {
 		}
 	}
 	
+	/** The bucket of the profile that a piece before or after a split gap belongs to; otherwise the bucket. */
+	public AbstractContourBucket sourceOf(AbstractContourBucket bucket) {
+		return sources.getOrDefault(bucket, bucket);
+	}
+
 	public long currentEnd() {
 		return end;
 	}

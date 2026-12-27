@@ -109,6 +109,115 @@ class StartupLauncherConfigurationGuiAcceptanceTest {
 		return project;
 	}
 
+	@Test
+	void actualLauncherRestoresLocaleAndDateFormatAcrossTwoProcesses() throws Exception {
+		// This specifically measures real desktop startup, not the headless adapter.
+		org.junit.jupiter.api.Assertions.assertFalse(GraphicsEnvironment.isHeadless(), "a desktop is required");
+		Path profile = Files.createDirectory(temporary.resolve("persistent-profile"));
+		Path home = Files.createDirectory(profile.resolve("home"));
+		Path data = Files.createDirectory(profile.resolve("data"));
+		Path tmp = Files.createDirectory(profile.resolve("tmp"));
+		Path preferences = Files.createDirectory(profile.resolve("preferences"));
+		Path mpo = temporary.resolve("same authored profile fixture.mpo");
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("Profile fixture", undo), undo);
+		// Use an independent default calendar option, not the parent GUI test
+		// worker's active date/clock setting. WorkCalendar's standard weekdays
+		// are represented in GMT; both actual application children use UTC.
+		var calendar = com.microproject.options.CalendarOption.getNewInstance();
+		calendar.setDefaultStartHour(8);
+		calendar.setDefaultEndHour(17);
+		calendar.setShowTimeInDates(false);
+		project.setCalendarOption(calendar);
+		project.setWorkCalendar(com.microproject.model.calendar.CalendarService.getInstance().getDefaultInstance());
+		assertEquals(StartupProfileProbe.START,
+			project.getEffectiveWorkCalendar().adjustInsideCalendar(StartupProfileProbe.START, false),
+			"authored date must be on the fixed standard working calendar");
+		project.setStart(StartupProfileProbe.START);
+		project.initialize(false, false);
+		Task task = project.createScriptedTask();
+		task.setName(StartupProfileProbe.TASK);
+		project.recalculate();
+		assertEquals(StartupProfileProbe.START, task.getStart(), "fixed authored start");
+		var writer = new MpoFileImporter();
+		writer.setProject(project);
+		writer.setFileName(mpo.toString());
+		writer.exportFile();
+		byte[] original = Files.readAllBytes(mpo);
+
+		// An isolated file-backed provider is required on Windows as well:
+		// changing user.home alone would still use the user's real registry.
+		org.junit.jupiter.api.Assertions.assertFalse(Files.exists(preferences.resolve("user.properties")));
+		long firstPid = profileChild("cold", home, data, tmp, preferences, mpo);
+		assertArrayEquals(original, Files.readAllBytes(mpo), "language rebuild must not rewrite the input");
+		var stored = new java.util.Properties();
+		try (var in = Files.newInputStream(preferences.resolve("user.properties"))) { stored.load(in); }
+		String formatNode = "/com/microproject/preference/ui\0";
+		String localeNode = "/com/microproject/preference\0";
+		String counterNode = "/com/microproject/ui/app\0";
+		assertEquals("ja_JP", stored.getProperty(localeNode + "locale"));
+		assertEquals(StartupProfileProbe.PATTERN, stored.getProperty(formatNode + "datePattern"));
+		assertEquals(StartupProfileProbe.TIMED_PATTERN, stored.getProperty(formatNode + "dateTimePattern"));
+		assertEquals("1", stored.getProperty(counterNode + "microprojectRunNumber"));
+		String firstRun = stored.getProperty(counterNode + "microprojectFirstRun");
+		assertTrue(firstRun != null && Long.parseLong(firstRun) > 0);
+
+		long secondPid = profileChild("warm", home, data, tmp, preferences, mpo);
+		org.junit.jupiter.api.Assertions.assertNotEquals(firstPid, secondPid, "must be a new process");
+		assertArrayEquals(original, Files.readAllBytes(mpo), "restart must not rewrite the input");
+		stored.clear();
+		try (var in = Files.newInputStream(preferences.resolve("user.properties"))) { stored.load(in); }
+		assertEquals("ja_JP", stored.getProperty(localeNode + "locale"));
+		assertEquals(StartupProfileProbe.PATTERN, stored.getProperty(formatNode + "datePattern"));
+		assertEquals(StartupProfileProbe.TIMED_PATTERN, stored.getProperty(formatNode + "dateTimePattern"));
+		assertEquals("2", stored.getProperty(counterNode + "microprojectRunNumber"));
+		assertEquals(firstRun, stored.getProperty(counterNode + "microprojectFirstRun"));
+		System.out.println("PROFILE_PIDS " + firstPid + " -> " + secondPid
+			+ "; isolated real preferences; startup counter 1 -> 2; original MPO bytes unchanged");
+	}
+
+	private long profileChild(String mode, Path home, Path data, Path tmp, Path preferences, Path mpo) throws Exception {
+		Path projectDir = Path.of(System.getProperty("microproject.project.dir", ".")).toAbsolutePath();
+		Path libs = projectDir.resolve("modules/microproject_ui/build/install/microproject_ui/lib");
+		assertTrue(Files.isRegularFile(libs.resolve("microproject_ui.jar")), "GUI acceptance requires installDist");
+		Path javaExe = Path.of(System.getProperty("java.home"), "bin",
+			System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+		String factory = com.microproject.testsupport.FilePreferencesFactory.class.getName();
+		String classpath = pathOf(StartupProfileProbe.class) + File.pathSeparator
+			+ pathOf(com.microproject.testsupport.FilePreferencesFactory.class) + File.pathSeparator + libs.toString() + File.separator + "*";
+		var child = new ProcessBuilder(javaExe.toString(), "--enable-native-access=ALL-UNNAMED",
+			"-Duser.home=" + home, "-Djava.io.tmpdir=" + tmp, "-Dmicroproject.distribution=store",
+			"-Djava.awt.headless=false", "-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC",
+			"-Djava.util.prefs.PreferencesFactory=" + factory,
+			"-D" + com.microproject.testsupport.FilePreferencesFactory.ROOT_PROPERTY + "=" + preferences,
+			"-cp", classpath, StartupProfileProbe.class.getName(), mode, mpo.toString());
+		Path log = preferences.getParent().resolve(mode + ".log");
+		child.redirectErrorStream(true).redirectOutput(log.toFile());
+		child.environment().remove("JAVA_TOOL_OPTIONS");
+		child.environment().remove("_JAVA_OPTIONS");
+		child.environment().remove("JDK_JAVA_OPTIONS");
+		child.environment().put("LOCALAPPDATA", data.toString());
+		child.environment().put("APPDATA", data.toString());
+		child.environment().put("XDG_DATA_HOME", data.toString());
+		child.environment().put("XDG_CONFIG_HOME", data.toString());
+		child.environment().put("XDG_CACHE_HOME", data.toString());
+		Process process = child.start();
+		try {
+			assertTrue(process.waitFor(90, TimeUnit.SECONDS), () -> "profile launcher timed out: " + read(log));
+			assertEquals(0, process.exitValue(), () -> read(log));
+			assertTrue(read(log).contains("PROFILE_PROBE_OK " + mode + " pid=" + process.pid()), () -> read(log));
+			// Include measured values in the test XML, not just a child-local log.
+			System.out.println(read(log).lines().filter(line -> line.startsWith("PROFILE_"))
+				.collect(java.util.stream.Collectors.joining("\n")));
+			return process.pid();
+		} finally {
+			if (process.isAlive()) {
+				process.destroyForcibly();
+				process.waitFor(10, TimeUnit.SECONDS);
+			}
+		}
+	}
+
 	private Path legacyFixture() throws Exception {
 		Path legacy = temporary.resolve("one legacy startup fixture.pod");
 		var undo = new DataFactoryUndoController();

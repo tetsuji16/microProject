@@ -140,7 +140,7 @@ public abstract class InformationDialog extends FieldDialog {
     private com.microproject.util.OpenProjectFileIdentity initialFile;
 
     public boolean mayShowFor(com.microproject.ui.frame.DocumentFrame frame, Object target) {
-        return !pendingFields.changed() || getObject()==target && documentOwner!=null && documentOwner.get()==frame;
+        return !(hasPendingComposition() || pendingFields.changed()) || getObject()==target && documentOwner!=null && documentOwner.get()==frame;
     }
 
     public boolean bindDocumentOwner(com.microproject.ui.frame.DocumentFrame frame,Object displayed) {
@@ -194,6 +194,7 @@ public abstract class InformationDialog extends FieldDialog {
         initialProject=project; initialSession=project.getCollaborationSession(); initialFile=project.getOpenedFileIdentity(); return true;
     }
     @Override public void onOk() {
+        if (hasPendingComposition()) return;
         // Refuse before bind(false), which can also commit unrelated task formatting.
         if (pendingFields.changed() && !admitDraft(getObject(),true)) {
             var frame=ownerFrame();
@@ -230,10 +231,12 @@ public abstract class InformationDialog extends FieldDialog {
 
     /** Takes back what was entered, as Cancel does. @return false when a later edit from another window kept some of it */
     public boolean discardInput() {
+        com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.clearComposition(getContentPane());
         settleTyping(false);
         pendingFields.clear();
         boolean complete = endEditSession(false);
         updateAll(); // a date or a number being typed must not go in once the focus moves
+        setDirtyComponent(null);
         return complete;
     }
 

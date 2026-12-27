@@ -71,6 +71,96 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		});
 	}
 
+	/** Exercise the real embedded planner, cached side panes and shared-project bars on a visible window. */
+	@Test
+	void embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Fixture fixture = fixture();
+		Project owner = fixture.owner;
+		owner.recalculate();
+		NormalTask unassigned = task(owner, "Unassigned confidential work");
+		// Retain the explicit empty-assignment case; the default-only route is
+		// covered by ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList.
+		assertEquals(1, unassigned.getAssignments().size());
+		Assignment placeholder = (Assignment) unassigned.getAssignments().iterator().next();
+		assertTrue(placeholder.isDefault());
+		unassigned.removeAssignment(placeholder);
+		NormalTask unscheduled = task(owner, "Unscheduled confidential work");
+		unscheduled.setManuallyScheduled(true);
+		unscheduled.getCurrentSchedule().setStart(0L);
+		unscheduled.getCurrentSchedule().setFinish(0L);
+		var service = new TeamPlannerService();
+		assertTrue(service.unassignedTasks(owner).contains(unassigned));
+		assertTrue(service.unscheduledTasks(owner).contains(unscheduled));
+
+		javax.swing.JFrame frame = onEdt(() -> new javax.swing.JFrame("Embedded Team Planner privacy"));
+		try {
+			javax.swing.JPanel panel = onEdt(() -> {
+				var view = TeamPlannerDialogBox.createEmbeddedPanel(frame, owner, frame::dispose);
+				var planner = (TeamPlannerDialogBox) view.getClientProperty(TeamPlannerDialogBox.DIALOG_PROPERTY);
+				planner.getSettings().setShowUnassigned(true);
+				planner.getSettings().setShowUnscheduled(true);
+				planner.settingsChanged();
+				frame.setContentPane(view);
+				Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+				frame.setSize(Math.min(1100, bounds.width), Math.min(600, bounds.height));
+				frame.setLocation(bounds.x, bounds.y);
+				frame.setVisible(true);
+				return view;
+			});
+			var planner = (TeamPlannerDialogBox) panel.getClientProperty(TeamPlannerDialogBox.DIALOG_PROPERTY);
+			var canvas = findCanvas(panel);
+			assertNotNull(canvas);
+			GuiAcceptanceSupport.await(() -> canvas.isShowing() && canvas.getWidth() > 200,
+				"embedded planner did not show");
+			var originalLists = onEdt(() -> visibleListLabels(panel));
+			assertTrue(originalLists.contains(unassigned.getName()), originalLists.toString());
+			assertTrue(originalLists.contains(unscheduled.getName()), originalLists.toString());
+			assertNotNull(findSlot(canvas, "shared-sharer"), "shared-project tooltip must be present initially");
+			assertTrue(onEdt(() -> canvas.names().entrySet().stream().anyMatch(e ->
+				e.getKey().task().getOwningProject() == fixture.sharer && String.join(" ", e.getValue().lines()).equals("Sharer work"))));
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(owner));
+				// Same embedded planner refresh used by ViewCommandActions.TogglePrivacyMaskAction.
+				planner.settingsChanged();
+			});
+			var maskedLists = onEdt(() -> visibleListLabels(panel));
+			assertTrue(maskedLists.contains(com.microproject.ui.privacy.PrivacyDisplayMode.taskName(owner, unassigned)));
+			assertTrue(maskedLists.contains(com.microproject.ui.privacy.PrivacyDisplayMode.taskName(owner, unscheduled)));
+			assertFalse(maskedLists.stream().anyMatch(label -> label.contains("confidential work")), maskedLists.toString());
+			assertTrue(onEdt(() -> canvas.names().entrySet().stream().anyMatch(e ->
+				e.getKey().task().getOwningProject() == fixture.sharer
+					&& e.getValue().lines().stream().allMatch(line -> !line.contains("Sharer work"))
+					&& String.join(" ", e.getValue().lines()).equals(com.microproject.ui.privacy.PrivacyDisplayMode.taskName(owner, e.getKey().task())))));
+			assertNull(findSlot(canvas, "shared-sharer"));
+			assertNull(findSlot(canvas, "Sharer work"));
+			assertNotNull(findSlot(canvas, "Project 01"));
+			SwingUtilities.invokeAndWait(() -> {
+				assertFalse(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(owner));
+				planner.settingsChanged();
+			});
+			assertEquals(originalLists, onEdt(() -> visibleListLabels(panel)));
+			assertNotNull(findSlot(canvas, "shared-sharer"));
+			assertEquals("Unassigned confidential work", unassigned.getName());
+			assertEquals("Unscheduled confidential work", unscheduled.getName());
+		} finally {
+			SwingUtilities.invokeAndWait(() -> {
+				if (com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(owner))
+					com.microproject.ui.privacy.PrivacyDisplayMode.toggle(owner);
+				frame.dispose();
+			});
+		}
+	}
+
+	private static java.util.List<String> visibleListLabels(Component component) {
+		java.util.List<String> labels = new java.util.ArrayList<>();
+		if (component instanceof javax.swing.JList<?> list && list.isShowing())
+			for (int i = 0; i < list.getModel().getSize(); i++) labels.add(String.valueOf(list.getModel().getElementAt(i)));
+		if (component instanceof java.awt.Container container)
+			for (Component child : container.getComponents()) labels.addAll(visibleListLabels(child));
+		return labels;
+	}
+
 	@Test
 	void sharedPoolOverloadIsVisibleInTeamPlanner() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
@@ -468,6 +558,82 @@ class TeamPlannerDialogGuiAcceptanceTest {
 			return modelY > 0 && resources.getViewport().getViewPosition().y == modelY
 				&& scrollPane.getViewport().getViewPosition().y == modelY;
 		}), "wheel input must scroll both viewports to the same nonzero position in the shared model");
+	}
+
+	/** #3636: the visible list follows ordinary assignment mutations, without re-opening or refreshing the view manually. */
+	@Test
+	void ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = newProject("unassigned-list-live");
+		ResourceImpl resource = resource(project, "Engineer");
+		NormalTask task = task(project, "Ordinary task");
+		assertEquals(1, task.getAssignments().size());
+		assertTrue(((Assignment) task.getAssignments().get(0)).isDefault());
+		TeamPlannerDialogBox dialog = openFocusedPlanner(project);
+		var canvas = findCanvas(dialog);
+		assertNotNull(canvas);
+		SwingUtilities.invokeAndWait(() -> {
+			dialog.getSettings().setShowUnassigned(true);
+			dialog.settingsChanged();
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+			"normal default assignment was not visible in the lane and unassigned list");
+
+		var assigned = onEdt(() -> AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this));
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			!visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == resource)),
+			"the live list retained a task after the resource assignment");
+
+		SwingUtilities.invokeAndWait(() -> AssignmentService.getInstance().remove(assigned, this, false));
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+			"removing the last assignment did not return the task to both unassigned surfaces");
+
+		// The integrated reload listener must use the same viewed-document mask
+		// for each live assignment transition, not publish the raw name again.
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(project));
+				dialog.settingsChanged();
+			});
+			String masked = com.microproject.ui.privacy.PrivacyDisplayMode.taskName(project, task);
+			assertFalse(masked.equals(task.getName()));
+			GuiAcceptanceSupport.await(() -> onEdt(() ->
+				visibleListHasTask(dialog, masked) && !visibleListHasTask(dialog, task.getName())),
+				"mask did not project the ordinary unassigned task");
+			var maskedAssignment = onEdt(() -> AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this));
+			GuiAcceptanceSupport.await(() -> onEdt(() ->
+				!visibleListHasTask(dialog, masked) && !visibleListHasTask(dialog, task.getName())
+				&& canvas.names().keySet().stream().anyMatch(slot -> slot.task() == task && slot.resource() == resource)),
+				"masked list retained the assigned task");
+			SwingUtilities.invokeAndWait(() -> AssignmentService.getInstance().remove(maskedAssignment, this, false));
+			GuiAcceptanceSupport.await(() -> onEdt(() ->
+				visibleListHasTask(dialog, masked) && !visibleListHasTask(dialog, task.getName())
+				&& canvas.names().keySet().stream().anyMatch(slot -> slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+				"live reload disclosed the raw name or omitted the masked task");
+		} finally {
+			SwingUtilities.invokeAndWait(() -> {
+				if (com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project))
+					com.microproject.ui.privacy.PrivacyDisplayMode.toggle(project);
+				dialog.settingsChanged();
+			});
+		}
+		assertTrue(onEdt(() -> visibleListHasTask(dialog, task.getName())));
+		assertEquals("Ordinary task", task.getName());
+	}
+
+	private static boolean visibleListHasTask(Component component, String text) {
+		if (component instanceof javax.swing.JList<?> list && list.isShowing())
+			for (int index = 0; index < list.getModel().getSize(); index++)
+				if (text.equals(list.getModel().getElementAt(index))) return true;
+		if (component instanceof java.awt.Container container)
+			for (Component child : container.getComponents())
+				if (visibleListHasTask(child, text)) return true;
+		return false;
 	}
 
 	private static JScrollPane findScrollPane(Component component) {

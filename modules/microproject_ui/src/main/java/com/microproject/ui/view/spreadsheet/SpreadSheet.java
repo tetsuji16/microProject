@@ -351,12 +351,20 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			&& date.hasSecondaryLine() ? date.getPreferredSize().height + getRowMargin() : 0;
 	}
 
+	int measureJapaneseFallbackCell(int row, int column) {
+		if (!isRealWrapRow(row)) return 0;
+		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
+		int height = com.microproject.ui.view.spreadsheet.renderer.SheetCellFonts.substitutedHeight(prepared);
+		return height == 0 ? 0 : height + getRowMargin();
+	}
+
 	int measureWrappedCell(int row, int column) {
 		if (!isRealWrapRow(row)) return 0;
 		Component prepared = super.prepareRenderer(getCellRenderer(row, column), row, column);
 		if (prepared instanceof com.microproject.ui.view.spreadsheet.renderer.DateRenderer date && date.hasSecondaryLine()) return 0;
-		int height = com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel.height(
-				prepared, getCellRect(row, column, false).width, getLocale());
+		int height = Math.max(com.microproject.ui.view.spreadsheet.renderer.WrappedCellLabel.height(
+				prepared, getCellRect(row, column, false).width, getLocale()),
+				com.microproject.ui.view.spreadsheet.renderer.SheetCellFonts.substitutedHeight(prepared));
 		return height == 0 ? 0 : height + getRowMargin();
 	}
 

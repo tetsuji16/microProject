@@ -789,8 +789,14 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 		runtimeMaster.setGroupDirty(false);
 		assertFalse(runtimeMaster.needsSaving(), "fixture must keep the master clean");
 		assertTrue(runtimeChild.needsSaving(), "fixture must keep only the linked child dirty");
+		byte[] siblingBefore = Files.readAllBytes(siblingFile.toPath());
+		long siblingWritten = siblingFile.lastModified();
 		SwingUtilities.invokeAndWait(() -> graphicManager.getMenuManager().getActionFromId(MenuActionConstants.ACTION_SAVE_PROJECT).actionPerformed(null));
 		GuiAcceptanceSupport.await(() -> !runtimeChild.needsSaving(), "the master Save action did not persist the dirty child");
+		awaitScheduledJobs();
+		assertArrayEquals(siblingBefore, Files.readAllBytes(siblingFile.toPath()),
+				"the master Save action must not rewrite an unchanged linked file");
+		assertEquals(siblingWritten, siblingFile.lastModified());
 		Project savedChild = load(new File(runtimeChild.getFileName()));
 		assertTrue(hasTaskNamed(savedChild, "Child value saved through master Save"),
 				"the linked child file did not contain the edit made before master Save");

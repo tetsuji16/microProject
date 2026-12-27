@@ -297,7 +297,33 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		class_block = re.search(r"\$visualClasses = @\((.*?)\n\)", runner, re.S).group(1)
 		classes = re.findall(r"'([^']+GuiAcceptanceTest)'", class_block)
 		task_info = "com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest"
-		self.assertEqual(12, len(classes))
+		# The full visual matrix keeps its reviewed class coverage. The English 100%
+		# font reference is a separate opt-in smoke leg, not another visual class.
+		expected_classes = {
+			"com.microproject.ui.dialog.ProjectDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.calendar.ChangeWorkingTimeDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.ProjectInformationDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.BaselineDialogGuiAcceptanceTest",
+			"com.microproject.ui.dialog.ResourceMappingDialogGuiAcceptanceTest",
+			"com.microproject.ui.view.spreadsheet.TaskInformationGuiAcceptanceTest",
+			"com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest",
+			"com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest",
+			"com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest",
+			"com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest",
+			"com.microproject.ui.dialog.FlatLafLegacyDialogRefreshGuiAcceptanceTest",
+			"com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest",
+			"com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest",
+		}
+		self.assertEqual(expected_classes, set(classes))
+		self.assertEqual(len(expected_classes), len(classes))
+		font_method = "com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest.physicalTaskAndResourceNameFontsAndGeometryMatchUiLocale"
+		self.assertNotIn(font_method, class_block)
+		self.assertIn("GUI_FONT_REFERENCE_3593: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- gui-font-reference:3593 -->') }}", self.gui)
+		font_block = re.search(r"(?ms)^    if \(\$env:GUI_FONT_REFERENCE_3593 -eq 'true'\) \{\n(.*?)^    \}", runner).group(1)
+		self.assertIn(f"$sheetFontReferenceTest = '{font_method}'", font_block)
+		self.assertIn("'-PguiTestLocale=en', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'", font_block)
+		self.assertIn("Invoke-GuiGate 'supplemental-sheet-font-en-100' $sheetFontReferenceArgs 1200 -requiredTests @($sheetFontReferenceTest)", font_block)
+		self.assertEqual(1, runner.count("Invoke-GuiGate 'supplemental-sheet-font-en-100'"))
 		self.assertNotIn(task_info, classes)
 		self.assertIn("foreach ($testClass in $visualTests)", runner)
 		self.assertIn('$visualTests = @($visualClasses + @($taskInformationVisualMethods | ForEach-Object { "$taskInformationTestClass.$_" }))', runner)
