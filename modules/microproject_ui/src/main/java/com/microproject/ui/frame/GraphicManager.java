@@ -163,7 +163,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
     private final AssignmentDialogCoordinator assignmentDialogCoordinator = new AssignmentDialogCoordinator();
 	private final InformationDialogCoordinator informationDialogCoordinator = new InformationDialogCoordinator();
 	/**
-	 * The document whose window gets the focus back because its question closed, not because the user chose it. It
+	 * The document whose window gets the focus back because a question closed, not because the user chose it. It
 	 * counts until a window of a document gets the focus again.
 	 */
 	private DocumentFrame questionedDocument;

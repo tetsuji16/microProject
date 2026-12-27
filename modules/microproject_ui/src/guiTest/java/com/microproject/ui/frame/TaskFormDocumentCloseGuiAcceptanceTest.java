@@ -202,7 +202,7 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 		}
 	}
 
-	/** Issue #3552: between the questions of one quit, the desktop passes the focus from window to window. */
+	/** Issue #3552: between the questions of one quit, the focus goes back to a document window for a moment. */
 	@Test
 	void quittingWithThreeDocumentsAsksAboutThePaneOnce() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
@@ -243,49 +243,22 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 			JTextField pane = openPane(window, frame);
 			typeOver(window, pane);
 
-			long start = System.nanoTime();
-			java.awt.event.AWTEventListener observer = event -> LOG.add(""
-				+ (System.nanoTime() - start) / 1_000_000 + " ms " + event.paramString().replaceAll(",.*", "") + " on " + title(event.getSource()));
-			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(observer, java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK);
-			try {
-				javax.swing.SwingUtilities.invokeLater(() ->
-					manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
-				answerPane(window, "discard");
-				LOG.add("pane answered");
-				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
-				LOG.add("second document answered");
-				window.robot().delay(1000);
-				boolean askedByItself = onEdt(() -> dialog(InformationPane.text("title")) != null);
-				LOG.add("pane question back by itself: " + askedByItself);
-				Window second = onEdt(() -> javax.swing.SwingUtilities.getWindowAncestor(forms.get(0)));
-				javax.swing.SwingUtilities.invokeLater(() -> {
-					second.toFront();
-					second.requestFocus();
-				});
-				window.robot().delay(1000);
-				assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
-				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
-				LOG.add("third document answered");
-				GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
-				window.robot().delay(1000); // the desktop can still hand on the focus after the question closed
-			} finally {
-				java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(observer);
-			}
+			javax.swing.SwingUtilities.invokeLater(() ->
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+			answerPane(window, "discard");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
+			window.robot().delay(1000); // the desktop hands on the focus while the next question opens
+			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
+			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
+			window.robot().delay(1000);
 			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "the refused quit must not ask about the pane again");
 			assertSame(frame, onEdt(manager::getCurrentFrame), "the refused quit must not switch the document");
 			assertEquals("x", onEdt(pane::getText), "No must keep the input of the information pane");
 			assertEquals("Second document", onEdt(forms.get(0)::getText));
 			assertEquals("Third document", onEdt(forms.get(1)::getText));
 			assertEquals("Selected task", onEdt(task::getName));
-			fail("[OBSERVE-3552] " + String.join(" | ", LOG));
 		}
-	}
-
-	private static final java.util.List<String> LOG = new java.util.concurrent.CopyOnWriteArrayList<>();
-
-	private static String title(Object window) {
-		return window instanceof java.awt.Dialog dialog ? "dialog " + dialog.getTitle()
-			: window instanceof java.awt.Frame owner ? "frame " + owner.getTitle() : String.valueOf(window);
 	}
 
 	private static JTextField openPane(GuiProjectWindow window, DocumentFrame frame) throws Exception {
