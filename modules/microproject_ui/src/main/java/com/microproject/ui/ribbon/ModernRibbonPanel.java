@@ -2303,7 +2303,10 @@ public final class ModernRibbonPanel extends JPanel implements RibbonController 
 			SwingRibbonModel.RibbonBand band = bands.get(index);
 			RibbonBandPanel panel = bandFactory.buildBand(band, presentations.get(index));
 			result.add(panel);
-			row.add(panel, constraints);
+			GridBagConstraints bandConstraints = (GridBagConstraints) constraints.clone();
+			// requiredWidth counts the gaps between groups; one more behind the last group would squeeze them all.
+			if (index == bands.size() - 1) bandConstraints.insets = new Insets(0, 0, 0, 0);
+			row.add(panel, bandConstraints);
 			constraints.gridx++;
 		}
 		// GridBagLayout centres a grid with no weighted column.  A trailing glue

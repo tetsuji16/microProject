@@ -326,6 +326,10 @@ public final class FlatUiSupport {
 		return color(THEME_KEY_PREFIX + "ribbonTabHoverColor", new Color(0xEAF3FF));
 	}
 
+	private static Color ribbonTabPressedColor() {
+		return color(THEME_KEY_PREFIX + "ribbonTabPressedBackground", new Color(0xE5F1FB));
+	}
+
 	public static Color ribbonTabBorderHoverColor() {
 		return color(THEME_KEY_PREFIX + "ribbonTabBorderHoverColor", new Color(0xB9D7F5));
 	}
@@ -740,7 +744,7 @@ public final class FlatUiSupport {
 		if (model == null || model.isSelected())
 			return null;
 		if (model.isPressed() || model.isArmed())
-			return color(THEME_KEY_PREFIX + "ribbonTabPressedBackground", new Color(0xE5F1FB));
+			return ribbonTabPressedColor();
 		if (model.isRollover())
 			return ribbonTabHoverColor();
 		return null;
@@ -965,10 +969,14 @@ public final class FlatUiSupport {
 		button.getModel().addChangeListener(listener);
 		button.putClientProperty("MicroProject.ribbonTabStateChangeListener", listener);
 		button.addPropertyChangeListener("enabled", event -> updateRibbonTabStatePainting(button));
+		button.addPropertyChangeListener("UI", event -> updateRibbonTabStatePainting(button));
 		updateRibbonTabStatePainting(button);
 	}
 
 	private static void updateRibbonTabStatePainting(AbstractButton button) {
+		// Without this FlatLaf darkens the fill of a pressed button once more.
+		button.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE, String.format("pressedBackground: #%06x",
+			ribbonTabPressedColor().getRGB() & 0xffffff));
 		Color fill = resolveRibbonTabBackground(button);
 		button.setBackground(ThemeColor.of(() -> Objects.requireNonNullElseGet(resolveRibbonTabBackground(button), FlatUiSupport::ribbonChromeBackground)));
 		button.setContentAreaFilled(fill != null);
