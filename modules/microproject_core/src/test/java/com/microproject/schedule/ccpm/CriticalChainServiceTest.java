@@ -749,6 +749,53 @@ class CriticalChainServiceTest {
 	}
 
 	@Test
+	void dependencyChainKeepsTwoFeedingBuffersAtTheirOwnMerges() throws Exception {
+		Fixture fixture = fixture();
+		String monday = "2026-08-17";
+		NormalTask driver = datedTask(fixture, monday, "Driver");
+		NormalTask first = datedTask(fixture, monday, "First merge");
+		NormalTask second = datedTask(fixture, monday, "Second merge");
+		NormalTask early = datedTask(fixture, monday, "Early feeder");
+		NormalTask late = datedTask(fixture, monday, "Late feeder");
+		driver.setDuration(16L * HOUR);
+		late.setDuration(4L * HOUR);
+		var dependencies = DependencyService.getInstance();
+		dependencies.newDependency(driver, first, DependencyType.FS, 0L, this);
+		dependencies.newDependency(first, second, DependencyType.FS, 0L, this);
+		dependencies.newDependency(early, first, DependencyType.FS, 0L, this);
+		dependencies.newDependency(late, second, DependencyType.FS, 0L, this);
+		fixture.project.recalculate();
+
+		var baseline = applyWithFullDurationBuffer(fixture).findBaseline(fixture.project);
+		assertEquals(List.of(driver.getUniqueId(), first.getUniqueId(), second.getUniqueId()), baseline.criticalTaskIds());
+		assertEquals(java.util.Map.of(first.getUniqueId(), 8L * HOUR, second.getUniqueId(), 4L * HOUR),
+			baseline.feedingBufferMillis());
+		assertEquals(projectTime("2026-08-19", "08:00"), first.getStart());
+		assertEquals(projectTime("2026-08-20", "08:00"), second.getStart());
+	}
+
+	@Test
+	void applyPreservesFixedStartAndCompletedWork() throws Exception {
+		Fixture fixture = fixture();
+		NormalTask completed = datedTask(fixture, "2026-08-17", "Done");
+		NormalTask fixed = datedTask(fixture, "2026-08-17", "Fixed");
+		long start = projectTime("2026-08-20", "08:00");
+		fixed.setConstraintType(com.microproject.schedule.ConstraintType.MSO);
+		fixed.setConstraintDate(start);
+		completed.setPercentComplete(1D);
+		fixture.project.recalculate();
+		assertEquals(start, fixed.getStart());
+		long finish = completed.getActualFinish();
+
+		applyWithFullDurationBuffer(fixture);
+		assertEquals(com.microproject.schedule.ConstraintType.MSO, fixed.getConstraintType());
+		assertEquals(start, fixed.getConstraintDate());
+		assertEquals(start, fixed.getStart());
+		assertEquals(1D, completed.getPercentComplete());
+		assertEquals(finish, completed.getActualFinish());
+	}
+
+	@Test
 	void multipleFeedingBranchesRemainSeparateFromFixedDependencies() throws Exception {
 		Fixture fixture = fixture();
 		NormalTask feederOne = task(fixture.project, "Feeder one");

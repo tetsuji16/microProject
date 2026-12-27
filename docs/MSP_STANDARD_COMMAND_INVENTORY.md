@@ -104,12 +104,51 @@ not bring Project Online service connections into scope.
 | Surface | Current source state | Status | Owner | Source/applicability | Evidence and unknowns |
 |---|---|---|---|---|---|
 | File | File tab opens a Backstage view; commands route through canonical Actions | VERIFIED | #794 M2.4 | #453 §2 is the product's explicit shell contract. S1 documents Project 2010 ribbon concepts only and is not current-layout evidence; exact current Backstage edition applicability is unobserved. | `RibbonStructureTest`, Backstage Robot acceptance; Share/Account omitted because there is no cloud-account service. |
-| Task, Resource, Report, Project, View, Help | Seven normal tabs in this order after File | VERIFIED | #794 M2.4 | #453; S1 explicitly Project 2010, not a current M365/2024 layout claim | `RibbonStructureTest`, `RibbonTabGuiAcceptanceTest` verify tab structure only; individual command coverage is in the command table below. |
+| Task, Resource, Report, Project, View, Help | Six tabs in this order after File | VERIFIED | #794 M2.4 | #453; S1 explicitly Project 2010, not a current M365/2024 layout claim | `RibbonStructureTest`, `RibbonTabGuiAcceptanceTest` verify tab structure only; individual command coverage is in the command table below. |
 | Format, Network Format, Calendar Format | Separate contextual surfaces | PARTIAL | #769 | S38/S32 cover desktop Gantt and Project view types; #453 §4 is the finite contextual-surface contract. Report/Timeline object-specific desktop applicability is documented in S25/S26 where stated. | `ContextualRibbonVisibilityContractTest` and ribbon Robot acceptance cover existing views; Report/Timeline object surfaces remain incomplete. |
 | Contextual view tabs (Task Form, Resource Form) | Split form contexts | PARTIAL | #3493 / #1180 | S32 describes desktop form views | Existing Task Form views need contextual tab lifecycle checks. Resource Form parity remains unverified. |
 | Contextual view tabs (Resource Plan, Engagements) | Connected cloud services | EXCLUDED | #792 / #1180 | AGENTS.md desktop scope | Resource Plan and Engagements format tabs belong to Project Online / Project Server and are outside standalone desktop goal. |
 | Flamingo renderer | Not used | VERIFIED | #794 M2.4 | Internal ADR-0002; Microsoft applicability not applicable | Swing `ModernRibbonPanel` is the sole ribbon renderer; architecture only, not a user-visible MSP capability. |
 | QAT | Save/Undo/Redo defaults; supported actions can be added/removed, order retained and reset restores defaults | PARTIAL | #3494 | S5 lists Project Online Desktop Client, Project Professional/Standard 2024 and 2021; build/date not stated | `OfficeChromeRibbonDisplayGuiAcceptanceTest.quickAccessCustomizationAddsAndPersistsCanonicalRibbonAction` verifies add/reset; full ribbon configuration import/export and production-shell restart acceptance remain unimplemented. |
+
+## Acceptance evidence for #453
+
+The six rows follow §7 in order. Source IDs refer to the [official baseline](#official-baseline).
+The Microsoft documents define the applicable desktop behavior. The CSV files,
+catalog and test results describe our interpretation and microProject's behavior.
+No installed Project build was measured. A named Robot test identifies a reproduction
+route. The PR records which tests actually ran.
+
+| §7 and inventory rows | Contract and automated evidence | Remaining comparison |
+|---|---|---|
+| 1. Current structure and standard commands | File opens Backstage. Task, Resource, Report, Project, View and Help follow. Compare the catalog against `msp-ribbon-spec.csv`, `msp-ribbon-order.csv` and `msp-ribbon-control-spec.csv` with `MspRibbonSpecDiffTest`, `MspRibbonOrderDiffTest`, `MspRibbonControlKindDiffTest` and `MspRibbonActivationDiffTest`. [Window captures](MSP_RIBBON_STRUCTURE_AND_COMMAND_COMPARISON.md#window-limited-screenshot-evidence) show local tabs. | S1 is historical. S5 covers customization. Neither establishes every 2024 label or enabled state. Keep reasoned order gaps under #1166 and command gaps under #769. |
+| 2. QAT and Task commands | S5, S24. `RibbonButtonBehaviorTest.informationAndRouteDialogsFireExactlyOnce` checks dispatch and `insertTaskAddsContiguousRowsAndOneUndoRevertsTheWholeBatch` checks Undo. `RibbonKeyTipGuiAcceptanceTest.altHTaskInsertMatchesMouseAndUndo` compares input routes. | The recording actions in `RibbonTabGuiAcceptanceTest.robotClicksEveryStandardRibbonCommandOnce` cannot establish identical Undo for every popup, shortcut and QAT entry. |
+| 3. Task, Resource, Project and View operations | S9c, S16, S32. MPO checks include `MpxExportTrackingTest.sixHourDurationAndProgressSurviveMpoReloadAlongsideHierarchyEdits`, `MpoDependencySchedulingTest`, `LoadedVersusCreatedParityTest` (assignments), `MpoGanttBarFormatsRoundTripTest` (view scopes) and the leveling and baseline Undo/Redo/MPO cases in `TaskInformationRibbonGuiAcceptanceTest`. | A saved hierarchy does not prove every insertion route. Check active View filters separately from custom report presets and permanent sorting. |
+| 4. File format coverage | Local storage policy. `CcpmExistingFileRoundTripTest` writes native MPO. `PodReadPathsTest.desktopSessionTypedPortAndMergeAgreeWithoutRewritingPod` checks legacy inputs. See [format coverage](#file-format-coverage-at-current-master) for export policy. | POD stays import-only. Connected publishing is excluded. Local MPP and XML exchange remain in scope. |
+| 5. Contextual view tabs | S25, S26, S32. `ContextualRibbonVisibilityContractTest` checks hide/show. `GraphicManagerContextualRibbonDescriptorTest` checks Network, Calendar, forms and Report descriptors. | Report object selection and Timeline require separate evidence under #942. Connected Resource Plan and Engagements are excluded. |
+| 6. Labels and input | S24 and local accessibility requirements. `RibbonStructureTest` checks Japanese labels. `ModernRibbonBackstageNavigationTest` checks the localized Back name. `RibbonTabGuiAcceptanceTest` covers narrow popup access and high-DPI bounds. | Accessible names alone cannot establish screen-reader operation. The complete Japanese/English × 100/125/150% visual and keyboard matrix remains open. |
+
+### CCPM acceptance scenarios (#453 §5)
+
+These are product decisions. They do not count toward Microsoft coverage.
+The catalog routes Project settings and clear through `RibbonCCPMSettings` and
+`RibbonCCPMClear`, Report status through `RibbonCCPMBufferStatus`, and View
+network through `RibbonCCPMNetwork`. The first five rows use `CriticalChainServiceTest`.
+
+| Input | Observable result | Test |
+|---|---|---|
+| Empty project and zero-day completed milestone | No chain or edges when empty. Applying retains milestone and 100% completion. | `emptyAndBoundaryTasksProduceTypedSafeBuffers` |
+| Dependencies only, two feeding chains | With the buffer fraction set to 1, the Wednesday and Thursday merges retain separate 8 h and 4 h buffers keyed by successor UID. | `dependencyChainKeepsTwoFeedingBuffersAtTheirOwnMerges` |
+| Shared resource | Preview leaves dates intact. Enabling and applying task-level leveling moves the competing task. | `previewFindsResourceConstraintWithoutMutatingSchedule`, `applyLevelsResourceConflictsOnlyAfterCcpMIsEnabled` |
+| Must Start On and completed work | The fixed task keeps its constraint type, date and start. The completed task keeps its actual finish. | `applyPreservesFixedStartAndCompletedWork` |
+| Progress edit and reanalysis | Current consumption changes while the applied baseline and previous observations remain intact. | `actualFinishEditUpdatesCurrentBufferWithoutChangingBaselineOrHistory` |
+| Gantt overlays | `RibbonToggleCriticalChain` and `RibbonToggleCcpmBuffers` leave task dates intact. | `GanttCcpmBufferTest.switchingTheOverlaysNeverMovesATask` |
+| Apply → MPO → reload → clear | Two Monday tasks share one engineer. One moves to Tuesday. Reopening preserves the applied schedule. Clear removes the baseline and restores both tasks and their assignments, including delays. | `CcpmClearAfterReloadTest.clearRestoresBothTasksAndAssignmentsAfterReload`, `CcpmExistingFileRoundTripTest` |
+
+The restoration contract covers an unedited applied plan. Concurrent edits,
+a separate extension tab, independent Analyze/Refresh commands and Gantt resource
+links remain tracked in the CCPM rows below. Resource buffer calculations in
+`resourceBufferRemainingWorkUsesGreenAmberRedThresholds` do not establish Gantt rendering.
 
 ## MSP command inventory
 
