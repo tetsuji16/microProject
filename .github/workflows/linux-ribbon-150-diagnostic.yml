@@ -1,4 +1,4 @@
-name: Linux ribbon 150% diagnostic
+name: Linux ribbon scale diagnostic
 
 on:
   pull_request:
@@ -16,6 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        mode: [historical-requested-1.5, native-2.0]
         method:
           - narrowRibbonExposesCollapsedCommandsThroughMousePopup
           - highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping
@@ -39,6 +40,7 @@ jobs:
           bash ./gradlew installDist --console=plain
       - name: Repeat physical GUI method ten times
         env:
+          DIAGNOSTIC_MODE: ${{ matrix.mode }}
           METHOD: ${{ matrix.method }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: bash
@@ -49,8 +51,15 @@ jobs:
             narrowRibbonExposesCollapsedCommandsThroughMousePopup|highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping) ;;
             *) exit 2 ;;
           esac
+          case "$DIAGNOSTIC_MODE" in
+            historical-requested-1.5)
+              export REQUESTED_SCALE=1.5 XVFB_SCREEN=1920x1080x24 GUI_LEGACY_REQUESTED_SCALE_DIAGNOSTIC=true ;;
+            native-2.0)
+              export REQUESTED_SCALE=2.0 XVFB_SCREEN=2560x1440x24 GUI_LEGACY_REQUESTED_SCALE_DIAGNOSTIC=false ;;
+            *) exit 2 ;;
+          esac
           export ROOT="$PWD"
-          evidence="$ROOT/linux-ribbon-150/$METHOD"
+          evidence="$ROOT/linux-ribbon-150/$DIAGNOSTIC_MODE/$METHOD"
           mkdir -p "$evidence"
           { git rev-parse HEAD; java -version; openbox --version; uname -a; } >"$evidence/provenance.txt" 2>&1
           failures=0
@@ -61,7 +70,7 @@ jobs:
             rm -f "$ROOT/modules/microproject_ui/build/test-results/guiTest/"*.xml
             rc=0
             # A fresh virtual desktop and WM for each attempt; readiness is an observed WM property.
-            timeout --signal=TERM --kill-after=10s 360s xvfb-run -a -s '-screen 0 1920x1080x24 -dpi 96 -nolisten tcp' bash -euo pipefail -c '
+            timeout --signal=TERM --kill-after=10s 360s xvfb-run -a -s "-screen 0 $XVFB_SCREEN -dpi 96 -nolisten tcp" bash -euo pipefail -c '
               openbox >"$ATTEMPT/openbox.log" 2>&1 &
               wm=$!
               trap "kill $wm 2>/dev/null || true" EXIT
@@ -73,7 +82,9 @@ jobs:
               kill -0 "$wm"
               xprop -root _NET_SUPPORTING_WM_CHECK | tee "$ATTEMPT/wm.txt" | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"
               xdpyinfo >"$ATTEMPT/display.txt"
-              bash ./gradlew :microproject_ui:guiTest --no-daemon --max-workers=1 --console=plain -PguiTestLocale=ja -PguiTestUiScale=1.5 -PguiTestSuite=full -PguiTestFocusedRibbonMatrix=true "-PguiTestArtifactsDir=$ATTEMPT/artifacts" --tests "com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.$METHOD"
+              focused=()
+              if [ "$DIAGNOSTIC_MODE" = native-2.0 ]; then focused=(-PguiTestFocusedRibbonMatrix=true); fi
+              bash ./gradlew :microproject_ui:guiTest --no-daemon --max-workers=1 --console=plain -PguiTestLocale=ja "-PguiTestUiScale=$REQUESTED_SCALE" -PguiTestSuite=full "${focused[@]}" "-PguiTestArtifactsDir=$ATTEMPT/artifacts" --tests "com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.$METHOD"
               kill -0 "$wm"
             ' >"$ATTEMPT/gradle.log" 2>&1 || rc=$?
             mkdir -p "$ATTEMPT/junit"
@@ -96,12 +107,12 @@ jobs:
           PY
             then failures=$((failures+1)); break; fi
           done
-          printf '%s: %s failed in %s/10 attempts\n' "$METHOD" "$failures" "$completed" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s / %s: %s failed in %s/10 attempts\n' "$DIAGNOSTIC_MODE" "$METHOD" "$failures" "$completed" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$failures" = 0 && test "$completed" = 10
       - name: Upload every attempt, successful and failed
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: linux-ribbon-150-${{ matrix.method }}-${{ github.run_id }}
+          name: linux-ribbon-${{ matrix.mode }}-${{ matrix.method }}-${{ github.run_id }}
           path: linux-ribbon-150/
           if-no-files-found: error
