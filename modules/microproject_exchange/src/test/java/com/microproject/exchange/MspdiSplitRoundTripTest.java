@@ -180,7 +180,8 @@ class MspdiSplitRoundTripTest {
 		for (int i = 0; i < 2; i++) {
 			Element xml = (Element) standalone.item(i);
 			Element nativeRow = (Element) embedded.item(i);
-			assertEquals(field(nativeRow, "Finish"), field(xml, "Finish"));
+			assertEquals(((Assignment) List.copyOf(task(source).getAssignments()).get(i)).getEnd(),
+				MspdiProjectBoundary.parseWallTime(field(xml, "Finish")));
 			assertEquals(nativeRow.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength(),
 				xml.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
 		}
@@ -211,8 +212,12 @@ class MspdiSplitRoundTripTest {
 		assertTrue(task.getActualWork(null) > 0L);
 		Element standalone = assignmentElement(export(source));
 		Element embedded = assignmentElement(MpoSidecarJson.serializeProjectXml(source));
-		for (String field : List.of("ResourceUID", "WorkContour", "Start", "Finish", "Work", "ActualWork", "RemainingWork"))
+		for (String field : List.of("ResourceUID", "WorkContour", "Start", "Work", "ActualWork", "RemainingWork"))
 			assertEquals(field(embedded, field), field(standalone, field), "existing assignment " + field);
+		assertEquals(task.getEnd(), MspdiProjectBoundary.parseWallTime(field(standalone, "Finish")),
+			"a split assignment ends with its last work");
+		assertTrue(MspdiProjectBoundary.parseWallTime(field(embedded, "Finish")) < task.getEnd(),
+			"the native file keeps the gaps with the task only");
 		assertEquals(embedded.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength(),
 			standalone.getElementsByTagNameNS(MSPDI, "TimephasedData").getLength());
 	}
