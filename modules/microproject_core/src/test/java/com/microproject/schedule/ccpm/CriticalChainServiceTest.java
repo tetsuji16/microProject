@@ -31,6 +31,7 @@ import com.microproject.model.calendar.WorkDay;
 import com.microproject.model.calendar.WorkingCalendar;
 import com.microproject.model.calendar.WorkingHours;
 import com.microproject.model.resource.ResourceLevelingService;
+import com.microproject.schedule.ConstraintType;
 import com.microproject.model.dependency.DependencyService;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourceImpl;
@@ -989,6 +990,51 @@ class CriticalChainServiceTest {
 
 		assertEquals(type == ResourceType.WORK ? List.of(first.getUniqueId()) : List.of(),
 			predecessorsInPreview(fixture, second));
+	}
+
+	/** A split assignment occupies its resource only before and after the gap (#3352, #3366). */
+	@ParameterizedTest
+	@ValueSource(strings = { "2030-06-04", "2030-06-05" })
+	void splitAssignmentConstrainsOnlyWorkOutsideItsGap(String day) {
+		Fixture fixture = fixture();
+		NormalTask split = datedTask(fixture, "2030-06-03", "A");
+		split.setDuration(16L * HOUR);
+		AssignmentService.getInstance().newAssignment(split, fixture.resource(), 1D, 0L, this);
+		NormalTask other = datedTask(fixture, "2030-06-03", "B");
+		AssignmentService.getInstance().newAssignment(other, fixture.resource(), 1D, 0L, this);
+		split.split(this, projectTime("2030-06-04", "08:00"), projectTime("2030-06-05", "08:00"));
+		other.setScheduleConstraintAndUpdate(ConstraintType.Kind.SNET, projectTime(day, "08:00"));
+		fixture.project().recalculate();
+		assertEquals(projectTime("2030-06-05", "17:00"), split.getEnd());
+		assertEquals(projectTime(day, "08:00"), other.getStart());
+
+		assertEquals(day.equals("2030-06-04") ? List.of() : List.of(split.getUniqueId()),
+			predecessorsInPreview(fixture, other));
+	}
+
+	/** Applying and analyzing in the background keep the task dependencies and agree with each other (#3352). */
+	@Test
+	void applyKeepsTaskDependenciesAndBackgroundAnalysisMatches() throws Exception {
+		Fixture fixture = fixture();
+		NormalTask first = datedTask(fixture, "2030-06-03", "A");
+		NormalTask second = datedTask(fixture, "2030-06-03", "B");
+		NormalTask third = datedTask(fixture, "2030-06-03", "C");
+		AssignmentService.getInstance().newAssignment(first, fixture.resource(), 1D, 0L, this);
+		AssignmentService.getInstance().newAssignment(second, fixture.resource(), 1D, 0L, this);
+		var dependency = DependencyService.getInstance().newDependency(second, third, DependencyType.FS, 0L, this);
+		fixture.project().recalculate();
+		assertEquals(List.of(first.getUniqueId()), predecessorsInPreview(fixture, second), "A and B overlap");
+
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+
+		assertEquals(List.of(dependency), List.copyOf(third.getPredecessorList()));
+		assertEquals(List.of(), List.copyOf(second.getPredecessorList()), "resource constraints are not dependencies");
+		var expected = service.analysis(fixture.project());
+		var pending = service.prepareAnalysis(fixture.project());
+		var actual = service.finishAnalysis(pending, pending.work().compute());
+		assertEquals(expected.resourcePredecessors(), actual.resourcePredecessors());
+		assertEquals(expected.graphEdges(), actual.graphEdges());
+		assertEquals(expected.criticalTaskIds(), actual.criticalTaskIds());
 	}
 
 	private static List<Long> predecessorsInPreview(Fixture fixture, NormalTask task) {
