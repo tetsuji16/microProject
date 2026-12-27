@@ -7,21 +7,30 @@ package com.microproject.ui.frame;
 import static com.microproject.ui.menu.MenuActionConstants.ACTION_TASK_FORM;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.Component;
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.text.JTextComponent;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.microproject.i18n.Messages;
 import com.microproject.job.JobQueue;
@@ -40,17 +49,27 @@ import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
 
-/** Issue #3516: closing a document or quitting asks about input that the Task Form has not confirmed. */
+/** Closing a document or quitting asks about input that the Task Form (#3516) or the information pane (#3524) holds. */
 class TaskFormDocumentCloseTest {
+	private static final int PANE_APPLY = 0;
+	private static final int PANE_DISCARD = 1;
+	private static final int PANE_CANCEL = 2;
+
 	private static final class AskingManager extends GraphicManager {
 		boolean discard;
 		TaskFormView refused;
 		final List<TaskFormView> asked = new ArrayList<>();
+		int paneChoice = PANE_CANCEL;
+		int paneAsked;
 		int terminations;
 		AskingManager(JPanel host) { super(host); }
 		@Override boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
 			asked.add(form);
 			return discard && form != refused;
+		}
+		@Override int chooseInformationDraft(Component owner) {
+			paneAsked++;
+			return paneChoice;
 		}
 		@Override void finalizeRecoveryForExit() { }
 		@Override void terminateProcess() { terminations++; }
@@ -60,10 +79,15 @@ class TaskFormDocumentCloseTest {
 		final List<Object> questions = new CopyOnWriteArrayList<>();
 		final List<Object> warnings = new CopyOnWriteArrayList<>();
 		volatile int answer = Alert.CANCEL_OPTION;
+		/** Answers for the next questions; after them {@link #answer} counts again. */
+		final Deque<Integer> nextAnswers = new ArrayDeque<>();
 		@Override public void warn(Object message, Object parent) { warnings.add(message); }
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
-		@Override public int confirm(Object message) { questions.add(message); return answer; }
+		@Override public int confirm(Object message) {
+			questions.add(message);
+			return nextAnswers.isEmpty() ? answer : nextAnswers.removeFirst();
+		}
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warnWithOnceOption(Object message, String preference, Object parent) { }
 	}
@@ -102,13 +126,8 @@ class TaskFormDocumentCloseTest {
 				var form = openForm(fx.frame);
 				var name = nameField(form);
 				name.setText("Draft");
-				Map<String, Runnable> routes = new LinkedHashMap<>();
-				routes.put("File > Close", () -> manager.closeProject(fx.project));
-				routes.put("window close button", () -> manager.closeDocumentWindow(fx.frame));
-				routes.put("quit", () -> assertFalse(
-					manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null)));
 				int asked = 0;
-				for (var route : routes.entrySet()) {
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
 					route.getValue().run();
 					String message = route.getKey();
 					assertEquals(++asked, manager.asked.size(), "one question for " + message);
@@ -123,6 +142,128 @@ class TaskFormDocumentCloseTest {
 				assertFalse(fx.undo.canUndo());
 			});
 			assertEquals(0, manager.terminations);
+		}
+	}
+
+	private static Map<String, Runnable> refusedClosingRoutes(HeadlessDocumentFixture fx) {
+		Map<String, Runnable> routes = new LinkedHashMap<>();
+		routes.put("File > Close", () -> fx.manager.closeProject(fx.project));
+		routes.put("window close button", () -> fx.manager.closeDocumentWindow(fx.frame));
+		routes.put("quit", () -> assertFalse(
+			fx.manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null)));
+		return routes;
+	}
+
+	/** Issue #3524: "Discard" takes effect only when no later answer keeps the document open. */
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutTheFormOnEveryClosingRoute() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_DISCARD;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				int asked = 0;
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
+					route.getValue().run();
+					String message = route.getKey();
+					assertEquals(++asked, manager.paneAsked, "one question about the pane for " + message);
+					assertEquals(asked, manager.asked.size(), "one question about the form for " + message);
+					assertSame(fx.frame, manager.getFrameForProject(fx.project), message);
+					assertEquals("Pane draft", pane.getText(), message);
+					assertTrue(fx.frame.hasInformationDraft(), message);
+					assertEquals("Form draft", nameField(form).getText(), message);
+					assertEquals("Before", fx.task(0).getName(), message);
+				}
+				assertEquals(List.of(), alerts.questions, "a refused close must not go on to the save prompt");
+				assertFalse(fx.undo.canUndo());
+
+				manager.discard = true;
+				manager.closeProject(fx.project);
+				assertEquals(asked + 1, manager.paneAsked);
+				assertEquals(asked + 1, manager.asked.size());
+			});
+			awaitClosed(fx);
+			assertEquals("Before", fx.task(0).getName(), "discarded input must not reach the task");
+		}
+	}
+
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutAnotherDocumentWhenQuitting() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var frames = new DocumentFrame[1];
+			HeadlessDocumentFixture.onEdt(() -> frames[0] = manager.addProjectFrame(project("Second")));
+			HeadlessDocumentFixture.onEdt(() -> {
+				var second = frames[0];
+				second.activateGanttView();
+				second.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				var form = openForm(second);
+				nameField(form).setText("Form draft");
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_DISCARD;
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				assertEquals(1, manager.paneAsked);
+				assertEquals(List.of(form), manager.asked);
+				assertEquals("Pane draft", pane.getText());
+				assertTrue(fx.frame.hasInformationDraft());
+				assertEquals("Form draft", nameField(form).getText());
+
+				manager.discard = true;
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null);
+				assertEquals(2, manager.paneAsked);
+				assertEquals(2, manager.asked.size());
+			});
+			await(() -> manager.terminations == 1, "the accepted quit");
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	/** A document that another one of its name would replace closes too, so the same questions protect it. */
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutTheFormWhenAnotherDocumentReplacesIt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_DISCARD;
+			alerts.answer = Alert.YES_OPTION;
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				assertFalse(ProjectFactory.getInstance().addProject(project("Plan"), false, true));
+				assertEquals(1, manager.paneAsked);
+				assertEquals(List.of(form), manager.asked);
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Pane draft", pane.getText());
+				assertEquals("Form draft", nameField(form).getText());
+			});
+		}
+	}
+
+	/** "Apply" is no part of the close: it writes at once, and Undo takes it back. */
+	@Test
+	void applyingThePaneInputStaysWhenTheFormKeepsTheDocumentOpen() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_APPLY;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				openPane(fx.frame).setText("Pane draft");
+				manager.closeProject(fx.project);
+				assertEquals(1, manager.asked.size());
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Pane draft", fx.task(0).getName());
+				assertFalse(fx.frame.hasInformationDraft());
+				assertTrue(fx.undo.canUndo());
+			});
 		}
 	}
 
@@ -241,6 +382,156 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
+	private enum LateInput { TASK_FORM, INFORMATION_PANE, CELL }
+
+	/** Issue #3528: until the replaced document closes, its window still takes input. That input must not go with it. */
+	@ParameterizedTest
+	@EnumSource(LateInput.class)
+	void inputTypedAfterAgreeingToAReplacementKeepsBothDocuments(LateInput where) throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var factory = ProjectFactory.getInstance();
+			alerts.answer = Alert.YES_OPTION;
+			var opened = new Project[1];
+			var input = new JTextComponent[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				if (where == LateInput.TASK_FORM) input[0] = nameField(openForm(fx.frame));
+				if (where == LateInput.INFORMATION_PANE) input[0] = openPane(fx.frame);
+				opened[0] = project("Plan");
+				assertTrue(factory.addProject(opened[0], false, true));
+				if (where == LateInput.CELL) input[0] = editNameCell(fx.frame);
+				input[0].setText("Late");
+			});
+			await(() -> !manager.getJobQueue().hasExecutingJobs(), "the close job");
+			await(() -> alerts.warnings.equals(List.of(Messages.getString("Message.closeDocumentChangedWhileWaiting"))),
+				"the reason for staying open");
+			await(() -> !factory.hasPendingClose(fx.project), "the document to be usable again");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertOpen(manager, fx.project, opened[0]);
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Late", input[0].getText());
+				assertEquals(where != LateInput.CELL, fx.frame.hasDraft());
+				assertEquals(where == LateInput.CELL, fx.frame.getTopSpreadSheet().isEditing());
+				assertEquals("Before", fx.task(0).getName());
+				assertEquals(0, manager.asked.size() + manager.paneAsked, "nothing was typed when the user agreed");
+
+				manager.discard = true;
+				manager.paneChoice = PANE_DISCARD;
+				if (where == LateInput.CELL) fx.frame.getTopSpreadSheet().getCellEditor().cancelCellEditing();
+				manager.closeProject(fx.project);
+			});
+			awaitClosed(fx);
+			HeadlessDocumentFixture.onEdt(() -> assertOpen(manager, opened[0]));
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	/** A file can be dropped while a cell is open. Its input is confirmed first, so "Yes" still replaces the document. */
+	@Test
+	void aCellOpenWhenTheUserAgreesIsConfirmedBeforeTheSavePrompt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var opened = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				editNameCell(fx.frame).setText("Typed");
+				opened[0] = project("Plan");
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.NO_OPTION));
+				assertTrue(ProjectFactory.getInstance().addProject(opened[0], false, true));
+				assertEquals("Typed", fx.task(0).getName());
+				assertEquals(2, alerts.questions.size(), "the confirmed input is an unsaved change");
+			});
+			awaitClosed(fx);
+			HeadlessDocumentFixture.onEdt(() -> assertOpen(manager, opened[0]));
+			assertEquals(List.of(), alerts.warnings);
+		}
+	}
+
+	/** File > New shows the window of the new project at once, so the project may not wait for the close to succeed. */
+	@Test
+	void aNewProjectStaysRegisteredWhenLateInputKeepsTheDocumentOfItsName() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			alerts.answer = Alert.YES_OPTION;
+			var created = new Project[1];
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var name = nameField(openForm(fx.frame));
+				var newPlan = new CreateOptions();
+				newPlan.setName("Plan");
+				created[0] = ProjectFactory.getInstance().createProject(newPlan);
+				assertNotNull(created[0]);
+				manager.registerNewProjectFrame(created[0]);
+				name.setText("Late");
+			});
+			await(() -> !manager.getJobQueue().hasExecutingJobs(), "the close and the registration");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertOpen(manager, fx.project, created[0]);
+				assertEquals("Late", nameField((TaskFormView) fx.frame.getActiveBottomView()).getText());
+			});
+		}
+	}
+
+	private static JTextComponent editNameCell(DocumentFrame frame) {
+		var sheet = frame.getTopSpreadSheet();
+		for (int column = 0; column < sheet.getColumnCount(); column++) {
+			if (!sheet.isNameFieldColumn(column)) continue;
+			assertTrue(sheet.editCellAt(0, column));
+			return UiComponentWalker.flatten(sheet.getEditorComponent()).stream().filter(JTextComponent.class::isInstance)
+				.map(JTextComponent.class::cast).findFirst().orElseThrow();
+		}
+		throw new AssertionError("The sheet has no name column");
+	}
+
+	/** Issue #3525: "Cancel" at the save prompt of the open document calls the whole replacement off. */
+	@Test
+	void cancellingTheSavePromptOfTheOpenDocumentDoesNotOpenAnotherOneOfItsName() throws Exception {
+		try (var fx = openDocument()) {
+			var factory = ProjectFactory.getInstance();
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.task(0).setName("Unsaved");
+				fx.project.setGroupDirty(true);
+				var newPlan = new CreateOptions();
+				newPlan.setName("Plan");
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION));
+				assertNull(factory.createProject(newPlan), "a new project of that name must not appear");
+				assertEquals(2, alerts.questions.size(), "the replacement and the unsaved changes");
+
+				Project opened = project("Plan");
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION));
+				assertFalse(factory.addProject(opened, false, true), "an opened file must not appear either");
+				assertEquals(4, alerts.questions.size());
+			});
+			await(() -> !fx.manager.getJobQueue().hasExecutingJobs(), "queued work");
+			HeadlessDocumentFixture.onEdt(() -> {
+				assertOpen(fx.manager, fx.project);
+				assertFalse(factory.hasPendingClose(fx.project));
+				assertTrue(fx.project.needsSaving());
+				assertEquals("Unsaved", fx.task(0).getName());
+
+				assertTrue(factory.addProject(project("Another plan"), false, true), "other files still open");
+			});
+			assertEquals(List.of(), alerts.warnings);
+		}
+	}
+
+	/** The portfolio and the windows hold exactly these documents. Projects compare by name, so this compares identities. */
+	private static void assertOpen(GraphicManager manager, Project... expected) {
+		Set<Project> projects = Collections.newSetFromMap(new IdentityHashMap<>());
+		projects.addAll(List.of(expected));
+		Set<Project> registered = Collections.newSetFromMap(new IdentityHashMap<>());
+		ProjectFactory.getInstance().getPortfolio().forProjects(registered::add);
+		Set<Project> shown = Collections.newSetFromMap(new IdentityHashMap<>());
+		manager.getOpenDocumentFrames().forEach(frame -> shown.add(frame.getProject()));
+		assertEquals(projects, registered, "registered documents");
+		assertEquals(projects, shown, "document windows");
+	}
+
 	private static Project project(String name) {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);
@@ -355,6 +646,14 @@ class TaskFormDocumentCloseTest {
 		assertEquals("Before", nameField(form).getText());
 		assertTrue(nameField(form).isEnabled());
 		return form;
+	}
+
+	private static JTextField openPane(DocumentFrame frame) {
+		frame.toggleInformationPane();
+		var name = UiComponentWalker.flatten(frame).stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
+			.filter(field -> "informationPane.name".equals(field.getName())).findFirst().orElseThrow();
+		assertEquals("Before", name.getText());
+		return name;
 	}
 
 	private static JTextField nameField(TaskFormView form) {
