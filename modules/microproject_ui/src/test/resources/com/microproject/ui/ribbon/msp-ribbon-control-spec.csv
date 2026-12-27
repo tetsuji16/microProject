@@ -39,7 +39,7 @@ RibbonNotes,TaskNotes,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibb
 RibbonAddToTimeline,TaskAddToTimeline,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,Pressed when every selected task is on the timeline,AT,規則による割り当て
 RibbonTaskDetails,TaskDetailsDisplay,TOGGLE_BUTTON,TOGGLE_STATE,DOCUMENTED,TaskRibbonTask/TaskPropertiesRibbonBand,,TD,規則による割り当て
 RibbonAssignmentInformation,AssignmentInformation,BUTTON,DIALOG,BASELINE,TaskUsageFormatRibbonTask/AssignmentInformationRibbonBand,microProject extension; opens Assignment Information for selected assignment,,
-RibbonCustomFields,CustomFieldDialog,BUTTON,DIALOG,DOCUMENTED,ProjectRibbonTask/ProjectInfoRibbonBand,,FI,製品固有mnemonic（ネイティブ完全一致未確認）
+RibbonCustomFields,CustomFieldDialog,BUTTON,DIALOG,DOCUMENTED,ProjectRibbonTask/ProjectInfoRibbonBand,,FI,規則による割り当て
 RibbonMarkOnTrack,UpdateAsScheduledMenu,SPLIT_BUTTON,COMMAND,DOCUMENTED,TaskRibbonTask/TaskTrackingRibbonBand,Mark on Track / Update Tasks,MT,規則による割り当て
 RibbonUpdateTasks,TasksUpdate,BUTTON,DIALOG,DOCUMENTED,TaskRibbonTask/TaskTrackingRibbonBand,,UT,規則による割り当て
 RibbonLink,TasksLink,BUTTON,COMMAND,DOCUMENTED,TaskRibbonTask/TaskTrackingRibbonBand,,LK,規則による割り当て

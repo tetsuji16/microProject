@@ -33,6 +33,8 @@ import java.util.prefs.Preferences;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JOptionPane;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
@@ -59,7 +61,11 @@ import com.microproject.options.EditOption;
 import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.session.SessionFactory;
+import com.microproject.ui.dialog.InformationDialog;
 import com.microproject.ui.dialog.PreferencesDialogBox;
+import com.microproject.ui.dialog.ProjectInformationDialog;
+import com.microproject.ui.dialog.ResourceInformationDialog;
+import com.microproject.ui.dialog.TaskInformationDialog;
 import com.microproject.ui.dialog.UsabilityStrings;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
@@ -439,6 +445,143 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals(List.of(), alerts.errors);
 	}
 
+	/**
+	 * Issue #3540: the information dialogs stay open beside the document window, but they belong to the screen that a
+	 * language change throws away. Input that is not confirmed is never lost without a question.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {"apply", "discard", "cancel", "close"})
+	void inputInAnOpenInformationDialogIsAskedAboutBeforeALanguageChange(String answer, @TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 893600L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		typeName(robot, dialog, "First task", "Typed");
+		assertEquals("First task", onEdt(() -> firstTask(project).getName()), "the input is not confirmed yet");
+
+		GraphicManager old = onEdt(window::getGraphicManager);
+		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "Japan");
+		TestAwait.awaitTrue(() -> onEdt(() -> question(dialog) != null), Duration.ofSeconds(10), "the question about the input");
+		JDialog question = onEdt(() -> question(dialog));
+		assertEquals(Messages.getString("InformationDialog.RebuildDraft"), onEdt(() -> descendants(question).stream()
+			.filter(JOptionPane.class::isInstance).map(pane -> ((JOptionPane) pane).getMessage()).findFirst().orElseThrow()));
+		assertSame(old, onEdt(window::getGraphicManager), "nothing may change before the answer");
+		assertEquals("en_US", preference.get("locale", "missing"));
+		if ("close".equals(answer)) {
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+		} else {
+			click(robot, screenBounds(buttonOf(question, InformationPane.text(answer))));
+		}
+
+		if ("cancel".equals(answer) || "close".equals(answer)) {
+			TestAwait.awaitTrue(() -> onEdt(() -> question(dialog) == null), Duration.ofSeconds(10), "the question to close");
+			robot.waitForIdle();
+			assertAll("after going back",
+				() -> assertSame(old, onEdt(window::getGraphicManager)),
+				() -> assertTrue(onEdt(preferences::isShowing), "the settings stay open"),
+				() -> assertTrue(onEdt(dialog::isShowing), "the dialog stays open"),
+				() -> assertEquals("Typed", onEdt(() -> nameField(dialog, "Typed").getText())),
+				() -> assertEquals("en_US", preference.get("locale", "missing"), "the language stays"));
+			SwingUtilities.invokeAndWait(preferences::dispose);
+			click(robot, screenBounds(buttonOf(dialog, Messages.getString("ButtonText.Cancel"))));
+			TestAwait.awaitTrue(() -> onEdt(() -> !dialog.isShowing()), Duration.ofSeconds(10), "Cancel to close the dialog");
+			assertEquals("First task", onEdt(() -> firstTask(project).getName()), "the question must not confirm the input");
+			assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+			return;
+		}
+		awaitRebuild(old);
+		awaitOpen(file);
+		assertEquals("ja_JP", preference.get("locale", "missing"));
+		assertEquals("apply".equals(answer) ? "Typed" : "First task", onEdt(() -> firstTask(project).getName()));
+		assertEquals("apply".equals(answer), onEdt(() -> project.getUndoController().canUndo()), "only applied input is an edit");
+		assertEquals(List.of(), onEdt(MpoLocaleRebuildGuiAcceptanceTest::informationDialogs), "a dialog of the old language is left");
+		assertEquals(List.of(), alerts.errors);
+
+		// The dialog of the new screen edits the task, and it is the only one.
+		TaskInformationDialog next = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		assertNotSame(dialog, next);
+		assertTrue(onEdt(next::getTitle).startsWith(Messages.getString("TaskInformationDialog.TaskInformation")), next.getTitle());
+		typeName(robot, next, onEdt(() -> firstTask(project).getName()), "Again");
+		click(robot, screenBounds(buttonOf(next, Messages.getString("ButtonText.OK"))));
+		TestAwait.awaitTrue(() -> onEdt(() -> !next.isShowing()), Duration.ofSeconds(10), "OK to close the new dialog");
+		assertEquals("Again", onEdt(() -> firstTask(project).getName()));
+	}
+
+	/** A dialog without input closes without a question, whichever of the three it is. */
+	@Test
+	void informationDialogsWithoutInputCloseOnALanguageChange(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		Project source = newProject("First", 893700L);
+		source.getResourcePool().createScriptedResource().setName("First resource");
+		write(source, file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		openInformation(ProjectInformationDialog.class, () -> window.getGraphicManager().doProjectInformationDialog());
+		SwingUtilities.invokeAndWait(() -> {
+			DocumentFrame frame = window.getGraphicManager().getFrameForProject(project);
+			frame.activateView(MenuActionConstants.ACTION_RESOURCES);
+			frame.getActiveSpreadSheet().changeSelection(0, 1, false, false);
+		});
+		openInformation(ResourceInformationDialog.class, () -> window.getGraphicManager().doInformationDialog(false));
+		assertEquals(3, onEdt(() -> informationDialogs().size()));
+
+		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
+		assertNoQuestion();
+		assertEquals(List.of(), onEdt(MpoLocaleRebuildGuiAcceptanceTest::informationDialogs));
+		assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+		assertEquals(List.of(), alerts.errors);
+	}
+
+	private static <T extends InformationDialog> T openInformation(Class<T> type, Runnable open) throws Exception {
+		SwingUtilities.invokeAndWait(open);
+		TestAwait.awaitTrue(() -> onEdt(() -> informationDialogs().stream().anyMatch(type::isInstance)),
+			Duration.ofSeconds(10), type.getSimpleName() + " to open");
+		return onEdt(() -> type.cast(informationDialogs().stream().filter(type::isInstance).findFirst().orElseThrow()));
+	}
+
+	private static List<InformationDialog> informationDialogs() {
+		return java.util.Arrays.stream(Window.getWindows()).filter(InformationDialog.class::isInstance)
+			.map(InformationDialog.class::cast).filter(Window::isShowing).toList();
+	}
+
+	private static JTextField nameField(Component dialog, String text) {
+		return descendants(dialog).stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
+			.filter(field -> field.isShowing() && field.isEditable() && text.equals(field.getText())).findFirst().orElseThrow();
+	}
+
+	private static void typeName(Robot robot, Component dialog, String before, String text) throws Exception {
+		JTextField field = onEdt(() -> nameField(dialog, before));
+		click(robot, screenBounds(field));
+		TestAwait.awaitTrue(() -> onEdt(field::isFocusOwner), Duration.ofSeconds(10), "the name field to take the focus");
+		SwingUtilities.invokeAndWait(() -> {
+			field.selectAll();
+			field.replaceSelection(text);
+		});
+	}
+
+	/** The question that belongs to {@code dialog}, as long as it shows. */
+	private static JDialog question(Window dialog) {
+		for (Window owned : dialog.getOwnedWindows())
+			if (owned instanceof JDialog question && question.isShowing() && question.isModal()) return question;
+		return null;
+	}
+
+	private static JButton buttonOf(Component root, String text) {
+		return onEdt(() -> descendants(root).stream().filter(JButton.class::isInstance).map(JButton.class::cast)
+			.filter(button -> button.isShowing() && text.equals(button.getText())).findFirst().orElseThrow());
+	}
+
 	/** The window of {@code project} holds the desktop focus, and nothing moves it for a while. */
 	private void awaitFrontDocument(Robot robot, Project project) throws Exception {
 		long[] since = { System.nanoTime() };
@@ -591,6 +734,17 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 
 	private void changeLanguage(Robot robot, String language, String country, String code, Path... docs) throws Exception {
 		GraphicManager old = onEdt(window::getGraphicManager);
+		applyLanguage(robot, old, language, country);
+		awaitRebuild(old);
+		awaitOpen(docs);
+		assertEquals(code, preference.get("locale", "missing"));
+		assertEquals(language == null ? desktopStartLocale.getLanguage() : language,
+			Locale.getDefault().getLanguage());
+		assertSame(window, onEdt(() -> window.getGraphicManager().getContainer()));
+	}
+
+	/** Opens the language settings, selects a language and presses Apply. */
+	private PreferencesDialogBox applyLanguage(Robot robot, GraphicManager old, String language, String country) throws Exception {
 		String applyText = UsabilityStrings.text("preferences.apply");
 		SwingUtilities.invokeLater(() -> new ApplicationCommandActions(old).new LocaleAction()
 			.actionPerformed(new ActionEvent(window, ActionEvent.ACTION_PERFORMED, "RibbonLocale")));
@@ -604,15 +758,14 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 				.filter(button -> button.isShowing() && applyText.equals(button.getText())).findFirst().orElseThrow();
 		});
 		click(robot, screenBounds(apply));
+		return dialog;
+	}
+
+	private void awaitRebuild(GraphicManager old) throws Exception {
 		TestAwait.awaitTrue(() -> onEdt(() -> window.getGraphicManager() != old
 				&& window.getGraphicManager().getFrameManager() != null
 				&& GraphicManager.getLastWorkspace() == null),
 			Duration.ofSeconds(25), "actual Preferences Apply to rebuild through StartupFactory");
-		awaitOpen(docs);
-		assertEquals(code, preference.get("locale", "missing"));
-		assertEquals(language == null ? desktopStartLocale.getLanguage() : language,
-			Locale.getDefault().getLanguage());
-		assertSame(window, onEdt(() -> window.getGraphicManager().getContainer()));
 	}
 
 	private static PreferencesDialogBox showingPreferences() {
