@@ -623,11 +623,13 @@ class MpoFileImporterTest {
 		assertEquals(targetStart, findByName(again, "Target").getStart());
 	}
 
-	/** Issue #3530: a blank row below a linked task does not take the UID of the external predecessor. */
+	/** Issue #3530: a blank row below a linked task does not take the UID of the external predecessor, and
+	 * a task of this project may have the UID that the predecessor has in the other project. */
 	@org.junit.jupiter.params.ParameterizedTest
-	@org.junit.jupiter.params.provider.ValueSource(strings = { "standalone", "master", "pool file" })
-	void externalPredecessorsKeepTheirLinksNextToABlankRow(String scope, @org.junit.jupiter.api.io.TempDir Path temporary)
-			throws Exception {
+	@org.junit.jupiter.params.provider.CsvSource({ "standalone, true", "master, true", "pool file, true",
+		"standalone, false", "master, false", "pool file, false" })
+	void externalPredecessorsKeepTheirLinksWhenUidsCompete(String scope, boolean sameUid,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
 		Path dir = temporary.toRealPath();
 		Project host = "standalone".equals(scope) ? externalHost() : linkedHost(scope, dir);
 		NormalTask after = (NormalTask) host.createLocalTaskNode(null).getImpl();
@@ -636,10 +638,10 @@ class MpoFileImporterTest {
 		var root = model.getHierarchy().getRoot();
 		model.add((com.microproject.node.Node) root, NodeFactory.getInstance().createVoidNode(),
 			model.getIndexOfChild(root, model.search(after)), com.microproject.node.model.NodeModel.SILENT);
-		// With UIDs from 1 on, the next free one is the same for the external predecessor and for the blank row.
 		assignPositiveUniqueIds(host);
+		long foreignUid = sameUid ? 1L : taskCount(host) + 1L;
 		Project peer = externalPeer(dir.resolve("peer.mpo"));
-		firstTask(peer).setUniqueId(1);
+		firstTask(peer).setUniqueId(foreignUid);
 		linkToPeer(peer, host);
 		saveExternalModel(host, dir.resolve("first.mpo"));
 		assertTrue(new String(readEntries(Files.readAllBytes(dir.resolve("first.mpo"))).get(MpoFileImporter.PROJECT_ENTRY),
@@ -651,7 +653,7 @@ class MpoFileImporterTest {
 		Project second = externalPeer(dir.resolve("second.mpo"));
 		second.setUniqueId(322);
 		firstTask(second).setProjectId(322);
-		firstTask(second).setUniqueId(1);
+		firstTask(second).setUniqueId(foreignUid);
 		linkToPeer(second, reopened);
 		saveExternalModel(reopened, dir.resolve("both.mpo"));
 		Project both = load(dir.resolve("both.mpo").toFile());
