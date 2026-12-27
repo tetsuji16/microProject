@@ -247,7 +247,7 @@ public class MSPDISerializer {
     	taskLinker.setParent(project);
     	taskLinker.setTransformedParent(projectFile);
 		taskLinker.setArgs(new Object[] {resourceMap, nativeMpoSnapshot,
-			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forSave(project) : null});
+			nativeMpoSnapshot ? com.microproject.exchange.MpoExternalPredecessors.forStandalone(project) : null});
     	taskLinker.init();
     	taskLinker.addTransformedObjects();
 		taskLinker.addOutline(project.getTaskOutlineRoot());
