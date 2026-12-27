@@ -324,7 +324,7 @@ public class MSPDISerializer {
 		int freeId=nextMpxTaskIdentifier(projectFile,false), freeUniqueId=nextMpxTaskIdentifier(projectFile,true);
 		// Follow the UID in the other project if it is higher, so that a new task here seldom moves this one.
 		long ownUniqueId=task.getUniqueId();
-		if (ownUniqueId>=freeUniqueId && ownUniqueId<Integer.MAX_VALUE) freeUniqueId=(int)ownUniqueId+1;
+		if (freeUniqueId>0 && ownUniqueId>=freeUniqueId && ownUniqueId<Integer.MAX_VALUE) freeUniqueId=(int)ownUniqueId+1;
 		taskData=projectFile.addTask();
 		MPXConverter.toMPXExternalTask((NormalTask)task,taskData,freeId,freeUniqueId);
 		taskData.setOutlineLevel(Integer.valueOf(1));
