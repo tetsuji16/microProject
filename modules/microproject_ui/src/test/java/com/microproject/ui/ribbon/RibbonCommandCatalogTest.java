@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.ListResourceBundle;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,6 +50,12 @@ class RibbonCommandCatalogTest {
 	void standardRibbonMatchesTheExplicitCatalogInEnglishAndJapanese() {
 		assertDoesNotThrow(() -> validate(Locale.ROOT));
 		assertDoesNotThrow(() -> validate(Locale.JAPAN));
+	}
+
+	@Test
+	void everyStandardTabCanBeCustomized() {
+		assertEquals(validate(Locale.ROOT).getTabs().stream().map(SwingRibbonModel.RibbonTab::getId).collect(Collectors.toSet()),
+			Set.copyOf(RibbonCommandCatalog.defaultTabIds()));
 	}
 
 	@Test

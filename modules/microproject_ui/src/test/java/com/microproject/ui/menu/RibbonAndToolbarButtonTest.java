@@ -112,7 +112,7 @@ class RibbonAndToolbarButtonTest {
 			((ModernRibbonPanel) ribbon.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY))
 				.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask",
 					"TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask",
-					"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask"));
+					"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"));
 			assertAttachedButtonsAreVisible(ribbon, MenuManager.STANDARD_RIBBON);
 		});
 	}
@@ -399,7 +399,7 @@ class RibbonAndToolbarButtonTest {
 				"TaskUsageFormatRibbonTask",
 				"ResourceSheetFormatRibbonTask",
 				"ResourceUsageFormatRibbonTask",
-				"ResourceGraphFormatRibbonTask"),
+				"ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"),
 			ribbonTaskIds());
 	}
 
@@ -722,7 +722,7 @@ class RibbonAndToolbarButtonTest {
 			// Every contextual Format tab, so the buttons only the Network/Calendar tabs carry are visible too.
 			ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask",
 					"TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask",
-				"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask"));
+				"TaskSheetFormatRibbonTask", "TaskUsageFormatRibbonTask", "ResourceSheetFormatRibbonTask", "ResourceUsageFormatRibbonTask", "ResourceGraphFormatRibbonTask", "TaskFormFormatRibbonTask"));
 			ResourceBundle labels = menuBundle(Locale.getDefault());
 
 			for (String tabId : ribbonTaskIds()) {
