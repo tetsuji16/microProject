@@ -1404,8 +1404,13 @@ public class MspImporter {
 		for (org.mpxj.ResourceAssignment mpxAssignment : mpxTask.getResourceAssignments()) {
 			boolean unassigned = isUnassignedAssignment(mpxAssignment);
 			var legacy = mpxAssignment.getUniqueID() == null ? null : legacyRows.get(mpxAssignment.getUniqueID().longValue());
-			if (unassigned && legacy == null && !com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment))
+			if (unassigned && legacy == null && !com.microproject.exchange.mpxj.MpxjApi.hasCustomWorkContour(mpxAssignment)) {
+				// The default assignment already stands for this row, but only the row carries its baselines (#3388).
+				Assignment placeholder = task instanceof NormalTask normal
+						? normal.findAssignment(ResourceImpl.getUnassignedInstance()) : null;
+				if (placeholder != null) new MpxAssignmentConverter().importBaselines(mpxAssignment, placeholder, state);
 				continue;
+			}
 			MpxAssignmentConverter converter = new MpxAssignmentConverter();
 			Assignment assignment;
 			if (unassigned) {
