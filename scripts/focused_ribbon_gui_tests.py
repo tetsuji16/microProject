@@ -16,7 +16,7 @@ TARGETS = {
     "keytips": (
         "com.microproject.ui.ribbon.RibbonKeyTipGuiAcceptanceTest",
         {"altHTaskInsertMatchesMouseAndUndo", "altGFormatCriticalTasksMatchesMouse",
-         "altGFormatSlackMatchesMouse"},
+         "altGFormatSlackMatchesMouse", "viewTabKeyTipReachesACommandOfACollapsedGroup"},
     ),
     "task-form": (
         "com.microproject.ui.frame.TaskFormFormatGuiAcceptanceTest",
@@ -27,6 +27,8 @@ VISUAL_TAB = "com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest"
 VISUAL_ICON = "com.microproject.ui.ribbon.RibbonIconThemeContrastGuiAcceptanceTest"
 VISUAL_UNSELECTED = "com.microproject.ui.ribbon.RibbonUnselectedVisualGuiAcceptanceTest"
 VISUAL_SHELL = "com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest"
+VISUAL_KEYTIP = TARGETS["keytips"][0]
+COLLAPSED_KEYTIP_METHOD = "viewTabKeyTipReachesACommandOfACollapsedGroup"
 SCALES = ("1.0", "1.25", "1.5")
 COMMON_VISUAL_METHODS = (
     "narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs",
@@ -47,18 +49,23 @@ def selectors(source: str, fqcn: str, required: set[str]) -> list[str]:
     return [f"{fqcn}.{method}" for method in tests]
 
 
-def visual_methods(scale: str) -> dict[str, tuple[str, ...]]:
+def visual_methods(scale: str, *, keytips_already_selected: bool = False) -> dict[str, tuple[str, ...]]:
     if scale not in SCALES:
         raise ValueError("visual ribbon matrix needs an explicit supported scale")
     sweep = ("mouseClickSelectsEveryRibbonTabExactlyOnceAndKeepsTheCommandSurfaceVisible"
              if scale == "1.0" else "highDpiRibbonCommandFamiliesRemainContainedAndNonOverlapping")
-    return {
+    selected = {
         VISUAL_TAB: (sweep, *COMMON_VISUAL_METHODS),
         VISUAL_ICON: ("integratedDependencyAndViewIconsBindAndStayLegible",
                       "fixedInkRibbonIconsStayLegibleInBothThemes"),
         VISUAL_UNSELECTED: ("unselectedProjectRibbonIsLegibleAtNormalMaximizedAndNarrowWidths",),
         VISUAL_SHELL: ("titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes",),
     }
+    # The complete keytip target already runs this one method. When the two
+    # opt-in targets are combined, retain exactly one execution, not two.
+    if not keytips_already_selected:
+        selected[VISUAL_KEYTIP] = (COLLAPSED_KEYTIP_METHOD,)
+    return selected
 
 
 def fixed_selectors(source: str, fqcn: str, required: tuple[str, ...]) -> list[str]:
@@ -84,7 +91,7 @@ def main() -> None:
     for target in args.targets:
         try:
             if target == "ribbon-visual":
-                for fqcn, required in visual_methods(args.scale).items():
+                for fqcn, required in visual_methods(args.scale, keytips_already_selected="keytips" in args.targets).items():
                     path = root / (fqcn.replace(".", "/") + ".java")
                     result.extend(fixed_selectors(path.read_text(encoding="utf-8"), fqcn, required))
             else:
