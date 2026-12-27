@@ -1355,10 +1355,13 @@ public class ProjectFactory {
 	}
 
 	/** The file keeps the state from before an edit that could not be taken back. */
-	private static boolean warnIfSaveReplacesTheLastGoodFile(List<Project> projects, Project root, String target) {
-		for (Project member : projects) {
-			if (!member.isContentUncertain() || member.getFileName() == null) continue;
-			if (member != root || target == null || FilePathUtils.sameFileIdentity(target, member.getFileName())) {
+	private static boolean warnIfSaveReplacesTheLastGoodFile(Project root, List<Project> leftOut, String target) {
+		if (target == null ? root.isContentUncertain() && root.getFileName() != null : root.keepsLastGoodState(target)) {
+			Alert.warn(Messages.format("Message.contentUncertain", root.getName()));
+			return true;
+		}
+		for (Project member : leftOut) {
+			if (member.keepsLastGoodState(target)) {
 				Alert.warn(Messages.format("Message.contentUncertain", member.getName()));
 				return true;
 			}
@@ -1366,11 +1369,9 @@ public class ProjectFactory {
 		return false;
 	}
 
-	/** The user keeps the content of the root in a new file; the linked files stay as they were last saved. */
-	private static List<Project> withoutUncertainLinks(List<Project> projects, Project root) {
-		List<Project> saved = new ArrayList<>(projects);
-		saved.removeIf(member -> member != root && member.isContentUncertain());
-		return saved;
+	/** Linked projects that could not be restored are not written; their files stay as they were last saved. */
+	private static List<Project> uncertainLinks(List<Project> projects, Project root) {
+		return projects.stream().filter(member -> member != root && member.isContentUncertain()).toList();
 	}
 
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
@@ -1419,13 +1420,23 @@ public class ProjectFactory {
 				}
 			}
 		}
-		if (opt.isSaveAs() && project.isContentUncertain()) projects = withoutUncertainLinks(projects, project);
-		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(projects, project, opt.getFileName()))
+		// A recovered document no longer knows that its content is uncertain, so saving it
+		// would replace the last good file. An earlier snapshot, if any, stays.
+		if (opt.isRecoverySnapshot() && project.isContentUncertain()) return null;
+		List<Project> leftOut = uncertainLinks(projects, project);
+		if (!leftOut.isEmpty()) {
+			projects = new ArrayList<>(projects);
+			projects.removeAll(leftOut);
+		}
+		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(project, leftOut, opt.getFileName()))
 			return null;
 		// Issue #2300: a chosen target that is another open document's file would
 		// replace that file while its window keeps its own edits and binding.
 		if (!opt.isRecoverySnapshot() && warnIfSaveTargetsAnotherOpenDocument(project, opt.getFileName()))
 			return null;
+		if (!opt.isRecoverySnapshot() && !leftOut.isEmpty())
+			Alert.warn(Messages.format("Message.linkedNotSavedContentUncertain",
+				leftOut.stream().map(Project::getName).collect(java.util.stream.Collectors.joining(", "))));
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.

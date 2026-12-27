@@ -401,11 +401,48 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	/** Set when a failed command could not be taken back, so the content is neither the old nor the new state. */
-	@CommandState private transient boolean contentUncertain;
+	@CommandState private transient volatile boolean contentUncertain;
+	/** The file the document had when the command could not be taken back; it keeps the last good state. */
+	@CommandState private transient volatile String lastGoodFile;
 
 	/** Whether the document may be saved under another name only, because a failed command could not be taken back. */
 	public final boolean isContentUncertain() {
 		return contentUncertain;
+	}
+
+	/** Whether writing to the target would replace a file that must keep the state from before the failed command. */
+	public final boolean keepsLastGoodState(String target) {
+		return contentUncertain && (sameFile(target, getFileName()) || sameFile(target, lastGoodFile));
+	}
+
+	/** Every writer asks this right before it replaces a file: the command may have failed after Save was pressed. */
+	public final void requireLastGoodFileKept(java.io.File target) throws java.io.IOException {
+		if (keepsLastGoodState(target.getPath()))
+			throw new LastGoodFileException(com.microproject.i18n.Messages.format("Message.contentUncertain", getName()));
+	}
+
+	/** Also follows links, which a comparison of the names cannot see. */
+	private static boolean sameFile(String target, String file) {
+		if (com.microproject.util.FilePathUtils.sameFileIdentity(target, file)) return true;
+		if (target == null || file == null || target.isBlank() || file.isBlank()) return false;
+		try {
+			return java.nio.file.Files.isSameFile(java.nio.file.Path.of(target), java.nio.file.Path.of(file));
+		} catch (java.io.IOException | java.nio.file.InvalidPathException notComparable) {
+			return false; // one of them does not exist, so it cannot be the other
+		}
+	}
+
+	private static final class LastGoodFileException extends java.io.IOException
+			implements com.microproject.port.SaveFailureFeedback {
+		private static final long serialVersionUID = 1L;
+
+		LastGoodFileException(String message) {
+			super(message);
+		}
+
+		@Override public String userFacingMessage() {
+			return getMessage();
+		}
 	}
 
 	/** Tells the user once every command has ended, also when an enclosing command takes its own work back. */
@@ -416,7 +453,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	/** The document becomes read-only: it can be looked at and saved under another name, but not over its file. */
 	private void blockAfterFailedRollback(Throwable failure) {
-		if (!contentUncertain) announceUncertainContent();
+		if (!contentUncertain) {
+			announceUncertainContent();
+			lastGoodFile = getFileName();
+		}
 		contentUncertain = true;
 		logger.log(java.util.logging.Level.SEVERE, "A failed edit could not be taken back; the document is now read-only", failure);
 	}
