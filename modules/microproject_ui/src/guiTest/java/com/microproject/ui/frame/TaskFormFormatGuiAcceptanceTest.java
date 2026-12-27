@@ -243,28 +243,41 @@ class TaskFormFormatGuiAcceptanceTest {
 			project.setGroupDirty(false);
 			return null;
 		});
-		// The resized ribbon moves the sheet; a cell position read before that can hit an empty row.
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "resized project window");
-		GuiAcceptanceSupport.awaitLaidOut(window.window(), "the resized project window did not settle");
 		var frame = onEdt(window.manager()::getCurrentFrame);
 		var sheet = onEdt(frame::getTopSpreadSheet);
-		Rectangle cell = onEdt(() -> {
-			int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
-			assertTrue(row >= 0, "fixture task row must be visible");
-			Rectangle bounds = sheet.getCellRect(row, 1, true);
-			var origin = sheet.getLocationOnScreen();
-			bounds.translate(origin.x, origin.y);
-			return bounds;
-		});
-		click(window.robot(), cell);
+		// The first window of a run lays out its ribbon and the sheet in several steps. Click the visible part of
+		// the cell once its place has stayed the same for a while; an earlier position can hit an empty row.
+		var last = new Rectangle[1];
+		var since = new long[1];
+		GuiAcceptanceSupport.await(() -> {
+			Rectangle now = onEdt(() -> visibleTaskCell(sheet, project, task));
+			if (!now.equals(last[0])) {
+				last[0] = now;
+				since[0] = System.nanoTime();
+			}
+			return !now.isEmpty() && System.nanoTime() - since[0] > 500_000_000L;
+		}, "the task cell did not settle");
+		click(window.robot(), last[0]);
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "task cell click");
-		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedNodes().stream().map(node -> node.getImpl()).toList()
-			.equals(List.of(task))), "physical task selection did not reach the sheet");
+		String selection = onEdt(() -> "selected " + sheet.getSelectedNodes() + ", clicked " + last[0] + ", cell now "
+			+ visibleTaskCell(sheet, project, task));
+		assertEquals(List.of(task), onEdt(() -> sheet.getSelectedNodes().stream().map(node -> node.getImpl()).toList()), selection);
 		clickTab(window, "ViewRibbonTask", ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
 		click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
 			&& form.isShowing() && "TaskForm".equals(form.getViewName())), "Task Form did not open");
 		return onEdt(() -> (TaskFormView) frame.getActiveBottomView());
+	}
+
+	private static Rectangle visibleTaskCell(com.microproject.ui.view.spreadsheet.SpreadSheet sheet, Project project,
+			NormalTask task) {
+		int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+		Rectangle visible = row < 0 ? new Rectangle() : sheet.getCellRect(row, 1, true).intersection(sheet.getVisibleRect());
+		if (visible.isEmpty()) return new Rectangle();
+		var origin = sheet.getLocationOnScreen();
+		visible.translate(origin.x, origin.y);
+		return visible;
 	}
 
 	private static void assertDraftStillOpen(GuiProjectWindow window, DocumentFrame frame, TaskFormView form,
