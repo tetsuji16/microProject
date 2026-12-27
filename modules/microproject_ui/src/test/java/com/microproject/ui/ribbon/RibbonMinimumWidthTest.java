@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.ui.menu.MenuActionMapSupport;
 import com.microproject.ui.menu.MenuManager;
+import com.microproject.ui.menu.testsupport.MenuDefinitionSupport;
 
 /** Every tab and command stays reachable in the narrowest main window (#3132). */
 class RibbonMinimumWidthTest {
@@ -40,13 +41,17 @@ class RibbonMinimumWidthTest {
 			JPanel host = MenuManager.getInstance(MenuActionMapSupport.noopActionMap())
 				.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-			ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+			for (String contextual : MenuDefinitionSupport.ribbonTaskIds()) {
+				if (!MenuDefinitionSupport.menuInternalBundle().containsKey(contextual + ".contextual")) continue;
+				ribbon.setVisibleContextualTabs(Set.of(contextual));
 
-			Map<String, Set<String>> wide = commandsByTab(host, ribbon, WIDE);
-			Map<String, Set<String>> narrow = commandsByTab(host, ribbon, MainRibbonFrame.MINIMUM_SIZE.width);
+				Map<String, Set<String>> wide = commandsByTab(host, ribbon, WIDE);
+				Map<String, Set<String>> narrow = commandsByTab(host, ribbon, MainRibbonFrame.MINIMUM_SIZE.width);
 
-			assertTrue(wide.size() >= 6 && wide.values().stream().mapToInt(Set::size).sum() > 100, "commands: " + wide);
-			for (String tab : wide.keySet()) assertEquals(wide.get(tab), narrow.get(tab), tab);
+				assertTrue(wide.size() >= 6 && wide.values().stream().mapToInt(Set::size).sum() > 100, "commands: " + wide);
+				assertTrue(wide.containsKey(contextual), contextual + " is not shown");
+				for (String tab : wide.keySet()) assertEquals(wide.get(tab), narrow.get(tab), tab);
+			}
 		});
 	}
 

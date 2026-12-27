@@ -9,7 +9,7 @@ issue [#765](https://github.com/tetsuji16/microProject/issues/765) の、見た�
 
 | 参照 | 種類 | 条件 | 使い方 |
 |---|---|---|---|
-| [OfficeTips のリボン画像](https://www.officetooltips.com/images/tips/609_365/1.png) | Outlook（Microsoft 365）、Windows、明るいテーマ、英語 | 画像は 700×182 px。ビルド、Windows の版、表示倍率は書かれていない | 見た目の基準。タイトル行 y=0〜32、タブ行 y=33〜62、コマンドの面 y=63〜181、選択中のタブは下線だけ（2026-10-05 に画像から測定） |
+| [OfficeTips のリボン画像](https://www.officetooltips.com/images/tips/609_365/1.png) | Outlook（Microsoft 365）、Windows、明るいテーマ、英語 | 画像は 700×182 px。ビルド、Windows の版、表示倍率は書かれていない | 見た目の基準。タイトル行 y=0〜32、タブ行 y=33〜62、コマンドの面 y=63〜181、選択中のタブは下線だけ（2026-10-05 に画像から読み取り、issue に記録した値） |
 | [Office でリボンをカスタマイズする](https://support.microsoft.com/ja-jp/office/foundations-experiences/customize-the-ribbon-in-office) の図 | Microsoft サポート。Project Standard / Professional 2024 にも適用 | 図は 881×228 px。ビルドと表示倍率は書かれていない | 灰色のタブ行と白いコマンドの面という配色の根拠。色の数値は規定されていない |
 | Microsoft サポートの Project の手順の図 | Project デスクトップ | 図ごとの条件は監査文書の「M1」の表 | タブとグループの発見場所だけに使い、寸法には使わない |
 | [Office アドインのアイコンの指針](https://learn.microsoft.com/en-us/office/dev/add-ins/design/add-in-icons) | Microsoft Learn | 仕様の文書 | 線の細い、簡潔な絵柄という方針。Microsoft の絵柄は写さない |
@@ -18,11 +18,11 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 
 ## 2. 共通の値
 
-色は明るいテーマと暗いテーマ、寸法は 100% の画素です。寸法は両方のテーマで同じです。値は `MicroProjectTheme` が一か所で決め、`FlatUiSupport` を通して `FlatLafRibbonTheme`（`RibbonTheme`）と `RibbonButtonStyler` が使います。リボンの部品に値を直接書きません。
+色は明るいテーマと暗いテーマ、寸法は 100% の画素です。寸法は両方のテーマで同じです。値は `MicroProjectTheme` が一か所で決め、`FlatUiSupport` を通して `FlatLafRibbonTheme`（`RibbonTheme`）と `RibbonButtonStyler` が使います。リボンの部品は色を直接書きません。寸法のうち、次の値は使う部品が持っています。グループのすき間 8 px とコマンドの面の丸み 18 px（`ModernRibbonPanel`）、ボタンの左右の余白とアイコンの大きさ（`RibbonButtonStyler`）、グループの余白（`RibbonBandFactory`）。
 
 | 名前 | 明るい | 暗い | 使う場所 |
 |---|---|---|---|
-| `ribbonAccentColor` | `#005A57` | `#75DED0` | 選択中のタブの下線、選択中のコマンドの枠 |
+| `ribbonAccentColor` | `#005A57` | `#75DED0` | 選択中のタブの下線、選択中のコマンドの枠、キーボードの位置の枠 |
 | `ribbonBandSeparatorColor` | `#D8E0EA` | `#41464D` | グループの区切り線 |
 | `ribbonBandTitleForeground` | `#616161` | `#C2C6CC` | グループ名の文字 |
 | `ribbonBandTitleHeight` | `16` | `16` | グループ名の高さ |
@@ -49,21 +49,21 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 | `ribbonSearchMaxWidth` | `340` | `340` | 検索欄の最大幅 |
 | `ribbonSearchPreferredWidth` | `300` | `300` | 検索欄の標準の幅 |
 | `ribbonSurfaceBackground` | `#FFFFFF` | `#2A2C31` | コマンドの面の背景 |
-| `ribbonSurfaceBorderColor` | `#D1D1D1` | `#42464D` | コマンドの面の枠 |
+| `ribbonSurfaceBorderColor` | `#D1D1D1` | `#42464D` | 検索欄と Backstage のカードの枠（コマンドの面に枠はない） |
 | `ribbonSurfaceHeight` | `92` | `92` | コマンドの面の最小の高さ |
 | `ribbonTabBorderHoverColor` | `#A1CFC9` | `#476865` | タブ: マウスを合わせたときの枠（いまは使っていない） |
 | `ribbonTabHeight` | `36` | `36` | タブ行の高さ |
 | `ribbonTabHorizontalPadding` | `8` | `8` | タブの左右の余白 |
 | `ribbonTabHoverColor` | `#E6F4F2` | `#263D3D` | タブ: マウスを合わせたとき |
 | `ribbonTabPressedBackground` | `#DBEFEC` | `#335453` | タブ: 押している間 |
-| `ribbonTabUnderlineColor` | `#005A57` | `#75DED0` | 選択中のタブの下線 |
+| `ribbonTabUnderlineColor` | `#005A57` | `#75DED0` | いまは使っていない（下線は `ribbonAccentColor`） |
 | `ribbonTabVerticalPadding` | `3` | `3` | タブの上下の余白 |
 | `ribbonTopLineColor` | `#D1D1D1` | `#3B3F45` | リボンの下端の線 |
 
 - **文字:** タブ、コマンド、グループ名はすべて `FlatUiSupport.ribbonFont()`。画面の標準の書体で、標準の大きさを使い、12 より小さくしない。
 - **選択中のタブ:** 下線で示し、枠で囲まない。
-- **キーボードの位置:** FlatLaf のフォーカスの枠を `ribbonAccentColor` と同じ色で描く。
-- **アイコン:** 16・20・32 px の素材を持つ。線の色は背景に対して 3:1 以上。無効のときは色をなくし、線を中間の灰色にする。背景に対して 3:1 以上、4.5:1 以下で、面の塗りは薄くする。
+- **キーボードの位置:** `ribbonAccentColor` の枠で示す。コマンドは 2 px、タブは文字を囲む 1 px。
+- **アイコン:** 16・20・32 px の素材を持つ。線の色は背景に対して 3:1 以上。無効のときは色をなくし、背景との差を 3:1 の近くまで弱める。もともと 3:1 より弱い面と線はそのままの差にする。線の縁のぼかしは数えない。
 
 ## 3. 検証表
 
@@ -77,8 +77,8 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 | 標準、文脈 | 最小の幅でも全コマンドに届く | なし | `RibbonMinimumWidthTest` |
 | 標準 | 狭い幅で畳まれたグループを、マウスとキーボードで開ける。Escape で閉じる | Project の畳む順は公開されていないので、microProject の順 | `RibbonTabGuiAcceptanceTest.narrowRibbonExposesCollapsedCommandsThroughMousePopup`、`RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher` |
 | タブ行 | 狭い幅でも File と選択中のタブが見え、残りは「…」から選べる | 「…」は microProject 独自 | `RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs` |
-| コマンド、タブ | 通常、マウスを合わせた、押した、選択中の 4 つの見た目が違い、文字は 4.5:1 以上、下線・枠・フォーカスは 3:1 以上（明暗） | 色の値 | `RibbonVisualContractTest.everyStateIsReadableAndDifferent` |
-| アイコン | 無効のアイコンが 3:1 以上で、灰色（明暗、16・20・32 px） | 絵柄 | `DarkRibbonIconContrastTest.everyDisabledRibbonIconKeepsThreeToOneWithoutLookingLikeText` |
+| コマンド、タブ | 描いた結果で、通常、マウスを合わせた、押した、選択中の 4 つが互いに違い、キーボードの位置も見える。文字は 4.5:1 以上、下線と枠は 3:1 以上（明暗） | 色の値 | `RibbonVisualContractTest.everyStateIsReadableAndDifferent` |
+| アイコン | 無効のアイコンが灰色で、有効のときより弱く、線は 3:1 以上（明暗、16・20・32 px） | 絵柄 | `DarkRibbonIconContrastTest.everyDisabledRibbonIconIsGrayAndWeakerButKeepsThreeToOne` |
 | アイコン | 有効のアイコンが両方のテーマで読める。素材がそろっている | 絵柄 | `DarkRibbonIconContrastTest`、`IconManagerRibbonIconTest`、`RibbonIconThemeContrastGuiAcceptanceTest` |
 | テーマの切り替え | 作ったあとのリボンが新しいテーマの色になる | なし | `ModernRibbonPanelThemeTest` |
 | File（Backstage） | 開くと作業画面を覆い、閉じるとリボンに戻る。左の一覧と各ページが崩れない | ページの内容は microProject のもの | `RibbonTabGuiAcceptanceTest.fileTabOpensBackstageAboveTheWorkspaceAndRestoresTheRibbon`、`ModernRibbonBackstageNavigationTest`、`BackstageOpenPageTest`、`BackstageInfoPageTest`、`BackstagePrintPageTest`、`BackstageSaveAsAndExportPageTest` |
@@ -95,7 +95,7 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 |---|---|---|---|
 | タイトル行の高さ | 33 px | 48 px | 意図した違い |
 | タブ行の高さ | 30 px | 36 px | 意図した違い（日本語の文字の高さを確保） |
-| コマンドの面の高さ | 119 px | 102 px から（内容で決まる） | 意図した違い |
+| コマンドの面の高さ | 119 px | 105 px から（内容で決まる） | 意図した違い |
 | 選択中のタブ | 下線だけ | 下線だけ | 一致 |
 | タブ行とコマンドの面の色 | 灰色と白 | `#F3F2F1` と白 | 一致（色の値は近似） |
 | グループの区切り | 右端の細い線 | 同じ | 一致 |
@@ -104,8 +104,8 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 
 ## 5. 意図した違い
 
-- **色:** アクセントは青ではなく microProject の青緑（`ribbonAccentColor`）。タブ行の灰色は Microsoft の図の `#F0F0F0` 付近に合わせた近い色です。
-- **タイトル行の高さ:** 48 px。クイック アクセス、検索、ウィンドウの操作を 1 行に置くため、基準の画像（32 px）より高くしています。
+- **色:** アクセントは青ではなく microProject の青緑（`ribbonAccentColor`）。タブ行の灰色は Microsoft の図から読み取った `#F0F0F0`（2026-10-05 に issue へ記録）に近い色です。
+- **タイトル行の高さ:** 48 px。クイック アクセス、検索、ウィンドウの操作を 1 行に置くため、基準の画像（33 px）より高くしています。
 - **コマンドの面の高さ:** 大きいボタン、グループ名、余白の合計で決まります。基準の画像より低い構成です。
 - **アイコン:** 絵柄は MIT などの公開素材と自作です。Microsoft の絵柄、ロゴ、製品名は使いません。
 - **Share、アカウント連携:** 提供しない機能のボタンは置きません。

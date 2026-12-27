@@ -5,17 +5,23 @@
 package com.microproject.ui.ribbon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,11 +32,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.swing.AbstractButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JToggleButton;
+import javax.swing.LookAndFeel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.UnsupportedLookAndFeelException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,15 +62,24 @@ import com.microproject.ui.util.FlatUiSupport;
 class RibbonVisualContractTest {
 	private static final String TOKEN_PREFIX = "MicroProject.ribbon";
 	private boolean originalDark;
+	private LookAndFeel originalLookAndFeel;
 
 	@BeforeEach
 	void captureTheme() {
 		originalDark = ThemeManager.isDark();
+		originalLookAndFeel = UIManager.getLookAndFeel();
 	}
 
 	@AfterEach
 	void restoreTheme() throws Exception {
-		SwingUtilities.invokeAndWait(() -> installTheme(originalDark));
+		SwingUtilities.invokeAndWait(() -> {
+			installTheme(originalDark);
+			try {
+				UIManager.setLookAndFeel(originalLookAndFeel);
+			} catch (UnsupportedLookAndFeelException failure) {
+				throw new AssertionError(failure);
+			}
+		});
 	}
 
 	/** Standard and contextual tabs, in the narrowest window up to a full screen. */
@@ -69,6 +87,7 @@ class RibbonVisualContractTest {
 	@ValueSource(strings = { "en", "ja" })
 	void nothingIsCutOrOverlapsOnAnyTabAtAnyWidth(String language) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
+			installTheme(false);
 			JPanel host = createRibbon(Locale.of(language));
 			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 			List<String> problems = new ArrayList<>();
@@ -86,28 +105,82 @@ class RibbonVisualContractTest {
 		});
 	}
 
-	/** Text stays readable on every state of a button, and each state has a look of its own. */
+	/** Each state has a look of its own, and the text stays readable on it. */
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
 	void everyStateIsReadableAndDifferent(boolean dark) throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			installTheme(dark);
-			JToggleButton command = new JToggleButton("Command");
+			Sample command = new Sample();
 			FlatUiSupport.styleRibbonSmallButton(command);
 			Color surface = FlatUiSupport.ribbonSurfaceColor();
-			List<Color> states = List.of(surface, FlatUiSupport.commandButtonHoverBackground(command),
-				FlatUiSupport.commandButtonPressedBackground(command), FlatUiSupport.commandButtonSelectedBackground(command));
-			assertEquals(states.size(), Set.copyOf(states).size(), "normal, hover, pressed and selected look the same: " + states);
-			for (Color fill : states) assertReadable(FlatUiSupport.labelForeground(), fill, "command text");
+			assertStates(command, surface, List.of(surface, token("CommandHoverBackground"),
+				token("CommandPressedBackground"), token("CommandSelectedBackground")));
 			assertReadable(FlatUiSupport.ribbonBandTitleForeground(), surface, "group name");
-			for (Color fill : new Color[] { FlatUiSupport.ribbonChromeBackground(), FlatUiSupport.ribbonTabHoverColor() }) {
-				assertReadable(FlatUiSupport.tabSelectedForeground(), fill, "selected tab");
-				assertReadable(FlatUiSupport.tabUnselectedForeground(), fill, "tab");
-			}
-			assertVisible(FlatUiSupport.ribbonTabUnderlineColor(), FlatUiSupport.ribbonChromeBackground(), "underline of the selected tab");
-			assertVisible(FlatUiSupport.commandButtonSelectedBorderColor(command), surface, "border of a selected command");
-			assertVisible(FlatUiSupport.accentColor(), surface, "focus ring");
+			assertVisible(FlatUiSupport.ribbonAccentColor(), surface, "frame of a selected or focused command");
+
+			Sample tab = new Sample();
+			FlatUiSupport.styleRibbonTabButton(tab);
+			Color chrome = FlatUiSupport.ribbonChromeBackground();
+			// The selected tab has a line instead of a fill.
+			assertStates(tab, chrome, List.of(chrome, token("TabHoverColor"), token("TabPressedBackground"), chrome));
+			assertVisible(FlatUiSupport.ribbonAccentColor(), chrome, "line of the selected tab and frame of the focused one");
 		});
+	}
+
+	/** At rest, under the pointer, pressed and selected; then each of them with the keyboard focus. */
+	private static void assertStates(Sample button, Color behind, List<Color> fills) {
+		List<BufferedImage> looks = new ArrayList<>();
+		for (int state = 0; state < fills.size(); state++) {
+			button.getModel().setRollover(state == 1 || state == 2);
+			button.getModel().setArmed(state == 2);
+			button.getModel().setPressed(state == 2);
+			button.setSelected(state == 3);
+			button.focused = false;
+			BufferedImage look = paint(button, behind);
+			assertEquals(text(fills.get(state)), text(new Color(look.getRGB(8, 5))), button.getText() + " fill in state " + state);
+			assertReadable(button.getForeground(), fills.get(state), "text in state " + state);
+			for (BufferedImage other : looks) assertFalse(same(look, other), "state " + state + " looks like another one");
+			looks.add(look);
+			if (state == 2) continue;
+			button.focused = true;
+			assertFalse(same(look, paint(button, behind)), "the focus cannot be seen in state " + state);
+			button.getModel().setPressed(false);
+		}
+	}
+
+	private static BufferedImage paint(Sample button, Color behind) {
+		button.setSize(120, 30);
+		BufferedImage image = new BufferedImage(120, 30, BufferedImage.TYPE_INT_RGB);
+		Graphics2D graphics = image.createGraphics();
+		graphics.setColor(behind);
+		graphics.fillRect(0, 0, 120, 30);
+		button.paint(graphics);
+		graphics.dispose();
+		return image;
+	}
+
+	private static boolean same(BufferedImage first, BufferedImage second) {
+		return Arrays.equals(first.getRGB(0, 0, 120, 30, null, 0, 120), second.getRGB(0, 0, 120, 30, null, 0, 120));
+	}
+
+	private static Color token(String name) {
+		return UIManager.getColor(TOKEN_PREFIX + name);
+	}
+
+	/** A button without a window that can be told that it has the focus. */
+	private static final class Sample extends JToggleButton {
+		private static final long serialVersionUID = 1L;
+		private boolean focused;
+
+		Sample() {
+			super("Sample");
+		}
+
+		@Override
+		public boolean isFocusOwner() {
+			return focused;
+		}
 	}
 
 	private static void assertReadable(Color text, Color fill, String what) {
@@ -139,17 +212,21 @@ class RibbonVisualContractTest {
 	/** A matrix row without a living test proves nothing. */
 	@Test
 	void everyTestTheSpecificationNamesExists() throws Exception {
+		Map<String, String> tests = new HashMap<>();
+		for (String sources : List.of("test", "guiTest"))
+			try (var files = Files.walk(repositoryRoot().resolve("modules/microproject_ui/src/" + sources + "/java"))) {
+				for (Path file : files.filter(path -> path.toString().endsWith("Test.java")).toList())
+					tests.put(file.getFileName().toString().replace(".java", ""), Files.readString(file));
+			}
 		Set<String> missing = new TreeSet<>();
 		Matcher name = Pattern.compile("`(\\w+Test)(?:\\.(\\w+))?`").matcher(specification());
 		int named = 0;
 		while (name.find()) {
 			named++;
-			String[] test = { name.group(1), name.group(2) };
-			try (var files = Files.walk(repositoryRoot().resolve("modules"))) {
-				Path source = files.filter(file -> file.endsWith(test[0] + ".java") && file.toString().contains("src")).findFirst().orElse(null);
-				if (source == null || test[1] != null && !Files.readString(source).contains(" " + test[1] + "("))
-					missing.add(name.group());
-			}
+			String source = tests.get(name.group(1));
+			if (source == null || name.group(2) != null && !Pattern.compile("@(Parameterized)?Test\\s[^{}]*(\\{[^{}]*}[^{}]*)?void "
+					+ name.group(2) + "\\(").matcher(source).find())
+				missing.add(name.group());
 		}
 		assertTrue(named > 0);
 		assertEquals(Set.of(), missing);
@@ -185,8 +262,8 @@ class RibbonVisualContractTest {
 			if (ModernRibbonPanel.RIBBON_BAND_COMPONENT_NAME.equals(component.getName())) bands++;
 			String text = component instanceof AbstractButton button ? button.getText()
 				: component instanceof JLabel label ? label.getText() : null;
-			if (text != null && !text.isBlank() && component.getWidth() < component.getPreferredSize().width)
-				problems.add(where + ": \"" + text + "\" is " + component.getWidth() + " wide, needs " + component.getPreferredSize().width);
+			if (text != null && !text.isBlank() && component.getWidth() < naturalWidth((JComponent) component))
+				problems.add(where + ": \"" + text + "\" is " + component.getWidth() + " wide, needs " + naturalWidth((JComponent) component));
 			if (component instanceof AbstractButton && component.getHeight() < component.getMinimumSize().height)
 				problems.add(where + ": \"" + text + "\" is " + component.getHeight() + " high, needs " + component.getMinimumSize().height);
 			if (component instanceof AbstractButton && !new Rectangle(component.getParent().getSize()).contains(component.getBounds()))
@@ -202,6 +279,15 @@ class RibbonVisualContractTest {
 			}
 		}
 		if (bands == 0) problems.add(where + ": no group is shown");
+	}
+
+	/** The width of the content, not the one that the ribbon has assigned. */
+	private static int naturalWidth(JComponent component) {
+		Dimension assigned = component.isPreferredSizeSet() ? component.getPreferredSize() : null;
+		component.setPreferredSize(null);
+		int width = component.getPreferredSize().width;
+		component.setPreferredSize(assigned);
+		return width;
 	}
 
 	private static boolean contextual(String tab) {

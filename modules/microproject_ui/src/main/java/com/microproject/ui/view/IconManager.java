@@ -80,6 +80,8 @@ public class IconManager {
 	 * lines drawn on a light fill are left alone, because the fill carries them.
 	 */
 	private static final double MINIMUM_RIBBON_INK_CONTRAST = 3.0;
+	/** The least contrast that a line of a disabled glyph fades to; a little more than 3:1 for rounding. */
+	private static final double DISABLED_CONTRAST = 3.1;
 	private static final Pattern SVG_COLOUR = Pattern.compile("#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\\b");
 	/** Rendering size at which the parts of a glyph of several colours are told apart. */
 	private static final int SAMPLE_SIZE = 64;
@@ -319,7 +321,7 @@ public class IconManager {
 				svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(IconManager::treeExpanderInk));
 			// Toolbars and popup menus borrow ribbon glyphs, so they follow the same dark-theme ink.
 			if (icon != null && url.getPath().contains("/images/ribbon/"))
-				icon = applyRibbonInk(icon, url, true);
+				icon = applyRibbonInk(icon, url);
 			if (icon == null)
 				icon = createImageIcon(url);
 			if (icon == null || icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {
@@ -372,31 +374,30 @@ public class IconManager {
 		if (iconName == null)
 			return null;
 		RibbonIconKey cacheKey = new RibbonIconKey(iconName, width, height);
-		return ribbonIcons.computeIfAbsent(cacheKey, key -> createRibbonIcon(iconName, width, height, true));
+		return ribbonIcons.computeIfAbsent(cacheKey, key -> createRibbonIcon(iconName, width, height));
 	}
 
-	private static ImageIcon createRibbonIcon(String iconName, int width, int height, boolean liftDarkColours) {
+	private static ImageIcon createRibbonIcon(String iconName, int width, int height) {
 		URL preferredUrl = width == height ? getSizeSpecificRibbonResource(iconName, width) : null;
 		if (preferredUrl == null)
 			preferredUrl = getIconResourceWithExtension(iconName, ".svg");
 		URL fallbackUrl = getIconResourceWithExtension(iconName, null);
 		ImageIcon vectorIcon = createScalableIcon(preferredUrl, width, height);
 		if (vectorIcon != null)
-			return applyRibbonInk(vectorIcon, preferredUrl, liftDarkColours);
+			return applyRibbonInk(vectorIcon, preferredUrl);
 		BufferedImage image = createRibbonImage(preferredUrl, width, height);
 		if (image == null)
 			image = createRibbonImage(fallbackUrl, width, height);
-		return image == null ? null : applyRibbonInk(new ImageIcon(image), preferredUrl != null ? preferredUrl : fallbackUrl,
-			liftDarkColours);
+		return image == null ? null : applyRibbonInk(new ImageIcon(image), preferredUrl != null ? preferredUrl : fallbackUrl);
 	}
 
 	/** Maps the light-only inks of a glyph to colours that can be read on the dark ribbon. */
-	private static ImageIcon applyRibbonInk(ImageIcon icon, URL resource, boolean liftDarkColours) {
+	private static ImageIcon applyRibbonInk(ImageIcon icon, URL resource) {
 		if (!FlatUiSupport.isDarkTheme())
 			return icon;
 		int sourceInk = monochromeInkOf(resource);
 		if (sourceInk < 0) {
-			if (liftDarkColours && icon instanceof FlatSVGIcon svgIcon) {
+			if (icon instanceof FlatSVGIcon svgIcon) {
 				Set<Integer> sunken = sunkenColoursOf(resource);
 				if (!sunken.isEmpty())
 					svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(source -> source != null
@@ -611,15 +612,11 @@ public class IconManager {
 		return new ImageIcon(transformRibbonIconState(image, color));
 	}
 
-	/** Creates an Office-style disabled variant without replacing enabled SVG colours. */
+	/** The glyph in gray, for a command that is switched off. */
 	public static ImageIcon getRibbonIconDisabled(String name, int width, int height) {
-		if (name == null || width <= 0 || height <= 0)
+		if (name == null || width <= 0 || height <= 0 || getConfiguredIconName(name) == null)
 			return null;
-		String iconName = getConfiguredIconName(name);
-		if (iconName == null)
-			return null;
-		// The faded state is derived from the asset's own colours, not from the lifted ones.
-		ImageIcon source = createRibbonIcon(iconName, width, height, false);
+		ImageIcon source = getRibbonIcon(name, width, height);
 		if (source instanceof FlatSVGIcon svgIcon)
 			return new ScalableRibbonStateIcon(svgIcon, null);
 		BufferedImage image = source == null ? null : toBufferedImage(source.getImage());
@@ -628,28 +625,25 @@ public class IconManager {
 		return new ImageIcon(transformRibbonIconState(image, null));
 	}
 
-	// Lines and dark areas of a disabled icon turn into a gray that keeps 3:1 on the light and on the dark ribbon,
-	// lighter areas fade out behind them (issue #765).
-	private static final int DISABLED_INK = 0x80;
-	private static final int DISABLED_INK_RANGE = 0x10;
-	private static final int LIGHTEST_INK = 155;
-
-	/** The lightest colour that counts as a line; the light lines of a dark theme icon are lines too. */
-	private static int lightestInk(BufferedImage source) {
-		int darkest = 255;
-		for (int y = 0; y < source.getHeight(); y++)
-			for (int x = 0; x < source.getWidth(); x++)
-				if ((source.getRGB(x, y) >>> 24) >= 128) darkest = Math.min(darkest, luminance(source.getRGB(x, y)));
-		return darkest == 255 ? 254 : Math.max(LIGHTEST_INK, darkest);
-	}
-
-	private static int luminance(int argb) {
-		return (((argb >>> 16) & 0xff) * 30 + ((argb >>> 8) & 0xff) * 59 + (argb & 0xff) * 11) / 100;
+	/**
+	 * The gray of a colour in a disabled icon: a line keeps the contrast with the ribbon that it needs to be seen
+	 * and loses most of the rest, so the glyph is weaker than the enabled one (issue #765).
+	 */
+	private static int disabledGray(int rgb, Color ribbon) {
+		double surface = ColorLuminance.relativeLuminance(ribbon) + 0.05;
+		double colour = ColorLuminance.relativeLuminance(new Color(rgb)) + 0.05;
+		double contrast = Math.max(surface, colour) / Math.min(surface, colour);
+		double faded = Math.min(contrast, DISABLED_CONTRAST + (contrast - DISABLED_CONTRAST) * 0.15);
+		double luminance = (colour > surface ? surface * faded : surface / faded) - 0.05;
+		double channel = luminance <= 0.0031308 ? 12.92 * luminance : 1.055 * Math.pow(luminance, 1 / 2.4) - 0.055;
+		int gray = Math.max(0, Math.min(255, (int) Math.round(channel * 255)));
+		return (gray << 16) | (gray << 8) | gray;
 	}
 
 	private static BufferedImage transformRibbonIconState(BufferedImage source, Color tint) {
 		BufferedImage transformed = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
-		int lightestInk = tint == null ? lightestInk(source) : 0;
+		Color ribbon = FlatUiSupport.ribbonSurfaceColor();
+		Map<Integer, Integer> grays = new HashMap<>();
 		for (int y = 0; y < source.getHeight(); y++) {
 			for (int x = 0; x < source.getWidth(); x++) {
 				int argb = source.getRGB(x, y);
@@ -660,11 +654,8 @@ public class IconManager {
 					transformed.setRGB(x, y, (alpha << 24) | (tint.getRed() << 16) | (tint.getGreen() << 8) | tint.getBlue());
 					continue;
 				}
-				int luminance = luminance(argb);
-				int gray = DISABLED_INK + Math.min(luminance, lightestInk) * DISABLED_INK_RANGE / lightestInk;
-				float strength = luminance <= lightestInk ? 1f : (255 - luminance) / (float) (255 - lightestInk);
-				int disabledAlpha = Math.round(alpha * Math.max(0.12f, strength));
-				transformed.setRGB(x, y, (disabledAlpha << 24) | (gray << 16) | (gray << 8) | gray);
+				int gray = grays.computeIfAbsent(argb & 0xFFFFFF, rgb -> disabledGray(rgb, ribbon));
+				transformed.setRGB(x, y, (alpha << 24) | gray);
 			}
 		}
 		return transformed;
