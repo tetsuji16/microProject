@@ -36,6 +36,7 @@ import com.microproject.options.CalendarOption;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
+import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
@@ -142,11 +143,36 @@ class FollowSelectedTaskGuiAcceptanceTest {
 		press(robot, KeyEvent.VK_DOWN);
 		GuiAcceptanceSupport.await(() -> visible(middle), "the long task must fit after zooming out");
 		assertTrue(onEdt(() -> view.getScale()) > scale);
+		assertTrue(onEdt(() -> manager.getAction(MenuActionConstants.ACTION_ZOOM_IN).isEnabled()),
+				"the ribbon must know that the chart is no longer at the finest scale");
 
 		// The short task fits the scale chosen before, so that scale comes back.
 		press(robot, KeyEvent.VK_UP);
 		GuiAcceptanceSupport.await(() -> view.getScale() == scale && visible(first),
 				"a short task must bring back the scale used before the long one");
+
+		// Extending the selection downwards follows its moving end, not its first row.
+		robot.keyPress(KeyEvent.VK_SHIFT);
+		press(robot, KeyEvent.VK_DOWN);
+		press(robot, KeyEvent.VK_DOWN);
+		robot.keyRelease(KeyEvent.VK_SHIFT);
+		GuiAcceptanceSupport.await(() -> sheet.getSelectedRowCount() == 3 && visible(last),
+				"the task selected last must be shown");
+		assertEquals(scale, onEdt(() -> view.getScale()));
+
+		// A scale the user sets by hand is kept, even when it equals the one following had chosen.
+		press(robot, KeyEvent.VK_UP);
+		GuiAcceptanceSupport.await(() -> sheet.getSelectedRowCount() == 1 && sheet.getSelectedRow() == 1
+				&& visible(middle), "the long task selected again");
+		int chosen = onEdt(() -> view.getScale());
+		SwingUtilities.invokeAndWait(() -> {
+			view.zoomOut();
+			view.zoomIn();
+		});
+		press(robot, KeyEvent.VK_UP);
+		GuiAcceptanceSupport.await(() -> sheet.getSelectedRow() == 0, "first task selected again");
+		settle(robot);
+		assertEquals(chosen, onEdt(() -> view.getScale()), "following must not undo a scale set by hand");
 
 		clickCheckBox(robot);
 		GuiAcceptanceSupport.await(() -> !preferences.isFollowSelectedTask(), "switched off again");

@@ -68,6 +68,8 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.timescale.TimeScale;
+import com.microproject.timescale.TimeScaleEvent;
+import com.microproject.timescale.TimeScaleListener;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
 import com.microproject.configuration.Dictionary;
@@ -120,7 +122,11 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			GlobalPreferences::isSelectedTaskFollowed, this::followSelectedTask);
 	/** The user's scale while following has made the chart coarser, otherwise -1. */
 	private int scaleBeforeFollow = -1;
-	private int scaleSetByFollow = -1;
+	private boolean followChangesScale;
+	private final TimeScaleListener userScaleListener = event -> {
+		if (!followChangesScale && event.getType() == TimeScaleEvent.ChangeType.SCALE)
+			scaleBeforeFollow = -1;
+	};
 	private boolean synchronizingRowGeometry;
 	private Runnable columnHeaderHeightBinding;
 	private ComponentAdapter initialProjectFitListener;
@@ -174,6 +180,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	public void init(ReferenceNodeModelCache cache, NodeModel model,CoordinatesConverter coord){
 		this.coord = coord;
+		coord.addTimeScaleListener(userScaleListener);
 		viewConfiguration = ViewConfiguration.createLocalView(getViewName());
 		this.cache = new ViewNodeModelCache(cache, getViewName(), null, viewConfiguration);
 
@@ -236,6 +243,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (coord != null && ganttScrollPane != null) {
 			coord.removeTimeScaleListener(ganttScrollPane);
 		}
+		if (coord != null)
+			coord.removeTimeScaleListener(userScaleListener);
 		if (project != null) {
 			project.removeScheduleListener(this);
 		}
@@ -389,6 +398,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		workspaceRestoreLayoutPending = false;
 		removeWorkspaceRestoreLayoutListener();
 		ganttScrollPane.completeInitialLayout();
+		// Restoring the selected rows is not a choice that may move the restored chart.
+		selectionFollow.cancel();
 	}
 
 	private void removeWorkspaceRestoreLayoutListener() {
@@ -1084,16 +1095,16 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		var all = SelectedTasksTimescaleZoom.resolve(selected);
 		if (width <= 0 || all == null)
 			return;
-		Object current = spreadSheet.getCurrentRowImpl();
-		Object last = selected.contains(current) ? current : selected.get(selected.size() - 1);
+		var leadNode = spreadSheet.getNodeAtRow(spreadSheet.getSelectionModel().getLeadSelectionIndex());
+		Object lead = leadNode == null ? null : leadNode.getImpl();
+		Object last = selected.contains(lead) ? lead : selected.get(selected.size() - 1);
 		var lastRange = SelectedTasksTimescaleZoom.resolve(java.util.Collections.singletonList(last));
 		if (lastRange == null)
 			lastRange = all;
 		var scales = coord.getTimescaleManager();
 		double origin = coord.getOrigin();
 		int scaleNow = scales.getCurrentScaleIndex();
-		// A scale changed since then is the user's new choice.
-		int userScale = scaleBeforeFollow >= 0 && scaleNow == scaleSetByFollow ? scaleBeforeFollow : scaleNow;
+		int userScale = scaleBeforeFollow >= 0 ? scaleBeforeFollow : scaleNow;
 		var placement = SelectionFollowPolicy.place(
 				(scale, time) -> scales.getScale(scale).toX(time - origin),
 				new SelectionFollowPolicy.View(scaleNow, userScale, scales.getScaleCount(),
@@ -1107,8 +1118,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		long leftDate = (long) (origin + target.toTime(placement.left()));
 		long rightDate = (long) Math.ceil(origin + target.toTime(placement.left() + width));
 		scaleBeforeFollow = placement.scale() > userScale ? userScale : -1;
-		scaleSetByFollow = placement.scale();
-		coord.zoomTo(placement.scale());
+		followChangesScale = true;
+		try {
+			coord.zoomTo(placement.scale());
+		} finally {
+			followChangesScale = false;
+		}
 		coord.ensureRangeIncludes(leftDate, 0);
 		coord.ensureRangeIncludes(rightDate, 0);
 		ganttScrollPane.validate();

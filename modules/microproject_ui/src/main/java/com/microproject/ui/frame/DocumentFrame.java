@@ -137,6 +137,7 @@ import com.microproject.model.task.Task;
 import com.microproject.model.task.UpdateProjectRequest;
 import com.microproject.i18n.Messages;
 import com.microproject.timescale.TimeScale;
+import com.microproject.timescale.TimeScaleEvent;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.undo.UndoController;
@@ -330,7 +331,12 @@ public class DocumentFrame extends NamedFrame implements
 
 		this.project = project;
 		coord = new CoordinatesConverter(project);
-		coord.addTimeScaleListener(event -> updateStatusBarZoom());
+		coord.addTimeScaleListener(event -> {
+			updateStatusBarZoom();
+			// The scale also changes without a ribbon command, for example by following the selection.
+			if (event.getType() == TimeScaleEvent.ChangeType.SCALE && graphicManager.getCurrentFrame() == this)
+				graphicManager.setZoomButtons();
+		});
 
 		project.addObjectListener(this); // for project name changes
 		getGraphicManager().getPreferences().addObjectListener(this);

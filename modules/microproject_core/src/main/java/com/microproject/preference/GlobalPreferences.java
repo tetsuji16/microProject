@@ -49,8 +49,9 @@ public class GlobalPreferences {
 	private String configuredUserName = STORE.get("userName", null);
 	/** MS Project-compatible default: Gantt gridlines are hidden until enabled. */
 	private boolean showRowLines = STORE.getBoolean("showRowLines", false);
-	/** Task Inspector warning indicators in the task sheet; on by default like Microsoft Project. */
+	/** The Gantt chart follows the task selected in the table; a product option, off by default. */
 	private static volatile boolean followSelectedTask = STORE.getBoolean("followSelectedTask", false);
+	/** Task Inspector warning indicators in the task sheet; on by default like Microsoft Project. */
 	private static volatile boolean showTaskWarnings = STORE.getBoolean("showTaskWarnings", true);
 	/** Task Inspector suggestion indicators in the task sheet; off by default like Microsoft Project. */
 	private static volatile boolean showTaskSuggestions = STORE.getBoolean("showTaskSuggestions", false);
