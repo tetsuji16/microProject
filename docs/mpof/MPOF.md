@@ -61,9 +61,13 @@ MPOF is the open, ODF-style project container for microProject.
   they save. A file without it opens as before. `content.xml` of an MPO does not state it as task
   `Baseline/Work`, so the share is never counted twice.
   A standalone MSPDI file states it through the task `Baseline/Work` element, written for such a
-  non-summary task with the whole baseline work of the slot. On reading a standalone file, what a
-  non-summary task's `Baseline/Work` has beyond the sum of its assignment baselines (one minute or more) is
-  kept as the unassigned share, spread from the baseline start to the baseline finish. A summary's
+  non-summary task with the sum of the exact unassigned share and the work in the emitted assignment
+  labor baselines (excluding material and cost resources). This uses the shared MSPDI duration formatter, including fractional seconds, rather than
+  rounding the task aggregate independently. On reading a standalone file, any positive residual of
+  a non-summary task's explicit `Baseline/Work` beyond its stated labor assignment baselines (scalar first,
+  timephased rows when absent) is kept as an unassigned
+  share, spread from the baseline start to the baseline finish; an external file does not establish
+  which historical resource owned that residual. A summary's
   `Baseline/Work` is a roll-up and is never read as a share.
 - `microproject/assignment-leveling-splits.json` — generated assignment split ownership and source-contour provenance
 - `ccpm/history.jsonl` — persisted CCPM status observations and audit retractions, one JSON object per line.

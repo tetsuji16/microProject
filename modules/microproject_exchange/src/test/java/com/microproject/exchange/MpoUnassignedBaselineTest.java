@@ -5,6 +5,8 @@
 package com.microproject.exchange;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -72,6 +74,215 @@ class MpoUnassignedBaselineTest {
 		Project first = xml(project);
 		assertEquals(expected, baselines(first));
 		assertEquals(expected, baselines(xml(first)));
+	}
+
+	@Test void subMinuteBaselineSharesSurviveStandaloneXmlAndMpo() throws Exception {
+		Project project = build();
+		NormalTask task = named(project, "Single");
+		long[] work = {30_000L, 60_000L, 125L};
+		for (int slot = 0; slot < work.length; slot++) {
+			var baseline = task.getBaselineAssignment(
+					com.microproject.model.resource.ResourceImpl.getUnassignedInstance(), Integer.valueOf(slot), false);
+			assertNotNull(baseline);
+			baseline.importBaselineValues(Long.valueOf(baseline.getStart()), Long.valueOf(baseline.getFinish()),
+					Long.valueOf(work[slot]));
+		}
+		assign(project, "Child", "Single");
+		// A mixed slot contains historical unassigned work AND a real baseline.
+		for (Object value : task.getAssignments()) {
+			var assignment = (com.microproject.model.assignment.Assignment) value;
+			if (assignment.isDefault()) continue;
+			var mixed = task.getBaselineAssignment(assignment.getResource(), Integer.valueOf(0), true);
+			var historical = task.getBaselineAssignment(
+					com.microproject.model.resource.ResourceImpl.getUnassignedInstance(), Integer.valueOf(0), false);
+			mixed.importBaselineValues(Long.valueOf(historical.getStart()), Long.valueOf(historical.getFinish()),
+					Long.valueOf(2L * 3_600_000));
+		}
+		// A separately assigned baseline is an ordinary control: it has no residual share.
+		NormalTask child = named(project, "Child");
+		for (int slot = 0; slot < work.length; slot++) child.saveCurrentToSnapshot(Integer.valueOf(slot));
+		assertBaselineShares(project, work);
+		Project xmlFirst = xml(project);
+		assertBaselineShares(xmlFirst, work);
+		assertBaselineShares(xml(xmlFirst), work);
+		Project mpoFirst = mpo(project, "short-first.mpo");
+		assertBaselineShares(mpoFirst, work);
+		assertBaselineShares(mpo(mpoFirst, "short-second.mpo"), work);
+	}
+
+	private static void assertBaselineShares(Project project, long[] work) {
+		NormalTask task = named(project, "Single");
+		NormalTask child = named(project, "Child");
+		assertTrue(task.hasRealAssignments());
+		for (int slot = 0; slot < work.length; slot++) {
+			long assigned = slot == 0 ? 2L * 3_600_000 : 0L;
+			assertEquals((double) (work[slot] + assigned), task.getBaselineWork(slot, 0L, Long.MAX_VALUE), "slot " + slot);
+			var share = task.getBaselineAssignment(
+					com.microproject.model.resource.ResourceImpl.getUnassignedInstance(), Integer.valueOf(slot), false);
+			assertNotNull(share);
+			assertEquals(work[slot], share.work(0L, Long.MAX_VALUE), "unassigned share " + slot);
+			assertEquals((double) (3 * DAY), child.getBaselineWork(slot, 0L, Long.MAX_VALUE), "assigned control " + slot);
+			var unassigned = child.getBaselineAssignment(
+					com.microproject.model.resource.ResourceImpl.getUnassignedInstance(), Integer.valueOf(slot), false);
+			assertTrue(unassigned == null || unassigned.work(0L, Long.MAX_VALUE) == 0L, "no invented share");
+		}
+	}
+
+	@Test void materialBaselineQuantityIsNotUnassignedLabor() throws Exception {
+		Project project = build();
+		NormalTask task = named(project, "Single");
+		assign(project, "Single");
+		var material = project.getResourcePool().newResourceInstance();
+		material.setName("Material control");
+		material.setResourceType(com.microproject.model.resource.ResourceType.Kind.MATERIAL.code());
+		com.microproject.model.assignment.AssignmentService.getInstance()
+				.newAssignment(task, material, 3.5D, 0L, null);
+		project.recalculate();
+		task.saveCurrentToSnapshot(Integer.valueOf(0));
+		long labor = (long) task.getBaselineWork(0, 0L, Long.MAX_VALUE);
+		assertTrue(labor > 0L);
+		var materialBaseline = task.getBaselineAssignment(material, Integer.valueOf(0), false);
+		assertNotNull(materialBaseline);
+		long quantity = materialBaseline.work(0L, Long.MAX_VALUE);
+		assertTrue(quantity > 0L);
+		var share = task.getBaselineAssignment(com.microproject.model.resource.ResourceImpl.getUnassignedInstance(),
+				Integer.valueOf(0), true);
+		var schedule = ((com.microproject.model.task.TaskSnapshot) task.getSnapshot(Integer.valueOf(0))).getCurrentSchedule();
+		share.importBaselineValues(Long.valueOf(schedule.getStart()), Long.valueOf(schedule.getFinish()), Long.valueOf(30_000L));
+		assertMixedMaterialBaseline(project, labor, quantity);
+		Project first = xml(project);
+		assertMixedMaterialBaseline(first, labor, quantity);
+		assertMixedMaterialBaseline(xml(first), labor, quantity);
+		Project nativeFirst = mpo(project, "material-first.mpo");
+		assertMixedMaterialBaseline(nativeFirst, labor, quantity);
+		assertMixedMaterialBaseline(mpo(nativeFirst, "material-second.mpo"), labor, quantity);
+	}
+
+	private static void assertMixedMaterialBaseline(Project project, long labor, long quantity) {
+		NormalTask task = named(project, "Single");
+		assertEquals((double) (labor + 30_000L), task.getBaselineWork(0, 0L, Long.MAX_VALUE));
+		var share = task.getBaselineAssignment(com.microproject.model.resource.ResourceImpl.getUnassignedInstance(),
+				Integer.valueOf(0), false);
+		assertNotNull(share);
+		assertEquals(30_000L, share.work(0L, Long.MAX_VALUE), "material work is not labor");
+		var materialRows = new ArrayList<com.microproject.model.assignment.Assignment>();
+		for (Object value : task.getAssignments()) {
+			var assignment = (com.microproject.model.assignment.Assignment) value;
+			if (assignment.getResource().isMaterial()) materialRows.add(assignment);
+		}
+		assertEquals(1, materialRows.size());
+		var material = task.getBaselineAssignment(materialRows.getFirst().getResource(), Integer.valueOf(0), false);
+		assertNotNull(material);
+		assertEquals(quantity, material.work(0L, Long.MAX_VALUE), "material baseline retains its own quantity");
+	}
+
+	@Test void taskBaselineWorkBlankAbsentZeroAndRoundedLaborDoNotInventShares() throws Exception {
+		Project project = build();
+		NormalTask task = named(project, "Single");
+		assign(project, "Single");
+		task.saveCurrentToSnapshot(Integer.valueOf(0));
+		String original = saveXml(project);
+		int taskName = original.indexOf("<Name>Single</Name>");
+		int taskStart = original.lastIndexOf("<Task>", taskName);
+		int taskEnd = original.indexOf("</Task>", taskName);
+		assertTrue(taskStart >= 0 && taskEnd > taskName);
+		String taskBlock = original.substring(taskStart, taskEnd);
+		String uid = taskBlock.replaceFirst("(?s).*?<UID>([^<]+)</UID>.*", "$1");
+		assertTrue(uid.matches("[0-9]+"));
+		// No task work field, blank field, or explicit zero: never synthesize a share.
+		for (String field : new String[] { "", "<Work/>", "<Work>  </Work>", "<Work>PT0H0M0S</Work>" }) {
+			String edited = original.substring(0, taskStart) + replaceFirstBaselineWork(taskBlock, field)
+					+ original.substring(taskEnd);
+			assertNoUnassignedBaseline(named(load(edited), "Single"));
+		}
+		// A scalar below the exact effective rate/duration precision still belongs
+		// entirely to the stated assignment; its rounding is not historical work.
+		String stated = "<Work>PT0H0M0.001S</Work>";
+		String edited = original.substring(0, taskStart) + replaceFirstBaselineWork(taskBlock, stated)
+				+ original.substring(taskEnd);
+		var assignments = java.util.regex.Pattern.compile("<Assignment>.*?</Assignment>",
+				java.util.regex.Pattern.DOTALL).matcher(edited);
+		String assignmentBlock = null;
+		int start = -1, end = -1;
+		while (assignments.find()) {
+			if (assignments.group().contains("<TaskUID>" + uid + "</TaskUID>")) {
+				assertNull(assignmentBlock, "fixture has exactly one assignment for Single");
+				assignmentBlock = assignments.group();
+				start = assignments.start();
+				end = assignments.end();
+			}
+		}
+		assertNotNull(assignmentBlock);
+		edited = edited.substring(0, start) + replaceFirstBaselineWork(assignmentBlock, stated) + edited.substring(end);
+		NormalTask reopened = named(load(edited), "Single");
+		assertNoUnassignedBaseline(reopened);
+		int count = 0;
+		for (Object value : reopened.getAssignments()) {
+			var assignment = (com.microproject.model.assignment.Assignment) value;
+			if (assignment.isDefault()) continue;
+			assertEquals(Long.valueOf(1L), assignment.getBaselineValues(0).work());
+			count++;
+		}
+		assertEquals(1, count);
+	}
+
+	private static String replaceFirstBaselineWork(String block, String field) {
+		int start = block.indexOf("<Baseline>");
+		int end = block.indexOf("</Baseline>", start);
+		assertTrue(start >= 0 && end > start);
+		String baseline = block.substring(start, end).replaceAll("<Work(?:\\s*/>|>[^<]*</Work>)", "");
+		assertTrue(baseline.contains("<Number>0</Number>"));
+		baseline = baseline.replaceFirst("</Number>", "</Number>" + field);
+		return block.substring(0, start) + baseline + block.substring(end);
+	}
+
+	private static void assertNoUnassignedBaseline(NormalTask task) {
+		var share = task.getBaselineAssignment(com.microproject.model.resource.ResourceImpl.getUnassignedInstance(),
+				Integer.valueOf(0), false);
+		assertTrue(share == null || share.work(0L, Long.MAX_VALUE) == 0L, "no phantom unassigned work");
+	}
+
+	@Test void positiveOneMillisecondResidualSurvivesEightHourBaseline() throws Exception {
+		Project project = build();
+		NormalTask task = named(project, "Single");
+		task.setDuration(DAY);
+		assign(project, "Single");
+		task.saveCurrentToSnapshot(Integer.valueOf(0));
+		assertEquals((double) DAY, task.getBaselineWork(0, 0L, Long.MAX_VALUE));
+		String original = saveXml(project);
+		int name = original.indexOf("<Name>Single</Name>");
+		int start = original.lastIndexOf("<Task>", name);
+		int end = original.indexOf("</Task>", name);
+		assertTrue(start >= 0 && end > name);
+		String edited = original.substring(0, start) + replaceFirstBaselineWork(original.substring(start, end),
+				"<Work>PT8H0M0.001S</Work>") + original.substring(end);
+		Project imported = load(edited);
+		assertOneMillisecondShare(imported);
+		Project xmlFirst = xml(imported);
+		assertOneMillisecondShare(xmlFirst);
+		assertOneMillisecondShare(xml(xmlFirst));
+		Project mpoFirst = mpo(imported, "millisecond-first.mpo");
+		assertOneMillisecondShare(mpoFirst);
+		assertOneMillisecondShare(mpo(mpoFirst, "millisecond-second.mpo"));
+	}
+
+	private static void assertOneMillisecondShare(Project project) {
+		NormalTask task = named(project, "Single");
+		assertEquals((double) (DAY + 1L), task.getBaselineWork(0, 0L, Long.MAX_VALUE));
+		var share = task.getBaselineAssignment(com.microproject.model.resource.ResourceImpl.getUnassignedInstance(),
+				Integer.valueOf(0), false);
+		assertNotNull(share);
+		assertEquals(1L, share.work(0L, Long.MAX_VALUE));
+		int count = 0;
+		for (Object value : task.getAssignments()) {
+			var assignment = (com.microproject.model.assignment.Assignment) value;
+			if (assignment.isDefault()) continue;
+			var baseline = task.getBaselineAssignment(assignment.getResource(), Integer.valueOf(0), false);
+			assertNotNull(baseline);
+			assertEquals(DAY, baseline.work(0L, Long.MAX_VALUE));
+			count++;
+		}
+		assertEquals(1, count);
 	}
 
 	@Test void anMpoWithoutTheUnassignedEntryOpensAsBefore() throws Exception {

@@ -771,19 +771,6 @@ public class MSPDISerializer {
 		}
 		if (!normalizedTaskTotalCosts.equals(taskBaselineTotalCosts.keySet()))
 			throw new IOException("MSPDI output omitted a task with baseline total cost");
-		Set<String> normalizedTaskWork = new HashSet<>();
-		for (int index = 0; index < taskNodes.getLength(); index++) {
-			org.w3c.dom.Element taskNode = (org.w3c.dom.Element) taskNodes.item(index);
-			String uid = MspdiProjectBoundary.childText(taskNode, "UID", namespace);
-			Map<Integer, Long> work = uid == null ? null : taskBaselineWork.get(uid);
-			if (work == null) continue;
-			if (!normalizedTaskWork.add(uid))
-				throw new IOException("MSPDI output contains duplicate task identities for baseline work");
-			for (Map.Entry<Integer, Long> value : work.entrySet())
-				putTaskBaselineWork(document, taskNode, value.getKey().intValue(), value.getValue().longValue());
-		}
-		if (!normalizedTaskWork.equals(taskBaselineWork.keySet()))
-			throw new IOException("MSPDI output omitted a task with baseline work");
 		Set<String> seenMaterialAssignments = new HashSet<>();
 		Map<String, Assignment> exportedByUid = exportedAssignmentsByUid();
 		for (int index = 0; index < assignmentNodes.getLength(); index++) {
@@ -853,6 +840,26 @@ public class MSPDISerializer {
 		baselineCostRows.forEach((uid, slots) -> slots.keySet().forEach(slot -> expectedBaselineCostSlots.add(uid + ":" + slot)));
 		if (!appliedBaselineCostSlots.equals(expectedBaselineCostSlots))
 			throw new IOException("MSPDI output omitted assignment baseline timephased cost");
+		// Add the unassigned share to the work actually represented by the
+		// emitted assignment rows, not an independently rounded model total.
+		// The importer can then recover the exact residual without manufacturing
+		// or losing work through the external writer's assignment quantization.
+		Map<String, Map<Integer, Long>> writtenAssignmentWork =
+				writtenAssignmentBaselineWork(assignmentNodes, taskBaselineWork, exportedByUid);
+		Set<String> normalizedTaskWork = new HashSet<>();
+		for (int index = 0; index < taskNodes.getLength(); index++) {
+			org.w3c.dom.Element taskNode = (org.w3c.dom.Element) taskNodes.item(index);
+			String uid = MspdiProjectBoundary.childText(taskNode, "UID", namespace);
+			Map<Integer, Long> work = uid == null ? null : taskBaselineWork.get(uid);
+			if (work == null) continue;
+			if (!normalizedTaskWork.add(uid))
+				throw new IOException("MSPDI output contains duplicate task identities for baseline work");
+			for (Map.Entry<Integer, Long> value : work.entrySet())
+				putTaskBaselineWork(document, taskNode, value.getKey().intValue(), Math.addExact(value.getValue().longValue(),
+					writtenAssignmentWork.getOrDefault(uid, Map.of()).getOrDefault(value.getKey(), 0L)));
+		}
+		if (!normalizedTaskWork.equals(taskBaselineWork.keySet()))
+			throw new IOException("MSPDI output omitted a task with baseline work");
 		ByteArrayOutputStream result = new ByteArrayOutputStream();
 		javax.xml.transform.TransformerFactory transformerFactory = javax.xml.transform.TransformerFactory.newInstance();
 		transformerFactory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
@@ -1194,8 +1201,7 @@ public class MSPDISerializer {
 	}
 
 	/**
-	 * Task Baseline/Work of the assigned tasks whose baseline still has an unassigned share, which no
-	 * assignment row carries (#3391). A summary's work is a roll-up and is not written.
+	 * Unassigned share of the assigned tasks, which no assignment row carries (#3391). A summary's work is a roll-up and is not written.
 	 */
 	private Map<String, Map<Integer, Long>> taskBaselineWork() throws IOException {
 		Map<String, Map<Integer, Long>> result = new java.util.HashMap<>();
@@ -1209,10 +1215,50 @@ public class MSPDISerializer {
 				if (!(task.getSnapshot(Integer.valueOf(slot)) instanceof TaskSnapshot snapshot)) continue;
 				Assignment unassigned = snapshot.findAssignment(ResourceImpl.getUnassignedInstance());
 				if (unassigned == null || unassigned.work(0L, Long.MAX_VALUE) <= 0L) continue;
-				work.put(Integer.valueOf(slot), Long.valueOf(snapshot.work(0L, Long.MAX_VALUE)));
+				work.put(Integer.valueOf(slot), Long.valueOf(unassigned.work(0L, Long.MAX_VALUE)));
 			}
 			if (!work.isEmpty() && result.put(exported.getUniqueID().toString(), Map.copyOf(work)) != null)
 				throw new IOException("MPXJ assigned duplicate task identities to baseline work");
+		}
+		return result;
+	}
+
+	/** Exact labor scalar Work has priority over timephased Work, as on import. */
+	private static Map<String, Map<Integer, Long>> writtenAssignmentBaselineWork(
+			org.w3c.dom.NodeList assignmentNodes, Map<String, Map<Integer, Long>> wanted,
+			Map<String, Assignment> exportedByUid) throws IOException {
+		Map<String, Map<Integer, Long>> result = new java.util.HashMap<>();
+		for (int index = 0; index < assignmentNodes.getLength(); index++) {
+			org.w3c.dom.Element assignment = (org.w3c.dom.Element) assignmentNodes.item(index);
+			String uid = childText(assignment, "TaskUID");
+			if (uid == null || !wanted.containsKey(uid)) continue;
+			Assignment source = exportedByUid.get(childText(assignment, "UID"));
+			if (source == null) throw new IOException("MSPDI output contains an unknown assignment for baseline work");
+			// TaskSnapshot.work is labor-only; material quantities and cost
+			// resource assignments must not become unassigned labor on import.
+			if (!source.isLabor()) continue;
+			for (Integer slot : wanted.get(uid).keySet()) {
+				org.w3c.dom.Element baseline = findBaseline(assignment, slot.intValue());
+				if (baseline == null) continue;
+				try {
+					Long scalar = com.microproject.exchange.normalize.ExternalDuration.parseMspdiMillis(
+							childText(baseline, "Work"));
+					long work = scalar == null ? 0L : scalar.longValue();
+					if (scalar == null) {
+						String workType = Integer.toString(MpxImportState.assignmentBaselineWorkType(slot.intValue()));
+						for (org.w3c.dom.Element row : directChildren(baseline, "TimephasedData")) {
+							if (workType.equals(childText(row, "Type"))) {
+								Long rowWork = com.microproject.exchange.normalize.ExternalDuration.parseMspdiMillis(childText(row, "Value"));
+								if (rowWork != null) work = Math.addExact(work, rowWork.longValue());
+							}
+						}
+					}
+					result.computeIfAbsent(uid, key -> new java.util.HashMap<>())
+							.merge(slot, Long.valueOf(work), Math::addExact);
+				} catch (IllegalArgumentException | ArithmeticException invalid) {
+					throw new IOException("Invalid emitted MSPDI assignment baseline work", invalid);
+				}
+			}
 		}
 		return result;
 	}
@@ -1237,8 +1283,7 @@ public class MSPDISerializer {
 			}
 			baseline.insertBefore(work, following);
 		}
-		long seconds = Math.round(millis / 1000.0d);
-		work.setTextContent("PT" + seconds / 3600L + "H" + seconds / 60L % 60L + "M" + seconds % 60L + "S");
+		work.setTextContent(durationMillisToMspdi(millis));
 	}
 
 	private static void putTaskBaselineScalar(org.w3c.dom.Document document, org.w3c.dom.Element taskNode,

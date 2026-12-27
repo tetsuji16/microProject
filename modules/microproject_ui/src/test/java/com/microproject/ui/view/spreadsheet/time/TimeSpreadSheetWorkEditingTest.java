@@ -36,6 +36,7 @@ import java.util.List;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.Test;
@@ -54,12 +55,14 @@ import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.resource.ResourceType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.ui.testsupport.SwingDispatchExtension;
 import com.microproject.ui.view.model.cache.NodeModelCache;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.undo.DataFactoryUndoController;
 
 /** Time-phased cells of the Task Usage and Resource Usage views read typed values like the sheet cells. */
+@ExtendWith(SwingDispatchExtension.class)
 class TimeSpreadSheetWorkEditingTest {
 	private static final long HOUR = 3_600_000L;
 	private static final long MONDAY = Instant.parse("2030-03-04T00:00:00Z").toEpochMilli();

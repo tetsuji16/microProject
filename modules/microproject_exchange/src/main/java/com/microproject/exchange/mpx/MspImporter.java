@@ -576,7 +576,7 @@ public class MspImporter {
 				Double fixedCost = rawFixedCost == null ? null
 					: Double.valueOf(parseMspdiCurrency(rawFixedCost, "MSPDI baseline FixedCost"));
 				String rawWork = xmlChildText(baseline, "Work", namespace);
-				Long workMillis = rawWork == null ? null : Long.valueOf(parseMspdiDuration(rawWork));
+				Long workMillis = parseMspdiDuration(rawWork);
 				if (workMillis != null && workMillis.longValue() < 0L)
 					throw new IllegalArgumentException("MSPDI baseline work cannot be negative");
 				if (workMillis != null && workMillis.longValue() == 0L) workMillis = null;
@@ -1327,18 +1327,61 @@ public class MspImporter {
 				var raw = state.getRawMspdiTaskBaseline(Long.valueOf(uid.longValue()), slot);
 				if (raw == null || raw.workMillis() == null
 						|| !(task.getSnapshot(Integer.valueOf(slot)) instanceof TaskSnapshot snapshot)) continue;
-				long share = raw.workMillis().longValue() - snapshot.work(0L, Long.MAX_VALUE);
-				// MSPDI durations are written in whole seconds, one per assignment.
-				if (share < 60_000L) continue;
+				// The task scalar is authoritative when present. An external file
+				// does not prove historical assignment ownership: retain a positive
+				// residual as the unassigned share, at the same precision as Work.
+				BaselineLaborWork stated = statedLaborBaselineWork(mpxTask, snapshot, slot);
+				long share = raw.workMillis().longValue() - stated.total();
+				if (share <= 0L) continue;
 				Assignment unassigned = task.getBaselineAssignment(ResourceImpl.getUnassignedInstance(),
 						Integer.valueOf(slot), true);
 				long start = unassigned.getStart();
 				long finish = snapshot.getCurrentSchedule().getFinish();
 				boolean dated = finish != 0L && task.getEffectiveWorkCalendar().compare(finish, start, false) > 0L;
 				unassigned.importBaselineValues((Long) null, dated ? Long.valueOf(finish) : null,
-						Long.valueOf(share + unassigned.work(0L, Long.MAX_VALUE)));
+						Long.valueOf(Math.addExact(share, stated.unassigned())));
 			}
 		}
+	}
+
+	/** Use the same scalar/interval precedence as the exporter; effective model work
+	 * can differ by a fraction after duration-to-rate conversion. Never turn that
+	 * difference into historical unassigned work when the source rows state it.
+	 */
+	private record BaselineLaborWork(long total, long unassigned) { }
+
+	private BaselineLaborWork statedLaborBaselineWork(org.mpxj.Task mpxTask, TaskSnapshot snapshot, int slot) {
+		long total = 0L;
+		long unassigned = 0L;
+		for (org.mpxj.ResourceAssignment row : mpxTask.getResourceAssignments()) {
+			boolean placeholder = isUnassignedAssignment(row);
+			Resource resource = placeholder ? ResourceImpl.getUnassignedInstance() : state.getResource(row.getResource());
+			if (resource == null) {
+				// Preserve the existing effective fallback for an unresolved owner.
+				Assignment defaultRow = snapshot.findAssignment(ResourceImpl.getUnassignedInstance());
+				return new BaselineLaborWork(snapshot.work(0L, Long.MAX_VALUE),
+						defaultRow == null ? 0L : defaultRow.work(0L, Long.MAX_VALUE));
+			}
+			if (!resource.isLabor()) continue;
+			Long uid = row.getUniqueID() == null ? null : Long.valueOf(row.getUniqueID().longValue());
+			var raw = state.getRawMspdiAssignmentBaseline(uid, slot);
+			Long work = raw == null ? null : raw.work();
+			if (work == null) {
+				var intervals = state.getRawMspdiAssignmentBaselineWork(uid, slot);
+				if (intervals != null) {
+					long sum = 0L;
+					for (var interval : intervals) sum = Math.addExact(sum, interval.work());
+					work = Long.valueOf(sum);
+				}
+			}
+			if (work == null) {
+				Assignment baseline = snapshot.findAssignment(resource);
+				work = Long.valueOf(baseline == null ? 0L : baseline.work(0L, Long.MAX_VALUE));
+			}
+			total = Math.addExact(total, work.longValue());
+			if (placeholder) unassigned = Math.addExact(unassigned, work.longValue());
+		}
+		return new BaselineLaborWork(total, unassigned);
 	}
 
 	private Date getTaskBaselineStart(org.mpxj.Task mpxTask, int snapshotId) {
