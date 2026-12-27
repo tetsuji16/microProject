@@ -23,16 +23,19 @@
  *******************************************************************************/
 package com.microproject.util;
 
+import java.math.RoundingMode;
 
-/**
- *
- */
+import org.apache.commons.lang3.math.NumberUtils;
+
+/** Numeric helpers shared by the editors and the file exchange. */
 public class MathUtils {
+	private static final int DECENT_SCALE = 6;
 
-	private static double roundValue = 1000000.0D;
+	/** Rounds to six decimal places, halves away from zero, which removes binary floating-point residue. */
 	public static double roundToDecentPrecision(double value) {
-		double z = Math.round(roundValue * value);
-		return z / roundValue;
+		// BigDecimal has no NaN or infinity, but typed text such as an infinity sign can parse to one. The cast
+		// turns NaN into 0 and infinity into a value that every percent range rejects.
+		double finite = Double.isFinite(value) ? value : (long) value;
+		return NumberUtils.toScaledBigDecimal(Double.valueOf(finite), DECENT_SCALE, RoundingMode.HALF_UP).doubleValue();
 	}
 }
-
