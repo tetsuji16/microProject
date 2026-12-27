@@ -237,14 +237,6 @@ fun Test.configureGuiRun(onlyClass: String?) {
 			"weight $shardWeight of ${weights.values.sum()}"
 		doFirst { logger.lifecycle(summary) }
 	}
-	// One class or Class.method on each line, like --tests, for lists that are too long for a command line.
-	val guiTestSelectors = providers.gradleProperty("guiTestSelectorsFile").orNull
-		?.let { path -> file(path).readLines().map { it.trim() }.filter { it.isNotEmpty() } }
-	inputs.property("guiTestSelectors", guiTestSelectors ?: emptyList<String>())
-	if (onlyClass == null && guiTestSelectors != null) {
-		require(guiTestSelectors.isNotEmpty()) { "guiTestSelectorsFile names no tests" }
-		filter { guiTestSelectors.forEach { includeTestsMatching(it) } }
-	}
 	// The random run has its own task (guiMonkey) and a 30 minute budget per seed; it is not part of guiTest.
 	if (onlyClass == null) exclude("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")
 	// The screen review has its own task (guiScreenReview) with one run for each language, theme and scale.

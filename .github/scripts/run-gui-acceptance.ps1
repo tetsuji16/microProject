@@ -951,6 +951,9 @@ try {
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryDistinguishesMenuFromSingleStep',
       'com.microproject.ui.frame.TaskPercentProgressGuiAcceptanceTest.quickAccessHistoryRejectsQueuedSelectionsAfterHistoryOrDocumentChanges',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.realLocalePreferencesPreserveBothEmbeddedDocumentLifetimes',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
       'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',
@@ -979,10 +982,9 @@ try {
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'
     )
-    # As --tests arguments this list passes the 8191 characters that cmd.exe, and so gradlew.bat, accepts.
-    $supplementalSelectors = Join-Path $PWD "$gateLogs/supplemental-ja-100-tests.txt"
-    [System.IO.File]::WriteAllLines($supplementalSelectors, [string[]]$supplementalTests)
-    $supplementalArgs += "-PguiTestSelectorsFile=$supplementalSelectors"
+    # gradlew.bat takes at most 8191 characters. Gradle finds a class by its simple name too, and the full
+    # names in -requiredTests still prove which tests ran.
+    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', ($required -creplace '^([a-z0-9_]+\.)+', '')) }
     Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
   }
 
