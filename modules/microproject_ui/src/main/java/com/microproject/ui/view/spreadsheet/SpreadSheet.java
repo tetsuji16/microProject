@@ -2103,6 +2103,18 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		return tableMouseHandlerInstalled;
 	}
 
+	@Override
+	protected boolean selectsWholeRowOnKeyboardMove(int row) {
+		if (!selectsWholeRowWithActiveCell()) return false;
+		if (isTaskTable() && getModel() instanceof SpreadSheetModel model) {
+			// An insertion placeholder has no task to highlight. Enter/navigation select
+			// its active field only; an explicit mouse click still selects the whole row.
+			GraphicNode node = model.getNode(convertRowIndexToModel(row));
+			if (node != null && node.isVoid()) return false;
+		}
+		return true;
+	}
+
 	private void installTableMouseHandler() {
 		if (tableMouseHandlerInstalled)
 			return;
