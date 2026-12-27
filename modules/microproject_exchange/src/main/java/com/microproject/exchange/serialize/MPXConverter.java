@@ -131,11 +131,6 @@ public class MPXConverter {
 		return allocator.get(namespace, sourceId);
 	}
 
-	/** Keeps the free UID of an external predecessor from being given to a blank row written after it. */
-	static int reserveTaskUniqueId(int uniqueId) {
-		return exportId(IdNamespace.TASK, uniqueId);
-	}
-
 	/** Returns the exact MSPDI UID assigned to a resource during the active export. */
 	public static int exportedResourceUniqueId(ResourceImpl resource) {
 		long uid = resource.getExternalId();
@@ -780,13 +775,23 @@ private static int autoId = 0;
 
 	}
 	public static  void toMPXTask(NormalTask sourceTask, Task mpxTask) {
+		toMPXTask(sourceTask, mpxTask, exportId(IdNamespace.TASK_ROW, sourceTask.getId()),
+			exportId(IdNamespace.TASK, sourceTask.getUniqueId()));
+	}
+
+	/** Writes a task of another project with free IDs. Its own ones can belong to a task of this project, which
+	 * would lose its assignments, and a blank row written later must not get them (#3530). */
+	static void toMPXExternalTask(NormalTask sourceTask, Task mpxTask, int freeId, int freeUniqueId) {
+		toMPXTask(sourceTask, mpxTask, freeId, exportId(IdNamespace.TASK, freeUniqueId));
+	}
+
+	private static void toMPXTask(NormalTask sourceTask, Task mpxTask, int taskId, int uniqueId) {
 		mpxTask.setName(removeInvalidChars(sourceTask.getName()));
 		if (sourceTask.getWbs() != null)
 			mpxTask.setWBS(removeInvalidChars(sourceTask.getWbs()));
 		mpxTask.setNotes(removeInvalidChars(sourceTask.getNotes()));
-		int taskId = exportId(IdNamespace.TASK_ROW, sourceTask.getId());
 		mpxTask.setID(taskId);
-		mpxTask.setUniqueID(exportId(IdNamespace.TASK, sourceTask.getUniqueId()));
+		mpxTask.setUniqueID(uniqueId);
 		mpxTask.setCreateDate(com.microproject.exchange.mpx.converter.MpxDates.toLocalDateTime(sourceTask.getCreated()));
 		DurationDefaults defaults = sourceTask.getProject().getDurationDefaults();
 		mpxTask.setDuration(toTaskDuration(sourceTask, defaults)); // set duration without controls
