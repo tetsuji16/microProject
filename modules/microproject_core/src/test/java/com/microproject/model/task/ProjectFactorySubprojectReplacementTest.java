@@ -368,6 +368,68 @@ class ProjectFactorySubprojectReplacementTest {
 		return result;
 	}
 
+	/** Issue #3578: projects compare by name, but each linked file is a document of its own. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void replacingOneOfTwoChildrenWithOneNameLeavesTheOtherOpen(boolean fail) {
+		ProjectFactory factory = ProjectFactory.getInstance();
+		Portfolio originalPortfolio = factory.portfolio;
+		ResourcePoolFactory resourcePoolFactory = ResourcePoolFactory.getInstance();
+		List<ResourcePool> originalPools = new ArrayList<>(resourcePoolFactory.getResourcePools());
+		List<Project> fixtureProjects = new ArrayList<>();
+		factory.portfolio = new Portfolio(factory);
+		try {
+			Project master = newProject("Master");
+			Project first = newProject("Plan");
+			Project second = newProject("Plan");
+			Project replacement = newProject("Plan");
+			fixtureProjects.addAll(List.of(master, first, second, replacement));
+			factory.getPortfolio().addProject(master, false, false);
+			List<DefaultSubProj> references = new ArrayList<>();
+			for (Project child : List.of(first, second)) {
+				child.createScriptedTask();
+				DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+				Node referenceNode = NodeFactory.getInstance().createNode(reference);
+				master.addToDefaultOutline(null, referenceNode);
+				factory.getPortfolio().addProject(child, false, false);
+				master.getSubprojectHandler().addSubproject(child, referenceNode, true, false);
+				references.add(reference);
+			}
+			first.setGroupDirty(true);
+			RuntimeException injected = new RuntimeException("injected");
+			if (fail) {
+				factory.getPortfolio().setAfterProjectMembershipReplacement(() -> { throw injected; });
+				try {
+					assertSame(injected, assertThrows(RuntimeException.class,
+						() -> factory.replaceOpenSubproject(master, references.get(1), replacement)));
+				} finally {
+					factory.getPortfolio().setAfterProjectMembershipReplacement(null);
+				}
+			} else {
+				assertTrue(factory.replaceOpenSubproject(master, references.get(1), replacement));
+			}
+
+			Project expectedSecond = fail ? second : replacement;
+			List<Project> open = new ArrayList<>();
+			factory.getPortfolio().forProjects(open::add);
+			assertEquals(3, open.size());
+			for (Project expected : List.of(master, first, expectedSecond))
+				assertEquals(1, open.stream().filter(project -> project == expected).count(),
+					"one open document for each child");
+			assertSame(first, references.get(0).getSubproject());
+			assertSame(expectedSecond, references.get(1).getSubproject());
+			assertTrue(first.needsSaving());
+			assertEquals(1, factory.collectProjectsForSave(master, new SaveOptions()).stream()
+				.filter(project -> project == first).count(), "the other child is still part of the master save");
+			assertTrue(first.getResourcePool().getProjects().stream().anyMatch(project -> project == first));
+		} finally {
+			factory.portfolio = originalPortfolio;
+			for (Project project : fixtureProjects)
+				project.getResourcePool().removeProject(project);
+			resourcePoolFactory.getResourcePools().removeIf(pool -> !originalPools.contains(pool));
+		}
+	}
+
 	private static void assertRestorationAfterProjectionFailure(ProjectFactory factory, List<Project> fixtureProjects, boolean failAfterPortfolioMembership) {
 		RuntimeException expected = new RuntimeException(failAfterPortfolioMembership
 				? "injected after portfolio membership" : "injected after projection");
