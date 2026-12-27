@@ -963,19 +963,19 @@ class RibbonExternalCommandGuiAcceptanceTest {
 		}
 	}
 
-	/** #3345: File/Open shows which links have no saved predecessor dates, then opens the saved schedule. */
+	/** #3345: opening shows which links have no saved predecessor dates, then keeps the saved schedule. */
 	@Test
-	void fileOpenWarnsAboutExternalPredecessorsWithoutSavedDates(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+	void openingWarnsAboutExternalPredecessorsWithoutSavedDates(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
 		installFixtureSwingDispatcher();
-		Robot robot = openLegacySampleTestWindow();
 		Path file = directory.resolve("missing-external-dates.mpo").toAbsolutePath();
 		long savedStart = writePlanWithoutExternalDates(file);
+		Robot robot = openLegacySampleTestWindow();
 		byte[] before = Files.readAllBytes(file);
 		String warning = Messages.format("Message.externalDatesMissing", 1) + "\n"
 			+ Messages.format("Message.externalDatesMissingLink", "Install equipment", "C:/plans/supplier.mpo\\1");
 		activateWindowForRobot(robot, false);
-		clickBackstageOpenTile(robot);
-		enterChooserPath(robot, file, false);
+		// The route File/Open takes once a file is chosen; the chooser has its own tests.
+		SwingUtilities.invokeLater(() -> manager.loadLocalDocument(file.toString(), false));
 		GuiAcceptanceSupport.await(() -> optionOwnsKeyboard(warning), "missing external dates warning text missing");
 		Path picture = guiArtifactDirectory().resolve("external-dates-missing-warning-" + Locale.getDefault().getLanguage() + ".png");
 		Files.createDirectories(picture.getParent());

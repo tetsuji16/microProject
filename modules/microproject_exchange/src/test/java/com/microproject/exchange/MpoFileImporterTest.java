@@ -414,13 +414,52 @@ class MpoFileImporterTest {
 			return;
 		}
 		assertEquals(1, warnings.size(), warnings::toString);
-		List<String> lines = warnings.getFirst().lines().toList();
-		assertEquals(com.microproject.i18n.Messages.format("Message.externalDatesMissing", successors.size()), lines.getFirst());
-		assertEquals(successors.size() + 1, lines.size(), warnings::toString);
+		String heading = com.microproject.i18n.Messages.format("Message.externalDatesMissing", successors.size()) + "\n";
+		assertTrue(warnings.getFirst().startsWith(heading), warnings::toString);
+		List<String> lines = warnings.getFirst().substring(heading.length()).lines().toList();
+		assertEquals(successors.size(), lines.size(), warnings::toString);
 		for (int i = 0; i < successors.size(); i++) {
 			String row = "First".equals(successors.get(i)) ? "C:/peer.mpo\\1" : "C:/peer.mpo\\2";
-			assertTrue(lines.get(i + 1).contains(successors.get(i)) && lines.get(i + 1).contains(row), lines.get(i + 1));
+			assertTrue(lines.get(i).contains(successors.get(i)) && lines.get(i).contains(row), lines.get(i));
 		}
+	}
+
+	/** Issue #3345: a document saved after a reopening also has the dates in its task schedules, so nothing is missing. */
+	@Test
+	void savedTaskScheduleFillsAMissingExternalPredecessorDate(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project a = projectForRoundTrip(), b = projectForRoundTrip();
+		a.setUniqueId(321); b.setUniqueId(888);
+		a.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		b.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		a.setMaster(true); b.setMaster(true);
+		NormalTask foreign = (NormalTask) firstTask(a), target = (NormalTask) firstTask(b);
+		foreign.setUniqueId(918); foreign.setProjectId(321); foreign.setId(1);
+		foreign.setExternalProjectFile("C:/peer.mpo");
+		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		a.recalculate(); b.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd(), targetStart = target.getStart();
+		Path first = dir.resolve("first.mpo"), second = dir.resolve("second.mpo"), altered = dir.resolve("altered.mpo"),
+			copy = dir.resolve("copy.mpo");
+		saveExternalModel(b, first);
+		Project reopened = load(first.toFile());
+		reopened.setMaster(true);
+		saveExternalModel(reopened, second);
+		MpoArchives.rewrite(second, altered, MpoExternalPredecessors.DATES_ENTRY,
+			"{\"version\":1,\"links\":[]}".getBytes(StandardCharsets.UTF_8));
+
+		Project repaired = load(altered.toFile());
+		assertEquals(List.of(), repaired.takeLoadWarnings());
+		repaired.setMaster(true);
+		saveExternalModel(repaired, copy);
+		assertTrue(new String(readEntries(Files.readAllBytes(copy)).get(MpoExternalPredecessors.DATES_ENTRY),
+			StandardCharsets.UTF_8).contains(Long.toString(foreignFinish)), "the next save writes the dates again");
+		repaired.recalculate();
+		Task placeholder = repaired.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		assertEquals(targetStart, findByName(repaired, "Target").getStart());
 	}
 
 	/** Issue #3345: a long list of links without saved dates is cut, and the warning says how many are left out. */
@@ -442,9 +481,10 @@ class MpoFileImporterTest {
 			"{\"version\":1,\"links\":[]}".getBytes(StandardCharsets.UTF_8));
 		var warnings = load(altered.toFile()).takeLoadWarnings();
 		assertEquals(1, warnings.size(), warnings::toString);
-		List<String> lines = warnings.getFirst().lines().toList();
-		assertEquals(12, lines.size(), warnings::toString);
-		assertEquals(com.microproject.i18n.Messages.format("Message.externalDatesMissing", 12), lines.getFirst());
+		String heading = com.microproject.i18n.Messages.format("Message.externalDatesMissing", 12) + "\n";
+		assertTrue(warnings.getFirst().startsWith(heading), warnings::toString);
+		List<String> lines = warnings.getFirst().substring(heading.length()).lines().toList();
+		assertEquals(11, lines.size(), warnings::toString);
 		assertEquals(com.microproject.i18n.Messages.format("Message.assignmentsNotRestoredMore", 2), lines.getLast());
 	}
 

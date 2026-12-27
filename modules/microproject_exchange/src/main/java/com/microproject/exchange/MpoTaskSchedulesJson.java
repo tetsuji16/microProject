@@ -47,6 +47,7 @@ final class MpoTaskSchedulesJson {
 				if (!serializedUid.canConvertToLong()) throw new IOException("Invalid serialized task identity for schedule snapshot");
 				if (!seenSerializedIds.add(serializedUid.longValue())) continue;
 				if (!(modelTasks.get(Long.valueOf(sourceId)) instanceof NormalTask normalTask)) continue;
+				if (MpoExternalPredecessors.isUndated(project, normalTask)) continue;
 				ObjectNode taskNode = tasks.addObject();
 				taskNode.put("taskUid", serializedUid.longValue());
 				if (normalTask.isDurationPinnedByScheduleEdit())
@@ -117,6 +118,17 @@ final class MpoTaskSchedulesJson {
 		if (hasNestedBase) base = readScheduleCalendar(node.path("baseCalendar"), state, depth + 1);
 		state.pendingBases.add(new PendingCalendarBase(calendar, base));
 		return calendar;
+	}
+
+	/** Start and finish saved for one task, or null. {@link #restoreTaskSchedules} validates the entry itself. */
+	static long[] savedDates(byte[] bytes, long taskUid) throws IOException {
+		if (bytes == null) return null;
+		for (JsonNode task : MpoFileImporter.readTree(bytes).path("tasks")) {
+			if (!task.path("taskUid").canConvertToLong() || task.path("taskUid").longValue() != taskUid) continue;
+			long start = task.path("start").longValue(0L), finish = task.path("finish").longValue(0L);
+			return start > 0L && finish >= start ? new long[] { start, finish } : null;
+		}
+		return null;
 	}
 
 	static void restoreTaskSchedules(Project project, byte[] bytes) throws IOException {

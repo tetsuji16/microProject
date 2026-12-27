@@ -212,8 +212,9 @@ public final class MpoExternalPredecessors {
 		return encoded;
 	}
 
-	/** Pins each placeholder read from this document's links to the dates saved with them. */
-	static void restoreDates(Project project, byte[] data) throws IOException {
+	/** Pins each placeholder read from this document's links to the dates saved with them. A document that
+	 * was reopened before it was saved also keeps each placeholder in its task schedules, which fill a gap. */
+	static void restoreDates(Project project, byte[] data, byte[] taskSchedules) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
 		// Without the entry (older files) the placeholders keep the dates they were read with.
 		if (state == null || data == null) return;
@@ -236,6 +237,7 @@ public final class MpoExternalPredecessors {
 		}
 		for (var entry : state.references.entrySet()) {
 			long[] saved = dates.get(referenceKey(entry.getValue().file(), entry.getValue().row()));
+			if (saved == null) saved = MpoTaskSchedulesJson.savedDates(taskSchedules, entry.getValue().uid());
 			if (saved == null) state.undated.add(entry.getKey());
 			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
 			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
@@ -255,7 +257,8 @@ public final class MpoExternalPredecessors {
 			for (Object association : task.getPredecessorList()) {
 				if (((Dependency) association).getPredecessor() instanceof Task predecessor && undated.contains(predecessor)) {
 					Reference ref = references.get(predecessor);
-					links.add(Messages.format("Message.externalDatesMissingLink", task.getName(), referenceKey(ref.file(), ref.row())));
+					links.add(Messages.format("Message.externalDatesMissingLink",
+						Objects.requireNonNullElse(task.getName(), ""), referenceKey(ref.file(), ref.row())));
 				}
 			}
 		}
@@ -296,6 +299,12 @@ public final class MpoExternalPredecessors {
 
 	private static IOException unreadableDates(IOException cause) {
 		return new IOException(com.microproject.i18n.Messages.getString("Message.openExternalDates"), cause);
+	}
+
+	/** True when nothing says where the other document had this predecessor; its position here is made up. */
+	static boolean isUndated(Project project, Task task) {
+		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
+		return state != null && state.undated.contains(task);
 	}
 
 	static boolean isOrphan(Project project, Task task) {
