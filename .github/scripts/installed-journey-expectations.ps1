@@ -54,6 +54,19 @@ $NewExpected = [ordered]@{
   ccpmBuffer = '16h'
 }
 
+# Backward plan of three 2-hour tasks (June 17, June 24 and July 1, 08:00-10:00, each
+# "start no later than"), where the second follows the first. Scheduled from the start
+# they all move to June 17; the second starts when the first finishes at 10:00 and takes
+# the two working hours that are left before the lunch break at 12:00.
+$BackwardForwardPlan = @(
+  [ordered]@{ name = 'Backward QA T1'; constraintDate = '2030-06-17T08:00:00'; start = '2030-06-17T08:00:00'; finish = '2030-06-17T10:00:00' }
+  [ordered]@{ name = 'Backward QA T2'; constraintDate = '2030-06-24T08:00:00'; start = '2030-06-17T10:00:00'; finish = '2030-06-17T12:00:00' }
+  [ordered]@{ name = 'Backward QA T3'; constraintDate = '2030-07-01T08:00:00'; start = '2030-06-17T08:00:00'; finish = '2030-06-17T10:00:00' }
+)
+# The standard MSPDI header currently holds the finish calculated from the start, not the
+# backward finish that was typed (see BackwardProjectFinishAnchorTest).
+$BackwardCalculatedFinish = '2030-06-17T12:00:00'
+
 # Only called for newly saved copies (never to impose the current format on a legacy input).
 function Read-MpoMeta([string] $Path) {
   $zip = [IO.Compression.ZipFile]::OpenRead($Path)
