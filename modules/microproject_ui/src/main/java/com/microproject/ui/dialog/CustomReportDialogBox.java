@@ -28,14 +28,9 @@ import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
 import java.awt.GridLayout;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -67,19 +62,15 @@ import org.jfree.data.gantt.TaskSeriesCollection;
 import com.microproject.ui.util.ProjectDateSpinner;
 import com.microproject.ui.util.ScheduleDateDisplay;
 import com.microproject.util.DateTime;
-import com.microproject.configuration.Configuration;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.view.chart.ChartHelper;
-import com.microproject.view.configuration.SpreadSheetFieldArray;
 import com.microproject.datatype.DurationDefaults;
 import com.microproject.datatype.DurationFormat;
 import com.microproject.datatype.Money;
 import com.microproject.field.Field;
-import com.microproject.model.assignment.Assignment;
 import com.microproject.schedule.ScheduleEvent;
 import com.microproject.schedule.ScheduleEventListener;
 import com.microproject.model.task.Project;
-import com.microproject.model.task.ProjectHierarchyQueries;
 import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
 import com.microproject.util.UiServices;
@@ -150,6 +141,11 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	private ReportTemplate selectedTemplate = ReportTemplate.TABLE;
 	private final ReportWorkflow<ReportModel> reports = new ReportWorkflow<>(ReportCsvWriter::writeCustom);
 	private ReportModel reportModel;
+	private Runnable presetChanged = () -> { };
+
+	public void setPresetChangedListener(Runnable listener) {
+		presetChanged = Objects.requireNonNull(listener);
+	}
 
 	public CustomReportDialogBox(Frame owner, Project project) {
 		this(owner, project, model -> new ReportPageable(new ReportPrintable(model), true).print());
@@ -245,25 +241,9 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		buttons.add(generate); buttons.add(export); buttons.add(print); buttons.add(close); result.add(buttons, BorderLayout.EAST); return result;
 	}
 
-	static List<Field> reportFields() {
-		List<String> standard = List.of("Field.name", "Field.wbs", "Field.start", "Field.finish", "Field.duration",
-			"Field.percentComplete", "Field.work", "Field.cost", "Field.resourceNames", "Field.priority",
-			"Field.deadline", "Field.totalSlack", "Field.manuallyScheduled", "Field.inactiveTask",
-			"Field.bcws", "Field.bcwp", "Field.acwp", "Field.cv", "Field.sv", "Field.cpi", "Field.spi");
-		List<Field> taskFields = Configuration.getInstance().getFieldDictionary().getTaskFields();
-		List<Field> result = new ArrayList<>(standard.size() + taskFields.size());
-		for (String id : standard) { Field field = Configuration.getFieldFromId(id); if (field != null) result.add(field); }
-		for (Field field : earnedValueCostFields())
-			if (!result.contains(field)) result.add(field);
-		taskFields.stream().filter(Field::isCustom)
-			.sorted(Comparator.comparing(Field::getName)).forEach(result::add);
-		return List.copyOf(result);
-	}
+	static List<Field> reportFields() { return CustomReportProjection.reportFields(); }
 
-	static List<Field> earnedValueCostFields() {
-		var preset = SpreadSheetFieldArray.getConfiguredFromId("taskSpreadsheet", EARNED_VALUE_COST_PRESET);
-		return preset != null ? List.copyOf(preset) : List.of();
-	}
+	static List<Field> earnedValueCostFields() { return CustomReportProjection.earnedValueCostFields(); }
 
 	private void selectDefaults() {
 		List<String> defaults = List.of("Field.name", "Field.start", "Field.finish", "Field.duration", "Field.percentComplete", "Field.resourceNames");
@@ -292,12 +272,12 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 			summary.setText(t("report.blankPreview"));
 			return null;
 		}
-		List<Task> tasks = filteredTasks(); Field sortField = (Field) sort.getSelectedItem();
-		if (sortField != null) tasks.sort(Comparator.comparing(task -> safeText(sortField, task), String.CASE_INSENSITIVE_ORDER));
-		Group grouping = (Group) group.getSelectedItem();
-		var result = reports.generate(() -> CustomReportGenerator.generate(t("report.title"),
-				project.getName(), selected, tasks, grouping == Group.NONE ? null : t("report.groupColumn"),
-				task -> groupValue(grouping, task), this::safeText), CustomReportGenerator.Result::model);
+		var projected = reports.generate(() -> CustomReportProjection.generate(project, t("report.title"), project.getName(), selected,
+			(Filter) filter.getSelectedItem(), (Group) group.getSelectedItem(), (Field) sort.getSelectedItem(),
+			includeSummary.isSelected(), contains.getText(), useDateRange.isSelected(), day(from), lastMoment(to),
+			effectiveStatusDate()), value -> value.result().model());
+		var result = projected.result();
+		List<Task> tasks = projected.tasks();
 		ReportModel generated = result.model();
 		reportModel = generated;
 		previewModel.setDataVector(generated.rows().stream().map(List::toArray).toArray(Object[][]::new),
@@ -405,40 +385,11 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 
 	static List<Task> matchingTasks(Project project, Filter selected, boolean includeSummary, String text,
 			boolean dateRange, long lower, long upper, long statusDate) {
-		List<Task> result = new ArrayList<>();
-		for (Task task : ProjectHierarchyQueries.outline(project)) {
-			if (!includeSummary && task.isSummary()) continue;
-			if (!matchesName(task, text)) continue;
-			if (dateRange && (task.getStart() < lower || task.getStart() > upper)) continue;
-			boolean accepted = switch (selected) {
-			case ALL -> true;
-			case INCOMPLETE -> !task.isComplete();
-			case LATE -> !task.isComplete() && task.getEnd() < statusDate;
-			case MILESTONES -> task.isMilestone();
-			case CRITICAL -> task.isCritical();
-			case MANUAL -> task.isManuallyScheduled();
-			case INACTIVE -> task.isInactiveTask();
-			};
-			if (accepted) result.add(task);
-		}
-		return result;
+		return CustomReportProjection.matchingTasks(project, selected, includeSummary, text, dateRange, lower, upper, statusDate);
 	}
 
 	private long effectiveStatusDate() { long status = project.getStatusDate(); return status > 0L ? status : DateTime.localNow(); }
-	private static String groupValue(Group grouping, Task task) {
-		return switch (grouping) {
-		case NONE -> null;
-		case STATUS -> task.isInactiveTask() ? t("report.inactive") : task.isComplete() ? t("report.complete")
-			: task.inProgress() ? t("report.inProgress") : t("report.notStarted");
-		case RESOURCE -> resourceGroupValue(task);
-		};
-	}
-	private static String resourceGroupValue(Task task) {
-		if (!(task instanceof com.microproject.model.task.NormalTask normal)) return t("report.unassigned");
-		List<String> names = new ArrayList<>(); for (Object value : normal.getAssignments()) { Assignment assignment = (Assignment) value; if (assignment.getResource() != null) names.add(assignment.getResource().getName()); }
-		return names.isEmpty() ? t("report.unassigned") : String.join(", ", names);
-	}
-	private String safeText(Field field, Task task) { try { String value = field.getText(task, null); return value == null ? "" : value; } catch (RuntimeException error) { return ""; } }
+
 
 	private void savePreset() {
 		if (project.isReadOnly()) return;
@@ -446,6 +397,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		if (name == null || name.isBlank()) return;
 		String displayName = name.trim();
 		project.putCustomReportPreset(displayName, encodePreset(currentPresetValues()));
+		presetChanged.run();
 		refreshPresetNames(); presets.setSelectedItem(displayName);
 	}
 	private void createTemplatePreset() {
@@ -458,6 +410,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		applyTemplate(template);
 		String displayName = name.trim();
 		project.putCustomReportPreset(displayName, encodePreset(currentPresetValues()));
+		presetChanged.run();
 		refreshPresetNames(); presets.setSelectedItem(displayName); generate();
 	}
 
@@ -480,15 +433,10 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 	 * The name condition a preset applies. A preset saved before the condition was stored has none, so loading it
 	 * clears the condition rather than keeping whatever text happens to be in the dialog.
 	 */
-	static String presetNameCondition(Map<String, String> values) {
-		return values == null ? "" : values.getOrDefault(NAME_CONTAINS, "");
-	}
+	static String presetNameCondition(Map<String, String> values) { return CustomReportProjection.presetNameCondition(values); }
 
 	/** Case-insensitive "Name contains" test used by preview, print and CSV alike. */
-	static boolean matchesName(Task task, String condition) {
-		String text = condition == null ? "" : condition.trim().toLowerCase(Locale.ROOT);
-		return text.isEmpty() || task.getName() != null && task.getName().toLowerCase(Locale.ROOT).contains(text);
-	}
+	static boolean matchesName(Task task, String condition) { return CustomReportProjection.matchesName(task, condition); }
 
 	private void applyTemplate(ReportTemplate template) {
 		selectedTemplate = template == null ? ReportTemplate.TABLE : template;
@@ -520,29 +468,13 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		String name = (String) presets.getSelectedItem();
 		if (name != null) {
 			project.removeCustomReportPreset(name);
+			presetChanged.run();
 			refreshPresetNames();
 		}
 	}
 	private void refreshPresetNames() { presets.removeAllItems(); project.getCustomReportPresets().keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(presets::addItem); }
-	static String encodePreset(Map<String, String> values) {
-		return values.entrySet().stream().map(entry -> encode(entry.getKey()) + "=" + encode(entry.getValue())).collect(java.util.stream.Collectors.joining("\n"));
-	}
-	static Map<String, String> decodePreset(String encoded) {
-		if (encoded == null) return null;
-		Map<String, String> values = new LinkedHashMap<>();
-		try {
-			for (String line : encoded.split("\\n", -1)) {
-				int separator = line.indexOf('=');
-				if (separator <= 0 || values.putIfAbsent(decode(line.substring(0, separator)), decode(line.substring(separator + 1))) != null)
-					return null;
-			}
-			return values;
-		} catch (IllegalArgumentException error) {
-			return null;
-		}
-	}
-	private static String encode(String value) { return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8)); }
-	private static String decode(String value) { return new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8); }
+	static String encodePreset(Map<String, String> values) { return CustomReportProjection.encodePreset(values); }
+	static Map<String, String> decodePreset(String encoded) { return CustomReportProjection.decodePreset(encoded); }
 
 	private void exportCsv() {
 		ReportModel snapshot = prepareOutput();

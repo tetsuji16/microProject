@@ -45,7 +45,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.jupiter.params.provider.CsvSource;
 
 import com.microproject.datatype.Money;
 import com.microproject.exchange.MpoFileImporter;
@@ -897,9 +896,27 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	}
 
 	/** Issue #3550: the tables keep their exact columns over a language change in both directions. */
-	@ParameterizedTest
-	@CsvSource({ "en_US,false", "en_US,true", "ja_JP,false", "ja_JP,true" })
-	void tablesKeepTheirColumnsOverALanguageChange(String firstLocale, boolean resourceSheetShown, @TempDir Path folder) throws Exception {
+	@Test
+	void tablesKeepTheirColumnsFromEnglishWithGanttVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("en_US", false, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromEnglishWithResourceSheetVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("en_US", true, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromJapaneseWithGanttVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("ja_JP", false, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromJapaneseWithResourceSheetVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("ja_JP", true, folder);
+	}
+
+	private void assertTablesKeepTheirColumnsOverALanguageChange(String firstLocale, boolean resourceSheetShown, Path folder) throws Exception {
 		Path first = folder.resolve("first.mpo");
 		Path second = folder.resolve("second.mpo");
 		write(newProject("First", 893500L), first);
