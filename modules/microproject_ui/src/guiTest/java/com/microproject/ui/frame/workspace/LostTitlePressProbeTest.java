@@ -12,6 +12,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Robot;
 import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.lang.foreign.Arena;
@@ -72,24 +73,31 @@ class LostTitlePressProbeTest {
 		lines.add(LostTitlePressProbeTest.class.getName());
 		java.nio.file.Files.write(arguments, lines);
 		StringBuilder report = new StringBuilder();
-		String[][] kinds = { { "PLAIN", "bare" }, { "DRAG", "bare" }, { "PLAIN", "hooks" }, { "DRAG", "hooks" } };
+		// A panel of the Windows shell that is open in front when the new process starts.
+		String[] flyouts = { "none", "start", "search", "notify", "tray", "run" };
+		String[][] kinds = { { "PLAIN", "bare" }, { "DRAG", "bare" } };
+		user32 = SymbolLookup.libraryLookup("user32.dll", Arena.global());
 		var counts = new java.util.TreeMap<String, Integer>();
 		int printed = 0;
 		int broken = 0;
 		long end = System.nanoTime() + 780_000_000_000L;
-		for (int round = 0; System.nanoTime() < end; round++) {
+		for (int round = 0; round < 96 && System.nanoTime() < end; round++) {
 			String[] kind = kinds[round % kinds.length];
+			String flyout = flyouts[round / 2 % flyouts.length];
+			open(flyout);
+			String front = describe(foreground());
 			var process = new ProcessBuilder(System.getProperty("java.home") + "\\bin\\java.exe", "@" + arguments, kind[0], kind[1])
 				.redirectErrorStream(true).start();
 			String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 			process.waitFor();
 			String outcome = output.lines().filter(l -> l.startsWith("OUTCOME ")).findFirst().orElse("OUTCOME BROKEN");
 			String word = outcome.split(" ")[1];
-			counts.merge(kind[0] + "/" + kind[1] + "/" + word, 1, Integer::sum);
+			close(flyout);
+			counts.merge(flyout + "[" + front + "]/" + kind[0] + "/" + word, 1, Integer::sum);
 			if (word.equals("BROKEN") && broken++ < 2)
 				report.append("\n[PROBE_BROKEN] ").append(output.replace('\n', ' ').replace('\r', ' '), 0, Math.min(1500, output.length()));
-			if (word.equals("LOST") && printed++ < 15) report.append("\n[PROBE] ").append(kind[0]).append('/').append(kind[1]).append(" round=").append(round).append(' ').append(outcome);
-			if (word.equals("OK") && round < 4) report.append("\n[PROBE_OK] ").append(kind[0]).append('/').append(kind[1]).append(' ').append(outcome);
+			if (word.equals("LOST") && printed++ < 15) report.append("\n[PROBE] ").append(flyout).append('/').append(kind[0]).append(" round=").append(round).append(' ').append(outcome);
+			if (word.equals("OK") && round < 12) report.append("\n[PROBE_OK] ").append(flyout).append('/').append(kind[0]).append(' ').append(outcome);
 		}
 		report.append("\n[PROBE_TOTAL] ").append(counts);
 		throw new AssertionError(report.toString());
@@ -97,6 +105,51 @@ class LostTitlePressProbeTest {
 
 	private static String quoted(String value) {
 		return '"' + value.replace("\\", "\\\\") + '"';
+	}
+
+	private static void open(String flyout) throws Exception {
+		Robot robot = new Robot();
+		robot.setAutoDelay(40);
+		int[] keys = switch (flyout) {
+			case "start" -> new int[] { KeyEvent.VK_WINDOWS };
+			case "search" -> new int[] { KeyEvent.VK_WINDOWS, KeyEvent.VK_S };
+			case "notify" -> new int[] { KeyEvent.VK_WINDOWS, KeyEvent.VK_N };
+			case "tray" -> new int[] { KeyEvent.VK_WINDOWS, KeyEvent.VK_B };
+			case "run" -> new int[] { KeyEvent.VK_WINDOWS, KeyEvent.VK_R };
+			default -> new int[0];
+		};
+		for (int key : keys) robot.keyPress(key);
+		for (int i = keys.length - 1; i >= 0; i--) robot.keyRelease(keys[i]);
+		if (flyout.equals("tray")) {
+			robot.keyPress(KeyEvent.VK_ENTER);
+			robot.keyRelease(KeyEvent.VK_ENTER);
+		}
+		Thread.sleep(keys.length == 0 ? 100 : 1500);
+	}
+
+	private static void close(String flyout) throws Exception {
+		if (flyout.equals("none")) return;
+		Robot robot = new Robot();
+		robot.setAutoDelay(40);
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		Thread.sleep(300);
+	}
+
+	/** Window class and process of a native window. */
+	private static String describe(long hwnd) throws Throwable {
+		try (var arena = Arena.ofConfined()) {
+			var name = arena.allocate(512, 2);
+			int length = (int) down("GetClassNameW", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT))
+				.invokeExact(MemorySegment.ofAddress(hwnd), name, 256);
+			byte[] text = new byte[Math.max(0, length) * 2];
+			MemorySegment.copy(name, java.lang.foreign.ValueLayout.JAVA_BYTE, 0, text, 0, text.length);
+			var pid = arena.allocate(4, 4);
+			int thread = (int) down("GetWindowThreadProcessId", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS))
+				.invokeExact(MemorySegment.ofAddress(hwnd), pid);
+			String program = ProcessHandle.of(Integer.toUnsignedLong(pid.get(JAVA_INT, 0))).flatMap(h -> h.info().command()).orElse("?");
+			return new String(text, StandardCharsets.UTF_16LE) + "@" + program.substring(program.lastIndexOf('\\') + 1);
+		}
 	}
 
 	private static boolean withHooks = true;
@@ -107,6 +160,11 @@ class LostTitlePressProbeTest {
 		try (var arena = Arena.ofShared()) {
 			user32 = SymbolLookup.libraryLookup("user32.dll", arena);
 			callNext = down("CallNextHookEx", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_LONG, JAVA_LONG));
+			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+				int id = event.getID();
+				if (id == java.awt.event.MouseEvent.MOUSE_PRESSED || id == java.awt.event.MouseEvent.MOUSE_RELEASED)
+					mark("java " + (id == java.awt.event.MouseEvent.MOUSE_PRESSED ? "pressed" : "released") + "@" + event.getSource().getClass().getSimpleName());
+			}, java.awt.AWTEvent.MOUSE_EVENT_MASK);
 			outcome = new LostTitlePressProbeTest().round(Variant.valueOf(args[0]), arena);
 			System.out.println();
 			System.out.println("OUTCOME " + outcome);
@@ -183,7 +241,7 @@ class LostTitlePressProbeTest {
 				busy.set(false);
 				for (Thread thread : load) thread.join();
 				if (first) return "OK trace=" + String.join(" | ", TRACE);
-				mark("second click foreground=0x" + Long.toHexString(foreground()));
+				mark("second click foreground=" + describe(foreground()));
 				click(robot, target[0], hwnd);
 				waitFor(closing::get, 1200);
 				return "LOST second=" + closing.get() + " trace=" + String.join(" | ", TRACE);
@@ -201,7 +259,7 @@ class LostTitlePressProbeTest {
 		robot.mouseMove(at.x, at.y);
 		robot.waitForIdle();
 		otherForeground = foreground() != hwnd;
-		mark("robot press foreground=0x" + Long.toHexString(foreground()));
+		mark("robot press foreground=" + describe(foreground()));
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.delay(150);
 		for (int step = 1; step <= 8; step++) robot.mouseMove(at.x + 3 * step, at.y + 3 * step);
@@ -214,7 +272,7 @@ class LostTitlePressProbeTest {
 		robot.mouseMove(at.x, at.y);
 		if (delayMoveMillis == 0) robot.waitForIdle();
 		otherForeground = foreground() != hwnd;
-		mark("robot press foreground=0x" + Long.toHexString(foreground()));
+		mark("robot press foreground=" + describe(foreground()));
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
 		robot.delay(150);
 		mark("robot release");
