@@ -325,6 +325,33 @@ tasks.register<Test>("guiTest") {
     group = "verification"
     description = "Runs non-headless Swing acceptance tests after regenerating installDist."
     configureGuiRun(null)
+    providers.gradleProperty("guiTestSelectorsFile").orNull?.let { path ->
+        require(providers.gradleProperty("guiTestSuite").orElse("full").get() == "full" &&
+            !providers.gradleProperty("guiTestShard").isPresent) {
+            "guiTestSelectorsFile requires guiTestSuite=full without sharding"
+        }
+        // StartParameter.taskNames also contains task arguments (public Gradle API).
+        // Do not allow a second command-line filter to narrow this exact named-list run.
+        require(gradle.startParameter.taskNames.none { it == "--tests" || it.startsWith("--tests=") }) {
+            "guiTestSelectorsFile cannot be combined with --tests"
+        }
+        val selectorFile = rootProject.file(path)
+        require(selectorFile.isFile) { "GUI selector file does not exist: $selectorFile" }
+        inputs.file(selectorFile)
+        val selectors = selectorFile.readLines(Charsets.UTF_8)
+        // Match the writer's fully qualified class.method grammar; class-wide,
+        // wildcards, whitespace and duplicate selectors must never expand discovery.
+        val exactMethod = Regex("""com\.microproject(?:\.[a-z0-9_]+)+\.[A-Z][A-Za-z0-9_$]*\.[a-z_$][A-Za-z0-9_$]*""")
+        require(selectors.isNotEmpty() && selectors.all { exactMethod.matches(it) }
+            && selectors.toSet().size == selectors.size) {
+            "GUI selector file must contain distinct fully qualified named test methods, one per line"
+        }
+        filter {
+            selectors.forEach { includeTestsMatching(it) }
+            setFailOnNoMatchingTests(true)
+        }
+        doFirst { logger.lifecycle("GUI selector file: ${selectors.size} test patterns") }
+    }
 }
 
 tasks.register("guiTestShardPlan") {
