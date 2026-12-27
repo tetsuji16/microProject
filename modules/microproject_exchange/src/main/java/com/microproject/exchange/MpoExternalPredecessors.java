@@ -27,24 +27,29 @@ import tools.jackson.databind.node.ObjectNode;
 public final class MpoExternalPredecessors {
 	private record Reference(String file, int row, long projectId, String path, long uid, String name, int priority) {}
 	private final Map<Task, Reference> references = new IdentityHashMap<>();
+	/** True when the opened file was a master or used a shared resource pool (issue #3530). There a placeholder may
+	 * resolve to its task once the other project is open, and one with data of its own is written as a row. */
+	private final boolean linkedFile;
 	/** Dates restored from {@link #DATES_ENTRY}; they pin a placeholder where the other document had its task. */
 	private final Map<Task, long[]> pinned = new IdentityHashMap<>();
-	/** Placeholders whose dates the opened file should have carried and did not (issue #3345). */
+	/** Placeholders whose dates the opened file did not carry (issues #3345, #3529). */
 	private final Set<Task> undated = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
 	 * Start and finish of each external predecessor when the document was saved (issue #2374).
 	 * MSPDI carries only the link, so without this a reloaded placeholder starts at the project
 	 * start and recalculation pulls a finish-to-start successor earlier. Keyed by the same
-	 * {@code file\row} reference that the link carries; an absent entry leaves an older file as it was,
-	 * and a link that a present entry leaves out is reported when the file is opened (issue #3345).
+	 * {@code file\row} reference that the link carries. A link without saved dates, one that the entry leaves
+	 * out or any link of an older file without the entry, is reported when the file is opened (#3345, #3529).
 	 */
 	static final String DATES_ENTRY = "microproject/external-predecessor-dates-v1.json";
 	private static final int DATES_VERSION = 1;
 	private static final int MAX_DATES_BYTES = 1024 * 1024;
 	private static final int MAX_LISTED_LINKS = 10;
 
-	private MpoExternalPredecessors() {}
+	private MpoExternalPredecessors(boolean linkedFile) {
+		this.linkedFile = linkedFile;
+	}
 
 	/** LocalSession looks through wrapped serialization errors for actionable save guidance. */
 	static final class Refusal extends IOException implements com.microproject.port.SaveFailureFeedback {
@@ -64,21 +69,50 @@ public final class MpoExternalPredecessors {
 				|| !reference.equals(file + "\\" + row))
 			throw new IllegalArgumentException("Ambiguous native external predecessor");
 		project.getOrCreateTransientDocumentState(SubprojectAdmission.class, () -> MpoExternalPredecessors::preventsAttachment);
-		project.getOrCreateTransientDocumentState(MpoExternalPredecessors.class, MpoExternalPredecessors::new)
+		remember(project, task, file, row, false);
+	}
+
+	/** Same for a master or a file that uses a shared resource pool, whose links resolve as they always did. */
+	public static void rememberLinked(Project project, Task task, org.mpxj.Task source, String reference) {
+		String file = source.getSubprojectFile();
+		Integer row = source.getSubprojectTaskID();
+		if (file == null || file.isBlank() || row == null || row <= 0 || !reference.equals(referenceKey(file, row))) return;
+		remember(project, task, file, row, true);
+	}
+
+	private static void remember(Project project, Task task, String file, int row, boolean linkedFile) {
+		project.getOrCreateTransientDocumentState(MpoExternalPredecessors.class, () -> new MpoExternalPredecessors(linkedFile))
 			.references.put(task, new Reference(file, row, task.getProjectId(), task.getExternalProjectFile(), task.getUniqueId(), task.getName(), task.getPriority()));
 	}
 
+	/** Null for a task that is written as a row of this document. */
 	private Reference reference(Task task) throws IOException {
 		var ref = references.get(task);
-		if (ref == null) return null;
-		if (!task.isExternal() || !task.isReadOnly() || task.isWbsParent() || !task.getPredecessorList().isEmpty()
-				|| !(task instanceof NormalTask normal) || normal.hasRealAssignments() || hasLocalData(normal, ref)
-				|| task.getSuccessorList().isEmpty() && hasOrphanData(normal))
-			throw new Refusal("Message.saveExternalReference");
-		if (task.getUniqueId() != ref.uid() || task.getProjectId() != ref.projectId()
-				|| !Objects.equals(task.getExternalProjectFile(), ref.path()))
-			throw new Refusal("Message.saveExternalReference");
-		return ref;
+		if (ref == null || isUnchanged(task, ref)) return ref;
+		// A linked file writes a placeholder that carries more than its link as an ordinary row, as it always did.
+		if (linkedFile) return null;
+		throw new Refusal("Message.saveExternalReference");
+	}
+
+	private boolean isUnchanged(Task task, Reference ref) {
+		return task.isExternal() && task.isReadOnly() && !task.isWbsParent() && task.getPredecessorList().isEmpty()
+			&& task instanceof NormalTask normal && !normal.hasRealAssignments() && !hasLocalData(normal, ref)
+			&& !(task.getSuccessorList().isEmpty() && hasOrphanData(normal))
+			&& task.getUniqueId() == ref.uid() && task.getProjectId() == ref.projectId()
+			// Opening a master moves the paths of its embedded projects to where they were extracted.
+			&& (linkedFile || Objects.equals(task.getExternalProjectFile(), ref.path()));
+	}
+
+	/** True when saving writes this task as a link only, without a row of its own. */
+	private boolean isWrittenAsLink(Task task) {
+		Reference ref = references.get(task);
+		return ref != null && (!linkedFile || isUnchanged(task, ref));
+	}
+
+	/** The project part of the link, following an embedded project to where it was extracted. */
+	private static String currentFile(Task task, Reference ref) {
+		String path = task.getExternalProjectFile();
+		return path == null || path.isBlank() || path.equals(ref.path()) ? ref.file() : path;
 	}
 
 	/** Refuse a new desktop attachment before changing either project. A live cross-document
@@ -86,7 +120,8 @@ public final class MpoExternalPredecessors {
 	public static boolean preventsAttachment(Project project) {
 		if (project == null) return false;
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		if (state != null && project.getTaskList().stream().anyMatch(state.references::containsKey)) return true;
+		if (state != null && !state.linkedFile && project.getTaskList().stream().anyMatch(state.references::containsKey))
+			return true;
 		var session = project.getCollaborationSession();
 		if (session == null || !session.isActiveBindingFor(project, project.getOpenedFileIdentity())
 				|| !isStandalone(project)) return false;
@@ -100,11 +135,11 @@ public final class MpoExternalPredecessors {
 		return false;
 	}
 
-	public static MpoExternalPredecessors forStandalone(Project project) throws IOException {
+	public static MpoExternalPredecessors forSave(Project project) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		if (state == null || isStandalone(project)) return state;
+		if (state == null || state.linkedFile || isStandalone(project)) return state;
 		// Never feed an already imported synthetic row into a different resolver or flatten it
-		// as a local task, even when saving to a new path. Authentic linked inputs have no state.
+		// as a local task, even when saving to a new path.
 		if (project.getTaskList().stream().anyMatch(state.references::containsKey))
 			throw new Refusal("Message.saveExternalScope");
 		return null;
@@ -168,7 +203,7 @@ public final class MpoExternalPredecessors {
 	private static String referenceOf(Project project, MpoExternalPredecessors state, Task predecessor) {
 		if (state != null) {
 			Reference ref = state.references.get(predecessor);
-			if (ref != null) return referenceKey(ref.file(), ref.row());
+			if (ref != null) return state.isWrittenAsLink(predecessor) ? referenceKey(currentFile(predecessor, ref), ref.row()) : null;
 		}
 		if (predecessor.getOwningProject() == project && !predecessor.isExternal()) return null;
 		String file = predecessor.getExternalProjectFile();
@@ -216,8 +251,14 @@ public final class MpoExternalPredecessors {
 	 * was reopened before it was saved also keeps each placeholder in its task schedules, which fill a gap. */
 	static void restoreDates(Project project, byte[] data, byte[] taskSchedules) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		// Without the entry (older files) the placeholders keep the dates they were read with.
-		if (state == null || data == null) return;
+		if (state == null) return;
+		if (data == null) {
+			// An older file: nobody wrote down where its predecessors were. Its task schedules hold the project
+			// start that the older version put there, so they are not a source either (#3529).
+			state.undated.addAll(state.references.keySet());
+			state.warnAboutUndated(project);
+			return;
+		}
 		// Going on without saved dates would silently reschedule the successors (#3345).
 		if (data.length > MAX_DATES_BYTES) throw unreadableDates(null);
 		var dates = new HashMap<String, long[]>();
@@ -262,7 +303,7 @@ public final class MpoExternalPredecessors {
 				if (((Dependency) association).getPredecessor() instanceof Task predecessor && undated.contains(predecessor)) {
 					Reference ref = references.get(predecessor);
 					links.add(Messages.format("Message.externalDatesMissingLink",
-						Objects.requireNonNullElse(task.getName(), ""), referenceKey(ref.file(), ref.row())));
+						Objects.requireNonNullElse(task.getName(), ""), referenceKey(currentFile(predecessor, ref), ref.row())));
 				}
 			}
 		}
@@ -308,12 +349,12 @@ public final class MpoExternalPredecessors {
 	/** True when nothing says where the other document had this predecessor; its position here is made up. */
 	static boolean isUndated(Project project, Task task) {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		return state != null && state.undated.contains(task);
+		return state != null && state.undated.contains(task) && state.isWrittenAsLink(task);
 	}
 
 	static boolean isOrphan(Project project, Task task) {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		return state != null && state.references.containsKey(task) && task.getSuccessorList().isEmpty();
+		return state != null && task.getSuccessorList().isEmpty() && state.isWrittenAsLink(task);
 	}
 
 	/** A reference is not a local resource-bearing task. MPXJ emits it on PredecessorLink only. */
@@ -321,7 +362,7 @@ public final class MpoExternalPredecessors {
 		Reference ref = reference(task);
 		if (ref == null) return false;
 		target.setExternalTask(true);
-		target.setSubprojectFile(ref.file());
+		target.setSubprojectFile(currentFile(task, ref));
 		target.setSubprojectTaskID(ref.row());
 		return true;
 	}
@@ -346,7 +387,7 @@ public final class MpoExternalPredecessors {
 		if (!text.contains("CrossProjectName") && text.indexOf('\0') < 0) return "";
 		try {
 			var edges = new ArrayList<String>();
-			collect(MspdiProjectBoundary.parseSecureDocument(xml), edges);
+			collect(MspdiProjectBoundary.parseSecureDocument(xml), edges, false);
 			if (edges.isEmpty()) return "";
 			edges.sort(null);
 			return MpoFileImporter.sha256(String.join("\0", edges).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -356,7 +397,17 @@ public final class MpoExternalPredecessors {
 	}
 
 	public static Map<Long, String> linkOnlyReferences(org.w3c.dom.Document xml) throws IOException {
-		return collect(xml, null);
+		return collect(xml, null, false);
+	}
+
+	/** The same references in a master or a file with shared resources. Such a file always opened with
+	 * whatever its links say, so an ambiguous one only leaves its placeholders without a reference. */
+	public static Map<Long, String> linkedFileReferences(org.w3c.dom.Document xml) {
+		try {
+			return collect(xml, null, true);
+		} catch (IOException ambiguous) {
+			return Map.of();
+		}
 	}
 
 	private static java.util.List<org.w3c.dom.Element> children(org.w3c.dom.Element parent, String name) {
@@ -379,14 +430,15 @@ public final class MpoExternalPredecessors {
 
 	/** Only Project/Tasks/Task/PredecessorLink participates. Ignore similarly named extension data.
 	 * Inspect all declared rows before validating synthetic UIDs; never infer identity from a suffix. */
-	private static Map<Long, String> collect(org.w3c.dom.Document xml, java.util.List<String> edges) throws IOException {
+	private static Map<Long, String> collect(org.w3c.dom.Document xml, java.util.List<String> edges, boolean subprojects)
+			throws IOException {
 		var root = xml.getDocumentElement();
 		if (!MspdiProjectBoundary.isNamedElement(root, "Project", root.getNamespaceURI())) return Map.of();
 		var rows = new ArrayList<org.w3c.dom.Element>();
 		var declared = new HashMap<Long, Boolean>();
 		for (var tasks : children(root, "Tasks")) {
 			for (var task : children(tasks, "Task")) {
-				if (text(task, "SubprojectName") != null || flag(task, "IsSubproject")) return Map.of();
+				if (!subprojects && (text(task, "SubprojectName") != null || flag(task, "IsSubproject"))) return Map.of();
 				String id = text(task, "UID");
 				if (id != null) declared.put(Long.valueOf(id.trim()), flag(task, "ExternalTask"));
 				rows.add(task);
@@ -414,10 +466,10 @@ public final class MpoExternalPredecessors {
 
 	/** Do not pair a placeholder with the next local XML row. It keeps the UID written on the link. */
 	static Iterator<Task> localOutline(Project project, org.w3c.dom.Document xml, ObjectNode identities) throws IOException {
-		var state = forStandalone(project);
+		var state = forSave(project);
 		var outline = project.getTaskOutlineIterator();
 		if (state == null) return outline;
-		var external = linkOnlyReferences(xml);
+		var external = state.linkedFile ? linkedFileReferences(xml) : linkOnlyReferences(xml);
 		var local = new ArrayList<Task>();
 		while (outline.hasNext()) {
 			Task task = outline.next();
@@ -427,7 +479,7 @@ public final class MpoExternalPredecessors {
 			} else {
 				if (task.getSuccessorList().isEmpty()) continue;
 				String key = Long.toString(ref.uid());
-				if (!(ref.file() + "\\" + ref.row()).equals(external.get(ref.uid())))
+				if (!referenceKey(currentFile(task, ref), ref.row()).equals(external.get(ref.uid())))
 					throw new Refusal("Message.saveExternalReference");
 				identities.put(key, ref.uid());
 			}
