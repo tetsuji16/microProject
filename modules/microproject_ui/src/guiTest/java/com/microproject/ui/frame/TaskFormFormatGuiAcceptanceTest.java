@@ -188,9 +188,20 @@ class TaskFormFormatGuiAcceptanceTest {
 			answerDiscard(window, false);
 			assertDraftStillOpen(window, frame, form, field, "Details button");
 
-			Rectangle divider = screenBounds(onEdt(() ->
-				((javax.swing.plaf.basic.BasicSplitPaneUI) frame.getMainView().getUI()).getDivider()));
-			window.robot().mouseMove(divider.x + divider.width / 3, divider.y + divider.height / 2);
+			var divider = onEdt(() -> ((javax.swing.plaf.basic.BasicSplitPaneUI) frame.getMainView().getUI()).getDivider());
+			Rectangle line = screenBounds(divider);
+			var target = new java.awt.Point(line.x + line.width / 3, line.y + line.height / 2);
+			// The first click on anything lying over the divider would only dismiss it.
+			var hit = onEdt(() -> {
+				var layers = window.window().getLayeredPane();
+				var point = new java.awt.Point(target);
+				SwingUtilities.convertPointFromScreen(point, layers);
+				return SwingUtilities.getDeepestComponentAt(layers, point.x, point.y);
+			});
+			assertSame(divider, hit, "the divider must be reachable at " + target + " in " + line);
+			assertEquals(0, onEdt(() -> javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length),
+				"no ribbon popup may be open over the divider");
+			window.robot().mouseMove(target.x, target.y);
 			for (int press = 0; press < 2; press++) {
 				window.robot().mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
 				window.robot().mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
@@ -253,7 +264,9 @@ class TaskFormFormatGuiAcceptanceTest {
 		assertTrue(onEdt(form::isShowing), "No must keep the form visible: " + route);
 		assertEquals("x", onEdt(field::getText), "No must keep the draft: " + route);
 		assertEquals("Gantt", onEdt(frame::getTopViewId), "No must keep the upper view: " + route);
-		assertTrue(onEdt(command(window, "RibbonDetails")::isSelected), "Details must still show the pane as open: " + route);
+		// Read the button in place: at narrow widths, looking for it with the mouse opens its collapsed group.
+		assertTrue(onEdt(() -> ((AbstractButton) RibbonGuiSupport.findCommand(window.window(), "RibbonDetails")).isSelected()),
+			"Details must still show the pane as open: " + route);
 	}
 
 	private static java.awt.Component findField(TaskFormView form, String name) {
