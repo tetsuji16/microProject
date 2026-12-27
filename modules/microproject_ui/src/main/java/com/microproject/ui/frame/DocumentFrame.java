@@ -2243,6 +2243,45 @@ public class DocumentFrame extends NamedFrame implements
 		finishDrawingText();
 	}
 
+	/**
+	 * Commits the cell entries still open in this document's tables, so that what is shown is what gets saved.
+	 *
+	 * @return false when an entry cannot be committed; it then stays in its editor
+	 */
+	boolean commitOpenCellEntries() {
+		return commitCellEntries(this);
+	}
+
+	private static boolean commitCellEntries(java.awt.Container parent) {
+		for (java.awt.Component child : parent.getComponents()) {
+			if (child instanceof CommonSpreadSheet sheet) {
+				if (!sheet.commitPendingEntry()) return false;
+			} else if (child instanceof javax.swing.JTable table) {
+				if (table.isEditing() && !table.getCellEditor().stopCellEditing()) return false;
+			} else if (child instanceof java.awt.Container container && !commitCellEntries(container)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Save follows the cell editors: it is what commits their entries into the document. */
+	public void cellEntryChanged() {
+		if (getGraphicManager() != null) getGraphicManager().refreshSaveAvailability();
+	}
+
+	boolean hasOpenCellEntry() {
+		return hasOpenCellEntry(this);
+	}
+
+	private static boolean hasOpenCellEntry(java.awt.Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (child instanceof javax.swing.JTable table && table.isEditing()) return true;
+			if (child instanceof java.awt.Container nested && hasOpenCellEntry(nested)) return true;
+		}
+		return false;
+	}
+
 	/** Commits text still being typed into a chart drawing, also while this frame is not the active one. */
 	void finishDrawingText() {
 		if (activeTopView instanceof GanttView gantt && gantt.getGantt() != null)
