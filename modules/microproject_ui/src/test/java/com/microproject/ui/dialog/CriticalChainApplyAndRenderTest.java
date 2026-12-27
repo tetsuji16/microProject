@@ -172,6 +172,138 @@ class CriticalChainApplyAndRenderTest {
 		}
 	}
 
+
+	/** #3352: the graph must display only actual work-interval conflicts, not task-span overlap. */
+	@Test
+	void splitAssignmentGraphPaintsOnlyTheActualOverlapInSyncAndAsyncAnalysis() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			DataFactoryUndoController undo = new DataFactoryUndoController();
+			ResourcePool pool = ResourcePool.createRourcePool("split-ccpm-graph", undo);
+			Project project = Project.createProject(pool, undo);
+			boolean wasDark = !MicroProjectTheme.tokens().appBackground().equals(MicroProjectThemeTokens.light().appBackground());
+			try {
+				project.initialize(false, false);
+				long monday = wall("2030-06-03T08:00:00Z");
+				long tuesday = wall("2030-06-04T08:00:00Z");
+				long wednesday = wall("2030-06-05T08:00:00Z");
+				project.setStart(monday);
+				project.setStartConstraint(monday);
+				var engineer = pool.newResourceInstance();
+				engineer.setName("Engineer");
+				var a = splitGraphTask(project, "Split A", 16, engineer);
+				var b = splitGraphTask(project, "Gap B", 8, engineer);
+				var c = splitGraphTask(project, "Overlap C", 8, engineer);
+				a.split(this, tuesday, wednesday);
+				b.setScheduleConstraintAndUpdate(com.microproject.schedule.ConstraintType.Kind.SNET, tuesday);
+				c.setScheduleConstraintAndUpdate(com.microproject.schedule.ConstraintType.Kind.SNET, wednesday);
+				// Keep B in the visible chain through a genuine dependency, not a resource link.
+				DependencyService.getInstance().newDependency(b, c, DependencyType.FS, 0L, project);
+				project.recalculate();
+				assertEquals(tuesday, b.getStart());
+				assertEquals(wednesday, c.getStart());
+				assertTrue(a.getStart() < b.getStart() && a.getEnd() > b.getEnd(), "B overlaps A's task span");
+
+				CriticalChainService service = new CriticalChainService();
+				var settings = service.settings(project);
+				settings.setEnabled(true);
+				settings.setLevelAssignments(false);
+				// Model the stored reference of a previously enabled project without actually
+				// leveling away the authored conflict that this read-only graph must display.
+				var baseline = new CriticalChainService.Baseline(project.getEnd(), 0L, settings.getBufferFraction(),
+					List.of(a.getUniqueId(), b.getUniqueId(), c.getUniqueId()), java.util.Map.of(), java.util.Map.of());
+				service.restoreBaseline(project, baseline);
+				var dates = List.of(a.getStart(), a.getEnd(), b.getStart(), b.getEnd(), c.getStart(), c.getEnd());
+				var revision = project.getMutationState().revision();
+				var dirty = project.captureDirtyState();
+				var canUndo = undo.canUndo();
+				var canRedo = undo.canRedo();
+
+				MicroProjectTheme.installLight();
+				CriticalChainGraphPanel panel = new CriticalChainGraphPanel(project);
+				var sync = service.analysis(project);
+				assertNotNull(sync);
+				assertSplitGraph(project, panel, sync, a, b, c);
+
+				var pending = service.prepareAnalysis(project);
+				assertNotNull(pending);
+				var computed = java.util.concurrent.CompletableFuture.supplyAsync(pending.work()::compute).join();
+				var async = service.finishAnalysis(pending, computed);
+				assertNotNull(async);
+				assertSplitGraph(project, panel, async, a, b, c);
+				assertEquals(dates, List.of(a.getStart(), a.getEnd(), b.getStart(), b.getEnd(), c.getStart(), c.getEnd()));
+				assertEquals(revision, project.getMutationState().revision());
+				assertEquals(dirty, project.captureDirtyState());
+				assertEquals(canUndo, undo.canUndo());
+				assertEquals(canRedo, undo.canRedo());
+				assertEquals(baseline, service.findBaseline(project));
+			} catch (Exception error) {
+				throw new AssertionError("split CCPM graph fixture", error);
+			} finally {
+				if (wasDark) MicroProjectTheme.installDark(); else MicroProjectTheme.installLight();
+				project.dispose();
+			}
+		});
+	}
+
+	private static long wall(String date) {
+		return Instant.parse(date).toEpochMilli();
+	}
+
+	private com.microproject.model.task.NormalTask splitGraphTask(Project project, String name, long hours,
+		com.microproject.model.resource.ResourceImpl engineer) {
+		var task = (com.microproject.model.task.NormalTask) project.createLocalTaskNode(null).getImpl();
+		task.setName(name);
+		task.setDuration(hours * 3_600_000L);
+		com.microproject.model.assignment.AssignmentService.getInstance().newAssignment(task, engineer, 1D, 0L, this);
+		project.recalculate();
+		return task;
+	}
+
+	private static void assertSplitGraph(Project project, CriticalChainGraphPanel panel,
+		CriticalChainService.Analysis analysis, Task a, Task b, Task c) {
+		String sourceKey = "task:" + a.getUniqueId();
+		String gapKey = "task:" + b.getUniqueId();
+		String targetKey = "task:" + c.getUniqueId();
+		CriticalChainGraphScene scene = CriticalChainGraphScene.from(project, analysis);
+		assertEquals(List.of(new CriticalChainGraphScene.Edge(sourceKey, targetKey,
+			CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT)), scene.edges().stream()
+			.filter(edge -> edge.kind() == CriticalChainGraphScene.EdgeKind.RESOURCE_CONSTRAINT).toList());
+		assertTrue(scene.edges().contains(new CriticalChainGraphScene.Edge(gapKey, targetKey,
+			CriticalChainGraphScene.EdgeKind.DEPENDENCY)));
+		var source = scene.node(sourceKey);
+		var gap = scene.node(gapKey);
+		var target = scene.node(targetKey);
+		assertNotNull(source);
+		assertNotNull(gap);
+		assertNotNull(target);
+		assertEquals("Split A", source.title());
+		assertEquals("Gap B", gap.title());
+		assertEquals("Overlap C", target.title());
+		panel.setAnalysis(analysis);
+		panel.setSize(panel.getPreferredSize());
+		BufferedImage image = paint(panel);
+		// Sample the actual connector strokes in the empty gutter. Orange is the
+		// light-theme resource link; blue is the independent real dependency.
+		assertConnectorColor(image, source.bounds(), target.bounds(), new java.awt.Color(220, 125, 35));
+		assertConnectorColor(image, gap.bounds(), target.bounds(), new java.awt.Color(55, 105, 180));
+	}
+
+	private static void assertConnectorColor(BufferedImage image, CriticalChainGraphScene.Bounds source,
+		CriticalChainGraphScene.Bounds target, java.awt.Color expected) {
+		int fromX = source.x() + source.width();
+		int toX = target.x();
+		assertTrue(toX > fromX + 10, "connector must pass through a visible empty gutter");
+		int x = (fromX + toX) / 2;
+		int y = (source.y() + source.height() / 2 + target.y() + target.height() / 2) / 2;
+		boolean found = false;
+		for (int dy = -2; dy <= 2; dy++) {
+			for (int dx = -2; dx <= 2; dx++) {
+				if (image.getRGB(x + dx, y + dy) == expected.getRGB()) found = true;
+			}
+		}
+		assertTrue(found, "missing visible connector " + expected + " at " + x + "," + y);
+	}
+
 	private static BufferedImage paint(JComponent panel) {
 		BufferedImage image = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_ARGB);
 		Graphics graphics = image.getGraphics();
