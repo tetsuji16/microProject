@@ -189,6 +189,11 @@ class TaskFormFormatGuiAcceptanceTest {
 			assertDraftStillOpen(window, frame, form, field, "Details button");
 
 			var divider = onEdt(() -> ((javax.swing.plaf.basic.BasicSplitPaneUI) frame.getMainView().getUI()).getDivider());
+			// In a short window (150%) the pane opens below its minimum height, and Swing moves the divider into
+			// its allowed range on the first click. Settle it first, so both clicks of the double click hit it.
+			click(window.robot(), screenBounds(divider));
+			GuiAcceptanceSupport.awaitMultiClickIntervalElapsed(window.robot());
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "divider settled");
 			Rectangle line = screenBounds(divider);
 			var target = new java.awt.Point(line.x + line.width / 3, line.y + line.height / 2);
 			// The first click on anything lying over the divider would only dismiss it.
@@ -238,6 +243,9 @@ class TaskFormFormatGuiAcceptanceTest {
 			project.setGroupDirty(false);
 			return null;
 		});
+		// The resized ribbon moves the sheet; a cell position read before that can hit an empty row.
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "resized project window");
+		GuiAcceptanceSupport.awaitLaidOut(window.window(), "the resized project window did not settle");
 		var frame = onEdt(window.manager()::getCurrentFrame);
 		var sheet = onEdt(frame::getTopSpreadSheet);
 		Rectangle cell = onEdt(() -> {
@@ -249,8 +257,9 @@ class TaskFormFormatGuiAcceptanceTest {
 			return bounds;
 		});
 		click(window.robot(), cell);
-		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedNodes().stream()
-			.anyMatch(node -> node.getImpl() == task)), "physical task selection did not reach the sheet");
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "task cell click");
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedNodes().stream().map(node -> node.getImpl()).toList()
+			.equals(List.of(task))), "physical task selection did not reach the sheet");
 		clickTab(window, "ViewRibbonTask", ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
 		click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
 		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
