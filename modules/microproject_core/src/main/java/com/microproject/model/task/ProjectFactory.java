@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1426,7 +1427,8 @@ public class ProjectFactory {
 		List<Project> leftOut = uncertainLinks(projects, project);
 		if (!leftOut.isEmpty()) {
 			projects = new ArrayList<>(projects);
-			projects.removeAll(leftOut);
+			// Projects compare by name; a healthy project may share the name of one that is left out.
+			projects.removeIf(member -> leftOut.stream().anyMatch(left -> left == member));
 		}
 		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(project, leftOut, opt.getFileName()))
 			return null;
@@ -1677,6 +1679,10 @@ public class ProjectFactory {
 	public interface CloseView {
 		boolean hasUncommittedEdit(Project project);
 		WorkspaceSetting captureWorkspace(Project project);
+		/** Runs the questions of one close and the warnings after them; {@link #questionAnswered} reports each question. */
+		default <T> T whileAsking(Project project, Supplier<T> questions) { return questions.get(); }
+		/** A question about closing the project has closed, whatever the answer. */
+		default void questionAnswered(Project project) { }
 	}
 
 	Job getRemoveProjectJob(final Project project, boolean allowCancel, boolean prompt, boolean calledFromSwing,
@@ -1687,8 +1693,14 @@ public class ProjectFactory {
 
 	private record RemovalPlan(Job job, LocalProjectClose close) {}
 
-	private RemovalPlan planRemoval(final Project project, boolean allowCancel, boolean prompt, boolean calledFromSwing,
+	private RemovalPlan planRemoval(Project project, boolean allowCancel, boolean prompt, boolean calledFromSwing,
 			CloseView view) {
+		return view == null ? askAndPlanRemoval(project, allowCancel, prompt, calledFromSwing, null)
+			: view.whileAsking(project, () -> askAndPlanRemoval(project, allowCancel, prompt, calledFromSwing, view));
+	}
+
+	private RemovalPlan askAndPlanRemoval(final Project project, boolean allowCancel, boolean prompt,
+			boolean calledFromSwing, CloseView view) {
 		Node root = portfolio.getNodeModel().search(project);
 		if (root != null && root.getImpl() != project) return null;
 		LocalProjectClose localClose = project.isLocal() && root != null
@@ -1699,6 +1711,7 @@ public class ProjectFactory {
 				|| (project.isLocal() && !collectProjectsForSave(project, new SaveOptions()).isEmpty()))) {
 
 			int promptResult = promptForSave(project,allowCancel);
+			if (view != null) view.questionAnswered(project);
 			if (promptResult == Alert.YES_OPTION){
 				boolean verifyDeferredSave = localClose != null && localClose.coversDeferredStandaloneSave();
 				if (verifyDeferredSave && !localClose.isStandaloneSaveConsentCurrent()) {
@@ -1710,6 +1723,7 @@ public class ProjectFactory {
 				if (project.isLocal() && project.needsSaving()) {
 					opt=prepareLocalCloseSaveOptions(project, suggested ->
 						SessionFactory.getInstance().getLocalSession().chooseFileName(true, suggested));
+					if (view != null) view.questionAnswered(project);
 					if (opt == null) return null;
 					if (view != null && localClose != null && opt.isSaveAs() && FileHelper.isMpoFile(opt.getFileName())) {
 						String destination = opt.getFileName();

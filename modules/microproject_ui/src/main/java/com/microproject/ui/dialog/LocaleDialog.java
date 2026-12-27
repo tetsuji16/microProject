@@ -405,6 +405,11 @@ public final class LocaleDialog extends AbstractDialog {
 		return content;
 	}
 
+	/** Whether {@link #savePreferencesContent()} would change the display language, and so rebuild the screens. */
+	boolean changesLocale() {
+		return !selectedLocaleChoice().equals(initialLocaleSelection);
+	}
+
 	public boolean savePreferencesContent() {
 		return bind(false);
 	}

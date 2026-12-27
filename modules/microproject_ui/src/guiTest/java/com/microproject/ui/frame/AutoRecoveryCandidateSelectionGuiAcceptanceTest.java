@@ -25,6 +25,7 @@ package com.microproject.ui.frame;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Container;
@@ -40,6 +41,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JDialog;
@@ -52,6 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.microproject.application.AutoRecoveryStore;
 import com.microproject.ui.dialog.UsabilityStrings;
+import com.microproject.ui.testsupport.GuiAcceptanceSupport;
 import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.util.SwingUiDispatcher;
 import com.microproject.util.UiDispatch;
@@ -90,22 +93,22 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 	}
 
 	/**
-	 * Java can report the dialog as focused while Windows still has another application in the foreground
-	 * (#2950), and Escape then never reaches the dialog. Click its title bar first, as a user would.
+	 * Java can report the dialog as focused while Windows has another application, or none, in the foreground
+	 * (#2950, #3534), and Escape then never reaches the dialog. Click its title bar, as a user would, and send
+	 * the key only after Windows reports the dialog in front.
 	 */
-	private static void escapeAfterClick(JDialog dialog, Robot robot) {
-		java.awt.Point origin = dialog.getLocationOnScreen();
-		robot.mouseMove(origin.x + dialog.getWidth() / 2, origin.y + 12);
-		robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-		robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
-		// Let the event thread run so that Windows can activate the dialog before the key.
-		javax.swing.Timer escape = new javax.swing.Timer(300, event -> {
-			if (!dialog.isShowing()) return;
-			robot.keyPress(KeyEvent.VK_ESCAPE);
-			robot.keyRelease(KeyEvent.VK_ESCAPE);
-		});
-		escape.setRepeats(false);
-		escape.start();
+	private static void escapeWhenInFront(JDialog dialog, Robot robot, AtomicReference<Throwable> failure) {
+		new Thread(() -> {
+			try {
+				GuiAcceptanceSupport.activateAndAwaitRenderedWindow(dialog, dialog.getContentPane(), robot, true,
+					"discard confirmation");
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+			} catch (Throwable problem) {
+				failure.set(problem);
+				SwingUtilities.invokeLater(dialog::dispose);
+			}
+		}, "escape-discard-confirmation").start();
 	}
 
 	/** Runs one startup offer; the script sees each dialog and answers it on the EDT. */
@@ -154,6 +157,7 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 		// Run 1: cancel the confirmation by button, physical Esc, and window close in turn.
 		List<String> seen = new ArrayList<>();
 		int[] step = {0};
+		AtomicReference<Throwable> escapeFailure = new AtomicReference<>();
 		runOffer(store, temp.resolve("ws1"), dialog -> {
 			String shown = text(dialog);
 			if (title.equals(dialog.getTitle())) {
@@ -167,10 +171,11 @@ class AutoRecoveryCandidateSelectionGuiAcceptanceTest {
 				assertTrue(shown.contains("Plan.mpo"), shown);
 				assertEquals(UsabilityStrings.text("recovery.discard.cancel"), dialog.getRootPane().getDefaultButton().getText());
 				if (step[0] == 1) button(dialog, UsabilityStrings.text("recovery.discard.cancel")).doClick();
-				else if (step[0] == 2) escapeAfterClick(dialog, robot);
+				else if (step[0] == 2) escapeWhenInFront(dialog, robot, escapeFailure);
 				else dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING));
 			}
 		});
+		assertNull(escapeFailure.get(), () -> "Escape could not be delivered: " + escapeFailure.get());
 		assertEquals(4, seen.size());
 		assertEquals(1L, seen.stream().distinct().count(), "cancel must return to the same recovery offer");
 		assertEquals(2, store.listRecoverable().size(), "cancel, close and Esc must not discard anything");

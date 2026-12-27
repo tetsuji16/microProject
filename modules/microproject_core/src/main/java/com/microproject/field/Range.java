@@ -32,12 +32,6 @@ import com.microproject.i18n.Messages;
  * You can set min, max or both
  */
 public class Range {
-	private static final String messageErrorRangeMinimum = Messages.getString("Message.errorRangeMinimum.mf");
-	private static final String messageErrorRangeMaximum = Messages.getString("Message.errorRangeMaximum.mf");
-	private static final String messagePercentErrorRangeMinimum = Messages.getString("Message.errorPercentRangeMinimum.mf");
-	private static final String messagePercentErrorRangeMaximum = Messages.getString("Message.errorPercentRangeMaximum.mf");
-	
-
 	double minimum = 0.0;
 	double maximum = Double.MAX_VALUE;
 	double step = 0;
@@ -72,12 +66,12 @@ public class Range {
 			return;
 		String error = null;
 		if (minimum > value.doubleValue()) {
-			error = field.isPercent() ? messagePercentErrorRangeMinimum : messageErrorRangeMinimum;
+			error = field.isPercent() ? "Message.errorPercentRangeMinimum.mf" : "Message.errorRangeMinimum.mf";
 		} else if (maximum < value.doubleValue()) {
-			error = field.isPercent() ? messagePercentErrorRangeMaximum : messageErrorRangeMaximum;
+			error = field.isPercent() ? "Message.errorPercentRangeMaximum.mf" : "Message.errorRangeMaximum.mf";
 		}
 		if (error != null) {
-			throw new FieldParseException(getFormattedError(value,field, error));
+			throw new FieldParseException(getFormattedError(value,field, Messages.getString(error)));
 		}
 	}
 

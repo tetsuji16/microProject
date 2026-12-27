@@ -14,7 +14,7 @@ Assign unique, operable KeyTips to existing View-tab commands. Do not add comman
 
 | Required evidence | State | Evidence |
 |---|---|---|
-| Existing placements have unique, non-prefix keys | Pass | `RibbonKeyTipCoverageTest.viewCommandsHaveUniqueKeyTipsAndDocumentedViewSequences` (31 current placements) |
+| Existing placements have unique, non-prefix keys | Pass | `RibbonKeyTipCoverageTest.tabCommandsHaveKeyTipsNoDuplicates` for the View tab and `viewKeyTipsFollowTheDocumentedSequences` |
 | Representative action, focus, compact-width and disabled-state evidence | Partial | Japanese 100% Robot test switches Resource Sheet and Gantt and toggles Timeline at 840 px; headless test covers a disabled View command. Popup route and remaining locale/scale combinations remain. |
 | Documented and product-specific keys distinguished | Partial | CSV records Microsoft source for four matching actions. Team Planner is a gallery; its `PP` opens the gallery, not the complete documented native view-selection sequence. |
 | Required checks and independent review | Open | Await PR checks and review. |

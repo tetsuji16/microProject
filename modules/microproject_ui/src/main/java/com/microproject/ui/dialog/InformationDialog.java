@@ -152,6 +152,11 @@ public abstract class InformationDialog extends FieldDialog {
         return true;
     }
 
+    /** The document window that the dialog was opened for, or null when it has none. */
+    protected final com.microproject.ui.frame.DocumentFrame ownerFrame() {
+        return documentOwner==null ? null : documentOwner.get();
+    }
+
     @Override public void documentSelected(com.microproject.ui.frame.DocumentSelectedEvent evt) {
         selectedDocument=new java.lang.ref.WeakReference<>(evt.getCurrent());
         super.documentSelected(evt);
@@ -191,7 +196,10 @@ public abstract class InformationDialog extends FieldDialog {
     @Override public void onOk() {
         // Refuse before bind(false), which can also commit unrelated task formatting.
         if (pendingFields.changed() && !admitDraft(getObject(),true)) {
-            com.microproject.util.Alert.warn(Messages.getString("InformationDialog.DraftConflict")); return;
+            var frame=ownerFrame();
+            boolean behind=frame!=null && frame.getGraphicManager().getCurrentFrame()!=frame;
+            com.microproject.util.Alert.warn(Messages.getString(behind
+                ? "InformationDialog.PendingTarget" : "InformationDialog.DraftConflict")); return;
         }
         super.onOk();
     }
@@ -216,6 +224,27 @@ public abstract class InformationDialog extends FieldDialog {
         pendingFields.clear();
         super.onCancel();
     }
+    @Override public boolean hasUnconfirmedInput() {
+        return super.hasUnconfirmedInput() || isVisible() && pendingFields.changed();
+    }
+
+    /** Takes back what was entered, as Cancel does. @return false when a later edit from another window kept some of it */
+    public boolean discardInput() {
+        settleTyping(false);
+        pendingFields.clear();
+        boolean complete = endEditSession(false);
+        updateAll(); // a date or a number being typed must not go in once the focus moves
+        return complete;
+    }
+
+    /** Closes the dialog as OK or Cancel does. @return false when OK refused the input and the dialog stays open */
+    public boolean close(boolean apply) {
+        if (isVisible() && !settleTyping(apply)) return false;
+        if (apply) onOk();
+        else if (isVisible()) onCancel();
+        return !isVisible();
+    }
+
     @Override public void setVisible(boolean visible) {
         if (!visible && pendingFields!=null) {
             pendingFields.clear(); initialProject=null; initialSession=null; initialFile=null;

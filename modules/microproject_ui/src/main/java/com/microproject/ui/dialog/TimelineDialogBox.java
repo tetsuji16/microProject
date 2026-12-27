@@ -69,6 +69,7 @@ import com.microproject.ui.help.HelpUtil;
 import com.microproject.ui.util.ColorLuminance;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.util.FontUtil;
 import com.microproject.ui.util.FlatLafDialog;
 import com.microproject.ui.util.ScheduleDateDisplay;
 
@@ -369,7 +370,7 @@ public final class TimelineDialogBox extends FlatLafDialog {
 		String family = task.getFontFamily();
 		float size = task.getFontSize() > 0 ? task.getFontSize() : base.getSize2D();
 		Font font = family == null || family.isBlank() ? base : TaskFontStyle.createFont(family, style, Math.round(size));
-		return font.deriveFont(style, size);
+		return FontUtil.withJapaneseFallback(font.deriveFont(style, size), PrivacyDisplayMode.taskName(task));
 	}
 
 	/** A task with the pixels of its bar and the place of its name; no name when it is not written at the bar. */
