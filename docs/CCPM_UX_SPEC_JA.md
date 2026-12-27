@@ -39,16 +39,16 @@
 
 ## 実装の状況と確認した範囲（2026-12-27）
 
-段階 1〜4 は master に入っている。次の表は、段階ごとに利用者の操作、画面と文書に残る値、それを確かめる試験、まだ対応していない範囲をまとめたもの。試験の置き場所は `modules/` の下で、`…GuiAcceptanceTest` は実際のマウスとキーボードの操作で確かめる。
+段階 1〜4 は master に入っている。次の表は、段階ごとに利用者の操作、画面と文書に残る値、それを確かめる試験、まだ対応していない範囲をまとめたもの。試験の置き場所は `modules/` の下で、`…GuiAcceptanceTest` は実際のマウスとキーボードの操作で確かめる。ただし、※を付けた 2 件は、画面の部品をプログラムから動かして確かめる。
 
 | 段階 | 利用者の操作 | 表示する値と保存する値 | 確かめる試験 | 対応していない範囲 |
 |---|---|---|---|---|
-| 設定（#2925、#3238） | 「クリティカル チェーン」の画面の「CCPMを設定して適用」から開く。空の計画では、タスク表に戻るよう案内し、適用は押せない | 対象の資源の範囲、バッファの割合、平準化の条件。適用した範囲を MPO に保存し、開き直すと同じ資源が選ばれる | `NewProjectCcpmGuiAcceptanceTest`、`ResourceLevelingDialogGuiAcceptanceTest.reopeningSelectsTheSavedScopeAndApplyingAgainKeepsIt` | 設定だけを保存すること（適用するまで文書は変わらない） |
-| 分析・プレビュー（#2924、#2925、#2927） | 「プレビュー」を押す。結果の行から、タスク表か資源の表へ移る | 変わるタスクの前後の日時、1 時間未満の遅延、分割、バッファ、解消できない競合の資源・タスク・理由。文書は変わらない | `ResourceLevelingDialogGuiAcceptanceTest.typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput`、`keyboardJumpsFromAnUnresolvedRowToTheResourceSheet`、`ResourceLevelingDialogBoxTest` | 解消できる競合を増やすこと。ネットワーク図とバッファの推移のグラフから表への移動 |
-| 適用・取り消し（#2926） | 「平準化を適用」、「平準化をクリア」（確認あり）、Ctrl+Z と Ctrl+Y | 適用した件数と残った競合。基準、設定、日程を 1 回の操作として記録し、MPO に保存する | `ResourceLevelingDialogGuiAcceptanceTest.physicalCcpmApplySaveReloadAndClearRestoresOriginalAssignments`、`applyResultStaysUntilSettingsPreviewOrClearRemoveIt`、`CriticalChainStatusDialogGuiAcceptanceTest.robotAppliesCcpmAndUndoRedoSurvivesMpoReload` | 適用した結果の履歴を保存すること |
+| 設定（#2925、#3238） | 「クリティカル チェーン」の画面の「CCPMを設定して適用」か、プロジェクト タブのコマンドから開く。空の計画では、タスク表に戻るよう案内し、適用は押せない | 対象の資源の範囲、バッファの割合、平準化の条件。適用した範囲を MPO に保存し、開き直すと同じ資源が選ばれる | `NewProjectCcpmGuiAcceptanceTest`、`ResourceLevelingDialogGuiAcceptanceTest.reopeningSelectsTheSavedScopeAndApplyingAgainKeepsIt`※ | 設定だけを保存すること（適用するまで文書は変わらない） |
+| 分析・プレビュー（#2924、#2925、#2927） | 「プレビュー」を押す。結果の行から、タスク表か資源の表へ移る | 変わるタスクの前後の開始日時、1 時間未満の遅延、分割、バッファ、解消できない競合の資源・タスク・理由。文書は変わらない | `ResourceLevelingDialogGuiAcceptanceTest.typedCcpmPercentageRequiresANewPreviewAndRejectsInvalidInput`、`keyboardJumpsFromAnUnresolvedRowToTheResourceSheet`、`ResourceLevelingDialogBoxTest`。タスク表への移動は `PlanItemNavigatorTest`（画面を操作しない試験） | ネットワーク図とバッファの推移のグラフから表への移動 |
+| 適用・取り消し（#2926） | 「平準化を適用」、「平準化をクリア」（確認あり）、Ctrl+Z と Ctrl+Y | 適用した件数と残った競合。基準、設定、日程を 1 回の操作として記録し、MPO に保存する | `ResourceLevelingDialogGuiAcceptanceTest.physicalCcpmApplySaveReloadAndClearRestoresOriginalAssignments`、`applyResultStaysUntilSettingsPreviewOrClearRemoveIt`※、`CriticalChainStatusDialogGuiAcceptanceTest.robotAppliesCcpmAndUndoRedoSurvivesMpoReload` | 適用した結果の履歴を保存すること |
 | 監視（#2354、#2623） | ネットワークかバッファ状況を開く。消費に関係するタスクを選び、タスク表へ移る | 適用済みかどうか、クリティカル チェーンのタスク数、計画・消費・残りのバッファと状態。開くだけでは計画も観測も変わらない | `CriticalChainStatusContentTest`、`CriticalChainStatusDialogGuiAcceptanceTest.bufferImpactRevealsTheSelectedTaskInItsOwnDocument`、`reloadedMpoRetainsCcpmBaselineAndRendersBothStatusSurfaces` | 隠れた行を出すために、フィルターを自動で解除すること |
-| 履歴・共有（#2928） | 観測を記録する。点を選び、理由を書いて撤回する。CSV か HTML に書き出す | 観測の時点・進捗・消費・状態と、撤回の記録を MPO に保存する。HTML は画面と同じ言語と値で書く | `CcpmSampleProgressGuiAcceptanceTest.robotRetractsSelectedObservationAndRestoresItWithUndoRedo`、`CriticalChainStatusDialogGuiAcceptanceTest.robotExportsCcpmCsvThroughSharedChooserAndCancelHtmlWithoutCreatingOutput`、`CriticalChainReportServiceTest` | PDF、メール、クラウドでの共有。CSV の見出しの日本語化 |
-| 保存・再開（#2929、#2930） | MPO で保存し、閉じて開き直す。過去の版の MPO を開き、適用して別名で保存する | 日程、基準、資源の範囲、3 種類のバッファ、観測と撤回が、保存の前後で同じになる | `CcpmExistingFileRoundTripTest`、`RibbonExternalCommandGuiAcceptanceTest.robotOpensCcpmHistorySampleFromTheFileRibbon`、`physicalCcpmSettingsPreviewAndCancelPreserveOpenedHistory` | POD への CCPM の保存。旧形式の修復の動作を変えること |
+| 履歴・共有（#2928） | 観測を記録する。点を選び、理由を書いて撤回する。CSV か HTML に書き出す | 観測の時点・進捗・消費・状態と、撤回の記録を MPO に保存する。HTML は画面と同じ言語と値で書く | `CcpmSampleProgressGuiAcceptanceTest.robotRetractsSelectedObservationAndRestoresItWithUndoRedo`、`CriticalChainStatusDialogGuiAcceptanceTest.robotExportsCcpmCsvThroughSharedChooserAndCancelHtmlWithoutCreatingOutput`、`CriticalChainReportServiceTest` | PDF、メール、クラウドでの共有。CSV の見出しの日本語化と、現在のバッファの値の書き出し |
+| 保存・再開（#2929、#2930） | MPO で保存し、閉じて開き直す。過去の版の MPO を開き、適用して別名で保存する | 日程、基準、資源の範囲、バッファ、観測と撤回が、保存の前後で同じになる | `CcpmExistingFileRoundTripTest`、`MpoFileImporterTest.retractedCcpmObservationSurvivesMpoSaveAndReloadAsAuditOnly`、`RibbonExternalCommandGuiAcceptanceTest.robotOpensCcpmHistorySampleFromTheFileRibbon`、`physicalCcpmSettingsPreviewAndCancelPreserveOpenedHistory` | POD への CCPM の保存 |
 
 配布する MSI を使った確認は、この表に含めない。#2337 で行う。
 

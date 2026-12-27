@@ -83,7 +83,7 @@ class NewProjectCcpmGuiAcceptanceTest {
 			AbstractButton apply = button(settings, UsabilityStrings.text("leveling.apply"));
 			boolean offeredApply = onEdt(apply::isEnabled);
 			String addTaskGuide = UsabilityStrings.text("ccpm.addTaskBeforeApply");
-			boolean addTaskGuideShowing = onEdt(() -> showsText(settings, addTaskGuide));
+			await(() -> onEdt(() -> showsText(settings, addTaskGuide)), "settings must direct a new user to the task table");
 			click(app.robot(), apply);
 			click(app.robot(), button(settings, UsabilityStrings.text("common.close")));
 			await(() -> onEdt(() -> !settings.isShowing()), "CCPM Settings did not close");
@@ -98,7 +98,6 @@ class NewProjectCcpmGuiAcceptanceTest {
 			assertAll(
 				() -> assertFalse(offeredApply, "zero entered tasks must not offer Apply"),
 				() -> assertNotEquals("ccpm.addTaskBeforeApply", addTaskGuide, "guidance must use a localized label"),
-				() -> assertTrue(addTaskGuideShowing, "settings must direct a new user to the task table"),
 				() -> assertNull(onEdt(() -> service.findSettings(created)), "empty Apply must not publish settings"),
 				() -> assertEquals(undoBefore, undoAfter, "empty Apply must not add an Undo step"),
 				() -> assertEquals(revisionBefore, revisionAfter, "empty Apply must not mutate the project model"),
@@ -183,14 +182,17 @@ class NewProjectCcpmGuiAcceptanceTest {
 	private static boolean showsText(Component root, String text) {
 		return UiComponentWalker.flatten(root).stream().filter(Component::isShowing).anyMatch(c -> {
 			if (c instanceof JLabel label) return text.equals(label.getText());
-			return c instanceof JTextArea area && !area.isEditable() && text.equals(area.getText()) && lastLineShows(area);
+			return c instanceof JTextArea area && !area.isEditable() && text.equals(area.getText()) && everyLineShows(area);
 		});
 	}
 
-	private static boolean lastLineShows(JTextArea area) {
+	private static boolean everyLineShows(JTextArea area) {
 		try {
-			Rectangle end = area.modelToView2D(area.getDocument().getLength()).getBounds();
-			return area.getVisibleRect().contains(new Rectangle(0, end.y, area.getWidth(), end.height));
+			var first = area.modelToView2D(0);
+			var last = area.modelToView2D(area.getDocument().getLength());
+			if (first == null || last == null) return false; // not laid out yet
+			Rectangle lines = first.getBounds().union(last.getBounds());
+			return area.getVisibleRect().contains(new Rectangle(0, lines.y, area.getWidth(), lines.height));
 		} catch (BadLocationException impossible) {
 			throw new AssertionError(impossible);
 		}
