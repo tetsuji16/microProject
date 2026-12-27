@@ -62,8 +62,8 @@ final class DocumentShortcuts implements MenuActionConstants {
 	 * that route to the active spreadsheet.
 	 */
 	void install(InputMap inputMap, ActionMap actionMap) {
-		Action expandAction = manager.new ExpandAction();
-		Action collapseAction = manager.new CollapseAction();
+		Action expandAction = new TaskCommandActions(manager).new ExpandAction();
+		Action collapseAction = new TaskCommandActions(manager).new CollapseAction();
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_G, ACTION_GOTO, 0, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_L, ACTION_GOTO, 0, null);
 		putCtrlAccel(inputMap, actionMap, KeyEvent.VK_F, ACTION_FIND, 0, null);

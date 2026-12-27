@@ -127,6 +127,20 @@ public class TimeScaleManager {
 			return true;
 		}else return false;
 	}
+	/**
+	 * Selects a scale directly, within the limits of {@link #zoomIn()} and {@link #zoomOut()}.
+	 *
+	 * @return true when the current scale changed
+	 */
+	public boolean zoomTo(int index) {
+		int current = getCurrentScaleIndex();
+		int finest = Math.min(current, MIN_ZOOM_IN_SCALE_INDEX);
+		int target = Math.max(finest, Math.min(index, scales.size() - 1));
+		if (target == current)
+			return false;
+		currentScaleIndex = target;
+		return true;
+	}
 	public boolean zoomReset(){
 		if (currentScaleIndex!=defaultIndex){
 			currentScaleIndex=defaultIndex;

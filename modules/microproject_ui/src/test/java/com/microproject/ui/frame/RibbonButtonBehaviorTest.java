@@ -2785,6 +2785,7 @@ class RibbonButtonBehaviorTest {
 		add(map, Strategy.STATE_TOGGLE,
 			"RibbonZoomIn",
 			"RibbonZoomOut",
+			"RibbonFollowSelectedTask",
 			"RibbonInactivateTask",
 			"RibbonLabelResourceNames",
 			"RibbonLabelTaskName",
