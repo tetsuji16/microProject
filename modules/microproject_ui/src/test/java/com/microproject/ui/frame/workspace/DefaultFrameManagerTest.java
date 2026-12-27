@@ -45,21 +45,23 @@ import com.microproject.ui.frame.GraphicManager;
 
 class DefaultFrameManagerTest {
 	@Test
-	void workspaceUsesOnlyTheAlreadyRegisteredOwnerForFrameCreation() {
+	void workspaceCreatesTheFrameFromTheResultOfASynchronousLoad() {
 		Project owner = Project.getDummy();
 		assertSame(owner, DefaultFrameManager.projectForFrame(42, id -> owner,
 				options -> { throw new AssertionError("already registered"); }));
-		for (Project result : new Project[] { owner, null }) {
-			var calls = new java.util.concurrent.atomic.AtomicInteger();
-			Project selected = DefaultFrameManager.projectForFrame(42, id -> null, options -> {
-				assertEquals(42L, options.getId());
-				assertTrue(options.isSync());
-				calls.incrementAndGet();
-				return result;
-			});
-			assertEquals(1, calls.get());
-			org.junit.jupiter.api.Assertions.assertNull(selected, "the frame manager discards the open result");
-		}
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		assertSame(owner, DefaultFrameManager.projectForFrame(42, id -> null, options -> {
+			assertEquals(42L, options.getId());
+			assertTrue(options.isSync());
+			calls.incrementAndGet();
+			return owner;
+		}));
+		assertEquals(1, calls.get());
+	}
+
+	@Test
+	void workspaceLoadFailureYieldsNoProject() {
+		org.junit.jupiter.api.Assertions.assertNull(DefaultFrameManager.projectForFrame(42, id -> null, options -> null));
 	}
 
 	@Test

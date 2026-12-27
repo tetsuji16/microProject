@@ -801,35 +801,54 @@ public class DefaultFrameManager implements FrameManager {
 	}
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
+		restoreWorkspace(w, context, ProjectFactory.getInstance()::openProject);
+	}
+
+	/** Restores the workspace, loading the documents that are not open with {@code open}. */
+	public void restoreWorkspace(WorkspaceSetting w, int context,
+			java.util.function.Function<LoadOptions, Project> open) {
 		FrameWorkspace ws = (FrameWorkspace) w;
 		workspace = ws;
 		restoringWorkspace = true;
 		try {
-			restoreDocuments(ws, context);
-			getProjectComboBox().setSelectedIndex(ws.getSelectedIndex());
+			DocumentFrame selected = restoreDocuments(ws, context, open);
+			if (selected == null)
+				getProjectComboBox().setSelectedIndex(-1);
+			else
+				getProjectComboBox().setSelectedItem(selected);
 		} finally {
 			restoringWorkspace = false;
 		}
 	}
 
-	private void restoreDocuments(FrameWorkspace ws, int context) {
+	/** Returns the frame to select: the one that was selected, or else the first that could be restored. */
+	private DocumentFrame restoreDocuments(FrameWorkspace ws, int context,
+			java.util.function.Function<LoadOptions, Project> open) {
+		DocumentFrame selected = null;
+		DocumentFrame first = null;
+		int index = 0;
 		for (Object item : ws.list) {
 			DocumentFrame.Workspace documentFrameWorkspace = (DocumentFrame.Workspace) item;
 			long projectId = documentFrameWorkspace.getProjectId();
 			ProjectFactory factory = ProjectFactory.getInstance();
-			Project project = projectForFrame(projectId, factory::findFromId, factory::openProject);
-			DocumentFrame documentFrame = graphicManager.addProjectFrame(project); // will add to combo
-			documentFrame.restoreWorkspace(documentFrameWorkspace, context); // a little ugly, in that the worspace is used above to create the frame
+			Project project = projectForFrame(projectId, factory::findFromId, open);
+			if (project != null) { // a document that cannot be loaded is left out; the others are restored
+				DocumentFrame documentFrame = graphicManager.addProjectFrame(project); // will add to combo
+				documentFrame.restoreWorkspace(documentFrameWorkspace, context); // a little ugly, in that the worspace is used above to create the frame
+				if (first == null)
+					first = documentFrame;
+				if (index == ws.getSelectedIndex())
+					selected = documentFrame;
+			}
+			index++;
 		}
+		// The stored index counts the documents that failed, so it cannot select in the combo box.
+		return selected != null ? selected : first;
 	}
 
 	static Project projectForFrame(long projectId, java.util.function.LongFunction<Project> find,
 			java.util.function.Function<LoadOptions, Project> open) {
-		// Preserve the frame manager's existing ownership rule until #3426 handles missing frames.
-		return ProjectLoadWorkflow.restoreWorkspaceProject(projectId, find, options -> {
-			open.apply(options);
-			return null;
-		});
+		return ProjectLoadWorkflow.restoreWorkspaceProject(projectId, find, open);
 	}
 
 	public WorkspaceSetting createWorkspace(int context) {
