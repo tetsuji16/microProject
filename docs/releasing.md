@@ -49,7 +49,7 @@ Windows runnerの表示領域は1024x768です。150%では約683x512 logical pi
 
 ## 公開せずに通しで確かめる
 
-`rehearsal=true`で手動実行すると、安定版と同じジョブ（Windowsのパッケージ作成と、配布用に置いたMSIの実操作、全GUI、操作耐久、日本語IME）を同じSHAで動かします。公開のジョブは常にスキップされ、tag、GitHub Release、配布ページは作られません。stable branchは要らず、PRのブランチや`master`をそのまま指定できます。
+`rehearsal=true`で手動実行すると、安定版と同じジョブ（Windowsのパッケージ作成と、配布用に置いたMSIの実操作、全GUI、操作耐久、日本語IME）を同じSHAで動かします。公開のジョブは常にスキップされ、tag、GitHub Release、配布ページは作られません。ほかのジョブには書き込みの権限がありません。stable branchは要らず、PRのブランチや`master`をそのまま指定できます。Linux・macOSのパッケージも作るときは`-f build_unix_packages=true`を加えます。
 
 ```powershell
 gh workflow run release-and-pages.yml --ref $branch `
@@ -58,7 +58,7 @@ gh workflow run release-and-pages.yml --ref $branch `
   -f rehearsal=true
 ```
 
-ファイルの台帳（`license-provenance.csv`）が古いときは、警告を出して先へ進みます。公開する実行では、同じ検査で止まります。この実行で作るMSIは配布しないため、配布するMSIの検証の代わりにはなりません。
+ファイルの台帳（`license-provenance.csv`）が古いときは、その検査だけがエラーと表示され、残りは先へ進みます。公開する実行では、同じ検査で止まります。実行番号を1つ使うので、次に公開する版の末尾の番号も1つ進みます。この実行で作るMSI（`windows-release-assets-<run_id>`）は配布しないため、配布するMSIの検証の代わりにはなりません。
 
 ## 安定版を一度だけ実行
 

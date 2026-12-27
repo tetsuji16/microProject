@@ -38,13 +38,13 @@ on:
         default: false
         type: boolean
 
+# Only the release and pages jobs may write. Every other job, and so a whole rehearsal, can only read.
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
-  group: release-and-pages-${{ github.ref }}
+  # A rehearsal must neither delay nor replace a real release of the same branch.
+  group: release-and-pages-${{ github.ref }}${{ inputs.rehearsal && '-rehearsal' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -646,6 +646,10 @@ jobs:
     if: ${{ github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

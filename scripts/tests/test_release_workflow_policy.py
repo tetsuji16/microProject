@@ -179,9 +179,12 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 	def test_rehearsal_runs_the_stable_jobs_but_can_never_publish(self):
 		dispatch_inputs = re.search(r"(?ms)^  workflow_dispatch:\r?\n    inputs:\r?\n(.*?)(?=^\S)", self.release).group(1)
 		self.assertRegex(dispatch_inputs, r"(?m)^      rehearsal:\r?\n(?:        .*\r?\n)*?        default: false\r?\n        type: boolean\r?$")
-		jobs = self.release.split("\njobs:\n", 1)[1]
-		job_ids = re.findall(r"(?m)^  ([a-z][a-z-]*):$", jobs)
-		bodies = dict(zip(job_ids, re.split(r"(?m)^  [a-z][a-z-]*:$", jobs)[1:]))
+		header, jobs = self.release.split("\njobs:\n", 1)
+		parts = re.split(r"(?m)^  ([A-Za-z_][\w-]*):[ \t]*(?:#.*)?$", jobs)
+		bodies = dict(zip(parts[1::2], parts[2::2]))
+		# A new job must be reviewed here: does a rehearsal run it, and can it write?
+		self.assertEqual({"unix-packages", "windows-release", "gui-gate-plan", "windows-gui-gate",
+			"windows-responsiveness-soak", "windows-japanese-ime", "release", "pages"}, set(bodies))
 		# The guard must be a plain leading conjunct: nothing after it may turn publishing back on.
 		condition = re.search(r"(?m)^    if: \$\{\{ (.*) \}\}$", bodies["release"]).group(1)
 		self.assertTrue(condition.startswith("!inputs.rehearsal && always() && !cancelled() && "), condition)
@@ -189,20 +192,24 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		for index, character in enumerate(condition):
 			depth += {"(": 1, ")": -1}.get(character, 0)
 			self.assertFalse(depth == 0 and condition.startswith("||", index), "top-level || bypasses the rehearsal guard")
-		# Only the release job publishes, and Pages follows it: a skipped release leaves Pages skipped too.
-		for job_id, body in bodies.items():
-			if job_id != "release":
-				self.assertNotRegex(body, r"action-gh-release|gh release|git push|git tag", job_id)
+		# Pages follows the release job: a skipped release leaves it skipped too.
 		self.assertRegex(bodies["pages"], r"(?m)^    needs: release$")
 		self.assertNotRegex(re.search(r"(?m)^    if: (.*)$", bodies["pages"]).group(1), r"always\(\)|failure\(\)|cancelled\(\)")
-		# The rehearsal still runs the jobs a stable release depends on.
-		for job_id in ("windows-release", "windows-gui-gate", "windows-responsiveness-soak", "windows-japanese-ime", "gui-gate-plan"):
-			self.assertNotRegex(bodies[job_id], r"(?m)^ +if: .*rehearsal")
+		# No other job holds a token that could publish, whatever its steps do.
+		self.assertRegex(header, r"(?m)^permissions:\n  contents: read\n\n")
+		for job_id, body in bodies.items():
+			if job_id not in ("release", "pages"):
+				self.assertNotRegex(body, r"(?m)^    permissions:|\bwrite\b|secrets\.", job_id)
+				self.assertNotRegex(body, r"(?m)^    if: .*rehearsal", job_id)
+		self.assertIn("group: release-and-pages-${{ github.ref }}${{ inputs.rehearsal && '-rehearsal' || '' }}", header)
 		# Only a rehearsal may leave the release branch or go on with a stale file ledger.
-		guard = bodies["windows-release"].index("if ('${{ inputs.rehearsal }}' -ne 'true') {")
-		self.assertLess(guard, bodies["windows-release"].index("throw 'Stable releases must run from a release/stable-MAJOR.MINOR.PATCH branch.'"))
+		windows, unix = bodies["windows-release"], bodies["unix-packages"]
+		self.assertRegex(windows, r"if \('\$\{\{ inputs\.rehearsal \}\}' -ne 'true'\) \{\n"
+			r" +if \(.*\n +throw 'Stable releases must run from a release/stable-MAJOR\.MINOR\.PATCH branch\.'")
+		self.assertRegex(unix, r"if \[\[ '\$\{\{ inputs\.release_channel \}\}' == stable && '\$\{\{ inputs\.rehearsal \}\}' == true \]\]; then\n"
+			r" +channel=stable\n +elif \[\[ '\$\{\{ inputs\.release_channel \}\}' == stable \]\]; then\n +\[\[ \"\$GITHUB_REF_NAME\"")
 		self.assertEqual(1, self.release.count("continue-on-error:"))
-		self.assertIn("continue-on-error: ${{ inputs.rehearsal == true }}\n        run: python scripts/license_audit.py --check", bodies["windows-release"])
+		self.assertIn("continue-on-error: ${{ inputs.rehearsal == true }}\n        run: python scripts/license_audit.py --check", windows)
 
 	def test_stable_publication_rechecks_latest_master_and_open_work(self):
 		publisher = self.release.split("\n  release:\n", 1)[1]
