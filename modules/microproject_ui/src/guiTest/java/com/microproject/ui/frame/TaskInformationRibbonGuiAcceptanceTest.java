@@ -4504,6 +4504,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 	@Test
 	void robotIssue592StatusDateAndUpdateProjectDialogsFitVisualMatrix() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot visual coverage.");
+		beginCommandDiagnosticCapture();
 		previousNewLook = Environment.isNewLook();
 		Environment.setNewLook(true);
 		NormalTask task = createTask();
@@ -4541,6 +4542,7 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		assertEquals(originalStatusDate, project.getStatusDate(), "visual inspection must not change Status Date");
 
 		AbstractButton updateProject = RibbonGuiSupport.findVisibleOrExpand(robot, window, "RibbonUpdateProject");
+		boolean couldUndo = project.getUndoController().canUndo();
 		click(robot, updateProject);
 		GuiAcceptanceSupport.await(() -> java.util.Arrays.stream(Window.getWindows())
 			.anyMatch(candidate -> candidate instanceof UpdateProjectDialogBox && candidate.isShowing()),
@@ -4553,6 +4555,15 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		DialogScreenshotArtifacts.capture(updateDialog, "issue-724-update-project");
 		click(robot, findShowingButtonByText(updateDialog, Messages.getString("ButtonText.Cancel")));
 		GuiAcceptanceSupport.await(() -> !updateDialog.isShowing(), "Update Project visual dialog did not cancel");
+		GuiAcceptanceSupport.await(() -> diagnosticContains(
+			"UI_COMMAND_RESULT id=RibbonUpdateProject reason=dialog-cancelled"),
+			"Update Project cancellation must publish an intentional no-change result");
+		assertFalse(diagnosticContains("UI_COMMAND_FAILURE id=RibbonUpdateProject "));
+		RibbonCommandResult result = manager.getCurrentFrame().getLastTaskCommandResult();
+		assertNotNull(result);
+		assertEquals("dialog-cancelled", result.reason());
+		assertEquals(RibbonCommandResult.Status.NO_CHANGE, result.status());
+		assertEquals(couldUndo, project.getUndoController().canUndo());
 		assertEquals(originalStatusDate, project.getStatusDate(), "visual inspection must not alter Status Date");
 	}
 

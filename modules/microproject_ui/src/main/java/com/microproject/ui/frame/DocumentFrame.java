@@ -625,7 +625,8 @@ public class DocumentFrame extends NamedFrame implements
 			return (changed.isEmpty() ? RibbonCommandResult.noChange(commandId)
 				: RibbonCommandResult.changed(commandId, changed)).withActiveView("task");
 		}
-		return RibbonCommandResult.rejected(commandId, "dialog-cancelled").withActiveView("task");
+		return new RibbonCommandResult(commandId, RibbonCommandResult.Status.NO_CHANGE,
+				"dialog-cancelled").withActiveView("task");
 	}
 
 	void doDefineCodeDialog() {
