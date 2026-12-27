@@ -742,7 +742,12 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		TestAwait.awaitTrue(() -> onEdt(() -> informationDialogs().stream().anyMatch(type::isInstance)),
 			Duration.ofSeconds(10), type.getSimpleName() + " to open");
 		T dialog = onEdt(() -> type.cast(informationDialogs().stream().filter(type::isInstance).findFirst().orElseThrow()));
-		// The window manager can still move the dialog to make room for its title bar; a click then lands on a tab.
+		awaitInPlace(dialog);
+		return dialog;
+	}
+
+	/** The window manager can still move a new window to make room for its title bar, and a click then misses its target. */
+	private static void awaitInPlace(JDialog dialog) throws Exception {
 		java.awt.Point[] last = { null };
 		long[] since = { System.nanoTime() };
 		TestAwait.awaitTrue(() -> {
@@ -750,8 +755,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			if (!place.equals(last[0])) since[0] = System.nanoTime();
 			last[0] = place;
 			return System.nanoTime() - since[0] > 300_000_000L;
-		}, Duration.ofSeconds(10), type.getSimpleName() + " to stay in its place");
-		return dialog;
+		}, Duration.ofSeconds(10), dialog.getClass().getSimpleName() + " to stay in its place");
 	}
 
 	private static List<InformationDialog> informationDialogs() {
@@ -970,6 +974,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		TestAwait.awaitTrue(() -> onEdt(() -> showingPreferences() != null),
 			Duration.ofSeconds(15), "production Language and locale Preferences");
 		PreferencesDialogBox dialog = onEdt(MpoLocaleRebuildGuiAcceptanceTest::showingPreferences);
+		awaitInPlace(dialog);
 		JButton apply = onEdt(() -> {
 			select(dialog, language == null ? Messages.getString("Text.DefaultLocale") : language);
 			if (country != null) select(dialog, country);
