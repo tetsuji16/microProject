@@ -776,16 +776,25 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	/** The window of {@code project} holds the desktop focus, and nothing moves it for a while. */
 	private void awaitFrontDocument(Robot robot, Project project) throws Exception {
 		long[] since = { System.nanoTime() };
-		TestAwait.awaitTrue(() -> {
-			boolean front = onEdt(() -> {
-				var manager = window.getGraphicManager();
-				DocumentFrame frame = manager.getCurrentFrame();
-				Window host = frame == null ? null : SwingUtilities.getWindowAncestor(frame);
-				return questions().isEmpty() && frame != null && frame.getProject() == project && host != null && host.isFocused();
-			});
-			if (!front) since[0] = System.nanoTime();
-			return !questions().isEmpty() || System.nanoTime() - since[0] > 700_000_000L;
-		}, Duration.ofSeconds(15), "the front document to settle");
+		try {
+			TestAwait.awaitTrue(() -> {
+				boolean front = onEdt(() -> {
+					var manager = window.getGraphicManager();
+					DocumentFrame frame = manager.getCurrentFrame();
+					Window host = frame == null ? null : SwingUtilities.getWindowAncestor(frame);
+					return questions().isEmpty() && frame != null && frame.getProject() == project && host != null && host.isFocused();
+				});
+				if (!front) since[0] = System.nanoTime();
+				return !questions().isEmpty() || System.nanoTime() - since[0] > 700_000_000L;
+			}, Duration.ofSeconds(15), "the front document to settle");
+		} catch (AssertionError timedOut) {
+			throw new AssertionError(timedOut.getMessage() + onEdt(() -> {
+				DocumentFrame frame = window.getGraphicManager().getCurrentFrame();
+				return "; current document " + (frame == null ? null : frame.getProject()) + ", focused window "
+					+ java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() + ", showing "
+					+ java.util.Arrays.stream(Window.getWindows()).filter(Window::isShowing).toList();
+			}), timedOut);
+		}
 		robot.waitForIdle();
 	}
 
