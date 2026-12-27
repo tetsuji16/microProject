@@ -356,7 +356,10 @@ class UncertainDocumentSaveTest {
 		options.setPostSaving(ignored -> saved.countDown());
 		var job = ProjectFactory.getInstance().getSaveProjectJob(project, options);
 		if (job == null) return false;
+		// The next save needs the reservation of the files, which the job releases after the acknowledgment.
+		CountDownLatch released = new CountDownLatch(1);
+		job.addCompletionRunnable(released::countDown);
 		job.execute();
-		return saved.await(20, TimeUnit.SECONDS);
+		return released.await(20, TimeUnit.SECONDS) && saved.await(20, TimeUnit.SECONDS);
 	}
 }
