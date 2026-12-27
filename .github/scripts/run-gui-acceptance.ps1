@@ -980,6 +980,7 @@ try {
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.visitingFieldsAndCancelledInputAskNothing',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.cancelButtonWarnsWhenLaterEditKeepsInput',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.escapeWarnsWhenLaterEditKeepsInput',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.windowCloseWarnsWhenLaterEditKeepsInput',
