@@ -82,6 +82,7 @@ class XmlMaterialAndScheduleRoundTripTest {
 		resource.setName("Concrete");
 		resource.setResourceTypeKind(ResourceType.Kind.MATERIAL);
 		resource.setMaterialLabel("kg");
+		resource.setCostPerUse(1.0D);
 		resource.setStandardRate(new Rate(12.34D, TimeUnit.NON_TEMPORAL));
 		((com.microproject.model.costing.CostRate) resource.getCostRateTable(1).getList().getFirst())
 			.setStandardRate(new Rate(3.5D, TimeUnit.NON_TEMPORAL));
