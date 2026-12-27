@@ -434,6 +434,37 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
+	/** A native chooser reports the window that it gives the focus back to only while the close still runs. */
+	@Test
+	void commandsFollowTheWindowThatACancelledSaveChooserGivesTheFocusTo() throws Exception {
+		UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var frames = new DocumentFrame[1];
+			HeadlessDocumentFixture.onEdt(() -> frames[0] = manager.addProjectFrame(project("Second")));
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+					manager.activateDocumentWindow(fx.frame);
+					return null;
+				}
+				@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+					return List.of();
+				}
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(frames[0]);
+				frames[0].getProject().setGroupDirty(true);
+				alerts.answer = Alert.YES_OPTION;
+				manager.closeDocumentWindow(frames[0]);
+				assertEquals(1, alerts.questions.size());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				assertSame(frames[0], manager.getFrameForProject(frames[0].getProject()));
+			});
+		} finally {
+			UiServices.setFileChooserProvider(previousChooser);
+		}
+	}
+
 	@Test
 	void cancellingTheSavePromptOfAReplacedDocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront() throws Exception {
 		try (var fx = openDocument()) {

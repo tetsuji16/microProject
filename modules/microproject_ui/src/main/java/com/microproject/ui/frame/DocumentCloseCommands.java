@@ -45,10 +45,12 @@ final class DocumentCloseCommands {
 		@Override public <T> T whileAsking(Project project, Supplier<T> questions) {
 			DocumentFrame frame = manager.getFrameForProject(project);
 			answered = false;
+			manager.focusedWhileAsking = null;
 			try {
 				return GraphicManager.askingBeforeClose(questions);
 			} finally {
 				if (answered && frame != null) manager.expectFocusAfterQuestion(frame);
+				manager.followWindowFocusedWhileAsking();
 			}
 		}
 		@Override public void questionAnswered(Project project) {
