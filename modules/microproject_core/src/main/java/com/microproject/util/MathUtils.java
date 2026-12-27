@@ -34,7 +34,7 @@ public class MathUtils {
 	/** Rounds to six decimal places, halves away from zero, which removes binary floating-point residue. */
 	public static double roundToDecentPrecision(double value) {
 		// BigDecimal has no NaN or infinity, but typed text such as an infinity sign can parse to one. The cast
-		// turns NaN into 0 and infinity into a value that every percent range rejects.
+		// turns NaN into 0 and infinity into a value that the range check of every percent editor rejects.
 		double finite = Double.isFinite(value) ? value : (long) value;
 		return NumberUtils.toScaledBigDecimal(Double.valueOf(finite), DECENT_SCALE, RoundingMode.HALF_UP).doubleValue();
 	}
