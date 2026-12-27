@@ -1617,6 +1617,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return object == null ? "null" : object.getClass().getSimpleName();
 	}
 
+	void refreshSaveAvailability() {
+		if (ribbonState != null) ribbonState.updateSaveAvailability(false);
+	}
+
 	void refreshSaveStatus(boolean isSaving) {
 		ribbonState.updateSaveAvailability(isSaving);
 		FrameManager dm=getFrameManager();
@@ -1713,12 +1717,24 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
 	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
-		if (!askingBeforeClose(() -> closing.stream().allMatch(frame -> {
-			if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
-			return frame.mayCloseWithDrafts();
-		}))) return false;
+		// Open cell entries go into their documents first: one that cannot be committed keeps every document.
+		if (!askingBeforeClose(() -> closing.stream().allMatch(DocumentFrame::commitOpenCellEntries)
+				&& closing.stream().allMatch(frame -> {
+					if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
+					return frame.mayCloseWithDrafts();
+				}))) return false;
 		closing.forEach(DocumentFrame::dropDrafts);
 		return true;
+	}
+
+	/**
+	 * Commits the cell entries open in every window of the project, before it is saved.
+	 *
+	 * @return false when an entry cannot be committed and the project must not be reported as saved
+	 */
+	static boolean commitOpenCellEntries(Project project) {
+		return liveDocumentFrames().filter(frame -> frame.getProject() == project).toList().stream()
+			.allMatch(DocumentFrame::commitOpenCellEntries);
 	}
 
 	/**

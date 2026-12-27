@@ -1506,6 +1506,54 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		});
 	}
 
+	/** An open cell entry is something to save, although its document does not hold it yet. */
+	@Override
+	public void setCellEditor(TableCellEditor editor) {
+		super.setCellEditor(editor);
+		var document = SwingUtilities.getAncestorOfClass(com.microproject.ui.frame.DocumentFrame.class, this);
+		if (document instanceof com.microproject.ui.frame.DocumentFrame frame)
+			frame.cellEntryChanged();
+	}
+
+	/**
+	 * Commits the open cell entry before an operation that must see it, such as a save.
+	 *
+	 * @return false when the entry cannot be committed: an input method is still composing, or the value is
+	 *         rejected. The entry then stays in its editor.
+	 */
+	public boolean commitPendingEntry() {
+		if (!isEditing()) return true;
+		if (isEditorCompositionActive()) return false;
+		var editor = getCellEditor();
+		var delegate = editor instanceof SpreadSheetCellEditorAdapter a ? a.getDelegate() : editor;
+		if (delegate instanceof DateEditor date && !date.acceptsNavigation()) return false;
+		var resolver = SheetCellResolver.of(this);
+		var source = resolver == null ? null : resolver.resolve(getEditingRow(), getEditingColumn());
+		return stopEditorKeepingRejectedText(editor, resolver, source);
+	}
+
+	private boolean stopEditorKeepingRejectedText(TableCellEditor editor, SheetCellResolver resolver,
+			SheetCellResolver.Cell source) {
+		var text = getEditorTextComponent();
+		String draft = text == null ? null : text.getText();
+		lastException = null;
+		if (isYesNoListEditor()) adoptPopupSelection((JComboBox<?>) editorComp);
+		if ((getCellEditor() != editor || editor.stopCellEditing()) && lastException == null) return true;
+		// JTable may already have removed the editor before a domain write reports failure.
+		// Reopen through the normal edit gateway, preserving the rejected text for correction.
+		if (!isEditing() && draft != null && source != null) {
+			var old = resolver.locateVisible(source);
+			if (old != null && editCellAt(old.viewRow(), old.viewColumn(),
+					new StartEditEvent(this, false, null, false, false))) {
+				moveActiveCellTo(old.viewRow(), old.viewColumn());
+				var restored = getEditorTextComponent();
+				if (restored != null) restored.setText(draft);
+				requestEditorFocus();
+			}
+		}
+		return false;
+	}
+
 	/** Resolve and lock the intended destination before committing; a commit can re-sort the view. */
 	private void commitAndTab(int row, int column, int direction) {
 		var resolver = SheetCellResolver.of(this);
@@ -1520,25 +1568,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		var reservation = reserveCellEditor(target == null ? null : target.node());
 		if (reservation == null) return;
 		try (reservation) {
-			var text = getEditorTextComponent();
-			String draft = text == null ? null : text.getText();
-			lastException = null;
-			if (isYesNoListEditor()) adoptPopupSelection((JComboBox<?>) editorComp);
-			if ((getCellEditor() == editor && !editor.stopCellEditing()) || lastException != null) {
-				// JTable may already have removed the editor before a domain write reports failure.
-				// Reopen through the normal edit gateway, preserving the rejected text for correction.
-				if (!isEditing() && draft != null) {
-					var old = resolver.locateVisible(source);
-					if (old != null && editCellAt(old.viewRow(), old.viewColumn(),
-							new StartEditEvent(this, false, null, false, false))) {
-						moveActiveCellTo(old.viewRow(), old.viewColumn());
-						var restored = getEditorTextComponent();
-						if (restored != null) restored.setText(draft);
-						requestEditorFocus();
-					}
-				}
-				return;
-			}
+			if (!stopEditorKeepingRejectedText(editor, resolver, source)) return;
 			if (target == null) {
 				requestFocusInWindow();
 				return;

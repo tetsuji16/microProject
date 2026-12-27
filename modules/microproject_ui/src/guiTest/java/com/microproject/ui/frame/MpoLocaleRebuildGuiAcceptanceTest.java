@@ -629,9 +629,42 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	 * #3595: the three close routes warn when a committed dialog edit is blocked
 	 * by a newer independent history entry; otherwise they roll it back.
 	 */
-	@ParameterizedTest
-	@org.junit.jupiter.params.provider.CsvSource({"button,true", "escape,true", "window,true", "button,false", "escape,false", "window,false", "ok,true"})
-	void cancellingSaysWhenALaterEditKeepsTheInput(String route, boolean editedElsewhere, @TempDir Path folder)
+	@Test
+	void cancelButtonWarnsWhenLaterEditKeepsInput(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("button", true, folder);
+	}
+
+	@Test
+	void escapeWarnsWhenLaterEditKeepsInput(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("escape", true, folder);
+	}
+
+	@Test
+	void windowCloseWarnsWhenLaterEditKeepsInput(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("window", true, folder);
+	}
+
+	@Test
+	void cancelButtonRollsBackWithoutLaterEdit(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("button", false, folder);
+	}
+
+	@Test
+	void escapeRollsBackWithoutLaterEdit(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("escape", false, folder);
+	}
+
+	@Test
+	void windowCloseRollsBackWithoutLaterEdit(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("window", false, folder);
+	}
+
+	@Test
+	void okKeepsEarlierDialogAndLaterEditWithoutWarning(@TempDir Path folder) throws Exception {
+		cancellingSaysWhenALaterEditKeepsTheInput("ok", true, folder);
+	}
+
+	private void cancellingSaysWhenALaterEditKeepsTheInput(String route, boolean editedElsewhere, Path folder)
 			throws Exception {
 		Path file = folder.resolve("first.mpo");
 		write(newProject("First", 894150L), file);
