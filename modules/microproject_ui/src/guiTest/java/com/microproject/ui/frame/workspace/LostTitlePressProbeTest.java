@@ -54,6 +54,7 @@ class LostTitlePressProbeTest {
 	private enum Variant { PLAIN, FOREIGN_BEFORE_SHOW, FOREIGN_AFTER_SHOW, CHILD_PROCESS, TOOLKIT_BUSY, POPUP_LEFT, MODAL_LEFT, NO_DELAY, DRAG, FOREIGN_AT_PRESS, CPU_LOAD }
 
 	@Test
+	@org.junit.jupiter.api.Timeout(1000)
 	void reportWhatHappensToTheFirstTitlePress() throws Throwable {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
 		Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"));
