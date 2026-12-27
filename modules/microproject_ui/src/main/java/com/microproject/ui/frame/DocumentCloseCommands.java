@@ -38,6 +38,10 @@ final class DocumentCloseCommands {
 			DocumentFrame frame = manager.getFrameForProject(project);
 			return frame == null ? null : frame.createWorkspace(SavableToWorkspace.VIEW);
 		}
+		@Override public void questionAnswered(Project project) {
+			DocumentFrame frame = manager.getFrameForProject(project);
+			if (frame != null) manager.expectFocusAfterQuestion(frame);
+		}
 	};
 
 	/** Opening another file of the same name can replace, and so close, an open document. */
@@ -78,10 +82,7 @@ final class DocumentCloseCommands {
 	}
 
 	private void requestClose(Project project) {
-		DocumentFrame frame = manager.getFrameForProject(project);
 		manager.projectFactory.removeProject(project, true, true, true, closeView);
-		if (frame != null && manager.getFrameForProject(project) == frame
-				&& !manager.projectFactory.isProjectClosing(project.getUniqueId())) manager.expectFocusAfterQuestion(frame);
 	}
 
 	/** Routes a secondary desktop window close request through normal project close handling. */
@@ -146,6 +147,7 @@ final class DocumentCloseCommands {
 				manager.updateRibbonContext(null);
 			}
 			frame.onClose();
+			manager.forgetFocusAfterQuestion(frame);
 
 
 		}
