@@ -197,7 +197,8 @@ public final class UiButtonDiagnostics {
 						+ " selection=" + stateAfter.selection);
 				} else if (result != null && result.status() == RibbonCommandResult.Status.CHANGED
 						&& !stateBefore.modelChanged(stateAfter) && !stateBefore.viewChanged(stateAfter)
-						&& !stateBefore.undoChanged(stateAfter)) {
+						&& !stateBefore.undoChanged(stateAfter)
+						&& stateBefore.selection.equals(stateAfter.selection) && selectedBefore == selectedAfter) {
 					logger.warning("UI_COMMAND_FAILURE id=" + buttonId
 						+ " reason=reported-change-not-observed activeView=" + stateAfter.activeView
 						+ " selection=" + stateAfter.selection);
