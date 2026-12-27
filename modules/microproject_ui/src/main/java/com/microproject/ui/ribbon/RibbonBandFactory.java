@@ -306,12 +306,7 @@ final class RibbonBandFactory {
 		// accessible and identify the complete group to assistive technology.
 		JButton trigger = new JButton();
 		trigger.setText("\u25BC");
-		String showGroupCommands = java.text.MessageFormat.format(
-			UsabilityStrings.text("chrome.ribbonShowGroupCommands"), band.getTitle());
-		com.microproject.ui.menu.ShortcutHints.bind(trigger,
-			() -> com.microproject.ui.menu.ShortcutHints.labelTip(showGroupCommands));
-		trigger.getAccessibleContext().setAccessibleName(band.getTitle());
-		trigger.getAccessibleContext().setAccessibleDescription(showGroupCommands);
+		describeGroupDisclosure(trigger, band);
 		band.getButtons().stream()
 			.map(SwingRibbonModel.RibbonButton::getIconKey)
 			.filter(iconKey -> iconKey != null && !iconKey.isBlank())
@@ -500,11 +495,18 @@ final class RibbonBandFactory {
 		buttonStyler.styleActionButton(button, "medium");
 	}
 
+	private static void describeGroupDisclosure(AbstractButton trigger, SwingRibbonModel.RibbonBand band) {
+		String showGroupCommands = java.text.MessageFormat.format(
+			UsabilityStrings.text("chrome.ribbonShowGroupCommands"), band.getTitle());
+		com.microproject.ui.menu.ShortcutHints.bind(trigger,
+			() -> com.microproject.ui.menu.ShortcutHints.labelTip(showGroupCommands));
+		trigger.getAccessibleContext().setAccessibleName(band.getTitle());
+		trigger.getAccessibleContext().setAccessibleDescription(showGroupCommands);
+	}
+
 	private AbstractButton buildOverflowButton(SwingRibbonModel.RibbonBand band, List<SwingRibbonModel.RibbonButton> specifications) {
 		JButton overflow = new JButton("…");
-		com.microproject.ui.menu.ShortcutHints.bind(overflow,
-			() -> com.microproject.ui.menu.ShortcutHints.labelTip(band.getTitle()));
-		overflow.getAccessibleContext().setAccessibleName(band.getTitle());
+		describeGroupDisclosure(overflow, band);
 		theme.styleSmallButton(overflow);
 		// This disclosure is a navigation stop, even when its commands no longer fit.
 		overflow.setFocusable(true);
