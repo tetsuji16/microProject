@@ -55,8 +55,8 @@ class CalendarGridlinesWorkspaceGuiAcceptanceTest {
 		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
 			DocumentFrame original = onEdt(app.manager()::getCurrentFrame);
 			onEdt(() -> {
-				GraphicManager.applySheetGridVisibility(original.getGanttView(), true);
-				GraphicManager.applySheetGridVisibility(original.getTaskUsageDetailView(), false);
+				ChartStyleCommands.applySheetGridVisibility(original.getGanttView(), true);
+				ChartStyleCommands.applySheetGridVisibility(original.getTaskUsageDetailView(), false);
 				return null;
 			});
 			CalendarViewDialogBox calendar = showCalendar(app);
