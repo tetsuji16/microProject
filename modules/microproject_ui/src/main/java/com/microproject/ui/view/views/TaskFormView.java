@@ -9,6 +9,7 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.text.FieldPosition;
+import java.text.MessageFormat;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Objects;
@@ -45,6 +46,7 @@ import com.microproject.model.dependency.Dependency;
 import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.ProjectTaskSnapshot;
 import com.microproject.model.task.TaskSheetScheduleWorkflow;
@@ -418,8 +420,22 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return promptDiscardChanges("TaskForm.discardOnClose");
 	}
 
+	/**
+	 * Asks whether the draft may be dropped because its document is about to close. Quitting can ask this for a
+	 * document that is not in front, so the question names the document.
+	 */
+	public boolean confirmDiscardOnDocumentClose() {
+		return promptDiscard(MessageFormat.format(label("TaskForm.discardOnDocumentClose"),
+			ProjectFactory.getDisplayNameForSavePrompt(project)));
+	}
+
 	public void discardDraft() {
 		load(null);
+	}
+
+	/** Drops the draft and shows the selected task again, for a form that stays open. */
+	public void resetDraft() {
+		load(selectedRow());
 	}
 
 	private boolean promptDiscardChanges() {
@@ -427,9 +443,13 @@ public final class TaskFormView extends JPanel implements BaseView {
 	}
 
 	private boolean promptDiscardChanges(String promptKey) {
+		return promptDiscard(label(promptKey));
+	}
+
+	private boolean promptDiscard(String question) {
 		String[] options = { javax.swing.UIManager.getString("OptionPane.yesButtonText"),
 			javax.swing.UIManager.getString("OptionPane.noButtonText") };
-		return JOptionPane.showOptionDialog(this, label(promptKey),
+		return JOptionPane.showOptionDialog(this, question,
 			label("TaskForm.discardChanges.title"), JOptionPane.YES_NO_OPTION,
 			JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
 	}
@@ -563,7 +583,7 @@ public final class TaskFormView extends JPanel implements BaseView {
 	}
 
 	private void onCancel() {
-		load(selectedRow());
+		resetDraft();
 	}
 
 	private void moveToNextTask() {
