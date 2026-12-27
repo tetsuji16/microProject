@@ -846,6 +846,74 @@ class MpoFileImporterTest {
 		return rows;
 	}
 
+	/** Issue #3583: a second window that saves may not turn a link to another project, known to the merge only by
+	 * a UID, into a link to the own task with that UID. Links between own tasks are still merged. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "standalone,1", "standalone,2", "master,1", "master,2",
+		"pool file,1", "pool file,2" })
+	void secondSaveDoesNotReplayALinkToAnotherProjectOnOwnTasks(String scope, int peerTaskUid,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Path file = dir.resolve("a.mpo");
+		Project a = projectForRoundTrip();
+		a.setUniqueId(321);
+		a.setStartDate(HOST_START);
+		NormalTask one = (NormalTask) firstTask(a);
+		one.setName("One");
+		one.setUniqueId(1);
+		java.util.List<Task> own = new java.util.ArrayList<>(java.util.List.of(one));
+		for (int i = 2; i <= 6; i++) {
+			Task task = a.createScriptedTask();
+			task.setName("Task " + i);
+			task.setUniqueId(i);
+			own.add(task);
+		}
+		for (Task task : own) ((NormalTask) task).setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		DependencyService service = DependencyService.getInstance();
+		service.newDependency(own.get(4), own.get(5), DependencyType.Kind.FS, 0L, this);
+		// A constraint keeps the file without a saved project start input, which a link to another project drops.
+		NormalTask constrained = (NormalTask) own.get(1);
+		constrained.setConstraintType(com.microproject.schedule.ConstraintType.SNET);
+		constrained.setConstraintDate(HOST_START);
+		if (!"standalone".equals(scope)) addLinkedScope(scope, a, dir);
+		a.recalculate();
+		saveExternalModel(a, file);
+
+		Project first = load(file.toFile()), second = load(file.toFile());
+		Project peer = projectForRoundTrip();
+		peer.setUniqueId(888);
+		Task foreign = firstTask(peer);
+		foreign.setUniqueId(peerTaskUid);
+		service.newDependency(findByName(first, "One"), foreign, DependencyType.Kind.FS, 0L, this);
+		first.recalculate();
+		saveExternalModel(first, file);
+		var expected = ownRows(load(file.toFile()));
+
+		second.findByUniqueId(2).setName("Renamed in the second window");
+		saveExternalModel(second, file);
+
+		Project reopened = load(file.toFile());
+		for (String name : java.util.List.of("One", "Renamed in the second window", "Task 3", "Task 4", "Task 5"))
+			assertEquals(0, findByName(reopened, name).getPredecessorList().size(), name);
+		assertEquals(1, findByName(reopened, "Task 6").getPredecessorList().size());
+		assertEquals(expected.stream().map(row -> row.replace("Task 2", "Renamed in the second window")).toList(),
+			ownRows(reopened));
+
+		// A link between own tasks is still recorded for the merge when it is added and when it is removed.
+		service.newDependency(findByName(reopened, "Task 3"), findByName(reopened, "Task 4"), DependencyType.Kind.FS, 0L, this);
+		findByName(reopened, "Task 6").getPredecessorList().stream().toList().forEach(
+			link -> service.remove((Dependency) link, this, false));
+		saveExternalModel(reopened, file);
+		var recorded = MpoExternalMerge.externalOperations(file.toFile()).document().operations().stream()
+			.filter(operation -> operation.kind().startsWith("dependency."))
+			.map(operation -> operation.kind() + " " + operation.payload().get("predecessorLegacyUniqueId") + "-"
+				+ operation.payload().get("successorLegacyUniqueId"))
+			.toList();
+		assertTrue(recorded.contains("dependency.add 3-4"), recorded.toString());
+		assertTrue(recorded.contains("dependency.delete 5-6"), recorded.toString());
+		assertFalse(recorded.stream().anyMatch(row -> row.endsWith(" 1-1") || row.endsWith(" 1-2")), recorded.toString());
+	}
+
 	private static Project externalPeer(Path file) throws Exception {
 		Project peer = projectForRoundTrip();
 		peer.setUniqueId(321);
