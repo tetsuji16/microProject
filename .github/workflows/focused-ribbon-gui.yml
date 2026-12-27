@@ -12,12 +12,12 @@ permissions:
 # Concurrency applies before the job condition. A label that opts in to nothing therefore gets a group of
 # its own and skips the job: it neither cancels a running matrix nor starts the six legs again.
 concurrency:
-  group: focused-ribbon-gui-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && !contains(fromJSON('["keytip-matrix","task-form-matrix"]'), github.event.label.name) && format('-other-label-{0}', github.run_id) || '' }}
+  group: focused-ribbon-gui-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && !contains(fromJSON('["keytip-matrix","task-form-matrix","visual-matrix"]'), github.event.label.name) && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   focused-ribbon:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'keytip-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:keytip -->') || contains(github.event.pull_request.labels.*.name, 'task-form-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:task-form -->')) && (github.event.action != 'labeled' || contains(fromJSON('["keytip-matrix","task-form-matrix"]'), github.event.label.name)) }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'keytip-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:keytip -->') || contains(github.event.pull_request.labels.*.name, 'task-form-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:task-form -->') || contains(github.event.pull_request.labels.*.name, 'visual-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:visual -->')) && (github.event.action != 'labeled' || contains(fromJSON('["keytip-matrix","task-form-matrix","visual-matrix"]'), github.event.label.name)) }}
     name: Focused ribbon GUI (${{ matrix.locale }}, ${{ matrix.scale }})
     runs-on: windows-latest
     timeout-minutes: 50
@@ -40,6 +40,7 @@ jobs:
           GUI_SCALE: ${{ matrix.scale }}
           RUN_KEYTIPS: ${{ contains(github.event.pull_request.labels.*.name, 'keytip-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:keytip -->') }}
           RUN_TASK_FORM: ${{ contains(github.event.pull_request.labels.*.name, 'task-form-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:task-form -->') }}
+          RUN_VISUAL: ${{ contains(github.event.pull_request.labels.*.name, 'visual-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:visual -->') }}
         run: |
           $actual = (git rev-parse HEAD).Trim()
           if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_HEAD) { throw 'Wrong focused GUI candidate HEAD.' }
@@ -47,7 +48,7 @@ jobs:
             '## Optional focused ribbon GUI evidence',
             "- Exact PR head: $actual",
             "- Requested locale: $env:GUI_LOCALE; Java scale: $env:GUI_SCALE",
-            "- KeyTips: $env:RUN_KEYTIPS; Task Form: $env:RUN_TASK_FORM",
+            "- KeyTips: $env:RUN_KEYTIPS; Task Form: $env:RUN_TASK_FORM; Visual: $env:RUN_VISUAL",
             '- This is not the required GUI acceptance or release gate. Display resolution stays unchanged.'
           )
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($summary -join [Environment]::NewLine)
@@ -74,13 +75,37 @@ jobs:
           GUI_SCALE: ${{ matrix.scale }}
           RUN_KEYTIPS: ${{ contains(github.event.pull_request.labels.*.name, 'keytip-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:keytip -->') }}
           RUN_TASK_FORM: ${{ contains(github.event.pull_request.labels.*.name, 'task-form-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:task-form -->') }}
+          RUN_VISUAL: ${{ contains(github.event.pull_request.labels.*.name, 'visual-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:visual -->') }}
         run: |
           # Only these fixed names can select a test class. Never pass label or PR body text to a shell.
           $targets = @()
           if ($env:RUN_KEYTIPS -eq 'true') { $targets += 'keytips' }
           if ($env:RUN_TASK_FORM -eq 'true') { $targets += 'task-form' }
+          if ($env:RUN_VISUAL -eq 'true') { $targets += 'ribbon-visual' }
           if ($targets.Count -eq 0) { throw 'No focused matrix opt-in is present.' }
+          $started = [datetime]::UtcNow
           .\.github\scripts\run-gui-acceptance.ps1 -FocusedRibbonMatrix $targets -Locale $env:GUI_LOCALE -Scale $env:GUI_SCALE
+          if ($env:RUN_VISUAL -eq 'true') {
+            $root = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+            $expected = @(foreach ($theme in @('light', 'dark')) {
+              foreach ($width in @('normal', 'maximized', 'narrow')) {
+                "ribbon-unselected-${theme}-${width}.png"
+                "ribbon-unselected-${theme}-${width}-disabled-control.png"
+              }
+            })
+            $captureDirectories = @()
+            foreach ($name in $expected) {
+              $matches = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter $name)
+              if ($matches.Count -ne 1 -or $matches[0].Length -le 0 -or $matches[0].LastWriteTimeUtc -lt $started) {
+                throw "Missing, duplicate, empty or stale visual screenshot: $name"
+              }
+              $captureDirectories += $matches[0].DirectoryName
+            }
+            if (@($captureDirectories | Sort-Object -Unique).Count -ne 1) {
+              throw 'Visual screenshots must belong to one focused invocation.'
+            }
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '- Visual capture receipt: 12/12 fresh PNGs in one focused invocation.'
+          }
 
       - name: Capture GUI failure diagnostics
         if: failure()

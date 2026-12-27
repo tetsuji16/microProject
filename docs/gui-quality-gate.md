@@ -350,13 +350,23 @@ them.  In particular:
   1024x768 display leaves 683x512 at 150%, which cannot hold every scaled
   control on screen (#1629). The optional focused ribbon matrix (#3500) can attempt
   all six JA/EN x 100/125/150% combinations on an exact PR head: add the fixed
-  `keytip-matrix` or `task-form-matrix` label (or both), or place the matching
-  literal marker `<!-- ribbon-matrix:keytip -->` or `<!-- ribbon-matrix:task-form -->`
+  `keytip-matrix`, `task-form-matrix`, or `visual-matrix` label, or place the matching
+  literal marker `<!-- ribbon-matrix:keytip -->`, `<!-- ribbon-matrix:task-form -->`, or `<!-- ribbon-matrix:visual -->`
   in the PR body before opening it or pushing its next head. Body-only edits do
   not start new runs, and any other label neither starts, repeats nor cancels one. Only same-repository PRs are eligible. The Task Form opt-in is
   reserved for a PR that contains `TaskFormFormatGuiAcceptanceTest`; if that
   class is absent, the targeted leg fails explicitly. The KeyTip label can run
-  against the existing KeyTip class independently. Without either opt-in no
+  against the existing KeyTip class independently. The visual opt-in selects nine
+  fixed existing/project-geometry methods per leg (the normal tab sweep at 100%,
+  the high-DPI tab sweep at 125/150%, narrow/tab/Backstage routes, two icon-theme
+  routes, unselected real-project normal/maximized/narrow screenshots in both
+  themes, and the shell display route). The extra unselected-project class is
+  excluded from ordinary full discovery and shard weighting; its screenshot
+  appearance is reviewed manually, not a new calibrated pixel oracle.
+  The normal sweep proves tab selection
+  and surface bounds, not per-command clipping; the high-DPI method checks
+  individual visible controls. Native MSP and the full visual gate are separate.
+  Without any opt-in no
   matrix runners start. Only the corresponding existing GUI test class methods
   run; fresh named XML receipts must report every selected method with zero
   failures, errors or skips. Artifacts record the requested and actual Java UI
