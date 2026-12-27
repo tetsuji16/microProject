@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import com.microproject.i18n.Messages;
+import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -325,6 +326,41 @@ class InformationPaneGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> applied.equals(task.getName()) && applied.equals(formName.getText())),
 				"Enter in the pane must rename the task and refresh the form");
 			assertSame(form, onEdt(frame::getActiveBottomView), "the lower form must still be open");
+		}
+	}
+
+	@Test
+	void rebuildingTheDocumentScreenKeepsThePaneAndItsWidth() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project project = project("Rebuilt screen", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
+			window.activate();
+			Robot robot = window.robot();
+			DocumentFrame frame = onEdt(window.manager()::getCurrentFrame);
+			selectTask(robot, frame, project, task);
+			JTextField input = openPane(robot, frame);
+			var split = (JSplitPane) onEdt(() -> frame.getMainView().getParent());
+			settled(() -> onScreen(split, new Rectangle(split.getSize())), "the pane did not settle");
+			int opened = onEdt(() -> split.getRightComponent().getWidth());
+			dragDivider(robot, split, -80);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> split.getRightComponent().getWidth()) > opened,
+				"dragging must widen the pane");
+			int width = onEdt(() -> split.getRightComponent().getWidth());
+
+			// What a collaboration restore does: the screen is built again while the pane is open.
+			onEdt(() -> {
+				frame.restoreWorkspace(frame.createWorkspace(SavableToWorkspace.VIEW), SavableToWorkspace.VIEW);
+				return null;
+			});
+			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "screen rebuilt");
+			var rebuilt = (JSplitPane) onEdt(() -> frame.getMainView().getParent());
+			assertNotSame(split, rebuilt, "the screen must have been built again");
+			settled(() -> onScreen(rebuilt, new Rectangle(rebuilt.getSize())), "the rebuilt screen did not settle");
+			assertEquals(width, onEdt(() -> rebuilt.getRightComponent().getWidth()), "the pane must keep its width");
+			assertTrue(onEdt(() -> frame.getTopSpreadSheet().getVisibleRect().width > 0), "the task table must be visible");
+			assertTrue(onEdt(input::isShowing), "the pane must stay open");
 		}
 	}
 
