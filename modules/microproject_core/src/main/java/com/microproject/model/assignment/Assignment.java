@@ -736,17 +736,50 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 
+	/** Working time of the gaps of a candidate task schedule that the work profile does not contain. */
+	public long splitGapTime(long taskStart, long assignmentStart,
+			java.util.List<com.microproject.model.task.TaskSplitInterval> gaps) {
+		return detail.splitPositions(taskStart, assignmentStart, gaps).total();
+	}
+
+	/** A profile with the gaps of the split task that it does not contain. */
+	public AbstractContourBucket[] withSplitGaps(AbstractContourBucket[] buckets) {
+		return withSplitGaps(buckets, new java.util.IdentityHashMap<>());
+	}
+
+	public AbstractContourBucket[] withSplitGaps(AbstractContourBucket[] buckets,
+			java.util.Map<AbstractContourBucket, AbstractContourBucket> sources) {
+		return detail.splitPositions().insert(buckets, getDurationMillis(), getUnits(), sources);
+	}
+
+	/** The finish without the gaps of the split task, which the duration of the task does not include. */
+	public long getEndWithoutSplitGaps() {
+		return detail.getEndWithoutSplitGaps();
+	}
+
 	/**
-	 * Working time in a span of the work profile that has work. The span is measured in working time from the
-	 * assignment start.
+	 * The date that has the same working time before it when the gaps of the split task are left out. A native
+	 * file holds the gaps with the task only, so that its assignment dates and rows are profile positions.
 	 */
-	public long profileTimeWithWork(long from, long to) {
-		return detail.profileTimeWithWork(from, to);
+	public long dateWithoutSplitGaps(long date) {
+		if (date == 0L || detail.splitPositions().isEmpty()) return date;
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		return calendar.add(getStart(),
+			detail.splitPositions().positionOf(calendar.compare(date, getStart(), false)), true);
+	}
+
+	/**
+	 * Working time from the assignment start to a profile position, with the gaps of the split task that the
+	 * profile does not contain. At the start of a gap it is either the end of the work before the gap or the
+	 * start of the work after it.
+	 */
+	public long offsetWithSplitGaps(long position, boolean endOfWork) {
+		return detail.splitPositions().offsetOf(position, endOfWork);
 	}
 
 	boolean isInRange(long start, long finish) {
 		long s = getStart();
-		return (finish > s && start < getEffectiveWorkCalendar().add(s,detail.getDuration(),true));
+		return (finish > s && start < getEffectiveWorkCalendar().add(s, offsetWithSplitGaps(detail.getDuration(), true), true));
 	}
 
 	/**
@@ -1253,7 +1286,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	 * @param value - value of interval (an wmount of work (duration), not units)
 	 */
 	private void setWorkInterval(long start, long end, double value) {
-		timeFacade.setWorkInterval(start, end, value);
+		// The importer states the positions of the profile itself.
+		timeFacade.setWorkInterval(start, end, value, false);
 	}
 
 	private void setCostInterval(long start, long end, double value) {
@@ -1642,7 +1676,19 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		query.selectFrom(clause)
 			.action(work(clause))
 			.execute();
-		return (long) ((DoubleValue)query.getActionVisitor()).getValue();
+		double value = ((DoubleValue) query.getActionVisitor()).getValue();
+		// A detached unassigned baseline stores work as duration * rate. Recover an
+		// integer millisecond lost solely to binary64 arithmetic (for example
+		// 1ms over 8h), without changing genuine fractional quantities or the
+		// ordinary live/partial-period work conversion. Long.MAX_VALUE is
+		// also used by the exchange layer as a full-range query.
+		if (isBaselineAssignment() && isDefault() && isLabor() && start <= getStart() && end >= getEnd()
+				&& Double.isFinite(value)) {
+			double nearest = Math.rint(value);
+			if (Math.abs(value - nearest) <= Math.min(0.25D, 4.0D * Math.ulp(value)))
+				return (long) nearest;
+		}
+		return (long) value;
 
 	}
 	public double actualCost(long start, long end) {
@@ -2062,7 +2108,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 	public void makeContourPersonal() {
 		Object type = WORK;
-		ContourBucketIntervalGenerator contourGenerator = contourGeneratorInstance(type); //contour
+		// The stored profile stays without the gaps of a split task (#3366).
+		ContourBucketIntervalGenerator contourGenerator = ContourBucketIntervalGenerator.profileInstance(this, type);
 		PersonalContourMaker contourBuilder = PersonalContourMaker.getInstance(this, contourGenerator);
 		Query.getInstance()
 			.selectFrom(SelectFrom.getInstance()
@@ -2934,7 +2981,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 		void adjustRemainingDuration(long newRemainingDuration, boolean doChildren) {
 			newRemainingDuration = Duration.millis(newRemainingDuration);
-			if (getUnits() == 0) {
+			// A split placeholder without units follows its task, see AssignmentDetail.
+			if (getUnits() == 0 && detail.splitPositions().isEmpty()) {
 				newRemainingDuration = 0;
 			}
 			newDetail().adjustRemainingDuration(newRemainingDuration);
@@ -2992,7 +3040,7 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 				long start = cal.adjustInsideCalendar(context.getStart(), false);
 				long end = cal.adjustInsideCalendar(context.getEnd(), true);
 				if (end > start)
-					setWorkInterval(start, end, work);
+					setWorkInterval(start, end, work, true);
 				if (getRate().getValue() == 0.0D) {
 					double rate = ((double) work) / cal.compare(end, start, false);
 					forceUnits(rate);
@@ -3100,7 +3148,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			}
 		}
 
-		void setWorkInterval(long start, long end, double value) {
+		/** With taskDates the dates are on the timeline of a split task, whose gaps the profile does not hold. */
+		void setWorkInterval(long start, long end, double value, boolean taskDates) {
 			moveDelayToContour();
 			long assignmentStart = getStart();
 			WorkCalendar cal = getEffectiveWorkCalendar();
@@ -3135,6 +3184,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 			long startDuration = cal.compare(start, assignmentStart, false);
 			long endDuration = cal.compare(end, assignmentStart, false);
+			if (taskDates) {
+				SplitPositions positions = detail.splitPositions();
+				startDuration = positions.positionOf(startDuration);
+				endDuration = positions.positionOf(endDuration);
+			}
 			if (startDuration == endDuration)
 				return;
 
@@ -3150,13 +3204,18 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 				getTask().updateCachedDuration();
 		}
 
+		/** The position in the work profile of a date on the timeline of the task. */
+		private long profilePosition(long date) {
+			return detail.splitPositions().positionOf(getEffectiveWorkCalendar().compare(date, getStart(), false));
+		}
+
 		void moveRemainingToDate(long date) {
 			long resume = getResume();
 			long end = getEnd();
 			long shiftDuration = getEffectiveWorkCalendar().compare(date, resume, false);
 			shift(resume, end, shiftDuration);
 
-			long duration = getEffectiveWorkCalendar().compare(date, getStart(), false);
+			long duration = profilePosition(date);
 			if (duration > 0)
 				newDetail().removeEmptyBucketAtDuration(duration);
 		}
@@ -3170,8 +3229,9 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			long taskStart = getTask().getStart();
 			start = Math.max(start, getStop());
 			start = Math.max(start, taskStart);
-			long startOffset = cal.compare(start, taskStart, false);
-			long endOffset = cal.compare(end, taskStart, false);
+			long delayOffset = cal.compare(getStart(), taskStart, false);
+			long startOffset = profilePosition(start) + delayOffset;
+			long endOffset = profilePosition(end) + delayOffset;
 
 			if (getResume() != 0 && start >= getResume()) {
 				long splitDuration = detail.getSplitDuration();
@@ -3201,8 +3261,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			if (end < getStop())
 				return;
 			WorkCalendar cal = getEffectiveWorkCalendar();
-			long startOffset = cal.compare(start, getStart(), false);
-			long endOffset = cal.compare(end, getStart(), false);
+			long startOffset = profilePosition(start);
+			long endOffset = profilePosition(end);
 			Interval range = getRangeThatIntervalCanBeMoved(start, startOffset, endOffset);
 			if (extendDuration > 0)
 				extendDuration = Math.min(extendDuration, range.getEnd() - endOffset);
@@ -3216,8 +3276,8 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 				return;
 			WorkCalendar cal = getEffectiveWorkCalendar();
 			boolean firstBar = (cal.compare(getStart(), start, false) == 0);
-			long startOffset = cal.compare(start, getStart(), false);
-			long endOffset = cal.compare(end, getStart(), false);
+			long startOffset = profilePosition(start);
+			long endOffset = profilePosition(end);
 			Interval range = getRangeThatIntervalCanBeMoved(start, startOffset, startOffset);
 
 			if (extendDuration > 0)

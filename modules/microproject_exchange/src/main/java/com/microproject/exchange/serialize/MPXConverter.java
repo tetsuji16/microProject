@@ -105,7 +105,11 @@ public class MPXConverter {
 	private static final Logger logger = Logger.getLogger(MPXConverter.class.getName());
 
 	public static int nameFieldWidth = Configuration.getFieldFromId("Field.name").getTextWidth();
-	private static final ThreadLocal<ExportIdAllocator> EXPORT_IDS = new ThreadLocal<ExportIdAllocator>();
+	// IDs and calendar mappings belong to the same export operation. Nested exports
+	// restore the caller's frame; the outermost finally removes the thread-local.
+	private record ExportContext(ExportIdAllocator ids, ImportedCalendarService calendars,
+	                             ExportContext parent) {}
+	private static final ThreadLocal<ExportContext> EXPORT_CONTEXT = new ThreadLocal<>();
 
 	public static void beginExport(com.microproject.model.task.Project project) {
 		ExportIdAllocator allocator = new ExportIdAllocator();
@@ -115,20 +119,37 @@ public class MPXConverter {
 				allocator.get(IdNamespace.TASK, task.getUniqueId());
 			}
 		}
-		EXPORT_IDS.set(allocator);
+		ExportContext previous = EXPORT_CONTEXT.get();
+		// The fallback IDs of direct standalone converter calls have no active
+		// export and must not become a parent of a real serialization.
+		ExportContext parent = previous != null && previous.calendars() != null ? previous : null;
+		EXPORT_CONTEXT.set(new ExportContext(allocator, new ImportedCalendarService(), parent));
+	}
+
+	static void registerExportedCalendar(ProjectCalendar converted, WorkingCalendar source) {
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context == null || context.calendars() == null) throw new IllegalStateException("No active export");
+		context.calendars().addExportedCalendar(converted, source);
+	}
+
+	static ProjectCalendar findExportedCalendar(WorkCalendar source) {
+		ExportContext context = EXPORT_CONTEXT.get();
+		return context == null || context.calendars() == null ? null : context.calendars().findExportedCalendar(source);
 	}
 
 	public static void endExport() {
-		EXPORT_IDS.remove();
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context == null || context.parent() == null) EXPORT_CONTEXT.remove();
+		else EXPORT_CONTEXT.set(context.parent());
 	}
 
 	private static int exportId(IdNamespace namespace, long sourceId) {
-		ExportIdAllocator allocator = EXPORT_IDS.get();
-		if (allocator == null) {
-			allocator = new ExportIdAllocator();
-			EXPORT_IDS.set(allocator);
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context == null) {
+			context = new ExportContext(new ExportIdAllocator(), null, null);
+			EXPORT_CONTEXT.set(context);
 		}
-		return allocator.get(namespace, sourceId);
+		return context.ids().get(namespace, sourceId);
 	}
 
 	/** Returns the exact MSPDI UID assigned to a resource during the active export. */
@@ -390,7 +411,7 @@ public class MPXConverter {
 
 		WorkingCalendar sourceCalendar = (WorkingCalendar)sourceResource.getWorkCalendar();
 		if (sourceCalendar != null) { // there should be a calendar, except for the unassigned instance
-			ProjectCalendar mpxCalendar = ImportedCalendarService.getInstance().findExportedCalendar(sourceCalendar);
+			ProjectCalendar mpxCalendar = findExportedCalendar(sourceCalendar);
 			if (mpxCalendar == null) {
 				try {
 					mpxCalendar = mpxResource.addCalendar();
@@ -490,8 +511,11 @@ public class MPXConverter {
 		long work = assignment.getWork(null); // microsoft considers no work on default assignments
 		if (assignment.getStart() != 0L)
 			mpxAssignment.setStart(toMpxDate(assignment.getStart()));
+		// A native file keeps the gaps of a split with the task only, as it always has; other formats need the dates.
+		java.util.function.LongUnaryOperator date = nativeMpo ? assignment::dateWithoutSplitGaps
+			: java.util.function.LongUnaryOperator.identity();
 		if (assignment.getEnd() != 0L)
-			mpxAssignment.setFinish(toMpxDate(assignment.getEnd()));
+			mpxAssignment.setFinish(toMpxDate(date.applyAsLong(assignment.getEnd())));
 		DurationDefaults defaults = assignment.getTask() == null || assignment.getTask().getProject() == null
 			? DurationDefaults.PRODUCT_DEFAULTS : assignment.getTask().getProject().getDurationDefaults();
 		// The work of a cost resource carries the "no time unit" mark, which MSPDI has no format for.
@@ -505,9 +529,9 @@ public class MPXConverter {
 			mpxAssignment.setActualStart(toMpxDate(assignment.getActualStart()));
 		if (assignment.getResource().getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST
 				&& assignment.getActualStart() != 0L && assignment.getStop() != 0L)
-			mpxAssignment.setStop(toMpxDate(assignment.getStop()));
+			mpxAssignment.setStop(toMpxDate(date.applyAsLong(assignment.getStop())));
 		if (assignment.getActualFinish() != 0L)
-			mpxAssignment.setActualFinish(toMpxDate(assignment.getActualFinish()));
+			mpxAssignment.setActualFinish(toMpxDate(date.applyAsLong(assignment.getActualFinish())));
     	mpxAssignment.setUnits(MathUtils.roundToDecentPrecision(assignment.getUnits()*100.0D));
 		mpxAssignment.setRemainingWork(MPXConverter.toMPXDuration(Duration.millis(assignment.getRemainingWork()), defaults)); //2007
 		if (assignment.hasOvertimeWork())
@@ -529,7 +553,7 @@ public class MPXConverter {
 
 		mpxAssignment.setWorkContour(MpxjApi.workContour(assignment.getWorkContourType()));
 		if (assignment.getWorkContour().isPersonal())
-			toMPXTimephasedWork(assignment, mpxAssignment);
+			toMPXTimephasedWork(assignment, mpxAssignment, nativeMpo);
 		writeAssignmentBaselines(assignment, mpxAssignment, defaults);
 
 
@@ -639,14 +663,19 @@ public class MPXConverter {
 		return List.copyOf(intervals);
 	}
 
-	private static void toMPXTimephasedWork(Assignment assignment, ResourceAssignment mpxAssignment) {
+	/** Rows of a native file are profile positions; rows of other formats are on the dates of the work. */
+	private static void toMPXTimephasedWork(Assignment assignment, ResourceAssignment mpxAssignment,
+			boolean nativeMpo) {
+		java.util.function.UnaryOperator<com.microproject.model.assignment.contour.AbstractContourBucket[]> timeline =
+			nativeMpo ? java.util.function.UnaryOperator.identity() : assignment::withSplitGaps;
 		List<TimephasedWork> actual = new ArrayList<>();
 		List<TimephasedWork> remaining = new ArrayList<>();
 		if (assignment.hasImportedTimephasedWork()) {
-			long actualTotal = appendProfileTimephasedWork(actual, assignment.getContour(Assignment.ACTUAL_WORK),
+			long actualTotal = appendProfileTimephasedWork(actual,
+				timeline.apply(assignment.getContour(Assignment.ACTUAL_WORK)),
 				assignment.getStart(), assignment.getDuration(), assignment.getEffectiveWorkCalendar());
 			long remainingTotal = appendProfileTimephasedWork(remaining,
-				assignment.getContour(Assignment.REMAINING_WORK), assignment.getStart(), assignment.getDuration(),
+				timeline.apply(assignment.getContour(Assignment.REMAINING_WORK)), assignment.getStart(), assignment.getDuration(),
 				assignment.getEffectiveWorkCalendar());
 			long regular = assignment.regularWork(assignment.getStart(), assignment.getEnd());
 			long regularActual = assignment.regularActualWork(assignment.getStart(), assignment.getEnd());
@@ -659,21 +688,24 @@ public class MPXConverter {
 			return;
 		}
 		long cursor = calendarStart(assignment.getStart(), assignment.getEffectiveWorkCalendar());
-		long stop = assignment.getStop();
+		long stop = nativeMpo ? assignment.dateWithoutSplitGaps(assignment.getStop()) : assignment.getStop();
 		long actualTotal = 0L;
 		long remainingTotal = 0L;
 		long totalBefore = 0L;
 		WorkCalendar calendar = assignment.getEffectiveWorkCalendar();
-		for (var bucket : assignment.getWorkContour().getContourBuckets()) {
+		for (var bucket : timeline.apply(assignment.getWorkContour().getContourBuckets())) {
 			long duration = bucket.getBucketDuration(assignment.getDuration());
 			long end = calendar.add(cursor, duration, true);
 			// The model truncates the running sum of the contour, not each bucket: take each row from the same
 			// running total, so that per-bucket truncation cannot lose a millisecond (#3248).
-			long cumulativeWork = assignment.regularWork(assignment.getStart(), end);
+			// Work is read on dates, which a position of a native row is not when the task is split.
+			long through = !nativeMpo ? end : calendar.add(assignment.getStart(), assignment.offsetWithSplitGaps(
+				calendar.compare(end, assignment.getStart(), false), true), true);
+			long cumulativeWork = assignment.regularWork(assignment.getStart(), through);
 			long work = cumulativeWork - totalBefore;
 			long actualDuration = stop <= cursor ? 0L : Math.min(duration, calendar.compare(Math.min(stop, end), cursor, false));
 			long actualWork = actualDuration <= 0L ? 0L
-				: assignment.regularActualWork(assignment.getStart(), Math.min(stop, end)) - actualTotal;
+				: assignment.regularActualWork(assignment.getStart(), stop < end ? (nativeMpo ? assignment.getStop() : stop) : through) - actualTotal;
 			long remainingWork = work - actualWork;
 			if (duration > 0L && end <= cursor)
 				throw new IllegalArgumentException("Cannot export a personal contour bucket without a calendar interval");
@@ -687,7 +719,7 @@ public class MPXConverter {
 			remainingTotal = Math.addExact(remainingTotal, remainingWork);
 			cursor = calendarStart(end, calendar);
 		}
-		if (actualTotal != assignment.regularActualWork(assignment.getStart(), stop)
+		if (actualTotal != assignment.regularActualWork(assignment.getStart(), assignment.getStop())
 				|| Math.addExact(actualTotal, remainingTotal) != assignment.regularWork(assignment.getStart(), assignment.getEnd()))
 			throw new IllegalArgumentException("Personal contour does not match assignment work/actual-work totals");
 		mpxAssignment.set(org.mpxj.AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK, actual);
@@ -839,7 +871,7 @@ private static int autoId = 0;
 		WorkCalendar cal = sourceTask.getWorkCalendar();
 
 		if (cal != null)
-			mpxTask.setCalendar(ImportedCalendarService.getInstance().findExportedCalendar(cal));
+			mpxTask.setCalendar(findExportedCalendar(cal));
 		if (sourceTask instanceof SubProj subproject) {
 			mpxTask.set(org.mpxj.TaskField.EXTERNAL_PROJECT, Boolean.TRUE);
 			mpxTask.setSubprojectFile(sourceTask.getSubprojectFile());

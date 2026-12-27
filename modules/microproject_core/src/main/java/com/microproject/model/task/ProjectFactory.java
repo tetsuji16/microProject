@@ -1375,6 +1375,59 @@ public class ProjectFactory {
 		return projects.stream().filter(member -> member != root && member.isContentUncertain()).toList();
 	}
 
+	/** By identity: projects compare by name, and only these documents are left out. */
+	private static List<Project> without(List<Project> projects, List<Project> leftOut) {
+		if (leftOut.isEmpty()) return projects;
+		return projects.stream().filter(member -> leftOut.stream().noneMatch(left -> left == member)).toList();
+	}
+
+	/**
+	 * A reference's insertion mode is independent of the child's own document mode.
+	 * A master may write a child only when at least one loaded path from the master
+	 * is writable. Compare owners by identity and do not mistake consolidated
+	 * descendant rows for direct links from the current project.
+	 */
+	private record LinkedSavePath(Project child, boolean writable) {}
+
+	private static Set<Project> readOnlyLinkedMembers(Project root) {
+		Map<Project, List<LinkedSavePath>> edges = new IdentityHashMap<>();
+		collectLinkedSaveEdges(root, edges, java.util.Collections.newSetFromMap(new IdentityHashMap<>()),
+			java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
+		Set<Project> writable = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		Set<Project> readOnly = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		visitLinkedSavePaths(root, true, edges, writable, readOnly);
+		readOnly.removeIf(writable::contains);
+		return readOnly;
+	}
+
+	private static void collectLinkedSaveEdges(Project observed, Map<Project, List<LinkedSavePath>> edges,
+			Set<Project> scanned, Set<SubProj> seenReferences) {
+		if (observed == null || !scanned.add(observed)) return;
+		for (Iterator<Task> tasks = observed.getTaskOutlineIterator(); tasks.hasNext();) {
+			Task task = tasks.next();
+			if (!(task instanceof SubProj reference)) continue;
+			Project child = reference.getSubproject();
+			if (child == null) continue;
+			if (seenReferences.add(reference)) {
+				// Consolidated rows can expose an intermediate project's links
+				// even if that project has no ordinary tasks and its own outline
+				// iterator is empty. Record the actual originating document.
+				Project owner = task.getOwningProject() == null ? task.getProject() : task.getOwningProject();
+				// An ambiguous owner may not authorize a write.
+				edges.computeIfAbsent(owner == null ? observed : owner, ignored -> new ArrayList<>())
+					.add(new LinkedSavePath(child, owner != null && !task.isSubprojectReadOnly() && !child.isReadOnly()));
+			}
+			collectLinkedSaveEdges(child, edges, scanned, seenReferences);
+		}
+	}
+
+	private static void visitLinkedSavePaths(Project owner, boolean writablePath,
+			Map<Project, List<LinkedSavePath>> edges, Set<Project> writable, Set<Project> readOnly) {
+		if (owner == null || !(writablePath ? writable : readOnly).add(owner)) return;
+		for (LinkedSavePath path : edges.getOrDefault(owner, List.of()))
+			visitLinkedSavePaths(path.child(), writablePath && path.writable(), edges, writable, readOnly);
+	}
+
 	private Job getSaveProjectJob(final Project project, final SaveOptions opt, boolean closeAfterSave) {
 		// Close saves dirty members only. Including clean members just because
 		// a writer was chosen can overwrite a read-only master or child.
@@ -1389,6 +1442,9 @@ public class ProjectFactory {
 		} else {
 			projects = collectProjectsForSave(project, closeAfterSave ? new SaveOptions() : opt);
 		}
+		Set<Project> readOnlyLinks = opt.isRecoverySnapshot() || annotationOwner != null
+				|| projects.stream().noneMatch(member -> member != project)
+			? Set.of() : readOnlyLinkedMembers(project);
 		if (closeAfterSave) {
 			if (opt.isSaveAs()) {
 				// The ordinary list includes even clean linked documents when a root
@@ -1414,6 +1470,10 @@ public class ProjectFactory {
 			for (Project member : projects) {
 				String target = member == project && opt.getFileName() != null
 					? opt.getFileName() : member.getFileName();
+				if (readOnlyLinks.contains(member) && !member.isReadOnly()) {
+					Alert.warn(Messages.format("Message.linkedNotSavedReadOnlyReference", member.getName()));
+					return null;
+				}
 				if (member.isReadOnly() || target == null || FileHelper.requiresSaveAs(target)
 					|| LinkedSubprojectPathPolicy.isExtractionPath(target)) {
 					Alert.warn(Messages.format("Message.closeSaveNeedsNativeTarget", getDisplayNameForSavePrompt(member)));
@@ -1430,6 +1490,12 @@ public class ProjectFactory {
 			// Projects compare by name; a healthy project may share the name of one that is left out.
 			projects.removeIf(member -> leftOut.stream().anyMatch(left -> left == member));
 		}
+		// A linked project that is open as read-only is never written with its master. A close save has
+		// refused above already, and a recovery snapshot refuses the whole branch below.
+		List<Project> readOnly = closeAfterSave || opt.isRecoverySnapshot() ? List.of()
+			: projects.stream().filter(member -> member != project
+				&& (member.isReadOnly() || readOnlyLinks.contains(member))).toList();
+		projects = without(projects, readOnly);
 		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(project, leftOut, opt.getFileName()))
 			return null;
 		// Issue #2300: a chosen target that is another open document's file would
@@ -1439,6 +1505,16 @@ public class ProjectFactory {
 		if (!opt.isRecoverySnapshot() && !leftOut.isEmpty())
 			Alert.warn(Messages.format("Message.linkedNotSavedContentUncertain",
 				leftOut.stream().map(Project::getName).collect(java.util.stream.Collectors.joining(", "))));
+		List<Project> unsavedReadOnly = readOnly.stream().filter(member ->
+			member.needsSaving() || member.getGanttAnnotationState().pending()).toList();
+		List<Project> readOnlyDocuments = unsavedReadOnly.stream().filter(Project::isReadOnly).toList();
+		List<Project> readOnlyReferences = unsavedReadOnly.stream().filter(member -> !member.isReadOnly()).toList();
+		if (!readOnlyDocuments.isEmpty())
+			Alert.warn(Messages.format("Message.linkedNotSavedReadOnly",
+				readOnlyDocuments.stream().map(Project::getName).collect(java.util.stream.Collectors.joining(", "))));
+		if (!readOnlyReferences.isEmpty())
+			Alert.warn(Messages.format("Message.linkedNotSavedReadOnlyReference",
+				readOnlyReferences.stream().map(Project::getName).collect(java.util.stream.Collectors.joining(", "))));
 		// Recovery currently stores and restores one project file. Saving a linked
 		// branch would send children after the root to their original file names,
 		// overwriting user data instead of creating recovery snapshots.
@@ -1528,7 +1604,7 @@ public class ProjectFactory {
 				// A child may be modified while the master's own document stays
 				// clean.  Save each dirty member of the branch independently;
 				// inheriting only the root's dirty flag silently lost that child.
-				if (shouldIncludeInBranchSave(p, opt)) {
+				if (writesInSaveOf(project, p, opt)) {
 					projects.add(p);
 				}
 			}
@@ -1538,7 +1614,8 @@ public class ProjectFactory {
 		// real master hierarchy as well, otherwise Save on a clean master loses a
 		// dirty child that is visible in the consolidated Gantt.
 		// Projects compare by name, but two linked files can hold projects of one name: compare identities.
-		collectLinkedProjectsForSave(project, opt, projects, java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
+		collectLinkedProjectsForSave(project, project, opt, projects,
+			java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
 		return projects;
 	}
 
@@ -1558,20 +1635,31 @@ public class ProjectFactory {
 
 	/** Determines whether one project in a master-save branch must be persisted. */
 	static boolean shouldIncludeInBranchSave(Project project, SaveOptions options) {
-		return project != null && (project.needsSaving() || options.isSaveAs() || options.getImporter() != null);
+		if (project == null) return false;
+		if (project.needsSaving() || options.isSaveAs()) return true;
+		// Listed so that the save can name it as not saved (#3423).
+		if (options.getImporter() != null && project.isContentUncertain()) return true;
+		// A view choice does not mark a project as changed, but a save from the user writes it.
+		return options.getImporter() != null && project.getGanttAnnotationState().pending()
+			&& FileHelper.isMpoFile(project.getFileName());
 	}
 
-	private static void collectLinkedProjectsForSave(Project project, SaveOptions options,
+	/** The saved document itself is written by every save from the user; a linked one only when it has something new. */
+	private static boolean writesInSaveOf(Project saved, Project member, SaveOptions options) {
+		return shouldIncludeInBranchSave(member, options) || member == saved && options.getImporter() != null;
+	}
+
+	private static void collectLinkedProjectsForSave(Project saved, Project project, SaveOptions options,
 			List<Project> projects, Set<Project> visited) {
 		if (project == null || !visited.add(project))
 			return;
-		if (shouldIncludeInBranchSave(project, options) && projects.stream().noneMatch(saved -> saved == project)) {
+		if (writesInSaveOf(saved, project, options) && projects.stream().noneMatch(listed -> listed == project)) {
 			projects.add(project);
 		}
 		for (Iterator<Task> iterator = project.getTaskOutlineIterator(); iterator.hasNext();) {
 			Task task = iterator.next();
 			if (task instanceof SubProj reference)
-				collectLinkedProjectsForSave(reference.getSubproject(), options, projects, visited);
+				collectLinkedProjectsForSave(saved, reference.getSubproject(), options, projects, visited);
 		}
 	}
 

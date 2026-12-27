@@ -19,6 +19,7 @@ import java.awt.Robot;
 import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -53,6 +54,7 @@ import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.preference.GlobalPreferences;
 import com.microproject.ui.testsupport.DialogScreenshotArtifacts;
 import com.microproject.ui.testsupport.GuiAcceptanceSupport;
+import com.microproject.ui.testsupport.ModalDialogReadiness;
 import com.microproject.ui.testsupport.RibbonGuiEnvironment;
 import com.microproject.ui.ribbon.ModernRibbonPanel;
 import com.microproject.ui.ribbon.RibbonCustomization;
@@ -67,6 +69,11 @@ class PreferencesCustomizeGuiAcceptanceTest {
 	private static final String QUICK_ACCESS_KEY = "ribbonQuickAccessCommands";
 	/** The dialog width, in dp, that the evidence screenshots use for the narrow layout. */
 	private static final int NARROW_DIALOG_WIDTH = 560;
+	// These tests exercise customization after direct fixture creation, not a
+	// five-second product startup SLA. The cold EDT tree/UI class load can
+	// outlast the ordinary interaction wait (#3676). Like the existing real
+	// Language Preferences startup journey, bound this separate readiness at 15 s.
+	private static final Duration PREFERENCES_FIXTURE_OPEN_BUDGET = Duration.ofSeconds(15);
 	private static final String QUICK_ACCESS_PANEL_NAME = "officeChromeQuickAccessCommands";
 
 	private String originalCustomization;
@@ -821,9 +828,17 @@ class PreferencesCustomizeGuiAcceptanceTest {
 	}
 
 	private PreferencesDialogBox openDialog(String category) throws Exception {
-		SwingUtilities.invokeLater(() -> PreferencesDialogBox.showDialog(null, preferences, null, null, category));
-		GuiAcceptanceSupport.await(() -> findDialog() != null, "Preferences dialog did not open");
-		return findDialog();
+		long started = System.nanoTime();
+		PreferencesDialogBox dialog = ModalDialogReadiness.open(PreferencesDialogBox.class,
+			() -> PreferencesDialogBox.showDialog(null, preferences, null, null, category),
+			PREFERENCES_FIXTURE_OPEN_BUDGET);
+		// The exact new modal window has delivered WINDOW_OPENED; retain the
+		// ordinary interaction wait and identity check before any Robot action.
+		GuiAcceptanceSupport.await(() -> findDialog() == dialog && dialog.isShowing() && dialog.isModal(),
+			"Preferences dialog readiness did not identify a live modal dialog");
+		System.out.println("Preferences fixture WINDOW_OPENED and ready after "
+			+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) + " ms");
+		return dialog;
 	}
 
 	private static PreferencesDialogBox findDialog() {

@@ -1353,8 +1353,14 @@ public final class FlatUiSupport {
 			styleDialogControl(spinner);
 		else if (component instanceof JList<?> list)
 			styleDialogList(list);
-		else if (component instanceof JTextComponent textComponent)
+		else if (component instanceof JTextComponent textComponent) {
 			styleDialogControl(textComponent);
+			// FlatLaf owns the buttons and toolbars embedded in text fields (e.g. the
+			// calendar and clear buttons). Their style requires FlatButtonBorder,
+			// not the dialog action border or the dialog action minimum width.
+			// Do not descend into the text field's implementation children.
+			return;
+		}
 		else if (component instanceof JLabel label)
 			label.setForeground(ThemeColor.of(FlatUiSupport::labelForeground));
 		else if (component instanceof JPanel panel) {
