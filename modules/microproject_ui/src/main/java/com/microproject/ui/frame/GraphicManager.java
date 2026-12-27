@@ -291,6 +291,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			: recoveryStore == null ? new AutoRecoveryManager(projectFactory, this)
 			: new AutoRecoveryManager(projectFactory, this, recoveryStore, java.util.Objects.requireNonNull(recoveryPreferences));
 		projectFactory.getPortfolio().addObjectListener(this);
+		projectFactory.getPortfolio().addReplacementConsent(documentClose.replacementConsent);
 
 		this.container=container;
 		if (container instanceof Frame ownerFrame)
@@ -344,6 +345,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 //		I have submitted a bug report: https://substance.dev.java.net/issues/show_bug.cgi?id=155 with a proposed fix
 
 		projectFactory.getPortfolio().removeObjectListener(this);
+		projectFactory.getPortfolio().removeReplacementConsent(documentClose.replacementConsent);
 		if (frameManager != null) {
 			retainingProjectArtifactsDuringFrameCleanup = rebuildingWorkspace;
 			try {
@@ -479,6 +481,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** The form retains the draft; the manager supplies the decision to discard it when the form is hidden. */
 	boolean confirmTaskFormDiscard(TaskFormView form) {
 		return form.confirmDiscardOnClose();
+	}
+
+	/** The same decision when the document of the form is about to close, on its own or with the application. */
+	boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
+		return form.confirmDiscardOnDocumentClose();
 	}
 
 	/** Resolve the departing document before changing ownership or publishing a new one. */
@@ -2562,8 +2569,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
 	}
 
-	boolean finishInformationEdits() {
-		return liveDocumentFrames().allMatch(DocumentFrame::finishInformationEdit);
+	/** No form loses its draft unless every document may close. */
+	boolean finishDraftsBeforeExit() {
+		List<DocumentFrame> frames = liveDocumentFrames().toList();
+		if (!frames.stream().allMatch(DocumentFrame::mayCloseWithDrafts)) return false;
+		frames.forEach(DocumentFrame::dropDrafts);
+		return true;
 	}
 
 	/**

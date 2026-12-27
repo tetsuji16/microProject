@@ -303,7 +303,7 @@ class TaskFormFormatGuiAcceptanceTest {
 		click(window.robot(), screenBounds(command(window, id)));
 	}
 
-	private static void answerDiscard(GuiProjectWindow window, boolean yes) throws Exception {
+	static void answerDiscard(GuiProjectWindow window, boolean yes) throws Exception {
 		String title = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("TaskForm.discardChanges.title");
 		GuiAcceptanceSupport.await(() -> onEdt(() -> discardDialog(title) != null), "form switch must prompt for the existing draft");
 		JDialog dialog = onEdt(() -> discardDialog(title));
