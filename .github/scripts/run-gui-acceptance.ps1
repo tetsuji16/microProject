@@ -967,6 +967,7 @@ try {
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.saveAsCloseAndQuitTreatTheOpenEntryAsSaveDoes',
       'com.microproject.ui.view.views.MasterSubprojectMpoGuiAcceptanceTest.saveActionPersistsDirtyLinkedChildWhenMasterIsClean',
       'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
+      'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualLauncherRestoresLocaleAndDateFormatAcrossTwoProcesses',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.robotCanSeeAndUseAnUpperLinkEdgeWithoutChangingProgress',
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
