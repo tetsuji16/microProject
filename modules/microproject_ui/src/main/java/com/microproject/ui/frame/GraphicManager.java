@@ -2816,7 +2816,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			prefs.setFollowSelectedTask(!prefs.isFollowSelectedTask());
 			if (prefs.isFollowSelectedTask() && isDocumentActive()
 					&& getCurrentFrame().getActiveTopView() instanceof GanttView ganttView)
-				ganttView.followSelectedTask();
+				ganttView.startFollowingSelectedTask();
 			setZoomButtons();
 		}
 	}

@@ -17,7 +17,7 @@ import com.microproject.ui.view.views.SelectionFollowPolicy.View;
 /** Each coarser scale halves the width of a range; the view shows x 1000 to 2000. */
 class SelectionFollowPolicyTest {
 	private static final Axis AXIS = (scale, time) -> time / Math.pow(2, scale);
-	private static final View VIEW = new View(0, 6, 1000, 1000);
+	private static final View VIEW = new View(0, 0, 6, 1000, 1000);
 
 	@Test
 	void staysWhereItIsWhileTheWholeTaskIsVisible() {
@@ -42,7 +42,7 @@ class SelectionFollowPolicyTest {
 	@Test
 	void showsTheStartAtTheCoarsestScaleWhenNoScaleFits() {
 		assertEquals(new Placement(5, 2000 - 24), place(64_000, 640_000, false));
-		assertNull(SelectionFollowPolicy.place(AXIS, new View(5, 6, 1976, 1000),
+		assertNull(SelectionFollowPolicy.place(AXIS, new View(5, 0, 6, 1976, 1000),
 				new DateRange(64_000, 640_000), new DateRange(64_000, 640_000), false), "settled");
 	}
 
@@ -60,6 +60,28 @@ class SelectionFollowPolicyTest {
 				new DateRange(2500, 3476), last, false), "together");
 		assertEquals(new Placement(0, 2124), SelectionFollowPolicy.place(AXIS, VIEW,
 				new DateRange(0, 3100), last, false), "the last task alone");
+	}
+
+	@Test
+	void returnsToTheUsersScaleWhenTheNextTaskFitsThereEvenIfItIsAlreadyVisible() {
+		// Scale 3 shows time 8000 to 16000; the user had chosen scale 0.
+		assertEquals(new Placement(0, 12_000 - 500), placeZoomedOut(12_000, 12_200, false), "keeps its place on screen");
+		assertEquals(new Placement(0, 8000 - 24), placeZoomedOut(8000, 8200, false), "margin at the left edge");
+		assertEquals(new Placement(0, 15_900 - 776), placeZoomedOut(15_900, 16_100, false), "margin at the right edge");
+		assertEquals(new Placement(0, 12_000 - 500), placeZoomedOut(12_000, 12_200, true), "a short summary too");
+	}
+
+	@Test
+	void returnsOnlyAsFarAsALongTaskAllowsAndNeverBeyondTheUsersScale() {
+		assertEquals(new Placement(2, 2500 - 150), placeZoomedOut(10_000, 12_800, false), "scale 2 is enough");
+		assertNull(placeZoomedOut(9000, 14_000, false), "scale 3 is still needed");
+		assertNull(placeZoomedOut(9000, 14_000, true), "a long summary leaves the scale alone");
+		assertNull(place(1400, 1401, false), "not zoomed out by following");
+	}
+
+	private static Placement placeZoomedOut(long start, long end, boolean summary) {
+		var range = new DateRange(start, end);
+		return SelectionFollowPolicy.place(AXIS, new View(3, 0, 6, 1000, 1000), range, range, summary);
 	}
 
 	private static Placement place(long start, long end, boolean summary) {

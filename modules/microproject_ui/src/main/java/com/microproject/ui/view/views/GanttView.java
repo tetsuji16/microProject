@@ -118,6 +118,9 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private TaskSelectionController taskSelectionController;
 	private final SelectionFollowTrigger selectionFollow = new SelectionFollowTrigger(
 			GlobalPreferences::isSelectedTaskFollowed, this::followSelectedTask);
+	/** The user's scale while following has made the chart coarser, otherwise -1. */
+	private int scaleBeforeFollow = -1;
+	private int scaleSetByFollow = -1;
 	private boolean synchronizingRowGeometry;
 	private Runnable columnHeaderHeightBinding;
 	private ComponentAdapter initialProjectFitListener;
@@ -1063,6 +1066,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.scrollToTask(interval, false);
 	}
 
+	/** Follows from the scale shown now, whatever an earlier period of following did to it. */
+	public void startFollowingSelectedTask() {
+		scaleBeforeFollow = -1;
+		followSelectedTask();
+	}
+
 	/** Moves the chart only as far as needed to show the tasks selected in the table. */
 	public void followSelectedTask() {
 		// The opening fit and a restored workspace place the chart themselves.
@@ -1082,9 +1091,12 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 			lastRange = all;
 		var scales = coord.getTimescaleManager();
 		double origin = coord.getOrigin();
+		int scaleNow = scales.getCurrentScaleIndex();
+		// A scale changed since then is the user's new choice.
+		int userScale = scaleBeforeFollow >= 0 && scaleNow == scaleSetByFollow ? scaleBeforeFollow : scaleNow;
 		var placement = SelectionFollowPolicy.place(
 				(scale, time) -> scales.getScale(scale).toX(time - origin),
-				new SelectionFollowPolicy.View(scales.getCurrentScaleIndex(), scales.getScaleCount(),
+				new SelectionFollowPolicy.View(scaleNow, userScale, scales.getScaleCount(),
 						viewport.getViewPosition().x, width),
 				all, lastRange, last instanceof Task task && task.isSummary());
 		if (placement == null)
@@ -1094,6 +1106,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		var target = scales.getScale(placement.scale());
 		long leftDate = (long) (origin + target.toTime(placement.left()));
 		long rightDate = (long) Math.ceil(origin + target.toTime(placement.left() + width));
+		scaleBeforeFollow = placement.scale() > userScale ? userScale : -1;
+		scaleSetByFollow = placement.scale();
 		coord.zoomTo(placement.scale());
 		coord.ensureRangeIncludes(leftDate, 0);
 		coord.ensureRangeIncludes(rightDate, 0);

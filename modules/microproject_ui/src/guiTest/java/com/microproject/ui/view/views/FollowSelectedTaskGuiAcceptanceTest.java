@@ -143,6 +143,11 @@ class FollowSelectedTaskGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> visible(middle), "the long task must fit after zooming out");
 		assertTrue(onEdt(() -> view.getScale()) > scale);
 
+		// The short task fits the scale chosen before, so that scale comes back.
+		press(robot, KeyEvent.VK_UP);
+		GuiAcceptanceSupport.await(() -> view.getScale() == scale && visible(first),
+				"a short task must bring back the scale used before the long one");
+
 		clickCheckBox(robot);
 		GuiAcceptanceSupport.await(() -> !preferences.isFollowSelectedTask(), "switched off again");
 		assertEquals(dates, dates(first, middle, last), "following must not change the schedule");
