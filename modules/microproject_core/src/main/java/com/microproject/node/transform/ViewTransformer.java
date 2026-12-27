@@ -134,8 +134,11 @@ public class ViewTransformer{
         	hiddenFilterIdDirty=true;
         }
         else{
-        	userFilterId=id.getId();
-        	userFilterIdDirty=true;
+            if (!resolvingUserFilter || !java.util.Objects.equals(userFilterId, id.getId())) {
+                userFilterId=id.getId();
+                userFilterIdDirty=true;
+                userFilterRequestOwner = new Object();
+            }
         }
     }
     public void setSorterId(TransformId id) {
@@ -187,11 +190,15 @@ public class ViewTransformer{
 		fireTransformerChanged(this);
 	}
 	public String getUserFilterId() {
-		return userFilterId;
+		return resolvingUserFilter ? committedUserFilterId : userFilterId;
 	}
 	public void setUserFilterId(String userFilterId) {
+        // Re-selecting an already pending choice while its modal owns the EDT
+        // is not a new request. A later explicit selection after it closes is.
+        if (resolvingUserFilter && java.util.Objects.equals(this.userFilterId, userFilterId)) return;
 		this.userFilterId = userFilterId;
 		userFilterIdDirty=true;
+        userFilterRequestOwner = new Object();
 		fireTransformerChanged(this);
 	}
 	public String getUserGrouperId() {
@@ -319,12 +326,38 @@ public class ViewTransformer{
     public void setHiddenSorter(NodeSorter hiddenSorter) {
         this.hiddenSorter = hiddenSorter;
     }
+    private boolean resolvingUserFilter;
+    private String committedUserFilterId = FILTER_NONE_ID;
+    private Object userFilterRequestOwner = new Object();
+
     public NodeFilter getUserFilter() {
-        if (userFilterIdDirty){
-        	userFilter=(NodeFilter)getTransform("user_filters",userFilterId);
-        	userFilterIdDirty=false;
+        // Asking for parameters opens a modal dialog and runs a nested EDT loop. A
+        // repaint/projection in that loop must read the last committed filter, not
+        // ask again or publish a filter whose parameters are only partly answered.
+        if (resolvingUserFilter) return userFilter;
+        resolvingUserFilter = true;
+        try {
+            while (userFilterIdDirty) {
+                String requestedId = userFilterId;
+                Object requestOwner = userFilterRequestOwner;
+                userFilterIdDirty = false;
+                try {
+                    NodeFilter selected = (NodeFilter) getTransform("user_filters", requestedId);
+                    // A new choice, including a committed projection adopted by showLike,
+                    // must not be replaced by the old dialog when it finally returns.
+                    if (userFilterRequestOwner == requestOwner) {
+                        committedUserFilterId = requestedId;
+                        userFilter = selected;
+                    }
+                } catch (RuntimeException | Error failure) {
+                    if (userFilterRequestOwner == requestOwner) userFilterIdDirty = true;
+                    throw failure;
+                }
+            }
+            return userFilter;
+        } finally {
+            resolvingUserFilter = false;
         }
-        return userFilter;
     }
     public void setUserFilter(NodeFilter userFilter) {
         this.userFilter = userFilter;
@@ -367,8 +400,12 @@ public class ViewTransformer{
     /** Shows the rows that another view of the same document shows, in the same order and without asking again. */
     public void showLike(ViewTransformer other) {
         columnFilter = other.columnFilter;
-        userFilterId = other.userFilterId;
-        userFilter = other.getUserFilter();
+        NodeFilter otherFilter = other.getUserFilter();
+        // The source might be in the nested event loop of its parameter dialog.
+        // Copy only the last committed ID and its matching resolved filter.
+        userFilterId = committedUserFilterId = other.committedUserFilterId;
+        userFilter = otherFilter;
+        userFilterRequestOwner = new Object();
         userFilterIdDirty = false;
         setCanonicalTaskSortSpec(other.taskSortSpec);
         if (other.userSorter != null) {
@@ -475,7 +512,8 @@ public class ViewTransformer{
 
 
     public boolean isNoneFilter(){
-    	return userFilterId==null||FILTER_NONE_ID.equals(userFilterId);
+        String id = getUserFilterId();
+        return id == null || FILTER_NONE_ID.equals(id);
     }
 
     /**
