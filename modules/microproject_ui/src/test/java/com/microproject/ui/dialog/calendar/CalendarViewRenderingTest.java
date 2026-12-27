@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.time.Instant;
@@ -19,7 +22,9 @@ import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.TreeSet;
 
 import javax.swing.SwingUtilities;
 
@@ -30,6 +35,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @ResourceLock(Resources.LOCALE)
 class CalendarViewRenderingTest {
@@ -187,6 +194,44 @@ class CalendarViewRenderingTest {
 			} finally {
 				Locale.setDefault(Locale.Category.FORMAT, previousFormatLocale);
 				TimeZone.setDefault(previousTimeZone);
+			}
+		});
+	}
+
+	/** #3588: the month stood in the lower right quarter until something else laid it out again, and its last week was cut off. */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void everyDayIsInsideTheViewWhateverTheFont(boolean fontAfterSize) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			long august = Instant.parse("2026-08-01T00:00:00Z").toEpochMilli(); // starts on a Saturday, so it needs six weeks
+			Set<Long> days = new TreeSet<>();
+			for (int day = 0; day < 31; day++) days.add(august + day * 24L * 60 * 60 * 1000);
+			for (int size = 8; size <= 24; size++) {
+				CalendarView calendar = new CalendarView(august);
+				Font font = calendar.getFont().deriveFont((float) size);
+				if (!fontAfterSize) calendar.setFont(font);
+				if (fontAfterSize) {
+					calendar.getPreferredSize();
+					calendar.setSize(800, 700);
+					calendar.setFont(font);
+				} else {
+					calendar.setSize(800, 700);
+				}
+				Set<Long> found = new TreeSet<>();
+				Rectangle area = null;
+				for (int x = 0; x < calendar.getWidth(); x += 2) {
+					for (int y = 0; y < calendar.getHeight(); y += 2) {
+						long day = calendar.getDayAt(x, y);
+						if (day == -1) continue;
+						if (area == null) area = new Rectangle(x, y, 0, 0);
+						else area.add(x, y);
+						if (days.contains(day)) found.add(day);
+					}
+				}
+				Dimension month = calendar.getPreferredSize();
+				assertEquals(days, found, "font size " + size);
+				assertEquals(calendar.getWidth() / 2.0, area.getCenterX(), 3, "centred with font size " + size);
+				assertTrue(area.height <= month.height, "one month with font size " + size);
 			}
 		});
 	}

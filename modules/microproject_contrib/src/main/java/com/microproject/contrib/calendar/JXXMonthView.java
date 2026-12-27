@@ -926,6 +926,10 @@ public class JXXMonthView extends JComponent {
 		if (_dirty) {
 			update();
 			_dirty = false;
+			// setBounds places the months with the size known at that time, which a font or locale set since has changed.
+			calculateNumDisplayedCals();
+			calculateStartPosition();
+			_cal.setTimeInMillis(_firstDisplayedDate);
 		}
 	}
 
