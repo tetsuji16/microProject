@@ -926,7 +926,7 @@ public class JXXMonthView extends JComponent {
 		if (_dirty) {
 			update();
 			_dirty = false;
-			// setBounds places the months with the size known at that time, which a font or locale set since has changed.
+			// setBounds places the months with the size known at that time, which a font set since has changed.
 			calculateNumDisplayedCals();
 			calculateStartPosition();
 			_cal.setTimeInMillis(_firstDisplayedDate);
@@ -977,6 +977,7 @@ public class JXXMonthView extends JComponent {
 		_cal.set(Calendar.MONTH, longestMonth);
 		_cal.set(Calendar.DAY_OF_MONTH, _cal
 				.getActualMinimum(Calendar.DAY_OF_MONTH));
+		_boxWidth = 0; // a smaller font needs less room than the one before
 		_boxHeight = fm.getHeight();
 		FontMetrics secondaryMetrics = getFontMetrics(getSecondaryDateFont(_derivedFont));
 		boolean hasSecondaryDates = false;

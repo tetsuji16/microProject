@@ -237,6 +237,19 @@ class CalendarViewRenderingTest {
 	}
 
 	@Test
+	void theMonthBecomesNarrowAgainWithASmallerFont() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			CalendarView calendar = new CalendarView(Instant.parse("2026-08-01T00:00:00Z").toEpochMilli());
+			Font font = calendar.getFont();
+			Dimension small = calendar.getPreferredSize();
+			calendar.setFont(font.deriveFont(font.getSize2D() * 2));
+			assertTrue(calendar.getPreferredSize().width > small.width);
+			calendar.setFont(font);
+			assertEquals(small, calendar.getPreferredSize());
+		});
+	}
+
+	@Test
 	void calendarTooltipSupportsDatesBeforeUnixEpoch() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			GregorianCalendar date = new GregorianCalendar(TimeZone.getTimeZone("GMT"));
