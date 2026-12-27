@@ -785,6 +785,7 @@ $visualClasses = @(
   'com.microproject.ui.frame.workspace.DefaultFrameManagerGuiAcceptanceTest',
   'com.microproject.ui.shell.WindowShellNativeDecorationGuiAcceptanceTest',
   'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest',
+  'com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest',
   'com.microproject.ui.dialog.FlatLafLegacyDialogRefreshGuiAcceptanceTest',
   'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest',
   'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest'
@@ -945,7 +946,10 @@ try {
       'com.microproject.ui.frame.TaskFormDocumentCloseGuiAcceptanceTest.refusingToQuitForAnotherDocumentKeepsThePaneInputWithoutAskingAgain',
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.dialog.NewProjectCcpmGuiAcceptanceTest.blankFileNewCannotCreateAppliedCcpmPlanAndNetworkKeepsGuidance',
+      'com.microproject.ui.frame.NewProjectCalendarDefaultsGuiAcceptanceTest.physicalFileNewAndNoDialogUseTheSessionSnapshotInsteadOfTheActiveDocument',
+      'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.ribbonCommandsReturnTheFocusToTheTable',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
+      'com.microproject.ui.dialog.TaskInformationCrossProjectGuiAcceptanceTest.sameNamedDocumentsOfferBothPredecessorAndSuccessorChoices',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissAndReopenWithMouseAndKeyboard',
@@ -956,12 +960,18 @@ try {
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs',
       'com.microproject.ui.ribbon.RibbonKeyTipGuiAcceptanceTest.customTaskGroupKeyTipDoesNotStealTheCopyKey',
       'com.microproject.ui.view.spreadsheet.TaskTextInputGuiAcceptanceTest.firstHalfTimeResourcePreservesFixedWork',
+      'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest.robotBlankTaskInsertionKeepsNameSelectionWithoutAChartBand',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.savingDuringACellEditWritesTheShownEntry',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.theSaveButtonWritesConfirmedInputMethodTextAndWaitsForUnconfirmedText',
+      'com.microproject.ui.frame.CellInputGuiAcceptanceTest.taskInformationKeepsUnconfirmedInputMethodTextOutOfTheTask',
+      'com.microproject.ui.frame.CellInputGuiAcceptanceTest.escapeWhileComposingKeepsTheDialogOpen',
+      'com.microproject.ui.frame.CellInputGuiAcceptanceTest.assignmentNotesAreNotWrittenWhileComposing',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.savingKeepsAnInvalidEntryInItsEditorAndWritesNothing',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.savingDuringAResourceCellEditWritesTheShownEntry',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.saveAsCloseAndQuitTreatTheOpenEntryAsSaveDoes',
+      'com.microproject.ui.view.views.MasterSubprojectMpoGuiAcceptanceTest.saveActionPersistsDirtyLinkedChildWhenMasterIsClean',
       'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualJavaEntryOpensQuotedAndLegacyMixedFormatsInArgumentOrder',
+      'com.microproject.ui.frame.StartupLauncherConfigurationGuiAcceptanceTest.actualLauncherRestoresLocaleAndDateFormatAcrossTwoProcesses',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.physicalRibbonEscapeAndTimelineToggleRetireTheExactVisibleSplit',
       'com.microproject.ui.view.gantt.GanttCompactBarAffordanceGuiAcceptanceTest.robotCanSeeAndUseAnUpperLinkEdgeWithoutChangingProgress',
       'com.microproject.ui.frame.GanttAnnotationWorkspaceGuiAcceptanceTest.popupAndRibbonDialogsKeepOnePaintedWorkspaceChoice',
@@ -982,6 +992,7 @@ try {
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.visitingFieldsAndCancelledInputAskNothing',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.cancelButtonWarnsWhenLaterEditKeepsInput',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.escapeWarnsWhenLaterEditKeepsInput',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.windowCloseWarnsWhenLaterEditKeepsInput',
@@ -1001,6 +1012,8 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
+      'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars',
+      'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList',
       'com.microproject.ui.shell.OfficeChromeRibbonDisplayGuiAcceptanceTest.titleBarDisplayOptionsPhysicallySwitchBetweenAllRibbonModes',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.resetSelectedTabAndResetAllRestoreOnlyTheirOwnScope',
       'com.microproject.ui.dialog.PreferencesCustomizeGuiAcceptanceTest.exportResetImportAndApplyRestoreTheCustomization',
@@ -1019,6 +1032,19 @@ try {
     )
     # Use the exact same full selectors for the file and the receipt check.
     Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests -FileSelectors
+
+    if ($env:GUI_FONT_REFERENCE_3593 -eq 'true') {
+      # The English Windows Japanese-name font regression does not occur in the
+      # Japanese smoke locale. Exercise its affected reference once, without running
+      # the full manual visual matrix on each pull request.
+      $sheetFontReferenceTest = 'com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest.physicalTaskAndResourceNameFontsAndGeometryMatchUiLocale'
+      $sheetFontReferenceArgs = @(
+        ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
+        '-PguiTestLocale=en', '-PguiTestUiScale=1.0', '-PguiTestSuite=full',
+        '--tests', $sheetFontReferenceTest
+      )
+      Invoke-GuiGate 'supplemental-sheet-font-en-100' $sheetFontReferenceArgs 1200 -requiredTests @($sheetFontReferenceTest)
+    }
   }
 
   if ($Suite -in @('full', 'visual') -and $Part -ne 'functional') {

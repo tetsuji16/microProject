@@ -746,6 +746,98 @@ class SpreadSheetKeyboardNavigationTest {
 	}
 
 	@Test
+	void enterFromNameEditorAndKeyboardNavigationSelectOnlyTheBlankCell() throws Exception {
+		SpreadSheet[] holder = new SpreadSheet[1];
+		int[] blank = new int[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = holder[0] = createSheet();
+			var model = (SpreadSheetModel) sheet.getModel();
+			var task = (NormalTask) model.getNodeInRow(2).getImpl();
+			var hierarchy = task.getProject().getTaskModel().getHierarchy();
+			hierarchy.setNbEndVoidNodes(2);
+			hierarchy.checkEndVoidNodes(com.microproject.node.model.NodeModel.EVENT);
+			sheet.getCache().update();
+			blank[0] = 3;
+			assertTrue(sheet.getRowCount() > blank[0]);
+			assertTrue(model.getNode(sheet.convertRowIndexToModel(blank[0])).isVoid());
+			click(sheet, 2, 1);
+			assertRowOfActiveCell(sheet, 2, 1);
+			assertTrue(sheet.editActiveCell());
+			editorText(sheet).setText("Renamed real task");
+			keyInEditor(editorText(sheet), KeyEvent.VK_ENTER, 0);
+			assertFalse(sheet.isEditing());
+			assertEquals("Renamed real task", task.getName());
+		});
+		// Enter schedules its actual post-commit navigation on the EDT; fence that callback.
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = holder[0];
+			int row = blank[0];
+			assertSingleCell(sheet, row, 1);
+			assertFalse(sheet.isRowHeaderSelectionActive());
+			assertEquals(sheet.getSelectionBackground(), background(sheet, row, 1));
+			assertFalse(sheet.getSelectionBackground().equals(background(sheet, row, 2)));
+			press(sheet, KeyEvent.VK_RIGHT, 0);
+			assertSingleCell(sheet, row, 2);
+			press(sheet, KeyEvent.VK_LEFT, 0);
+			assertSingleCell(sheet, row, 1);
+			press(sheet, KeyEvent.VK_UP, 0);
+			assertRowOfActiveCell(sheet, row - 1, 1);
+			press(sheet, KeyEvent.VK_DOWN, 0);
+			assertSingleCell(sheet, row, 1);
+			sheet.selectRowAndAllColumns(row);
+			assertTrue(sheet.isRowHeaderSelectionActive());
+			assertEquals(sheet.getColumnCount(), sheet.getSelectedColumnCount());
+			click(sheet, row, 1);
+			assertRowOfActiveCell(sheet, row, 1);
+			assertEquals(sheet.getSelectionBackground(), background(sheet, row, 2));
+			assertTrue(sheet.editActiveCell());
+			editorText(sheet).setText("New task from placeholder");
+			keyInEditor(editorText(sheet), KeyEvent.VK_ENTER, 0);
+		});
+		SwingUtilities.invokeAndWait(() -> {
+			var sheet = holder[0];
+			var model = (SpreadSheetModel) sheet.getModel();
+			int row = blank[0];
+			assertEquals("New task from placeholder", ((NormalTask)model.getNodeInRow(row).getImpl()).getName());
+			assertTrue(model.getNode(sheet.convertRowIndexToModel(row + 1)).isVoid());
+			assertSingleCell(sheet, row + 1, 1);
+		});
+	}
+
+	@Test
+	void resourcePlaceholderKeepsExistingKeyboardRowSelection() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var undo = new DataFactoryUndoController();
+			ResourcePool pool = ResourcePool.createRourcePool("resource-navigation-test", undo);
+			Project project = Project.createProject(pool, undo);
+			project.initialize(false, false);
+			pool.addProject(project);
+			pool.setLocal(true);
+			pool.createScriptedResource().setName("Resource A");
+			var hierarchy = project.getResourceModel().getHierarchy();
+			hierarchy.setNbEndVoidNodes(2);
+			hierarchy.checkEndVoidNodes(com.microproject.node.model.NodeModel.EVENT);
+			var sheet = new SpreadSheet();
+			sheet.setSpreadSheetCategory(SpreadSheetCategories.resourceSpreadsheetCategory);
+			var cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+				NodeModelCacheFactory.createResourceNodeModelCache(pool, project.getResourceModel()), "resource-navigation-test", null);
+			try {
+				SpreadSheetUtils.setFieldsAndContext(sheet, cache, SpreadSheetCategories.resourceSpreadsheetCategory,
+					"Spreadsheet.Resource.entryWorkResources", true);
+				cache.update();
+				var model = (SpreadSheetModel)sheet.getModel();
+				assertTrue(model.getNode(sheet.convertRowIndexToModel(1)).isVoid());
+				click(sheet, 0, 1);
+				assertRowOfActiveCell(sheet, 0, 1);
+				press(sheet, KeyEvent.VK_DOWN, 0);
+				assertRowOfActiveCell(sheet, 1, 1);
+			} finally {
+				cache.close();
+			}
+		});
+	}
+
+	@Test
 	void everyKeyboardMoveKeepsTheWholeRowSelected() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {
 			SpreadSheet sheet = createSheet();

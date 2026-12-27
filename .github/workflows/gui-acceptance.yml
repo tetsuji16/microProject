@@ -164,6 +164,7 @@ jobs:
           GUI_TEST_FILTER: ${{ inputs.gui_test_filter }}
           GUI_TEST_LOCALE: ${{ inputs.gui_test_locale }}
           GUI_TEST_SCALE: ${{ inputs.gui_test_scale }}
+          GUI_FONT_REFERENCE_3593: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- gui-font-reference:3593 -->') }}
         timeout-minutes: 175
         run: |
           $requestedSuite = '${{ inputs.gui_suite }}'
@@ -178,7 +179,7 @@ jobs:
             '',
             "- Required branch-protection context: ``$requiredContext``.",
             "- Actual run: ``$runKind``; event: ``$env:GITHUB_EVENT_NAME``.",
-            '- Smoke runs execute the Japanese 100% functional suite only. Full and visual runs also execute the locale/scale visual matrix.',
+            '- Smoke runs execute the Japanese 100% functional suite, with a fixed English Japanese-name font reference only for explicitly opted-in same-repository PRs. Full and visual runs also execute the locale/scale visual matrix.',
             '- Display bounds are observed and recorded; the workflow does not change screen resolution.'
           )
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($lines -join [Environment]::NewLine)

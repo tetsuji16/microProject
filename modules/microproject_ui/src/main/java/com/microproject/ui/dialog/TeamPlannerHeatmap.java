@@ -42,8 +42,8 @@ final class TeamPlannerHeatmap {
 			return (u.workMillis() > u.capacityMillis() ? ">" : "<") + percent;
 		return percent;
 	}
-	static String describe(Resource r, long start, long end, Usage u) {
-		return UsabilityStrings.text("team.util.label") + ": " + com.microproject.model.resource.TeamPlannerService.displayName(r) + " · " + ScheduleDateDisplay.dateTime(start) + " – " + ScheduleDateDisplay.dateTime(end)
+	static String describe(String resourceLabel, long start, long end, Usage u) {
+		return UsabilityStrings.text("team.util.label") + ": " + resourceLabel + " · " + ScheduleDateDisplay.dateTime(start) + " – " + ScheduleDateDisplay.dateTime(end)
 			+ " · " + value(u) + " · " + state(u);
 	}
 	static void paint(Graphics2D g, Usage u, int x, int y, int width, int height) {
