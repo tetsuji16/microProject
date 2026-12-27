@@ -1,0 +1,102 @@
+name: Temporary native Windows IME regression verification (#3691)
+
+on:
+  push:
+    branches: ['test/3691-native-ime-regression']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ime-3691-regression
+  cancel-in-progress: true
+
+jobs:
+  native-ime:
+    if: ${{ github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/test/3691-native-ime-regression' && github.event.deleted == false }}
+    name: Verify native Windows Japanese IME (#3691)
+    runs-on: windows-latest
+    timeout-minutes: 65
+    env:
+      EVENT_HEAD: ${{ github.event.after }}
+      SOURCE_PARENT: 'eb0a775a91f9bd65ec15813e886be26f4787a53a'
+      SOURCE_TREE: '92b60379c2d0d4014de8d2f7355d094869ed7b38'
+      CALLER_PATH: '.github/workflows/temporary-native-ime-3691.yml'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify exact push tree and immutable source parent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-CheckedGit {
+            $result = & git @args
+            if ($LASTEXITCODE -ne 0) { throw 'Git provenance command failed.' }
+            return $result
+          }
+          foreach ($sha in @($env:GITHUB_SHA, $env:EVENT_HEAD, $env:SOURCE_PARENT, $env:SOURCE_TREE)) {
+            if ($sha -cnotmatch '\A[0-9a-f]{40}\z') { throw 'Missing or invalid source SHA.' }
+          }
+          if ($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne 'refs/heads/test/3691-native-ime-regression') {
+            throw 'Unexpected diagnostic event or branch.'
+          }
+          $actual = Invoke-CheckedGit rev-parse HEAD
+          if ($actual -cne $env:GITHUB_SHA -or $actual -cne $env:EVENT_HEAD) {
+            throw 'Unexpected diagnostic checkout SHA.'
+          }
+          $parents = (Invoke-CheckedGit show -s --format=%P HEAD) -split ' '
+          if ($parents.Count -ne 1 -or $parents[0] -cne $env:SOURCE_PARENT) {
+            throw 'The diagnostic commit must descend directly from the one reviewed source commit.'
+          }
+          $sourceTree = Invoke-CheckedGit rev-parse "${env:SOURCE_PARENT}^{tree}"
+          if ($sourceTree -cne $env:SOURCE_TREE) { throw 'The reviewed source tree does not match.' }
+          $delta = @(Invoke-CheckedGit diff --name-status $env:SOURCE_PARENT HEAD --)
+          if ($delta.Count -ne 1 -or $delta[0] -cne ("A" + [char]9 + $env:CALLER_PATH)) {
+            throw 'The diagnostic commit must add only this temporary caller.'
+          }
+          $diagnosticTree = Invoke-CheckedGit rev-parse 'HEAD^{tree}'
+          $logs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          "run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$actual pushed=$env:EVENT_HEAD reviewed-parent=$env:SOURCE_PARENT reviewed-tree=$sourceTree diagnostic-tree=$diagnosticTree" |
+            Out-File -FilePath (Join-Path $logs 'japanese-ime-candidate.txt') -Encoding utf8
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected Japanese IME source SHA.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run all physical Japanese IME journeys
+        shell: pwsh
+        timeout-minutes: 55
+        run: >-
+          .\.github\scripts\run-gui-acceptance.ps1
+          -JapaneseImeOnly
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload Japanese IME evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-japanese-ime-diagnostic-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
