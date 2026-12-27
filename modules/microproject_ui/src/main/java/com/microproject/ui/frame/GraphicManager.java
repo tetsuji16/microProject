@@ -132,6 +132,7 @@ import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
 import com.microproject.ui.view.views.ProjectsDialog;
 import com.microproject.ui.view.views.ResourceView;
+import com.microproject.ui.view.views.TaskFormView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.ui.view.views.Searchable;
 import com.microproject.model.resource.Resource;
@@ -502,6 +503,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
 		return PopupDialogSupport.showOptionDialog(owner, InformationPane.text("prompt"), InformationPane.text("title"),
 			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+	}
+
+	/** The form retains the draft; the manager supplies the decision to discard it when the form is hidden. */
+	boolean confirmTaskFormDiscard(TaskFormView form) {
+		return form.confirmDiscardOnClose();
 	}
 
 	/** Resolve the departing document before changing ownership or publishing a new one. */
@@ -3244,7 +3250,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			boolean toggleOff = com.microproject.ui.ribbon.ReportChartPaneToggle.invokedBy(e)
 				&& frame.isActiveBottomView(viewName);
 			if (toggleOff) {
-				frame.deactivateBottomView();
+				if (!frame.deactivateBottomView()) return;
 				setColorTheme(frame.getTopViewId());
 			} else {
 				if (frame.activateViewCommand(viewName) == DocumentViewHost.ViewActivation.CANCELLED) return;

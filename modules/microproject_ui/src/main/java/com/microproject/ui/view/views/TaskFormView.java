@@ -408,12 +408,18 @@ public final class TaskFormView extends JPanel implements BaseView {
 		updateButtonState();
 	}
 
-	/** A user-directed switch to another form must resolve the current draft before hiding it. */
-	public boolean prepareFormSwitch() {
-		if (!hasUncommittedEdits) return true;
-		if (!promptDiscardChanges("TaskForm.discardForViewSwitch")) return false;
+	/** Whether hiding this form would lose input that OK has not confirmed. */
+	public boolean hasDraft() {
+		return hasUncommittedEdits && editingTask != null;
+	}
+
+	/** Asks whether the draft may be dropped because the form is about to be hidden. */
+	public boolean confirmDiscardOnClose() {
+		return promptDiscardChanges("TaskForm.discardOnClose");
+	}
+
+	public void discardDraft() {
 		load(null);
-		return true;
 	}
 
 	private boolean promptDiscardChanges() {
