@@ -97,7 +97,7 @@ final class StandaloneMpoChooserReplacementTest {
 	private static final int LOG_TAIL_BYTES = 32_768;
 
 	private enum Scenario {
-		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DECLINE_LAUNCH, DISMISS, CANCEL_CLOSE, CANCEL_CLOSE_LAUNCH, ACCEPT, LATE_INPUT, LATE_INPUT_LAUNCH, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
+		COPY_ID_REFUSAL, COPY_ID_LAUNCH_REFUSAL, COPY_ID_AMBIGUOUS_LABEL, DECLINE, DECLINE_LAUNCH, DISMISS, CANCEL_CLOSE, CANCEL_CLOSE_LAUNCH, ACCEPT, ACCEPT_SAVING, ACCEPT_UNSAVED, LATE_INPUT, LATE_INPUT_LAUNCH, CACHED_FILE, CACHED_SIDECAR, ATTACH_MISS, ISOLATION, TASK_SHEET_SPLIT,
 		VISIBLE_GANTT_ESCAPE, DOCUMENT_ESCAPE_OWNER, BOTTOM_USAGE_EDITOR, BOTTOM_TIME_EDITOR,
 		DISPOSED_ESCAPE_MANAGER
 	}
@@ -213,6 +213,8 @@ final class StandaloneMpoChooserReplacementTest {
 				case CANCEL_CLOSE -> test.exerciseRefusedReplacement(Alert.YES_OPTION, false);
 				case CANCEL_CLOSE_LAUNCH -> test.exerciseRefusedReplacement(Alert.YES_OPTION, true);
 				case ACCEPT -> test.exerciseAcceptedReplacement();
+				case ACCEPT_SAVING -> test.exerciseReplacementOfAChangedDocument(Alert.YES_OPTION);
+				case ACCEPT_UNSAVED -> test.exerciseReplacementOfAChangedDocument(Alert.NO_OPTION);
 				case LATE_INPUT -> test.exerciseLateInput(false);
 				case LATE_INPUT_LAUNCH -> test.exerciseLateInput(true);
 				case CACHED_FILE -> test.exerciseReentrantOccupancy(true);
@@ -836,6 +838,41 @@ final class StandaloneMpoChooserReplacementTest {
 			assertEquals(1, fixture.desktop.frames().size());
 			assertEquals(1, fixture.alerts.confirmations.get());
 			pair.assertUnchanged();
+		}
+	}
+
+	/** Issue #3525: "Yes" and "No" at the save prompt go on with the replacement; only "Yes" writes the changes. */
+	@ParameterizedTest
+	@ValueSource(ints = {Alert.YES_OPTION, Alert.NO_OPTION})
+	void answeringTheSavePromptReplacesTheChangedDocument(int answer) throws Exception {
+		runInOwnJvm(answer == Alert.YES_OPTION ? Scenario.ACCEPT_SAVING : Scenario.ACCEPT_UNSAVED);
+	}
+
+	private void exerciseReplacementOfAChangedDocument(int answer) throws Exception {
+		try (var fixture = new Fixture(root)) {
+			var pair = fixture.sameNamePair();
+			var original = fixture.openFirst(pair);
+			SwingUtilities.invokeAndWait(() -> {
+				var task = original.getTaskOutlineIterator().next();
+				task.setName("changed original");
+				task.setDirty(true);
+				original.setGroupDirty(true);
+			});
+			fixture.alerts.replies.addAll(List.of(Alert.YES_OPTION, answer));
+			fixture.request(true, pair.right.file);
+			fixture.settle(() -> fixture.factory.findFromId(pair.right.id) != null
+				&& fixture.factory.findFromId(pair.left.id) == null);
+			assertEquals(2, fixture.alerts.confirmations.get());
+			assertNull(fixture.alerts.lastError.get());
+			var opened = fixture.factory.findFromId(pair.right.id);
+			assertEquals(1, fixture.openProjects().size());
+			assertSame(opened, fixture.openProjects().getFirst());
+			assertEquals(1, fixture.desktop.frames().size());
+			assertSame(opened, fixture.desktop.getCurrentFrame().getProject());
+			pair.right.assertUnchanged();
+			if (answer == Alert.NO_OPTION) pair.left.assertUnchanged();
+			else assertFalse(java.util.Arrays.equals(pair.left.bytes, Files.readAllBytes(pair.left.file)),
+				"\"Yes\" must save the replaced document");
 		}
 	}
 
