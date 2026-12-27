@@ -770,10 +770,10 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			return null;
 		});
 		String status = awaitValue("CCPM status", 40, () -> {
-			List<JLabel> labels = new ArrayList<>();
-			collect(dialog, JLabel.class, labels);
-			for (JLabel label : labels)
-				if (label.isShowing() && label.getText() != null && label.getText().contains("Critical chain:")) return label.getText();
+			List<JTextComponent> texts = new ArrayList<>();
+			collect(dialog, JTextComponent.class, texts);
+			for (JTextComponent text : texts)
+				if (text.isShowing() && text.getText() != null && text.getText().contains("Critical chain:")) return text.getText();
 			return null;
 		});
 		java.util.regex.Matcher matcher = java.util.regex.Pattern
