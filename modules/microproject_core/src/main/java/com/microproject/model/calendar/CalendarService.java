@@ -23,10 +23,11 @@
  *******************************************************************************/
 package com.microproject.model.calendar;
 
+import java.util.IdentityHashMap;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.AbstractMap;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -629,7 +630,8 @@ public class CalendarService {
 	public void invalidate(WorkingCalendar cal) {
 		if (cal == null)
 			return;
-		Set<Document> documents = new HashSet<>();
+		// By identity: projects compare by name, and each of two with one name shows the calendar.
+		Set<Document> documents = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (HasCalendar hasCal : cal.getObjectsUsing()) {
 			documents.add(hasCal.invalidateCalendar());
 		}

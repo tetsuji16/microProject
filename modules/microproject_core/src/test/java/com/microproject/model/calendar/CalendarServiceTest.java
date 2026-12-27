@@ -345,4 +345,27 @@ class CalendarServiceTest {
 			@Override public int hashCode() { return 1; }
 		};
 	}
+
+	/** Projects compare by name, but each document that uses the calendar has to hear of the change. */
+	@Test
+	void invalidatingACalendarUpdatesEveryProjectAlsoWhenTheyShareTheirName() {
+		WorkingCalendar calendar = WorkingCalendar.getStandardBasedInstance();
+		java.util.concurrent.atomic.AtomicInteger[] updates = {
+			new java.util.concurrent.atomic.AtomicInteger(), new java.util.concurrent.atomic.AtomicInteger()};
+		for (int i = 0; i < 2; i++) {
+			var undo = new com.microproject.undo.DataFactoryUndoController();
+			var project = com.microproject.model.task.Project.createProject(
+				com.microproject.model.resource.ResourcePool.createRourcePool("Plan", undo), undo);
+			project.initialize(false, false);
+			project.setName("Plan");
+			int index = i;
+			project.addObjectListener(event -> updates[index].incrementAndGet());
+			calendar.addObjectUsing(project);
+		}
+
+		CalendarService.getInstance().invalidate(calendar);
+
+		assertEquals(1, updates[0].get());
+		assertEquals(1, updates[1].get());
+	}
 }

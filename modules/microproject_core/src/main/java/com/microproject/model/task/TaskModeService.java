@@ -50,7 +50,7 @@ public final class TaskModeService {
 				Project project = projects.get(i);
 				ProjectMutationState.Scope mutation = mutations.get(project);
 				if (mutation == null) continue;
-				if (batched.contains(project)) {
+				if (batched.stream().anyMatch(opened -> opened == project)) {
 					try {
 						project.endEventBatch(false);
 					} catch (RuntimeException | Error compensationFailure) {
