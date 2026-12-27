@@ -43,6 +43,9 @@ public class CostFunctor extends AssignmentFieldOvertimeFunctor {
 	double regularWork = 0.0D;
 	double overtimeWork = 0.0D;
 	double work = 0.0D;
+	private AbstractContourBucket chargedSource;
+	private AbstractContourBucket chargedPiece;
+
 	public static CostFunctor getInstance(Assignment assignment, WorkCalendar workCalendar, ContourBucketIntervalGenerator contourBucketIntervalGenerator, double overtimeUnits, com.microproject.algorithm.CollectionIntervalGenerator costRateGenerator, long fixedCostDate, boolean proratedCost) {
 		return new CostFunctor(assignment, workCalendar, contourBucketIntervalGenerator, overtimeUnits, costRateGenerator, fixedCostDate, proratedCost);
 	}
@@ -79,6 +82,15 @@ public class CostFunctor extends AssignmentFieldOvertimeFunctor {
 				if (assignment.isTemporal()) { // for work resources or time based material
 					bucketRegular *= bucketDuration;
 					bucketOvertime *= bucketDuration;
+				} else {
+					// A quantity is charged once for a bucket that a split gap has cut in two (#3366).
+					AbstractContourBucket source = contourBucketIntervalGenerator.sourceOf(bucket);
+					if (source == chargedSource && bucket != chargedPiece) {
+						bucketRegular = 0.0D;
+						bucketOvertime = 0.0D;
+					}
+					chargedSource = source;
+					chargedPiece = bucket;
 				}
 				overtimeValue += bucketOvertime;
 				regularValue += bucketRegular;
@@ -112,6 +124,8 @@ public class CostFunctor extends AssignmentFieldOvertimeFunctor {
 	public void initialize() {
 		super.initialize();
 		fixedValue = 0.0D;
+		chargedSource = null;
+		chargedPiece = null;
 		regularWork = 0.0D;
 		overtimeWork = 0.0D;
 		work = 0.0D;
