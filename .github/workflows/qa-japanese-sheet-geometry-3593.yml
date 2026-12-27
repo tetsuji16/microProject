@@ -1,0 +1,141 @@
+name: Temporary JA100 sheet font geometry diagnostic
+
+# QA only. Do not merge this workflow or its capture-only test instrumentation.
+on:
+  push:
+    branches: [qa/japanese-sheet-geometry-3593]
+
+permissions:
+  contents: read
+
+jobs:
+  sheet-font-ja:
+    if: ${{ github.event_name == 'push' && github.repository == 'tetsuji16/microProject' && github.ref == 'refs/heads/qa/japanese-sheet-geometry-3593' }}
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify exact full-GUI failure source and QA-only delta
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_HEAD) { throw 'Wrong diagnostic HEAD.' }
+          $base = (git rev-parse HEAD^).Trim()
+          if ($LASTEXITCODE -ne 0 -or $base -cne 'b11fc16c3b80b6857330148531c2b3459b8404ad') { throw 'Diagnostic must directly descend from exact full-GUI failure source.' }
+          if ((git rev-list --parents -n 1 HEAD).Trim() -cne "$actual $base") { throw 'Diagnostic must have one direct source parent.' }
+          $parentTree = (git rev-parse 'HEAD^1^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $parentTree -cne '69d843272502239beec23632f570c0574c9045cc') { throw 'Wrong exact production tree.' }
+          $paths = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 2 -or
+              $paths -cnotcontains '.github/workflows/qa-japanese-sheet-geometry-3593.yml' -or
+              $paths -cnotcontains 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/JapaneseSheetFontGuiAcceptanceTest.java') {
+            throw "Unexpected source delta: $($paths -join ', ')"
+          }
+          $testPath = 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/JapaneseSheetFontGuiAcceptanceTest.java'
+          $oldTest = (git rev-parse "HEAD^:$testPath").Trim()
+          $newTest = (git rev-parse "HEAD:$testPath").Trim()
+          if ($LASTEXITCODE -ne 0 -or $oldTest -cne '63e8b7498e1e5bd9a726fff4b6b9917c1d89921a' -or $newTest -cne 'd4516e9fd0bf48ed24b3d0ea75353be312c77a88') { throw 'Unexpected test instrumentation bytes.' }
+          git diff --check HEAD^ HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic diff check failed.' }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @(
+            '## Temporary JA100 sheet font geometry evidence',
+            "- Diagnostic HEAD: $actual",
+            "- Exact full-GUI failure parent: $base",
+            "- Parent tree: $parentTree",
+            "- Diagnostic test blob: $newTest",
+            '- Only diagnostic workflow and geometry/screenshot diagnostics differ; no release, not the required gate.'
+          )
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: .\gradlew.bat installDist --console=plain
+
+      - name: Run exact existing font test through focused JA100 GUI runner
+        shell: pwsh
+        timeout-minutes: 25
+        env:
+          JAVA_TOOL_OPTIONS: '-Dmicroproject.gui.focusedRibbonMatrix=true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The original test assertion remains authoritative and failures propagate.
+          # Evidence is captured inside the test before the fixture disposes.
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite smoke -TestFilter 'com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest.physicalTaskAndResourceNameFontsAndGeometryMatchUiLocale' -Locale ja -Scale '1.0'
+
+      - name: Verify one physical JA100 method and actual geometry evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $class = 'com.microproject.ui.frame.JapaneseSheetFontGuiAcceptanceTest'
+          $method = 'physicalTaskAndResourceNameFontsAndGeometryMatchUiLocale'
+          $results = @(Get-ChildItem 'modules/microproject_ui/build/test-results/guiTest' -Filter '*.xml' -File)
+          if ($results.Count -ne 1) { throw 'Expected exactly one JUnit XML suite.' }
+          [xml]$report = Get-Content -LiteralPath $results[0].FullName -Raw
+          $suite = $report.DocumentElement
+          $cases = @($report.SelectNodes('//testcase'))
+          if ($suite.GetAttribute('name') -cne $class -or $suite.GetAttribute('tests') -cne '1' -or
+              $suite.GetAttribute('errors') -cne '0' -or $suite.GetAttribute('skipped') -cne '0' -or
+              $suite.GetAttribute('failures') -cnotin @('0', '1') -or $cases.Count -ne 1 -or
+              $cases[0].GetAttribute('classname') -cne $class -or
+              $cases[0].GetAttribute('name') -cnotin @($method, "$method()")) {
+            throw 'Expected exactly the one real font method, not an error or skip.'
+          }
+          $root = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          $receipts = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter "focused-JapaneseSheetFontGuiAcceptanceTest-$method.environment.txt")
+          if ($receipts.Count -ne 1) { throw 'Missing actual focused environment receipt.' }
+          $lines = Get-Content -LiteralPath $receipts[0].FullName
+          if ($lines -cnotcontains 'locale.default=ja-JP' -or $lines -cnotcontains 'java2d.uiScale=1.0' -or
+              @($lines | Where-Object { $_ -match '^screen=.* scale=1\.0x1\.0$' }).Count -lt 1) {
+            throw 'Wrong actual native JA100 environment.'
+          }
+          $geometry = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object {
+            $_.Name -cmatch '^japanese-font-task-sheet-ja-row-(fit|failure)\.geometry\.txt$'
+          })
+          if ($geometry.Count -ne 1 -or $geometry[0].Length -le 0) { throw 'Missing exact task row geometry evidence.' }
+          $stem = $geometry[0].Name.Replace('.geometry.txt', '')
+          foreach ($name in @("$stem.png", "$stem-cell.png", 'japanese-font-task-sheet-ja-latin-control.geometry.txt',
+              'japanese-font-task-sheet-ja-latin-control.png', 'japanese-font-task-sheet-ja-latin-control-cell.png')) {
+            $file = Join-Path $geometry[0].DirectoryName $name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -le 0) {
+              throw "Missing geometry or screenshot evidence: $name"
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value @(
+            "- Actual JA-JP native100, named method: $method",
+            "- JUnit failures: $($suite.GetAttribute('failures')); the original test step retains its true outcome.",
+            "- Geometry evidence: $($geometry[0].Name) plus actual full and cell captures and Latin control."
+          )
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload exact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sheet-font-ja100-3593-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts

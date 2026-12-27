@@ -89,10 +89,22 @@ class JapaneseSheetFontGuiAcceptanceTest {
             return null;
         });
         assertFalse(onEdt(() -> sheet.isCellSelected(japaneseCell.row(), japaneseCell.column())));
-        GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> {
-            Snapshot state = snapshot(sheet, japaneseCell, japanese);
-            return state.preferred().height <= state.rowHeight();
-        }), "the visible row did not accommodate the reference text");
+        try {
+            GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> {
+                Snapshot state = snapshot(sheet, japaneseCell, japanese);
+                return state.preferred().height <= state.rowHeight();
+            }), "the visible row did not accommodate the reference text");
+        } catch (AssertionError failure) {
+            try {
+                captureReferenceGeometry(app, sheet, japaneseCell, japanese, view + "-" + locale + "-row-failure");
+                captureReferenceGeometry(app, sheet, latinCell, latin, view + "-" + locale + "-latin-control");
+            } catch (Exception | AssertionError diagnosticFailure) {
+                failure.addSuppressed(diagnosticFailure);
+            }
+            throw failure;
+        }
+        captureReferenceGeometry(app, sheet, japaneseCell, japanese, view + "-" + locale + "-row-fit");
+        captureReferenceGeometry(app, sheet, latinCell, latin, view + "-" + locale + "-latin-control");
         capture(app, view + "-" + locale + "-unselected");
         Snapshot before = onEdt(() -> snapshot(sheet, japaneseCell, japanese));
         Font latinFont = onEdt(() -> snapshot(sheet, latinCell, latin).font());
@@ -174,6 +186,61 @@ class JapaneseSheetFontGuiAcceptanceTest {
         assertEquals(text, name.getText());
         return new Snapshot(name.getTextComponent().getFont(), name.getPreferredSize(),
             sheet.getRowHeight(cell.row()), sheet.getColumnModel().getColumn(cell.column()).getWidth());
+    }
+
+    // Diagnostic-only: preserve the original physical assertion and capture BEFORE the fixture disposes.
+    private static void captureReferenceGeometry(GuiProjectWindow app, SpreadSheet sheet, Cell cell,
+            String text, String stage) throws Exception {
+        app.robot().waitForIdle();
+        var artifacts = Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/guiTest-artifacts"));
+        Files.createDirectories(artifacts);
+        Rectangle visibleCell = onEdt(() -> {
+            Rectangle r = sheet.getCellRect(cell.row(), cell.column(), true).intersection(sheet.getVisibleRect());
+            assertTrue(!r.isEmpty(), "diagnostic name cell must be visible");
+            Point origin = sheet.getLocationOnScreen();
+            r.translate(origin.x, origin.y);
+            return r;
+        });
+        capture(app, stage);
+        assertTrue(ImageIO.write(app.robot().createScreenCapture(visibleCell), "png",
+            artifacts.resolve("japanese-font-" + stage + "-cell.png").toFile()));
+        String receipt = onEdt(() -> {
+            Rectangle cellBounds = sheet.getCellRect(cell.row(), cell.column(), false);
+            Rectangle fullBounds = sheet.getCellRect(cell.row(), cell.column(), true);
+            var name = assertInstanceOf(NameCellComponent.class,
+                sheet.prepareRenderer(sheet.getCellRenderer(cell.row(), cell.column()), cell.row(), cell.column()));
+            assertEquals(text, name.getText());
+            Dimension preferred = name.getPreferredSize();
+            name.setSize(cellBounds.getSize());
+            name.doLayout();
+            var label = assertInstanceOf(javax.swing.JLabel.class, name.getTextComponent());
+            var font = label.getFont();
+            var fm = label.getFontMetrics(font);
+            var insets = label.getInsets();
+            var viewR = new Rectangle(insets.left, insets.top,
+                Math.max(0, label.getWidth() - insets.left - insets.right),
+                Math.max(0, label.getHeight() - insets.top - insets.bottom));
+            Rectangle iconR = new Rectangle(), textR = new Rectangle();
+            String layoutText = SwingUtilities.layoutCompoundLabel(label, fm, label.getText(), label.getIcon(),
+                label.getVerticalAlignment(), label.getHorizontalAlignment(), label.getVerticalTextPosition(),
+                label.getHorizontalTextPosition(), viewR, iconR, textR, label.getIconTextGap());
+            int baseline = label.getBaseline(label.getWidth(), label.getHeight());
+            var layout = new java.awt.font.TextLayout(text, font, fm.getFontRenderContext());
+            Rectangle ink = layout.getPixelBounds(fm.getFontRenderContext(), textR.x, baseline);
+            return "stage=" + stage + "\n"
+                + "cell=" + cell + " full=" + fullBounds + " actualPaintArea=" + cellBounds
+                + " rowHeight=" + sheet.getRowHeight(cell.row()) + " rowMargin=" + sheet.getRowMargin() + "\n"
+                + "rendererPreferred=" + preferred + " rendererInsets=" + name.getInsets()
+                + " iconBounds=" + name.getIconLabel().getBounds() + " iconPreferred=" + name.getIconLabel().getPreferredSize() + "\n"
+                + "labelBounds=" + label.getBounds() + " labelPreferred=" + label.getPreferredSize()
+                + " labelInsets=" + insets + " labelView=" + viewR + " layoutTextBounds=" + textR + "\n"
+                + "font=" + font + " canDisplayUpTo=" + font.canDisplayUpTo(text)
+                + " ascent=" + fm.getAscent() + " descent=" + fm.getDescent() + " leading=" + fm.getLeading()
+                + " baseline=" + baseline + " inkBounds=" + ink + "\n"
+                + "layoutText=" + layoutText + " originalText=" + text + "\n";
+        });
+        System.out.println("JapaneseFontGeometry " + receipt);
+        Files.writeString(artifacts.resolve("japanese-font-" + stage + ".geometry.txt"), receipt);
     }
 
     private static void capture(GuiProjectWindow app, String view) throws Exception {
