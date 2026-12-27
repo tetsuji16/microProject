@@ -180,8 +180,10 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	}
 
 	private void rollbackAndRefresh() {
+		com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.clearComposition(getContentPane());
 		boolean complete = endEditSession(false);
 		updateAll();
+		dirtyComponent = null;
 		// History is shared with other views. Do not undo their newer edits
 		// to reach this dialog's changes; tell the user what was retained.
 		if (!complete)
@@ -228,7 +230,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	}
 
 	public void selectionChanged(SelectionNodeEvent e) {
-		if (!isVisible())
+		if (!isVisible() || hasPendingComposition())
 			return;
 		Node selected;
 		Object nodeObject;
@@ -246,12 +248,13 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	}
 
 	public void setCollection(Collection<?> nodeList) {
+		if (isVisible() && hasPendingComposition()) return;
 		collection.clear();
 		NodeSelections.extractObjectsOfClassFromNodeList(collection,nodeList,objectClass);
 	}
 	
 	public void setObject(Object object) {
-		if (object == this.object)
+		if (object == this.object || object != null && isVisible() && hasPendingComposition())
 			return;
 		boolean followingSelection = editSession != null;
 		if (followingSelection) {
@@ -299,13 +302,18 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 		this.dirtyComponent = dirtyComponent;
 	}
 
+	/** Do not let a clean settled editor retire another field's pending validation. */
+	public void clearDirtyComponent(JComponent expected) {
+		if (dirtyComponent == expected) dirtyComponent = null;
+	}
+
 	/**
 	 * Verifies edits which have not been applied yet: the component which still holds invalid text and the component
 	 * which has the focus, whose text is only verified when it loses the focus.
 	 * @return false if a pending edit was rejected
 	 */
 	protected boolean commitPendingEdit() {
-		return commit(pendingComponents(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()));
+		return !hasPendingComposition() && commit(pendingComponents(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()));
 	}
 
 	private static boolean commit(List<JComponent> pending) {
@@ -335,7 +343,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	public boolean hasUnconfirmedInput() {
 		if (!isVisible())
 			return false;
-		if (editSession != null && editSession.hasEdits() || !editingTables().isEmpty())
+		if (hasPendingComposition() || editSession != null && editSession.hasEdits() || !editingTables().isEmpty())
 			return true;
 		// Entering or leaving a date or a number marks it as dirty although nothing was typed.
 		return pendingComponents(getMostRecentFocusOwner()).stream().anyMatch(component ->
@@ -349,6 +357,7 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	 * @return false if the input was rejected
 	 */
 	protected final boolean settleTyping(boolean accept) {
+		if (accept && hasPendingComposition()) return false;
 		for (JTable table : editingTables())
 			if (!accept) table.getCellEditor().cancelCellEditing();
 			else if (!table.getCellEditor().stopCellEditing()) return false;

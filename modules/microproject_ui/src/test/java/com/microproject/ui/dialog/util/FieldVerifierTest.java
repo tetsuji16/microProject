@@ -102,6 +102,166 @@ class FieldVerifierTest {
 		});
 	}
 
+	@Test
+	void preeditAndPureCancellationCannotChangeTheUnderlyingRoundedValue() throws Exception {
+		var calls = new java.util.concurrent.atomic.AtomicInteger();
+		var inputRef = new java.util.concurrent.atomic.AtomicReference<javax.swing.JFormattedTextField>();
+		var verifierRef = new java.util.concurrent.atomic.AtomicReference<FieldVerifier>();
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var field = rejectingPercentField(calls);
+			var spinner = com.microproject.ui.view.spreadsheet.editor.SpinEditor.getJSpinnerInstance(field, 1D / 3, false);
+			var input = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+			var verifier = new FieldVerifier(field, emptyRef(), 1D / 3);
+			input.setInputVerifier(verifier);
+			ComponentFactory.installTextStateTracker(input);
+			inputRef.set(input); verifierRef.set(verifier);
+			input.selectAll();
+			fireIme(input, "5", 0);
+			org.junit.jupiter.api.Assertions.assertEquals("5", input.getText());
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.verify(input));
+			org.junit.jupiter.api.Assertions.assertEquals(0, calls.get(), "preedit reached model setter");
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.shouldYieldFocus(input));
+			// Formatter reset is a separate existing Escape action; it must not reset
+			// a field while the input method still owns the composing text.
+			input.getActionMap().get("reset-field-edit").actionPerformed(new java.awt.event.ActionEvent(input, 0, "escape"));
+			org.junit.jupiter.api.Assertions.assertEquals("5", input.getText());
+			fireIme(input, "", 0);
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.verify(input), "wait for Swing cancellation to settle");
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var input = inputRef.get(); var verifier = verifierRef.get();
+			org.junit.jupiter.api.Assertions.assertEquals("33%", input.getText());
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.hasUnappliedText(input));
+			org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(input));
+			org.junit.jupiter.api.Assertions.assertEquals(0, calls.get());
+			org.junit.jupiter.api.Assertions.assertEquals(1D / 3, verifier.getValue());
+			input.selectAll();
+			fireIme(input, "33%", 3);
+			org.junit.jupiter.api.Assertions.assertTrue(verifier.hasUnappliedText(input), "confirmed identical text is an edit");
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.verify(input));
+			org.junit.jupiter.api.Assertions.assertEquals(1, calls.get());
+		});
+	}
+
+	@Test
+	void sharedTrackerRestoresOnlyACancelledDraftAndRetainsCommittedPrefix() throws Exception {
+		var text = new javax.swing.JTextArea("before Draft after");
+		var parent = new javax.swing.JPanel();
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			parent.add(text); text.select(7, 12);
+			com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.trackComposition(parent);
+			int count = text.getInputMethodListeners().length;
+			com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.trackComposition(parent);
+			org.junit.jupiter.api.Assertions.assertEquals(count, text.getInputMethodListeners().length);
+			fireIme(text, "ほぞん", 0);
+			org.junit.jupiter.api.Assertions.assertEquals("before ほぞん after", text.getText());
+			text.setVisible(false);
+			org.junit.jupiter.api.Assertions.assertTrue(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(parent), "hidden tab can still be bound");
+			text.dispatchEvent(new java.awt.event.InputMethodEvent(text, java.awt.event.InputMethodEvent.CARET_POSITION_CHANGED, null, null));
+			org.junit.jupiter.api.Assertions.assertTrue(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(parent));
+			fireIme(text, "", 0);
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			org.junit.jupiter.api.Assertions.assertEquals("before Draft after", text.getText());
+			org.junit.jupiter.api.Assertions.assertEquals("Draft", text.getSelectedText());
+			org.junit.jupiter.api.Assertions.assertFalse(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(parent));
+			text.setVisible(true);
+			fireIme(text, "保ほ", 1);
+			org.junit.jupiter.api.Assertions.assertTrue(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(parent));
+			fireIme(text, "", 0);
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			org.junit.jupiter.api.Assertions.assertEquals("before 保 after", text.getText(), "committed prefix survives cancelled remainder");
+			org.junit.jupiter.api.Assertions.assertFalse(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(parent));
+			text.selectAll(); fireIme(text, "新規", 0); fireIme(text, "", 0);
+			// A newer programmatic draft before the deferred settlement is never overwritten.
+			text.setText("Newer");
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			org.junit.jupiter.api.Assertions.assertEquals("Newer", text.getText());
+			org.junit.jupiter.api.Assertions.assertFalse(com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport.hasComposition(parent));
+		});
+	}
+
+	@Test
+	void liveFieldMapRefreshAndRebindRetainOnlyTheOwningDraft() throws Exception {
+		var undo = new com.microproject.undo.DataFactoryUndoController();
+		var project = com.microproject.model.task.Project.createProject(
+			com.microproject.model.resource.ResourcePool.createRourcePool("ime refresh", undo), undo);
+		var otherUndo = new com.microproject.undo.DataFactoryUndoController();
+		var otherProject = com.microproject.model.task.Project.createProject(
+			com.microproject.model.resource.ResourcePool.createRourcePool("other document", otherUndo), otherUndo);
+		var mapRef = new java.util.concurrent.atomic.AtomicReference<FieldComponentMap>();
+		var nameRef = new java.util.concurrent.atomic.AtomicReference<javax.swing.text.JTextComponent>();
+		var aRef = new java.util.concurrent.atomic.AtomicReference<com.microproject.model.task.NormalTask>();
+		var bRef = new java.util.concurrent.atomic.AtomicReference<com.microproject.model.task.NormalTask>();
+		var clean = new java.util.concurrent.atomic.AtomicReference<java.awt.Color>();
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			project.initialize(false, false);
+			var a = project.createScriptedTask(); a.setName("Original");
+			otherProject.initialize(false, false);
+			var b = otherProject.createScriptedTask(); b.setName("Second");
+			var map = new FieldComponentMap(a);
+			var name = (javax.swing.text.JTextComponent) map.getComponent("Field.name", 0);
+			mapRef.set(map); nameRef.set(name); aRef.set(a); bRef.set(b);
+			clean.set(name.getForeground());
+			name.selectAll(); fireIme(name, "ほぞん", 0);
+			a.setName("External");
+			map.updateAll(); // normal same-owner model notification
+			org.junit.jupiter.api.Assertions.assertEquals("ほぞん", name.getText());
+			org.junit.jupiter.api.Assertions.assertEquals("Original", ((FieldVerifier) name.getInputVerifier()).getValue());
+			fireIme(name, "", 0);
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> { }); // restore and then refresh
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var map = mapRef.get(); var name = nameRef.get(); var a = aRef.get(); var b = bRef.get();
+			var verifier = (FieldVerifier) name.getInputVerifier();
+			org.junit.jupiter.api.Assertions.assertEquals("External", name.getText(), "cancelled clean draft reveals current model");
+			org.junit.jupiter.api.Assertions.assertEquals("External", verifier.getValue());
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.hasUnappliedText(name));
+			org.junit.jupiter.api.Assertions.assertEquals(clean.get(), name.getForeground(), "cancel must not mark field dirty");
+			name.setText("Private draft"); name.selectAll(); fireIme(name, "ほぞん", 0);
+			map.updateAll(); fireIme(name, "", 0);
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> { });
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var map = mapRef.get(); var name = nameRef.get(); var a = aRef.get(); var b = bRef.get();
+			var verifier = (FieldVerifier) name.getInputVerifier();
+			org.junit.jupiter.api.Assertions.assertEquals("Private draft", name.getText(), "an earlier uncommitted draft must survive");
+			org.junit.jupiter.api.Assertions.assertEquals("External", verifier.getValue());
+			org.junit.jupiter.api.Assertions.assertTrue(verifier.hasUnappliedText(name));
+			org.junit.jupiter.api.Assertions.assertEquals("External", a.getName());
+			name.selectAll(); fireIme(name, "ほぞん", 0); fireIme(name, "", 0);
+			map.setObject(b); // explicit owner change while cancellation is queued
+			org.junit.jupiter.api.Assertions.assertSame(otherProject, map.getDataFactory());
+			org.junit.jupiter.api.Assertions.assertEquals("Second", name.getText());
+			org.junit.jupiter.api.Assertions.assertEquals("Second", verifier.getValue());
+		});
+		javax.swing.SwingUtilities.invokeAndWait(() -> { });
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var name = nameRef.get(); var a = aRef.get(); var b = bRef.get();
+			var verifier = (FieldVerifier) name.getInputVerifier();
+			org.junit.jupiter.api.Assertions.assertEquals("Second", name.getText(), "deferred old-owner restore cannot touch new owner");
+			org.junit.jupiter.api.Assertions.assertFalse(verifier.hasUnappliedText(name));
+			long revision = project.getMutationState().revision();
+			boolean couldUndo = undo.canUndo();
+			long otherRevision = otherProject.getMutationState().revision();
+			boolean otherCouldUndo = otherUndo.canUndo();
+			org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(name));
+			org.junit.jupiter.api.Assertions.assertEquals("External", a.getName());
+			org.junit.jupiter.api.Assertions.assertEquals("Second", b.getName());
+			org.junit.jupiter.api.Assertions.assertEquals(revision, project.getMutationState().revision());
+			org.junit.jupiter.api.Assertions.assertEquals(couldUndo, undo.canUndo());
+			org.junit.jupiter.api.Assertions.assertEquals(otherRevision, otherProject.getMutationState().revision());
+			org.junit.jupiter.api.Assertions.assertEquals(otherCouldUndo, otherUndo.canUndo());
+		});
+	}
+
+	private static void fireIme(javax.swing.text.JTextComponent input, String text, int committed) {
+		input.dispatchEvent(new java.awt.event.InputMethodEvent(input, java.awt.event.InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+			new java.text.AttributedString(text).getIterator(), committed, null, null));
+	}
+
 	private static void typeText(javax.swing.JFormattedTextField input, FieldVerifier verifier, String text) {
 		input.setText(text);
 		verifier.textChanged(new java.awt.event.KeyEvent(input, java.awt.event.KeyEvent.KEY_TYPED, 0, 0,
