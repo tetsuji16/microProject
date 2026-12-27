@@ -363,6 +363,15 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			window.getGraphicManager().getFrameForProject(front).toggleInformationPane();
 			paneName(front).setText("Pane draft");
 		});
+		// Windows can leave the focus with the first window when the second one opens.
+		SwingUtilities.invokeAndWait(() -> {
+			DocumentFrame frame = window.getGraphicManager().getFrameForProject(front);
+			Window host = SwingUtilities.getWindowAncestor(frame);
+			host.toFront();
+			host.requestFocus();
+			window.getGraphicManager().setCurrentFrame(frame);
+		});
+		awaitFrontDocument(robot, front);
 
 		changeLanguage(robot, "ja", "Japan", "ja_JP", first, second);
 		awaitFrontDocument(robot, front);
