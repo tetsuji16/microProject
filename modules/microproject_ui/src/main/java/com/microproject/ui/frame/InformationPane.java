@@ -6,6 +6,7 @@ package com.microproject.ui.frame;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.Frame;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.awt.Window;
@@ -34,6 +35,7 @@ import com.microproject.ui.view.spreadsheet.SpreadSheet;
 
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
 final class InformationPane extends JPanel implements Scrollable {
+	private static final int SIDE_MARGIN = 12;
 	private final DocumentFrame frame;
 	private final JLabel title = new JLabel();
 	private final JLabel caption = new JLabel(Configuration.getFieldFromId("Field.name").getName());
@@ -66,7 +68,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		name.setName("informationPane.name");
 		caption.setLabelFor(name);
 		JPanel fields = new JPanel(new GridLayout(0, 1, 0, 6));
-		fields.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+		fields.setBorder(BorderFactory.createEmptyBorder(10, SIDE_MARGIN, 10, SIDE_MARGIN));
 		fields.add(title);
 		fields.add(caption);
 		fields.add(name);
@@ -93,6 +95,8 @@ final class InformationPane extends JPanel implements Scrollable {
 		SwingUtilities.invokeLater(() -> {
 			if (!dirty()) return;
 			Window window = SwingUtilities.getWindowAncestor(this);
+			if (window instanceof Frame minimized && (minimized.getExtendedState() & Frame.ICONIFIED) != 0)
+				minimized.setExtendedState(minimized.getExtendedState() & ~Frame.ICONIFIED);
 			if (window != null && !window.isActive()) window.toFront();
 			name.requestFocus();
 		});
@@ -107,7 +111,7 @@ final class InformationPane extends JPanel implements Scrollable {
 
 	void showIn(JSplitPane host) {
 		JScrollPane scroll = new JScrollPane(this);
-		scroll.setMinimumSize(new Dimension(90, 60));
+		scroll.setMinimumSize(new Dimension(narrowestWidth(scroll), 60));
 		split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, frame.getMainView(), scroll);
 		split.setBorder(null);
 		split.setResizeWeight(1);
@@ -117,6 +121,15 @@ final class InformationPane extends JPanel implements Scrollable {
 		project.addObjectListener(changes);
 		project.getResourcePool().addObjectListener(changes);
 		refresh();
+	}
+
+	/** The width at which every button still shows its whole caption beside a vertical scroll bar. */
+	private int narrowestWidth(JScrollPane scroll) {
+		int buttons = 0;
+		for (JButton button : new JButton[] { apply, discard, close })
+			buttons = Math.max(buttons, button.getPreferredSize().width);
+		return buttons + 2 * SIDE_MARGIN + scroll.getVerticalScrollBar().getPreferredSize().width
+			+ scroll.getInsets().left + scroll.getInsets().right;
 	}
 
 	void detach(JSplitPane host) {

@@ -77,6 +77,41 @@ class InformationPaneTransitionTest {
 		}
 	}
 
+	/** #3521: closing the question gives the focus back to the window that asked, which is not a new request. */
+	@Test void theFocusReturnedByTheClosedQuestionDoesNotAskAgain() throws Exception {
+		try (var fx = new HeadlessDocumentFixture(ChoosingManager::new, "Before", "Other")) {
+			var gm = (ChoosingManager) fx.manager;
+			var secondProject = peerProject("Second");
+			var thirdProject = peerProject("Third");
+			HeadlessDocumentFixture.onEdt(() -> {
+				var second = gm.addProjectFrame(secondProject);
+				var third = gm.addProjectFrame(thirdProject);
+				gm.setCurrentFrame(fx.frame);
+				fx.select(fx.task(0));
+				fx.frame.toggleInformationPane();
+				var input = paneInput(fx.frame);
+				input.setText("Draft");
+				gm.activateDocumentWindow(second);
+				assertEquals(1, gm.prompts);
+				gm.activateDocumentWindow(second);
+				assertEquals(1, gm.prompts, "the returned focus must not ask again");
+				assertSame(fx.frame, gm.getCurrentFrame());
+				gm.activateDocumentWindow(fx.frame);
+				gm.activateDocumentWindow(second);
+				assertEquals(2, gm.prompts, "a later click must ask");
+				gm.activateDocumentWindow(third);
+				assertEquals(3, gm.prompts, "another document must ask");
+				gm.activateDocumentWindow(fx.frame);
+				assertEquals("Draft", input.getText());
+				gm.choice = 1;
+				gm.activateDocumentWindow(third);
+				assertEquals(4, gm.prompts);
+				assertSame(third, gm.getCurrentFrame());
+				assertEquals("Before", fx.task(0).getName());
+			});
+		}
+	}
+
 	@Test void comboNewOpenAndLateFrameRegistrationRespectOriginalDocument(@TempDir Path temp) throws Exception {
 		try (var fx = new HeadlessDocumentFixture(ChoosingManager::new, "Before", "Other")) {
 			var gm = (ChoosingManager) fx.manager;

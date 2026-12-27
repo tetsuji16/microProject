@@ -62,14 +62,7 @@ class InformationPaneGuiAcceptanceTest {
 				&& second.isShowing() && second.getTopSpreadSheet() != null), "the second document did not open");
 			Window secondWindow = onEdt(() -> SwingUtilities.getWindowAncestor(second));
 			assertNotSame(window.window(), secondWindow, "each document needs its own window");
-			// The left edge of the other document stays visible beside the document with the pane.
-			Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-			int strip = Math.min(280, screen.width / 4);
-			onEdt(() -> {
-				secondWindow.setBounds(screen.x, screen.y, screen.width - strip, screen.height);
-				window.window().setBounds(screen.x + strip, screen.y, screen.width - strip, screen.height);
-				return null;
-			});
+			placeSideBySide(secondWindow, window.window());
 			window.activate();
 			awaitCurrent(manager, first, "the first document did not become active");
 			selectTask(robot, first, project, task);
@@ -85,14 +78,10 @@ class InformationPaneGuiAcceptanceTest {
 			assertSame(first, onEdt(manager::getCurrentFrame), "the other document must not become current before the answer");
 			press(robot, KeyEvent.VK_ESCAPE);
 			awaitClosed(prompt);
-			awaitCurrent(manager, first, "cancel must keep the document current");
-			GuiAcceptanceSupport.await(() -> onEdt(window.window()::isActive), "cancel must bring the window with the draft back");
-			GuiAcceptanceSupport.await(() -> onEdt(input::isFocusOwner), "cancel must return the keyboard to the draft");
+			awaitBackInDraft(robot, manager, first, window.window(), input);
 			assertEquals(draft, onEdt(input::getText), "cancel must keep the draft");
 			assertEquals(TASK, onEdt(task::getName), "cancel must not rename the task");
 			assertUntouched(project, undo, "cancel");
-			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "after cancel");
-			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "one switch must ask only once");
 
 			// Discard: the other document opens and the task keeps its name.
 			click(robot, otherTaskCell(second, other, window.window()));
@@ -124,6 +113,64 @@ class InformationPaneGuiAcceptanceTest {
 			GuiAcceptanceSupport.await(() -> onEdt(() -> TASK.equals(task.getName()) && TASK.equals(input.getText())),
 				"one Undo must restore the name in the task and in the pane");
 			assertFalse(onEdt(undo::canUndo), "the rename must be one step");
+		}
+	}
+
+	@Test
+	void aDraftInTheSecondWindowSurvivesMinimizingAndARefusedName() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
+		var undo = new DataFactoryUndoController();
+		Project other = project("Other document", new DataFactoryUndoController());
+		Project project = project("Pane document", undo);
+		NormalTask task = firstTask(project);
+		try (GuiProjectWindow window = GuiProjectWindow.open(other)) {
+			Robot robot = window.robot();
+			GraphicManager manager = window.manager();
+			DocumentFrame first = onEdt(manager::getCurrentFrame);
+			DocumentFrame second = onEdt(() -> manager.addProjectFrame(project));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == second
+				&& second.isShowing() && second.getTopSpreadSheet() != null), "the second document did not open");
+			var secondWindow = (java.awt.Frame) onEdt(() -> SwingUtilities.getWindowAncestor(second));
+			placeSideBySide(window.window(), secondWindow);
+			GuiAcceptanceSupport.await(() -> onEdt(secondWindow::isActive), "the second window did not become active");
+			selectTask(robot, second, project, task);
+			markClean(project, undo);
+			JTextField input = openPane(robot, second);
+			type(robot, input, KeyEvent.VK_X);
+			String draft = onEdt(input::getText);
+
+			// Minimizing the window hands the desktop focus to the other document. Cancel brings the window back.
+			onEdt(() -> {
+				secondWindow.setExtendedState(java.awt.Frame.ICONIFIED);
+				return null;
+			});
+			GuiAcceptanceSupport.await(() -> onEdt(() -> (secondWindow.getExtendedState() & java.awt.Frame.ICONIFIED) != 0),
+				"the window with the draft did not minimize");
+			robot.delay(500);
+			if (onEdt(() -> dialog(InformationPane.text("title"))) == null) window.activate();
+			JDialog prompt = awaitPrompt("the other document must ask about the name");
+			press(robot, KeyEvent.VK_ESCAPE);
+			awaitClosed(prompt);
+			awaitBackInDraft(robot, manager, second, secondWindow, input);
+			assertEquals(0, onEdt(secondWindow::getExtendedState) & java.awt.Frame.ICONIFIED, "cancel must restore the window");
+			assertEquals(draft, onEdt(input::getText));
+
+			// Apply with an empty name is refused; the draft and its window stay in front.
+			click(robot, screenBounds(input));
+			control(robot, KeyEvent.VK_A);
+			press(robot, KeyEvent.VK_DELETE);
+			GuiAcceptanceSupport.await(() -> onEdt(() -> input.getText().isEmpty()), "the name was not emptied");
+			click(robot, otherTaskCell(first, other, secondWindow));
+			answer(robot, awaitPrompt("the switch must ask about the empty name"), "apply");
+			JDialog refused = awaitPrompt("an empty name must be refused");
+			press(robot, KeyEvent.VK_ESCAPE);
+			awaitClosed(refused);
+			awaitBackInDraft(robot, manager, second, secondWindow, input);
+			assertEquals("", onEdt(input::getText), "a refused name must stay for correction");
+			assertEquals(TASK, onEdt(task::getName));
+			assertUntouched(project, undo, "a refused name");
+			click(robot, screenBounds(button(second, "discard")));
+			GuiAcceptanceSupport.await(() -> onEdt(() -> TASK.equals(input.getText())), "Discard must show the current name");
 		}
 	}
 
@@ -161,6 +208,11 @@ class InformationPaneGuiAcceptanceTest {
 			assertEquals(0, onEdt(() -> viewport.getViewPosition().x));
 			assertTrue(onEdt(() -> viewport.getView().getWidth() <= viewport.getWidth()),
 				"the narrowest pane must not hide the right side of its controls");
+			for (String key : new String[] { "apply", "discard", "close" }) {
+				JButton button = button(frame, key);
+				assertTrue(onEdt(() -> button.getWidth() >= button.getPreferredSize().width),
+					"the narrowest pane must show the whole caption: " + button.getText());
+			}
 			assertUntouched(project, undo, "resizing");
 
 			// At the narrowest width the whole edit still works with the mouse.
@@ -224,6 +276,26 @@ class InformationPaneGuiAcceptanceTest {
 				"Enter in the pane must rename the task and refresh the form");
 			assertSame(form, onEdt(frame::getActiveBottomView), "the lower form must still be open");
 		}
+	}
+
+	/** The left edge of one document stays visible beside the document with the pane. */
+	private static void placeSideBySide(Window left, Window withPane) {
+		Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+		int strip = Math.min(280, screen.width / 4);
+		onEdt(() -> {
+			left.setBounds(screen.x, screen.y, screen.width - strip, screen.height);
+			withPane.setBounds(screen.x + strip, screen.y, screen.width - strip, screen.height);
+			return null;
+		});
+	}
+
+	private static void awaitBackInDraft(Robot robot, GraphicManager manager, DocumentFrame frame, Window window,
+			JTextField input) throws Exception {
+		awaitCurrent(manager, frame, "the document with the draft must stay current");
+		GuiAcceptanceSupport.await(() -> onEdt(window::isActive), "the window with the draft must come back");
+		GuiAcceptanceSupport.await(() -> onEdt(input::isFocusOwner), "the keyboard must return to the draft");
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "back in the draft");
+		assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "one switch must ask only once");
 	}
 
 	private static Project project(String name, DataFactoryUndoController undo) {
