@@ -420,24 +420,18 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	@Test
 	void aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange(@TempDir Path folder) throws Exception {
 		Path file = folder.resolve("first.mpo");
-		write(newProject("First", 893500L), file);
+		Project source = newProject("First", 893500L);
+		// Without columns of its own, a file opened in another language than the first of the process shows none.
+		var columns = new com.microproject.view.configuration.SpreadSheetFieldArray();
+		columns.add(com.microproject.configuration.Configuration.getFieldFromId("Field.id"));
+		columns.add(com.microproject.configuration.Configuration.getFieldFromId("Field.name"));
+		source.setFieldArray(columns);
+		write(source, file);
 		startDesktop();
 		openFiles(file);
 		Project project = loaded(file);
 		Robot robot = new GuiRobot();
 		robot.setAutoDelay(50);
-		onEdt(() -> {
-			DocumentFrame frame = window.getGraphicManager().getFrameForProject(project);
-			var sheet = frame.getTopSpreadSheet();
-			var seen = new ArrayList<String>();
-			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
-			for (int c = 0; c < sheet.getColumnCount(); c++) {
-				var field = model.getFieldInViewColumn(c);
-				seen.add(field == null ? "null" : field.getId() + "/" + field.isNameField());
-			}
-			assertTrue(nameColumn(project) >= 0, "DIAG " + sheet.getClass() + " view " + frame.getTopViewId() + " " + seen);
-			return null;
-		});
 		SwingUtilities.invokeAndWait(() -> editNameCell(project, 0, "Typed in the cell"));
 		changeLanguage(robot, "ja", "Japan", "ja_JP", file);
 		assertEquals("Typed in the cell", onEdt(() -> firstTask(project).getName()));
