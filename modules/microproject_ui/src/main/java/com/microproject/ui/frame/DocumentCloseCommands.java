@@ -45,7 +45,8 @@ final class DocumentCloseCommands {
 		@Override public boolean mayReplace(Project open) {
 			DocumentFrame frame = manager.getFrameForProject(open);
 			// A file can be dropped while a cell is open, and the questions do not close its editor. Confirm it as
-			// leaving the cell does; an editor that refuses its text keeps the document.
+			// leaving the cell does: an editor that stays open keeps the document, and one that rejects its text
+			// warns and drops it (a date).
 			if (frame != null && !sheets(frame).allMatch(
 					sheet -> !sheet.isEditing() || sheet.getCellEditor().stopCellEditing())) return false;
 			return settleInput(frame);
