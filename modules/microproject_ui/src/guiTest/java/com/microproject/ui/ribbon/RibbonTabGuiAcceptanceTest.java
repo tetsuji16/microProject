@@ -937,8 +937,9 @@ class RibbonTabGuiAcceptanceTest {
 			robot.mouseMove(center.x, center.y);
 			boolean traceRequested = "true".equals(System.getenv("GUI_RIBBON_POPUP_TRACE"));
 			if (traceRequested) onEdt(() -> { RibbonPopupDiagnosticTrace.start(); return null; });
+			long[] nativeCalls = null;
 			try {
-				enqueueGroupGesture(robot, secondClick);
+				nativeCalls = enqueueGroupGesture(robot, secondClick);
 				// A visible popup canceled by a mouse press may leave Swing focus on the root.
 				// Wait for the old tab to actually lose focus, not for a particular new owner.
 				GuiAcceptanceSupport.await(() -> !tabOverflow.isFocusOwner() && !popup.isShowing(),
@@ -949,6 +950,17 @@ class RibbonTabGuiAcceptanceTest {
 					var artifacts = java.nio.file.Path.of(System.getProperty("microproject.gui.artifacts.dir", "build/reports/guiTest-artifacts"));
 					java.nio.file.Files.createDirectories(artifacts);
 					java.nio.file.Files.writeString(artifacts.resolve(secondClick ? "popup-double-click-trace.txt" : "popup-escape-trace.txt"), trace);
+					if (nativeCalls != null) {
+						String[] labels = secondClick
+							? new String[] {"first-button-press", "first-button-release", "second-button-press", "second-button-release"}
+							: new String[] {"first-button-press", "first-button-release", "escape-press", "escape-release"};
+						StringBuilder sent = new StringBuilder();
+						for (int i = 0; i < labels.length; i++)
+							sent.append(labels[i]).append(" completedEpochMillis=").append(nativeCalls[2 * i])
+								.append(" completedNanoTime=").append(nativeCalls[2 * i + 1]).append('\n');
+						java.nio.file.Files.writeString(artifacts.resolve(secondClick
+							? "popup-double-click-native-calls.txt" : "popup-escape-native-calls.txt"), sent.toString());
+					}
 				}
 			}
 			// A consumed release must not swallow a later separate click.
@@ -960,7 +972,8 @@ class RibbonTabGuiAcceptanceTest {
 	}
 
 	/** The Robot still sends native input. Only the EDT is held until both gestures have been sent. */
-	private static void enqueueGroupGesture(Robot robot, boolean secondClick) throws Exception {
+	private static long[] enqueueGroupGesture(Robot robot, boolean secondClick) throws Exception {
+		long[] nativeCalls = "true".equals(System.getenv("GUI_RIBBON_POPUP_TRACE")) ? new long[8] : null;
 		var held = new java.util.concurrent.CountDownLatch(1);
 		var sent = new java.util.concurrent.CountDownLatch(1);
 		SwingUtilities.invokeLater(() -> {
@@ -976,13 +989,19 @@ class RibbonTabGuiAcceptanceTest {
 			robot.setAutoWaitForIdle(false);
 			robot.setAutoDelay(0);
 			robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			recordNativeCompletion(nativeCalls, 0);
 			robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+			recordNativeCompletion(nativeCalls, 1);
 			if (secondClick) {
 				robot.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				recordNativeCompletion(nativeCalls, 2);
 				robot.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+				recordNativeCompletion(nativeCalls, 3);
 			} else {
 				robot.keyPress(KeyEvent.VK_ESCAPE);
+				recordNativeCompletion(nativeCalls, 2);
 				robot.keyRelease(KeyEvent.VK_ESCAPE);
+				recordNativeCompletion(nativeCalls, 3);
 			}
 			java.awt.Toolkit.getDefaultToolkit().sync();
 		} finally {
@@ -991,6 +1010,13 @@ class RibbonTabGuiAcceptanceTest {
 			robot.setAutoWaitForIdle(autoWait);
 		}
 		robot.waitForIdle();
+		return nativeCalls;
+	}
+
+	private static void recordNativeCompletion(long[] calls, int edge) {
+		if (calls == null) return;
+		calls[2 * edge] = System.currentTimeMillis();
+		calls[2 * edge + 1] = System.nanoTime();
 	}
 
 	/** A native resize that arrives while the pointer is on the way replaces the group button (#2962). */
