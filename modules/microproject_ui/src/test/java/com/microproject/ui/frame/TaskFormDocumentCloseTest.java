@@ -210,6 +210,30 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
+	/** A document that another one of its name would replace closes too, so the same questions protect it. */
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutTheFormWhenAnotherDocumentReplacesIt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_DISCARD;
+			alerts.answer = Alert.YES_OPTION;
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				assertFalse(ProjectFactory.getInstance().addProject(project("Plan"), false, true));
+				assertEquals(1, manager.paneAsked);
+				assertEquals(List.of(form), manager.asked);
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Pane draft", pane.getText());
+				assertEquals("Form draft", nameField(form).getText());
+			});
+		}
+	}
+
 	/** "Apply" is no part of the close: it writes at once, and Undo takes it back. */
 	@Test
 	void applyingThePaneInputStaysWhenTheFormKeepsTheDocumentOpen() throws Exception {

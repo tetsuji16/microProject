@@ -153,7 +153,7 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 		}
 	}
 
-	/** The refused question belongs to another window, which gets the desktop focus when the question closes. */
+	/** The refused question belongs to another window than the one with the pane. */
 	@Test
 	void refusingToQuitForAnotherDocumentKeepsThePaneInputWithoutAskingAgain() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A visible desktop is required");
@@ -191,7 +191,8 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 			answerPane(window, "discard");
 			TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
 			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(window.robot(), "refused quit");
-			window.robot().delay(1000); // the desktop hands the focus on after the question closed
+			window.robot().delay(1000); // the desktop can still hand on the focus after the question closed
+			assertSame(frame, onEdt(manager::getCurrentFrame), "the refused quit must not switch the document");
 			assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "the refused quit must not ask about the pane again");
 			assertSame(frame, onEdt(() -> manager.getFrameForProject(project)));
 			assertSame(second, onEdt(() -> manager.getFrameForProject(other)));
