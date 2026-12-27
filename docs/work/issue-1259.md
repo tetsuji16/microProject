@@ -27,13 +27,14 @@
 
 ## 実画面での確認
 
-Windows の実画面で、マウスとキーボードの操作により確かめる。複数選択、未選択、読取専用と、ウィンドウの最小化は、プログラムから状態を切り替える。
+Windows の実画面で、マウスとキーボードの操作により確かめる。複数選択、未選択、読取専用、ウィンドウの最小化と、タスク検査の表示は、プログラムから状態を切り替える。
 
 | 確かめること | 試験 |
 |---|---|
 | 別の文書のウィンドウをクリックしたときの取消・破棄・適用、もう一方の文書に変更が及ばないこと、1 回の Undo で戻ること | `InformationPaneGuiAcceptanceTest.clickingAnotherDocumentAsksAboutTheUnappliedName` |
 | 2 つ目のウィンドウに下書きがあるときに、最小化しても取消で戻ること。空の名前は適用されず、直せるまま残ること | `InformationPaneGuiAcceptanceTest.aDraftInTheSecondWindowSurvivesMinimizingAndARefusedName` |
 | 最小のウィンドウで開き、幅を変え、適用して閉じること。幅の変更で文書が未保存にならないこと | `InformationPaneGuiAcceptanceTest.theSmallestWindowKeepsEveryControlWithinReach` |
+| 最小のウィンドウで、左にタスク検査を開いたまま使うこと。開き直しても幅が変わらないこと | `InformationPaneGuiAcceptanceTest.openingBesideTheTaskInspectorLeavesRoomForThePane` |
 | ダブルクリックで開く情報ダイアログと、下部のタスク フォームを併用すること。古い下書きで新しい名前を上書きしないこと | `InformationPaneGuiAcceptanceTest.theDialogAndTheLowerFormKeepWorkingBesideThePane` |
 | 選択の切替、Undo/Redo、MPO の保存と再読込、リソース、複数選択、未選択、読取専用 | `CellWrapGuiAcceptanceTest.informationPaneFollowsTaskAndCommitsOneUndoableName` |
 | 共有するガントのビューを切り替える前の確認 | `CellWrapGuiAcceptanceTest.informationPaneResolvesDraftBeforeSharedGanttPresentationChanges` |

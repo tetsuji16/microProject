@@ -116,7 +116,10 @@ final class InformationPane extends JPanel implements Scrollable {
 		split.setBorder(null);
 		split.setResizeWeight(1);
 		host.setRightComponent(split);
-		split.setDividerLocation(Math.max(0, host.getWidth() - Math.min(width, host.getWidth() / 2)));
+		// The task inspector can take the left side of the host; the divider counts from where the inspector ends.
+		int available = host.getWidth() - host.getDividerLocation() - host.getDividerSize();
+		int pane = Math.max(scroll.getMinimumSize().width, Math.min(width, available / 2));
+		split.setDividerLocation(Math.max(0, available - pane - split.getDividerSize()));
 		Project project = frame.getProject();
 		project.addObjectListener(changes);
 		project.getResourcePool().addObjectListener(changes);
