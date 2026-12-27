@@ -3721,17 +3721,24 @@ class MpoFileImporterTest {
 		emptySchedule.putArray("tasks");
 		noScheduleSidecar.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(emptySchedule));
 		updateEntryChecksum(noScheduleSidecar, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-		int calendarsBefore = com.microproject.model.calendar.CalendarService.getInstance().getDerivedCalendars().size();
-		loadFromBytes(zip(noScheduleSidecar).toByteArray());
-		int calendarsAfterWithoutSidecar = com.microproject.model.calendar.CalendarService.getInstance()
-			.getDerivedCalendars().size();
+		var calendarService = com.microproject.model.calendar.CalendarService.getInstance();
+		var calendarsBefore = calendarService.getDerivedCalendars();
+		long registrationsBefore = com.microproject.model.calendar.CalendarRegistryTestProbe.derivedRegistrations();
+		Project ordinary = loadFromBytes(zip(noScheduleSidecar).toByteArray());
+		var calendarsAfterWithoutSidecar = calendarService.getDerivedCalendars();
+		long registrationsAfterWithoutSidecar = com.microproject.model.calendar.CalendarRegistryTestProbe.derivedRegistrations();
+		assertTrue(calendarsAfterWithoutSidecar.containsAll(calendarsBefore),
+			"ordinary load must preserve the existing live calendar identities");
 		assertThrows(IOException.class, () -> readFromBytes(zip(lateMalformed).toByteArray()),
 			"a late malformed task must reject the complete schedule sidecar");
-		int calendarsAfterMalformed = com.microproject.model.calendar.CalendarService.getInstance()
-			.getDerivedCalendars().size();
-		assertEquals(calendarsAfterWithoutSidecar - calendarsBefore,
-			calendarsAfterMalformed - calendarsAfterWithoutSidecar,
+		var calendarsAfterMalformed = calendarService.getDerivedCalendars();
+		long registrationsAfterMalformed = com.microproject.model.calendar.CalendarRegistryTestProbe.derivedRegistrations();
+		assertTrue(calendarsAfterMalformed.containsAll(calendarsAfterWithoutSidecar),
+			"rejected load must preserve the prior live calendar identities");
+		assertEquals(registrationsAfterWithoutSidecar - registrationsBefore,
+			registrationsAfterMalformed - registrationsAfterWithoutSidecar,
 			"malformed schedule metadata must not register calendars beyond ordinary MPO loading");
+		java.lang.ref.Reference.reachabilityFence(ordinary);
 		Project reopened = loadFromBytes(zip(saved).toByteArray());
 		reopened.recalculate();
 		NormalTask restoredPredecessor = (NormalTask) findByName(reopened, "Calendar SS predecessor");

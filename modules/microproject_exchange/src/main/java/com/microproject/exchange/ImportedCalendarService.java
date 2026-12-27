@@ -33,16 +33,9 @@ import com.microproject.model.calendar.WorkingCalendar;
 import org.mpxj.ProjectCalendar;
 
 /**
- * Facade for manipulating calendars via a dialog or web interface
+ * Operation-owned mapping between native and MPXJ calendar identities.
  */
 public class ImportedCalendarService {
-	private static ImportedCalendarService instance = null;
-
-	public static ImportedCalendarService getInstance() {
-		if (instance == null)
-			instance = new ImportedCalendarService();
-		return instance;
-	}
 	private final Map<ProjectCalendar, WorkCalendar> importedCalendarMap = new HashMap<ProjectCalendar, WorkCalendar>();
 	public void addImportedCalendar(WorkingCalendar cal, ProjectCalendar mpxCal) {
 		importedCalendarMap.put(mpxCal,cal);
@@ -52,6 +45,10 @@ public class ImportedCalendarService {
 				return;
 		}
 		calendarService.add(cal);
+	}
+
+	public void clearImportedCalendars() {
+		importedCalendarMap.clear();
 	}
 
 	public WorkCalendar findImportedCalendar(ProjectCalendar mpxCal) {
@@ -76,8 +73,5 @@ public class ImportedCalendarService {
 		return exportedCalendarMap.get(cal);
 	}
 
-	public static void cleanUp(){
-		instance=null;
-	}
 
 }

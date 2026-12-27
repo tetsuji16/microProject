@@ -53,7 +53,6 @@ import com.microproject.util.SafeFileReplace;
 import com.microproject.association.Association;
 import com.microproject.association.AssociationList;
 import com.microproject.exchange.mpx.converter.MpxImportState;
-import com.microproject.exchange.ImportedCalendarService;
 import com.microproject.exchange.serialize.linker.Linker;
 import com.microproject.exchange.serialize.linker.ResourceLinker;
 import com.microproject.exchange.serialize.linker.TaskLinker;
@@ -373,7 +372,6 @@ public class MSPDISerializer {
 	        if (job!=null) job.setProgress(0.2f);
 	        
 			projectFile.getProjectConfig().setAutoCalendarUniqueID(true);
-			ImportedCalendarService.cleanUp();
 			LinkedHashSet<WorkingCalendar> calendars = collectProjectCalendars(project);
 			java.util.Map<Long, ProjectCalendar> aggregateCalendarIds = new java.util.HashMap<>();
 			java.util.Map<Long, WorkingCalendar> aggregateCalendarSources = new java.util.HashMap<>();
@@ -394,7 +392,7 @@ public class MSPDISerializer {
 				} else if (!aggregateCalendarSources.get(calendarKey).hasSameDefinition(workCalendar)) {
 					throw new IllegalStateException("Conflicting aggregate calendar identities");
 				}
-				ImportedCalendarService.getInstance().addExportedCalendar(cal, workCalendar);
+				MPXConverter.registerExportedCalendar(cal, workCalendar);
 			}
 			setDefaultCalendar(project, projectHeader);
 	        if (job!=null) job.setProgress(0.3f);
@@ -421,7 +419,7 @@ public class MSPDISerializer {
 		if (baseCalendar == null) {
 			return;
 		}
-		ProjectCalendar exportedCalendar = ImportedCalendarService.getInstance().findExportedCalendar(baseCalendar);
+		ProjectCalendar exportedCalendar = MPXConverter.findExportedCalendar(baseCalendar);
 		if (exportedCalendar != null) {
 			projectHeader.setDefaultCalendar(exportedCalendar);
 		}
