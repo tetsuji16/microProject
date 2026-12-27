@@ -35,7 +35,9 @@ import java.util.Map;
 
 /**
  * A picture that a component paints of itself, with every text it paints on the way. Nothing is read from the
- * desktop, so no other window can get into the picture.
+ * desktop, so no other window can get into the picture. The component paints as it does on the screen, not as it
+ * prints: printing leaves out the selection of a table and can add parts that the screen does not have (#3364).
+ * A popup or menu that has its own window is not in the picture of the window below it.
  */
 public final class ScreenPicture {
 	/**
@@ -55,7 +57,12 @@ public final class ScreenPicture {
 		image = new BufferedImage((int) Math.ceil(width * scale), (int) Math.ceil(height * scale), BufferedImage.TYPE_INT_RGB);
 	}
 
-	/** Paints {@code component}; call it on the event dispatch thread. */
+	/** Where a component paints its texts on the screen, for a test of their geometry; call it on the event dispatch thread. */
+	public static List<Text> textsOf(Component component) {
+		return of(component, 1).texts();
+	}
+
+	/** Paints {@code component} as on the screen; call it on the event dispatch thread. */
 	public static ScreenPicture of(Component component, double scale) {
 		ScreenPicture picture = new ScreenPicture(component.getWidth(), component.getHeight(), scale);
 		Graphics2D base = picture.image.createGraphics();
@@ -66,7 +73,7 @@ public final class ScreenPicture {
 		base.setFont(component.getFont());
 		base.setClip(0, 0, component.getWidth(), component.getHeight());
 		Graphics2D graphics = picture.new Recorder(base);
-		component.printAll(graphics);
+		component.paint(graphics);
 		graphics.dispose();
 		return picture;
 	}
