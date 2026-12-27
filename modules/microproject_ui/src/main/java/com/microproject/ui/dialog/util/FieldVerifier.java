@@ -111,8 +111,9 @@ public class FieldVerifier extends InputVerifier {
 	/** Whether the control shows something else than the value it was filled with. Changes nothing. */
 	public boolean hasUnappliedText(JComponent component) {
 		if (updating || !component.isEnabled()) return false;
+		if (component instanceof javax.swing.text.JTextComponent text && text.getText().isBlank() && isZero(value)) return false;
 		if (component instanceof JFormattedTextField text) // the editor of a date or a number
-			return !text.getText().equals(shownFor(text)) && !(text.getText().isBlank() && isZero(value));
+			return !text.getText().equals(shownFor(text));
 		Object shown = ComponentFactory.getValueFromComponent(valueHoldingComponent(component), field);
 		return !java.util.Objects.toString(shown, "").equals(java.util.Objects.toString(value, ""));
 	}
