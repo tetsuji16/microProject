@@ -85,6 +85,7 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 			boolean isSelected, boolean hasFocus, int row, int column) {
 		JLabel component;
 		diagnostic = Diagnostic.NONE;
+		SheetCellFonts.restore(this);
 		if (table==null){
 			setValue(null);
 			component=this;
@@ -237,6 +238,7 @@ public class SimpleRenderer extends DefaultTableCellRenderer/*ContextSensitiveCe
 
 	public Component getComponent(Object value, GraphicNode node,Field field,SpreadSheetParams params){
 		// Start from the current UI font; this renderer instance is reused and outside the component tree.
+		SheetCellFonts.restore(this);
 		setFont(FlatUiSupport.uiFont());
 		Component component=getTableCellRendererComponent(null, value, false, false, -1, -1);
 	    //set font here since it's not set in getTableCellRendererComponent

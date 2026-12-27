@@ -60,6 +60,7 @@ public class SpreadSheetCellRendererAdapter implements OfflineRenderer {
 		}
 		JComponent component=(JComponent)renderer.getTableCellRendererComponent(table,cvalue,isSelected,hasFocus,row,column);
 		CellUtility.setAppearance(table, isSelected, hasFocus, row, column, component);
+		SheetCellFonts.apply(component);
 		return component;
 	}
 	//To use only if renderer is an OfflineRenderer 
@@ -69,6 +70,7 @@ public class SpreadSheetCellRendererAdapter implements OfflineRenderer {
 			cvalue = maskResourceNames(value, task, field);
 		JComponent component=(JComponent)((OfflineRenderer)renderer).getComponent(cvalue, node, field, params);
 		CellUtility.setAppearance(params.getFieldArray().getCellStyle().getCellFormat(node), component);
+		SheetCellFonts.apply(component);
 		return component;
 	}
 
