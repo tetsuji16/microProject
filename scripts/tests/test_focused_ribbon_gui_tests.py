@@ -168,6 +168,18 @@ class FocusedRibbonWorkflowPolicyTest(unittest.TestCase):
         self.assertIn("add(focusedOnlyUnselectedVisualClass)", gui_build)
         self.assertIn("if (onlyClass == null && !guiTestFocusedRibbonMatrix) exclude(focusedOnlyUnselectedVisualClass", gui_build)
         self.assertIn("guiTestFocusedRibbonMatrix=true", runner)
+        setup = re.search(r"(?ms)^      - name: Prepare actual visual-matrix desktop\n(.*?)(?=^      - )", workflow).group(1)
+        self.assertIn("if: ${{ contains(github.event.pull_request.labels.*.name, 'visual-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:visual -->') }}", setup)
+        self.assertIn("set-focused-visual-display-resolution.ps1", setup)
+        display = (root / ".github/scripts/set-focused-visual-display-resolution.ps1").read_text()
+        self.assertIn("$env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows'", display)
+        self.assertIn("[GuiDisplaySettings]::ChangeDisplaySettings([ref]$mode, [GuiDisplaySettings]::TestMode)", display)
+        self.assertIn("[GuiDisplaySettings]::ChangeDisplaySettings([ref]$mode, 0)", display)
+        self.assertIn("if ($actual.Width -ne $Width -or $actual.Height -ne $Height)", display)
+        self.assertNotIn("CDS_UPDATEREGISTRY", display)
+        capture = (root / "modules/microproject_ui/src/guiTest/java/com/microproject/ui/ribbon/RibbonUnselectedVisualGuiAcceptanceTest.java").read_text()
+        self.assertIn("Math.round(screen.width * transform.getScaleX())", capture)
+        self.assertIn("Math.round(screen.height * transform.getScaleY())", capture)
 
 
 if __name__ == "__main__":
