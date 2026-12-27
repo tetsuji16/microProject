@@ -954,6 +954,7 @@ try {
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.unconfirmedFormInputSurvivesARealLanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.theFrontDocumentStaysInFrontWithItsPaneInputAfterALanguageChange',
       'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.aNameBeingTypedIntoACellReachesItsTaskBeforeALanguageChange',
+      'com.microproject.ui.frame.MpoLocaleRebuildGuiAcceptanceTest.cancellingSaysWhenALaterEditKeepsTheInput',
       'com.microproject.ui.frame.UsabilityLocaleRebuildGuiAcceptanceTest.savedColdLanguageAndTwoRealRebuildsTranslateFreshPreferencesAndLevelingLabels',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.nextOverallocationUsesDatedCutoverAndSkipsTheVisibleUnderCapacityTask',
       'com.microproject.ui.dialog.PreferencesDialogGuiAcceptanceTest.formatSettingsSwitchBetweenFollowOsAndCustomAndKeepStoredValuesCompatible',

@@ -625,6 +625,73 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		assertEquals("First task", onEdt(() -> firstTask(project).getName()), "Undo takes it back");
 	}
 
+	/**
+	 * #3595: the three close routes warn when a committed dialog edit is blocked
+	 * by a newer independent history entry; otherwise they roll it back.
+	 */
+	@ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"button,true", "escape,true", "window,true", "button,false", "escape,false", "window,false", "ok,true"})
+	void cancellingSaysWhenALaterEditKeepsTheInput(String route, boolean editedElsewhere, @TempDir Path folder)
+			throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 894150L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+		assertFalse(onEdt(() -> project.getUndoController().canRedo()));
+		boolean accepting = "ok".equals(route);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		typeName(robot, dialog, "First task", "Typed");
+		tab(robot);
+		assertEquals("Typed", onEdt(() -> firstTask(project).getName()),
+			"the dialog name must already be committed, not staged text");
+		assertTrue(onEdt(() -> project.getUndoController().canUndo()));
+		String originalNotes = onEdt(() -> firstTask(project).getNotes());
+		if (editedElsewhere)
+			SwingUtilities.invokeAndWait(() -> {
+				// A separate command outside the dialog edit scope, like an edit
+				// on the task sheet: do not fabricate a dialog-owned history entry.
+				var field = com.microproject.configuration.Configuration.getFieldFromId("Field.notes");
+				var task = firstTask(project);
+				task.setNotes("Elsewhere");
+				project.getUndoController().getEditSupport().postEdit(
+					new com.microproject.undo.FieldEdit(field, task, "Elsewhere", originalNotes, this, null));
+			});
+		switch (route) {
+			case "ok" -> click(robot, screenBounds(buttonOf(dialog, Messages.getString("ButtonText.OK"))));
+			case "button" -> click(robot, screenBounds(buttonOf(dialog, Messages.getString("ButtonText.Cancel"))));
+			case "escape" -> {
+				robot.keyPress(KeyEvent.VK_ESCAPE);
+				robot.keyRelease(KeyEvent.VK_ESCAPE);
+			}
+			default -> SwingUtilities.invokeAndWait(
+				() -> dialog.dispatchEvent(new java.awt.event.WindowEvent(dialog, java.awt.event.WindowEvent.WINDOW_CLOSING)));
+		}
+		TestAwait.awaitTrue(() -> onEdt(() -> !dialog.isShowing()), Duration.ofSeconds(10), route + " to close the dialog");
+		robot.waitForIdle();
+		assertAll(
+			() -> assertEquals(editedElsewhere && !accepting ? List.of(Messages.getString("InformationDialog.RebuildKeptEdits"))
+				: List.of(), alerts.warnings),
+			() -> assertEquals(editedElsewhere || accepting ? "Typed" : "First task", onEdt(() -> firstTask(project).getName())),
+			() -> assertEquals(editedElsewhere ? "Elsewhere" : originalNotes, onEdt(() -> firstTask(project).getNotes())));
+		if (editedElsewhere) {
+			SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
+			assertEquals(originalNotes, onEdt(() -> firstTask(project).getNotes()));
+			assertEquals("Typed", onEdt(() -> firstTask(project).getName()));
+			SwingUtilities.invokeAndWait(() -> project.getUndoController().undo());
+			assertEquals("First task", onEdt(() -> firstTask(project).getName()));
+			assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+		} else {
+			assertFalse(onEdt(() -> project.getUndoController().canUndo()));
+			assertFalse(onEdt(() -> project.getUndoController().canRedo()),
+				"cancelled input must not be redoable");
+		}
+	}
+
 	/** Moving through the fields, and input that was cancelled before, are not input. */
 	@Test
 	void visitingFieldsAndCancelledInputAskNothing(@TempDir Path folder) throws Exception {
