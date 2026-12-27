@@ -39,10 +39,10 @@ final class MpoDependencyLags {
 		List<LinkValue> values = new ArrayList<>();
 		// A predecessor in another open project can have the UID of a task of this one (#3576).
 		Set<Task> ownTasks = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-		ownTasks.addAll(project.getTaskList());
+		for (Task task : project.getTaskList()) if (MpoSidecarJson.isWritten(project, task)) ownTasks.add(task);
 		for (Task successor : project.getTaskList()) {
 			Long successorId = serializedIds.get(Long.valueOf(successor.getUniqueId()));
-			if (successorId == null || successor.isExternal()) continue;
+			if (successorId == null || successor.isExternal() || !ownTasks.contains(successor)) continue;
 			for (Object value : successor.getPredecessorList()) {
 				if (!(value instanceof Dependency dependency)
 						|| !(dependency.getPredecessor() instanceof Task predecessor)) continue;

@@ -323,7 +323,7 @@ public final class ResourceLevelingService {
 							if (project.isReadOnly()) throw new IllegalStateException("Cannot level a read-only project");
 					}
 					@Override public Map<Project, ProjectTaskSnapshot> capture() {
-						Map<Project, ProjectTaskSnapshot> snapshots = new LinkedHashMap<>();
+						Map<Project, ProjectTaskSnapshot> snapshots = new IdentityHashMap<>();
 						for (Project project : projects) snapshots.put(project, ProjectTaskSnapshot.capture(project));
 						return snapshots;
 					}
@@ -352,15 +352,23 @@ public final class ResourceLevelingService {
 						for (int index = projects.size() - 1; index >= 0; index--) {
 							Project project = projects.get(index);
 							Project.PendingEventBatch pending = project.commitEventBatch(scopes.get(index), changed);
-							openedBatches.remove(project);
-							openedScopes.remove(project);
+							openedBatches.removeIf(opened -> opened == project);
+							openedScopes.removeIf(opened -> opened == project);
 							pendingBatches.add(pending);
 						}
 					}
 				});
-				Project.PendingEventBatch undoBatch = pendingBatches.stream()
-					.filter(batch -> batch != null && batch.undoGroup() != null).findFirst().orElse(null);
-				if (editSupport != null && undoBatch != null) {
+				// The one edit belongs to the history that was asked for. The batches are in reverse project
+				// order, and the group of another project's history would keep the edit out of this one.
+				Project.PendingEventBatch undoBatch = null;
+				if (editSupport != null) {
+					for (int index = 0; index < projects.size(); index++) {
+						var controller = projects.get(index).getUndoController();
+						if (controller != null && controller.getEditSupport() == editSupport)
+							undoBatch = pendingBatches.get(projects.size() - index - 1);
+					}
+				}
+				if (editSupport != null && undoBatch != null && undoBatch.undoGroup() != null) {
 					try (EditSupport.Activation _ = editSupport.activatePublication(undoBatch.undoGroup())) {
 						postUndoEdit(editSupport);
 					}
@@ -379,10 +387,11 @@ public final class ResourceLevelingService {
 		}
 
 		private List<Project> affectedProjects(Collection<? extends Task> requiredTasks) {
-			Set<Project> result = new LinkedHashSet<>();
+			// Projects compare by name: a list by identity keeps two of one name apart.
+			List<Project> result = new ArrayList<>();
 			for (Task task : mutatedTasks(requiredTasks)) {
 				Project project = task.getOwningProject();
-				if (project != null) result.add(project);
+				if (project != null) addIdentity(result, project);
 			}
 			return List.copyOf(result);
 		}
@@ -403,7 +412,7 @@ public final class ResourceLevelingService {
 			List<ProjectMutationState.Scope> scopes, Throwable failure) {
 			for (int index = openedScopes.size() - 1; index >= 0; index--) {
 				Project project = openedScopes.get(index);
-				if (openedBatches.contains(project)) {
+				if (openedBatches.stream().anyMatch(opened -> opened == project)) {
 					try { project.endEventBatch(false); }
 					catch (Throwable closeFailure) { failure.addSuppressed(closeFailure); }
 				}
@@ -420,37 +429,37 @@ public final class ResourceLevelingService {
 		}
 
 		private void applyChanges(boolean forward) {
-			Set<Project> projects = new LinkedHashSet<>(Math.max(4, splits.size()));
+			List<Project> projects = new ArrayList<>(2);
 			if (forward) {
 				for (Split split : splits) {
 					detailBackups.computeIfAbsent(split.task(), Task::backupDetail);
 					ScheduleService.getInstance().splitForLeveling(this, split.task(), split.from(), split.to());
-					projects.add(split.task().getOwningProject());
+					addIdentity(projects, split.task().getOwningProject());
 				}
 				for (NormalTask task : clearGeneratedSplits) {
 					detailBackups.computeIfAbsent(task, Task::backupDetail);
 					task.clearLevelingGeneratedSplits(this);
-					projects.add(task.getOwningProject());
+					addIdentity(projects, task.getOwningProject());
 				}
 				for (AssignmentSplit split : assignmentSplits) {
 					assignmentDetailBackups.computeIfAbsent(split.assignment(), Assignment::backupDetail);
 					if (!ScheduleService.getInstance().splitForLeveling(this, split.assignment(), split.from(), split.to()))
 						throw new IllegalStateException("The planned assignment-level split could not be applied");
-					projects.add(split.assignment().getTask().getOwningProject());
+					addIdentity(projects, split.assignment().getTask().getOwningProject());
 				}
 				for (Assignment assignment : clearGeneratedAssignmentSplits) {
 					assignmentDetailBackups.computeIfAbsent(assignment, Assignment::backupDetail);
 					assignment.clearLevelingGeneratedSplits(this);
-					projects.add(assignment.getTask().getOwningProject());
+					addIdentity(projects, assignment.getTask().getOwningProject());
 				}
 			} else {
 				for (Map.Entry<Task, Object> backup : detailBackups.entrySet()) {
 					backup.getKey().restoreDetail(this, backup.getValue(), false);
-					projects.add(backup.getKey().getOwningProject());
+					addIdentity(projects, backup.getKey().getOwningProject());
 				}
 				for (Map.Entry<Assignment, Object> backup : assignmentDetailBackups.entrySet()) {
 					backup.getKey().restoreDetail(backup.getValue());
-					projects.add(backup.getKey().getTask().getOwningProject());
+					addIdentity(projects, backup.getKey().getTask().getOwningProject());
 				}
 			}
 			for (Change change : changes) {
@@ -465,19 +474,19 @@ public final class ResourceLevelingService {
 					task.setLevelingManualDateState(forward ? manualDates.newState() : manualDates.oldState());
 				}
 				task.setDirty(true);
-				projects.add(task.getOwningProject());
+				addIdentity(projects, task.getOwningProject());
 			}
 			for (AssignmentChange change : assignmentChanges) {
 				change.assignment().setLevelingDelay(forward ? change.newDelay() : change.oldDelay());
 				Task task = change.assignment().getTask();
 				task.setDirty(true);
-				projects.add(task.getOwningProject());
+				addIdentity(projects, task.getOwningProject());
 			}
 			for (ManualDelayChange change : manualDelayChanges) {
 				change.assignment().setDelay(forward ? change.newDelay() : change.oldDelay());
 				Task task = change.assignment().getTask();
 				task.setDirty(true);
-				projects.add(task.getOwningProject());
+				addIdentity(projects, task.getOwningProject());
 			}
 			for (Project project : projects) {
 				project.recalculate();
@@ -1298,24 +1307,11 @@ public final class ResourceLevelingService {
 		List<WorkSegment> profile = scratch.workProfiles.computeIfAbsent(assignment,
 			ignored -> workProfile(profileAssignment));
 		long shift = start - profileAssignment.getStart();
-		long taskShift = start - assignment.getStart();
 		double work = 0D;
+		// The profile already leaves the gaps of a split task empty.
 		for (WorkSegment segment : profile) {
-			long segmentStart = segment.start() + shift;
-			long segmentEnd = segment.end() + shift;
-			long from = Math.max(overlapStart, segmentStart);
-			long to = Math.min(overlapEnd, segmentEnd);
-			if (from >= to) continue;
-			for (TaskSplitInterval split : assignment.getTask() instanceof NormalTask task
-				? task.getTaskSplitIntervals() : List.<TaskSplitInterval>of()) {
-				long gapStart = assignment.getTask().getStart() + split.startOffset() + taskShift;
-				long gapEnd = assignment.getTask().getStart() + split.endOffset() + taskShift;
-				if (gapEnd <= from || gapStart >= to) continue;
-				if (gapStart > from) work += segment.units()
-					* Math.max(0L, assignment.getEffectiveWorkCalendar().compare(gapStart, from, false));
-				from = Math.max(from, gapEnd);
-				if (from >= to) break;
-			}
+			long from = Math.max(overlapStart, segment.start() + shift);
+			long to = Math.min(overlapEnd, segment.end() + shift);
 			if (from < to) work += segment.units()
 				* Math.max(0L, assignment.getEffectiveWorkCalendar().compare(to, from, false));
 		}

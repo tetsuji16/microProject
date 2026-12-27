@@ -83,8 +83,8 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyDependencyAdd(Project project, Map<String, Object> payload) throws IOException {
-		Task predecessor = project.findByUniqueId(number(payload.get("predecessorLegacyUniqueId"), "predecessorLegacyUniqueId"));
-		Task successor = project.findByUniqueId(number(payload.get("successorLegacyUniqueId"), "successorLegacyUniqueId"));
+		Task predecessor = findDocumentTask(project, number(payload.get("predecessorLegacyUniqueId"), "predecessorLegacyUniqueId"));
+		Task successor = findDocumentTask(project, number(payload.get("successorLegacyUniqueId"), "successorLegacyUniqueId"));
 		if (predecessor == null || successor == null) throw new IOException("dependency.add references an unknown task");
 		DependencyType.Kind type = dependencyType(payload);
 		for (java.util.Iterator<?> it = predecessor.getSuccessorList().iterator(); it.hasNext();) {
@@ -96,8 +96,8 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyDependencyDelete(Project project, Map<String, Object> payload) throws IOException {
-		Task predecessor = project.findByUniqueId(number(payload.get("predecessorLegacyUniqueId"), "predecessorLegacyUniqueId"));
-		Task successor = project.findByUniqueId(number(payload.get("successorLegacyUniqueId"), "successorLegacyUniqueId"));
+		Task predecessor = findDocumentTask(project, number(payload.get("predecessorLegacyUniqueId"), "predecessorLegacyUniqueId"));
+		Task successor = findDocumentTask(project, number(payload.get("successorLegacyUniqueId"), "successorLegacyUniqueId"));
 		if (predecessor == null || successor == null) return;
 		DependencyType.Kind type = dependencyType(payload); long lag = longNumber(payload.get("lag"), "lag");
 		for (java.util.Iterator<?> it = predecessor.getSuccessorList().iterator(); it.hasNext();) { Dependency dependency = (Dependency) it.next(); if (dependency.getSuccessor() == successor && dependency.getDependencyKind() == type && dependency.getLag() == lag) { DependencyService.getInstance().remove(dependency, null, false); return; } }
@@ -110,7 +110,7 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyAssignmentAdd(Project project, Map<String, Object> payload) throws IOException {
-		Task rawTask = project.findByUniqueId(number(payload.get("taskLegacyUniqueId"), "taskLegacyUniqueId"));
+		Task rawTask = findDocumentTask(project, number(payload.get("taskLegacyUniqueId"), "taskLegacyUniqueId"));
 		if (!(rawTask instanceof NormalTask)) throw new IOException("assignment.add references a non-normal task");
 		long wantedId = number(payload.get("resourceUniqueId"), "resourceUniqueId");
 		Resource resource = findResource(project, wantedId);
@@ -134,7 +134,7 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyAssignmentDelete(Project project, Map<String, Object> payload) throws IOException {
-		Task rawTask = project.findByUniqueId(number(payload.get("taskLegacyUniqueId"), "taskLegacyUniqueId"));
+		Task rawTask = findDocumentTask(project, number(payload.get("taskLegacyUniqueId"), "taskLegacyUniqueId"));
 		if (!(rawTask instanceof NormalTask)) return;
 		Resource resource = findResource(project, number(payload.get("resourceUniqueId"), "resourceUniqueId"));
 		if (resource == null) return;
@@ -148,10 +148,10 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyMove(Project project, Map<String, Object> payload) throws IOException {
-		Task task = project.findByUniqueId(legacyUniqueId(payload));
+		Task task = findDocumentTask(project, legacyUniqueId(payload));
 		if (task == null) throw new IOException("task.move references an unknown task");
 		Object parentId = payload.get("parentLegacyUniqueId");
-		Task parent = parentId == null ? null : project.findByUniqueId(number(parentId, "parentLegacyUniqueId"));
+		Task parent = parentId == null ? null : findDocumentTask(project, number(parentId, "parentLegacyUniqueId"));
 		if (parentId != null && parent == null) throw new IOException("task.move references an unknown parent");
 		// MPO snapshots already retain the outline below a linked subproject.  The
 		// child document is deliberately opened later by ProjectFactory, so replaying
@@ -165,13 +165,13 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyDelete(Project project, Map<String, Object> payload) throws IOException {
-		Task task = project.findByUniqueId(legacyUniqueId(payload));
+		Task task = findDocumentTask(project, legacyUniqueId(payload));
 		if (task != null) project.removeExternal(task);
 	}
 
 	private static void applyCreate(Project project, Map<String, Object> payload) throws IOException {
 		long uniqueId = legacyUniqueId(payload);
-		Task existing = project.findByUniqueId(uniqueId);
+		Task existing = findDocumentTask(project, uniqueId);
 		Task task;
 		if (existing != null) {
 			task = existing;
@@ -185,9 +185,30 @@ public final class MpoTaskOperationService {
 	}
 
 	private static void applyUpdate(Project project, Map<String, Object> payload) throws IOException {
-		Task task = project.findByUniqueId(legacyUniqueId(payload));
+		Task task = findDocumentTask(project, legacyUniqueId(payload));
 		if (task == null) throw new IOException("task.update references an unknown task");
 		applyUpdate(task, payload);
+	}
+
+	/**
+	 * A journal task UID belongs to the file whose operations are replayed, not
+	 * the consolidated outline used for display. The owner survives projection
+	 * into a master; the task's project is the fallback for structural rows.
+	 * An opened child retains its own rows but never a different child's rows.
+	 */
+	private static Task findDocumentTask(Project project, long uid) throws IOException {
+		Task result = null;
+		for (var tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+			Task candidate = tasks.next();
+			if (candidate.getUniqueId() != uid) continue;
+			if (candidate.isInSubproject() && !project.isOpenedAsSubproject()) continue;
+			Project owner = candidate.getOwningProject() == null ? candidate.getProject() : candidate.getOwningProject();
+			if (owner != project) continue;
+			if (result != null && result != candidate)
+				throw new IOException("Ambiguous local task identity in MPO operation: " + uid);
+			result = candidate;
+		}
+		return result;
 	}
 
 	private static long legacyUniqueId(Map<String, Object> payload) throws IOException {
