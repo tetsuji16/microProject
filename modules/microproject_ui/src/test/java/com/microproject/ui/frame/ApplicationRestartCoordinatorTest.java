@@ -15,16 +15,16 @@ import org.junit.jupiter.api.Test;
 class ApplicationRestartCoordinatorTest {
 	@Test
 	void restartIsUnavailableUntilAHandlerIsInstalled() {
-		assertFalse(new ApplicationRestartCoordinator().restart());
+		assertFalse(new ApplicationRestartCoordinator().restart(null));
 	}
 
 	@Test
 	void restartInvokesTheInstalledApplicationActionOnce() {
 		ApplicationRestartCoordinator coordinator = new ApplicationRestartCoordinator();
 		AtomicInteger restartCount = new AtomicInteger();
-		coordinator.setRestartAction(restartCount::incrementAndGet);
+		coordinator.setRestartAction(drafts -> restartCount.incrementAndGet());
 
-		assertTrue(coordinator.restart());
+		assertTrue(coordinator.restart(null));
 		assertEquals(1, restartCount.get());
 	}
 }

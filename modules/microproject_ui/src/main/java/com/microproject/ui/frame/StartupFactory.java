@@ -77,20 +77,23 @@ public abstract class StartupFactory {
 	 * @return
 	 */
 	public GraphicManager restart(GraphicManager old) {
-		return SwingUiDispatcher.callAndWait(() -> {
-			RootPaneContainer con = (RootPaneContainer) old.getContainer();
-			old.encodeWorkspace();
-			AutoRecoveryManager recovery = old.handoffRecoveryForWorkspaceRebuild();
-			boolean rebound = false;
-			try {
-				con.getContentPane().removeAll();
-				GraphicManager replacement = instanceFromExistingSession((Container) con, recovery);
-				rebound = true;
-				return replacement;
-			} finally {
-				if (!rebound) recovery.stop();
-			}
-		});
+		return SwingUiDispatcher.callAndWait(() -> rebuild(old, FormDrafts.take(old)));
+	}
+
+	private GraphicManager rebuild(GraphicManager old, FormDrafts drafts) {
+		RootPaneContainer con = (RootPaneContainer) old.getContainer();
+		old.encodeWorkspace();
+		AutoRecoveryManager recovery = old.handoffRecoveryForWorkspaceRebuild();
+		boolean rebound = false;
+		try {
+			con.getContentPane().removeAll();
+			GraphicManager replacement = instanceFromExistingSession((Container) con, recovery);
+			rebound = true;
+			drafts.restore(replacement);
+			return replacement;
+		} finally {
+			if (!rebound) recovery.stop();
+		}
 	}
 
 	public GraphicManager instanceFromExistingSession(Container container) {
@@ -103,7 +106,7 @@ public abstract class StartupFactory {
 		DebugUtils.isMemoryOk(true);
 
 		final GraphicManager graphicManager = new GraphicManager(container, retainedRecovery);
-		graphicManager.setRestartAction(() -> restart(graphicManager));
+		graphicManager.setRestartAction(drafts -> rebuild(graphicManager, drafts));
 		SessionFactory.getInstance().setJobQueue(graphicManager.getJobQueue());
 		graphicManager.initLookAndFeel();
 		SwingUiDispatcher.runAndWait(() -> {
@@ -138,7 +141,7 @@ public abstract class StartupFactory {
 
 		return completeColdUiStartup(() -> {
 			GraphicManager newGraphicManager = new GraphicManager(frameFactory.get());
-			newGraphicManager.setRestartAction(() -> restart(newGraphicManager));
+			newGraphicManager.setRestartAction(drafts -> rebuild(newGraphicManager, drafts));
 			Environment.setUser(new com.microproject.user.DefaultUser());
 			newGraphicManager.setConnected(true);
 			newGraphicManager.initLookAndFeel();
