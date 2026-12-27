@@ -315,6 +315,19 @@ class RibbonTabGuiAcceptanceTest {
 		}
 		assertNotNull(overflow, "did not find a physical command overflow; a collapsed group is not equivalent");
 		AbstractButton trigger = overflow;
+		onEdt(() -> {
+			var group = (RibbonBandPanel) SwingUtilities.getAncestorOfClass(RibbonBandPanel.class, trigger);
+			assertNotNull(group);
+			var captionRow = ((BorderLayout) group.getLayout()).getLayoutComponent(BorderLayout.SOUTH);
+			String caption = captionRow instanceof JLabel label ? label.getText()
+				: UiComponentWalker.flatten(captionRow).stream().filter(JLabel.class::isInstance)
+					.map(JLabel.class::cast).map(JLabel::getText).filter(t -> t != null && !t.isBlank())
+					.findFirst().orElseThrow();
+			assertEquals(caption, trigger.getAccessibleContext().getAccessibleName());
+			String expected = java.text.MessageFormat.format(UsabilityStrings.text("chrome.ribbonShowGroupCommands"), caption);
+			assertEquals(expected, trigger.getAccessibleContext().getAccessibleDescription());
+			return null;
+		});
 		JPopupMenu menu = (JPopupMenu) trigger.getClientProperty(ModernRibbonPanel.COLLAPSED_POPUP_PROPERTY);
 		assertTrue(onEdt(() -> menu.getComponentCount() > 0), "the command overflow must contain real commands");
 		checkDisclosure(robot, trigger, trigger, menu);
