@@ -183,6 +183,89 @@ class TeamPlannerCanvasTest {
 		});
 	}
 
+	/** #3594: refresh the same live canvas, its cached bar names and its stationary keyboard readout. */
+	@Test
+	void privacyDisplayMasksBarsResourceColumnAndTooltipsAndRestoresThem() throws Exception {
+		Fixture fixture = fixture();
+		fixture.project.recalculate();
+		var assignment = (com.microproject.model.assignment.Assignment) fixture.task.getAssignments().iterator().next();
+		var resource = (ResourceImpl) assignment.getResource();
+		fixture.project.getUndoController().clear();
+		fixture.project.setDirty(false);
+		fixture.project.setGroupDirty(false);
+		TeamPlannerDialogBox.TeamPlannerCanvas canvas = canvas(fixture);
+		TeamPlannerDialogBox.TeamPlannerRowHeader header = new TeamPlannerDialogBox.TeamPlannerRowHeader(canvas);
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.setTimescale(TeamPlannerViewSettings.Timescale.DAYS);
+			canvas.select(java.util.List.of(fixture.task));
+			canvas.getActionMap().get("DOWN").actionPerformed(null);
+		});
+		assertPlannerNames(fixture, canvas, header, "Planned work", "Engineer", "team-planner-canvas");
+		try {
+			assertTrue(com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project));
+			SwingUtilities.invokeAndWait(canvas::reload);
+			assertPlannerNames(fixture, canvas, header, "Task 01", "Resource 01", "Project 01",
+				"Planned work", "Engineer", "team-planner-canvas");
+			assertEquals("Planned work", fixture.task.getName());
+			assertEquals("Engineer", resource.getName());
+			assertEquals("team-planner-canvas", fixture.project.getName());
+
+			// A related project's task must obey this displayed project's mask,
+			// even while its own project is unmasked.
+			Fixture outside = fixture();
+			outside.project.setName("another-project");
+			outside.project.setFileName("C:/test-fixtures/another-project.mpo");
+			outside.task.setName("Another confidential task");
+			assertFalse(com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(outside.project));
+			assertFalse("Another confidential task".equals(
+				com.microproject.ui.privacy.PrivacyDisplayMode.taskName(fixture.project, outside.task)));
+			assertEquals("Another confidential task",
+				com.microproject.ui.privacy.PrivacyDisplayMode.taskName(outside.project, outside.task));
+		} finally {
+			com.microproject.ui.privacy.PrivacyDisplayMode.toggle(fixture.project);
+			SwingUtilities.invokeAndWait(canvas::reload);
+		}
+		assertPlannerNames(fixture, canvas, header, "Planned work", "Engineer", "team-planner-canvas",
+			"Task 01", "Resource 01", "Project 01");
+		assertFalse(fixture.project.needsSaving());
+		assertFalse(fixture.project.getUndoController().canUndo());
+	}
+
+	private static void assertPlannerNames(Fixture fixture, TeamPlannerDialogBox.TeamPlannerCanvas canvas,
+			TeamPlannerDialogBox.TeamPlannerRowHeader header, String task, String resource, String project,
+			String... hidden) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			canvas.setSize(canvas.getPreferredSize());
+			paint(canvas);
+			assertEquals(task, canvas.names().values().stream().map(name -> String.join(" ", name.lines()))
+				.findFirst().orElseThrow());
+			header.setSize(20, canvas.getPreferredSize().height);
+			String headerTip = header.getToolTipText(new MouseEvent(header, MouseEvent.MOUSE_MOVED, 0L, 0,
+				5, canvas.rowTop(1) + 5, 0, false));
+			assertNotNull(headerTip);
+			assertTrue(headerTip.contains(resource), headerTip);
+			String readout = canvas.getAccessibleContext().getAccessibleDescription();
+			assertNotNull(readout);
+			assertTrue(readout.contains(resource), readout);
+			int x = (int)Math.round((fixture.task.getStart() - canvas.getTimelineStart())
+				/ (double)(24 * HOUR) * canvas.getPixelsPerDay());
+			String cell = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, new Point(x, canvas.getHeight()-8)));
+			assertNotNull(cell);
+			assertTrue(cell.contains(resource), cell);
+			for (String name : hidden) {
+				assertFalse(headerTip.contains(name), headerTip);
+				assertFalse(readout.contains(name), readout);
+				assertFalse(cell.contains(name), cell);
+			}
+			assertEquals(java.util.List.of(fixture.task), canvas.selectedTasks());
+		});
+		Point bar = findBar(canvas, task);
+		assertNotNull(bar, "the bar tooltip must name " + task);
+		String tooltip = canvas.getToolTipText(mouse(canvas, MouseEvent.MOUSE_MOVED, bar));
+		assertTrue(tooltip.contains(project), tooltip);
+		for (String name : hidden) assertFalse(tooltip.contains(name), tooltip);
+	}
+
 	private static BufferedImage image(TeamPlannerDialogBox.TeamPlannerCanvas canvas) {
 		BufferedImage image = new BufferedImage(canvas.getWidth(), canvas.getHeight(), BufferedImage.TYPE_INT_RGB);
 		Graphics2D graphics = image.createGraphics();
