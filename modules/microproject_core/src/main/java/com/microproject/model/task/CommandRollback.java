@@ -139,8 +139,7 @@ final class CommandRollback {
 				restores.removeLast().run();
 			} catch (RuntimeException | Error current) {
 				// Do not try to recover from VM failure or thread termination here.
-				if (current instanceof VirtualMachineError || current instanceof ThreadDeath)
-					throw current;
+				if (isFatalRestorationFailure(current)) throw current;
 				// An independent restore must still be attempted after another restore fails.
 				if (failure == null) failure = current;
 				else if (failure != current) failure.addSuppressed(current);
@@ -148,6 +147,13 @@ final class CommandRollback {
 		}
 		if (failure instanceof Error error) throw error;
 		if (failure instanceof RuntimeException runtime) throw runtime;
+	}
+
+	// Thread.stop is obsolete, but a ThreadDeath raised on this JVM still denotes
+	// abrupt thread termination and must not be handled as an independent restore failure.
+	@SuppressWarnings("removal")
+	private static boolean isFatalRestorationFailure(Throwable failure) {
+		return failure instanceof VirtualMachineError || failure instanceof ThreadDeath;
 	}
 
 	/** Withdraws the revisions and notifications of the documents that already finished inside this command. */
