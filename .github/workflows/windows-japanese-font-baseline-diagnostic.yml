@@ -1,0 +1,78 @@
+name: Japanese sheet font before-fix diagnostic
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  before-font:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- gui-font-baseline:3593 -->') }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Record exact baseline and build unchanged application
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:EXPECTED_HEAD) { throw 'Wrong baseline diagnostic head.' }
+          Add-Content $env:GITHUB_STEP_SUMMARY "- Temporary test-only before-fix diagnostic; exact head: $actual. A green diagnostic confirms the baseline mismatch, not a passing product regression."
+          python scripts/resolve_dependencies.py
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed.' }
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed.' }
+      - name: Capture the actual English Windows 100% baseline
+        shell: pwsh
+        run: |
+          .\.github\scripts\run-gui-acceptance.ps1 -Suite full -TestFilter 'com.microproject.ui.frame.JapaneseSheetFontBaselineDiagnosticTest.captureBothSheetsBeforeJapaneseFontFix' -Locale en -Scale '1.0'
+      - name: Verify exact diagnostic receipt and both paired views
+        shell: pwsh
+        run: |
+          @'
+          import pathlib, xml.etree.ElementTree as ET
+          results = pathlib.Path('modules/microproject_ui/build/test-results/guiTest')
+          artifacts = pathlib.Path('modules/microproject_ui/build/reports/guiTest-artifacts')
+          cases = [case for p in results.glob('*.xml') for case in ET.parse(p).getroot().iter('testcase')]
+          assert len(cases) == 1, f'Expected one exact diagnostic receipt, got {len(cases)}'
+          case = cases[0]
+          assert case.get('classname') == 'com.microproject.ui.frame.JapaneseSheetFontBaselineDiagnosticTest'
+          assert case.get('name') in ('captureBothSheetsBeforeJapaneseFontFix', 'captureBothSheetsBeforeJapaneseFontFix()')
+          assert all(case.find(tag) is None for tag in ('skipped','failure','error'))
+          for view in ('task-sheet','resource-sheet'):
+              for state in ('unselected','selected'):
+                  images=list(artifacts.rglob(f'japanese-font-before-{view}-en-{state}.png'))
+                  assert len(images)==1 and images[0].stat().st_size>0, f'Missing or duplicate exact baseline {view}/{state}'
+              measurements=list(artifacts.rglob(f'japanese-font-{view}-before-measurements.txt'))
+              assert len(measurements)==1, f'Missing or duplicate metrics for {view}'
+              content=measurements[0].read_text(encoding='utf-8')
+              assert 'Latin=Segoe UI' in content and content.count('family=Segoe UI')==2, content
+              print(content)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Before-fix diagnostic receipt or artifact validation failed.' }
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+      - name: Upload baseline evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: japanese-sheet-font-baseline-${{ github.run_id }}
+          path: |
+            modules/microproject_ui/build/reports/guiTest-artifacts/
+            modules/microproject_ui/build/test-results/guiTest/
+          if-no-files-found: error
