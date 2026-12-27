@@ -136,6 +136,57 @@ class CellInputGuiAcceptanceTest {
 	}
 
 	@Test
+	void taskInformationKeepsUnconfirmedInputMethodTextOutOfTheTask(@TempDir Path folder) throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = project();
+		Path file = folder.resolve("cell-input-dialog.mpo");
+		project.setFileName(file.toString());
+		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+			Robot robot = app.robot();
+			SpreadSheet sheet = sheet(app);
+			Dialog dialog = openInformation(app, sheet, column(sheet, "Field.name"));
+			JTextComponent name = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+				.filter(JTextComponent.class::isInstance).map(JTextComponent.class::cast)
+				.filter(text -> text.isShowing() && "Original".equals(text.getText())).findFirst().orElseThrow());
+			click(robot, name);
+			inputMethod(name, "\u307b\u305e\u3093", 0);
+			type(robot, KeyEvent.VK_TAB);
+			assertEquals("Original", firstTask(project).getName(), "Tab applied unconfirmed text");
+			assertEquals(name, focusedText(), "Tab left the composing field");
+			JTextComponent other = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+				.filter(JTextComponent.class::isInstance).map(JTextComponent.class::cast)
+				.filter(text -> text != name && text.isShowing() && text.isEditable() && text.isEnabled())
+				.findFirst().orElseThrow());
+			click(robot, other);
+			assertEquals("Original", firstTask(project).getName(), "a click applied unconfirmed text");
+			assertEquals(name, focusedText(), "a click left the composing field");
+			// A cancelled composition leaves nothing behind.
+			inputMethod(name, "", 0);
+			assertEquals(false, project.needsSaving() && !"Original".equals(firstTask(project).getName()),
+				"cancelling the composition changed the task");
+			inputMethod(name, "\u307b\u305e\u3093", 0);
+			clickButton(robot, dialog, "ButtonText.OK");
+			assertEquals("Original", firstTask(project).getName(), "OK applied unconfirmed text");
+			assertEquals(true, onEdt(dialog::isShowing), "OK closed the dialog over unconfirmed text");
+
+			inputMethod(name, "\u4fdd\u5b58", 2);
+			clickButton(robot, dialog, "ButtonText.OK");
+			GuiAcceptanceSupport.await(() -> !onEdtUnchecked(dialog::isShowing), "OK did not close the dialog");
+			assertEquals("\u4fdd\u5b58", firstTask(project).getName(), "the confirmed text was not applied");
+			assertEquals(true, project.needsSaving(), "the confirmed text did not make the project dirty");
+			assertEquals(true, onEdt(() -> app.manager().saveLocalProject(false)), "the save was refused");
+			GuiAcceptanceSupport.await(() -> Files.isRegularFile(file) && !project.needsSaving(), "not saved");
+			try (var in = Files.newInputStream(file)) {
+				assertEquals("\u4fdd\u5b58", firstTask(new MpoFileImporter().loadProject(in)).getName());
+			}
+			onEdt(() -> { project.getUndoController().undo(); return null; });
+			assertEquals("Original", firstTask(project).getName(), "Undo did not restore the name");
+			onEdt(() -> { project.getUndoController().redo(); return null; });
+			assertEquals("\u4fdd\u5b58", firstTask(project).getName(), "Redo did not restore the name");
+		}
+	}
+
+	@Test
 	void savingKeepsAnInvalidEntryInItsEditorAndWritesNothing(@TempDir Path folder) throws Exception {
 		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
 		for (String[] invalid : new String[][] { { "Field.duration", "abc" }, { "Field.start", "abc" } }) {
@@ -244,6 +295,62 @@ class CellInputGuiAcceptanceTest {
 				com.microproject.util.Alert.setPresenter(new SwingAlertPresenter());
 				com.microproject.util.Environment.setClientSide(clientSide);
 			}
+		}
+	}
+
+	@Test
+	void escapeWhileComposingKeepsTheDialogOpen() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = project();
+		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+			Robot robot = app.robot();
+			SpreadSheet sheet = sheet(app);
+			Dialog dialog = openInformation(app, sheet, column(sheet, "Field.name"));
+			JTextComponent name = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+				.filter(JTextComponent.class::isInstance).map(JTextComponent.class::cast)
+				.filter(text -> text.isShowing() && "Original".equals(text.getText())).findFirst().orElseThrow());
+			click(robot, name);
+			inputMethod(name, "\u307b\u305e\u3093", 0);
+			type(robot, KeyEvent.VK_ESCAPE);
+			robot.delay(500);
+			assertEquals(true, onEdt(dialog::isShowing), "Esc closed the dialog while composing");
+			inputMethod(name, "\u4fdd\u5b58", 2);
+			type(robot, KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !onEdtUnchecked(dialog::isShowing), "Esc did not close the dialog");
+			assertEquals("Original", firstTask(project).getName(), "Cancel applied the entry");
+		}
+	}
+
+	@Test
+	void assignmentNotesAreNotWrittenWhileComposing() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = project();
+		var resource = project.getResourcePool().createScriptedResource();
+		var assignment = com.microproject.model.assignment.AssignmentService.getInstance()
+			.newAssignment((NormalTask) firstTask(project), resource, 1.0, 0L, null);
+		assignment.setNotes("Original");
+		try (GuiProjectWindow app = GuiProjectWindow.open(project)) {
+			Robot robot = app.robot();
+			var found = new com.microproject.ui.dialog.AssignmentInformationDialog[1];
+			SwingUtilities.invokeLater(() -> {
+				found[0] = new com.microproject.ui.dialog.AssignmentInformationDialog(app.window(), assignment);
+				found[0].pack();
+				found[0].setVisible(true);
+			});
+			GuiAcceptanceSupport.await(() -> onEdtUnchecked(() -> found[0] != null && found[0].isShowing()), "no dialog");
+			robot.delay(500);
+			var dialog = found[0];
+			JTextComponent notes = onEdt(() -> UiComponentWalker.flatten(dialog).stream()
+				.filter(c -> "assignmentNotes".equals(c.getName())).map(JTextComponent.class::cast).findFirst().orElseThrow());
+			click(robot, notes);
+			inputMethod(notes, "\u307b\u305e\u3093", 0);
+			clickButton(robot, dialog, "ButtonText.OK");
+			assertEquals("Original", assignment.getNotes(), "OK wrote unconfirmed notes");
+			assertEquals(true, onEdt(dialog::isShowing), "OK closed the dialog over unconfirmed notes");
+			inputMethod(notes, "\u4fdd\u5b58", 2);
+			clickButton(robot, dialog, "ButtonText.OK");
+			GuiAcceptanceSupport.await(() -> !onEdtUnchecked(dialog::isShowing), "OK did not close the dialog");
+			assertEquals("\u4fdd\u5b58", assignment.getNotes(), "the confirmed notes were not applied");
 		}
 	}
 

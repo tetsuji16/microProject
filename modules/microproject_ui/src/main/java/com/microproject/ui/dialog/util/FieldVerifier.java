@@ -57,6 +57,7 @@ import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
 import com.microproject.ui.util.DateFieldSupport;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.util.FullWidthInput;
 
 /**
@@ -136,6 +137,9 @@ public class FieldVerifier extends InputVerifier {
 	}
 
 	public boolean verify(JComponent component) {
+		// Text an input method has not confirmed is not an entry yet: keep the focus and leave the model alone.
+		if (ImeTextInputSupport.isCompositionActive(component))
+			return false;
 		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
 			return verifyInScope(component);
@@ -600,6 +604,9 @@ public class FieldVerifier extends InputVerifier {
 
 	
 	public boolean shouldYieldFocus(JComponent arg0) {
+		// Nothing is wrong with a half-composed entry, so keep the focus without reporting an error.
+		if (ImeTextInputSupport.isCompositionActive(arg0))
+			return false;
 		if (testing) // sempaphore to protect infinite focus loop when popping up error dialog.  Does not need to be synchronized since the verifier is not shared
 			return true;
 		testing = true;

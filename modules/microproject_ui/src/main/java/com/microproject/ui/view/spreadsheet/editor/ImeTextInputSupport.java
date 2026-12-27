@@ -4,9 +4,12 @@
  *******************************************************************************/
 package com.microproject.ui.view.spreadsheet.editor;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.InputMethodEvent;
+import java.awt.event.InputMethodListener;
 import java.awt.im.InputContext;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
@@ -24,6 +27,7 @@ import com.microproject.ui.frame.DocumentFrame;
 /** Shared boundary between Swing commands and text-input methods. */
 public final class ImeTextInputSupport {
 	public static final String COMPOSITION_PROPERTY = "microproject.input.composing";
+	private static final String TRACKED_PROPERTY = "microproject.input.compositionTracked";
 	public static final String RECONVERT_ACTION_KEY = "spreadsheet.imeReconvert";
 	/**
 	 * {@code REQUESTED} means the request was passed on, not that text changed; on
@@ -57,6 +61,30 @@ public final class ImeTextInputSupport {
 
 	public static boolean isCompositionActive(JComponent component) {
 		return component != null && Boolean.TRUE.equals(component.getClientProperty(COMPOSITION_PROPERTY));
+	}
+
+	/** Records the composition state of every text component in the tree, so {@link #hasComposition} sees it. */
+	public static void trackComposition(Component root) {
+		if (root instanceof JTextComponent text && !Boolean.TRUE.equals(text.getClientProperty(TRACKED_PROPERTY))) {
+			text.putClientProperty(TRACKED_PROPERTY, Boolean.TRUE);
+			text.addInputMethodListener(new InputMethodListener() {
+				@Override public void inputMethodTextChanged(InputMethodEvent event) {
+					updateCompositionState(text, event);
+				}
+				@Override public void caretPositionChanged(InputMethodEvent event) { }
+			});
+		}
+		if (root instanceof Container container)
+			for (Component child : container.getComponents()) trackComposition(child);
+	}
+
+	/** Whether any shown text component in the tree holds text that the input method has not confirmed. */
+	public static boolean hasComposition(Component root) {
+		if (root instanceof JTextComponent text && isCompositionActive(text)) return true;
+		if (root instanceof Container container)
+			for (Component child : container.getComponents())
+				if (child.isVisible() && hasComposition(child)) return true;
+		return false;
 	}
 
 	/**
