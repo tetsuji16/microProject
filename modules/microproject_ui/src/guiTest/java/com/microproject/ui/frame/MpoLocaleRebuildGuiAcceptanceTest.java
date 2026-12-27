@@ -665,6 +665,9 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		// The same text typed by the user is a value of its own.
 		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
 			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		TestAwait.awaitTrue(() -> onEdt(() -> descendants(dialog).stream()
+			.anyMatch(c -> c instanceof JTextField field && field.isShowing() && "33%".equals(field.getText()))),
+			Duration.ofSeconds(10), "the percent field to show its value");
 		JTextField percent = onEdt(() -> nameField(dialog, "33%"));
 		click(robot, screenBounds(percent));
 		TestAwait.awaitTrue(() -> onEdt(percent::isFocusOwner), Duration.ofSeconds(10), "the percent field to take the focus");
