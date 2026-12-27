@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.runner_os)) || github.event_name == 'pull_request' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->') && 100 || 60 }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,7 +70,7 @@ jobs:
           python scripts/license_audit.py --check --only modules/microproject_contrib/
 
       - name: Build and test with Gradle
-        run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}"
+        run: ${{ runner.os == 'Windows' && '.\gradlew.bat' || 'bash ./gradlew' }} build installDist --console=plain "-PtestTimeZone=${{ matrix.os == 'windows-latest' && 'Asia/Tokyo' || matrix.os == 'macos-latest' && 'America/Los_Angeles' || 'UTC' }}" ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->') && '--info' || '' }}
 
       - name: Verify the Windows runtime module set with real Gantt labels and file imports
         if: runner.os == 'Windows'
@@ -78,6 +78,77 @@ jobs:
 
       - name: Require passing Gradle unit-test reports from every test module
         run: python scripts/verify_gradle_unit_test_reports.py
+
+      # Issue #3624: opt-in evidence only, never an extra workload for ordinary PRs.
+      # The preceding normal build is run 1; each clean/test below launches a fresh
+      # exchange test worker with the unchanged default heap and the same timezone.
+      - name: Repeat the complete exchange test suite twice
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '<!-- exchange-repeat:3624 -->') }}
+        shell: pwsh
+        env:
+          TEST_ZONE: ${{ runner.os == 'Windows' && 'Asia/Tokyo' || 'UTC' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $reports = 'modules/microproject_exchange/build/test-results/test'
+          $root = 'build/audit/exchange-repeat'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          function Save-Reports([int]$run) {
+            $dest = Join-Path $root "run-$run"
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            if (Test-Path -LiteralPath $reports) {
+              foreach ($file in Get-ChildItem -LiteralPath $reports -Filter 'TEST-*.xml' -File) {
+                Copy-Item -LiteralPath $file.FullName -Destination $dest
+              }
+            }
+          }
+          function Read-Reports([int]$run) {
+            $dest = Join-Path $root "run-$run"
+            $files = @(Get-ChildItem -LiteralPath $dest -Filter 'TEST-*.xml' -File)
+            if ($files.Count -eq 0) { throw "Exchange run $run produced no JUnit XML." }
+            $total = 0
+            $signature = @()
+            foreach ($file in $files) {
+              $suite = [xml](Get-Content -LiteralPath $file.FullName -Raw)
+              $cases = @($suite.SelectNodes('/testsuite/testcase'))
+              if ($null -eq $suite.testsuite -or [int]$suite.testsuite.tests -ne $cases.Count -or
+                  [int]$suite.testsuite.skipped -ne 0 -or [int]$suite.testsuite.failures -ne 0 -or
+                  [int]$suite.testsuite.errors -ne 0 -or
+                  $suite.SelectNodes('/testsuite/testcase/skipped | /testsuite/testcase/failure | /testsuite/testcase/error').Count -ne 0) {
+                throw "Exchange run $run contains incomplete or nonpassing tests: $($file.Name)"
+              }
+              $total += $cases.Count
+              $signature += "$($file.Name):$($cases.Count)"
+            }
+            if ($total -eq 0) { throw "Exchange run $run contains zero tests." }
+            Write-Host "Exchange run ${run}: $total tests passed, 0 skipped, 0 failed"
+            return $signature
+          }
+          function Invoke-Gradle([string[]]$gradleArgs, [string]$log) {
+            if ($IsWindows) { & .\gradlew.bat @gradleArgs 2>&1 | Tee-Object -FilePath $log | Out-Host }
+            else { & bash ./gradlew @gradleArgs 2>&1 | Tee-Object -FilePath $log | Out-Host }
+            return $LASTEXITCODE
+          }
+          Write-Host "Exact checkout: $(git rev-parse HEAD)"
+          Save-Reports 1
+          $expected = @(Read-Reports 1)
+          foreach ($run in 2..3) {
+            $status = Invoke-Gradle @(':microproject_exchange:cleanTest', '--console=plain') (Join-Path $root "clean-$run.log")
+            if ($status -ne 0) { throw "Exchange run $run cleanTest exited $status." }
+            $log = Join-Path $root "test-$run.log"
+            $status = Invoke-Gradle @(':microproject_exchange:test', '--no-build-cache', '--console=plain', '--info', "-PtestTimeZone=$env:TEST_ZONE") $log
+            Save-Reports $run
+            if ($status -ne 0) { throw "Exchange run $run test exited $status." }
+            $actual = @(Read-Reports $run)
+            if (@(Compare-Object -ReferenceObject $expected -DifferenceObject $actual).Count -ne 0) {
+              throw "Exchange run $run did not execute the same full suite as run 1."
+            }
+            $workers = @(Select-String -LiteralPath $log -Pattern 'Starting process .*Gradle Test Executor.*Working directory:.*microproject_exchange.*Command:')
+            if ($workers.Count -eq 0) { throw "Exchange run $run did not launch a real test worker." }
+            foreach ($worker in $workers) {
+              if ($worker.Line -notmatch '(^|\s|")-Xmx512m(\s|$|")') { throw "Exchange run $run did not use the default 512 MB test heap." }
+              Write-Host $worker.Line
+            }
+          }
 
       - name: Package and check the macOS app document types
         # Same jpackage options as the release's macOS package, so a pull request proves the generated
@@ -109,6 +180,7 @@ jobs:
             modules/**/build/reports/spotbugs
             modules/**/build/test-results/test
             build/audit/test-source-inventory.json
+            build/audit/exchange-repeat/
 
   build:
     # The required status check; it passes only when every OS in verify passed

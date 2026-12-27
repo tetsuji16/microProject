@@ -57,6 +57,7 @@ import com.microproject.model.task.Task;
 import com.microproject.util.Alert;
 import com.microproject.ui.util.DateFieldSupport;
 import com.microproject.ui.util.FlatUiSupport;
+import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.util.FullWidthInput;
 
 /**
@@ -114,6 +115,7 @@ public class FieldVerifier extends InputVerifier {
 	/** Whether the control shows something else than the value it was filled with. Changes nothing. */
 	public boolean hasUnappliedText(JComponent component) {
 		if (updating || !component.isEnabled()) return false;
+		if (ImeTextInputSupport.isCompositionActive(component)) return true;
 		if (component instanceof javax.swing.text.JTextComponent text && text.getText().isBlank() && isZero(value)) return false;
 		if (component instanceof JFormattedTextField text) // the editor of a date or a number
 			return typed || !text.getText().equals(shownFor(text));
@@ -136,9 +138,14 @@ public class FieldVerifier extends InputVerifier {
 	}
 
 	public boolean verify(JComponent component) {
+		// Text an input method has not confirmed is not an entry yet: keep the focus and leave the model alone.
+		if (ImeTextInputSupport.isCompositionActive(component))
+			return false;
 		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
-			return verifyInScope(component);
+			boolean accepted = verifyInScope(component);
+			if (accepted && !updating) typed = false;
+			return accepted;
 		} finally {
 			com.microproject.undo.UndoController.exitDialogEditScope();
 		}
@@ -151,13 +158,12 @@ public class FieldVerifier extends InputVerifier {
 
 		FieldDialog parentFieldDialog = ComponentFactory.getParentFieldDialog(component);
 		if (parentFieldDialog != null)
-			parentFieldDialog.setDirtyComponent(null);
+			parentFieldDialog.clearDirtyComponent(component);
 		
 		
 		JComponent c = component;
 		component = valueHoldingComponent(component);
 		boolean unapplied = hasUnappliedText(c);
-		typed = false;
 		
 		component.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
 		c.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
@@ -600,6 +606,9 @@ public class FieldVerifier extends InputVerifier {
 
 	
 	public boolean shouldYieldFocus(JComponent arg0) {
+		// Nothing is wrong with a half-composed entry, so keep the focus without reporting an error.
+		if (ImeTextInputSupport.isCompositionActive(arg0))
+			return false;
 		if (testing) // sempaphore to protect infinite focus loop when popping up error dialog.  Does not need to be synchronized since the verifier is not shared
 			return true;
 		testing = true;
@@ -617,9 +626,19 @@ public class FieldVerifier extends InputVerifier {
 		typed = false;
 	}
 
+	/** A formatted editor explicitly restored its committed value (Escape). */
+	void discardTypedText() {
+		typed = false;
+	}
+
 	/** Records a change of the text by the user; entering or leaving a number rewrites it as well, for a focus event. */
 	void textChanged(java.awt.AWTEvent cause) {
-		if (!updating && (cause instanceof java.awt.event.InputEvent || cause instanceof java.awt.event.InputMethodEvent)) typed = true;
+		if (updating) return;
+		if (cause instanceof java.awt.event.InputMethodEvent input) {
+			// Swing rewrites preedit text on every input-method event, including cancellation.
+			// Only committed characters are a user edit (important for rounded numeric editors).
+			if (input.getCommittedCharacterCount() > 0) typed = true;
+		} else if (cause instanceof java.awt.event.InputEvent) typed = true;
 	}
 
 	/** A generic listener class that will validate on an event */

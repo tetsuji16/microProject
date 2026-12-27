@@ -66,7 +66,7 @@ class Mpp14SplitTest {
 		assertEquals(wall("2011-02-21T17:00:00"), task.getEarlyFinish());
 		assertEquals(wall("2011-02-22T08:00:00"), successor.getStart());
 		assertEquals(wall("2011-02-07T08:00:00"), assignment.getStart());
-		assertEquals(wall("2011-02-18T17:00:00"), assignment.getEnd());
+		assertEquals(wall("2011-02-21T17:00:00"), assignment.getEnd());
 		assertEquals(288_000_000L, task.getDurationMillis());
 		assertEquals(198_000_000L, assignment.getWork(null));
 		assertEquals(0L, assignment.getActualWork(null));
@@ -111,6 +111,55 @@ class Mpp14SplitTest {
 
 	private static long wall(String date) {
 		return com.microproject.exchange.mpx.converter.MpxDates.toModelWallTime(LocalDateTime.parse(date));
+	}
+
+	/** The generated file of a split contoured assignment reopens as it was saved, twice over (#3338). */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(doubles = { 0D, 0.25D })
+	void reopenedContouredSplitKeepsDurationWorkContourAndRows(double progress) throws Exception {
+		var path = Path.of("testdata/mpxj/mpp9timephasedsegments.mpp").toAbsolutePath();
+		var model = new MspImporter().importProject(path.toString(), (v, l) -> {});
+		var task = (com.microproject.model.task.NormalTask) model.findByUniqueId(17);
+		task.split(this, wall("2011-02-08T08:00:00"), wall("2011-02-09T08:00:00"));
+		if (progress > 0D) {
+			task.setPercentComplete(progress);
+			model.recalculate();
+		}
+		var expected = state(model);
+		if (progress == 0D)
+			assertEquals(java.util.List.of(wall("2011-02-07T08:00:00"), wall("2011-02-21T17:00:00"), 288_000_000L,
+				wall("2011-02-21T17:00:00"), 198_000_000L, 0L, 198_000_000L,
+				(long) com.microproject.model.assignment.contour.ContourTypes.Kind.CONTOURED.code()),
+				expected.subList(0, 8));
+		var rows = rows(model);
+		if (progress == 0D)
+			assertEquals(java.util.List.of(60, 120, 180, 240, 300, 360, 420, 480, 540, 600), rows);
+		for (int generation = 0; generation < 2; generation++) {
+			var out = new java.io.ByteArrayOutputStream();
+			new Mpp14Writer().write(Mpp14Export.snapshot(model), out);
+			model = new MspImporter().importProject(new java.io.ByteArrayInputStream(out.toByteArray()), "mpp",
+				(v, l) -> {});
+			assertEquals(expected, state(model), "generation " + generation);
+			assertEquals(rows, rows(model), "generation " + generation);
+		}
+	}
+
+	/** Dates, duration, work, contour and split of task 17. */
+	private static java.util.List<Object> state(com.microproject.model.task.Project project) {
+		var task = (com.microproject.model.task.NormalTask) project.findByUniqueId(17);
+		var assignment = (com.microproject.model.assignment.Assignment) task.getAssignments().getFirst();
+		return java.util.List.of(task.getStart(), task.getEnd(), task.getDurationMillis(), assignment.getEnd(),
+			assignment.getWork(null), assignment.getActualWork(null), assignment.getRemainingWork(),
+			(long) assignment.getWorkContourType(), task.getTaskSplitIntervals());
+	}
+
+	/** The remaining work periods an independent reader finds in a new file of the project. */
+	private static java.util.List<Integer> rows(com.microproject.model.task.Project project) throws Exception {
+		var out = new java.io.ByteArrayOutputStream();
+		new Mpp14Writer().write(Mpp14Export.snapshot(project), out);
+		return new MPPReader().read(new java.io.ByteArrayInputStream(out.toByteArray())).getTaskByUniqueID(17)
+			.getResourceAssignments().getFirst().getRawTimephasedRemainingRegularWork().stream()
+			.map(p -> (int) p.getTotalAmount().getDuration()).filter(n -> n > 0).toList();
 	}
 
 	@Test

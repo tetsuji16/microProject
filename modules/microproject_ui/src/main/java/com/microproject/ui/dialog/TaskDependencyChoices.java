@@ -29,11 +29,32 @@ import java.util.List;
 import java.util.Set;
 
 import com.microproject.model.task.Project;
+import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 
 /** Shared candidate and label rules for predecessor and successor choosers. */
 final class TaskDependencyChoices {
 	private TaskDependencyChoices() {
+	}
+
+	/** The project of the task, its linked projects and the open projects, each once. */
+	static List<Project> linkableProjects(Task task, Iterable<Project> openProjects) {
+		// By identity: projects compare by name, and each of two with one name has its own tasks.
+		List<Project> projects = new ArrayList<>();
+		if (task.getProject() != null)
+			projects.add(task.getProject());
+		for (Task candidate : task.getProject() == null ? List.<Task>of() : task.getProject().getTaskList()) {
+			if (candidate instanceof SubProj subproject && subproject.getSubproject() != null)
+				addOnce(projects, subproject.getSubproject());
+		}
+		for (Project project : openProjects)
+			addOnce(projects, project);
+		return projects;
+	}
+
+	private static void addOnce(List<Project> projects, Project project) {
+		if (projects.stream().noneMatch(added -> added == project))
+			projects.add(project);
 	}
 
 	static List<Task> linkableTasks(Task task, boolean predecessors, Iterable<Project> projects) {

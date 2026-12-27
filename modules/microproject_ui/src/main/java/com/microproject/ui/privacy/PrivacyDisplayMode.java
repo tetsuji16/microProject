@@ -4,10 +4,11 @@
  *******************************************************************************/
 package com.microproject.ui.privacy;
 
-import java.util.Collections;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 import com.microproject.model.resource.Resource;
 import com.microproject.model.task.Project;
@@ -18,7 +19,9 @@ import com.microproject.model.task.Task;
  * This deliberately does not alter MSP-compatible project data or view filters.
  */
 public final class PrivacyDisplayMode {
-	private static final Map<Project, State> STATES = Collections.synchronizedMap(new WeakHashMap<>());
+	// The state itself is owned by Project and cleared on dispose. This weak index
+	// only supports the legacy resource-only lookup across masked documents.
+	private static final List<WeakReference<Project>> MASKED_DOCUMENTS = new ArrayList<>();
 
 	private PrivacyDisplayMode() {
 	}
@@ -29,16 +32,31 @@ public final class PrivacyDisplayMode {
 
 	public static boolean toggle(Project project) {
 		if (project == null) return false;
-		synchronized (STATES) {
-			if (STATES.remove(project) != null) return false;
-			STATES.put(project, new State(project));
-			return true;
+		synchronized (project) {
+			boolean masked = state(project) == null;
+			if (masked)
+				project.getOrCreateTransientDocumentState(State.class, () -> new State(project));
+			else
+				project.removeTransientDocumentState(State.class);
+			synchronized (MASKED_DOCUMENTS) {
+				MASKED_DOCUMENTS.removeIf(ref -> {
+					Project existing = ref.get();
+					return existing == null || existing == project;
+				});
+				if (masked) MASKED_DOCUMENTS.add(new WeakReference<>(project));
+			}
+			return masked;
 		}
 	}
 
 	public static String taskName(Task task) {
+		return task == null ? null : taskName(task.getProject(), task);
+	}
+
+	/** The mask follows the displayed document, including tasks from a different project. */
+	public static String taskName(Project viewed, Task task) {
 		if (task == null) return null;
-		State state = state(task.getProject());
+		State state = state(viewed);
 		return state == null ? task.getName() : state.taskNames.getOrDefault(task.getUniqueId(), "Task " + task.getUniqueId());
 	}
 
@@ -56,11 +74,17 @@ public final class PrivacyDisplayMode {
 	/** Resolves a resource in any currently open document without changing its name. */
 	public static String resourceName(Resource resource) {
 		if (resource == null) return null;
-		synchronized (STATES) {
-			for (State state : STATES.values()) {
-				String masked = state.resourceObjects.get(resource);
-				if (masked != null) return masked;
-			}
+		List<WeakReference<Project>> documents;
+		synchronized (MASKED_DOCUMENTS) {
+			MASKED_DOCUMENTS.removeIf(ref -> ref.get() == null);
+			documents = List.copyOf(MASKED_DOCUMENTS);
+		}
+		// Do not hold the index lock while acquiring a project's state monitor.
+		for (WeakReference<Project> ref : documents) {
+			State state = state(ref.get());
+			if (state == null) continue; // disposed or unmasked since snapshot
+			String masked = state.resourceObjects.get(resource);
+			if (masked != null) return masked;
 		}
 		return resource.getName();
 	}
@@ -85,7 +109,7 @@ public final class PrivacyDisplayMode {
 	}
 
 	private static State state(Project project) {
-		return project == null ? null : STATES.get(project);
+		return project == null ? null : project.findTransientDocumentState(State.class);
 	}
 
 	private static final class State {
