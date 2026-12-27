@@ -140,21 +140,25 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 			editSession = sessionController.beginSession(this);
 	}
 
-	/** Ends the edit session: the edits are merged into one undo step, or undone when not accepted. */
-	protected void endEditSession(boolean accept) {
+	/**
+	 * Ends the edit session: the edits are merged into one undo step, or undone when not accepted.
+	 *
+	 * @return false when edits that are not accepted could not be taken back, because another window made a later one
+	 */
+	protected boolean endEditSession(boolean accept) {
 		UndoController.Session session = editSession;
 		editSession = null;
 		sessionController = null;
 		if (session == null)
-			return;
+			return true;
 		try {
-			if (accept)
-				session.commit();
-			else
-				session.rollback();
+			if (!accept)
+				return session.rollback();
+			session.commit();
 		} catch (RuntimeException failure) {
 			logger.log(java.util.logging.Level.WARNING, "Could not finish the dialog edit session", failure);
 		}
+		return true;
 	}
 
 	final UndoController.Session currentEditSession() { return editSession; }
@@ -320,10 +324,11 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	public boolean hasUnconfirmedInput() {
 		if (!isVisible())
 			return false;
-		if (dirtyComponent != null || editSession != null && editSession.hasEdits() || !editingTables().isEmpty())
+		if (editSession != null && editSession.hasEdits() || !editingTables().isEmpty())
 			return true;
-		return getMostRecentFocusOwner() instanceof JComponent focused
-			&& focused.getInputVerifier() instanceof FieldVerifier verifier && verifier.hasUnappliedText(focused);
+		// Entering or leaving a date or a number marks it as dirty although nothing was typed.
+		return pendingComponents(getMostRecentFocusOwner()).stream().anyMatch(component ->
+			component.getInputVerifier() instanceof FieldVerifier verifier && verifier.hasUnappliedText(component));
 	}
 
 	/**

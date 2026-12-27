@@ -538,11 +538,22 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			SwingUtilities.invokeAndWait(() -> colour.setRgb(before));
 			assertFalse(onEdt(dialog::hasUnconfirmedInput), "colour " + index + " back");
 		}
+		// A milestone shape is set elsewhere. It is not input here, and OK keeps it.
+		SwingUtilities.invokeAndWait(dialog::onOk);
+		var gantt = onEdt(() -> window.getGraphicManager().getFrameForProject(project).getGanttView().getGantt());
+		var shaped = new com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat(null, null, null, "SQUARE");
+		SwingUtilities.invokeAndWait(() -> gantt.applyBarFormat(firstTask(project), shaped));
+		TaskInformationDialog again = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		assertFalse(onEdt(again::hasUnconfirmedInput));
+		SwingUtilities.invokeAndWait(again::onOk);
+		assertEquals(shaped, onEdt(() -> gantt.getBarFormat(firstTask(project))));
 	}
 
 	/** Their edits share one history, where the older input cannot be taken back alone, so nothing is decided for the user. */
-	@Test
-	void twoInformationDialogsWithInputStopTheLanguageChange(@TempDir Path folder) throws Exception {
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void twoInformationDialogsWithInputStopTheLanguageChange(boolean leaveTheFields, @TempDir Path folder) throws Exception {
 		Path file = folder.resolve("first.mpo");
 		write(newProject("First", 893900L), file);
 		startDesktop();
@@ -553,9 +564,12 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		ProjectInformationDialog first = openInformation(ProjectInformationDialog.class,
 			() -> window.getGraphicManager().doProjectInformationDialog());
 		typeName(robot, first, "First", "Typed project");
+		if (leaveTheFields) tab(robot);
 		TaskInformationDialog second = openInformation(TaskInformationDialog.class,
 			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
 		typeName(robot, second, "First task", "Typed task");
+		if (leaveTheFields) tab(robot);
+		assertEquals(leaveTheFields, onEdt(() -> project.getUndoController().canUndo()), "leaving a field applies it to the session");
 
 		GraphicManager old = onEdt(window::getGraphicManager);
 		PreferencesDialogBox preferences = applyLanguage(robot, old, "ja", "Japan");
@@ -568,9 +582,68 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			() -> assertEquals("en_US", preference.get("locale", "missing")),
 			() -> assertEquals("Typed project", onEdt(() -> nameField(first, "Typed project").getText())),
 			() -> assertEquals("Typed task", onEdt(() -> nameField(second, "Typed task").getText())),
-			() -> assertEquals("First", onEdt(project::getName)),
-			() -> assertEquals("First task", onEdt(() -> firstTask(project).getName())),
-			() -> assertFalse(onEdt(() -> project.getUndoController().canUndo())));
+			() -> assertEquals(leaveTheFields ? "Typed project" : "First", onEdt(project::getName)),
+			() -> assertEquals(leaveTheFields ? "Typed task" : "First task", onEdt(() -> firstTask(project).getName())),
+			() -> assertEquals(leaveTheFields, onEdt(() -> project.getUndoController().canUndo())));
+	}
+
+	/** An edit elsewhere lies above the input in the history. The user is told that Discard could not take it back. */
+	@Test
+	void discardSaysWhenALaterEditKeepsTheInput(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 894100L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+		typeName(robot, dialog, "First task", "Typed");
+		tab(robot);
+		SwingUtilities.invokeAndWait(() -> project.getUndoController().getEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit()));
+		GraphicManager old = onEdt(window::getGraphicManager);
+		String kept = Messages.getString("InformationDialog.RebuildKeptEdits");
+		applyLanguage(robot, old, "ja", "Japan");
+		TestAwait.awaitTrue(() -> onEdt(() -> question(dialog) != null), Duration.ofSeconds(10), "the question about the input");
+		click(robot, screenBounds(buttonOf(question(dialog), InformationPane.text("discard"))));
+		awaitRebuild(old);
+		assertEquals(List.of(kept), alerts.warnings);
+		SwingUtilities.invokeAndWait(() -> {
+			project.getUndoController().undo();
+			project.getUndoController().undo();
+		});
+		assertEquals("First task", onEdt(() -> firstTask(project).getName()), "Undo takes it back");
+	}
+
+	/** Moving through the fields, and input that was cancelled before, are not input. */
+	@Test
+	void visitingFieldsAndCancelledInputAskNothing(@TempDir Path folder) throws Exception {
+		Path file = folder.resolve("first.mpo");
+		write(newProject("First", 894200L), file);
+		startDesktop();
+		openFiles(file);
+		Project project = loaded(file);
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		for (int round = 0; round < 2; round++) {
+			TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
+				() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
+			click(robot, screenBounds(onEdt(() -> nameField(dialog, "First task"))));
+			for (int field = 0; field < 9; field++) {
+				tab(robot);
+				String visited = "round " + round + " field " + field + " "
+					+ onEdt(() -> String.valueOf(dialog.getMostRecentFocusOwner()).split("\\[")[0]);
+				assertFalse(onEdt(dialog::hasUnconfirmedInput), visited);
+				assertFalse(onEdt(() -> project.getUndoController().canUndo()), visited);
+			}
+			typeName(robot, dialog, "First task", "Typed");
+			assertTrue(onEdt(dialog::hasUnconfirmedInput));
+			robot.keyPress(KeyEvent.VK_ESCAPE);
+			robot.keyRelease(KeyEvent.VK_ESCAPE);
+			TestAwait.awaitTrue(() -> onEdt(() -> !dialog.isShowing()), Duration.ofSeconds(10), "Escape to close the dialog");
+		}
+		assertEquals("First task", onEdt(() -> firstTask(project).getName()));
 	}
 
 	/** Dates and numbers are held as values by their controls, so typing in them is found by comparing what they show. */
@@ -651,6 +724,12 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			field.selectAll();
 			field.replaceSelection(text);
 		});
+	}
+
+	private static void tab(Robot robot) {
+		robot.keyPress(KeyEvent.VK_TAB);
+		robot.keyRelease(KeyEvent.VK_TAB);
+		robot.waitForIdle();
 	}
 
 	/** The question that belongs to {@code dialog}, as long as it shows. */

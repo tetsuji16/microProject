@@ -202,8 +202,12 @@ public class UndoController extends UndoManager implements EditListener{
             if (open) recorded.add(accepted);
         }
 
-		/** Undoes every edit of the session and leaves nothing to redo. */
-		public void rollback() {
+		/**
+		 * Undoes the edits of the session and leaves nothing to redo.
+		 *
+		 * @return false when a later edit from elsewhere is in the way, so that some edits of the session remain
+		 */
+		public boolean rollback() {
 			List<UndoableEdit> mine = close();
 			int undone = 0;
 			for (int i = mine.size() - 1; i >= 0; i--) {
@@ -216,6 +220,7 @@ public class UndoController extends UndoManager implements EditListener{
 				if (undone > 0 && canRedo())
 					trimEdits(edits.size() - undone, edits.size() - 1);
 			}
+			return undone == mine.size();
 		}
 
 		private synchronized List<UndoableEdit> close() {

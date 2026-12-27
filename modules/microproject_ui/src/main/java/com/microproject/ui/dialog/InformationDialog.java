@@ -152,6 +152,11 @@ public abstract class InformationDialog extends FieldDialog {
         return true;
     }
 
+    /** The document window that the dialog was opened for, or null when it has none. */
+    protected final com.microproject.ui.frame.DocumentFrame ownerFrame() {
+        return documentOwner==null ? null : documentOwner.get();
+    }
+
     @Override public void documentSelected(com.microproject.ui.frame.DocumentSelectedEvent evt) {
         selectedDocument=new java.lang.ref.WeakReference<>(evt.getCurrent());
         super.documentSelected(evt);
@@ -191,7 +196,7 @@ public abstract class InformationDialog extends FieldDialog {
     @Override public void onOk() {
         // Refuse before bind(false), which can also commit unrelated task formatting.
         if (pendingFields.changed() && !admitDraft(getObject(),true)) {
-            var frame=documentOwner==null ? null : documentOwner.get();
+            var frame=ownerFrame();
             boolean behind=frame!=null && frame.getGraphicManager().getCurrentFrame()!=frame;
             com.microproject.util.Alert.warn(Messages.getString(behind
                 ? "InformationDialog.PendingTarget" : "InformationDialog.DraftConflict")); return;
@@ -221,6 +226,13 @@ public abstract class InformationDialog extends FieldDialog {
     }
     @Override public boolean hasUnconfirmedInput() {
         return super.hasUnconfirmedInput() || isVisible() && pendingFields.changed();
+    }
+
+    /** Takes back what was entered, as Cancel does. @return false when a later edit from another window kept some of it */
+    public boolean discardInput() {
+        settleTyping(false);
+        pendingFields.clear();
+        return endEditSession(false);
     }
 
     /** Closes the dialog as OK or Cancel does. @return false when OK refused the input and the dialog stays open */

@@ -167,6 +167,8 @@ public class FieldVerifier extends InputVerifier {
 		// avoid validating unchanged controls
 		if (newValue == value || (newValue != null && newValue.equals(value))) { //unchanged
 			if (component instanceof JSpinner || component instanceof ExtDateField) { // if a spinner, check for modified text
+				// Reading the shown text back gives another value, such as "0%" for 0.0, which would post an edit.
+				if (!hasUnappliedText(c)) return true;
 				String text = ((JTextField)c).getText();
 				try {
 					if (component instanceof ExtDateField) {

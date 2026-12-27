@@ -70,6 +70,7 @@ import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskInactivationService;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
+import com.microproject.undo.UndoController;
 import com.microproject.i18n.Messages;
 import com.microproject.util.Alert;
 import com.microproject.ui.util.FlatUiSupport;
@@ -110,8 +111,12 @@ public class TaskInformationDialog extends InformationDialog {
 
 	private Gantt getGantt() {
 		try {
-			GraphicManager manager = GraphicManager.getInstance(this);
-			DocumentFrame frame = manager == null ? null : manager.getCurrentFrame();
+			// The dialog can stay open while another document comes to the front.
+			DocumentFrame frame = ownerFrame();
+			if (frame == null) {
+				GraphicManager manager = GraphicManager.getInstance(this);
+				frame = manager == null ? null : manager.getCurrentFrame();
+			}
 			if (frame == null)
 				return null;
 			return frame.getGanttView().getGantt();
@@ -138,7 +143,7 @@ public class TaskInformationDialog extends InformationDialog {
 	public boolean hasUnconfirmedInput() {
 		if (super.hasUnconfirmedInput()) return true;
 		return isVisible() && getObject() instanceof Task task && !task.isReadOnly()
-			&& (generalPanel != null && getGantt() != null && !generalPanel.barFormat().equals(currentBarFormat(task))
+			&& (generalPanel != null && getGantt() != null && !generalPanel.barFormat(currentBarFormat(task)).equals(currentBarFormat(task))
 				|| textStylePanel != null && !java.util.Objects.equals(textStylePanel.fontColor(), task.getFontColor()));
 	}
 
@@ -280,8 +285,13 @@ public class TaskInformationDialog extends InformationDialog {
 			return;
 		}
 		var result = new TaskInactivationService().setInactive(List.of(task), inactive);
-		if (result.change().hasChanged())
+		if (!result.change().hasChanged()) return;
+		UndoController.enterDialogEditScope(this); // Cancel takes it back with the other input
+		try {
 			SwingUndoAdapter.post(task.getOwningProject().getUndoController().getEditSupport(), result.change());
+		} finally {
+			UndoController.exitDialogEditScope();
+		}
 	}
 
 	private JComponent createAdvancedPanel(){

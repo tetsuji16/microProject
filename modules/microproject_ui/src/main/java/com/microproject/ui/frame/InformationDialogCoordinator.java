@@ -155,7 +155,10 @@ final class InformationDialogCoordinator {
 		}
 		for (InformationDialog dialog : changed) {
 			int answer = question.applyAsInt(dialog);
-			if (answer != APPLY && answer != DISCARD || !dialog.close(answer == APPLY)) return false;
+			if (answer != APPLY && answer != DISCARD) return false;
+			if (answer == DISCARD && !dialog.discardInput())
+				Alert.warn(Messages.getString("InformationDialog.RebuildKeptEdits"), dialog);
+			if (!dialog.close(answer == APPLY)) return false;
 		}
 		dispose();
 		return true;
