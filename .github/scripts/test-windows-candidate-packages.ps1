@@ -6,6 +6,7 @@ param(
   [Parameter(ParameterSetName = 'Distribution')][switch] $RequireCanonicalAutoRecovery,
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedZipSha256,
   [switch] $RequireBackwardPlan,
+  [Parameter(ParameterSetName = 'RebuiltCandidate')][switch] $VerifyNativeMpoAssociation,
   [Parameter(Mandatory, Position = 1)][string] $ZipPath,
   [Parameter(Mandatory, Position = 2)][string] $ExpectedUiJar,
   [Parameter(Mandatory, Position = 3)][string] $EvidenceDirectory
@@ -351,6 +352,10 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     }
     [ordered]@{ productCode = $productCode; installedLocation = $registered; productState = 5 } |
       ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'msi-registration.json')
+    if ($VerifyNativeMpoAssociation) {
+      . (Join-Path $PSScriptRoot 'windows-candidate-native-mpo.ps1')
+      Invoke-NativeMpoAssociation $installed $workspace $evidence $uiHash $probeJar $legacyFixture
+    }
     # Case A: the legacy MPO fixture. Case B: a new project from the Welcome dialog.
     # Each case runs in two separate application processes of the same installed EXE.
     $journeyScript = Join-Path $PSScriptRoot 'invoke-installed-journey.ps1'

@@ -116,6 +116,7 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 			case "welcome" -> welcome(args.get(0), result);
 			case "snapshot" -> snapshotInto(result);
 			case "await-rows" -> awaitRows(args, result);
+			case "observe-association" -> observeAssociation(args, result);
 			case "edit-predecessor-2719" -> {
 				if (!"1".equals(args.get(1)) && !"1FS+1d".equals(args.get(1))) throw new IllegalArgumentException("Unexpected 2719 input");
 				knownLockWarning = false;
@@ -234,6 +235,38 @@ public final class LegacyMpoProbe extends AccessibilityProvider {
 		Map<String, Object> snapshot = onEdt(LegacyMpoProbe::readSheet);
 		if (snapshot == null) throw new IllegalStateException("No task sheet is displayed");
 		result.putAll(snapshot);
+	}
+
+	/** Read-only receipt from the document already opened by the native shell, not an internal Open command. */
+	private void observeAssociation(List<String> args, Map<String, Object> result) throws Exception {
+		Path expected = Path.of(args.get(0)).toRealPath();
+		Map<String, Object> observed = awaitValue("shell-opened document and visible named rows", 60, () -> {
+			JTable sheet = findTaskSheet();
+			if (sheet == null) return null;
+			Class<?> gm = Class.forName("com.microproject.ui.frame.GraphicManager", true, sheet.getClass().getClassLoader());
+			Object manager = gm.getMethod("getInstance", Component.class).invoke(null, sheet);
+			Object frame = call(manager, "getCurrentFrame");
+			if (frame == null || call(frame, "getTopSpreadSheet") != sheet) return null;
+			Object project = call(frame, "getProject");
+			String bound = (String)call(project, "getFileName");
+			if (bound == null || !Files.isSameFile(expected, Path.of(bound))) return null;
+			Map<String, Object> snapshot = readSheet();
+			if (snapshot == null) return null;
+			@SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) snapshot.get("rows");
+			int nameColumn = columnOf(sheet, "Field.name");
+			for (String name : args.subList(1, args.size()))
+				if (!visibleAssociationRow(sheet, nameColumn, rows, name)) return null;
+			snapshot.put("boundPath", Path.of(bound).toRealPath().toString());
+			snapshot.put("projectId", call(project, "getUniqueId"));
+			return snapshot;
+		});
+		result.putAll(observed);
+	}
+
+	static boolean visibleAssociationRow(JTable sheet, int nameColumn, List<Map<String, Object>> rows, String name) {
+		return nameColumn >= 0 && rows.stream().anyMatch(row -> name.equals(row.get("name"))
+			&& row.get("start") instanceof String date && !date.isBlank()
+			&& sheet.getVisibleRect().intersects(sheet.getCellRect((Integer)row.get("row"), nameColumn, true)));
 	}
 
 	private void awaitRows(List<String> names, Map<String, Object> result) throws Exception {

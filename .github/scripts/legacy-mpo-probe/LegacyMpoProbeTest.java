@@ -34,5 +34,24 @@ public final class LegacyMpoProbeTest {
 		String actual = (String) fieldId.invoke(null, table, 0);
 		if (!"Field.start".equals(actual)) throw new AssertionError("View column 0 resolved to " + actual);
 		System.out.println("PASS: visible start field resolves through the view column index");
+		// Exercise the exact association receipt predicate on a real Swing table in a clipped viewport.
+		JTable rows = new JTable(3, 1);
+		rows.setRowHeight(20);
+		rows.setSize(140, 60);
+		javax.swing.JViewport viewport = new javax.swing.JViewport();
+		viewport.setSize(140, 20);
+		viewport.setView(rows);
+		var values = java.util.List.<java.util.Map<String,Object>>of(
+			java.util.Map.of("row", 0, "name", "Shown", "start", "2030-06-03"),
+			java.util.Map.of("row", 1, "name", "Hidden", "start", "2030-06-04"),
+			java.util.Map.of("row", 0, "name", "Blank", "start", ""));
+		if (!LegacyMpoProbe.visibleAssociationRow(rows, 0, values, "Shown"))
+			throw new AssertionError("Visible row rejected");
+		if (LegacyMpoProbe.visibleAssociationRow(rows, 0, values, "Hidden")
+			|| LegacyMpoProbe.visibleAssociationRow(rows, 0, values, "Blank")
+			|| LegacyMpoProbe.visibleAssociationRow(rows, 0, values, "Missing")
+			|| LegacyMpoProbe.visibleAssociationRow(rows, -1, values, "Shown"))
+			throw new AssertionError("Nonvisible, absent or undated association row accepted");
+		System.out.println("PASS: association row must be visible, named and dated");
 	}
 }

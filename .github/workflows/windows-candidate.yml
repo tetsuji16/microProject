@@ -17,7 +17,7 @@ jobs:
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'qa/windows-candidate-') }}
     name: Install and launch Windows candidate
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: ${{ contains(github.event.pull_request.body, '<!-- native-mpo-association:2141 -->') && 40 || 35 }}
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
@@ -76,6 +76,7 @@ jobs:
         shell: pwsh
         env:
           CANDIDATE_VERSION: ${{ steps.package.outputs.version }}
+          NATIVE_MPO_ASSOCIATION: ${{ contains(github.event.pull_request.body, '<!-- native-mpo-association:2141 -->') }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = $env:CANDIDATE_VERSION
@@ -88,6 +89,7 @@ jobs:
             EvidenceDirectory = Join-Path $env:RUNNER_TEMP 'windows-candidate-evidence'
             RequireBackwardPlan = $true
           }
+          if ($env:NATIVE_MPO_ASSOCIATION -ceq 'true') { $testArgs.VerifyNativeMpoAssociation = $true }
           .\.github\scripts\test-windows-candidate-packages.ps1 @testArgs
 
       - name: Upload candidate evidence only
