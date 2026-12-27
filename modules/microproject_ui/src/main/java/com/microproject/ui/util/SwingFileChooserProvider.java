@@ -166,10 +166,13 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 
 	private SystemFileChooser prepareOrdinaryFileChooser(boolean save, String selectedFileName) {
 		String suggested = selectedFileName == null || selectedFileName.isBlank() ? null : selectedFileName;
+		boolean bareSaveName = save && suggested != null && new File(suggested).getParentFile() == null;
 		getFileChooser().setSelectedFiles(null);
 		SystemFileChooser chooser = prepareFileChooser(save, suggested);
-		if (suggested == null)
+		if (suggested == null || bareSaveName)
 			chooser.setCurrentDirectory(initialProjectDirectory(homeDirectory.get(), lastProjectDirectory()));
+		if (bareSaveName)
+			chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), chooser.getSelectedFile().getName()));
 		return chooser;
 	}
 
