@@ -63,7 +63,6 @@ import com.microproject.exchange.mpx.converter.MpxTaskConverter;
 import com.microproject.exchange.mpx.converter.MpxUtils;
 import com.microproject.exchange.converter.type.DateUTCConverter;
 import com.microproject.datatype.DurationDefaults;
-import com.microproject.exchange.ImportedCalendarService;
 import com.microproject.exchange.MspdiProjectBoundary;
 import com.microproject.exchange.BoundedInput;
 import com.microproject.i18n.Messages;
@@ -402,6 +401,7 @@ public class MspImporter {
 		nativeProject = null;
 		reader = null;
 		state.setMpxProjectFile(null);
+		state.resetCalendarMappings();
 		earliestTaskStart = -1L;
 		mpxRootTask = null;
 		state.setMspdi(false);
@@ -1014,7 +1014,7 @@ public class MspImporter {
 			if (!legacyRows.isEmpty() && !mpxBaseCalendar.isDerived()) project.getOrCreateTransientDocumentState(
 				com.microproject.exchange.LegacyAggregateCalendars.class, com.microproject.exchange.LegacyAggregateCalendars::new).add(calendar);
 			// register into the global calendar service via the import bridge
-			ImportedCalendarService.getInstance().addImportedCalendar(calendar, mpxBaseCalendar);
+			state.getImportedCalendarService().addImportedCalendar(calendar, mpxBaseCalendar);
 			state.mapBaseCalendar(calendar, mpxBaseCalendar);
 		}
 		if (standardBaseCalendar == null) {

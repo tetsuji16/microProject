@@ -5,7 +5,7 @@ $childScript = Join-Path $PSScriptRoot 'run-gui-gate-child.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) "gui-gate-exit-code-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 
-function Invoke-ExitCodeCase([string]$name, [string[]]$gradleArguments, [bool]$expectSuccess) {
+function Invoke-ExitCodeCase([string]$name, [string[]]$gradleArguments, [bool]$expectSuccess, [string]$expectedDiagnostic) {
   $caseRoot = Join-Path $testRoot $name
   New-Item -ItemType Directory -Path $caseRoot | Out-Null
   $exitCodeFile = Join-Path $caseRoot 'exit-code.txt'
@@ -47,7 +47,57 @@ function Invoke-ExitCodeCase([string]$name, [string[]]$gradleArguments, [bool]$e
   if (-not $expectSuccess -and $exitCode -eq 0) {
     throw "$name expected a nonzero exit code, got 0. See $stderr"
   }
+  if ($expectedDiagnostic) {
+    $combined = (Get-Content -LiteralPath $stdout -Raw) + (Get-Content -LiteralPath $stderr -Raw)
+    if (-not $combined.Contains($expectedDiagnostic)) {
+      throw "$name failed for the wrong reason; expected diagnostic '$expectedDiagnostic': $combined"
+    }
+  }
   Write-Host "$name recorded Gradle exit code $exitCode"
+}
+
+function Test-GuiSelectorFile([string]$runnerScript, [string]$caseRoot) {
+  $tokens = $null
+  $errors = $null
+  $runnerAst = [System.Management.Automation.Language.Parser]::ParseFile($runnerScript, [ref]$tokens, [ref]$errors)
+  if ($errors.Count -ne 0) { throw "GUI runner did not parse: $($errors -join '; ')" }
+  $writers = @($runnerAst.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'New-GuiTestSelectorFile'
+  }, $false))
+  if ($writers.Count -ne 1) { throw 'Expected one GUI selector file writer.' }
+  . ([scriptblock]::Create($writers[0].Extent.Text))
+  $runner = Get-Content -LiteralPath $runnerScript -Raw
+  $block = [regex]::Match($runner, '(?s)\$supplementalTests = @\((.*?)\r?\n    \)')
+  if (-not $block.Success) { throw 'The real supplemental selector list was not found.' }
+  $selectors = @([regex]::Matches($block.Groups[1].Value, "(?m)^\s*'([\w.]+)'") | ForEach-Object { $_.Groups[1].Value })
+  if ($selectors.Count -lt 50 -or (('--tests ' + ($selectors -join ' --tests ')).Length -le 8191)) {
+    throw 'Real full supplemental selectors must exceed the Windows command line limit.'
+  }
+  $path = New-GuiTestSelectorFile $caseRoot $selectors
+  $actual = [System.IO.File]::ReadAllLines($path)
+  if ($actual.Count -ne $selectors.Count -or ($actual -join "`n") -cne ($selectors -join "`n")) {
+    throw 'Selector file lost, reordered or changed a real supplemental selector.'
+  }
+  $bytes = [System.IO.File]::ReadAllBytes($path)
+  if ($bytes.Length -lt 8191 -or $bytes[0] -ne [byte][char]'c') { throw 'Expected a long UTF-8 file without BOM.' }
+  foreach ($case in @(@{ Selectors = @($selectors[0], $selectors[0]) }, @{ Selectors = @($selectors[0], '') }, @{ Selectors = @('OtherClass.*') }, @{ Selectors = @('com.microproject.ui.frame.CellInputGuiAcceptanceTest') })) {
+    $rejected = $false
+    try { New-GuiTestSelectorFile $caseRoot $case['Selectors'] | Out-Null } catch { $rejected = $true }
+    if (-not $rejected) { throw 'Invalid or duplicate GUI selector list was accepted.' }
+  }
+  if ([Convert]::ToBase64String($bytes) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))) {
+    throw 'Rejected selector list altered the existing file.'
+  }
+  # The Gradle reader also has to fail closed for direct calls that bypass the writer.
+  $invalidPath = Join-Path $caseRoot 'invalid-gui-selectors.txt'
+  $invalidDiagnostic = 'GUI selector file must contain distinct fully qualified named test methods, one per line'
+  [System.IO.File]::WriteAllLines($invalidPath, @($selectors[0], '*'), [System.Text.UTF8Encoding]::new($false))
+  Invoke-ExitCodeCase 'selector-file-wildcard' @(':microproject_ui:guiTest', '--dry-run', '--console=plain', "-PguiTestSelectorsFile=$invalidPath") $false $invalidDiagnostic
+  [System.IO.File]::WriteAllText($invalidPath, 'com.microproject.ui.frame.CellInputGuiAcceptanceTest', [System.Text.UTF8Encoding]::new($false))
+  Invoke-ExitCodeCase 'selector-file-class-only' @(':microproject_ui:guiTest', '--dry-run', '--console=plain', "-PguiTestSelectorsFile=$invalidPath") $false $invalidDiagnostic
+  Invoke-ExitCodeCase 'selector-file-and-cli' @(':microproject_ui:guiTest', '--dry-run', '--console=plain', "-PguiTestSelectorsFile=$path", '--tests', $selectors[0]) $false 'guiTestSelectorsFile cannot be combined with --tests'
+  Write-Host "GUI selector file transported all $($selectors.Count) real full selectors ($($bytes.Length) bytes)."
 }
 
 function Test-ExactGuiEvidence([string]$runnerScript, [string]$caseRoot) {
@@ -176,6 +226,7 @@ function Test-GuiProgressReport([string]$runnerScript) {
 try {
   Test-GuiProgressReport (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1')
   Test-ExactGuiEvidence (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1') $testRoot
+  Test-GuiSelectorFile (Join-Path $PSScriptRoot 'run-gui-acceptance.ps1') $testRoot
   Invoke-ExitCodeCase 'success' @(':microproject_ui:tasks', '--max-workers=1', '--console=plain') $true
   Invoke-ExitCodeCase 'failure' @(':microproject_ui:no-such-gui-exit-code-test-task', '--console=plain') $false
   Write-Host 'GUI gate exit-code handoff passed success and failure cases.'

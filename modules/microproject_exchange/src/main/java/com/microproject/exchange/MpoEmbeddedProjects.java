@@ -39,9 +39,12 @@ final class MpoEmbeddedProjects {
 		java.util.Map<String, String> sourcePaths = new java.util.LinkedHashMap<String, String>();
 		if (master.getSharedResourcePoolFile() != null && !master.getSharedResourcePoolFile().isBlank())
 			sourcePaths.put(master.getSharedResourcePoolFile(), null);
-		if (master.isMaster()) for (java.util.Iterator<?> tasks = master.getTaskOutlineIterator(); tasks.hasNext();) {
-			Object value = tasks.next();
-			if (value instanceof SubProj reference) {
+		// Embedding belongs to this document's saved outline subtree, not a desktop
+		// view flag. Raw imports do not set isMaster(); an opened child starts its
+		// iterator at its own subtree, excluding its parent and siblings. Retain
+		// linked descendants so the bundle's canonical extracted copies are shared.
+		for (java.util.Iterator<Task> tasks = master.getTaskOutlineIterator(); tasks.hasNext();) {
+			if (tasks.next() instanceof SubProj reference) {
 				if (reference.getSubprojectFile() != null && !reference.getSubprojectFile().isBlank())
 					sourcePaths.putIfAbsent(reference.getSubprojectFile(), reference.getReferenceId());
 				Project child = reference.getSubproject();

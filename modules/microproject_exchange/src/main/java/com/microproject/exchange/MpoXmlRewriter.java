@@ -37,7 +37,8 @@ final class MpoXmlRewriter {
 
 	static Document parse(byte[] xml) throws IOException {
 		try {
-			return MpoFileImporter.secureDocumentBuilderFactory().newDocumentBuilder().parse(new ByteArrayInputStream(xml));
+			// A DOM with no namespace information serializes default-namespace children as xmlns="".
+			return MspdiProjectBoundary.secureDocumentBuilderFactory(true).newDocumentBuilder().parse(new ByteArrayInputStream(xml));
 		} catch (IOException failure) {
 			throw failure;
 		} catch (Exception failure) {
@@ -110,6 +111,8 @@ final class MpoXmlRewriter {
 		NamedNodeMap attributes = node.getAttributes();
 		if (attributes != null) for (int i = 0; i < attributes.getLength(); i++) {
 			Node attribute = attributes.item(i);
+			// Namespace identities are markup, not paths, even if their URI resembles an extracted file.
+			if (XMLConstants.XMLNS_ATTRIBUTE_NS_URI.equals(attribute.getNamespaceURI())) continue;
 			String rewritten = rewrite(attribute.getNodeValue(), patterns, targets, false);
 			if (!rewritten.equals(attribute.getNodeValue())) {
 				attribute.setNodeValue(rewritten);

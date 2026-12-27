@@ -96,6 +96,50 @@ class MicroProjectDateFieldAppearanceTest {
 		assertTrue(bounds.y > 0 && bounds.y + bounds.height < date.getHeight(), bounds.toString());
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void dialogRestylingPreservesTheEmbeddedCalendarButtonAcrossUiRefresh(boolean dark) throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			FlatLafSupport.reapplyLookAndFeel(dark);
+			ExtDateField date = new ExtDateField();
+			JButton calendar = button(date);
+			JButton ordinary = new JButton("OK");
+			javax.swing.JPanel dialogContent = new javax.swing.JPanel();
+			dialogContent.add(date);
+			dialogContent.add(ordinary);
+			assertTrue(calendar.getBorder() instanceof com.formdev.flatlaf.ui.FlatButtonBorder);
+			var errors = new java.util.ArrayList<java.util.logging.LogRecord>();
+			var logger = java.util.logging.Logger.getLogger("com.formdev.flatlaf");
+			var handler = new java.util.logging.Handler() {
+				@Override public void publish(java.util.logging.LogRecord record) {
+					if (record.getThrown() instanceof com.formdev.flatlaf.ui.FlatStylingSupport.UnknownStyleException)
+						errors.add(record);
+				}
+				@Override public void flush() {}
+				@Override public void close() {}
+			};
+			logger.addHandler(handler);
+			try {
+				// Same order as a dialog initially styled and subsequently rebuilt
+				// by FlatUiSupport.updateOwnedWindowTrees.
+				com.microproject.ui.util.FlatUiSupport.styleDialogComponents(dialogContent);
+				for (int i = 0; i < 2; i++) {
+					SwingUtilities.updateComponentTreeUI(dialogContent);
+					com.microproject.ui.util.FlatUiSupport.styleDialogComponents(dialogContent);
+					paint(date);
+					Rectangle bounds = SwingUtilities.convertRectangle(calendar.getParent(), calendar.getBounds(), date);
+					assertTrue(bounds.x > WIDTH / 2 && bounds.x + bounds.width <= WIDTH,
+						"embedded calendar button should leave room for the date: " + bounds);
+					assertTrue(calendar.getBorder() instanceof com.formdev.flatlaf.ui.FlatButtonBorder);
+					assertTrue(com.microproject.ui.util.FlatUiSupport.isDialogButton(ordinary));
+				}
+				assertTrue(errors.isEmpty(), () -> errors.toString());
+			} finally {
+				logger.removeHandler(handler);
+			}
+		});
+	}
+
 	private static BufferedImage paint(JComponent component) {
 		component.setSize(new Dimension(WIDTH, component.getPreferredSize().height));
 		layout(component);
