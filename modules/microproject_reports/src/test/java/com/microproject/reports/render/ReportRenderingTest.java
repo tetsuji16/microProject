@@ -33,6 +33,15 @@ class ReportRenderingTest {
 		assertEquals(plain.tableBounds(0), styled.tableBounds(0));
 		assertFalse(styled.tableBounds(0).contains(0, 0));
 		var format = styled.getPageFormat(0);
+		var bounds = styled.tableBounds(0);
+		double sx = format.getImageableWidth() / 1008;
+		double sy = format.getImageableHeight() / 612;
+		assertEquals(format.getImageableX() + 20 * sx, bounds.x(), 1e-9);
+		assertEquals(format.getImageableY() + 82 * sy, bounds.y(), 1e-9);
+		assertTrue(bounds.contains(format.getImageableX() + 500 * sx, format.getImageableY() + 138 * sy));
+		assertFalse(bounds.contains(format.getImageableX() + 500 * sx, format.getImageableY() + 60 * sy));
+		assertFalse(bounds.contains(bounds.x() + bounds.width(), bounds.y()), "right edge is outside");
+		assertFalse(bounds.contains(bounds.x(), bounds.y() + bounds.height()), "bottom edge is outside");
 		BufferedImage a = new BufferedImage((int) Math.ceil(format.getWidth()), (int) Math.ceil(format.getHeight()), BufferedImage.TYPE_INT_RGB);
 		BufferedImage b = new BufferedImage(a.getWidth(), a.getHeight(), BufferedImage.TYPE_INT_RGB);
 		for (var item : java.util.List.of(java.util.Map.entry(plain, a), java.util.Map.entry(styled, b))) {

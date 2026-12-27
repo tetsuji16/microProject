@@ -288,7 +288,75 @@ class NamedTableReportGuiAcceptanceTest {
 			GuiAcceptanceSupport.selectComboBoxItem(opened.robot(), view.reportChoice, namedIndex(view, "Beta report"));
 			GuiAcceptanceSupport.await(() -> "Beta report".equals(view.getPrintable().model().title()), "Beta not reopened");
 			assertFalse(view.getPrintable().bandedRows());
+
+			// A real narrow window must expose the selected table's context
+			// directly or via its actual tab-overflow menu, never when unselected.
+			GuiAcceptanceSupport.selectComboBoxItem(opened.robot(), view.reportChoice, namedIndex(view, "Alpha report"));
+			GuiAcceptanceSupport.await(() -> "Alpha report".equals(view.getPrintable().model().title())
+				&& view.getPrintable().bandedRows(), "narrow Alpha not rendered");
+			SwingUtilities.invokeAndWait(() -> opened.window().setSize(640, opened.window().getHeight()));
+			opened.robot().waitForIdle();
+			GuiAcceptanceSupport.await(() -> opened.window().getWidth() >= 640 && opened.window().getWidth() <= 680,
+				"the actual window did not reach the narrow tab-strip width");
+			System.out.println("Named report context narrow width=" + opened.window().getWidth()
+				+ " locale=" + java.util.Locale.getDefault());
+			assertFalse(view.hasSelectedNamedTable());
+			assertNull(reportDesignTab(opened, false), "unselected report must not offer Table Design");
+			clickReportPoint(opened, view, 300, 91);
+			GuiAcceptanceSupport.await(view::hasSelectedNamedTable, "physical narrow table selection failed");
+			var narrowDesign = reportDesignTab(opened, true);
+			assertNotNull(narrowDesign, "selected narrow report must offer Table Design");
+			WindowAcceptanceAssertions.clickComponent(opened.robot(), narrowDesign);
+			var narrowBand = RibbonGuiSupport.findVisibleOrExpand(opened.robot(), opened.window(), "RibbonReportTableBandedRows");
+			assertTrue(narrowBand.isEnabled() && narrowBand.isSelected());
+			WindowAcceptanceAssertions.clickComponent(opened.robot(), narrowBand);
+			GuiAcceptanceSupport.await(() -> !view.getPrintable().bandedRows(), "narrow table style did not change");
+			assertEquals(styled.get("Beta report"), reopened.snapshotCustomReportPresets().get("Beta report"));
+			assertNotEquals(styled.get("Alpha report"), reopened.snapshotCustomReportPresets().get("Alpha report"));
+			assertEquals(java.awt.Color.WHITE, new java.awt.Color(reportPixel(opened, view, 500, 138)));
+			clickReportPoint(opened, view, 300, 60);
+			GuiAcceptanceSupport.await(() -> !view.hasSelectedNamedTable(), "narrow outside click did not clear selection");
+			assertNull(reportDesignTab(opened, false), "deselected narrow report retained Table Design");
 		}
+	}
+
+	/** Actual tab or menu-item route; does not call the internal ribbon selection API. */
+	private static javax.swing.AbstractButton reportDesignTab(GuiProjectWindow opened, boolean expected) throws Exception {
+		String tabProperty = com.microproject.ui.ribbon.ModernRibbonPanel.TAB_ID_PROPERTY;
+		String id = "ReportTableDesignRibbonTask";
+		var direct = showingRibbonControl(opened.window(), tabProperty, id);
+		if (direct != null) return direct;
+		var overflow = showingRibbonControl(opened.window(),
+			com.microproject.ui.ribbon.ModernRibbonPanel.TAB_OVERFLOW_PROPERTY, Boolean.TRUE);
+		if (overflow == null) return null;
+		WindowAcceptanceAssertions.clickComponent(opened.robot(), overflow);
+		GuiAcceptanceSupport.await(() -> overflow.getClientProperty(
+			com.microproject.ui.ribbon.ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY) instanceof javax.swing.JPopupMenu popup
+			&& popup.isShowing(), "narrow tab overflow did not open");
+		var popup = (javax.swing.JPopupMenu) overflow.getClientProperty(
+			com.microproject.ui.ribbon.ModernRibbonPanel.TAB_OVERFLOW_POPUP_PROPERTY);
+		var item = showingRibbonControl(popup, tabProperty, id);
+		if (item == null || !expected) {
+			opened.robot().keyPress(java.awt.event.KeyEvent.VK_ESCAPE);
+			opened.robot().keyRelease(java.awt.event.KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !popup.isShowing(), "narrow tab overflow did not close");
+		}
+		return item;
+	}
+
+	private static javax.swing.AbstractButton showingRibbonControl(java.awt.Component root, String property, Object value)
+			throws Exception {
+		var result = new java.util.concurrent.atomic.AtomicReference<javax.swing.AbstractButton>();
+		SwingUtilities.invokeAndWait(() -> {
+			for (var component : com.microproject.ui.menu.testsupport.UiComponentWalker.flatten(root)) {
+				if (component instanceof javax.swing.AbstractButton button && button.isShowing()
+					&& value.equals(button.getClientProperty(property))) {
+					result.set(button);
+					return;
+				}
+			}
+		});
+		return result.get();
 	}
 
 	private static ReportView openReport(GuiProjectWindow opened) throws Exception {

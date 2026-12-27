@@ -64,7 +64,8 @@ public final class ReportPrintable implements Printable, Pageable {
 			if (pageIndex < 0 || pageIndex >= getNumberOfPages()) return NO_SUCH_PAGE;
 		Graphics2D g = (Graphics2D) graphics.create();
 		try {
-			g.transform(contentTransform(format));
+			g.translate(format.getImageableX(), format.getImageableY());
+			g.scale(contentScaleX(format), contentScaleY(format));
 			g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 			g.setColor(Color.BLACK);
 			ReportLayout.Page page = layout.page(pageIndex);
@@ -224,11 +225,21 @@ public final class ReportPrintable implements Printable, Pageable {
 			drawClipped(g, lines.get(i), x, baseline + (i - from) * 12, width, fm);
 	}
 
-	/** Exact logical transform used by print; the interactive preview uses this same geometry. */
-	private java.awt.geom.AffineTransform contentTransform(PageFormat format) {
-		var transform = java.awt.geom.AffineTransform.getTranslateInstance(format.getImageableX(), format.getImageableY());
-		transform.scale(format.getImageableWidth() / layout.pageWidth(model), format.getImageableHeight() / layout.pageHeight(model));
-		return transform;
+	/** Shared physical-page scale for print and interactive table bounds. */
+	private double contentScaleX(PageFormat format) {
+		return format.getImageableWidth() / layout.pageWidth(model);
+	}
+
+	private double contentScaleY(PageFormat format) {
+		return format.getImageableHeight() / layout.pageHeight(model);
+	}
+
+	/** Immutable page geometry; the UI owns conversion to an interactive shape. */
+	public record TableBounds(double x, double y, double width, double height) {
+		public boolean isEmpty() { return width <= 0 || height <= 0; }
+		public boolean contains(double px, double py) {
+			return !isEmpty() && px >= x && py >= y && px < x + width && py < y + height;
+		}
 	}
 
 	private boolean startsGroup(ReportLayout.Page page, int row) {
@@ -242,8 +253,8 @@ public final class ReportPrintable implements Printable, Pageable {
 	}
 
 	/** Bounds of the actual printed table on a page, in physical page coordinates, excluding title and footer. */
-	public java.awt.geom.Rectangle2D tableBounds(int pageIndex) {
-		if (model.labelValueSheet() || model.columns().isEmpty()) return new java.awt.geom.Rectangle2D.Double();
+	public TableBounds tableBounds(int pageIndex) {
+		if (model.labelValueSheet() || model.columns().isEmpty()) return new TableBounds(0, 0, 0, 0);
 		var page = layout.page(pageIndex);
 		var segment = layout.segment(page.segmentIndex());
 		int bottom = 102;
@@ -257,8 +268,11 @@ public final class ReportPrintable implements Printable, Pageable {
 		}
 		if (model.totalRow() && page.endRow() == model.rows().size()) bottom += 19;
 		double height = Math.min(bottom, layout.pageHeight(model) - 58) - 82;
-		var logical = new java.awt.geom.Rectangle2D.Double(20, 82, ReportLayout.contentWidth(model), Math.max(0, height));
-		return contentTransform(getPageFormat(pageIndex)).createTransformedShape(logical).getBounds2D();
+		var format = getPageFormat(pageIndex);
+		double sx = contentScaleX(format);
+		double sy = contentScaleY(format);
+		return new TableBounds(format.getImageableX() + 20 * sx, format.getImageableY() + 82 * sy,
+			ReportLayout.contentWidth(model) * sx, Math.max(0, height) * sy);
 	}
 
 	public boolean bandedRows() { return bandedRows; }

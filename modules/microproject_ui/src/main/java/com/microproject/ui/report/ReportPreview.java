@@ -122,7 +122,9 @@ public final class ReportPreview extends JPanel {
 			return sheet;
 		}
 		private java.awt.Shape tableShape() {
-			return sheetTransform(report.getPageFormat(index)).createTransformedShape(report.tableBounds(index));
+			var bounds = report.tableBounds(index);
+			var pageShape = new java.awt.geom.Rectangle2D.Double(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+			return sheetTransform(report.getPageFormat(index)).createTransformedShape(pageShape);
 		}
 		@Override protected void paintComponent(Graphics graphics) {
 			super.paintComponent(graphics);
