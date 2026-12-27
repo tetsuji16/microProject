@@ -2685,11 +2685,11 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 	}
 
 	public long getTimesheetStart() {
-		return getCachedStart().getTime();
+		return cachedStart == null ? 0L : cachedStart.getTime();
 	}
 
 	public long getTimesheetFinish() {
-		return getCachedEnd().getTime();
+		return cachedEnd == null ? 0L : cachedEnd.getTime();
 	}
 
 	public boolean isTimesheetEditable() {

@@ -31,12 +31,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ObjectStreamClass;
+import java.util.Date;
 import java.util.EnumSet;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.microproject.configuration.Configuration;
 import com.microproject.model.assignment.timesheet.AssignmentWorkflowState;
 import com.microproject.model.assignment.timesheet.TimesheetStatus;
+import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.task.NormalTask;
+import com.microproject.model.task.Project;
+import com.microproject.undo.DataFactoryUndoController;
 
 class AssignmentTimesheetStateTest {
 	@Test
@@ -122,6 +129,27 @@ class AssignmentTimesheetStateTest {
 		assertEquals(TimesheetStatus.Kind.ENTERED, original.statusKind());
 		assertEquals(0L, original.lastUpdate());
 		assertEquals(TimesheetStatus.Kind.INTEGRATED, copy.statusKind());
+	}
+
+	@Test
+	void timesheetDatesAreEmptyUntilTheTimesheetHasThem() {
+		var undo = new DataFactoryUndoController();
+		var pool = ResourcePool.createRourcePool("timesheet dates", undo);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		NormalTask task = project.createScriptedTask();
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, pool.createScriptedResource(), 1D, 0L, project);
+
+		assertNull(assignment.getCachedStart());
+		assertEquals(0L, assignment.getTimesheetStart());
+		assertEquals(0L, assignment.getTimesheetFinish());
+		for (String id : List.of("Field.timesheetStart", "Field.timesheetFinish"))
+			assertEquals("", Configuration.getFieldFromId(id).getText(assignment, null), id);
+
+		assignment.setCachedStart(new Date(1_000L));
+		assignment.setCachedEnd(new Date(2_000L));
+		assertEquals(1_000L, assignment.getTimesheetStart());
+		assertEquals(2_000L, assignment.getTimesheetFinish());
 	}
 
 	@Test
