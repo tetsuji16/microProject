@@ -353,10 +353,12 @@ public class ComponentFactory {
 	 * explicit reset discards the typed-input intent, not retyping the same text. */
 	private static void trackFormattedReset(JTextComponent text) {
 		if (!(text instanceof JFormattedTextField)) return;
-		Object resetKey = text.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0));
-		if (resetKey == null) return;
+		// Decorate the formatter's existing action, not any keyboard binding.
+		// The field/UI delegate retains ownership of its input map and AbstractDialog
+		// retains ownership of generic dialog Escape/F1.
+		String resetKey = "reset-field-edit";
 		javax.swing.Action reset = text.getActionMap().get(resetKey);
-		if (reset == null || !"reset-field-edit".equals(resetKey)) return;
+		if (reset == null) return;
 		text.getActionMap().put(resetKey, new javax.swing.AbstractAction() {
 			@Override public boolean isEnabled() { return reset.isEnabled(); }
 			@Override public void actionPerformed(java.awt.event.ActionEvent event) {

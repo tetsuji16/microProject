@@ -36,7 +36,16 @@ class FieldVerifierTest {
 			var input = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
 			var verifier = new FieldVerifier(field, emptyRef(), 1D / 3);
 			input.setInputVerifier(verifier);
+			var inputMap = input.getInputMap();
+			var stroke = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0);
+			Object originalResetKey = inputMap.get(stroke);
+			var originalAction = input.getActionMap().get(originalResetKey);
+			var originalKeys = java.util.Set.of(inputMap.allKeys());
 			ComponentFactory.installTextStateTracker(input);
+			assertSame(inputMap, input.getInputMap());
+			assertSame(originalResetKey, inputMap.get(stroke));
+			org.junit.jupiter.api.Assertions.assertEquals(originalKeys, java.util.Set.of(inputMap.allKeys()));
+			org.junit.jupiter.api.Assertions.assertNotSame(originalAction, input.getActionMap().get(originalResetKey));
 			String original = input.getText();
 			org.junit.jupiter.api.Assertions.assertEquals("33%", original);
 			typeText(input, verifier, "5%");
@@ -55,6 +64,20 @@ class FieldVerifierTest {
 			org.junit.jupiter.api.Assertions.assertFalse(verifier.hasUnappliedText(input));
 			org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(input));
 			org.junit.jupiter.api.Assertions.assertEquals(1D / 3, verifier.getValue());
+		});
+	}
+
+	@Test
+	void trackingDoesNotInstallAResetActionOrAKeyBindingWhenNoneExists() throws Exception {
+		javax.swing.SwingUtilities.invokeAndWait(() -> {
+			var field = new javax.swing.JFormattedTextField();
+			field.setActionMap(new javax.swing.ActionMap());
+			var inputMap = field.getInputMap();
+			var originalKeys = java.util.Set.of(inputMap.allKeys());
+			ComponentFactory.installTextStateTracker(field);
+			assertSame(inputMap, field.getInputMap());
+			org.junit.jupiter.api.Assertions.assertEquals(originalKeys, java.util.Set.of(inputMap.allKeys()));
+			org.junit.jupiter.api.Assertions.assertNull(field.getActionMap().get("reset-field-edit"));
 		});
 	}
 
