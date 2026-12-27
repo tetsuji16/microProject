@@ -306,7 +306,9 @@ public class FieldConverter  {
 					return YearlessDateInputParser.parse(dateText, EditOption.getInstance().getDateFormat(), null);
 				} catch (ParseException e) {
 					try { // a two-digit year such as 06/3/12, which the invalid-date message cites
-						return DateTime.utcShortDateFormatInstance().parse(FullWidthInput.normalize(dateText).trim());
+						// Strict: a lenient re-read turns text of another locale's order into an unrelated day (#3538).
+						return YearlessDateInputParser.parseStrict(DateTime.utcShortDateFormatInstance(),
+								FullWidthInput.normalize(dateText).trim());
 					} catch (ParseException e1) {
 						throw new ConversionException(Messages.getString("Message.invalidDate"));
 					}
