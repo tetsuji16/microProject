@@ -254,9 +254,18 @@ class InformationPaneGuiAcceptanceTest {
 			assertWholeCaptions(frame);
 			var viewport = (JViewport) onEdt(() -> SwingUtilities.getAncestorOfClass(JViewport.class, input));
 			assertEquals(inspector, onEdt(host::getDividerLocation), "opening the pane must not move the inspector");
+
+			// In a wide window the user can give the pane more than half of the room; it comes back with that width.
+			onEdt(() -> {
+				window.window().setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+				return null;
+			});
+			var split = (JSplitPane) onEdt(() -> frame.getMainView().getParent());
+			settled(() -> onScreen(split, new Rectangle(split.getSize())), "the wide window did not settle");
 			int first = onEdt(viewport::getWidth);
-			dragDivider(robot, (JSplitPane) onEdt(() -> frame.getMainView().getParent()), -40);
+			dragDivider(robot, split, -(onEdt(split::getWidth) / 2 + 20 - first));
 			GuiAcceptanceSupport.await(() -> onEdt(viewport::getWidth) > first, "dragging must widen the pane");
+			assertTrue(onEdt(() -> viewport.getWidth() * 2 > split.getWidth()));
 			int width = onEdt(viewport::getWidth);
 			click(robot, scrollTo(robot, viewport, button(frame, "close")));
 			GuiAcceptanceSupport.await(() -> onEdt(() -> !input.isShowing()), "Close must hide the pane");
