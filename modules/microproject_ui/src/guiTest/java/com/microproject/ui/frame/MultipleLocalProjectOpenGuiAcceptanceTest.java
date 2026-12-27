@@ -486,7 +486,7 @@ class MultipleLocalProjectOpenGuiAcceptanceTest {
 				});
 				timer.start();
 				try {
-					var action = manager.new InsertProjectAction();
+					var action = new LinkedProjectCommandActions(manager).new InsertProjectAction();
 					var event = new java.awt.event.ActionEvent(secondaryOwner, java.awt.event.ActionEvent.ACTION_PERFORMED, "insertProject");
 					action.actionPerformed(event);
 					assertEquals(secondaryOwner, pickedOwner.get());

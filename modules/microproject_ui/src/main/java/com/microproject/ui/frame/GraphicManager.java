@@ -45,7 +45,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import javax.swing.AbstractButton;
 import javax.swing.Action;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
@@ -53,7 +52,6 @@ import javax.swing.InputMap;
 import javax.swing.JComboBox;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -62,25 +60,19 @@ import javax.swing.LookAndFeel;
 import javax.swing.RootPaneContainer;
 import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
 import com.microproject.ui.shell.MicroProjectShell;
 import com.microproject.configuration.Configuration;
-import com.microproject.configuration.FieldDictionary;
 import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.application.ProjectArtifactLifecycleCoordinator;
 import com.microproject.application.RecentProjectStore;
 import com.microproject.collaboration.CollaborationUserIdentity;
 import com.microproject.collaboration.ProjectMergeService;
-import com.microproject.util.ClassLoaderUtils;
-import com.microproject.ui.dialog.AbstractDialog;
 import com.microproject.ui.dialog.AssignmentInformationDialog;
 import com.microproject.ui.dialog.ResourceSortOrderPanel;
-import com.microproject.ui.dialog.PreferencesDialogBox;
 import com.microproject.ui.dialog.SheetTextStylesDialog;
-import com.microproject.ui.dialog.assignment.TimesheetDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.document.ObjectEvent;
 import com.microproject.field.Field;
@@ -99,7 +91,6 @@ import com.microproject.ui.menu.MenuActionsMap;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.menu.ProjectMenuActionMap;
 import com.microproject.model.assignment.Assignment;
-import com.microproject.ui.view.IconManager;
 import com.microproject.ui.frame.workspace.DefaultFrameManager;
 import com.microproject.ui.frame.workspace.FrameHolder;
 import com.microproject.ui.frame.workspace.FrameManager;
@@ -118,22 +109,17 @@ import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.PertView;
 import com.microproject.ui.view.views.BaseView;
 import com.microproject.ui.privacy.PrivacyDisplayMode;
-import com.microproject.ui.view.views.ProjectsDialog;
 import com.microproject.ui.view.views.ResourceView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.ui.view.views.Searchable;
 import com.microproject.model.resource.Resource;
-import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProgressLineSettings;
 import com.microproject.model.task.ProjectFactory;
 import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.ui.view.gantt.Gantt;
-import com.microproject.preference.ConfigurationFile;
 import com.microproject.preference.GlobalPreferences;
-import com.microproject.ui.print.GraphPageable;
-import com.microproject.ui.print.PrintDocumentFactory;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
@@ -142,19 +128,16 @@ import com.microproject.ui.toolbar.TransformComboBoxModel;
 import com.microproject.undo.CommandInfo;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Alert;
-import com.microproject.util.BrowserControl;
 import com.microproject.util.Environment;
 import com.microproject.util.FailureDetail;
 import com.microproject.util.OpenProjectFileIdentity;
 import com.microproject.ui.util.FlatUiSupport;
 import com.microproject.ui.util.FlatLafSupport;
 import com.microproject.ui.util.PopupDialogSupport;
-import com.microproject.ui.util.UiLinkTargets;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
 import com.microproject.ribbon.RibbonCommandResult;
 import com.microproject.ribbon.CommandId;
-
 
 
 /**
@@ -171,7 +154,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	final NewDocumentCommands newDocument = new NewDocumentCommands(this);
 	final DocumentCloseCommands documentClose = new DocumentCloseCommands(this);
 	final CollaborationCoordinator collaboration = new CollaborationCoordinator(this);
-	private final WelcomeDialogCoordinator welcomeDialog = new WelcomeDialogCoordinator(this);
+	final WelcomeDialogCoordinator welcomeDialog = new WelcomeDialogCoordinator(this);
 	private final RibbonStateSynchronizer ribbonState = new RibbonStateSynchronizer(this);
 	final ViewTransformCommands viewTransforms = new ViewTransformCommands(this);
 
@@ -250,7 +233,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			SessionFactory.getInstance().setJobQueue(getJobQueue());
 
 	}
-
 
 
 	public static LinkedList<GraphicManager> getGraphicManagers() {
@@ -394,7 +376,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			});
 		return lafManager;
 	}
-
 
 
 	private String fileName = "../microproject_exchange/testdata/New Product.mpp"; //$NON-NLS-1$
@@ -686,21 +667,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return true;
 	}
 
-	private boolean doingOpenDialog = false;
-	private void doInsertProjectDialog() {
-		if (doingOpenDialog) return;
-		DocumentFrame frame = getCurrentFrame();
-		Project project = frame == null ? null : frame.getProject();
-		if (project == null || refuseExternalAttachment(project)) return;
-		doingOpenDialog = true;
-		try {
-			finishAnyOperations();
-			new LinkedSubprojectCommands(this).insertFiles(frame, project);
-		} finally {
-			doingOpenDialog = false;
-		}
-	}
-
 	public void insertSubproject(final Project project, final long subprojectUniqueId,final boolean undo) {
 		new LinkedSubprojectCommands(this).insert(project, subprojectUniqueId, undo, false, null);
 	}
@@ -710,7 +676,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (frame != null) setCurrentFrame(frame, false);
 	}
 
-	private void doProjectInformationDialog() {
+	void doProjectInformationDialog() {
 		if (!isDocumentActive())
 			return;
 		DocumentFrame frame = getCurrentFrame();
@@ -735,7 +701,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** Execution-only wrapper; enablement calls the pure snapshot directly. */
-	private InformationTarget resolveInformationTarget(boolean allowProject,
+	InformationTarget resolveInformationTarget(boolean allowProject,
 			boolean allowTask, boolean allowResource) {
 		InformationSelection selection = informationSelectionSnapshot();
 		if (selection.kind() == InformationSelectionKind.MULTIPLE)
@@ -760,7 +726,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	/** Canonical Information command: target snapshot, edit teardown, route, view. */
-	private void executeInformation(InformationTarget target, boolean notes) {
+	void executeInformation(InformationTarget target, boolean notes) {
 		if (target == null)
 			return;
 		finishAnyOperations();
@@ -824,42 +790,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return showTaskInformationDialog(task, notes, resourcesTab);
 	}
 
-	private void showTaskInformationForSelection(Action action, boolean notes) {
-		traceUi("task-information.command received notes=" + notes);
-		InformationTarget target = resolveInformationTarget(false, true, false);
-		if (target == null) {
-			publishTaskCommandOutcome(action,
-				RibbonCommandResult.rejected("RibbonTaskInformation", "no-selection")
-					.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-			return;
-		}
-		finishAnyOperations();
-		if (!beforeTaskInformationRoute(target.task(), notes, target.assignmentResourcesTab())) {
-			publishTaskCommandOutcome(action, new RibbonCommandResult("RibbonTaskInformation",
-				RibbonCommandResult.Status.REJECTED, "route-rejected", List.of(target.task().getUniqueId()),
-				List.of(), ""));
-			return;
-		}
-		List<Long> selectedTaskIds = List.of(target.task().getUniqueId());
-		try {
-			boolean visible = presentTaskInformationDialog(target.task(), notes, target.assignmentResourcesTab());
-			RibbonCommandResult outcome = visible
-				? new RibbonCommandResult("RibbonTaskInformation", RibbonCommandResult.Status.DISPATCHED,
-					"", selectedTaskIds, List.of(), "")
-				: new RibbonCommandResult("RibbonTaskInformation", RibbonCommandResult.Status.FAILED,
-					"dialog-not-visible", selectedTaskIds, List.of(), "");
-			publishTaskCommandOutcome(action, outcome);
-		} catch (RuntimeException | Error failure) {
-			publishTaskCommandOutcome(action, RibbonCommandResult.failed("RibbonTaskInformation", failure)
-				.withSelectedTaskIds(selectedTaskIds));
-			throw failure;
-		}
-	}
-
-	private void showResourceInformationForSelection(boolean notes) {
-		executeInformation(resolveInformationTarget(false, false, true), notes);
-	}
-
 	protected boolean beforeActionRoute(String actionId) {
 		return false;
 	}
@@ -881,7 +811,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return result;
 	}
 
-	private List<Long> selectedTaskIdsForActiveFrame() {
+	List<Long> selectedTaskIdsForActiveFrame() {
 		DocumentFrame frame = getCurrentFrame();
 		return frame == null ? List.of() : frame.getSelectedTaskIds();
 	}
@@ -1056,37 +986,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			menuManager = MenuManager.getInstance(this);
 		actionsMap = new MenuActionsMap(menuManager);
 		menuManager.setRibbonDropDownSource(new RibbonDropDownLists(this));
-		actionsMap.addHandler(ACTION_NEW_PROJECT, new NewProjectAction());
-		actionsMap.addHandler(ACTION_NEW_MASTER_PROJECT, new NewMasterProjectAction());
-		actionsMap.addHandler(ACTION_OPEN_PROJECT, new OpenProjectAction());
-		actionsMap.addHandler(ACTION_RECENT_PROJECTS, new RecentProjectsAction());
-		actionsMap.addHandler(ACTION_INSERT_PROJECT, new InsertProjectAction());
-		actionsMap.addHandler(ACTION_REFRESH_SUBPROJECTS, new RefreshSubprojectsAction());
-		actionsMap.addHandler(ACTION_OPEN_SUBPROJECT, new OpenSubprojectAction());
-		actionsMap.addHandler(ACTION_REMOVE_SUBPROJECT, new RemoveSubprojectAction());
-		actionsMap.addHandler(ACTION_EXIT, new ExitAction());
-		actionsMap.addHandler(ACTION_IMPORT_MSPROJECT, new ImportMSProjectAction());
-		actionsMap.addHandler(ACTION_EXPORT_MSPROJECT, new ExportMSProjectAction());
-		actionsMap.addHandler(ACTION_ABOUT_MICROPROJECT, new AboutAction());
-		actionsMap.addHandler(ACTION_MICROPROJECT, new MicroProjectAction());
-		actionsMap.addHandler(ACTION_MICROPROJECT_DOCUMENTATION, new HelpAction());
-		actionsMap.addHandler(ACTION_PROJECT_INFORMATION, new ProjectInformationAction());
-		actionsMap.addHandler(ACTION_DEFINE_CODE, new DefineCodeAction());
-		actionsMap.addHandler(ACTION_PROJECTS_DIALOG, new ProjectsDialogAction());
-		actionsMap.addHandler(ACTION_TEAM_FILTER, new TeamFilterAction());
-		actionsMap.addHandler(ACTION_DOCUMENTS, new DocumentsAction());
-		actionsMap.addHandler(ACTION_INFORMATION, new InformationAction());
-		actionsMap.addHandler("RibbonTaskInformation", new RibbonTaskInformationAction());
-		actionsMap.addHandler("RibbonAssignmentInformation", new RibbonAssignmentInformationAction());
-		actionsMap.addHandler("RibbonTaskInspector", new RibbonTaskInspectorAction());
-		actionsMap.addHandler(ACTION_INSPECT_TASK, new InspectTaskAction());
-		actionsMap.addHandler(ACTION_SHOW_TASK_WARNINGS, new ShowTaskWarningsAction());
-		actionsMap.addHandler(ACTION_SHOW_TASK_SUGGESTIONS, new ShowTaskSuggestionsAction());
-		actionsMap.addHandler(ACTION_SHOW_IGNORED_PROBLEMS, new ShowIgnoredProblemsAction());
-		actionsMap.addHandler("RibbonResourceInformation", new RibbonResourceInformationAction());
-		actionsMap.addHandler(ACTION_NOTES, new NotesAction());
-		actionsMap.addHandler(ACTION_ASSIGN_RESOURCES, new AssignResourcesAction());
-		actionsMap.addHandler(ACTION_TIMESHEET, new TimesheetAction());
 
 		actionsMap.addHandler(ACTION_FIND, new FindAction());
 		actionsMap.addHandler(ACTION_GOTO, new GoToAction());
@@ -1110,34 +1009,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			actionsMap.addHandler(fillAction, new FillAction(fillAction));
 		actionsMap.addHandler(ACTION_SELECT_ALL, new SelectAllAction());
 		actionsMap.addHandler(ACTION_INSERT_RESOURCE, new InsertResourceAction());
-		actionsMap.addHandler(ACTION_SAVE_PROJECT, new SaveProjectAction());
-		actionsMap.addHandler(ACTION_SAVE_PROJECT_AS, new SaveProjectAsAction());
-		actionsMap.addHandler(ACTION_SAVE_MPO_AS, new SaveMpoAsAction());
-		actionsMap.addHandler(ACTION_PRINT, new PrintAction());
-		actionsMap.addHandler(ACTION_PRINT_PREVIEW, new PrintPreviewAction());
-		actionsMap.addHandler(ACTION_PDF, new PDFAction());
-		actionsMap.addHandler("RibbonReportGanttOutput", new ReportGanttOutputAction());
-		actionsMap.addHandler(ACTION_CLOSE_PROJECT, new CloseProjectAction());
 		actionsMap.addHandler(ACTION_UNDO, new UndoAction());
 		actionsMap.addHandler(ACTION_REDO, new RedoAction());
-		actionsMap.addHandler(ACTION_CHANGE_WORKING_TIME, new ChangeWorkingTimeAction());
+		new FileCommandActions(this).register();
+		new ApplicationCommandActions(this).register();
+		new ProjectCommandActions(this).register();
+		new LinkedProjectCommandActions(this).register();
+		new CriticalChainCommandActions(this).register();
+		new InformationCommandActions(this).register();
 		new TaskCommandActions(this).register();
-		actionsMap.addHandler(ACTION_USE_RESOURCE_POOL, new UseResourcePoolAction());
-		actionsMap.addHandler(ACTION_CREATE_RESOURCE_POOL, new CreateResourcePoolAction());
-		actionsMap.addHandler(ACTION_REFRESH_RESOURCE_POOL, new RefreshResourcePoolAction());
-		actionsMap.addHandler(ACTION_CCPM_SETTINGS, new CCPMSettingsAction());
-		actionsMap.addHandler(ACTION_CCPM_CLEAR, new CCPMClearAction());
-		actionsMap.addHandler(ACTION_CCPM_BUFFER_STATUS, new CCPMBufferStatusAction());
-		actionsMap.addHandler(ACTION_CCPM_NETWORK, new CCPMNetworkAction());
-		actionsMap.addHandler(ACTION_TOGGLE_CRITICAL_CHAIN, new ToggleCriticalChainAction());
 		actionsMap.addHandler(ACTION_DELEGATE_TASKS, new DelegateTasksAction());
 		actionsMap.addHandler(ACTION_TIMELINE, new TimelineAction());
 		actionsMap.addHandler(ACTION_CALENDAR_VIEW, new ViewAction(ACTION_CALENDAR_VIEW));
 		actionsMap.addHandler(ACTION_CUSTOM_REPORT, new CustomReportAction());
-		actionsMap.addHandler(ACTION_UPDATE_TASKS, new UpdateTasksAction());
-		actionsMap.addHandler(ACTION_UPDATE_PROJECT, new UpdateProjectAction());
-		actionsMap.addHandler(ACTION_MOVE_PROJECT, new MoveProjectAction());
-		actionsMap.addHandler(ACTION_RECALCULATE, new RecalculateAction());
 		// Keep the legacy action id as a compatibility alias, but expose only the
 		// canonical Bar Styles command in the current ribbon/menu definition.
 		BarStylesAction barStylesAction = new BarStylesAction();
@@ -1185,12 +1069,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_CHOOSE_SORT, sortTransform);
 		actionsMap.addHandler(ACTION_GROUP, groupTransform);
 		actionsMap.addHandler(ACTION_CHOOSE_GROUP, groupTransform);
-		actionsMap.addHandler(ACTION_CALENDAR_OPTIONS, new CalendarOptionsAction());
 		actionsMap.addHandler(ACTION_CALENDAR_VIEW_SETTINGS, new CalendarViewSettingsAction());
-		actionsMap.addHandler("GeneralOptions", new GeneralOptionsAction());
-		actionsMap.addHandler(ACTION_SAVE_BASELINE, new SaveBaselineAction());
-		actionsMap.addHandler(ACTION_CLEAR_BASELINE, new ClearBaselineAction());
-		actionsMap.addHandler(ACTION_LOCALE, new LocaleAction());
 		actionsMap.addHandler(ACTION_LINK, new LinkAction());
 		actionsMap.addHandler(ACTION_UNLINK, new UnlinkAction());
 		actionsMap.addHandler(ACTION_ZOOM_IN, new ZoomInAction());
@@ -1281,221 +1160,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_RECENT_REPORTS, new RecentReportsAction());
 
 
-		actionsMap.addHandler(ACTION_PALETTE, new PaletteAction());
-		actionsMap.addHandler(ACTION_LOOK_AND_FEEL, new LookAndFeelAction());
-		actionsMap.addHandler(ACTION_FULL_SCREEN, new FullScreenAction());
-		actionsMap.addHandler(ACTION_REFRESH, new RefreshAction());
-
-
-	}
-
-	public class NewProjectAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("newProject", () -> {
-				DocumentFrame current = getCurrentFrame();
-				Project project = current == null ? null : current.getProject();
-				if (!prepareDocumentSwitch(null)) return;
-				finishDrawingTexts();
-				if (project != null && project.needsSaving()) {
-					int choice = PopupDialogSupport.showConfirmDialog(getFrame(),
-						Messages.getString("Message.unsavedProject"),
-						Messages.getString("ProjectDialog.NewProject"),
-						JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-					if (choice == JOptionPane.CANCEL_OPTION || choice == JOptionPane.CLOSED_OPTION) return;
-					if (choice == JOptionPane.YES_OPTION) {
-						documentSave.saveThen(GraphicManager.this::doNewProjectDialog);
-						return;
-					}
-				}
-				doNewProjectDialog();
-			});
-		}
-		protected boolean allowed(boolean enable){
-			DocumentFrame dframe = getCurrentFrame();
-			return dframe == null || !dframe.isEditingResourcePool();
-		}
-	}
-
-	/** Explicit MSP-style entry point for creating a master project. */
-	public class NewMasterProjectAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("newMasterProject", GraphicManager.this::doNewMasterProjectDialog);
-		}
-		protected boolean allowed(boolean enable) {
-			DocumentFrame dframe = getCurrentFrame();
-			return dframe == null || !dframe.isEditingResourcePool();
-		}
-	}
-
-	public class OpenProjectAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("openProject", () -> {
-				openLocalProject();
-			});
-		}
-		protected boolean allowed(boolean enable){
-			DocumentFrame dframe = getCurrentFrame();
-			return dframe == null || !dframe.isEditingResourcePool();
-		}
-		protected boolean needsDocument() {
-			return  !allowed(true); // force it to be called iff the resource pool is open
-		}
-
-
-	}
-
-	public class RecentProjectsAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			String requested = arg0 == null ? null : arg0.getActionCommand();
-			if (isRecentProjectPath(requested)) {
-				executeExternalRibbonCommand("openProject", () -> openRecentProject(requested));
-			} else {
-				executeExternalRibbonCommand("openProject", welcomeDialog::showRecentProjects);
-			}
-		}
-		/** A Backstage row passes the project path as the command value; a normal click does not. */
-		private boolean isRecentProjectPath(String value) {
-			if (value == null || value.isBlank()) return false;
-			try {
-				return java.nio.file.Path.of(value).isAbsolute();
-			} catch (RuntimeException invalidPath) {
-				return false;
-			}
-		}
-		protected boolean allowed(boolean enable){
-			DocumentFrame dframe = getCurrentFrame();
-			return dframe == null || !dframe.isEditingResourcePool();
-		}
-		protected boolean needsDocument() {
-			return !allowed(true);
-		}
-	}
-
-	public class InsertProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("insertProject", GraphicManager.this::doInsertProjectDialog);
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	public class ExitAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-		    closeApplication();
-		}
-	}
-
-	public class ImportMSProjectAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("openProject", GraphicManager.this::openLocalProject);		}
-	}
-
-	public class ExportMSProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("saveAsProject", () -> saveLocalProject(true));		}
-	}
-
-	public class AboutAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("about", GraphicManager.this::showAboutDialog);		}
-	}
-
-	public class MicroProjectAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("microProject",
-				() -> BrowserControl.displayURL(UiLinkTargets.PROJECT_HOME));
-		}
-	}
-
-	public class HelpAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("help", GraphicManager.this::showHelpDialog);		}
-	}
-
-	public class ProjectInformationAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			finishAnyOperations();
-			doProjectInformationDialog();
-		}
-	}
-
-	public class ProjectsDialogAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeProjectsDialogRoute(getCurrentFrame().getProject())) return;
-			ProjectsDialog.show(GraphicManager.this);
-		}
-	}
-
-	public class TeamFilterAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			GlobalPreferences preferences=getPreferences();
-			boolean teamOnly=!preferences.isShowProjectResourcesOnly();
-			preferences.setShowProjectResourcesOnly(teamOnly);
-			List<AbstractButton> buttons = getMenuManager().getToolBarFactory().getButtonsFromId("TeamFilter"); //$NON-NLS-1$
-			if (buttons!=null){
-				for (AbstractButton button : buttons) {
-					button.setIcon(IconManager.getIcon(teamOnly?"menu24.showTeamResources":"menu24.showAllResources")); //$NON-NLS-1$ //$NON-NLS-2$
-				}
-			}
-			menuManager.setActionSelected(ACTION_TEAM_FILTER,teamOnly);
-
-
-		}
-	}
-	public class DocumentsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive())
-				return;
-			invokeFieldAction(ACTION_DOCUMENTS,getCurrentFrame().getProject());
-		}
-	}
-
-	private void invokeFieldAction(String action, Object obj) {
-		Field f = FieldDictionary.getInstance().getActionField(ACTION_DOCUMENTS);
-		if (f != null)
-			f.invokeAction(obj);
-
-	}
-	public class CalendarOptionsAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeCalendarOptionsRoute()) return;
-			doCalendarOptionsDialog();
-		}
 	}
 
 	/** Opens the calendar view settings dialog; the Task Views group dialog launcher runs it. */
@@ -1513,73 +1177,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return nodes == null || nodes.isEmpty();
 	}
 
-	public class GeneralOptionsAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			// The Quick Access Toolbar menu asks for its own category through the action command.
-			showPreferences(arg0 != null && PreferencesDialogBox.CATEGORY_QUICK_ACCESS.equals(arg0.getActionCommand())
-				? PreferencesDialogBox.CATEGORY_QUICK_ACCESS : PreferencesDialogBox.CATEGORY_GENERAL);
-		}
-	}
-
-
-	public class InformationAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			doInformationDialog(false);
-		}
-	}
-	public class RibbonTaskInformationAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			traceUi("task-information.ribbon actionPerformed source=" + describeUiObject(arg0.getSource()));
-			setMeAsLastGraphicManager();
-			showTaskInformationForSelection(this, false);
-		}
-	}
-	public class RibbonAssignmentInformationAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			InformationSelection selection = informationSelectionSnapshot();
-			String rejection = frame == null ? "no-active-document"
-				: !(frame.getActiveTopView() instanceof UsageDetailView) ? "wrong-view"
-				: selection.kind() != InformationSelectionKind.ASSIGNMENT ? "no-assignment-selection"
-				: !isDocumentWritable() ? "read-only" : null;
-			if (rejection != null) {
-				traceUi("assignment-information rejected reason=" + rejection + " selection=" + selection.kind()
-					+ " activeView=" + (frame == null ? "" : frame.getTopViewId()));
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected("RibbonAssignmentInformation", rejection));
-				return;
-			}
-			String stage = "finish-operations";
-			try {
-				finishAnyOperations();
-				stage = "dialog-presentation";
-				traceUi("assignment-information presenting selection=" + selection.kind()
-					+ " activeView=" + frame.getTopViewId() + " editable=" + isDocumentWritable());
-				boolean visible = presentAssignmentInformationDialog(selection.assignment());
-				RibbonCommandResult result = visible
-					? new RibbonCommandResult("RibbonAssignmentInformation", RibbonCommandResult.Status.DISPATCHED,
-						"", List.of(), List.of(), frame.getTopViewId())
-					: new RibbonCommandResult("RibbonAssignmentInformation", RibbonCommandResult.Status.FAILED,
-						"dialog-not-visible", List.of(), List.of(), frame.getTopViewId());
-				publishTaskCommandOutcome(this, result);
-			} catch (RuntimeException | Error failure) {
-				StackTraceElement origin = failure.getStackTrace().length == 0 ? null : failure.getStackTrace()[0];
-				String reason = stage + ":" + failure.getClass().getSimpleName()
-					+ ":" + Objects.toString(failure.getMessage(), "")
-					+ (origin == null ? "" : " @ " + origin);
-				publishTaskCommandOutcome(this, new RibbonCommandResult("RibbonAssignmentInformation",
-					RibbonCommandResult.Status.FAILED, reason, List.of(), List.of(), frame.getTopViewId()));
-				throw failure;
-			}
-		}
-	}
-
 	/** Presents the assignment dialog and reports whether it actually opened. */
 	protected boolean presentAssignmentInformationDialog(Assignment assignment) {
 		AtomicBoolean opened = new AtomicBoolean();
@@ -1589,50 +1186,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		});
 		dialog.doModal();
 		return dialog.isShowing() || opened.get();
-	}
-	public class RibbonTaskInspectorAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			if (frame != null) frame.toggleTaskInspector();
-		}
-	}
-	public class InspectTaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			if (frame != null) frame.inspectTask();
-		}
-	}
-	public class ShowTaskWarningsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_SHOW_TASK_WARNINGS)) return;
-			GlobalPreferences prefs = getPreferences();
-			prefs.setShowTaskWarnings(!prefs.isShowTaskWarnings());
-			syncTaskDiagnosticToggles();
-		}
-	}
-	public class ShowTaskSuggestionsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_SHOW_TASK_SUGGESTIONS)) return;
-			GlobalPreferences prefs = getPreferences();
-			prefs.setShowTaskSuggestions(!prefs.isShowTaskSuggestions());
-			syncTaskDiagnosticToggles();
-		}
-	}
-	public class ShowIgnoredProblemsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			if (frame != null) frame.showIgnoredDiagnostics();
-		}
 	}
 
 	/** Task context menu: opens the Task Inspector on the clicked task. */
@@ -1668,38 +1221,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		List<Node> selected = frame.getSelectedTaskNodes(true, false);
 		Action action = getMenuManager().getActionFromId(ACTION_TASK_MODE_AUTOMATIC);
 		return selected.size() == 1 && selected.get(0).getImpl() == task && action != null && action.isEnabled();
-	}
-	public class RibbonResourceInformationAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			showResourceInformationForSelection(false);
-		}
-	}
-	public class NotesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			doInformationDialog(true);
-		}
-	}
-
-	public class AssignResourcesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeAssignResourcesRoute(getCurrentFrame())) return;
-			showAssignmentDialog(getCurrentFrame());
-		}
-	}
-
-	public class TimesheetAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeTimesheetRoute(getCurrentFrame())) return;
-			showTimesheetDialog(getCurrentFrame());
-		}
 	}
 
 	// Document actions
@@ -1747,15 +1268,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	public class RecalculateAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				recalculateProject(getCurrentFrame().getProject());
-		}
-	}
-
 	void recalculateProject(Project project) {
 		if (project != null)
 			project.recalculate();
@@ -1773,128 +1285,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		protected boolean allowed(boolean enable) {
 			if (enable==false) return true;
 			return isDocumentWritable();
-		}
-	}
-
-	public class SaveProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-				executeExternalRibbonCommand("saveProject", () -> saveLocalProject(false));
-
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			NamedFrame frame=getCurrentFrame();
-			if (frame==null) return false;
-			Project project=getCurrentFrame().getProject();
-			if (project==null) return false;
-			return true;
-		}
-	}
-
-	public class SaveProjectAsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-				Path folder = saveAsFolderFromCommand(arg0 == null ? null : arg0.getActionCommand());
-				executeExternalRibbonCommand("saveAsProject", () -> saveLocalProject(true, folder));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			NamedFrame frame=getCurrentFrame();
-			if (frame==null) return false;
-			Project project=getCurrentFrame().getProject();
-			if (project==null) return false;
-			return (project.isSavable());
-		}
-	}
-
-	public class PrintAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("print", () -> {
-				if (isDocumentActive()) print();
-			});
-		}
-	}
-	public class PrintPreviewAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("printPreview", () -> {
-				if (isDocumentActive()) {
-					Component c = (Component)arg0.getSource();
-					Cursor cur = c.getCursor();
-					c.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-					printPreview();
-					c.setCursor(cur);
-				}
-			});
-		}
-	}
-	private record ReportGanttPrinters(javax.print.PrintService[] services, javax.print.PrintService defaultService) { }
-
-	public class ReportGanttOutputAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private long request;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame target = getCurrentFrame();
-			if (target == null || !target.isActive() || target.getProject() == null) return;
-			Project project = target.getProject();
-			var view = target.getActiveTopView();
-			long currentRequest = ++request;
-			new javax.swing.SwingWorker<ReportGanttPrinters, Void>() {
-				@Override protected ReportGanttPrinters doInBackground() {
-					return new ReportGanttPrinters(
-						com.microproject.ui.print.PrintDocument.lookupRealPrintServices(),
-						com.microproject.ui.print.PrintDocument.lookupDefaultRealPrintService());
-				}
-				@Override protected void done() {
-					if (request != currentRequest || GraphicManager.getInstance() != GraphicManager.this
-							|| getCurrentFrame() != target || !target.isActive() || target.getProject() != project
-							|| target.getActiveTopView() != view || !getContainer().isShowing()) return;
-					ReportGanttPrinters printers;
-					try {
-						printers = get();
-					} catch (InterruptedException interrupted) {
-						Thread.currentThread().interrupt();
-						return;
-					} catch (java.util.concurrent.ExecutionException failure) {
-						printers = new ReportGanttPrinters(new javax.print.PrintService[0], null);
-					}
-					GraphPageable document = PrintDocumentFactory.getInstance()
-						.createGanttPreview(target, printers.services(), printers.defaultService());
-					if (document != null) document.preview();
-				}
-			}.execute();
-		}
-	}
-	public class PDFAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("pdf", () -> {
-				if (isDocumentActive()) {
-					Component c = (Component)arg0.getSource();
-					Cursor cur = c.getCursor();
-					c.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-					savePDF();
-					c.setCursor(cur);
-				}
-			});
-		}
-	}
-
-	public class CloseProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("closeProject", () -> {
-				if (isDocumentActive()) closeProject(getCurrentFrame().getProject());
-			});
 		}
 	}
 
@@ -1939,18 +1329,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		addHistory("doUndoRedo",args);
 		return DependencyHistoryFeedback.replay(undoController, isUndo, () -> frame.doUndoRedo(isUndo),
 			frame.statusBar.historyFeedbackLabel()) != DependencyHistoryFeedback.Result.REFUSED;
-	}
-
-	public class ChangeWorkingTimeAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			JDialog dlg = AbstractDialog.containedInDialog(arg0.getSource());
-			boolean restrict = dlg != null;
-			if (!beforeChangeWorkingTimeRoute(getCurrentFrame().getProject(), restrict)) return;
-			if (isDocumentActive())
-				getCurrentFrame().doChangeWorkingTimeDialog(restrict);
-		}
 	}
 
 	/** Typed view-to-context contract; unsupported contexts remain absent rather than fake-enabled. */
@@ -2007,133 +1385,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return null;
 		return frame.getActiveResourceGraphView();
 	}
-
-	/** Project-level entry point; the dialog owns preview, apply, and cancel semantics. */
-	public class CCPMSettingsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) getCurrentFrame().doCriticalChainDialog();
-		}
-	}
-
-	public class CCPMClearAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive() || !isDocumentWritable()) return;
-			finishAnyOperations();
-			if (!GraphicsEnvironment.isHeadless()
-				&& !com.microproject.ui.dialog.ResourceLevelingDialogBox.confirmClear(getFrame())) return;
-			Project project = getCurrentFrame().getProject();
-			new com.microproject.schedule.ccpm.CriticalChainService().clear(project);
-			getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN, false);
-			getCurrentFrame().repaint();
-			setButtonState(null, project);
-		}
-	}
-
-	public class CCPMBufferStatusAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) {
-				rememberReport(ACTION_CCPM_BUFFER_STATUS);
-				com.microproject.ui.dialog.CriticalChainStatusDialogBox.show(
-					getFrame(), getCurrentFrame().getProject(), com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface.BUFFER_STATUS);
-			}
-		}
-	}
-
-	public class CCPMNetworkAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) getCurrentFrame().activateView(ACTION_CCPM_NETWORK);
-		}
-	}
-
-	public class ToggleCriticalChainAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) return;
-			Project project = getCurrentFrame().getProject();
-			com.microproject.schedule.ccpm.CriticalChainService service = new com.microproject.schedule.ccpm.CriticalChainService();
-			if (service.findSettings(project) == null || service.findBaseline(project) == null) return;
-			boolean visible = com.microproject.ui.view.gantt.CriticalChainDisplayState.toggle(project);
-			getMenuManager().setActionSelected(ACTION_TOGGLE_CRITICAL_CHAIN, visible);
-			getCurrentFrame().repaint();
-		}
-	}
 	public class DelegateTasksAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			setMeAsLastGraphicManager();
 			if (isDocumentActive())
 				getCurrentFrame().doDelegateTasksDialog();
-		}
-	}
-
-	public class UpdateTasksAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			if (!isDocumentActive() || frame == null) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected("RibbonUpdateTasks", "no-active-document"));
-				return;
-			}
-			if (!beforeUpdateTasksRoute(frame)) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected("RibbonUpdateTasks", "route-rejected"));
-				return;
-			}
-			List<Long> selectedTaskIds = frame.getSelectedTaskIds();
-			publishTaskCommandOutcome(this, RibbonCommandResult.dispatched("RibbonUpdateTasks")
-				.withSelectedTaskIds(selectedTaskIds));
-			try {
-				boolean accepted = frame.doUpdateTasksDialog();
-				RibbonCommandResult outcome = accepted
-					? RibbonCommandResult.dispatched("RibbonUpdateTasks")
-					: new RibbonCommandResult("RibbonUpdateTasks", RibbonCommandResult.Status.NO_CHANGE,
-						"dialog-cancelled");
-				publishTaskCommandOutcome(this, outcome.withSelectedTaskIds(selectedTaskIds));
-			} catch (RuntimeException | Error failure) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.failed("RibbonUpdateTasks", failure)
-					.withSelectedTaskIds(selectedTaskIds));
-				throw failure;
-			}
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-	public class UpdateProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeUpdateProjectRoute(getCurrentFrame())) return;
-			if (isDocumentActive()) {
-				// The confirmation dialog is modal and blocks this action until it
-				// closes. Publish the physical dispatch before entering it so every
-				// route exposes the same observable two-phase command lifecycle.
-				publishTaskCommandOutcome(this, RibbonCommandResult.dispatched(CommandId.UPDATE_PROJECT.actionId()));
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.UPDATE_PROJECT));
-			}
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	public class DefineCodeAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doDefineCodeDialog();
 		}
 	}
 
@@ -2300,33 +1557,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				getCurrentFrame().doRecurringTaskDialog();
 		}
 	}
-	public class SaveBaselineAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeSaveBaselineRoute(getCurrentFrame())) return;
-			if (isDocumentActive())
-				getCurrentFrame().doBaselineDialog(true);
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	public class ClearBaselineAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeClearBaselineRoute(getCurrentFrame())) return;
-			if (isDocumentActive())
-				getCurrentFrame().doBaselineDialog(false);
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
 
 	public class ToggleProgressLineAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
@@ -2363,14 +1593,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			toggleGanttLabel(ACTION_LABEL_TASK_NAME, GanttView.ANNOTATION_FIELD_TASK_NAME);
-		}
-	}
-	
-	public class LocaleAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("locale", GraphicManager.this::showLocaleDialog);
 		}
 	}
 
@@ -2462,20 +1684,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	public class MoveProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeMoveProjectRoute(getCurrentFrame())) return;
-			if (isDocumentActive())
-				getCurrentFrame().doMoveProjectDialog();
-		}
-		protected boolean allowed(boolean enable) {
-			if (!enable) return true;
-			return isDocumentWritable() && getCurrentFrame() != null && getCurrentFrame().getProject().isForward();
-		}
-	}
-
 	public class TogglePrivacyMaskAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
 		@Override
@@ -2504,24 +1712,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (frame.getTimelineView() != null) frame.getTimelineView().repaint();
 			frame.setTabTitle(masked ? "Project (Masked)" : frame.getProject().getName());
 		}
-	}
-
-	private void showLocaleDialog() {
-		showPreferences(PreferencesDialogBox.CATEGORY_LANGUAGE);
-	}
-
-	private void showPreferences(String categoryId) {
-		String previousLocale = ConfigurationFile.getLocaleChoice();
-		PreferencesDialogBox.showDialog(getFrame(), getPreferences(), () -> applyLocaleChange(previousLocale),
-			autoRecoveryManager, categoryId);
-	}
-
-	private void applyLocaleChange(String previousLocale) {
-		if (Objects.equals(previousLocale, ConfigurationFile.getLocaleChoice())) {
-			return;
-		}
-		getPreferences().applyLocalePreferences();
-		restartApplication();
 	}
 
 	public class LinkAction extends MenuActionsMap.DocumentMenuAction {
@@ -3260,23 +2450,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		}
 	}
 
-	/** Saves a master through the portable MPO workflow required by issue #395. */
-	public class SaveMpoAsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			executeExternalRibbonCommand("saveMpoAs", () -> {
-				if (isDocumentActive()) saveMasterAsMpo();
-			});
-		}
-		@Override protected boolean allowed(boolean enable) {
-			if (!enable) return true;
-			DocumentFrame frame = getCurrentFrame();
-			return frame != null && frame.getProject() != null && frame.getProject().isMaster()
-				&& frame.getProject().isSavable();
-		}
-	}
-
 	/** A torn-down frame may be immediately rebuilt for the same still-open model. */
 	void closeProjectArtifactsFromFrameCleanup(Project project) {
 		if (!retainingProjectArtifactsDuringFrameCleanup) closeProjectArtifacts(project);
@@ -3288,127 +2461,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			if (!projectArtifactLifecycleCoordinator.close(LocalSession.MPO_PROJECT_IMPORTER, project))
 				logger.warning("Unable to close MPO project artifacts: no lifecycle provider is registered");
 		});
-	}
-
-	/**
-	 * Makes the active project a sharer of another saved project already open in
-	 * this desktop.  Requiring both documents to be saved prevents a reference
-	 * that cannot be restored after reopening either project.
-	 */
-	public class UseResourcePoolAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive() || !isDocumentWritable()) return;
-			Project sharer = getCurrentFrame().getProject();
-			if (refuseExternalAttachment(sharer)) return;
-			List<Project> candidates = getOpenProjects().stream()
-				.filter(project -> project != sharer && project.getFileName() != null && !project.getFileName().isBlank())
-				.toList();
-			if (candidates.isEmpty()) {
-				Alert.warn(Messages.getString("SharedResourcePool.noSavedPool"));
-				return;
-			}
-			List<PoolChoice> choices = candidates.stream().map(PoolChoice::new).toList();
-			PoolChoice selected = (PoolChoice) JOptionPane.showInputDialog(getFrame(),
-				Messages.getString("SharedResourcePool.choosePool"), Messages.getString("SharedResourcePool.title"),
-				JOptionPane.PLAIN_MESSAGE, null, choices.toArray(), choices.get(0));
-			if (selected == null) return;
-			Project poolProject = selected.project();
-			if (sharer.isDirty() || poolProject.isDirty()) {
-				Alert.warn(Messages.getString("SharedResourcePool.saveBeforeUse"));
-				return;
-			}
-			Object policy = JOptionPane.showInputDialog(getFrame(), Messages.getString("SharedResourcePool.choosePrecedence"),
-				Messages.getString("SharedResourcePool.title"), JOptionPane.PLAIN_MESSAGE, null,
-				new String[] { Messages.getString("SharedResourcePool.poolPrecedence"), Messages.getString("SharedResourcePool.sharerPrecedence") },
-				Messages.getString("SharedResourcePool.poolPrecedence"));
-			if (policy == null || refuseExternalAttachment(sharer)) return;
-			SharedResourcePoolService.ConflictPolicy conflictPolicy = Messages.getString("SharedResourcePool.sharerPrecedence").equals(policy)
-				? SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE : SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE;
-			SharedResourcePoolService.getInstance().share(sharer, poolProject, conflictPolicy);
-			sharer.setDirty(true);
-			getCurrentFrame().repaint();
-		}
-	}
-
-	/** Creates the independent document that will become a saved shared resource pool. */
-	public class CreateResourcePoolAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			newDocument.createResourcePool();
-			Alert.warn(Messages.getString("Message.resourcePoolSaveFirst"));
-		}
-	}
-
-	private record PoolChoice(Project project) {
-		@Override public String toString() {
-			String name = project.getName();
-			return (name == null || name.isBlank() ? "(unnamed resource pool)" : name)
-				+ " — " + new File(project.getFileName()).getName();
-		}
-	}
-
-	/** Resolves a persisted pool link only after both open documents are saved. */
-	public class RefreshResourcePoolAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive() || !isDocumentWritable()) return;
-			Project sharer = getCurrentFrame().getProject();
-			if (sharer.getSharedResourcePoolFile() == null) {
-				Alert.warn(Messages.getString("SharedResourcePool.noReference"));
-				return;
-			}
-			Project poolProject = getOpenProjects().stream().filter(project -> project != sharer)
-				.filter(project -> SharedResourcePoolService.getInstance().isPoolReference(sharer, project)).findFirst().orElse(null);
-			if (poolProject == null) {
-				Alert.warn(Messages.getString("SharedResourcePool.poolNotOpen"));
-				return;
-			}
-			if (sharer.isDirty() || poolProject.isDirty()) {
-				Alert.warn(Messages.getString("SharedResourcePool.saveBeforeRefresh"));
-				return;
-			}
-			SharedResourcePoolService.getInstance().share(sharer, poolProject, sharer.isResourcePoolTakesPrecedence()
-				? SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE : SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE);
-			getCurrentFrame().repaint();
-		}
-	}
-
-	/** Refreshes all links in the active master without changing the active document. */
-	public class RefreshSubprojectsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				refreshLinkedSubprojects();
-		}
-	}
-
-	/** Opens the selected master-project reference as its own document, if needed. */
-	public class OpenSubprojectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			SubProj reference = selectedSubprojectReference();
-			if (reference != null) activateSubproject(reference);
-		}
-	}
-
-	/** Removes only the selected reference; the linked project file is never deleted. */
-	public class RemoveSubprojectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentWritable()) return;
-			SubProj reference = selectedSubprojectReference();
-			if (reference != null) removeLinkedSubproject(reference);
-		}
-		@Override protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
 	}
 
 	SubProj selectedSubprojectReference() {
@@ -3457,7 +2509,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Report action ids opened in this session, most recent first. */
 	final List<String> recentReportActions = new ArrayList<>();
 
-	private void rememberReport(String actionId) {
+	void rememberReport(String actionId) {
 		if (!REPORT_ACTION_IDS.contains(actionId))
 			return;
 		recentReportActions.remove(actionId);
@@ -3563,27 +2615,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (getCurrentFrame()==null||!getCurrentFrame().isActive())
 			return;
 		assignmentDialogCoordinator.show(documentFrame);
-    }
-
-    public void showTimesheetDialog(DocumentFrame documentFrame) {
-		if (documentFrame == null || documentFrame.getProject() == null)
-			return;
-
-		documentFrame.finishAnyOperations();
-		TimesheetDialog dialog = new TimesheetDialog(documentFrame, getSelectedResourcesForTimesheet(documentFrame));
-		dialog.pack();
-		dialog.setLocationRelativeTo(documentFrame);
-		dialog.setVisible(true);
-    }
-
-	private List<Resource> getSelectedResourcesForTimesheet(DocumentFrame documentFrame) {
-		List<Object> selectedImpls = documentFrame.getSelectedImpls(false);
-		ArrayList<Resource> selectedResources = new ArrayList<>(selectedImpls.size());
-		for (Object impl : selectedImpls) {
-			if (impl instanceof Resource)
-				selectedResources.add((Resource) impl);
-		}
-		return selectedResources;
     }
 
 
@@ -3884,29 +2915,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	boolean applyProgressLineSettings(Project project, GanttView ganttView,
 		ProgressLineSettings requested, boolean postUndo) {
 		return new ProgressLineCommands(this).apply(project, ganttView, requested, postUndo);
-	}
-
-
-
-	void print(){
-		GraphPageable document=PrintDocumentFactory.getInstance().createDocument(getCurrentFrame(),true,false);
-		if (document!=null) document.print();
-	}
-
-
-	void printPreview(){
-		GraphPageable document=PrintDocumentFactory.getInstance().createDocument(getCurrentFrame(),false,false);
-		if (document!=null) document.preview();
-	}
-
-	void savePDF() {
-		GraphPageable document=PrintDocumentFactory.getInstance().createDocument(getCurrentFrame(),false,false);
-		try {
-			Class<?> generator=ClassLoaderUtils.forName("com.microproject.ui.export.ImageExport"); //claur
-				generator.getMethod("export", GraphPageable.class, Component.class).invoke(null, document, getContainer());
-		} catch (Exception e) {
-			logger.log(Level.WARNING, "Failed to export PDF", e);
-		}
 	}
 
 
@@ -4270,43 +3278,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getLafManager().setColorTheme(viewName);
 	}
 
-	public class PaletteAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-
-			getLafManager().changePalette();
-
-		}
-		protected boolean allowed(boolean enable){
-			LookAndFeel lookAndFeel = UIManager.getLookAndFeel();
-			return getLafManager().isChangePaletteAllowed(lookAndFeel);
-		}
-
-	}
-
-	public class LookAndFeelAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-
-		}
-	}
-
-	public class FullScreenAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-		}
-	}
-	public class RefreshAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			restartApplication();
-		}
-	}
-
-	private void restartApplication() {
+	void restartApplication() {
 		applicationRestartCoordinator.restart();
 	}
 

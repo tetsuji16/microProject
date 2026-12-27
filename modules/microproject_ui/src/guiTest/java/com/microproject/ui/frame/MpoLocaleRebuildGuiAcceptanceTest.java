@@ -400,7 +400,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private void changeLanguage(Robot robot, String language, String country, String code, Path... docs) throws Exception {
 		GraphicManager old = onEdt(window::getGraphicManager);
 		String applyText = UsabilityStrings.text("preferences.apply");
-		SwingUtilities.invokeLater(() -> old.new LocaleAction()
+		SwingUtilities.invokeLater(() -> new ApplicationCommandActions(old).new LocaleAction()
 			.actionPerformed(new ActionEvent(window, ActionEvent.ACTION_PERFORMED, "RibbonLocale")));
 		TestAwait.awaitTrue(() -> onEdt(() -> showingPreferences() != null),
 			Duration.ofSeconds(15), "production Language and locale Preferences");
