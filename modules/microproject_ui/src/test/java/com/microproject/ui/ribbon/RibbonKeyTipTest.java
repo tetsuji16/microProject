@@ -246,6 +246,55 @@ class RibbonKeyTipTest {
 	}
 
 	@Test
+	void customizedConflictingCommandsReachTheirOwnEnabledActions() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			var customization = new RibbonCustomization(List.of(), Set.of(), List.of(), Map.of("TaskRibbonTask", List.of(
+				new RibbonCustomization.CustomGroup("custom-conflict", "Mine", List.of("RibbonDrawLine", "RibbonColumnSettings")))));
+			ResourceBundle[] bundles = MenuDefinitionSupport.ribbonBundles(Locale.ROOT);
+			SwingRibbonFactory factory = new SwingRibbonFactory(new MenuRibbonCommandSource(
+				new ExtToolBarFactory(MenuActionMapSupport.noopActionMap(), bundles)), bundles);
+			var model = factory.createModel(MenuManager.STANDARD_RIBBON, null, customization);
+			var custom = model.getTabs().stream().filter(tab -> "TaskRibbonTask".equals(tab.getId())).findFirst().orElseThrow()
+				.getBands().stream().filter(band -> "custom-conflict".equals(band.getId())).findFirst().orElseThrow();
+			String lineTip = custom.getButtons().get(0).getKeyTip();
+			assertFalse("DL".equals(lineTip), "Draw Line must not reuse Delete's KeyTip");
+			assertNotNull(lineTip);
+			JPanel host = factory.createPanel(model, () -> { });
+			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
+			host.setSize(4000, 220);
+			layoutTree(host);
+			layoutTree(host);
+			var session = ribbon.keyTipSession();
+			session.toggle();
+			session.type('H');
+			var delete = (AbstractButton) session.visibleTargets().get("DL").anchor();
+			var line = (AbstractButton) session.visibleTargets().get(lineTip).anchor();
+			assertNotNull(delete);
+			assertNotNull(line);
+			assertEquals("RibbonDelete", delete.getActionCommand());
+			assertEquals("RibbonDrawLine", line.getActionCommand());
+			AtomicInteger deleteCalls = new AtomicInteger();
+			AtomicInteger lineCalls = new AtomicInteger();
+			delete.addActionListener(e -> deleteCalls.incrementAndGet());
+			line.addActionListener(e -> lineCalls.incrementAndGet());
+			for (char c : lineTip.toCharArray()) session.type(c);
+			assertEquals(0, deleteCalls.get());
+			assertEquals(1, lineCalls.get());
+			session.toggle();
+			session.type('H');
+			session.type('D');
+			session.type('L');
+			assertEquals(1, deleteCalls.get());
+			assertEquals(1, lineCalls.get());
+			line.setEnabled(false);
+			session.toggle();
+			session.type('H');
+			assertFalse(session.visibleTargets().containsKey(lineTip), "disabled custom action must not be reachable");
+			assertTrue(session.visibleTargets().containsKey("DL"));
+		});
+	}
+
+	@Test
 	void defaultTabAndClipboardBindingsStayStableWhenContextualFormatIsAdded() {
 		var tabs = model(Map.of()).getTabs();
 		Map<String, String> expectedTabs = Map.of("FileRibbonTask", "F", "TaskRibbonTask", "H",
