@@ -40,6 +40,12 @@ public @interface GuiJourney {
 		RIBBON_CLICK,
 		/** Keyboard shortcut handled by the active document. */
 		KEYBOARD_SHORTCUT,
+		/** Bare F1 release versus the Ctrl+F1 document shortcut. */
+		CONTEXT_HELP,
+		/** Typing in title search while a document selection is active. */
+		TITLE_SEARCH,
+		/** Default button activation and dismissal by keyboard. */
+		DIALOG_KEYS,
 		/** Typing into a spreadsheet cell and committing the edit. */
 		CELL_EDIT,
 		/** Plain arrow keys move the active spreadsheet cell without editing it. */

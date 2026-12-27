@@ -125,8 +125,9 @@ class UiInputArchitectureTest {
 		// processMouseEvent, so the only listeners here are the column-header ones.
 		expected.put("view/spreadsheet/SpreadSheet.java", "add=2 motion=0");
 		expected.put("view/spreadsheet/common/SpreadSheetRowHeader.java", "add=1 motion=1");
-		expected.put("view/spreadsheet/common/SpreadSheetCorner.java", "add=1 motion=0");
-		expected.put("view/chart/ChartCorner.java", "add=1 motion=0");
+		expected.put("view/spreadsheet/common/SpreadSheetCorner.java", "add=0 motion=0");
+		expected.put("view/spreadsheet/common/GradientCorner.java", "add=1 motion=0");
+		expected.put("view/chart/ChartCorner.java", "add=0 motion=0");
 		expected.put("view/graph/GraphInteractor.java", "add=1 motion=1");
 		expected.put("view/gantt/GanttInteractor.java", "add=0 motion=0");
 		List<String> actual = new ArrayList<>();
@@ -147,11 +148,15 @@ class UiInputArchitectureTest {
 	 */
 	@Test
 	void everyPopupSurfaceUsesTheSharedPopupTriggerController() throws Exception {
+		for (String corner : List.of("view/spreadsheet/common/SpreadSheetCorner.java", "view/chart/ChartCorner.java")) {
+			String source = readUiSource(corner);
+			assertEquals(1, countOccurrences(corner, "\\binstallCornerMouseActions\\s*\\("), corner);
+			assertFalse(source.contains("addMouseListener") || source.contains("isRightMouseButton"), corner);
+		}
 		for (String surface : List.of("view/spreadsheet/SpreadSheet.java",
 				"view/spreadsheet/common/SpreadSheetRowHeader.java",
 				"view/spreadsheet/selection/event/HeaderMouseListener.java",
-				"view/spreadsheet/common/SpreadSheetCorner.java",
-				"view/chart/ChartCorner.java")) {
+				"view/spreadsheet/common/GradientCorner.java")) {
 			String source = readUiSource(surface);
 			assertTrue(source.contains("new PopupTriggerController()"),
 				surface + " must own a shared popup-trigger controller");
