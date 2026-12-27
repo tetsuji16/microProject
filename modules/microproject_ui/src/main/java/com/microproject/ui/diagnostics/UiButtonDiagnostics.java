@@ -197,7 +197,8 @@ public final class UiButtonDiagnostics {
 						+ " selection=" + stateAfter.selection);
 				} else if (result != null && result.status() == RibbonCommandResult.Status.CHANGED
 						&& !stateBefore.modelChanged(stateAfter) && !stateBefore.viewChanged(stateAfter)
-						&& !stateBefore.undoChanged(stateAfter)) {
+						&& !stateBefore.undoChanged(stateAfter)
+						&& stateBefore.selection.equals(stateAfter.selection) && selectedBefore == selectedAfter) {
 					logger.warning("UI_COMMAND_FAILURE id=" + buttonId
 						+ " reason=reported-change-not-observed activeView=" + stateAfter.activeView
 						+ " selection=" + stateAfter.selection);
@@ -217,7 +218,8 @@ public final class UiButtonDiagnostics {
 
 		private RibbonCommandResult freshSemanticResult(RibbonCommandResult outcomeBefore) {
 			RibbonCommandResult current = semanticResult();
-			return current != null && current != outcomeBefore && buttonId.equals(current.commandId()) ? current : null;
+			// The result names the command, which has another ID than its ribbon button. This action holds it only since it ran.
+			return current != outcomeBefore ? current : null;
 		}
 	}
 

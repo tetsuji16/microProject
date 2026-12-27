@@ -2805,7 +2805,9 @@ class TaskInformationRibbonGuiAcceptanceTest {
 		SpreadSheet assignments = findSpreadSheet(tabs.getComponentAt(resourcesTab));
 		assertNotNull(assignments, "Task Information Resources tab must contain its assignment spreadsheet");
 		assertEquals(UsageDetailView.resourceAssignmentSpreadsheetCategory, assignments.getSpreadSheetCategory());
-		assertTrue(assignments.getRowCount() > 0, "Task Information must show the task's resource assignment");
+		// The tab is selected before its table has the rows of the task.
+		GuiAcceptanceSupport.await(() -> assignments.getRowCount() > 0,
+			"Task Information must show the task's resource assignment");
 		JScrollPane assignmentViewport = enclosingScrollPane(assignments);
 		assertNotNull(assignmentViewport, "Task Information assignment spreadsheet must have a scroll viewport");
 		JComponent resourcesView = (JComponent) ((JScrollPane) tabs.getComponentAt(resourcesTab))

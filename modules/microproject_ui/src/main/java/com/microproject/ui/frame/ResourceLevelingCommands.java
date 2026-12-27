@@ -164,8 +164,8 @@ final class ResourceLevelingCommands {
 				com.microproject.ui.dialog.UsabilityStrings.text("leveling.title"),
 				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
 			if (answer != JOptionPane.YES_OPTION)
-				return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.REJECTED,
-					"partial-leveling-cancelled", selectedIds, List.of(), frame.getTopViewId());
+				return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.NO_CHANGE,
+					"dialog-cancelled", selectedIds, List.of(), frame.getTopViewId());
 		}
 		if (!CollaborationHelper.tryLockNodes(project(), affectedTasks, frame,
 			CommandId.RESOURCE_LEVEL_ALL == command ? "level all tasks" : "level selected tasks"))
@@ -226,7 +226,8 @@ final class ResourceLevelingCommands {
 			com.microproject.ui.dialog.UsabilityStrings.text("leveling.title"), JOptionPane.YES_NO_OPTION,
 			JOptionPane.WARNING_MESSAGE);
 		if (answer != JOptionPane.YES_OPTION)
-			return RibbonCommandResult.rejected(command.actionId(), "clear-leveling-cancelled").withSelectedTaskIds(selectedIds);
+			return new RibbonCommandResult(command.actionId(), RibbonCommandResult.Status.NO_CHANGE,
+				"dialog-cancelled").withSelectedTaskIds(selectedIds).withActiveView(frame.getTopViewId());
 		if (!CollaborationHelper.tryLockNodes(project(), changedTasks, frame,
 			selectedOnly ? "clear leveling for selected tasks" : "clear leveling for all tasks"))
 			return RibbonCommandResult.rejected(command.actionId(), "collaboration-lock-denied").withSelectedTaskIds(selectedIds);
