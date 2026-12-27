@@ -11,6 +11,8 @@ import java.awt.Frame;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.awt.Window;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.ResourceBundle;
 
 import javax.swing.BorderFactory;
@@ -125,16 +127,35 @@ final class InformationPane extends JPanel implements Scrollable {
 		split.setBorder(null);
 		split.setResizeWeight(1);
 		setDocument(host, split);
+		if (host.getWidth() > 0) placeDivider(host, scroll);
+		else placeDividerAfterLayout(host, scroll);
+		Project project = frame.getProject();
+		project.addObjectListener(changes);
+		project.getResourcePool().addObjectListener(changes);
+		refresh();
+	}
+
+	private void placeDivider(JSplitPane host, JScrollPane scroll) {
 		// The task inspector can take the left side of the host; the divider counts from where the inspector ends.
 		int available = host.getWidth() - host.getDividerLocation() - host.getDividerSize();
 		int wanted = keptWidth == 0 ? Math.min(FIRST_WIDTH, available / 2)
 			: Math.min(keptWidth, available - split.getDividerSize() - DOCUMENT_WIDTH);
 		int pane = Math.max(scroll.getMinimumSize().width, wanted);
 		split.setDividerLocation(Math.max(0, available - pane - split.getDividerSize()));
-		Project project = frame.getProject();
-		project.addObjectListener(changes);
-		project.getResourcePool().addObjectListener(changes);
-		refresh();
+	}
+
+	/** A rebuilt screen has no width yet, and a divider placed now would give the whole document to the pane. */
+	private void placeDividerAfterLayout(JSplitPane host, JScrollPane scroll) {
+		JSplitPane placing = split;
+		host.addComponentListener(new ComponentAdapter() {
+			@Override public void componentResized(ComponentEvent event) {
+				if (split == placing) {
+					if (host.getWidth() == 0) return;
+					placeDivider(host, scroll);
+				}
+				host.removeComponentListener(this);
+			}
+		});
 	}
 
 	/** The width at which every button still shows its whole caption beside a vertical scroll bar. */
@@ -148,7 +169,7 @@ final class InformationPane extends JPanel implements Scrollable {
 
 	void detach(JSplitPane host) {
 		if (!open()) return;
-		// Restored before its first layout, the pane can fill the whole document; that is nobody's choice of width.
+		// Before its first layout the pane has no width to remember.
 		if (split.getRightComponent().getWidth() > 0 && split.getLeftComponent().getWidth() > 0)
 			keptWidth = split.getRightComponent().getWidth();
 		frame.getProject().removeObjectListener(changes);
