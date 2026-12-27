@@ -373,6 +373,7 @@ class MpoFileImporterTest {
 		List<String> expected = switch (missing) {
 			case "one link" -> { links.remove(1); yield List.of("Second"); }
 			case "every link" -> { links.removeAll(); yield List.of("First", "Second"); }
+			case "whole entry" -> List.of("First", "Second"); // an older file, written before the entry existed (#3529)
 			case "one finish" -> { ((tools.jackson.databind.node.ObjectNode) links.get(1)).remove("finish"); yield List.of(); }
 			default -> List.of();
 		};
@@ -396,8 +397,9 @@ class MpoFileImporterTest {
 		saveExternalModel(reloaded, copy);
 		Project again = load(copy.toFile());
 		assertMissingDatesWarning(expected, again);
+		assertEquals(2 - expected.size(), MpoFileImporter.readTree(readEntries(Files.readAllBytes(copy))
+			.get(MpoExternalPredecessors.DATES_ENTRY)).path("links").size(), "a made-up position is not saved as a date");
 		again.recalculate();
-		if ("whole entry".equals(missing)) return;
 		// Only the successor of a predecessor without dates moves, which is what the warning says.
 		for (String name : List.of("First", "Second")) {
 			long before = "First".equals(name) ? firstStart : secondStart, after = findByName(again, name).getStart();
@@ -460,6 +462,87 @@ class MpoFileImporterTest {
 		assertEquals(foreignStart, placeholder.getStart());
 		assertEquals(foreignFinish, placeholder.getEnd());
 		assertEquals(targetStart, findByName(repaired, "Target").getStart());
+	}
+
+	/** Issue #3529: a file that an older version reopened and saved has the placeholder at the project start in its
+	 * task schedules. That position is made up as well, so it must not pass for a saved date. */
+	@Test
+	void olderFileSavedAfterAReopeningStillReportsItsExternalPredecessor(@org.junit.jupiter.api.io.TempDir Path dir)
+			throws Exception {
+		Project peer = externalPeer(dir.resolve("peer.mpo")), host = externalHost();
+		linkToPeer(peer, host);
+		long targetStart = findByName(host, "Target").getStart();
+		Path first = dir.resolve("first.mpo"), second = dir.resolve("second.mpo"), undated = dir.resolve("undated.mpo"),
+			older = dir.resolve("older.mpo"), copy = dir.resolve("copy.mpo");
+		saveExternalModel(host, first);
+		Project reopened = load(first.toFile());
+		reopened.setMaster(true);
+		long placeholder = onlyExternal(reopened).getUniqueId();
+		saveExternalModel(reopened, second);
+		var schedules = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(
+			readEntries(Files.readAllBytes(second)).get(MpoFileImporter.TASK_SCHEDULES_ENTRY));
+		int moved = 0;
+		for (var row : schedules.path("tasks")) {
+			if (row.path("taskUid").longValue() != placeholder) continue;
+			((tools.jackson.databind.node.ObjectNode) row).put("start", HOST_START).put("finish", HOST_START);
+			moved++;
+		}
+		assertEquals(1, moved);
+		MpoArchives.rewrite(second, undated, MpoExternalPredecessors.DATES_ENTRY, null);
+		MpoArchives.rewrite(undated, older, MpoFileImporter.TASK_SCHEDULES_ENTRY, MpoFileImporter.jsonBytes(schedules));
+
+		for (Path file : List.of(older, copy)) {
+			Project opened = load(file.toFile());
+			var warnings = opened.takeLoadWarnings();
+			assertEquals(1, warnings.size(), warnings::toString);
+			assertTrue(warnings.getFirst().contains("Target"), warnings::toString);
+			assertEquals(targetStart, findByName(opened, "Target").getStart(), "opening keeps the saved schedule");
+			opened.setMaster(true);
+			if (file == older) saveExternalModel(opened, copy);
+		}
+		assertEquals("{\"version\":1,\"links\":[]}", new String(readEntries(Files.readAllBytes(copy))
+			.get(MpoExternalPredecessors.DATES_ENTRY), StandardCharsets.UTF_8).replaceAll("\\s", ""));
+	}
+
+	private static final long HOST_START = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
+
+	/** Another project whose only task runs a week after the host starts, saved to {@code file}. */
+	private static Project externalPeer(Path file) throws Exception {
+		Project peer = projectForRoundTrip();
+		peer.setUniqueId(321);
+		peer.setMaster(true);
+		peer.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		NormalTask foreign = (NormalTask) firstTask(peer);
+		foreign.setName("Foreign");
+		foreign.setProjectId(321);
+		foreign.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		peer.recalculate();
+		saveExternalModel(peer, file);
+		foreign.setId(1);
+		foreign.setExternalProjectFile(file.toString());
+		peer.setFileName(file.toString());
+		return peer;
+	}
+
+	private static Project externalHost() {
+		Project host = projectForRoundTrip();
+		host.setUniqueId(888);
+		host.setMaster(true);
+		host.setStartDate(HOST_START);
+		firstTask(host).setName("Target");
+		((NormalTask) firstTask(host)).setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		return host;
+	}
+
+	private void linkToPeer(Project peer, Project host) throws Exception {
+		DependencyService.getInstance().newDependency(firstTask(peer), findByName(host, "Target"), DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+	}
+
+	private static Task onlyExternal(Project project) {
+		var external = project.getTaskList().stream().filter(Task::isExternal).toList();
+		assertEquals(1, external.size());
+		return external.getFirst();
 	}
 
 	/** Issue #3345: a long list of links without saved dates is cut, and the warning says how many are left out. */

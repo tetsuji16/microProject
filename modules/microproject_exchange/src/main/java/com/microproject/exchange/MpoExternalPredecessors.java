@@ -29,15 +29,15 @@ public final class MpoExternalPredecessors {
 	private final Map<Task, Reference> references = new IdentityHashMap<>();
 	/** Dates restored from {@link #DATES_ENTRY}; they pin a placeholder where the other document had its task. */
 	private final Map<Task, long[]> pinned = new IdentityHashMap<>();
-	/** Placeholders whose dates the opened file should have carried and did not (issue #3345). */
+	/** Placeholders whose dates the opened file did not carry (issues #3345, #3529). */
 	private final Set<Task> undated = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
 	 * Start and finish of each external predecessor when the document was saved (issue #2374).
 	 * MSPDI carries only the link, so without this a reloaded placeholder starts at the project
 	 * start and recalculation pulls a finish-to-start successor earlier. Keyed by the same
-	 * {@code file\row} reference that the link carries; an absent entry leaves an older file as it was,
-	 * and a link that a present entry leaves out is reported when the file is opened (issue #3345).
+	 * {@code file\row} reference that the link carries. A link without saved dates, one that the entry leaves
+	 * out or any link of an older file without the entry, is reported when the file is opened (#3345, #3529).
 	 */
 	static final String DATES_ENTRY = "microproject/external-predecessor-dates-v1.json";
 	private static final int DATES_VERSION = 1;
@@ -216,8 +216,14 @@ public final class MpoExternalPredecessors {
 	 * was reopened before it was saved also keeps each placeholder in its task schedules, which fill a gap. */
 	static void restoreDates(Project project, byte[] data, byte[] taskSchedules) throws IOException {
 		var state = project.findTransientDocumentState(MpoExternalPredecessors.class);
-		// Without the entry (older files) the placeholders keep the dates they were read with.
-		if (state == null || data == null) return;
+		if (state == null) return;
+		if (data == null) {
+			// An older file: nobody wrote down where its predecessors were. Its task schedules hold the project
+			// start that the older version put there, so they are not a source either (#3529).
+			state.undated.addAll(state.references.keySet());
+			state.warnAboutUndated(project);
+			return;
+		}
 		// Going on without saved dates would silently reschedule the successors (#3345).
 		if (data.length > MAX_DATES_BYTES) throw unreadableDates(null);
 		var dates = new HashMap<String, long[]>();
