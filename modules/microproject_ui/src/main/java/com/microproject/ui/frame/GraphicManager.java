@@ -295,6 +295,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 	// The frame manager disposes its views synchronously on the EDT during a rebuild.
 	private boolean retainingProjectArtifactsDuringFrameCleanup;
+	// New/Template has already passed Portfolio admission, but its queued registration may
+	// still be pending when the visible document is captured for a warm shell rebuild.
+	private final java.util.Set<Project> pendingNewFrames = java.util.Collections.synchronizedSet(
+		java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+	private Map<Long, Project> restoringPendingNew = Map.of();
 
 	public void cleanUp() {
 		cleanUp(false, false);
@@ -352,6 +357,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// Mark this manager inactive before they are delivered; objectChanged()
 		// must never route a later project-open event into an emptied workspace.
 		frameManager = null;
+		pendingNewFrames.clear();
 		MANAGER_REGISTRY.remove(this);
 		viewCommands.stopFollowingViewBar();
 		if (MANAGER_REGISTRY.isEmpty())
@@ -670,7 +676,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	/** Registers a freshly created project without waiting for Portfolio's event. */
 	void registerNewProjectFrame(Project project) {
-		if (project != null) addProjectFrame(project);
+		if (project == null) return;
+		DocumentFrame frame = addProjectFrame(project);
+		if (frame != null && frame.getProject() == project
+				&& projectFactory.findFromId(project.getUniqueId()) != project)
+			pendingNewFrames.add(project);
 	}
 
 	static boolean refuseExternalAttachment(Project project) {
@@ -1639,6 +1649,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (objectEvent.getObject() instanceof Project) {
 			Project project = (Project)objectEvent.getObject();
 			if (objectEvent.isCreate()) {
+				pendingNewFrames.remove(project);
 				if (project.isOpenedAsSubproject())
 					closeProjectFrame(project); // because it's now in a project
 				else {
@@ -1646,6 +1657,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				}
 
 			} else if (objectEvent.isDelete()) {
+				pendingNewFrames.remove(project);
 				documentClose.release(project);
 				closeProjectFrame(project);
 			}
@@ -1862,14 +1874,47 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	public void encodeWorkspace() {
-		WorkspaceTransferStore.capture(createWorkspace(SavableToWorkspace.VIEW));
+		Map<Long, Project> pending = new HashMap<>();
+		for (DocumentFrame frame : getOpenDocumentFrames()) {
+			Project project = frame.getProject();
+			if (project != null && pendingNewFrames.contains(project)
+					&& projectFactory.findFromId(project.getUniqueId()) != project) {
+				long id = project.getUniqueId();
+				// A conflicting captured ID is not an authority to select either project.
+				if (pending.containsKey(id) && pending.get(id) != project) pending.put(id, null);
+				else pending.put(id, project);
+			}
+		}
+		WorkspaceTransferStore.capture(createWorkspace(SavableToWorkspace.VIEW), pending);
 	}
 
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
 		Workspace ws = (Workspace) w;
 		colorThemes = ws.colorThemes;
-		getFrameManager().restoreWorkspace(ws.frames, context);
+		Map<Long, Project> previous = restoringPendingNew;
+		restoringPendingNew = ws.pendingNew == null ? Map.of() : ws.pendingNew.claim();
+		// Keep the shared receipt: later restores must still reject consumed pending IDs.
+		try {
+			getFrameManager().restoreWorkspace(ws.frames, context);
+		} finally {
+			restoringPendingNew = previous;
+		}
+	}
+
+	/** Resolves the actual open owner, or completes the exact verified New admission canceled by the warm handoff. */
+	public Project resolveWorkspaceProject(long id) {
+		Project registered = projectFactory.findFromId(id);
+		if (!restoringPendingNew.containsKey(id)) return registered;
+		Project pending = restoringPendingNew.get(id);
+		if (pending == null || (registered != null && registered != pending)) return null;
+		if (registered == pending) return pending;
+		// New already passed the duplicate-name admission before it became visible. Its old
+		// Swing registration job cannot run concurrently with this EDT warm rebuild. Do not
+		// open an unsaved document by ID or wait on the old queue.
+		if (!SwingUtilities.isEventDispatchThread()) return null;
+		projectFactory.addProject(pending, false, false);
+		return projectFactory.findFromId(id) == pending ? pending : null;
 	}
 
 	public WorkspaceSetting createWorkspace(int context) {
@@ -1883,6 +1928,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		private static final long serialVersionUID = -6606344141026658401L;
 		private HashMap<String, String> colorThemes;
 		WorkspaceSetting frames;
+		transient WorkspaceTransferStore.PendingNewReceipt pendingNew;
 		public HashMap<String, String> getColorThemes() {
 			return colorThemes;
 		}

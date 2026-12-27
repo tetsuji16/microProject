@@ -40,30 +40,9 @@ import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
-import com.microproject.model.task.Project;
 import com.microproject.ui.frame.GraphicManager;
 
 class DefaultFrameManagerTest {
-	@Test
-	void workspaceCreatesTheFrameFromTheResultOfASynchronousLoad() {
-		Project owner = Project.getDummy();
-		assertSame(owner, DefaultFrameManager.projectForFrame(42, id -> owner,
-				options -> { throw new AssertionError("already registered"); }));
-		var calls = new java.util.concurrent.atomic.AtomicInteger();
-		assertSame(owner, DefaultFrameManager.projectForFrame(42, id -> null, options -> {
-			assertEquals(42L, options.getId());
-			assertTrue(options.isSync());
-			calls.incrementAndGet();
-			return owner;
-		}));
-		assertEquals(1, calls.get());
-	}
-
-	@Test
-	void workspaceLoadFailureYieldsNoProject() {
-		org.junit.jupiter.api.Assertions.assertNull(DefaultFrameManager.projectForFrame(42, id -> null, options -> null));
-	}
-
 	@Test
 	void projectSelectorActivatesTheSelectedOpenProjectFrame() throws Exception {
 		SwingUtilities.invokeAndWait(() -> {

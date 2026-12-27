@@ -37,6 +37,23 @@ class WorkspaceTransferStoreTest {
 	}
 
 	@Test
+	void decodedCopiesShareOnlyOneTransientPendingOwnerReceipt() {
+		var owner = com.microproject.model.task.Project.getDummy();
+		GraphicManager.Workspace workspace = new GraphicManager.Workspace();
+		WorkspaceTransferStore.capture(workspace, java.util.Map.of(17L, owner));
+		GraphicManager.Workspace first = assertInstanceOf(GraphicManager.Workspace.class, WorkspaceTransferStore.restore());
+		GraphicManager.Workspace second = assertInstanceOf(GraphicManager.Workspace.class, WorkspaceTransferStore.restore());
+		org.junit.jupiter.api.Assertions.assertSame(first.pendingNew, second.pendingNew);
+		org.junit.jupiter.api.Assertions.assertSame(owner, first.pendingNew.claim().get(17L));
+		var tombstones = second.pendingNew.claim();
+		org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(17L), tombstones.keySet());
+		assertNull(tombstones.get(17L));
+		org.junit.jupiter.api.Assertions.assertSame(tombstones, first.pendingNew.claim());
+		WorkspaceTransferStore.clear();
+		assertNull(WorkspaceTransferStore.restore());
+	}
+
+	@Test
 	void missingSnapshotRestoresAsNull() {
 		WorkspaceTransferStore.clear();
 		assertNull(WorkspaceTransferStore.restore());
