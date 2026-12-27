@@ -51,34 +51,11 @@ class TaskFormFormatGuiAcceptanceTest {
 		project.recalculate();
 		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
 			window.activate();
-			onEdt(() -> {
-				var usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-				window.window().setBounds(usable);
-				undo.discardAllEdits();
-				project.setDirty(false);
-				project.setGroupDirty(false);
-				return null;
-			});
+			var form = openTaskForm(window, project, first, undo);
 			var history = onEdt(() -> List.copyOf(undo.getEditNames()));
 			var frame = onEdt(window.manager()::getCurrentFrame);
 			var sheet = onEdt(frame::getTopSpreadSheet);
-			Rectangle cell = onEdt(() -> {
-				int row = sheet.taskNodeToViewRow(project.getTaskModel().search(first));
-				assertTrue(row >= 0, "fixture task row must be visible");
-				Rectangle bounds = sheet.getCellRect(row, 1, true);
-				var origin = sheet.getLocationOnScreen();
-				bounds.translate(origin.x, origin.y);
-				return bounds;
-			});
-			click(window.robot(), cell);
-			GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedNodes().stream()
-				.anyMatch(node -> node.getImpl() == first)), "physical task selection did not reach the sheet");
 			var menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
-			clickTab(window, "ViewRibbonTask", menu.getString("ViewRibbonTask.title"));
-			click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
-			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
-				&& form.isShowing() && "TaskForm".equals(form.getViewName())), "Task Form did not open");
-			var form = onEdt(() -> (TaskFormView) frame.getActiveBottomView());
 			var field = onEdt(() -> UiComponentWalker.flatten(form).stream().filter(JTextField.class::isInstance)
 				.map(JTextField.class::cast).filter(f -> "Field.name".equals(f.getName())).findFirst().orElseThrow());
 			assertEquals(first.getName(), onEdt(field::getText));
@@ -190,22 +167,10 @@ class TaskFormFormatGuiAcceptanceTest {
 		project.recalculate();
 		try (GuiProjectWindow window = GuiProjectWindow.open(project)) {
 			window.activate();
+			var form = openTaskForm(window, project, task, undo);
 			var frame = onEdt(window.manager()::getCurrentFrame);
 			var sheet = onEdt(frame::getTopSpreadSheet);
-			onEdt(() -> {
-				window.window().setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
-				undo.discardAllEdits();
-				int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
-				sheet.changeSelection(row, 1, false, false);
-				return null;
-			});
-			var menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
-			String viewTab = menu.getString("ViewRibbonTask.title");
-			clickTab(window, "ViewRibbonTask", viewTab);
-			click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
-			GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
-				&& form.isShowing()), "Task Form did not open");
-			var form = onEdt(() -> (TaskFormView) frame.getActiveBottomView());
+			String viewTab = ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title");
 			var field = (JTextField) onEdt(() -> findField(form, "Field.name"));
 			assertEquals("Selected task", onEdt(field::getText));
 			click(window.robot(), screenBounds(field));
@@ -250,6 +215,36 @@ class TaskFormFormatGuiAcceptanceTest {
 			assertEquals("Selected task", onEdt(task::getName), "a discarded draft must not reach the task");
 			assertFalse(onEdt(undo::canUndo));
 		}
+	}
+
+	/** Selects the task with the mouse, then opens its Task Form from the View tab. */
+	private static TaskFormView openTaskForm(GuiProjectWindow window, Project project, NormalTask task,
+			DataFactoryUndoController undo) throws Exception {
+		onEdt(() -> {
+			window.window().setBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
+			undo.discardAllEdits();
+			project.setDirty(false);
+			project.setGroupDirty(false);
+			return null;
+		});
+		var frame = onEdt(window.manager()::getCurrentFrame);
+		var sheet = onEdt(frame::getTopSpreadSheet);
+		Rectangle cell = onEdt(() -> {
+			int row = sheet.taskNodeToViewRow(project.getTaskModel().search(task));
+			assertTrue(row >= 0, "fixture task row must be visible");
+			Rectangle bounds = sheet.getCellRect(row, 1, true);
+			var origin = sheet.getLocationOnScreen();
+			bounds.translate(origin.x, origin.y);
+			return bounds;
+		});
+		click(window.robot(), cell);
+		GuiAcceptanceSupport.await(() -> onEdt(() -> sheet.getSelectedNodes().stream()
+			.anyMatch(node -> node.getImpl() == task)), "physical task selection did not reach the sheet");
+		clickTab(window, "ViewRibbonTask", ResourceBundle.getBundle("com.microproject.ui.menu.menu").getString("ViewRibbonTask.title"));
+		click(window.robot(), screenBounds(RibbonGuiSupport.openAndFindLowerView(window.robot(), window.window(), "RibbonTaskForm")));
+		GuiAcceptanceSupport.await(() -> onEdt(() -> frame.getActiveBottomView() instanceof TaskFormView form
+			&& form.isShowing() && "TaskForm".equals(form.getViewName())), "Task Form did not open");
+		return onEdt(() -> (TaskFormView) frame.getActiveBottomView());
 	}
 
 	private static void assertDraftStillOpen(GuiProjectWindow window, DocumentFrame frame, TaskFormView form,
