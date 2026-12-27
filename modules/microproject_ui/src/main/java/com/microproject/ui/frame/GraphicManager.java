@@ -55,7 +55,6 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTextField;
 import javax.swing.LookAndFeel;
 import javax.swing.RootPaneContainer;
 import javax.swing.JRootPane;
@@ -64,7 +63,6 @@ import javax.swing.border.EmptyBorder;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
 import com.microproject.ui.shell.MicroProjectShell;
-import com.microproject.configuration.Configuration;
 import com.microproject.application.ProjectLoadWorkflow;
 import com.microproject.application.ProjectArtifactLifecycleCoordinator;
 import com.microproject.application.RecentProjectStore;
@@ -993,30 +991,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap = new MenuActionsMap(menuManager);
 		menuManager.setRibbonDropDownSource(new RibbonDropDownLists(this));
 
-		actionsMap.addHandler(ACTION_FIND, new FindAction());
-		actionsMap.addHandler(ACTION_GOTO, new GoToAction());
-		actionsMap.addHandler(ACTION_INSERT_TASK, new InsertTaskAction());
-		actionsMap.addHandler(ACTION_TASK_MODE_MANUAL, new TaskModeAction(true));
-		actionsMap.addHandler(ACTION_TASK_MODE_AUTOMATIC, new TaskModeAction(false));
-		actionsMap.addHandler(ACTION_INACTIVATE_TASK, new InactivateTaskAction());
-		actionsMap.addHandler(CommandId.RESPECT_LINKS.actionId(), new RespectLinksAction());
-		actionsMap.addHandler("TaskSplit", new SplitTaskRibbonAction());
-		actionsMap.addHandler(ACTION_STATUS_DATE, new StatusDateAction());
-		actionsMap.addHandler(ACTION_MARK_ON_TRACK, new MarkOnTrackAction());
-		actionsMap.addHandler(ACTION_PERCENT_COMPLETE_0, new PercentCompleteAction(CommandId.PERCENT_COMPLETE_0));
-		actionsMap.addHandler(ACTION_PERCENT_COMPLETE_25, new PercentCompleteAction(CommandId.PERCENT_COMPLETE_25));
-		actionsMap.addHandler(ACTION_PERCENT_COMPLETE_50, new PercentCompleteAction(CommandId.PERCENT_COMPLETE_50));
-		actionsMap.addHandler(ACTION_PERCENT_COMPLETE_75, new PercentCompleteAction(CommandId.PERCENT_COMPLETE_75));
-		actionsMap.addHandler(ACTION_PERCENT_COMPLETE_100, new PercentCompleteAction(CommandId.PERCENT_COMPLETE_100));
-		actionsMap.addHandler(ACTION_INSERT_MILESTONE, new InsertTaskKindAction(CommandId.INSERT_MILESTONE));
-		actionsMap.addHandler(ACTION_INSERT_SUMMARY, new InsertTaskKindAction(CommandId.INSERT_SUMMARY));
-		actionsMap.addHandler(ACTION_CLEAR_CONTENTS, new ClearContentsAction());
-		for (String fillAction : List.of(ACTION_FILL_DOWN, ACTION_FILL_UP, ACTION_FILL_LEFT, ACTION_FILL_RIGHT))
-			actionsMap.addHandler(fillAction, new FillAction(fillAction));
-		actionsMap.addHandler(ACTION_SELECT_ALL, new SelectAllAction());
-		actionsMap.addHandler(ACTION_INSERT_RESOURCE, new InsertResourceAction());
-		actionsMap.addHandler(ACTION_UNDO, new UndoAction());
-		actionsMap.addHandler(ACTION_REDO, new RedoAction());
 		new FileCommandActions(this).register();
 		new ApplicationCommandActions(this).register();
 		new ProjectCommandActions(this).register();
@@ -1024,6 +998,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		new CriticalChainCommandActions(this).register();
 		new InformationCommandActions(this).register();
 		new TaskCommandActions(this).register();
+		new EditCommandActions(this).register();
 		actionsMap.addHandler(ACTION_DELEGATE_TASKS, new DelegateTasksAction());
 		actionsMap.addHandler(ACTION_TIMELINE, new TimelineAction());
 		actionsMap.addHandler(ACTION_CALENDAR_VIEW, new ViewAction(ACTION_CALENDAR_VIEW));
@@ -1054,7 +1029,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		});
 		actionsMap.addHandler(ACTION_LAYOUT, new LayoutAction());
 		new ViewFormatCommands(this).register();
-		actionsMap.addHandler(ACTION_INSERT_RECURRING, new RecurringTaskAction());
 		// Legacy menu ids remain aliases of the canonical transform commands.  A
 		// single action instance keeps menu, ribbon and toolbar behavior identical.
 		TransformAction filterTransform = new TransformAction(TransformComboBoxModel.FILTER);
@@ -1076,8 +1050,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_GROUP, groupTransform);
 		actionsMap.addHandler(ACTION_CHOOSE_GROUP, groupTransform);
 		actionsMap.addHandler(ACTION_CALENDAR_VIEW_SETTINGS, new CalendarViewSettingsAction());
-		actionsMap.addHandler(ACTION_LINK, new LinkAction());
-		actionsMap.addHandler(ACTION_UNLINK, new UnlinkAction());
 		actionsMap.addHandler(ACTION_ZOOM_IN, new ZoomInAction());
 		actionsMap.addHandler(ACTION_ZOOM_OUT, new ZoomOutAction());
 		actionsMap.addHandler(ACTION_ZOOM_SELECTED_TASKS, new ZoomSelectedTasksAction());
@@ -1087,39 +1059,15 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		actionsMap.addHandler(ACTION_TOGGLE_PROGRESS_LINE, new ToggleProgressLineAction());
 		actionsMap.addHandler(ACTION_LABEL_RESOURCE_NAMES, new LabelResourceNamesAction());
 		actionsMap.addHandler(ACTION_LABEL_TASK_NAME, new LabelTaskNameAction());
-		actionsMap.addHandler(ACTION_INDENT, new IndentAction());
-		actionsMap.addHandler(ACTION_OUTDENT, new OutdentAction());
-		actionsMap.addHandler(ACTION_MOVE_TASK_UP, new MoveTaskUpAction());
-		actionsMap.addHandler(ACTION_MOVE_TASK_DOWN, new MoveTaskDownAction());
-		actionsMap.addHandler(ACTION_COLLAPSE, new CollapseAction());
-		actionsMap.addHandler(ACTION_EXPAND, new ExpandAction());
-		actionsMap.addHandler(ACTION_HIDE_SELECTED_TASKS, new HideSelectedTasksAction());
-		actionsMap.addHandler(ACTION_SHOW_ALL_TASKS, new ShowAllTasksAction());
 		actionsMap.addHandler(ACTION_CLEAR_FILTER, new ClearFilterAction());
 		actionsMap.addHandler(ACTION_TOGGLE_PRIVACY_MASK, new TogglePrivacyMaskAction());
 
 
-		actionsMap.addHandler(ACTION_CUT, new CutAction());
-		actionsMap.addHandler(ACTION_COPY, new CopyAction());
-		actionsMap.addHandler(ACTION_PASTE, new PasteAction());
-		actionsMap.addHandler("PasteSpecialAction", new PasteSpecialAction());
-		actionsMap.addHandler("CopyPictureAction", new CopyPictureAction());
-		actionsMap.addHandler("ReplaceAction", new ReplaceAction());
 		actionsMap.addHandler("QuickSortStartDate", new QuickSortAction("QuickSortStartDate", "Sorter.StartDate", "Field.start"));
 		actionsMap.addHandler("QuickSortFinishDate", new QuickSortAction("QuickSortFinishDate", "Sorter.FinishDate", "Field.finish"));
 		actionsMap.addHandler("QuickSortPriority", new QuickSortAction("QuickSortPriority", "Field.priority", "Field.priority"));
 		actionsMap.addHandler("QuickSortCost", new QuickSortAction("QuickSortCost", "Sorter.Cost", "Field.cost"));
 		actionsMap.addHandler("QuickSortId", new QuickSortAction("QuickSortId", null, "Field.id"));
-		actionsMap.addHandler(ACTION_PASTE_INSERT, new PasteInsertAction());
-		actionsMap.addHandler("RibbonFormatPainter", new FormatPainterAction());
-		actionsMap.addHandler(ACTION_BOLD, new TaskFontAction(ACTION_BOLD));
-		actionsMap.addHandler(ACTION_ITALIC, new TaskFontAction(ACTION_ITALIC));
-		actionsMap.addHandler(ACTION_FONT_COLOR, new TaskFontAction(ACTION_FONT_COLOR));
-		actionsMap.addHandler(ACTION_UNDERLINE, new TaskFontAction(ACTION_UNDERLINE));
-		actionsMap.addHandler(ACTION_BACKGROUND_COLOR, new TaskFontAction(ACTION_BACKGROUND_COLOR));
-		actionsMap.addHandler(ACTION_FONT_NAME, new TaskFontAction(ACTION_FONT_NAME));
-		actionsMap.addHandler(ACTION_FONT_SIZE, new TaskFontAction(ACTION_FONT_SIZE));
-		actionsMap.addHandler(ACTION_DELETE, new DeleteAction());
 
 		actionsMap.addHandler(ACTION_GANTT, new ViewAction(ACTION_GANTT));
 		actionsMap.addHandler(ACTION_TRACKING_GANTT, new ViewAction(ACTION_TRACKING_GANTT));
@@ -1230,7 +1178,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	}
 
 	// Document actions
-	private SpreadSheet currentSearchSheet() {
+	SpreadSheet currentSearchSheet() {
 		DocumentFrame frame = getCurrentFrame();
 		return frame != null && frame.isActive() ? frame.getActiveSpreadSheet() : null;
 	}
@@ -1245,72 +1193,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		getMenuManager().setActionEnabled("ReplaceAction", searchable && isDocumentWritable());
 	}
 
-	public class FindAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) {
-				String query = arg0.getSource() instanceof JTextField ? arg0.getActionCommand() : null;
-				Field field = query == null || query.isBlank() ? null : Configuration.getFieldFromId("Field.name");
-				doFind(currentSearchSheet(), field, query);
-			}
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return currentSearchSheet() != null;
-		}
-	}
-
-	public class GoToAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				doFind(currentSearchSheet(), Configuration.getFieldFromId("Field.id"));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return currentSearchSheet() != null;
-		}
-	}
-
 	void recalculateProject(Project project) {
 		if (project != null)
 			project.recalculate();
-	}
-
-	public class InsertTaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			// A visible MPOF frame may be transiently deactivated while its table is
-			// already ready.  Route by current frame identity; the frame performs the
-			// authoritative writable/selection checks.
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.INSERT));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	public class UndoAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()){
-				doUndoRedo(true);
-			}
-		}
-	}
-	public class RedoAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()){
-				doUndoRedo(false);
-			}
-		}
 	}
 
 
@@ -1557,14 +1442,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			showLayoutChooser();
 		}
 	}
-	public class RecurringTaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doRecurringTaskDialog();
-		}
-	}
 
 	public class ToggleProgressLineAction extends MenuActionsMap.DocumentMenuAction {
 		private static final long serialVersionUID = 1L;
@@ -1603,93 +1480,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			toggleGanttLabel(ACTION_LABEL_TASK_NAME, GanttView.ANNOTATION_FIELD_TASK_NAME);
 		}
 	}
-
-	/** Canonical Ribbon/menu/popup adapter for MSP task scheduling mode. */
-	private final class TaskModeAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final boolean manual;
-		private TaskModeAction(boolean manual) { this.manual = manual; }
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this,
-				dispatchTaskCommand(manual ? CommandId.TASK_MODE_MANUAL : CommandId.TASK_MODE_AUTOMATIC));
-		}
-	}
-	/** Starts the existing interactive Gantt split mode from the Task ribbon. */
-	private final class SplitTaskRibbonAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			GanttView ganttView = getActiveGanttView();
-			if (ganttView != null && ganttView.getGantt() != null
-					&& ganttView.getGantt().getInteractor().setSplitMode())
-				com.microproject.ui.ribbon.DocumentFocusReturn.commandOwnsFocus(ganttView.getGantt());
-		}
-		@Override protected boolean allowed(boolean enable) {
-			return !enable || (isActiveGanttView() && canStartSplitOnActiveGantt());
-		}
-	}
 	boolean canStartSplitOnActiveGantt() {
 		GanttView ganttView = getActiveGanttView();
 		return ganttView != null && ganttView.getGantt() != null
 			&& ganttView.getGantt().getInteractor().canStartSplitMode();
-	}
-	private final class RespectLinksAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.RESPECT_LINKS));
-		}
-	}
-	private final class InactivateTaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.INACTIVATE_TASK));
-		}
-	}
-	private final class StatusDateAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) { setMeAsLastGraphicManager(); publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.STATUS_DATE)); }
-	}
-	private final class MarkOnTrackAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) { setMeAsLastGraphicManager(); publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.MARK_ON_TRACK)); }
-	}
-
-	/** Task &gt; Schedule 0/25/50/75/100% Complete; one Action per value, shared by every presentation. */
-	private final class PercentCompleteAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final CommandId command;
-		private PercentCompleteAction(CommandId command) { this.command = command; }
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(command));
-		}
-	}
-	/** Task &gt; Insert Milestone / Summary Task. */
-	private final class InsertTaskKindAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final CommandId command;
-		private InsertTaskKindAction(CommandId command) { this.command = command; }
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, dispatchTaskCommand(command));
-		}
-		@Override protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
-	}
-	/** Task &gt; Editing &gt; Select (Ctrl+Shift+Space): the one Select All action for ribbon and shortcut. */
-	private final class SelectAllAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) return;
-			DocumentFrame frame = getCurrentFrame();
-			SpreadSheet sheet = frame == null ? null : frame.getActiveSpreadSheet();
-			if (sheet != null) sheet.selectAll();
-		}
 	}
 
 	public class TogglePrivacyMaskAction extends MenuActionsMap.DocumentMenuAction {
@@ -1719,41 +1513,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			}
 			if (frame.getTimelineView() != null) frame.getTimelineView().repaint();
 			frame.setTabTitle(masked ? "Project (Masked)" : frame.getProject().getName());
-		}
-	}
-
-	public class LinkAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.LINK.actionId(), "no-active-document"));
-			if (isDocumentActive()) {
-				if (!getCurrentFrame().hasTaskSelection(true, 2, true)) {
-					publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.LINK.actionId(), "selection-too-small")
-						.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-					return;
-				}
-				if (beforeActionRoute("link"))
-					return;
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.LINK));
-			}
-		}
-	}
-	public class UnlinkAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.UNLINK.actionId(), "no-active-document"));
-			if (isDocumentActive()) {
-				if (!getCurrentFrame().hasTaskSelection(true, 1, true)) {
-					publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.UNLINK.actionId(), "no-selection")
-						.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-					return;
-				}
-				if (beforeActionRoute("unlink"))
-					return;
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.UNLINK));
-			}
 		}
 	}
 	public class ZoomInAction extends MenuActionsMap.DocumentMenuAction {
@@ -1814,315 +1573,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 				getCurrentFrame().doScrollToTask();
 		}
 	}
-	public class ExpandAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(false, 1, false))
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.EXPAND));
-			else
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.EXPAND.actionId(), "no-selection")
-					.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-	public class CollapseAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(false, 1, false))
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.COLLAPSE));
-			else
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.COLLAPSE.actionId(), "no-selection")
-					.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-	public class HideSelectedTasksAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) {
-				publishTaskCommandOutcome(this,
-					RibbonCommandResult.rejected(CommandId.HIDE_SELECTED.actionId(), "no-active-document"));
-				return;
-			}
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.HIDE_SELECTED));
-		}
-		protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
-	}
-	public class ShowAllTasksAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) {
-				publishTaskCommandOutcome(this,
-					RibbonCommandResult.rejected(CommandId.SHOW_ALL.actionId(), "no-active-document"));
-				return;
-			}
-			publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.SHOW_ALL));
-		}
-		protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
-	}
-
-	public class IndentAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.INDENT.actionId(), "no-active-document"));
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(true, 1, false))
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.INDENT));
-			else if (isDocumentActive())
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.INDENT.actionId(), "no-selection")
-					.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-	public class OutdentAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.OUTDENT.actionId(), "no-active-document"));
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(true, 1, false))
-				publishTaskCommandOutcome(this, dispatchTaskCommand(CommandId.OUTDENT));
-			else if (isDocumentActive())
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.OUTDENT.actionId(), "no-selection")
-					.withSelectedTaskIds(selectedTaskIdsForActiveFrame()));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-	public class MoveTaskUpAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(false,1,false)) getCurrentFrame().doMoveSelectedTasks(-1);
-		}
-		protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
-	}
-	public class MoveTaskDownAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().hasTaskSelection(false,1,false)) getCurrentFrame().doMoveSelectedTasks(1);
-		}
-		protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
-	}
-	public class CutAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, isDocumentActive()
-				? dispatchTaskCommand(CommandId.CUT)
-				: RibbonCommandResult.rejected(CommandId.CUT.actionId(), "no-active-document"));
-		}
-	}
-	public class CopyAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, isDocumentActive()
-				? dispatchTaskCommand(CommandId.COPY)
-				: RibbonCommandResult.rejected(CommandId.COPY.actionId(), "no-active-document"));
-		}
-	}
-	/** Task > Font group: Bold, Italic and Font Color of the selected tasks (one undoable edit each). */
-	public class TaskFontAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final String fontAction;
-		public TaskFontAction(String fontAction) {
-			this.fontAction = fontAction;
-		}
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = isDocumentActive() ? getCurrentFrame() : null;
-			if (frame == null || !isDocumentWritable())
-				return;
-			switch (fontAction) {
-			case ACTION_BOLD -> frame.toggleSelectedTaskBold();
-			case ACTION_ITALIC -> frame.toggleSelectedTaskItalic();
-			case ACTION_UNDERLINE -> frame.toggleSelectedTaskUnderline();
-			case ACTION_BACKGROUND_COLOR -> applyTaskBackground(frame, event);
-			case ACTION_FONT_COLOR -> applyTaskFontColor(frame, event);
-			case ACTION_FONT_NAME, ACTION_FONT_SIZE -> { }
-			default -> frame.chooseSelectedTaskFontColor();
-			}
-			getMenuManager().setActionSelected(ACTION_BOLD, frame.isSelectedTaskTextBold());
-			getMenuManager().setActionSelected(ACTION_ITALIC, frame.isSelectedTaskTextItalic());
-			getMenuManager().setActionSelected(ACTION_UNDERLINE, frame.isSelectedTaskTextUnderline());
-		}
-		private void applyTaskBackground(DocumentFrame frame, ActionEvent event) {
-			String value = event.getActionCommand();
-			if ("__automatic__".equals(value)) {
-				frame.applySelectedTaskBackground(null);
-			} else if (isColorValue(value)) {
-				frame.applySelectedTaskBackground(Integer.parseInt(value.substring(1), 16));
-			} else {
-				frame.chooseSelectedTaskBackground();
-			}
-		}
-		private void applyTaskFontColor(DocumentFrame frame, ActionEvent event) {
-			String value = event.getActionCommand();
-			if ("__automatic__".equals(value)) {
-				frame.applySelectedTaskFontColor(null);
-			} else if (isColorValue(value)) {
-				frame.applySelectedTaskFontColor(Integer.parseInt(value.substring(1), 16));
-			} else {
-				frame.chooseSelectedTaskFontColor();
-			}
-		}
-		private boolean isColorValue(String value) {
-			return value != null && value.matches("#[0-9A-Fa-f]{6}");
-		}
-		@Override protected boolean allowed(boolean enable) {
-			return !enable || isDocumentActive() && getCurrentFrame() != null
-				&& getCurrentFrame().canFormatSelectedTaskText();
-		}
-	}
-	public class FormatPainterAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame() != null)
-				getCurrentFrame().startOrPromoteFormatPainter();
-		}
-		@Override protected boolean allowed(boolean enable) {
-			return !enable || isDocumentActive() && getCurrentFrame() != null
-				&& getCurrentFrame().canStartFormatPainter();
-		}
-	}
-	public class PasteAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && beforeActionRoute("paste")) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.PASTE.actionId(), "route-rejected"));
-				return;
-			}
-			publishTaskCommandOutcome(this, isDocumentActive()
-				? dispatchTaskCommand(CommandId.PASTE)
-				: RibbonCommandResult.rejected(CommandId.PASTE.actionId(), "no-active-document"));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-	public class PasteInsertAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && beforeActionRoute("pasteInsert")) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(CommandId.PASTE_INSERT.actionId(), "route-rejected"));
-				return;
-			}
-			publishTaskCommandOutcome(this, isDocumentActive()
-				? dispatchTaskCommand(CommandId.PASTE_INSERT)
-				: RibbonCommandResult.rejected(CommandId.PASTE_INSERT.actionId(), "no-active-document"));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	/** Paste: lets the user choose how the clipboard is pasted (Paste Special). */
-	public class PasteSpecialAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private static final String COMMAND_ID = "PasteSpecial";
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive() || getCurrentFrame() == null) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(COMMAND_ID, "no-active-document"));
-				return;
-			}
-			DocumentFrame frame = getCurrentFrame();
-			javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.GridLayout(0, 1, 0, 4));
-			panel.add(new javax.swing.JLabel(Messages.getString("PasteSpecial.Prompt")));
-			javax.swing.JRadioButton paste = new javax.swing.JRadioButton(Messages.getString("PasteSpecial.Paste"), true);
-			javax.swing.JRadioButton insert = new javax.swing.JRadioButton(Messages.getString("PasteSpecial.PasteInsert"));
-			javax.swing.JRadioButton values = new javax.swing.JRadioButton(Messages.getString("PasteSpecial.PasteValues"));
-			javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
-			for (javax.swing.JRadioButton option : new javax.swing.JRadioButton[] { paste, insert, values }) {
-				group.add(option);
-				panel.add(option);
-			}
-			int choice = PopupDialogSupport.showConfirmDialog(getFrame(), panel, Messages.getString("PasteSpecial.Title"),
-				JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-			if (choice != JOptionPane.OK_OPTION) {
-				publishTaskCommandOutcome(this, new RibbonCommandResult(COMMAND_ID, RibbonCommandResult.Status.NO_CHANGE,
-					"dialog-cancelled").withActiveView(frame.getTopViewId()));
-			} else if (insert.isSelected()) {
-				new PasteInsertAction().actionPerformed(event);
-			} else if (values.isSelected()) {
-				SpreadSheet sheet = frame.getActiveSpreadSheet();
-				boolean pasted = sheet != null && sheet.pasteClipboardAsValues();
-				publishTaskCommandOutcome(this, (pasted ? RibbonCommandResult.changed(COMMAND_ID)
-					: RibbonCommandResult.rejected(COMMAND_ID, "nothing-to-paste")).withActiveView(frame.getTopViewId()));
-			} else {
-				new PasteAction().actionPerformed(event);
-			}
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	/** Copy: puts an image of the active view on the system clipboard (Copy Picture). */
-	public class CopyPictureAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private static final String COMMAND_ID = "CopyPicture";
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive() || getCurrentFrame() == null) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(COMMAND_ID, "no-active-document"));
-				return;
-			}
-			DocumentFrame frame = getCurrentFrame();
-			boolean copied = false;
-			try {
-				copied = frame.getActiveTopView() instanceof javax.swing.JComponent view && ViewPictureClipboard.copy(view);
-			} catch (java.awt.HeadlessException | IllegalStateException failure) {
-				logger.log(Level.WARNING, "Unable to copy the view picture", failure);
-			}
-			publishTaskCommandOutcome(this, (copied ? RibbonCommandResult.noChange(COMMAND_ID)
-				: RibbonCommandResult.rejected(COMMAND_ID, "no-view-image")).withActiveView(frame.getTopViewId()));
-		}
-	}
-
-	/** Find: the Find dialog in replace mode (Replace). */
-	public class ReplaceAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentWritable())
-				doFind(currentSearchSheet(), null, null, true);
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable() && currentSearchSheet() != null;
-		}
-	}
 
 	/**
 	 * Sort quick sort (ascending) by one field of the active view. Task views use the
@@ -2170,20 +1620,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			view.getTransform().setTaskSortSpec(spec);
 			publishTaskCommandOutcome(this, (same ? RibbonCommandResult.noChange(commandId)
 				: RibbonCommandResult.changed(commandId)).withActiveView(frame.getTopViewId()));
-		}
-	}
-
-	public class DeleteAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			publishTaskCommandOutcome(this, isDocumentActive()
-				? dispatchTaskCommand(CommandId.DELETE)
-				: RibbonCommandResult.rejected(CommandId.DELETE.actionId(), "no-active-document"));
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
 		}
 	}
 
@@ -2399,62 +1835,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			// deterministic no-op, and a later filter activation cannot leave a stale
 			// disabled Action in the root-pane map.
 			return !enable || isDocumentActive();
-		}
-	}
-
-	/** Microsoft Project Ctrl+Delete: clear selected field values without deleting rows. */
-	public class ClearContentsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doClearContents();
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-
-	/** Edit > Fill (Down, Up, Left, Right) on the active sheet's selected cells. */
-	public class FillAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final String fillAction;
-		public FillAction(String fillAction) {
-			this.fillAction = fillAction;
-		}
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && isDocumentWritable())
-				getCurrentFrame().doFill(fillAction);
-		}
-		protected boolean allowed(boolean enable) {
-			if (enable==false) return true;
-			return isDocumentWritable();
-		}
-	}
-
-	/** Routes the Resource ribbon command to the resource sheet's canonical New action. */
-	public class InsertResourceAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-
-		@Override
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			if (frame == null || !(frame.getActiveTopView() instanceof ResourceView)
-					|| frame.getProject() == null || frame.getProject().isReadOnly())
-				return;
-			ResourceView resourceView = (ResourceView) frame.getActiveTopView();
-			int[] selectedRows = resourceView.getSpreadSheet().getSelectedRows();
-			finishAnyOperations();
-			resourceView.getSpreadSheet().executeAction(MenuActionConstants.ACTION_INSERT_RESOURCE, selectedRows);
-		}
-
-		@Override
-		protected boolean allowed(boolean enable) {
-			return !enable || resourceType && isDocumentWritable();
 		}
 	}
 
