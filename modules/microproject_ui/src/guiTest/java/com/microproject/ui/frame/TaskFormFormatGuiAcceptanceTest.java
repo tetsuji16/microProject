@@ -237,7 +237,7 @@ class TaskFormFormatGuiAcceptanceTest {
 			answerDiscard(window, false);
 			assertDraftStillOpen(window, frame, form, field, "another lower view");
 
-			clickCommand(window, "RibbonResources");
+			RibbonGuiSupport.clickSplitPrimary(window.robot(), command(window, "RibbonResources"));
 			answerDiscard(window, false);
 			assertDraftStillOpen(window, frame, form, field, "an upper view without tasks");
 			assertSame(sheet, onEdt(frame::getTopSpreadSheet));

@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.event.MouseEvent;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
+import javax.swing.Action;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
@@ -73,6 +75,11 @@ class TaskFormCloseRefusalTest {
 					assertEquals(ACTION_GANTT, fx.frame.getTopViewId(), message);
 					assertEquals("Draft", name.getText(), message);
 					assertEquals("Before", fx.task(0).getName(), message);
+					for (String open : List.of(ACTION_DETAILS, ACTION_TASK_FORM, ACTION_GANTT))
+						assertTrue(selected(fx.frame, open), open + " stays selected: " + message);
+					for (String refused : List.of(ACTION_NO_SUB_WINDOW, ACTION_TASK_DETAILS_FORM, ACTION_TASK_USAGE,
+							ACTION_RESOURCES, ACTION_NETWORK))
+						assertFalse(selected(fx.frame, refused), refused + " is not selected: " + message);
 				}
 				assertFalse(fx.undo.canUndo());
 			});
@@ -126,6 +133,10 @@ class TaskFormCloseRefusalTest {
 				assertEquals(0, manager.prompts);
 			});
 		}
+	}
+
+	private static boolean selected(DocumentFrame frame, String actionId) {
+		return Boolean.TRUE.equals(frame.getMenuManager().getActionFromId(actionId).getValue(Action.SELECTED_KEY));
 	}
 
 	private static TaskFormView openForm(DocumentFrame frame) {
