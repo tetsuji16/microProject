@@ -31,8 +31,6 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import java.util.function.ToLongBiFunction;
 import java.util.zip.ZipFile;
@@ -69,16 +67,6 @@ public final class ProjectLoadWorkflow {
 		options.setExplicitFileChooserOpen(explicitFileChooserOpen);
 		options.setId(register.applyAsLong(fileName, identity));
 		return new Prepared(options);
-	}
-
-	public static Project restoreWorkspaceProject(long projectId, LongFunction<Project> find,
-			Function<LoadOptions, Project> open) {
-		Project existing = find.apply(projectId);
-		if (existing != null) return existing;
-		LoadOptions options = new LoadOptions();
-		options.setId(projectId);
-		options.setSync(true);
-		return open.apply(options);
 	}
 
 	public static Project initializeRecovery(Project project, String originalFileName, Consumer<Project> initialize) {

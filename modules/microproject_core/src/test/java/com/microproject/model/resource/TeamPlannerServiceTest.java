@@ -77,6 +77,95 @@ import com.microproject.model.task.ProjectListener;
 import com.microproject.undo.DataFactoryUndoController;
 
 class TeamPlannerServiceTest {
+	@Test void placeholderOnlyTaskAppearsInBothLaneAndUnassignedListAcrossResourceChanges() {
+		Fixture f = fixture();
+		NormalTask task = task(f.project, "Ordinary unassigned task");
+		var service = new TeamPlannerService();
+		var assignments = AssignmentService.getInstance();
+		assertEquals(1, task.getAssignments().size(), "normal creation supplies its own placeholder");
+		Assignment placeholder = (Assignment) task.getAssignments().get(0);
+		assertTrue(placeholder.isDefault());
+		assertUnassignedProjectionHasNoSideEffects(f.project, task, service, true);
+		assertTrue(service.slots(f.project).stream().anyMatch(slot ->
+			slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance()));
+
+		Assignment actual = assignments.newAssignment(task, f.first, 1D, 0L, this);
+		assertUnassignedProjectionHasNoSideEffects(f.project, task, service, false);
+		assertTrue(service.slots(f.project).stream().anyMatch(slot -> slot.task() == task && slot.resource() == f.first));
+		assignments.remove(actual, this, false);
+		assertEquals(1, task.getAssignments().size());
+		assertTrue(((Assignment) task.getAssignments().get(0)).isDefault(), "last-resource removal restores placeholder");
+		assertUnassignedProjectionHasNoSideEffects(f.project, task, service, true);
+		assertTrue(service.slots(f.project).stream().anyMatch(slot ->
+			slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance()));
+	}
+
+	@Test void emptyInactiveAndUnscheduledTasksKeepTheirExistingListContracts() {
+		Fixture f = fixture();
+		NormalTask empty = task(f.project, "Empty imported assignment list");
+		empty.removeAssignment((Assignment) empty.getAssignments().get(0));
+		assertTrue(empty.getAssignments().isEmpty());
+		NormalTask inactive = task(f.project, "Inactive");
+		inactive.setInactiveTask(true);
+		NormalTask unscheduled = task(f.project, "Unscheduled");
+		unscheduled.setManuallyScheduled(true);
+		unscheduled.getCurrentSchedule().setStart(0L);
+		unscheduled.getCurrentSchedule().setFinish(0L);
+		var service = new TeamPlannerService();
+		assertUnassignedProjectionHasNoSideEffects(f.project, empty, service, true);
+		assertUnassignedProjectionHasNoSideEffects(f.project, inactive, service, false);
+		assertUnassignedProjectionHasNoSideEffects(f.project, unscheduled, service, true);
+		assertTrue(service.unscheduledTasks(f.project).contains(unscheduled));
+		assertFalse(service.unscheduledTasks(f.project).contains(empty));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {ResourceType.MATERIAL, ResourceType.COST})
+	void nonLaborResourceStillCountsAsARealAssignment(int resourceType) {
+		Fixture f = fixture();
+		NormalTask task = task(f.project, "Nonlabor assignment");
+		f.first.setResourceType(resourceType);
+		AssignmentService.getInstance().newAssignment(task, f.first, 1D, 0L, this);
+		assertTrue(task.getAssignments().stream().anyMatch(value -> value instanceof Assignment assignment
+			&& assignment.getResource() == f.first && !assignment.isDefault()));
+		assertUnassignedProjectionHasNoSideEffects(f.project, task, new TeamPlannerService(), false);
+	}
+
+	@Test void sharedPoolDoesNotAddForeignUnassignedTasksToTheActiveProjectList() {
+		Fixture owner = fixture();
+		Fixture sharer = fixture();
+		owner.project.setName("Owner");
+		sharer.project.setName("Sharer");
+		owner.first.setUniqueId(9001L);
+		sharer.first.setUniqueId(9001L);
+		NormalTask ownerTask = task(owner.project, "Owner unassigned");
+		NormalTask sharerTask = task(sharer.project, "Sharer unassigned");
+		SharedResourcePoolService.getInstance().share(sharer.project, owner.project,
+			SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		var service = new TeamPlannerService();
+		assertTrue(service.slots(owner.project).stream().anyMatch(slot -> slot.task() == sharerTask));
+		assertUnassignedProjectionHasNoSideEffects(owner.project, ownerTask, service, true);
+		assertUnassignedProjectionHasNoSideEffects(sharer.project, sharerTask, service, true);
+		assertFalse(service.unassignedTasks(owner.project).stream().anyMatch(task -> task == sharerTask));
+	}
+
+	private static void assertUnassignedProjectionHasNoSideEffects(Project project, NormalTask task,
+			TeamPlannerService service, boolean expected) {
+		var original = List.copyOf(task.getAssignments());
+		long revision = project.getMutationState().revision();
+		boolean dirty = project.needsSaving();
+		var undo = project.getUndoController().getUndoNames(10);
+		var redo = project.getUndoController().getRedoNames(10);
+		assertEquals(expected, service.unassignedTasks(project).stream().anyMatch(value -> value == task));
+		assertEquals(original.size(), task.getAssignments().size());
+		for (int index = 0; index < original.size(); index++)
+			assertSame(original.get(index), task.getAssignments().get(index));
+		assertEquals(revision, project.getMutationState().revision());
+		assertEquals(dirty, project.needsSaving());
+		assertEquals(undo, project.getUndoController().getUndoNames(10));
+		assertEquals(redo, project.getUndoController().getRedoNames(10));
+	}
+
 	@Test void detectsConcurrentOverloadButExcludesInactiveWork() {
 		Fixture fixture = fixture(); NormalTask first = task(fixture.project, "First"); NormalTask second = task(fixture.project, "Second");
 		AssignmentService.getInstance().newAssignment(first, fixture.first, 1D, 0L, this);
@@ -421,6 +510,7 @@ class TeamPlannerServiceTest {
 		project.setCollaborationSession(local);
 		try {
 			assertTrue(other.tryAcquireTaskLock(move.task));
+			assertEquals("other-editor", local.describeLockOwner(move.task));
 			project.markSaved();
 			move.task.setDirty(false);
 			Work before = Work.from(move.source);
@@ -428,7 +518,8 @@ class TeamPlannerServiceTest {
 			long originalStart = move.task.getStart();
 			var problem = assertThrows(IllegalArgumentException.class,
 				() -> new TeamPlannerService().applyDrag(move.source, move.fixture.second, null, false, this));
-			assertTrue(problem.getMessage().contains("locked"));
+			assertEquals(Messages.format("Collaboration.TaskLockedBy", "other-editor"), problem.getMessage());
+			assertEquals("other-editor", local.describeLockOwner(move.task));
 			assertEquals(originalStart, move.task.getStart());
 			assertEquals(before, Work.from(move.source));
 			assertEquals(peer, Work.from(move.peer));

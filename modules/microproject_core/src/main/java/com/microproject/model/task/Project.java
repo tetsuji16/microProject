@@ -1599,7 +1599,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return runAtomicModelCommand(markApplied -> {
 			markApplied.run();
 			try {
-				if (entireProject) forTasks(new SnapshottableImpl.SaveCurrentToSnapshotClosure(snapshotId));
+				if (entireProject) selectedTasks.forEach(new SnapshottableImpl.SaveCurrentToSnapshotClosure(snapshotId));
 				else if (rollsUp) {
 					for (NormalTask task : selectedTasks) {
 						task.setSnapshot(snapshotId, stagedSelectedSnapshots.get(task));
@@ -1616,7 +1616,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 					}
 				} else selection.iterator().forEachRemaining(new SnapshottableImpl.SaveCurrentToSnapshotClosure(snapshotId));
 				// Summary snapshots changed by roll-up must be included in the redo state too.
-				SnapshotState after = !affectedTasks.isEmpty() && !entireProject
+				SnapshotState after = entireProject || !affectedTasks.isEmpty()
 					? captureSnapshotState(snapshotId, false, new ArrayList<>(affectedTasks))
 					: captureSnapshotState(snapshotId, entireProject, selection);
 				fireCurrentBaselineRowState(snapshotId);
@@ -1637,7 +1637,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	private BaselineMutationScope resolveBaselineMutationScope(Object snapshotId, boolean entireProject,
 		Collection<?> selection, BaselineRollupOptions options) {
-		List<NormalTask> selectedTasks = snapshotTasks(entireProject, selection);
+		List<NormalTask> selectedTasks = snapshotTasks(snapshotId, entireProject, selection);
 		LinkedHashSet<NormalTask> selectedSummaries = new LinkedHashSet<>();
 		LinkedHashSet<NormalTask> ancestorSummaries = new LinkedHashSet<>();
 		if (!entireProject && isBaselineSlot(snapshotId)
@@ -1727,9 +1727,9 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		List<NormalTask> ancestorSummaries, List<NormalTask> affectedTasks, List<NormalTask> rollupSummaries) { }
 	private record PreparedBaselineRollup(NormalTask summary, TaskSnapshot snapshot, List<Assignment> assignments) { }
 
-	private List<NormalTask> snapshotTasks(boolean entireProject, Collection<?> selection) {
+	private List<NormalTask> snapshotTasks(Object snapshotId, boolean entireProject, Collection<?> selection) {
 		ArrayList<NormalTask> result = new ArrayList<>();
-		Iterator<?> tasks = getSnapshotIterator(entireProject, selection);
+		Iterator<?> tasks = getSnapshotIterator(snapshotId, entireProject, selection);
 		if (tasks == null) return result;
 		while (tasks.hasNext())
 			if (tasks.next() instanceof NormalTask task) result.add(task);
@@ -1798,15 +1798,17 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private record BaselineContribution(NormalTask task, TaskSnapshot snapshot) { }
 
 	public ReversibleModelChange clearSnapshot(final Object snapshotId, boolean entireProject, List<?> selection) {
-		SnapshotState before = captureSnapshotState(snapshotId, entireProject, selection);
+		// Capture a single scope for the mutation, its inverse and its redo.
+		List<?> scope = entireProject ? snapshotTasks(snapshotId, true, selection) : selection;
+		SnapshotState before = captureSnapshotState(snapshotId, false, scope);
 
-		clearSnapshotState(snapshotId, entireProject, selection);
+		clearSnapshotState(snapshotId, scope);
 		if (!before.hasRestorableState()) {
 			return ReversibleModelChange.unchanged();
 		}
 		return ReversibleModelChange.changed(
 			() -> restoreSnapshotState(snapshotId, before),
-			() -> clearSnapshotState(snapshotId, entireProject, selection));
+			() -> clearSnapshotState(snapshotId, scope));
 
 	}
 
@@ -1837,14 +1839,13 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return false;
 	}
 
-	private void clearSnapshotState(Object snapshotId, boolean entireProject, List<?> selection) {
-		if (entireProject) forTasks(new SnapshottableImpl.ClearSnapshotClosure(snapshotId));
-		else selection.iterator().forEachRemaining(new SnapshottableImpl.ClearSnapshotClosure(snapshotId));
+	private void clearSnapshotState(Object snapshotId, List<?> selection) {
+		selection.iterator().forEachRemaining(new SnapshottableImpl.ClearSnapshotClosure(snapshotId));
 		fireCurrentBaselineRowState(snapshotId);
 	}
 
 	private SnapshotState captureSnapshotState(Object snapshotId, boolean entireProject, List<?> selection) {
-		Iterator<?> tasks = getSnapshotIterator(entireProject, selection);
+		Iterator<?> tasks = getSnapshotIterator(snapshotId, entireProject, selection);
 		ArrayList<SnapshotTaskState> taskStates = new ArrayList<>();
 		boolean capturesImportedBaselineValues = isBaselineSlot(snapshotId);
 		if (tasks != null) {
@@ -1907,7 +1908,8 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	private boolean hasProjectBaselineSnapshot(Object snapshotId) {
 		if (!isBaselineSlot(snapshotId)) return false;
 		for (Iterator<Task> tasks = getTaskOutlineIterator(); tasks.hasNext();) {
-			if (tasks.next().getSnapshot(snapshotId) != null) return true;
+			Task task = tasks.next();
+			if (!task.isExternal() && task.getSnapshot(snapshotId) != null) return true;
 		}
 		return false;
 	}
@@ -1916,9 +1918,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 		return snapshotId instanceof Integer slot && slot.intValue() >= 0 && slot.intValue() <= 10;
 	}
 
-	private Iterator<?> getSnapshotIterator(boolean entireProject, Collection<?> selection) {
+	private Iterator<?> getSnapshotIterator(Object snapshotId, boolean entireProject, Collection<?> selection) {
 		if (entireProject) {
-			return getTaskOutlineIterator();
+			if (!isBaselineSlot(snapshotId)) return getTaskOutlineIterator();
+			// External predecessor rows belong to another document, even when their
+			// read-only placeholder is visible in this project outline.
+			List<Task> local = new ArrayList<>();
+			getTaskOutlineIterator().forEachRemaining(task -> {
+				if (!task.isExternal()) local.add(task);
+			});
+			return local.iterator();
 		}
 		return selection == null ? null : selection.iterator();
 	}

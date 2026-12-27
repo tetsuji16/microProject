@@ -284,7 +284,8 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	void adjustRemainingDuration(long newRemainingDuration) {
 		if (newRemainingDuration < 0)
 			newRemainingDuration = 0; // just in case
-		if (getUnits() == 0) // take care of degenerate case
+		// A placeholder without units still follows the duration of a split task, as one with units does.
+		if (getUnits() == 0 && splitPositions().isEmpty()) // take care of degenerate case
 			newRemainingDuration = 0;
 
 		long actualDuration = getActualDuration();
@@ -493,8 +494,44 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		return resource;
 	}
 	
+	/**
+	 * The gaps of the split task that this profile does not contain. A baseline does not record the gaps of
+	 * its day, so its profile is shown as stored.
+	 */
+	SplitPositions splitPositions() {
+		if (!(task instanceof NormalTask normal) || isBaseline()) return SplitPositions.NONE;
+		List<TaskSplitInterval> intervals = normal.getTaskSplitIntervals();
+		if (intervals.isEmpty()) return SplitPositions.NONE;
+		return splitPositions(normal.getStart(), getStart(), intervals);
+	}
+
+	/** The same for a candidate schedule of the task and this assignment. */
+	SplitPositions splitPositions(long taskStart, long assignmentStart, List<TaskSplitInterval> intervals) {
+		if (!(task instanceof NormalTask normal) || normal.isWbsParent() || normal.isSubproject()
+				|| Duration.isElapsed(normal.getRawDuration()))
+			return SplitPositions.NONE;
+		return SplitPositions.of(getEffectiveWorkCalendar(), taskStart, assignmentStart, intervals, getDuration(),
+			this::profileTimeWithWork);
+	}
+
+	/** The working time from the start of this assignment to a date, without the gaps of the task. */
+	private long positionOfDate(long date) {
+		return splitPositions().positionOf(getEffectiveWorkCalendar().compare(date, getStart(), false));
+	}
+
+	/** The date at which the work before a profile position ends, or the work after it starts. */
+	private long dateOfPosition(long position, boolean endOfWork) {
+		return getEffectiveWorkCalendar().add(getStart(), splitPositions().offsetOf(position, endOfWork), endOfWork);
+	}
+
 	long profileTimeWithWork(long from, long to) {
 		if (to <= from) return 0L;
+		long withWork = profiledTimeWithWork(from, to);
+		// A profile without any work, as of a placeholder with no units, says nothing about gaps.
+		return withWork == 0L && profiledTimeWithWork(0L, getDuration()) == 0L ? to - from : withWork;
+	}
+
+	private long profiledTimeWithWork(long from, long to) {
 		if (!hasImportedTimephasedWork()) return timeWithWork(workContour.getContourBuckets(), from, to);
 		// Actual and remaining rows share the time axis and do not overlap.
 		return Math.min(to - from, timeWithWork(importedActualWorkContour.getContourBuckets(), from, to)
@@ -832,8 +869,10 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		WorkCalendar calendar = getEffectiveWorkCalendar();
 		long splitDuration = calendar.compare(to, from, false);
 		long taskStart = task == null ? getStart() : task.getStart();
-		long startOffset = calendar.compare(from, taskStart, false);
-		long endOffset = calendar.compare(getEnd(), taskStart, false);
+		SplitPositions positions = splitPositions();
+		long delayOffset = calendar.compare(getStart(), taskStart, false);
+		long startOffset = positions.positionOf(calendar.compare(from, getStart(), false)) + delayOffset;
+		long endOffset = positions.positionOf(calendar.compare(getEnd(), getStart(), false)) + delayOffset;
 		if (getResume() != 0 && from >= getResume()) {
 			long existingSplitDuration = getSplitDuration();
 			startOffset -= existingSplitDuration;
@@ -960,8 +999,16 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	}    
  	
 	public long getEnd() {
+		return finishAfter(dateOfPosition(getDuration(), true));
+	}
+
+	/** The finish without the gaps of the split task, which the duration of the task does not include. */
+	long getEndWithoutSplitGaps() {
+		return finishAfter(getEffectiveWorkCalendar().add(getStart(), getDuration(), true));
+	}
+
+	private long finishAfter(long finish) {
 		WorkCalendar cal = getEffectiveWorkCalendar();
-		long finish = cal.add(getStart(),getDuration(),true);
 		if (getPercentComplete() > 0.0 && getPercentComplete() < 1.0) {
 			// #2457: a predecessor delays only the remaining work, from where the actual work stopped.
 			long splitDuration = getSplitDuration();
@@ -979,7 +1026,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		long stop = getStop();
 		if (stop > end)
 			end = stop;
-		long durationDifference = getEffectiveWorkCalendar().compare(end,oldEnd,false);
+		long durationDifference = positionOfDate(end) - positionOfDate(oldEnd);
 		long newRemaining = remaining + durationDifference;
 		if (newRemaining < 0) // test to avoid negative duration
 			newRemaining = 0L;
@@ -1053,7 +1100,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	public long getStop() {
 		long stop = 0;
 		if (percentComplete > 0.0 && percentComplete != INSTANT_COMPLETION) {
-			stop = getEffectiveWorkCalendar().add(getStart(),getActualDuration(),true); // use earlier date
+			stop = dateOfPosition(getActualDuration(), true); // use earlier date
 		}
 		return stop;
 	}
@@ -1063,7 +1110,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	}
 	
 	void removeFillerAfter(long stop) {
-		long stopDuration = getEffectiveWorkCalendar().compare(stop,getStart(),false);
+		long stopDuration = positionOfDate(stop);
 		workContour = workContour.removeFillerAfter(stopDuration);
 	}
 	
@@ -1077,7 +1124,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		if (stop <= getStart()) { // if getting rid of completion
 			setPercentComplete(0);
 		} else {
-			long actualDuration = getEffectiveWorkCalendar().compare(stop,getStart(),false);
+			long actualDuration = positionOfDate(stop);
 			
 			long d = getDuration();
 			if (d != 0)
@@ -1087,7 +1134,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 	/** Hydrates a verified native actual prefix without changing any task or parent state. */
 	boolean restoreNativeFlatStop(long stop) {
 		long plannedDuration = getDuration();
-		long actualDuration = getEffectiveWorkCalendar().compare(stop, getStart(), false);
+		long actualDuration = positionOfDate(stop);
 		if (plannedDuration <= 0L || actualDuration <= 0L || actualDuration > plannedDuration)
 			return false;
 		percentComplete = (double) actualDuration / plannedDuration;
@@ -1098,7 +1145,7 @@ public final class AssignmentDetail implements Schedule, HasCalendar, Cloneable,
 		long resume = 0;
 		
 		if (percentComplete > 0.0)
-			resume = getEffectiveWorkCalendar().add(getStart(),getActualDuration(),false); // use later date
+			resume = dateOfPosition(getActualDuration(), false); // use later date
 		resume = Math.max(resume,getDependencyStart());
 		if (workContour.isPersonal()) {
 			

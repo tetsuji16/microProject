@@ -250,7 +250,9 @@ public class TaskSnapshot implements DataSnapshot, HasAssignments, Cloneable {
 			validated.add(assignment);
 		}
 		AssociationList current = getAssignments();
-		current.clear();
+		// The sidecar lists real resources only, so without any it says nothing about the unassigned row (#3388).
+		if (validated.isEmpty()) current.removeIf(value -> !((Assignment) value).isDefault());
+		else current.clear();
 		for (Assignment assignment : validated) addBaselineRollupAssignment(owner, baselineSlot, assignment);
 	}
 
