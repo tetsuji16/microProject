@@ -218,6 +218,8 @@ public class MspImporter {
 		importResourcePool(project);
 		progress.updateProgress(0.5f, "Resources converted");
 		importTasks(project);
+		// An MPO states the unassigned share itself, in its baseline profiles.
+		if (!state.isNativeMpoSnapshot()) importUnassignedBaselineShares(project);
 		importWarnings.addAll(state.drainImportWarnings());
 		progress.updateProgress(0.7f, "Tasks converted");
 		importDependencies(project);
@@ -573,9 +575,14 @@ public class MspImporter {
 				}
 				Double fixedCost = rawFixedCost == null ? null
 					: Double.valueOf(parseMspdiCurrency(rawFixedCost, "MSPDI baseline FixedCost"));
-				if (durationMillis == null && fixedCost == null) continue;
+				String rawWork = xmlChildText(baseline, "Work", namespace);
+				Long workMillis = rawWork == null ? null : Long.valueOf(parseMspdiDuration(rawWork));
+				if (workMillis != null && workMillis.longValue() < 0L)
+					throw new IllegalArgumentException("MSPDI baseline work cannot be negative");
+				if (workMillis != null && workMillis.longValue() == 0L) workMillis = null;
+				if (durationMillis == null && fixedCost == null && workMillis == null) continue;
 				MpxImportState.RawMspdiTaskBaseline previous = baselines.put(Integer.valueOf(slot),
-					new MpxImportState.RawMspdiTaskBaseline(durationMillis, durationFormat, fixedCost));
+					new MpxImportState.RawMspdiTaskBaseline(durationMillis, durationFormat, fixedCost, workMillis));
 				if (previous != null) throw new IllegalArgumentException("MSPDI task contains duplicate baseline slots");
 			}
 			if (!baselines.isEmpty() && taskBaselines.put(Long.valueOf(uid), Map.copyOf(baselines)) != null)
@@ -1304,6 +1311,33 @@ public class MspImporter {
 			if (fixedCostAccrual != null)
 				snapshot.setFixedCostAccrual(((Integer) new MpxAccrueTypeConverter().from(fixedCostAccrual)).intValue());
 			task.setSnapshot(Integer.valueOf(snapshotId), snapshot);
+		}
+	}
+
+	/**
+	 * A task Baseline/Work beyond what its assignments' baselines add up to was set while no resource was
+	 * assigned (#3391). A summary's value is a roll-up of its subtasks and is never taken as such a share.
+	 */
+	private void importUnassignedBaselineShares(Project project) {
+		for (org.mpxj.Task mpxTask : mpxProjectFile.getTasks()) {
+			Integer uid = mpxTask.getUniqueID();
+			if (uid == null || mpxTask.getSummary() || !mpxTask.getChildTasks().isEmpty()
+					|| !(state.getTask(mpxTask) instanceof NormalTask task)) continue;
+			for (int slot = 0; slot <= 10; slot++) {
+				var raw = state.getRawMspdiTaskBaseline(Long.valueOf(uid.longValue()), slot);
+				if (raw == null || raw.workMillis() == null
+						|| !(task.getSnapshot(Integer.valueOf(slot)) instanceof TaskSnapshot snapshot)) continue;
+				long share = raw.workMillis().longValue() - snapshot.work(0L, Long.MAX_VALUE);
+				// MSPDI durations are written in whole seconds, one per assignment.
+				if (share < 60_000L) continue;
+				Assignment unassigned = task.getBaselineAssignment(ResourceImpl.getUnassignedInstance(),
+						Integer.valueOf(slot), true);
+				long start = unassigned.getStart();
+				long finish = snapshot.getCurrentSchedule().getFinish();
+				boolean dated = finish != 0L && task.getEffectiveWorkCalendar().compare(finish, start, false) > 0L;
+				unassigned.importBaselineValues((Long) null, dated ? Long.valueOf(finish) : null,
+						Long.valueOf(share + unassigned.work(0L, Long.MAX_VALUE)));
+			}
 		}
 	}
 

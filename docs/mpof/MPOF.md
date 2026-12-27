@@ -53,6 +53,18 @@ MPOF is the open, ODF-style project container for microProject.
   a reference and an unreferenced definition. Version 1, which repeats the whole definition at every use,
   remains readable and is still written for a project without baselines, so that earlier releases can open it.
   Releases that know only version 1 refuse to open a file with a version 2 entry.
+  A task slot may carry `unassigned: {"start": <ms>, "finish": <ms>, "work": <ms>}`, the baseline work set
+  while no resource was assigned. It is written only for a task that has resources now and whose baseline
+  still has that share; `content.xml` has no assignment row for it then. An unassigned task states the same
+  values as the baseline of its unassigned assignment in `content.xml` and needs no member. The member is
+  optional and additive: earlier releases read the members they know by name, ignore it and drop it when
+  they save. A file without it opens as before. `content.xml` of an MPO does not state it as task
+  `Baseline/Work`, so the share is never counted twice.
+  A standalone MSPDI file states it through the task `Baseline/Work` element, written for such a
+  non-summary task with the whole baseline work of the slot. On reading a standalone file, what a
+  non-summary task's `Baseline/Work` has beyond the sum of its assignment baselines (one minute or more) is
+  kept as the unassigned share, spread from the baseline start to the baseline finish. A summary's
+  `Baseline/Work` is a roll-up and is never read as a share.
 - `microproject/assignment-leveling-splits.json` — generated assignment split ownership and source-contour provenance
 - `ccpm/history.jsonl` — persisted CCPM status observations and audit retractions, one JSON object per line.
   Observation entries use `kind="observation"` and stable `id`; retractions use

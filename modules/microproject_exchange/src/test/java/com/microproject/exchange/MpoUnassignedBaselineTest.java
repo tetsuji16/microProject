@@ -58,6 +58,96 @@ class MpoUnassignedBaselineTest {
 		assertEquals(33, unassignedBaselineWork(saveXml(xml(build()))));
 	}
 
+	@Test void baselinesSetBeforeAssigningAResourceSurviveMpo() throws Exception {
+		Project project = build();
+		List<String> expected = assignAfterBaseline(project);
+		Project first = mpo(project, "first.mpo");
+		assertEquals(expected, baselines(first));
+		assertEquals(expected, baselines(mpo(first, "second.mpo")));
+	}
+
+	@Test void baselinesSetBeforeAssigningAResourceSurviveXml() throws Exception {
+		Project project = build();
+		List<String> expected = assignAfterBaseline(project);
+		Project first = xml(project);
+		assertEquals(expected, baselines(first));
+		assertEquals(expected, baselines(xml(first)));
+	}
+
+	@Test void anMpoWithoutTheUnassignedEntryOpensAsBefore() throws Exception {
+		Project project = build();
+		assignAfterBaseline(project);
+		mpo(project, "new.mpo");
+		Path old = dir.resolve("old.mpo");
+		var root = (tools.jackson.databind.node.ObjectNode) MpoFileImporter.readTree(
+				MpoArchives.entries(dir.resolve("new.mpo")).get(MpoFileImporter.BASELINE_PROFILES_ENTRY));
+		int removed = 0;
+		for (var task : root.path("tasks"))
+			if (((tools.jackson.databind.node.ObjectNode) task).remove("unassigned") != null) removed++;
+		MpoArchives.rewrite(dir.resolve("new.mpo"), old, MpoFileImporter.BASELINE_PROFILES_ENTRY,
+				MpoFileImporter.jsonBytes(root));
+		assertEquals(22, removed, "only the two assigned leaf tasks need the entry, once per slot");
+		Project reopened = read("old.mpo");
+		NormalTask single = named(reopened, "Single");
+		assertEquals(0d, single.getBaselineWork(0, 0L, Long.MAX_VALUE));
+		assertEquals(2 * DAY, com.microproject.datatype.Duration.millis(single.getBaselineDuration(0)));
+	}
+
+	@Test void unassignedAndSummaryTasksNeedNoEntry() throws Exception {
+		mpo(build(), "plain.mpo");
+		try (var zip = new ZipFile(dir.resolve("plain.mpo").toFile())) {
+			var root = MpoFileImporter.readTree(zip.getInputStream(
+					zip.getEntry(MpoFileImporter.BASELINE_PROFILES_ENTRY)).readAllBytes());
+			for (var task : root.path("tasks")) assertTrue(task.path("unassigned").isMissingNode());
+		}
+	}
+
+	@Test void aSummaryBaselineWorkIsNeverReadAsAnUnassignedShare() throws Exception {
+		Project project = build();
+		assignAfterBaseline(project);
+		String text = saveXml(project);
+		// A file from Microsoft Project states the summary's roll-up, which no assignment of its own carries.
+		int summary = text.indexOf("<Name>Summary</Name>");
+		int work = text.indexOf("<Baseline>", summary);
+		assertTrue(work > 0 && work < text.indexOf("</Task>", summary), "summary baseline");
+		int end = text.indexOf("</Baseline>", work);
+		String baseline = text.substring(work, end).replaceAll("\\s*<Work>[^<]*</Work>", "");
+		String edited = text.substring(0, work) + baseline.replaceFirst("(</Number>)", "$1<Work>PT800H0M0S</Work>")
+				+ text.substring(end);
+		assertTrue(named(load(edited), "Summary").getBaselineWork(0, 0L, Long.MAX_VALUE) < 800d * 3_600_000);
+	}
+
+	/** Puts one resource on each leaf task; returns the baselines set before that. */
+	private static List<String> assignAfterBaseline(Project project) {
+		List<String> expected = baselines(project);
+		assign(project, "Child", "Single");
+		assertTrue(named(project, "Single").hasRealAssignments());
+		assertEquals(expected, baselines(project));
+		return expected;
+	}
+
+	private static void assign(Project project, String... names) {
+		var resource = project.getResourcePool().newResourceInstance();
+		resource.setName("Worker");
+		for (String name : names)
+			com.microproject.model.assignment.AssignmentService.getInstance()
+					.newAssignment(named(project, name), resource, 1.0d, 0L, null);
+		project.recalculate();
+	}
+
+	private static NormalTask named(Project project, String name) {
+		for (Task task : project.getTaskList())
+			if (name.equals(task.getName())) return (NormalTask) task;
+		throw new AssertionError(name);
+	}
+
+	private static List<String> baselines(Project project) {
+		var result = new ArrayList<String>();
+		for (String line : values(project))
+			if (!line.contains("fixed=")) result.add(line);
+		return result;
+	}
+
 	private String content(String name) throws Exception {
 		try (var zip = new ZipFile(dir.resolve(name).toFile())) {
 			return new String(zip.getInputStream(zip.getEntry("content.xml")).readAllBytes(), StandardCharsets.UTF_8);

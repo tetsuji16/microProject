@@ -116,7 +116,8 @@ public class MpxImportState {
 	}
 	public record RawMspdiCostInterval(int type, long start, long finish, double cost) { }
 	public record RawMspdiAssignmentBaseline(Long start, Long finish, Long work) { }
-	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost) { }
+	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost,
+			Long workMillis) { }
 	/** Exact native XML rate amount with model-clock bounds; null means the open interval boundary. */
 	public record RawMpoMaterialRate(int table, Long effectiveStart, Long effectiveEnd, double standardRate,
 			double costPerUse) { }
