@@ -542,6 +542,7 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			if (changed && depthBeforeBatch == 0 && rollback.hasCaptures()) {
 				settleModelListenersOrFail();
 				settleScheduleOrFail();
+				rollback.finishSettlement(this);
 			}
 			// Persisted linked owners participate in this same successful command, without
 			// rerunning the scheduler that owns the materialized master projection.
@@ -590,6 +591,16 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			return;
 		}
 		publishInterruptedPass(mutation, checkpoint, initialPendingEvents, failure, ownDirty);
+	}
+
+	/**
+	 * Captures a history receipt after this document's outermost command has settled its schedule,
+	 * but before the history and publication are committed. Returns false outside a model command.
+	 * The action may read the settled model and record history; it must not open dialogs or edit it.
+	 */
+	public boolean afterCurrentScheduleSettlement(Runnable action) {
+		java.util.Objects.requireNonNull(action, "action");
+		return getMutationState().hasActiveScopeForCurrentThread() && CommandRollback.afterSettlement(this, action);
 	}
 
 	/** Runs the action when the running command fails, before its state is put back. */

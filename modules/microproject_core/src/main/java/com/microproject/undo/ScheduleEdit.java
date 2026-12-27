@@ -175,9 +175,18 @@ public class ScheduleEdit extends AbstractUndoableEdit{
 	/** As above, for a progress edit of the given tasks: Undo and Redo take their shared-edit locks (#2450). */
 	public static void postAuthoredProgressEdit(Project project, com.microproject.model.task.ReversibleModelChange change,
 			java.util.Collection<?> targets) {
+		postAuthoredProgressEdit(project, change, targets, null);
+	}
+
+	/** A typed progress step can supply its field's localized presentation name. */
+	public static void postAuthoredProgressEdit(Project project, com.microproject.model.task.ReversibleModelChange change,
+			java.util.Collection<?> targets, Supplier<String> presentationName) {
 		DataFactoryUndoController controller = project.getUndoController();
 		if (!change.hasChanged() || controller == null || controller.getEditSupport() == null) return;
 		controller.getEditSupport().postEdit(new TargetedEdit(targets) {
+			@Override public String getPresentationName() {
+				return presentationName == null ? super.getPresentationName() : presentationName.get();
+			}
 			@Override public void undo() throws CannotUndoException {
 				super.undo();
 				change.undo();

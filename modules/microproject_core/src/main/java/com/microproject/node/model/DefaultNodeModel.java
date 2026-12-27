@@ -873,13 +873,23 @@ public class DefaultNodeModel implements NodeModel {
 
 	/** One field edit, with the dates and Undo step it causes, is one command of the project. */
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
-		if (!(dataFactory instanceof Project project) || !isEvent(actionType) || FieldContext.isParseOnly(context)) {
-			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType);
+		boolean topLevelEntry = !ProjectMutationState.isCoordinatorHeldByCurrentThread();
+		Project project = dataFactory instanceof Project document ? document : null;
+		// Resource Usage is backed by a ResourcePool. Ordinary actual work still belongs to the
+		// assignment's exact document, and its schedule/history must settle or roll back together.
+		NormalTask resourceOwner = project == null && topLevelEntry
+			? ordinaryActualWorkOwner(field, node, context, actionType) : null;
+		if (resourceOwner != null) project = resourceOwner.getOwningProject();
+		final FieldContext editContext = resourceOwner == null ? context : fixedActualWorkContext(context);
+		if (project == null || !isEvent(actionType) || FieldContext.isParseOnly(editContext)) {
+			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType, topLevelEntry);
 			return;
 		}
 		Project.ModelCommand<Boolean, FieldParseException> edit = markApplied -> {
+			if (resourceOwner != null && ordinaryActualWorkOwner(field, node, editContext, actionType) != resourceOwner)
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.progressHistoryKeptNewerEdits"));
 			markApplied.run();
-			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType);
+			setFieldValueWithinBoundary(field, node, eventSource, value, editContext, actionType, topLevelEntry);
 			return false; // the facts of the edit say whether anything changed
 		};
 		if (node != null && node.getImpl() instanceof com.microproject.model.task.Task task && ROW_FIELDS.contains(field.getId()))
@@ -892,7 +902,31 @@ public class DefaultNodeModel implements NodeModel {
 	private static final java.util.Set<String> ROW_FIELDS = java.util.Set.of("Field.name", "Field.notes", "Field.start",
 		"Field.finish", "Field.duration", "Field.percentComplete", "Field.priority", "Field.deadline");
 
-	private void setFieldValueWithinBoundary(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
+	private static FieldContext fixedActualWorkContext(FieldContext context) {
+		FieldContext fixed = context.copy();
+		fixed.setInterval(new com.microproject.model.time.ImmutableInterval(context.getStart(), context.getEnd()));
+		return fixed;
+	}
+
+	/** Exact, ordinary direct-edit owner; other actual-work routes retain their separate contracts. */
+	private NormalTask ordinaryActualWorkOwner(Field field, Node node, FieldContext context, int actionType) {
+		if (!isUndo(actionType) || !isEvent(actionType) || getUndoableEditSupport() == null || FieldContext.isParseOnly(context)
+				|| !"Field.actualWork".equals(field.getId()) || !FieldContext.hasInterval(context)
+				|| node == null || !(node.getImpl() instanceof Assignment assignment)
+				|| !(assignment.getTask() instanceof NormalTask owner)
+				|| !com.microproject.model.task.TaskProgressHistory.ownsOrdinaryActualWork(owner.getProject(), owner)
+				|| owner.getAssignments().stream().noneMatch(item -> item == assignment)
+				|| (dataFactory != owner.getProject() && dataFactory != owner.getProject().getResourcePool())
+				|| getUndoController() != owner.getProject().getUndoController()) return null;
+		if (context.getEnd() <= context.getStart()) return null;
+		var calendar = assignment.getEffectiveWorkCalendar();
+		long start = calendar.adjustInsideCalendar(context.getStart(), false);
+		long end = calendar.adjustInsideCalendar(context.getEnd(), true);
+		return end > start && start >= owner.getProject().getStart() && start >= owner.getStart() ? owner : null;
+	}
+
+	private void setFieldValueWithinBoundary(Field field, Node node, Object eventSource, Object value, FieldContext context,
+			int actionType, boolean topLevelEntry) throws FieldParseException {
 		ResourceImpl resource = node != null && node.getImpl() instanceof ResourceImpl direct ? direct : null;
 		// A legacy rate repair in a dated cost table must publish to the owning resource,
 		// not whichever resource or document is currently selected.
@@ -914,14 +948,14 @@ public class DefaultNodeModel implements NodeModel {
 			final EditSupport rateUndoSupport = support;
 			ResourceFieldMutationService.getInstance().execute(resource, rateUndoSupport,
 				() -> field.getValue(node, this, context),
-				() -> setFieldValueDirect(field, node, eventSource, value, context, actionType, true, rateUndoSupport), eventSource);
+				() -> setFieldValueDirect(field, node, eventSource, value, context, actionType, true, rateUndoSupport, topLevelEntry), eventSource);
 			return;
 		}
-		setFieldValueDirect(field, node, eventSource, value, context, actionType, false, getUndoableEditSupport());
+		setFieldValueDirect(field, node, eventSource, value, context, actionType, false, getUndoableEditSupport(), topLevelEntry);
 	}
 
 	private void setFieldValueDirect(Field field, Node node, Object eventSource, Object value, FieldContext context,
-		int actionType, boolean changedOnlyUndo, EditSupport undoSupport) throws FieldParseException {
+		int actionType, boolean changedOnlyUndo, EditSupport undoSupport, boolean topLevelEntry) throws FieldParseException {
 		if (value instanceof CostRate.LegacyRateReplay replay) {
 			if (!isEvent(actionType) || isUndo(actionType) || node == null || FieldContext.isParseOnly(context))
 				throw new FieldParseException(com.microproject.i18n.Messages.getString("ResourceType.rateHistoryChanged"));
@@ -990,6 +1024,31 @@ public class DefaultNodeModel implements NodeModel {
 			var after = com.microproject.model.task.TaskProgressHistory.capture(project, tasks);
 			ScheduleEdit.postAuthoredProgressEdit(project,
 				com.microproject.model.task.TaskProgressHistory.change(before, after), tasks);
+			return;
+		}
+		// Direct time-phased actual work derives task dates, assignments and remaining work.
+		// Preserve the exact ordinary owner, and do not retain the usage sheet's mutable interval.
+		NormalTask actualOwner = topLevelEntry ? ordinaryActualWorkOwner(field, node, context, actionType) : null;
+		if (actualOwner != null) {
+			NormalTask owner = actualOwner;
+			Assignment assignment = (Assignment) node.getImpl();
+			Project project = owner.getProject();
+			FieldContext fixed = fixedActualWorkContext(context);
+			if (field.matchesDurationMillis(assignment, value, fixed,
+					com.microproject.datatype.Duration.millis(assignment.getActualWork(fixed)))) return;
+			long periodStart = fixed.getStart(), periodEnd = fixed.getEnd();
+			var before = com.microproject.model.task.TaskProgressHistory.captureActualWork(project,
+				java.util.List.of(owner), periodStart, periodEnd);
+			field.setValue(node, this, eventSource, value, fixed);
+			Runnable record = () -> {
+				var after = com.microproject.model.task.TaskProgressHistory.captureActualWork(project,
+					java.util.List.of(owner), periodStart, periodEnd);
+				ScheduleEdit.postAuthoredProgressEdit(project,
+					com.microproject.model.task.TaskProgressHistory.change(before, after), java.util.List.of(owner),
+					() -> com.microproject.i18n.Messages.getString("Field.actualWork"));
+			};
+			if (!project.afterCurrentScheduleSettlement(record))
+				throw new IllegalStateException("Actual work history requires its owner command");
 			return;
 		}
 		if (isUndo(actionType) && getUndoableEditSupport() != null && !FieldContext.isParseOnly(context)
