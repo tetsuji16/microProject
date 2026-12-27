@@ -18,7 +18,7 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 
 ## 2. 共通の値
 
-色は明るいテーマと暗いテーマ、寸法は 100% の画素です。寸法は両方のテーマで同じです。値は `MicroProjectTheme` が一か所で決め、`FlatUiSupport` を通して `FlatLafRibbonTheme`（`RibbonTheme`）と `RibbonButtonStyler` が使います。リボンの部品は色を直接書きません。寸法のうち、次の値は使う部品が持っています。グループのすき間 8 px とコマンドの面の丸み 18 px（`ModernRibbonPanel`）、ボタンの左右の余白とアイコンの大きさ（`RibbonButtonStyler`）、グループの余白（`RibbonBandFactory`）。
+色は明るいテーマと暗いテーマ、寸法は 100% の画素です。寸法は両方のテーマで同じです。値は `MicroProjectTheme` が一か所で決め、`FlatUiSupport` を通して `FlatLafRibbonTheme`（`RibbonTheme`）と `RibbonButtonStyler` が使います。リボンの部品は色を直接書きません。例外は、KeyTip の札の文字と地（`RibbonKeyTipOverlay`）と、テーマに値がないときの予備の色です。寸法のうち、次の値は使う部品が持っています。グループのすき間 8 px とコマンドの面の丸み 18 px（`ModernRibbonPanel`）、ボタンの左右の余白とアイコンの大きさ（`RibbonButtonStyler`）、グループの余白（`RibbonBandFactory`）。
 
 | 名前 | 明るい | 暗い | 使う場所 |
 |---|---|---|---|
@@ -37,7 +37,7 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 | `ribbonCommandSelectedBackground` | `#D4F4EF` | `#29534F` | コマンド: 選択中 |
 | `ribbonCornerRadius` | `8` | `8` | 検索欄の角の丸み |
 | `ribbonHorizontalInset` | `8` | `8` | リボンの左右の余白 |
-| `ribbonIconColor` | `#323130` | `#D5D8DD` | 単色アイコンの線 |
+| `ribbonIconColor` | `#323130` | `#D5D8DD` | 暗いテーマの単色アイコンの線（明るいテーマでは素材の色のまま） |
 | `ribbonIconDisabledColor` | `#A19F9D` | `#858B93` | 無効アイコン（いまは使っていない。無効の絵柄は下の「アイコン」を参照） |
 | `ribbonInlineButtonHeight` | `22` | `22` | 小さいボタンの高さ |
 | `ribbonInlineButtonMediumMinWidth` | `76` | `76` | 中のボタンの最小幅 |
@@ -63,7 +63,7 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 - **文字:** タブ、コマンド、グループ名はすべて `FlatUiSupport.ribbonFont()`。画面の標準の書体で、標準の大きさを使い、12 より小さくしない。
 - **選択中のタブ:** 下線で示し、枠で囲まない。
 - **キーボードの位置:** `ribbonAccentColor` の枠で示す。コマンドは 2 px、タブは文字を囲む 1 px。
-- **アイコン:** 16・20・32 px の素材を持つ。線の色は背景に対して 3:1 以上。無効のときは色をなくし、背景との差を 3:1 の近くまで弱める。もともと 3:1 より弱い面と線はそのままの差にする。線の縁のぼかしは数えない。
+- **アイコン:** 16・20・32 px の素材を持つ。単色のアイコンの線と、暗いテーマの色付きアイコンの線は、背景に対して 3:1 以上。明るいテーマの色付きアイコンは素材の色のまま使い、薄い面や補助の線には 3:1 より弱い色もある。無効のときは色をなくし、背景との差を 3:1 の近くまで弱める。もともと 3:1 より弱い面と線はそのままの差にする。明るい面の上に線があるアイコンは、線が面に沈まないように差を多めに残す。線の縁のぼかしは数えない。
 
 ## 3. 検証表
 
@@ -78,8 +78,8 @@ Microsoft Project の実機での測定は行いません（2026-12-27 の判断
 | 標準 | 狭い幅で畳まれたグループを、マウスとキーボードで開ける。Escape で閉じる | Project の畳む順は公開されていないので、microProject の順 | `RibbonTabGuiAcceptanceTest.narrowRibbonExposesCollapsedCommandsThroughMousePopup`、`RibbonTabGuiAcceptanceTest.narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher` |
 | タブ行 | 狭い幅でも File と選択中のタブが見え、残りは「…」から選べる | 「…」は microProject 独自 | `RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs` |
 | コマンド、タブ | 描いた結果で、通常、マウスを合わせた、押した、選択中の 4 つが互いに違い、キーボードの位置も見える。文字は 4.5:1 以上、下線と枠は 3:1 以上（明暗） | 色の値 | `RibbonVisualContractTest.everyStateIsReadableAndDifferent` |
-| アイコン | 無効のアイコンが灰色で、有効のときより弱く、線は 3:1 以上（明暗、16・20・32 px） | 絵柄 | `DarkRibbonIconContrastTest.everyDisabledRibbonIconIsGrayAndWeakerButKeepsThreeToOne` |
-| アイコン | 有効のアイコンが両方のテーマで読める。素材がそろっている | 絵柄 | `DarkRibbonIconContrastTest`、`IconManagerRibbonIconTest`、`RibbonIconThemeContrastGuiAcceptanceTest` |
+| アイコン | 無効のアイコンが灰色で、有効のときより弱く、線は 3:1 以上（明暗、16・20・32 px）。明るい面の上の線が見分けられる | 絵柄 | `DarkRibbonIconContrastTest.everyDisabledRibbonIconIsGrayAndWeakerButKeepsThreeToOne`、`DarkRibbonIconContrastTest.aDisabledRibbonIconKeepsItsInnerLines` |
+| アイコン | 単色のアイコンが両方のテーマで、色付きのアイコンが暗いテーマで読める。素材がそろっている | 絵柄 | `DarkRibbonIconContrastTest`、`IconManagerRibbonIconTest`、`RibbonIconThemeContrastGuiAcceptanceTest` |
 | テーマの切り替え | 作ったあとのリボンが新しいテーマの色になる | なし | `ModernRibbonPanelThemeTest` |
 | File（Backstage） | 開くと作業画面を覆い、閉じるとリボンに戻る。左の一覧と各ページが崩れない | ページの内容は microProject のもの | `RibbonTabGuiAcceptanceTest.fileTabOpensBackstageAboveTheWorkspaceAndRestoresTheRibbon`、`ModernRibbonBackstageNavigationTest`、`BackstageOpenPageTest`、`BackstageInfoPageTest`、`BackstagePrintPageTest`、`BackstageSaveAsAndExportPageTest` |
 | タイトル行 | 検索欄がタイトル行に収まり、左右のボタンが両端に残る。リボンの 3 通りの表示を切り替えられる | 検索欄はタイトル行の中央。基準の画像ではタブ行の右 | `OfficeChromeHeaderAlignmentTest`、`OfficeChromePanelVisualSmokeTest`、`OfficeChromeRibbonDisplayGuiAcceptanceTest` |

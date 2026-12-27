@@ -89,6 +89,40 @@ class DarkRibbonIconContrastTest {
 		assertEquals(List.of(), problems);
 	}
 
+	/** Issue #765: the lines on a light fill can still be told from it when the command is off. */
+	@Test
+	void aDisabledRibbonIconKeepsItsInnerLines() throws Exception {
+		List<String> problems = new ArrayList<>();
+		for (boolean dark : new boolean[] { false, true }) {
+			inTheme(dark, () -> {
+				for (String key : ribbonIconKeys()) {
+					Icon enabled = IconManager.getRibbonIcon(key, 32, 32);
+					if (enabled == null) continue;
+					double was = innerContrast(paint(enabled, 32));
+					double is = innerContrast(paint(IconManager.getRibbonIconDisabled(key, 32, 32), 32));
+					if (was >= 3 && is < 1.65) problems.add(String.format("%s dark=%b: %.2f became %.2f", key, dark, was, is));
+				}
+			});
+		}
+		assertEquals(List.of(), problems);
+	}
+
+	/** The strongest contrast between two solid places of a glyph that are at most two pixels apart. */
+	private static double innerContrast(BufferedImage image) {
+		double strongest = 1;
+		int last = image.getWidth() - 2;
+		for (int across = 0; across < image.getWidth(); across++)
+			for (int along = 0; along < last; along++)
+				strongest = Math.max(strongest, Math.max(
+					solidContrast(image.getRGB(along, across), image.getRGB(along + 2, across)),
+					solidContrast(image.getRGB(across, along), image.getRGB(across, along + 2))));
+		return strongest;
+	}
+
+	private static double solidContrast(int here, int there) {
+		return (here >>> 24) < 200 || (there >>> 24) < 200 ? 1 : contrast(new Color(here), new Color(there));
+	}
+
 	private static String disabledProblem(BufferedImage enabled, BufferedImage disabled, Color ribbon) {
 		for (int y = 0; y < enabled.getHeight(); y++) {
 			for (int x = 0; x < enabled.getWidth(); x++) {

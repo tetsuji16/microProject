@@ -41,6 +41,7 @@ class RibbonMinimumWidthTest {
 			JPanel host = MenuManager.getInstance(MenuActionMapSupport.noopActionMap())
 				.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
 			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
+			int checked = 0;
 			for (String contextual : MenuDefinitionSupport.ribbonTaskIds()) {
 				if (!MenuDefinitionSupport.menuInternalBundle().containsKey(contextual + ".contextual")) continue;
 				ribbon.setVisibleContextualTabs(Set.of(contextual));
@@ -50,8 +51,10 @@ class RibbonMinimumWidthTest {
 
 				assertTrue(wide.size() >= 6 && wide.values().stream().mapToInt(Set::size).sum() > 100, "commands: " + wide);
 				assertTrue(wide.containsKey(contextual), contextual + " is not shown");
+				checked++;
 				for (String tab : wide.keySet()) assertEquals(wide.get(tab), narrow.get(tab), tab);
 			}
+			assertTrue(checked > 1, "contextual tabs: " + checked);
 		});
 	}
 

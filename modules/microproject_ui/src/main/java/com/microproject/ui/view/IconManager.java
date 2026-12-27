@@ -82,6 +82,8 @@ public class IconManager {
 	private static final double MINIMUM_RIBBON_INK_CONTRAST = 3.0;
 	/** The least contrast that a line of a disabled glyph fades to; a little more than 3:1 for rounding. */
 	private static final double DISABLED_CONTRAST = 3.1;
+	/** The contrast that a line of a disabled glyph keeps with the fill that it is drawn on. */
+	private static final double DISABLED_INNER_CONTRAST = 1.8;
 	private static final Pattern SVG_COLOUR = Pattern.compile("#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\\b");
 	/** Rendering size at which the parts of a glyph of several colours are told apart. */
 	private static final int SAMPLE_SIZE = 64;
@@ -629,20 +631,50 @@ public class IconManager {
 	 * The gray of a colour in a disabled icon: a line keeps the contrast with the ribbon that it needs to be seen
 	 * and loses most of the rest, so the glyph is weaker than the enabled one (issue #765).
 	 */
-	private static int disabledGray(int rgb, Color ribbon) {
+	private static int disabledGray(int rgb, Color ribbon, double kept) {
 		double surface = ColorLuminance.relativeLuminance(ribbon) + 0.05;
 		double colour = ColorLuminance.relativeLuminance(new Color(rgb)) + 0.05;
-		double contrast = Math.max(surface, colour) / Math.min(surface, colour);
-		double faded = Math.min(contrast, DISABLED_CONTRAST + (contrast - DISABLED_CONTRAST) * 0.15);
+		double faded = fade(Math.max(surface, colour) / Math.min(surface, colour), kept);
 		double luminance = (colour > surface ? surface * faded : surface / faded) - 0.05;
 		double channel = luminance <= 0.0031308 ? 12.92 * luminance : 1.055 * Math.pow(luminance, 1 / 2.4) - 0.055;
 		int gray = Math.max(0, Math.min(255, (int) Math.round(channel * 255)));
 		return (gray << 16) | (gray << 8) | gray;
 	}
 
+	private static double fade(double contrast, double kept) {
+		return Math.min(contrast, DISABLED_CONTRAST + (contrast - DISABLED_CONTRAST) * kept);
+	}
+
+	/**
+	 * The share of its contrast that a disabled glyph keeps. A glyph with a light fill behind darker lines, as in the
+	 * dark theme, keeps more of it; otherwise the lines would sink into the fill.
+	 */
+	private static double keptContrast(BufferedImage glyph, Color ribbon) {
+		Map<Integer, Integer> counts = new HashMap<>();
+		int solid = 0;
+		for (int y = 0; y < glyph.getHeight(); y++) {
+			for (int x = 0; x < glyph.getWidth(); x++) {
+				if ((glyph.getRGB(x, y) >>> 24) < 200) continue;
+				counts.merge(glyph.getRGB(x, y) & 0xFFFFFF, 1, Integer::sum);
+				solid++;
+			}
+		}
+		double least = Double.MAX_VALUE, most = 1;
+		for (Map.Entry<Integer, Integer> colour : counts.entrySet()) {
+			if (colour.getValue() * 50 < solid) continue;
+			double contrast = ColorLuminance.contrast(new Color(colour.getKey()), ribbon);
+			least = Math.min(least, contrast);
+			most = Math.max(most, contrast);
+		}
+		double kept = 0.15;
+		while (kept < 0.3 && fade(most, kept) < DISABLED_INNER_CONTRAST * fade(least, kept)) kept += 0.05;
+		return kept;
+	}
+
 	private static BufferedImage transformRibbonIconState(BufferedImage source, Color tint) {
 		BufferedImage transformed = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
 		Color ribbon = FlatUiSupport.ribbonSurfaceColor();
+		double kept = tint == null ? keptContrast(source, ribbon) : 0;
 		Map<Integer, Integer> grays = new HashMap<>();
 		for (int y = 0; y < source.getHeight(); y++) {
 			for (int x = 0; x < source.getWidth(); x++) {
@@ -654,7 +686,7 @@ public class IconManager {
 					transformed.setRGB(x, y, (alpha << 24) | (tint.getRed() << 16) | (tint.getGreen() << 8) | tint.getBlue());
 					continue;
 				}
-				int gray = grays.computeIfAbsent(argb & 0xFFFFFF, rgb -> disabledGray(rgb, ribbon));
+				int gray = grays.computeIfAbsent(argb & 0xFFFFFF, rgb -> disabledGray(rgb, ribbon, kept));
 				transformed.setRGB(x, y, (alpha << 24) | gray);
 			}
 		}
