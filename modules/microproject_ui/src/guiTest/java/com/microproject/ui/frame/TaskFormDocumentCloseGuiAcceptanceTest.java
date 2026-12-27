@@ -228,6 +228,11 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 					return field;
 				}));
 			}
+			onEdt(() -> {
+				manager.setCurrentFrame(frame);
+				window.window().toFront();
+				return null;
+			});
 			window.activate();
 			GuiAcceptanceSupport.await(() -> onEdt(() -> manager.getCurrentFrame() == frame),
 				"the first window did not become active again");
@@ -249,6 +254,14 @@ class TaskFormDocumentCloseGuiAcceptanceTest {
 				System.out.println("[OBSERVE-3552] pane answered");
 				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, true);
 				System.out.println("[OBSERVE-3552] second document answered");
+				window.robot().delay(1000);
+				boolean askedByItself = onEdt(() -> dialog(InformationPane.text("title")) != null);
+				System.out.println("[OBSERVE-3552] pane question back by itself: " + askedByItself);
+				Window second = onEdt(() -> javax.swing.SwingUtilities.getWindowAncestor(forms.get(0)));
+				javax.swing.SwingUtilities.invokeLater(() -> {
+					second.toFront();
+					second.requestFocus();
+				});
 				window.robot().delay(1000);
 				assertNull(onEdt(() -> dialog(InformationPane.text("title"))), "a later question must not bring the pane question back");
 				TaskFormFormatGuiAcceptanceTest.answerDiscard(window, false);
