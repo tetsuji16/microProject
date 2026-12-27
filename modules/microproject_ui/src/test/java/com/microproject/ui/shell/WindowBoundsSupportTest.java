@@ -6,6 +6,7 @@
 package com.microproject.ui.shell;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
@@ -60,9 +61,9 @@ class WindowBoundsSupportTest {
 		WindowBoundsSupport.NormalBoundsSnapshot snapshot =
 			new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
 
-		snapshot.stateChanged(true);
+		snapshot.stateChanged(true, maximized);
 		snapshot.geometryChanged(true, maximized);
-		snapshot.stateChanged(false);
+		snapshot.stateChanged(false, maximized);
 		snapshot.geometryChanged(false, maximized);
 
 		assertEquals(normal, snapshot.settled(false, maximized));
@@ -76,22 +77,97 @@ class WindowBoundsSupportTest {
 		WindowBoundsSupport.NormalBoundsSnapshot snapshot =
 			new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
 
-		snapshot.stateChanged(true);
-		snapshot.stateChanged(false);
+		snapshot.stateChanged(true, maximized);
+		snapshot.stateChanged(false, maximized);
 		assertEquals(normal, snapshot.settled(false, maximized));
 		snapshot.geometryChanged(false, restored);
 
 		assertEquals(null, snapshot.settled(false, restored));
-		snapshot.stateChanged(true);
-		snapshot.stateChanged(false);
+		snapshot.stateChanged(true, maximized);
+		snapshot.stateChanged(false, maximized);
 		assertEquals(restored, snapshot.settled(false, maximized));
+	}
+
+	@Test
+	void nativeRestoreReceiptLetsAnImmediateOrdinaryResizeBecomeTheNewNormalBounds() {
+		Rectangle normal = new Rectangle(8, 8, 1200, 700);
+		Rectangle wide = new Rectangle(-8, -8, 1936, 1048);
+		Rectangle narrow = new Rectangle(8, 8, 640, 700);
+		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
+		snapshot.stateChanged(true, wide);
+		snapshot.geometryChanged(true, wide);
+		snapshot.stateChanged(false, wide);
+		snapshot.geometryChanged(false, normal); // actual native restore receipt
+		snapshot.geometryChanged(false, narrow); // ordinary next resize before the settle timer
+		assertNull(snapshot.settled(false, narrow), "settling must not overwrite the new restored width");
+		snapshot.stateChanged(true, wide);
+		snapshot.geometryChanged(true, wide);
+		snapshot.stateChanged(false, wide);
+		assertEquals(narrow, snapshot.settled(false, wide), "next maximize/restore must remember the new width");
+	}
+
+	@Test
+	void lateDuplicateMaximizedGeometryDoesNotReplaceTheNewNormalResize() {
+		Rectangle normal = new Rectangle(8, 8, 1200, 700);
+		Rectangle wide = new Rectangle(-8, -8, 1936, 1048);
+		Rectangle narrow = new Rectangle(8, 8, 640, 700);
+		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
+		snapshot.stateChanged(true, wide);
+		snapshot.geometryChanged(true, wide);
+		snapshot.stateChanged(false, wide);
+		snapshot.geometryChanged(false, normal);
+		snapshot.geometryChanged(false, narrow);
+		snapshot.geometryChanged(false, wide); // stale maximized bounds, not an ordinary resize
+		assertEquals(narrow, snapshot.settled(false, wide), "a late old maximized rectangle must not discard the new normal target");
+	}
+
+	@Test
+	void restoreStateEventCanAcknowledgeTheActualNormalTargetBeforeComponentEvents() {
+		Rectangle normal = new Rectangle(8, 8, 1200, 700);
+		Rectangle wide = new Rectangle(-8, -8, 1936, 1048);
+		Rectangle narrow = new Rectangle(8, 8, 640, 700);
+		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
+		snapshot.stateChanged(true, normal); // native state before native geometry
+		snapshot.geometryChanged(true, wide);
+		snapshot.stateChanged(false, normal); // state callback already observes restored bounds
+		snapshot.geometryChanged(false, narrow);
+		assertNull(snapshot.settled(false, narrow));
+		snapshot.stateChanged(true, wide);
+		snapshot.stateChanged(false, wide);
+		assertEquals(narrow, snapshot.settled(false, wide));
+	}
+
+	@Test
+	void componentRestoreReceiptBeforeStateEventAlsoRetainsTheNextResize() {
+		Rectangle normal = new Rectangle(8, 8, 1200, 700);
+		Rectangle wide = new Rectangle(-8, -8, 1936, 1048);
+		Rectangle narrow = new Rectangle(8, 8, 640, 700);
+		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
+		snapshot.geometryChanged(true, wide);
+		snapshot.geometryChanged(false, normal);
+		snapshot.geometryChanged(false, narrow);
+		snapshot.stateChanged(false, narrow);
+		assertNull(snapshot.settled(false, narrow));
+	}
+
+	@Test
+	void explicitArrangementAfterRestoreReceiptStillOwnsItsRequestedTarget() {
+		Rectangle normal = new Rectangle(8, 8, 1200, 700);
+		Rectangle wide = new Rectangle(-8, -8, 1936, 1048);
+		Rectangle tiled = new Rectangle(0, 0, 512, 360);
+		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(normal, false);
+		snapshot.stateChanged(true, wide);
+		snapshot.stateChanged(false, normal);
+		snapshot.arrangementRequested(tiled, false);
+		snapshot.geometryChanged(false, normal);
+		assertEquals(tiled, snapshot.settled(false, normal));
 	}
 
 	@Test
 	void explicitArrangementReplacesThePendingNativeRestoreTarget() {
 		var snapshot = new WindowBoundsSupport.NormalBoundsSnapshot(new Rectangle(100, 100, 800, 600), false);
-		snapshot.stateChanged(true);
-		snapshot.stateChanged(false);
+		snapshot.stateChanged(true, new Rectangle(0, 0, 1280, 720));
+		snapshot.stateChanged(false, new Rectangle(0, 0, 1280, 720));
 		var tiled = new Rectangle(0, 0, 512, 360);
 		snapshot.arrangementRequested(tiled, true);
 		snapshot.geometryChanged(false, new Rectangle(100, 100, 800, 600));
