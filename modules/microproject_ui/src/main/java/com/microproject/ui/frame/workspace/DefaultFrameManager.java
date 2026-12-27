@@ -60,9 +60,6 @@ import com.microproject.ui.frame.DocumentTitles;
 import com.microproject.ui.frame.GraphicManager;
 import com.microproject.ui.frame.MainRibbonFrame;
 import com.microproject.model.task.Project;
-import com.microproject.model.task.ProjectFactory;
-import com.microproject.application.ProjectLoadWorkflow;
-import com.microproject.session.LoadOptions;
 import com.microproject.i18n.Messages;
 import com.microproject.ui.shell.MicroProjectShell;
 import com.microproject.ui.shell.WindowBoundsSupport;
@@ -801,17 +798,11 @@ public class DefaultFrameManager implements FrameManager {
 	}
 
 	public void restoreWorkspace(WorkspaceSetting w, int context) {
-		restoreWorkspace(w, context, ProjectFactory.getInstance()::openProject);
-	}
-
-	/** Restores the workspace, loading the documents that are not open with {@code open}. */
-	public void restoreWorkspace(WorkspaceSetting w, int context,
-			java.util.function.Function<LoadOptions, Project> open) {
 		FrameWorkspace ws = (FrameWorkspace) w;
 		workspace = ws;
 		restoringWorkspace = true;
 		try {
-			DocumentFrame selected = restoreDocuments(ws, context, open);
+			DocumentFrame selected = restoreDocuments(ws, context);
 			if (selected == null)
 				getProjectComboBox().setSelectedIndex(-1);
 			else
@@ -822,16 +813,14 @@ public class DefaultFrameManager implements FrameManager {
 	}
 
 	/** Returns the frame to select: the one that was selected, or else the first that could be restored. */
-	private DocumentFrame restoreDocuments(FrameWorkspace ws, int context,
-			java.util.function.Function<LoadOptions, Project> open) {
+	private DocumentFrame restoreDocuments(FrameWorkspace ws, int context) {
 		DocumentFrame selected = null;
 		DocumentFrame first = null;
 		int index = 0;
 		for (Object item : ws.list) {
 			DocumentFrame.Workspace documentFrameWorkspace = (DocumentFrame.Workspace) item;
 			long projectId = documentFrameWorkspace.getProjectId();
-			ProjectFactory factory = ProjectFactory.getInstance();
-			Project project = projectForFrame(projectId, factory::findFromId, open);
+			Project project = graphicManager.resolveWorkspaceProject(projectId);
 			if (project != null) { // a document that cannot be loaded is left out; the others are restored
 				DocumentFrame documentFrame = graphicManager.addProjectFrame(project); // will add to combo
 				documentFrame.restoreWorkspace(documentFrameWorkspace, context); // a little ugly, in that the worspace is used above to create the frame
@@ -844,11 +833,6 @@ public class DefaultFrameManager implements FrameManager {
 		}
 		// The stored index counts the documents that failed, so it cannot select in the combo box.
 		return selected != null ? selected : first;
-	}
-
-	static Project projectForFrame(long projectId, java.util.function.LongFunction<Project> find,
-			java.util.function.Function<LoadOptions, Project> open) {
-		return ProjectLoadWorkflow.restoreWorkspaceProject(projectId, find, open);
 	}
 
 	public WorkspaceSetting createWorkspace(int context) {

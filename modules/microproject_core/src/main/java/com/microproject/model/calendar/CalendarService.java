@@ -23,7 +23,9 @@
  *******************************************************************************/
 package com.microproject.model.calendar;
 
+import java.lang.ref.ReferenceQueue;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.AbstractMap;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -45,6 +47,7 @@ import com.microproject.timescale.CalendarUtil;
 import com.microproject.transaction.ProjectMutationState;
 import com.microproject.undo.CalendarEdit;
 import com.microproject.undo.EditSupport;
+import com.microproject.util.WeakIdentityReference;
 import static com.microproject.util.IdentityCollections.addIdentity;
 import static com.microproject.util.IdentityCollections.containsIdentity;
 
@@ -56,7 +59,11 @@ public class CalendarService {
 		static final CalendarService INSTANCE = new CalendarService();
 	}
 	ArrayList<WorkingCalendar> baseCalendars = new ArrayList<>();
-	ArrayList<WorkingCalendar> derivedCalendars = new ArrayList<>();
+	// This registry helps propagate base-calendar invalidation; the actual
+	// derived calendar is owned by the document, resource or dependent calendar.
+	private final Set<WeakIdentityReference<WorkingCalendar>> derivedCalendars = new LinkedHashSet<>();
+	private final ReferenceQueue<WorkingCalendar> clearedDerivedCalendars = new ReferenceQueue<>();
+	private long derivedRegistrationCount;
 
 	public static CalendarService getInstance() {
 		return Holder.INSTANCE;
@@ -550,7 +557,7 @@ public class CalendarService {
 
 	private boolean collectPrivateTaskUsages(Project document, WorkingCalendar edited,
 		List<WorkingCalendar> calendars, List<HasCalendar> tasks) {
-		if (!edited.isTaskCopyFor(document) || containsIdentity(baseCalendars, edited) || containsIdentity(derivedCalendars, edited)
+		if (!edited.isTaskCopyFor(document) || containsIdentity(baseCalendars, edited) || hasDerivedCalendar(edited)
 			|| !hasOnlyLocalTaskUsers(document, edited)) return false;
 		boolean found = false;
 		for (var task : document.getTaskList()) {
@@ -562,7 +569,7 @@ public class CalendarService {
 
 			WorkingCalendar current = leaf;
 			while (true) {
-				if (!current.isTaskCopyFor(document) || containsIdentity(baseCalendars, current) || containsIdentity(derivedCalendars, current)
+				if (!current.isTaskCopyFor(document) || containsIdentity(baseCalendars, current) || hasDerivedCalendar(current)
 					|| !hasOnlyLocalTaskUsers(document, current)) return false;
 				addIdentity(calendars, current);
 				if (current == edited) break;
@@ -576,7 +583,7 @@ public class CalendarService {
 
 	private void collectDependentCalendars(WorkingCalendar base, List<WorkingCalendar> calendars) {
 		addIdentity(calendars, base);
-		for (WorkingCalendar derived : derivedCalendars)
+		for (WorkingCalendar derived : getDerivedCalendars())
 			if (derived != null && derived != base && derived.dependsOn(base)) addIdentity(calendars, derived);
 	}
 
@@ -650,7 +657,7 @@ public class CalendarService {
 	public void invalidateDerivedConcrete(WorkingCalendar base) {
 		if (base == null)
 			return;
-		invalidateDerivedInList(derivedCalendars, base);
+		invalidateDerivedInList(getDerivedCalendars(), base);
 	}
 
 	private void invalidateDerivedInList(List<WorkingCalendar> calendars, WorkingCalendar base) {
@@ -669,8 +676,8 @@ public class CalendarService {
 					if (found) return;
 					baseCalendars.add(cal);
 				}
-			} else if (!derivedCalendars.contains(cal) && !baseCalendars.contains(cal))
-				derivedCalendars.add(cal);
+			} else if (!baseCalendars.contains(cal))
+				addDerivedCalendar(cal);
 		});
 	}
 
@@ -681,15 +688,40 @@ public class CalendarService {
 	 */
 	void registerDerivedCalendar(WorkingCalendar cal) {
 		ProjectMutationState.coordinated(() -> {
-			if (cal != null && cal.getBaseCalendar() != null && !derivedCalendars.contains(cal))
-				derivedCalendars.add(cal);
+			if (cal != null && cal.getBaseCalendar() != null)
+				addDerivedCalendar(cal);
 		});
 	}
+	private boolean hasDerivedCalendar(WorkingCalendar calendar) {
+		WeakIdentityReference.prune(derivedCalendars, clearedDerivedCalendars);
+		return derivedCalendars.contains(new WeakIdentityReference<>(calendar, null));
+	}
+
+	private void addDerivedCalendar(WorkingCalendar calendar) {
+		WeakIdentityReference.prune(derivedCalendars, clearedDerivedCalendars);
+		if (derivedCalendars.add(new WeakIdentityReference<>(calendar, clearedDerivedCalendars))) derivedRegistrationCount++;
+	}
+
+	/** Process-local registration receipt, independent of weak-reference collection. */
+	long derivedRegistrationCount() {
+		return ProjectMutationState.coordinated(() -> derivedRegistrationCount);
+	}
+
 	public ArrayList<WorkingCalendar> getBaseCalendars() {
 		return ProjectMutationState.coordinated(() -> new ArrayList<>(baseCalendars));
 	}
 	public ArrayList<WorkingCalendar> getDerivedCalendars() {
-		return ProjectMutationState.coordinated(() -> new ArrayList<>(derivedCalendars));
+		return ProjectMutationState.coordinated(() -> {
+			WeakIdentityReference.prune(derivedCalendars, clearedDerivedCalendars);
+			ArrayList<WorkingCalendar> snapshot = new ArrayList<>();
+			derivedCalendars.removeIf(reference -> {
+				WorkingCalendar calendar = reference.get();
+				if (calendar == null) return true;
+				snapshot.add(calendar);
+				return false;
+			});
+			return snapshot;
+		});
 	}
 
 	public static final Object[] allBaseCalendars() {

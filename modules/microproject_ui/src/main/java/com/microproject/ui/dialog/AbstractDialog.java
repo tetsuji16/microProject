@@ -49,6 +49,7 @@ import javax.swing.KeyStroke;
 
 
 import com.microproject.ui.help.HelpUtil;
+import com.microproject.ui.view.spreadsheet.editor.ImeTextInputSupport;
 import com.microproject.ui.menu.MenuManager;
 import com.microproject.ui.frame.DocumentFrame;
 import com.microproject.ui.frame.GraphicManager;
@@ -103,16 +104,19 @@ public abstract class AbstractDialog extends FlatLafDialog {
 		ActionListener escapeListener = new ActionListener() {
 			public void actionPerformed(ActionEvent actionEvent) {
 				if (PopupDialogSupport.dismissOwnedPopup(AbstractDialog.this)) return;
+				// Esc belongs to the input method while it is composing.
+				if (hasPendingComposition()) return;
 				onCancel();
 
 			}
 		};
 		ActionListener enterListener = new ActionListener() {
 			public void actionPerformed(ActionEvent actionEvent) {
+				if (hasPendingComposition()) return;
 				JButton focused = focusedButtonForEnter(
 					java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), AbstractDialog.this);
 				if (focused != null) focused.doClick();
-				else onOk();
+				else acceptConfirmedInput();
 			}
 		};
 
@@ -159,14 +163,26 @@ public abstract class AbstractDialog extends FlatLafDialog {
 			logger.info("no help available");
 	}
 	protected void onCancel() {
+		ImeTextInputSupport.clearComposition(getContentPane());
 		setVisible(false);
 		setDialogResult(JOptionPane.CANCEL_OPTION);
 	}
 
 	public void onOk() {
+		if (hasPendingComposition()) return;
 		if (!bind(false) || !beforeAccept()) return;
 		setDialogResult(JOptionPane.OK_OPTION);
 		setVisible(false);
+	}
+
+	/** Shared guard for direct acceptance, focus/selection changes and root-pane actions. */
+	protected final boolean hasPendingComposition() {
+		return ImeTextInputSupport.hasComposition(getContentPane());
+	}
+
+	/** OK and Enter wait for the input method: unconfirmed text is not an entry yet. */
+	private void acceptConfirmedInput() {
+		if (!hasPendingComposition()) onOk();
 	}
 
 	/** Allows a dialog to reject acceptance after its form has been bound. */
@@ -227,6 +243,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 		}
 		if (buttonPanel != null)
 			getContentPane().add(buttonPanel, BorderLayout.AFTER_LAST_LINE);
+		ImeTextInputSupport.trackComposition(getContentPane());
 
 	}
 	protected void clearComponents() {
@@ -268,7 +285,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 		ok = new JButton(okText);
 		ok.setEnabled(initialOkEnabledState());
 		FlatUiSupport.styleDialogButton(ok, true);
-		ok.addActionListener(event -> onOk());
+		ok.addActionListener(event -> acceptConfirmedInput());
 		cancel = new JButton(cancelText);
 		FlatUiSupport.styleDialogButton(cancel, false);
 		cancel.addActionListener(event -> onCancel());
@@ -301,7 +318,7 @@ public abstract class AbstractDialog extends FlatLafDialog {
 	protected void createCloseButton() {
 		ok = new JButton(Messages.getString("ButtonText.Close"));
 		FlatUiSupport.styleDialogButton(ok, true);
-		ok.addActionListener(event -> onOk());
+		ok.addActionListener(event -> acceptConfirmedInput());
 	}
 
 	public ButtonPanel createButtonPanel() {

@@ -127,6 +127,41 @@ class MpoXmlGenerationTest {
 		assertEquals("C:\\work\\Other.mpo\\12", root.getElementsByTagName("Text1").item(0).getTextContent());
 	}
 
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void portablePathRewritePreservesXmlNamespacesAndNativeLinkIdentity(boolean prefixed) throws Exception {
+		String msp = "http://schemas.microsoft.com/project";
+		String other = "urn:example:extension";
+		String original = "file:///original/peer.mpo";
+		String replacement = "/portable/peer.mpo";
+		String p = prefixed ? "m:" : "";
+		String declaration = prefixed ? "xmlns:m=" : "xmlns=";
+		String xml = ("<%1$sProject %2$s\"%3$s\" xmlns:x=\"%4$s\" xmlns:identity=\"%5$s\">"
+			+ "<%1$sTasks><%1$sTask><%1$sUID>19</%1$sUID><%1$sExternalTask>0</%1$sExternalTask>"
+			+ "<%1$sPredecessorLink><%1$sPredecessorUID>919</%1$sPredecessorUID>"
+			+ "<%1$sCrossProject>1</%1$sCrossProject><%1$sCrossProjectName>%5$s\\1</%1$sCrossProjectName>"
+			+ "</%1$sPredecessorLink></%1$sTask></%1$sTasks>"
+			+ "<x:Extra x:label=\"keep\"><x:Name>Keep me</x:Name><Raw xmlns=\"\">unqualified</Raw></x:Extra>"
+			+ "<identity:Marker>Identifier namespace is not a file reference</identity:Marker>"
+			+ "</%1$sProject>").formatted(p, declaration, msp, other, original);
+		byte[] source = xml.getBytes(StandardCharsets.UTF_8);
+		assertEquals(Map.of(919L, original + "\\1"), MpoExternalPredecessors.linkOnlyReferences(
+			MspdiProjectBoundary.parseSecureDocument(source)));
+		byte[] rewritten = MpoEmbeddedProjects.rewriteEmbeddedXml(source, Map.of(original, replacement));
+		Document result = MspdiProjectBoundary.parseSecureDocument(rewritten);
+		assertEquals(msp, result.getDocumentElement().getNamespaceURI());
+		assertEquals(1, result.getElementsByTagNameNS(msp, "Tasks").getLength());
+		assertEquals(1, result.getElementsByTagNameNS(msp, "Task").getLength());
+		assertEquals(Map.of(919L, replacement + "\\1"), MpoExternalPredecessors.linkOnlyReferences(result));
+		Element extension = (Element) result.getElementsByTagNameNS(other, "Extra").item(0);
+		assertEquals("keep", extension.getAttributeNS(other, "label"));
+		assertEquals("Keep me", result.getElementsByTagNameNS(other, "Name").item(0).getTextContent());
+		assertEquals("unqualified", result.getElementsByTagNameNS(null, "Raw").item(0).getTextContent());
+		assertEquals("Identifier namespace is not a file reference",
+			result.getElementsByTagNameNS(original, "Marker").item(0).getTextContent());
+		assertEquals(original, result.getDocumentElement().lookupNamespaceURI("identity"));
+	}
+
 	@Test
 	void rewriteEscapesTheReplacementPath() throws Exception {
 		byte[] rewritten = MpoEmbeddedProjects.rewriteEmbeddedXml("<P><A>C:\\a.mpo</A></P>".getBytes(StandardCharsets.UTF_8),
