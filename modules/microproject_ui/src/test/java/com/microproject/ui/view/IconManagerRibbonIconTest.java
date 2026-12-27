@@ -130,6 +130,28 @@ class IconManagerRibbonIconTest {
 	}
 
 	@Test
+	void dialogAndPreviewIconsStayLegibleInBothThemes() throws Exception {
+		boolean wasDark = com.microproject.ui.theme.ThemeManager.isDark();
+		try {
+			for (boolean dark : List.of(false, true)) {
+				installTheme(dark);
+				var tokens = com.microproject.ui.theme.MicroProjectTheme.tokens();
+				List<Color> surfaces = List.of(tokens.dialogBackground(), tokens.dialogSurfaceBackground(),
+					tokens.panelBackground());
+				for (String key : List.of("dialog.ok", "dialog.cancel", "man", "print.leftView", "print.leftViewHidden",
+						"print.rightView", "print.rightViewHidden", "menu24.showAllResources", "menu24.showTeamResources")) {
+					Color ink = dominantOpaqueRgb(paint(IconManager.getIcon(key), 16, 16));
+					for (Color surface : surfaces)
+						assertTrue(contrastRatio(ink, surface) >= 3.0,
+							() -> key + " " + ink + " must be legible on " + surface + " (dark = " + dark + ")");
+				}
+			}
+		} finally {
+			installTheme(wasDark);
+		}
+	}
+
+	@Test
 	void informationIconsRenderScaleSpecificDetailAtCommonScaleFactors() throws Exception {
 		var taskHeader = IconManager.getIcon("infomation.icon");
 		var ribbon = IconManager.getRibbonIcon("ribbon.information", 16, 16);
