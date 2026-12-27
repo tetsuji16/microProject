@@ -66,7 +66,6 @@ import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.key.HasId;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
-import com.microproject.model.task.SubProj;
 import com.microproject.model.task.Task;
 import com.microproject.model.task.TaskInactivationService;
 import com.microproject.ui.view.undo.SwingUndoAdapter;
@@ -468,25 +467,12 @@ public class TaskInformationDialog extends InformationDialog {
 	}
 
 	private List<Task> getLinkableTasks(Task task, boolean predecessors) {
-		List<Project> projects = new ArrayList<>();
-		if (task.getProject() != null)
-			projects.add(task.getProject());
-		for (Task candidate : task.getProject() == null ? List.<Task>of() : task.getProject().getTaskList()) {
-			if (candidate instanceof SubProj subproject && subproject.getSubproject() != null
-					&& !projects.contains(subproject.getSubproject()))
-				projects.add(subproject.getSubproject());
-		}
-		ProjectFactory.getInstance().getPortfolio().forProjects(project -> {
-			if (!projects.contains(project))
-				projects.add(project);
-		});
+		List<Project> open = new ArrayList<>();
+		ProjectFactory.getInstance().getPortfolio().forProjects(open::add);
 		GraphicManager manager = GraphicManager.getInstance(this);
-		if (manager != null) {
-			for (Project project : manager.getOpenProjects()) {
-				if (!projects.contains(project))
-					projects.add(project);
-			}
-		}
+		if (manager != null)
+			open.addAll(manager.getOpenProjects());
+		List<Project> projects = TaskDependencyChoices.linkableProjects(task, open);
 		return TaskDependencyChoices.linkableTasks(task, predecessors, projects);
 	}
 

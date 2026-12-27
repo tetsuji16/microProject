@@ -927,6 +927,7 @@ try {
       'com.microproject.ui.dialog.CriticalChainStatusDialogGuiAcceptanceTest.keyboardFocusOnReopenedBufferHistoryHasAVisibleCueBeforeSelection',
       'com.microproject.ui.dialog.NewProjectCcpmGuiAcceptanceTest.blankFileNewCannotCreateAppliedCcpmPlanAndNetworkKeepsGuidance',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.physicalTaskInspectorDiagnosticsAreAvailableWithoutATask',
+      'com.microproject.ui.dialog.TaskInformationCrossProjectGuiAcceptanceTest.sameNamedDocumentsOfferBothPredecessorAndSuccessorChoices',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.fontMenusPreserveTaskSelectionThroughCancelAndUndo',
       'com.microproject.ui.frame.TaskInformationRibbonGuiAcceptanceTest.taskSheetSortsTheVisibleGanttProjection',
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.directRecentReportsDismissAndReopenWithMouseAndKeyboard',
