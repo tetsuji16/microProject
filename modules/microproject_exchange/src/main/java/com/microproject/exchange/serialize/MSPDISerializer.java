@@ -683,7 +683,8 @@ public class MSPDISerializer {
 					assignmentBaselineRows.put(Integer.valueOf(slot), exactWorkRows(
 						MPXConverter.baselineTimephasedWorkRows(baseline)));
 				}
-				if (baseline.getCostContour().isPersonal()) {
+				// A Baseline element has no overtime fields, so only cost rows can state the premium (#3564).
+				if (baseline.getCostContour().isPersonal() || nativeMpo == null && baseline.hasOvertimeWork()) {
 					if (uid == null)
 						throw new IOException("MPXJ did not assign an identity to a timephased assignment baseline cost");
 					assignmentBaselineCostRows.put(Integer.valueOf(slot), baselineTimephasedCostRows(baseline));
