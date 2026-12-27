@@ -226,9 +226,15 @@ public final class UiButtonDiagnostics {
 		if (result != null && result.status() == RibbonCommandResult.Status.NO_CHANGE
 				&& "dialog-cancelled".equals(result.reason()))
 			return "dialog-cancelled";
-		if (unchanged && dialogOutcomes != null && !dialogOutcomes.isEmpty()
-				&& "cancelled".equals(dialogOutcomes.get(dialogOutcomes.size() - 1)))
-			return "dialog-cancelled";
+		// A nested dialog must never excuse a failed or unobserved mutation.
+		if (result != null && result.status() != RibbonCommandResult.Status.NO_CHANGE
+				&& result.status() != RibbonCommandResult.Status.DISPATCHED)
+			return null;
+		if (unchanged && dialogOutcomes != null && !dialogOutcomes.isEmpty()) {
+			String outcome = dialogOutcomes.getLast();
+			if ("cancelled".equals(outcome)) return "dialog-cancelled";
+			if ("closed".equals(outcome)) return "dialog-closed";
+		}
 		if (result != null && result.status() == RibbonCommandResult.Status.NO_CHANGE)
 			return "command-no-change";
 		return null;
@@ -296,9 +302,13 @@ public final class UiButtonDiagnostics {
 		private void recordClose(Dialog dialog) {
 			if (openDialogs.remove(dialog) == null) return;
 			String outcome = "closed";
-			if (dialog instanceof AbstractDialog abstractDialog)
-				outcome = abstractDialog.getDialogResult() == javax.swing.JOptionPane.CANCEL_OPTION
-					? "cancelled" : "accepted";
+			if (dialog instanceof AbstractDialog abstractDialog) {
+				outcome = switch (abstractDialog.getDialogResult()) {
+					case javax.swing.JOptionPane.CANCEL_OPTION -> "cancelled";
+					case javax.swing.JOptionPane.CLOSED_OPTION -> "closed";
+					default -> "accepted";
+				};
+			}
 			completedOutcomes.add(outcome);
 		}
 

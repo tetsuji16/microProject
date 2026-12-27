@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import com.microproject.configuration.Configuration;
@@ -196,5 +198,49 @@ class CcpmSampleWorkingTimeTest {
 			if (sample.isFile()) return sample;
 		}
 		throw new AssertionError("Missing sample: " + name);
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+		"CCPM path comparison English.mpo, 2026-12-31",
+		"CCPM path comparison 日本語.mpo, 2026-08-28",
+		"CCPM sample English.mpo, 2026-08-24"
+	})
+	void savedBranchesKeepTheirDatesOnOpen(String name, LocalDate start) throws Exception {
+		Project project = load(name);
+		assertEquals(start, local(project.getStart()).toLocalDate(), name);
+		try (ZipFile zip = new ZipFile(findSample(name));
+				var input = zip.getInputStream(zip.getEntry("content.xml"))) {
+			var factory = javax.xml.parsers.DocumentBuilderFactory.newDefaultNSInstance();
+			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+			var tasks = factory.newDocumentBuilder().parse(input).getElementsByTagNameNS("*", "Task");
+			assertEquals(11, tasks.getLength(), name);
+			var starts = new HashSet<LocalDate>();
+			for (int i = 0; i < tasks.getLength(); i++) {
+				var row = (org.w3c.dom.Element) tasks.item(i);
+				long id = Long.parseLong(row.getElementsByTagNameNS("*", "UID").item(0).getTextContent());
+				Task task = project.findByUniqueId(id);
+				assertNotNull(task, name + " UID " + id);
+				LocalDateTime saved = LocalDateTime.parse(row.getElementsByTagNameNS("*", "Start").item(0).getTextContent());
+				assertEquals(saved, local(task.getStart()), name + " " + task.getName());
+				starts.add(saved.toLocalDate());
+			}
+			assertEquals(8, starts.size(), name);
+			Task first = project.findByUniqueId(1);
+			Task release = project.findByUniqueId(5);
+			assertEquals(3, first.getSuccessorList().size(), name);
+			assertEquals(4, release.getPredecessorList().size(), name);
+			assertTrue(local(release.getStart()).getYear() > start.getYear(), name);
+		}
+	}
+
+	@Test
+	void leapDaySampleKeepsCompletedInProgressAndUnstartedTasks() throws Exception {
+		Project project = load("CCPM 進捗混在 うるう日.mpo");
+		assertEquals(LocalDate.of(2028, 2, 29), local(project.getStart()).toLocalDate());
+		assertEquals(1D, project.findByUniqueId(1).getPercentComplete(), 0.00001D);
+		assertEquals(0.5D, project.findByUniqueId(2).getPercentComplete(), 0.00001D);
+		assertEquals(0D, project.findByUniqueId(3).getPercentComplete(), 0.00001D);
+		assertEquals(0L, project.findByUniqueId(3).getActualStart());
 	}
 }

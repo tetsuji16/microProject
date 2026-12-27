@@ -526,7 +526,7 @@ class MpoFileImporterTest {
 			Project reopened = load(file.toFile());
 			assertEquals(List.of(), reopened.takeLoadWarnings());
 			assertEquals(rows, reopened.getTaskList().stream().filter(task -> !task.isExternal()).count(), "pass " + pass);
-			assertFalse(MpoExternalPredecessors.preventsAttachment(reopened), "the link still resolves by itself");
+			assertFalse(MpoExternalPredecessors.preventsAttachment(reopened), "subprojects can still be added to a master");
 			for (int recalculation = 0; recalculation < 2; recalculation++) {
 				if (recalculation == 1) reopened.recalculate();
 				String evidence = "pass " + pass + ", recalculation " + recalculation;
@@ -609,30 +609,45 @@ class MpoFileImporterTest {
 		assertEquals(targetStart, findByName(again, "Target").getStart());
 	}
 
-	/** Issue #3530: opening the other project still replaces the placeholder by its task, whose dates then count. */
-	@Test
-	void linkedFileStillResolvesItsExternalPredecessorWhenThePeerOpens(@org.junit.jupiter.api.io.TempDir Path temporary)
-			throws Exception {
+	/** Issue #3556: the UID of a placeholder is made up by this document. When the other project opens, a task that
+	 * happens to have the same UID must not take over the link, and a save in that state must keep it. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = { "master", "master of the peer", "pool file" })
+	void linkedFileKeepsItsExternalPredecessorWhenTheOtherProjectOpens(String scope,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
 		Path dir = temporary.toRealPath();
-		Path peerFile = dir.resolve("peer.mpo"), file = dir.resolve("host.mpo");
-		Project peer = externalPeer(peerFile), host = linkedHost("pool file", dir);
+		Path file = dir.resolve("host.mpo");
+		Project peer = externalPeer(dir.resolve("peer.mpo"));
+		for (int row = 2; row <= 6; row++) peer.createScriptedTask().setName("Unrelated " + row);
+		saveExternalModel(peer, dir.resolve("peer.mpo"));
+		Project host = linkedHost(scope, dir);
 		linkToPeer(peer, host);
+		long start = firstTask(peer).getStart(), finish = firstTask(peer).getEnd();
 		long targetStart = findByName(host, "Target").getStart();
 		saveExternalModel(host, file);
-		Project reopened = load(file.toFile());
-		Task placeholder = onlyExternal(reopened), real = firstTask(peer);
-		real.setUniqueId(placeholder.getUniqueId()); // resolution compares this ID
-		reopened.handleExternalTasks(peer, true, false);
-		Task target = findByName(reopened, "Target");
-		assertSame(real, ((Dependency) target.getPredecessorList().iterator().next()).getPredecessor());
-		assertFalse(reopened.getTaskList().contains(placeholder));
-		reopened.setMaster(true);
-		saveExternalModel(reopened, file);
-		Project again = load(file.toFile());
-		assertEquals(List.of(), again.takeLoadWarnings());
-		again.recalculate();
-		assertEquals(real.getStart(), onlyExternal(again).getStart());
-		assertEquals(targetStart, findByName(again, "Target").getStart());
+		for (int pass = 0; pass < 2; pass++) {
+			Project reopened = load(file.toFile());
+			Task placeholder = onlyExternal(reopened);
+			File other = new File(placeholder.getExternalProjectFile());
+			Project openedPeer = load(other);
+			openedPeer.setFileName(other.getAbsolutePath());
+			Task sameUid = openedPeer.findByUniqueId(placeholder.getUniqueId());
+			assertNotNull(sameUid, "the other project has a task with the made-up UID");
+			assertNotEquals("Foreign", sameUid.getName());
+			reopened.handleExternalTasks(openedPeer, true, false);
+			openedPeer.handleExternalTasks(reopened, true, false);
+			reopened.recalculate();
+			assertSame(placeholder, onlyExternal(reopened));
+			assertSame(placeholder, ((Dependency) findByName(reopened, "Target").getPredecessorList().iterator().next()).getPredecessor());
+			assertEquals(start, placeholder.getStart());
+			assertEquals(finish, placeholder.getEnd());
+			assertEquals(targetStart, findByName(reopened, "Target").getStart());
+			reopened.setMaster(true);
+			file = dir.resolve("copy" + pass + ".mpo");
+			saveExternalModel(reopened, file);
+			assertTrue(new String(readEntries(Files.readAllBytes(file)).get(MpoFileImporter.PROJECT_ENTRY), StandardCharsets.UTF_8)
+				.contains("\\1</CrossProjectName>"), "the link still names the row it was made to");
+		}
 	}
 
 	private static final long HOST_START = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();

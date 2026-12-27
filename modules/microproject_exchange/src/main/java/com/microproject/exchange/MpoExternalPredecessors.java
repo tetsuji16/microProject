@@ -27,8 +27,8 @@ import tools.jackson.databind.node.ObjectNode;
 public final class MpoExternalPredecessors {
 	private record Reference(String file, int row, long projectId, String path, long uid, String name, int priority) {}
 	private final Map<Task, Reference> references = new IdentityHashMap<>();
-	/** True when the opened file was a master or used a shared resource pool (issue #3530). There a placeholder may
-	 * resolve to its task once the other project is open, and one with data of its own is written as a row. */
+	/** True when the opened file was a master or used a shared resource pool (issue #3530). There a placeholder
+	 * with data of its own is written as a row, where a standalone document refuses to save. */
 	private final boolean linkedFile;
 	/** Dates restored from {@link #DATES_ENTRY}; they pin a placeholder where the other document had its task. */
 	private final Map<Task, long[]> pinned = new IdentityHashMap<>();
@@ -72,7 +72,8 @@ public final class MpoExternalPredecessors {
 		remember(project, task, file, row, false);
 	}
 
-	/** Same for a master or a file that uses a shared resource pool, whose links resolve as they always did. */
+	/** Same for a master or a file that uses a shared resource pool. Such a file always opened with whatever its
+	 * links say, so this does not refuse one. */
 	public static void rememberLinked(Project project, Task task, org.mpxj.Task source, String reference) {
 		String file = source.getSubprojectFile();
 		Integer row = source.getSubprojectTaskID();

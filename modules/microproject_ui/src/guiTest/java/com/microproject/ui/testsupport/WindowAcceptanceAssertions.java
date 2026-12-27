@@ -640,11 +640,17 @@ public final class WindowAcceptanceAssertions {
 		return result.get();
 	}
 
+	/** A trace for a press on the title bar itself; the drag has no button whose events could be recorded (#2507). */
+	public static NativeButtonTrace nativeTitleTrace(JFrame frame) throws Exception {
+		AbstractButton close = findFlatLafTitleButton(frame, "Close");
+		return new NativeButtonTrace(nativeHitSpot(frame, close, "closeButtonBounds").hwnd(), System.nanoTime());
+	}
+
 	/** Bounded, best-effort samples of the original gesture, no dispatched Win32 messages.
 	 * These sequential snapshots are diagnostic, not atomic proof of the native event recipient.
 	 * Probe overhead can extend the actual hold; the configured Robot delay is unchanged and
 	 * each sample reports its elapsed query time. */
-	private static final class NativeButtonTrace {
+	public static final class NativeButtonTrace {
 		private final long expectedHwnd;
 		private final long started;
 		private final List<String> samples = new ArrayList<>(6);
@@ -654,7 +660,7 @@ public final class WindowAcceptanceAssertions {
 			this.started = started;
 		}
 
-		void sample(String stage) {
+		public void sample(String stage) {
 			String snapshot;
 			long before = elapsedMillis(started);
 			String arch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT);
@@ -674,7 +680,7 @@ public final class WindowAcceptanceAssertions {
 			samples.add("+" + before + "ms " + stage + " " + snapshot + " probeMs=" + (elapsedMillis(started) - before));
 		}
 
-		void print(String button) {
+		public void print(String button) {
 			for (String sample : samples)
 				System.out.println("[GUI_NATIVE_BUTTON_STATE] test=" + currentTestCaller() + " button=" + button + " " + sample);
 		}
@@ -699,6 +705,8 @@ public final class WindowAcceptanceAssertions {
 			java.lang.foreign.FunctionDescriptor.of(PTR));
 		private static final java.lang.invoke.MethodHandle GET_OWNER = user32("GetWindowThreadProcessId",
 			java.lang.foreign.FunctionDescriptor.of(I32, PTR, PTR));
+		private static final java.lang.invoke.MethodHandle GET_CLASS_NAME = user32("GetClassNameW",
+			java.lang.foreign.FunctionDescriptor.of(I32, PTR, PTR, I32));
 		private static final java.lang.invoke.MethodHandle GET_GUI_INFO = user32("GetGUIThreadInfo",
 			java.lang.foreign.FunctionDescriptor.of(I32, I32, PTR));
 		private static final java.lang.invoke.MethodHandle GET_ASYNC_KEY = user32("GetAsyncKeyState",
@@ -719,6 +727,18 @@ public final class WindowAcceptanceAssertions {
 			var pid = arena.allocate(I32);
 			int thread = (int) GET_OWNER.invokeExact(hwnd, pid);
 			return new Owner(hwnd.address(), thread, thread == 0 ? 0 : Integer.toUnsignedLong(pid.get(I32, 0)));
+		}
+
+		/** Window class and program, so that a foreign window in front can be told from ours after the run. */
+		private static String kind(java.lang.foreign.MemorySegment hwnd, Owner owner, java.lang.foreign.Arena arena) throws Throwable {
+			if (hwnd.address() == 0) return "none";
+			var text = arena.allocate(512, 2);
+			int length = (int) GET_CLASS_NAME.invokeExact(hwnd, text, 256);
+			var name = new StringBuilder();
+			for (int index = 0; index < length; index++)
+				name.append((char) text.get(I16, 2L * index));
+			String program = ProcessHandle.of(owner.pid()).flatMap(process -> process.info().command()).orElse("unknown");
+			return name + "@" + program.substring(program.lastIndexOf('\\') + 1);
 		}
 
 		private static String guiThreadInfo(int thread, java.lang.foreign.Arena arena) throws Throwable {
@@ -749,7 +769,7 @@ public final class WindowAcceptanceAssertions {
 					var hit = (java.lang.foreign.MemorySegment) WINDOW_AT_POINT.invokeExact(point.get(I64, 0));
 					var root = (java.lang.foreign.MemorySegment) GET_ANCESTOR.invokeExact(hit, 2); // GA_ROOT
 					cursorState = "cursor=[" + point.get(I32, 0) + "," + point.get(I32, 4)
-						+ "] hit=" + owner(hit, arena) + " hitRoot=" + owner(root, arena)
+						+ "] hit=" + owner(hit, arena) + " hitKind=" + kind(hit, owner(hit, arena), arena) + " hitRoot=" + owner(root, arena)
 						+ " sameRoot=" + (expectedHwnd != 0 && root.address() == expectedHwnd);
 				}
 				String targetGui = expected.thread() == 0 ? "unavailable" : guiThreadInfo(expected.thread(), arena);
@@ -758,6 +778,7 @@ public final class WindowAcceptanceAssertions {
 					: expected.thread() == 0 || expected.pid() != ownPid ? "stale-or-foreign" : "own-process";
 				return "expected=" + expected + " expectedOwner=" + expectedOwnerState
 					+ " testPid=" + ownPid + " foreground=" + foregroundOwner
+					+ " foregroundKind=" + kind(foreground, foregroundOwner, arena)
 					+ " " + cursorState + " leftDown=" + leftDown
 					+ " targetGui={" + targetGui + "} foregroundGui={" + guiThreadInfo(0, arena) + "}";
 			}

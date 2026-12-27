@@ -202,7 +202,8 @@ class MaterialMpoRoundTripTest {
 		material.setCostRateIndex(CostRateIndex.Kind.B);
 		source.recalculate();
 		State expected = state(source);
-		assertEquals(45.95D, expected.material().cost(), 1e-9);
+		// Cost per use of a material is charged once (#3385).
+		assertEquals(44.2625D, expected.material().cost(), 1e-9);
 		Path archive = dir.resolve("entered-rates.mpo");
 		save(source, archive);
 		Project reopened = open(archive);
@@ -233,7 +234,7 @@ class MaterialMpoRoundTripTest {
 		material.setCostRateIndex(CostRateIndex.Kind.B);
 		source.recalculate();
 		State expected = state(source);
-		assertEquals(0.00123456789D * 2.5D + 0.0011259D * 2.5D, expected.material().cost(), 1e-15);
+		assertEquals(0.00123456789D * 2.5D + 0.0011259D, expected.material().cost(), 1e-15);
 
 		Path first = dir.resolve("precise-rates.mpo");
 		save(source, first);
@@ -271,7 +272,7 @@ class MaterialMpoRoundTripTest {
 		State expected = state(source);
 		assertEquals(2.123456789D, expected.material().units());
 		assertEquals(744L, Math.floorMod(expected.material().end(), 1000L));
-		assertEquals(23.103209864320004D, expected.material().cost(), 1e-12);
+		assertEquals(21.839320976695003D, expected.material().cost(), 1e-12);
 		Path first = dir.resolve("quantity-edit.mpo");
 		save(source, first);
 		Project reopened = open(first);
