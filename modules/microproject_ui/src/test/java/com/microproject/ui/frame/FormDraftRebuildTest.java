@@ -393,6 +393,32 @@ class FormDraftRebuildTest {
 		}
 	}
 
+	/** Issue #3592: the column headings of the rebuilt screen are in the new language. */
+	@ParameterizedTest
+	@CsvSource({ "en-US, ja-JP", "ja-JP, en-US" })
+	void columnHeadingsFollowTheDisplayLanguage(String first, String second) throws Exception {
+		speak(Locale.forLanguageTag(first));
+		try (var fx = openDocument("Before")) {
+			String before = Messages.getString("Field.name");
+			HeadlessDocumentFixture.onEdt(() -> assertTrue(headings(fx.frame).contains(before), headings(fx.frame)::toString));
+			GraphicManager next = rebuild(fx.manager, Locale.forLanguageTag(second));
+			HeadlessDocumentFixture.onEdt(() -> {
+				DocumentFrame restored = next.getFrameForProject(fx.project);
+				assertNotEquals(before, Messages.getString("Field.name"));
+				assertTrue(headings(restored).contains(Messages.getString("Field.name")), headings(restored)::toString);
+			});
+		}
+	}
+
+	private static List<String> headings(DocumentFrame frame) {
+		frame.activateGanttView();
+		var sheet = frame.getTopSpreadSheet();
+		List<String> names = new ArrayList<>();
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			names.add(sheet.getColumnName(column));
+		return names;
+	}
+
 	/** The Gantt table and the resource sheet of a document. */
 	private static List<Integer> columnCounts(DocumentFrame frame) {
 		frame.activateGanttView();

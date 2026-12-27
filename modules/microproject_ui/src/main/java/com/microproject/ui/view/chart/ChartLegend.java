@@ -380,10 +380,11 @@ public class ChartLegend  implements SelectionNodeListener, Serializable , Savab
 	/** The overallocation of one resource is marked with the name the legend uses for that resource's own work. */
 	private static String legendText(Object entry) {
 		if (entry == ResourceGraphSettings.Item.OVERALLOCATED_FILTERED)
-			return HasTimeDistributedData.OVERALLOCATED.toString();
+			return com.microproject.model.assignment.TimeDistributedConstants.label(HasTimeDistributedData.OVERALLOCATED);
 		if (entry == ResourceGraphSettings.Item.OVERALLOCATED_RESOURCE)
-			return HasTimeDistributedData.OVERALLOCATED + " (" + HasTimeDistributedData.SELECTED + ")"; //$NON-NLS-1$ //$NON-NLS-2$
-		return entry.toString();
+			return com.microproject.model.assignment.TimeDistributedConstants.label(HasTimeDistributedData.OVERALLOCATED)
+				+ " (" + com.microproject.model.assignment.TimeDistributedConstants.label(HasTimeDistributedData.SELECTED) + ")"; //$NON-NLS-1$ //$NON-NLS-2$
+		return com.microproject.model.assignment.TimeDistributedConstants.label(entry);
 	}
 
 	/** Lists what the resource graph draws with its current settings; the traces of the chart stay as they are. */

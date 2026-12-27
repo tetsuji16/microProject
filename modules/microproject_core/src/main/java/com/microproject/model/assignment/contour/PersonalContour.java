@@ -33,7 +33,6 @@ import com.microproject.i18n.Messages;
  * @stereotype strategy 
  */
 public class PersonalContour extends AbstractContour {
-	private static final String name = Messages.getString("PersonalContour.personal"); //$NON-NLS-1$
 	public boolean isPersonal() {return true;}
 	/**
 	 * Calculates total work 
@@ -76,7 +75,7 @@ public class PersonalContour extends AbstractContour {
 	
 
 	public String getName() {
-		return name;
+		return Messages.getString("PersonalContour.personal"); //$NON-NLS-1$
 	}
 	
 	public int getType() {
