@@ -529,8 +529,11 @@ class CloseSaveRevisionGuiAcceptanceTest {
 	}
 
 	private static void awaitIdle(GraphicManager manager, Project project) throws Exception {
-		TestAwait.awaitTrue(() -> onEdt(() -> !manager.getJobQueue().hasExecutingJobs()
-			&& !ProjectFactory.getInstance().isProjectClosing(project.getUniqueId())),
+		// A job leaves the queue once it has posted its last step to the Swing thread, not once that step ran
+		// (#3541). Seeing the queue empty first puts the check on the Swing thread behind that step.
+		TestAwait.awaitTrue(() -> !manager.getJobQueue().hasExecutingJobs()
+			&& onEdt(() -> !manager.getJobQueue().hasExecutingJobs()
+				&& !ProjectFactory.getInstance().isProjectClosing(project.getUniqueId())),
 			Duration.ofSeconds(15), "the close job and its frame callbacks to settle");
 	}
 
