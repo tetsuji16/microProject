@@ -52,6 +52,50 @@ class TaskRibbonHeadlessCommandTest {
 	private static final String TASK_MODE_NAME = "Ribbon information acceptance";
 
 	@Test
+	void registeredTaskActionsDispatchOnceAndPublishTheirOwnResult() throws Exception {
+		var calls = new java.util.ArrayList<CommandId>();
+		try (var fx = new HeadlessDocumentFixture(host -> new GraphicManager(host) {
+			@Override RibbonCommandResult dispatchTaskCommand(CommandId command) {
+				calls.add(command);
+				return RibbonCommandResult.rejected(command.actionId(), "test");
+			}
+		}, "Selected task")) {
+			HeadlessDocumentFixture.onEdt(() -> {
+				var menu = fx.manager.getMenuManager();
+				var options = menu.getActionFromId("LevelResources");
+				assertNotNull(options);
+				assertSame(options, menu.getActionFromId("RibbonLevelResources"));
+				var timeline = menu.getActionFromId(CommandId.TASK_ADD_TO_TIMELINE.actionId());
+				assertFalse(fx.frame.isSelectedTaskOnTimeline());
+				for (var command : List.of(CommandId.RESOURCE_LEVEL_ALL, CommandId.RESOURCE_LEVEL_SELECTION,
+						CommandId.RESOURCE_CLEAR_LEVEL_ALL, CommandId.RESOURCE_CLEAR_LEVEL_SELECTION,
+						CommandId.NEXT_OVERALLOCATION, CommandId.RESOURCE_LEVEL_RESOURCE,
+						CommandId.TASK_MOVE_FORWARD_DAY, CommandId.TASK_MOVE_FORWARD_WEEK,
+						CommandId.TASK_MOVE_FORWARD_FOUR_WEEKS, CommandId.TASK_MOVE_FORWARD_CUSTOM,
+						CommandId.TASK_MOVE_BACK_DAY, CommandId.TASK_MOVE_BACK_WEEK,
+						CommandId.TASK_MOVE_BACK_FOUR_WEEKS, CommandId.TASK_MOVE_BACK_CUSTOM,
+						CommandId.TASK_ADD_TO_TIMELINE)) {
+					var action = menu.getActionFromId(command.actionId());
+					assertNotNull(action, command.actionId());
+					timeline.putValue(javax.swing.Action.SELECTED_KEY, true);
+					calls.clear();
+					action.actionPerformed(new java.awt.event.ActionEvent(fx.frame, 0, command.actionId()));
+					assertEquals(List.of(command), calls);
+					var result = (RibbonCommandResult) action.getValue(RibbonCommandResult.RESULT_ACTION_PROPERTY);
+					assertEquals(command.actionId(), result.commandId());
+					assertEquals(fx.frame.getTopViewId(), result.activeViewId());
+					boolean keepsTimelineState = switch (command) {
+						case RESOURCE_LEVEL_ALL, RESOURCE_LEVEL_SELECTION, RESOURCE_CLEAR_LEVEL_ALL,
+							RESOURCE_CLEAR_LEVEL_SELECTION, NEXT_OVERALLOCATION -> true;
+						default -> false;
+					};
+					assertEquals(keepsTimelineState, timeline.getValue(javax.swing.Action.SELECTED_KEY), command.name());
+				}
+			});
+		}
+	}
+
+	@Test
 	void taskModeManualChangesModelAndRoundTripsUndoRedoAndMpo() throws Exception {
 		try (HeadlessDocumentFixture fx = new HeadlessDocumentFixture(TASK_MODE_NAME)) {
 			NormalTask task = fx.task(0);
