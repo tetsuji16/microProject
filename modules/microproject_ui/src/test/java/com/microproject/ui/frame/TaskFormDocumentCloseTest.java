@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.i18n.Messages;
 import com.microproject.job.JobQueue;
@@ -348,6 +349,86 @@ class TaskFormDocumentCloseTest {
 				assertEquals("Pane draft", pane.getText());
 				assertSame(fx.frame, manager.getCurrentFrame());
 				assertSame(second, manager.getFrameForProject(second.getProject()));
+			});
+		}
+	}
+
+	/** Issue #3579: the save prompt gives the focus back as well, after the question about the form already did. */
+	@ParameterizedTest
+	@ValueSource(ints = { Alert.CANCEL_OPTION, Alert.NO_OPTION })
+	void theSavePromptOfADocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront(int answer) throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_CANCEL;
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				alerts.answer = answer;
+				manager.closeDocumentWindow(second);
+				assertEquals(1, alerts.questions.size(), "the save prompt");
+				manager.activateDocumentWindow(second);
+				assertEquals(0, manager.paneAsked, "the desktop gave the focus back, the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				if (answer == Alert.NO_OPTION) return; // the document goes away
+
+				manager.activateDocumentWindow(second);
+				assertEquals(1, manager.paneAsked, "the user chooses the window");
+				assertEquals("Pane draft", pane.getText());
+			});
+		}
+	}
+
+	@Test
+	void cancellingTheSavePromptOfAReplacedDocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION));
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				assertFalse(ProjectFactory.getInstance().addProject(project("Second"), false, true));
+				assertEquals(2, alerts.questions.size(), "the replacement and the unsaved changes");
+				int asked = manager.paneAsked;
+				manager.activateDocumentWindow(second);
+				assertEquals(asked, manager.paneAsked, "the save prompt closed, the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+			});
+		}
+	}
+
+	/** Issue #3573: the row of the form can go away under the question, and the form must not ask a second one over it. */
+	@Test
+	void theFormDoesNotAskAgainWhenItsRowGoesAwayDuringAClosingQuestion() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				manager.whileAsking = asked -> {
+					fx.frame.getTopSpreadSheet().clearSelection();
+					fx.frame.refreshTaskFormSelection();
+				};
+				int asked = 0;
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
+					route.getValue().run();
+					assertEquals(++asked, manager.asked.size(), route.getKey());
+					assertEquals("Form draft", nameField(form).getText(), route.getKey());
+					assertTrue(form.hasDraft(), route.getKey());
+				}
+				// Afterwards another selection asks as before; without a desktop the question itself cannot open.
+				assertThrows(java.awt.HeadlessException.class, fx.frame::refreshTaskFormSelection);
+				assertEquals("Form draft", nameField(form).getText());
 			});
 		}
 	}

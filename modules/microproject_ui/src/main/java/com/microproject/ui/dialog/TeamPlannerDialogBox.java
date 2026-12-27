@@ -464,6 +464,8 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 
 		List<Resource> rows() { return rows; }
 
+		int rowTop(int row) { return rowTops[row]; }
+
 		List<Task> selectedTasks() { return new ArrayList<>(selection); }
 
 		void select(List<Task> tasks) {
@@ -919,7 +921,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			return Math.max(0, periodStartX) + 3;
 		}
 
-		private static String ellipsize(String value, FontMetrics metrics, int width) {
+		static String ellipsize(String value, FontMetrics metrics, int width) {
 			String text = value == null ? "" : value;
 			if (metrics.stringWidth(text) <= width) {
 				return text;
@@ -945,6 +947,27 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			this.canvas = canvas;
 			setOpaque(true);
 			setBackground(ThemeColor.of(FlatUiSupport::panelBackground));
+			ToolTipManager.sharedInstance().registerComponent(this);
+		}
+
+		/** The whole name of a resource whose name is shortened in the column. */
+		@Override
+		public String getToolTipText(MouseEvent event) {
+			int row = rowAt(event.getY());
+			if (row < 0) return null;
+			String name = TeamPlannerService.displayName(canvas.rows.get(row));
+			return shownName(name).equals(name) ? null : "<html>" + MarkupEscape.escapeHtml(name) + "</html>";
+		}
+
+		private String shownName(String name) {
+			return TeamPlannerCanvas.ellipsize(name, getFontMetrics(FlatUiSupport.uiFont()), getWidth() - 20);
+		}
+
+		private int rowAt(int y) {
+			for (int row = 0; row < canvas.rowTops.length; row++) {
+				if (y >= canvas.rowTops[row] && y < canvas.rowTops[row] + canvas.rowHeights[row]) return row;
+			}
+			return -1;
 		}
 
 		@Override
@@ -960,7 +983,6 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 			try {
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 				g2.setFont(FlatUiSupport.uiFont());
-				FontMetrics metrics = g2.getFontMetrics();
 				g2.setColor(FlatUiSupport.panelBackground());
 				g2.fillRect(0, 0, getWidth(), getHeight());
 				for (int row = 0; row < canvas.rowTops.length; row++) {
@@ -968,7 +990,7 @@ public final class TeamPlannerDialogBox extends FlatLafDialog {
 					canvas.paintRowBackground(g2, row, getWidth());
 					g2.setColor(FlatUiSupport.tableForeground());
 					String name = TeamPlannerService.displayName(canvas.rows.get(row));
-					g2.drawString(TeamPlannerCanvas.ellipsize(name, metrics, getWidth() - 20), 10, y + 31);
+					g2.drawString(shownName(name), 10, y + 31);
 				}
 			} finally {
 				g2.dispose();

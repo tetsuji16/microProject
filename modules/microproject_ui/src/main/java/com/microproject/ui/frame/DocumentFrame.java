@@ -1556,6 +1556,12 @@ public class DocumentFrame extends NamedFrame implements
 	void refreshTaskFormSelection() {
 		if (!(activeBottomView instanceof TaskFormView form))
 			return;
+		// The form is asked about its draft before the document closes. Another question over that one could drop the
+		// draft although a later answer calls the close off.
+		if (form.hasDraft() && GraphicManager.isAskingBeforeClose()) {
+			form.updateButtonState();
+			return;
+		}
 		SpreadSheet sheet = supportsTaskForm() ? getTopSpreadSheet() : null;
 		Node row = null;
 		if (sheet != null) {
