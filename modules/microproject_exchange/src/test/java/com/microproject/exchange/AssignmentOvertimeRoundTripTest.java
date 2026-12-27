@@ -367,6 +367,51 @@ class AssignmentOvertimeRoundTripTest {
 		}
 	}
 
+	/** The baseline cost includes the overtime premium, which a Baseline element can state only as its Cost (#3564). */
+	@ParameterizedTest
+	@CsvSource({ "xml,0,FLAT", "xml,50,FLAT", "xml,0,BACK_LOADED", "xml,0,THREE_DAYS", "xml,50,THREE_DAYS", "mpo,0,FLAT", "mpo,50,FLAT" })
+	void baselineCostWithOvertimeSurvivesTwoSaves(String format, int percent, String contour) throws Exception {
+		Project project = project(CostRateIndex.Kind.A);
+		Assignment assignment = assignment(project);
+		if ("THREE_DAYS".equals(contour))
+			((NormalTask) assignment.getTask()).setDuration(24 * HOUR);
+		else if (!"FLAT".equals(contour))
+			assignment.setWorkContourType(ContourTypes.Kind.valueOf(contour).code());
+		assignment.setOvertimeWork(2 * HOUR);
+		project.recalculate();
+		for (int slot = 0; slot <= 10; slot++)
+			((NormalTask) assignment(project).getTask()).saveCurrentToSnapshot(Integer.valueOf(slot));
+		if (percent != 0) {
+			assignment(project).setPercentComplete(percent / 100D);
+			project.recalculate();
+		}
+		List<String> expected = baselineValues(project);
+		if (!"BACK_LOADED".equals(contour))
+			assertTrue(expected.get(0).contains("assignmentCost=" + ("THREE_DAYS".equals(contour) ? 108000 : 44000) + " "),
+				expected.get(0));
+		List<String> current = values(project);
+
+		Project first = reopen(project, format, "first");
+		assertEquals(expected, baselineValues(first), "first save");
+		assertEquals(current, values(first), "first save");
+		Project second = reopen(first, format, "second");
+		assertEquals(expected, baselineValues(second), "second save");
+		assertEquals(current, values(second), "second save");
+	}
+
+	private static List<String> baselineValues(Project project) {
+		Assignment a = assignment(project);
+		var task = (NormalTask) a.getTask();
+		var result = new java.util.ArrayList<String>();
+		for (int slot = 0; slot <= 10; slot++) {
+			Assignment baseline = a.getBaselineAssignment(Integer.valueOf(slot), false);
+			result.add(slot + " assignmentCost=" + Math.round(baseline.cost(0L, Long.MAX_VALUE) * 100)
+				+ " taskCost=" + Math.round(task.getBaselineCost(slot, 0L, Long.MAX_VALUE) * 100)
+				+ " work=" + (long) task.getBaselineWork(slot, 0L, Long.MAX_VALUE) / 1000);
+		}
+		return result;
+	}
+
 	private Project project(CostRateIndex.Kind table) {
 		var undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("overtime", undo), undo);

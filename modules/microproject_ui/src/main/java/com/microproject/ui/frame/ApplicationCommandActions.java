@@ -107,9 +107,14 @@ final class ApplicationCommandActions {
 	private void showPreferences(String categoryId) {
 		String previousLocale = ConfigurationFile.getLocaleChoice();
 		// Applying the dialog changes how dates and numbers read, so take what was typed before it.
-		FormDrafts drafts = FormDrafts.take(manager);
+		FormDrafts[] drafts = { FormDrafts.take(manager) };
 		PreferencesDialogBox.showDialog(manager.getFrame(), manager.getPreferences(),
-			() -> applyLocaleChange(previousLocale, drafts),
+			() -> {
+				if (!manager.closeInformationDialogsBeforeRebuild()) return false;
+				drafts[0] = FormDrafts.take(manager); // an information dialog may have changed what the forms show
+				return true;
+			},
+			() -> applyLocaleChange(previousLocale, drafts[0]),
 			manager.autoRecoveryManager, categoryId);
 	}
 
@@ -151,7 +156,8 @@ final class ApplicationCommandActions {
 		private static final long serialVersionUID = 1L;
 		public void actionPerformed(ActionEvent arg0) {
 			manager.setMeAsLastGraphicManager();
-			manager.restartApplication(FormDrafts.take(manager));
+			if (manager.closeInformationDialogsBeforeRebuild())
+				manager.restartApplication(FormDrafts.take(manager));
 		}
 	}
 }

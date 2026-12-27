@@ -152,6 +152,29 @@ class TaskFormDraftTest {
         assertEquals(r, f.project().getMutationState().revision());
         assertFalse(f.undo().canUndo());
     }); }
+    @Test void dateOfAnotherLocaleOrderStaysTypedAndDoesNotChangeTheTask() throws Exception {
+        java.util.Locale previous = java.util.Locale.getDefault();
+        var options = com.microproject.options.EditOption.getInstance();
+        var dateFormat = options.getDateFormat(); var shortFormat = options.getShortDateFormat();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.JAPAN);
+            options.setDateFormat(com.microproject.util.DateTime.utcDateFormatInstance());
+            options.setShortDateFormat(com.microproject.util.DateTime.utcShortDateFormatInstance());
+            run(f -> {
+                long start = f.task().getStart();
+                JTextField field = find(f.form(), JTextField.class, "Field.start");
+                field.setText("12/28/2026");
+                f.button("ok").doClick(0);
+                assertEquals("12/28/2026", field.getText());
+                assertEquals(start, f.task().getStart());
+                assertFalse(f.undo().canUndo());
+            });
+        } finally {
+            java.util.Locale.setDefault(previous);
+            options.setDateFormat((java.text.SimpleDateFormat) dateFormat);
+            options.setShortDateFormat(shortFormat);
+        }
+    }
     @Test void validDurationAndNameAreOneStep() throws Exception { run(f -> {
         long r = f.project().getMutationState().revision();
         long duration = f.task().getDuration();

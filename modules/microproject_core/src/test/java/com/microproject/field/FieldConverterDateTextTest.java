@@ -24,7 +24,10 @@
 package com.microproject.field;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.text.DateFormat;
+import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -34,9 +37,11 @@ import java.util.Locale;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.options.EditOption;
+import com.microproject.util.DateTime;
 import com.microproject.util.YearlessDateInputParser;
 
 /**
@@ -47,16 +52,57 @@ import com.microproject.util.YearlessDateInputParser;
 class FieldConverterDateTextTest {
 	private static final LocalDate DAY = LocalDate.of(2026, 12, 14);
 	private Locale previousLocale;
+	private DateFormat previousDateFormat;
+	private DateFormat previousShortDateFormat;
 
 	@BeforeEach
 	void useJapaneseLocale() {
 		previousLocale = Locale.getDefault();
-		Locale.setDefault(Locale.JAPAN);
+		previousDateFormat = EditOption.getInstance().getDateFormat();
+		previousShortDateFormat = EditOption.getInstance().getShortDateFormat();
+		useLocale(Locale.JAPAN);
 	}
 
 	@AfterEach
 	void restoreLocale() {
 		Locale.setDefault(previousLocale);
+		EditOption.getInstance().setDateFormat((SimpleDateFormat) previousDateFormat);
+		EditOption.getInstance().setShortDateFormat(previousShortDateFormat);
+	}
+
+	private static void useLocale(Locale locale) {
+		Locale.setDefault(locale);
+		EditOption.getInstance().setDateFormat(DateTime.utcDateFormatInstance());
+		EditOption.getInstance().setShortDateFormat(DateTime.utcShortDateFormatInstance());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "12/28/2026", "2026/13/1", "2026/2/30", "26/13/1",
+			"١٢/٢٨/٢٠٢٦" })
+	void anImpossibleDateIsRefusedInsteadOfRolledOver(String text) {
+		assertThrows(FieldParseException.class, () -> FieldConverter.convert(text, Date.class, null), text);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "2026/12/14x", "26/12/14 abc", "2026/12/14 2026", "12/14 abc", "12/14 10:xx" })
+	void charactersLeftAfterTheDateAreRefused(String text) {
+		assertThrows(FieldParseException.class, () -> FieldConverter.convert(text, Date.class, null), text);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "ar", "de-DE", "en-US", "en-GB", "fa-IR", "fr-FR", "hi-IN", "ja-JP", "ko-KR",
+			"ru-RU", "th-TH", "vi-VN", "zh-CN", "zh-TW" })
+	void everyLanguageRefusesAnImpossibleDateAndTrailingText(String tag) {
+		useLocale(Locale.forLanguageTag(tag));
+		String typed = DateTime.utcShortDateFormatInstance().format(Date.from(Instant.parse("2026-12-28T00:00:00Z")));
+		for (String text : new String[] { "99/99/2026", typed + "x", "99.99.2026" })
+			assertThrows(FieldParseException.class, () -> FieldConverter.convert(text, Date.class, null), tag + " " + text);
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "06/3/12,2006-03-12", "2026/12/28,2026-12-28" })
+	void acceptedInputKeepsItsDay(String text, LocalDate expected) throws Exception {
+		assertEquals(expected, gmtDay((Date) FieldConverter.convert(text, Date.class, null)), text);
 	}
 
 	@ParameterizedTest

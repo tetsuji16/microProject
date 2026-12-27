@@ -196,11 +196,6 @@ class ProgressLinesGuiAcceptanceTest {
 		});
 		fixture.robot.mouseMove(screen.x, screen.y);
 		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(fixture.robot, "Gantt popup pointer placement");
-		if (!fixture.onEdt(() -> pointerNear(chart, local))) {
-			Point scaled = WindowAcceptanceAssertions.robotPointFor(new Rectangle(screen.x, screen.y, 0, 0));
-			fixture.robot.mouseMove(scaled.x, scaled.y);
-			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(fixture.robot, "DPI-adjusted Gantt popup pointer placement");
-		}
 		assertTrue(fixture.onEdt(() -> pointerNear(chart, local)), "the Robot must be above the intended Gantt interior");
 		try {
 			fixture.robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);

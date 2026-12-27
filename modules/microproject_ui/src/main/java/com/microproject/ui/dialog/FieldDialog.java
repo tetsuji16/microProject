@@ -31,6 +31,7 @@ import java.util.logging.Logger;
 
 import javax.swing.InputVerifier;
 import javax.swing.JComponent;
+import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import com.microproject.undo.EditSupport;
 import com.microproject.undo.UndoController;
@@ -40,6 +41,7 @@ import org.apache.commons.lang3.StringUtils;
 import com.microproject.ui.layout.DefaultFormBuilder;
 import com.microproject.ui.layout.FormLayout;
 import com.microproject.ui.dialog.util.FieldComponentMap;
+import com.microproject.ui.dialog.util.FieldVerifier;
 import com.microproject.ui.frame.DocumentSelectedEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
@@ -138,21 +140,26 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 			editSession = sessionController.beginSession(this);
 	}
 
-	/** Ends the edit session: the edits are merged into one undo step, or undone when not accepted. */
-	protected void endEditSession(boolean accept) {
+	/**
+	 * Ends the edit session: the edits are merged into one undo step, or undone when not accepted.
+	 *
+	 * @return false when edits that are not accepted could not be taken back, because another window made a later one
+	 */
+	protected boolean endEditSession(boolean accept) {
 		UndoController.Session session = editSession;
 		editSession = null;
 		sessionController = null;
 		if (session == null)
-			return;
+			return true;
 		try {
-			if (accept)
-				session.commit();
-			else
-				session.rollback();
+			if (!accept)
+				return session.rollback();
+			session.commit();
 		} catch (RuntimeException failure) {
 			logger.log(java.util.logging.Level.WARNING, "Could not finish the dialog edit session", failure);
+			return accept;
 		}
+		return true;
 	}
 
 	final UndoController.Session currentEditSession() { return editSession; }
@@ -288,19 +295,67 @@ public abstract class FieldDialog extends AbstractDialog  implements ObjectEvent
 	 * @return false if a pending edit was rejected
 	 */
 	protected boolean commitPendingEdit() {
-		List<JComponent> pending = new ArrayList<>(2);
-		if (dirtyComponent != null)
-			pending.add(dirtyComponent);
-		java.awt.Component focusOwner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-		if (focusOwner instanceof JComponent focused && focused != dirtyComponent
-				&& SwingUtilities.isDescendingFrom(focused, this))
-			pending.add(focused);
+		return commit(pendingComponents(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()));
+	}
+
+	private static boolean commit(List<JComponent> pending) {
 		for (JComponent component : pending) {
 			InputVerifier verifier = component.getInputVerifier();
 			if (verifier != null && !verifier.shouldYieldFocus(component))
 				return false;
 		}
 		return true;
+	}
+
+	private List<JComponent> pendingComponents(java.awt.Component focusOwner) {
+		List<JComponent> pending = new ArrayList<>(2);
+		if (dirtyComponent != null)
+			pending.add(dirtyComponent);
+		if (focusOwner instanceof JComponent focused && focused != dirtyComponent
+				&& SwingUtilities.isDescendingFrom(focused, this))
+			pending.add(focused);
+		return pending;
+	}
+
+	/**
+	 * Whether Cancel would lose something that was entered since the dialog opened. Text that is still being typed
+	 * counts, although this window need not have the focus: another window can ask while this one stays open. Asking
+	 * changes nothing, neither the object nor its history.
+	 */
+	public boolean hasUnconfirmedInput() {
+		if (!isVisible())
+			return false;
+		if (editSession != null && editSession.hasEdits() || !editingTables().isEmpty())
+			return true;
+		// Entering or leaving a date or a number marks it as dirty although nothing was typed.
+		return pendingComponents(getMostRecentFocusOwner()).stream().anyMatch(component ->
+			component.getInputVerifier() instanceof FieldVerifier verifier && verifier.hasUnappliedText(component));
+	}
+
+	/**
+	 * Ends what is being typed, before this window is closed from another one. Clicking OK or Cancel moves the focus,
+	 * which does the same.
+	 *
+	 * @return false if the input was rejected
+	 */
+	protected final boolean settleTyping(boolean accept) {
+		for (JTable table : editingTables())
+			if (!accept) table.getCellEditor().cancelCellEditing();
+			else if (!table.getCellEditor().stopCellEditing()) return false;
+		return !accept || commit(pendingComponents(getMostRecentFocusOwner()));
+	}
+
+	private List<JTable> editingTables() {
+		List<JTable> editing = new ArrayList<>(1);
+		collectEditingTables(this, editing);
+		return editing;
+	}
+
+	private static void collectEditingTables(java.awt.Container parent, List<JTable> editing) {
+		for (java.awt.Component child : parent.getComponents()) {
+			if (child instanceof JTable table && table.isEditing()) editing.add(table);
+			else if (child instanceof java.awt.Container container) collectEditingTables(container, editing);
+		}
 	}
 
 /**

@@ -31,6 +31,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -50,8 +51,8 @@ public final class CalendarExceptionImporter {
 
 	private static final DateTimeFormatter[] CSV_DATE_FORMATS = {
 		DateTimeFormatter.ISO_LOCAL_DATE,
-		DateTimeFormatter.ofPattern("uuuu/M/d", Locale.ROOT),
-		DateTimeFormatter.ofPattern("M/d/uuuu", Locale.ROOT)
+		DateTimeFormatter.ofPattern("uuuu/M/d", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT),
+		DateTimeFormatter.ofPattern("M/d/uuuu", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
 	};
 
 	private CalendarExceptionImporter() {

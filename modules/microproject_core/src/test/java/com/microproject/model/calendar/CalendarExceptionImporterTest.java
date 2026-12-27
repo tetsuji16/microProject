@@ -45,6 +45,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 class CalendarExceptionImporterTest {
 	@Test
+	void aCsvDayThatDoesNotExistIsRefusedInsteadOfMovedToTheMonthEnd() {
+		for (String day : new String[] { "2026/2/30", "4/31/2026" })
+			assertThrows(IOException.class,
+				() -> CalendarExceptionImporter.readNonWorkingDates(new StringReader("Date\n" + day + "\n")), day);
+	}
+
+	@Test
 	void readsCsvHolidayDatesFromTheFirstColumn() throws Exception {
 		assertEquals(Set.of(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 11)),
 			CalendarExceptionImporter.readNonWorkingDates(new StringReader("""

@@ -295,6 +295,32 @@ class RibbonKeyTipTest {
 	}
 
 	@Test
+	void viewKeyTipRunsItsOwnActionAndExcludesDisabledCommand() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			JPanel host = ribbonHost();
+			ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(RibbonController.CONTEXTUAL_TABS_PROPERTY);
+			host.setSize(4000, 220);
+			layoutTree(host);
+			layoutTree(host);
+			var session = ribbon.keyTipSession();
+			session.toggle();
+			session.type('W');
+			var gantt = (AbstractButton) session.visibleTargets().get("GG").anchor();
+			var timeline = (AbstractButton) session.visibleTargets().get("TL").anchor();
+			AtomicInteger calls = new AtomicInteger();
+			gantt.addActionListener(event -> calls.incrementAndGet());
+			session.type('G');
+			session.type('G');
+			assertEquals(1, calls.get());
+			timeline.setEnabled(false);
+			session.toggle();
+			session.type('W');
+			assertFalse(session.visibleTargets().containsKey("TL"));
+			assertTrue(session.visibleTargets().containsKey("GG"));
+		});
+	}
+
+	@Test
 	void defaultTabAndClipboardBindingsStayStableWhenContextualFormatIsAdded() {
 		var tabs = model(Map.of()).getTabs();
 		Map<String, String> expectedTabs = Map.of("FileRibbonTask", "F", "TaskRibbonTask", "H",

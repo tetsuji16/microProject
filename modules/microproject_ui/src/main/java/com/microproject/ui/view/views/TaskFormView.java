@@ -498,6 +498,9 @@ public final class TaskFormView extends JPanel implements BaseView {
 		if (value instanceof Boolean) return shown;
 		List<String> spellings = new ArrayList<>();
 		addNumberSpellings(spellings, input.text());
+		// The unit belongs to the language it was typed in.
+		if (value instanceof com.microproject.datatype.Duration)
+			addNumberSpellings(spellings, input.text().replaceFirst("\\D+$", "") + shown.replaceFirst(".*\\d", ""));
 		spellings.add(shown);
 		if (field.isPercent()) {
 			NumberFormat percent = NumberFormat.getPercentInstance(); // the field itself shows whole percents only
@@ -703,7 +706,8 @@ public final class TaskFormView extends JPanel implements BaseView {
 		return null;
 	}
 
-	private void updateButtonState() {
+	/** OK is off while the draft belongs to a row that is no longer selected. */
+	public void updateButtonState() {
 		boolean editable = writable();
 		okButton.setEnabled(editable && hasUncommittedEdits && sameTask(selectedRow()));
 		nextButton.setEnabled(editingTask != null && !hasUncommittedEdits);

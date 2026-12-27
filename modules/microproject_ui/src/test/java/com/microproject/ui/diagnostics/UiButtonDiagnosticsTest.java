@@ -23,6 +23,7 @@ import java.util.List;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
 
+import com.microproject.ribbon.CommandId;
 import com.microproject.ribbon.RibbonCommandResult;
 
 import org.junit.jupiter.api.AfterEach;
@@ -263,6 +264,70 @@ class UiButtonDiagnosticsTest {
 				"UI_COMMAND_FAILURE id=StaleOutcomeButton reason=no-observable-state-change"), messages.toString());
 			assertFalse(messages.toString().contains(
 				"UI_COMMAND_RESULT id=StaleOutcomeButton reason=command-no-change"), messages.toString());
+		} finally {
+			logger.removeHandler(handler);
+		}
+	}
+
+	/** #3581: the ribbon button and the command it runs have different IDs, so the result carries the ID of the command. */
+	@Test
+	void theResultOfACommandCountsForTheButtonThatRanIt() throws Exception {
+		System.setProperty("microproject.ui.debug", "true");
+		Logger logger = Logger.getLogger(UiButtonDiagnostics.class.getName());
+		StringBuilder messages = new StringBuilder();
+		Handler handler = capture(messages);
+		logger.addHandler(handler);
+		logger.setLevel(Level.FINE);
+		try {
+			String command = CommandId.UPDATE_PROJECT.actionId();
+			List<RibbonCommandResult> results = List.of(
+				new RibbonCommandResult(command, RibbonCommandResult.Status.NO_CHANGE, "dialog-cancelled"),
+				RibbonCommandResult.rejected(command, "document-read-only"));
+			for (RibbonCommandResult result : results) {
+				Action action = new AbstractAction() {
+					@Override public void actionPerformed(ActionEvent event) {
+						putValue(RibbonCommandResult.RESULT_ACTION_PROPERTY, RibbonCommandResult.dispatched(command));
+						putValue(RibbonCommandResult.RESULT_ACTION_PROPERTY, result);
+					}
+				};
+				UiButtonDiagnostics.wrapAction("RibbonUpdateProject", action)
+					.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "RibbonUpdateProject"));
+				EventQueue.invokeAndWait(() -> { });
+			}
+			assertTrue(messages.toString().contains(
+				"UI_COMMAND_RESULT id=RibbonUpdateProject reason=dialog-cancelled"), messages.toString());
+			assertTrue(messages.toString().contains(
+				"UI_COMMAND_FAILURE id=RibbonUpdateProject reason=command-rejected commandReason=document-read-only"), messages.toString());
+			assertFalse(messages.toString().contains("reason=no-observable-state-change"), messages.toString());
+		} finally {
+			logger.removeHandler(handler);
+		}
+	}
+
+	/** #3581: setting the task mode changes the button only, when the document was already changed before. */
+	@Test
+	void aChangeThatOnlyTheToggleShowsIsAnObservedChange() throws Exception {
+		System.setProperty("microproject.ui.debug", "true");
+		Logger logger = Logger.getLogger(UiButtonDiagnostics.class.getName());
+		StringBuilder messages = new StringBuilder();
+		Handler handler = capture(messages);
+		logger.addHandler(handler);
+		logger.setLevel(Level.FINE);
+		try {
+			javax.swing.JToggleButton button = new javax.swing.JToggleButton();
+			Action manual = new AbstractAction() {
+				@Override public void actionPerformed(ActionEvent event) {
+					button.setSelected(true);
+					putValue(RibbonCommandResult.RESULT_ACTION_PROPERTY,
+						RibbonCommandResult.changed(CommandId.TASK_MODE_MANUAL.actionId()));
+				}
+			};
+			UiButtonDiagnostics.wrapAction("RibbonTaskModeManual", manual)
+				.actionPerformed(new ActionEvent(button, ActionEvent.ACTION_PERFORMED, "RibbonTaskModeManual"));
+			EventQueue.invokeAndWait(() -> { });
+			assertTrue(messages.toString().contains(
+				"UI_COMMAND_RESULT id=RibbonTaskModeManual reason=observable-state-change"), messages.toString());
+			assertFalse(messages.toString().contains("UI_COMMAND_FAILURE"), messages.toString());
 		} finally {
 			logger.removeHandler(handler);
 		}

@@ -62,6 +62,7 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.collaboration.CollaborationUserIdentity;
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.ui.dialog.AssignmentInformationDialog;
+import com.microproject.ui.dialog.InformationDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.document.ObjectEvent;
 import com.microproject.field.Field;
@@ -169,6 +170,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private DocumentFrame questionedDocument;
 	/** True while the questions before a close or quit are open, in any window. Only the EDT uses it. */
 	private static boolean askingBeforeClose;
+	/** The last window that got the focus during questions about a close. */
+	DocumentFrame focusedWhileAsking;
     private final ApplicationInfoDialogCoordinator applicationInfoDialogCoordinator = new ApplicationInfoDialogCoordinator();
 	final ResourceMappingDialogCoordinator resourceMappingDialogCoordinator = new ResourceMappingDialogCoordinator();
 	ProjectFactory projectFactory = null;
@@ -316,6 +319,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
+		if (rebuildingWorkspace) informationDialogCoordinator.dispose();
 		documentOpen.close();
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
@@ -456,6 +460,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
 		return PopupDialogSupport.showOptionDialog(owner, InformationPane.text("prompt"), InformationPane.text("title"),
 			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+	}
+
+	/** The same decision for a dialog that a rebuild of the screens is about to close. */
+	int chooseInformationDialogDraft(InformationDialog dialog) {
+		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
+		dialog.toFront();
+		return PopupDialogSupport.showOptionDialog(dialog, Messages.getString("InformationDialog.RebuildDraft"), dialog.getTitle(),
+			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+	}
+
+	/** Settles the information dialogs, which would otherwise outlive the screen they belong to (#3540). */
+	boolean closeInformationDialogsBeforeRebuild() {
+		return informationDialogCoordinator.closeBeforeRebuild(this::chooseInformationDialogDraft);
 	}
 
 	/** The form retains the draft; the manager supplies the decision to discard it when the form is hidden. */
@@ -666,7 +683,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public void activateDocumentWindow(DocumentFrame frame) {
 		// Between two questions the desktop gives the focus to a window that the user did not choose. The last question
 		// takes the focus as well, so a window reports it again when that one closes.
-		if (frame == null || askingBeforeClose) return;
+		if (frame == null) return;
+		if (askingBeforeClose) {
+			focusedWhileAsking = frame;
+			return;
+		}
 		DocumentFrame questioned = questionedDocument;
 		questionedDocument = null;
 		DocumentFrame current = getCurrentFrame();
@@ -1653,22 +1674,49 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return settleDraftsBeforeClose(liveDocumentFrames().toList());
 	}
 
+	/** A question about the document has closed, so its window gets the focus back without the user choosing it. */
+	void expectFocusAfterQuestion(DocumentFrame frame) {
+		if (getCurrentFrame() != frame) questionedDocument = frame;
+	}
+
+	/**
+	 * A native file chooser gives the focus back before the questions end, and no later event reports it. Keys go to
+	 * that window, so commands have to as well. A pane with a draft stays in front, as after any other question.
+	 */
+	void followWindowFocusedWhileAsking() {
+		DocumentFrame focused = focusedWhileAsking;
+		focusedWhileAsking = null;
+		DocumentFrame current = getCurrentFrame();
+		if (focused == null || focused == current || !getOpenDocumentFrames().contains(focused)) return;
+		if (current != null && current.hasInformationDraft()) current.resumeInformationEdit();
+		else setCurrentFrame(focused, false);
+	}
+
+	void forgetFocusAfterQuestion(DocumentFrame frame) {
+		if (questionedDocument == frame) questionedDocument = null;
+	}
+
 	static boolean isAskingBeforeClose() {
 		return askingBeforeClose;
 	}
 
-	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
-	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
+	/** Runs questions about a close; a window that gets the focus between them was not chosen by the user. */
+	static <T> T askingBeforeClose(java.util.function.Supplier<T> questions) {
 		boolean outerQuestions = askingBeforeClose;
 		askingBeforeClose = true;
 		try {
-			for (DocumentFrame frame : closing) {
-				if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
-				if (!frame.mayCloseWithDrafts()) return false;
-			}
+			return questions.get();
 		} finally {
 			askingBeforeClose = outerQuestions;
 		}
+	}
+
+	/** Asks about the drafts of documents that close together, and drops them only when every answer allows it. */
+	static boolean settleDraftsBeforeClose(List<DocumentFrame> closing) {
+		if (!askingBeforeClose(() -> closing.stream().allMatch(frame -> {
+			if (frame.hasDraft()) frame.getGraphicManager().questionedDocument = frame;
+			return frame.mayCloseWithDrafts();
+		}))) return false;
 		closing.forEach(DocumentFrame::dropDrafts);
 		return true;
 	}

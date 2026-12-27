@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.Component;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,8 +31,10 @@ import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.microproject.i18n.Messages;
 import com.microproject.job.JobQueue;
@@ -49,6 +52,7 @@ import com.microproject.util.Alert;
 import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
+import com.microproject.util.UiServices;
 
 /** Closing a document or quitting asks about input that the Task Form (#3516) or the information pane (#3524) holds. */
 class TaskFormDocumentCloseTest {
@@ -87,7 +91,10 @@ class TaskFormDocumentCloseTest {
 		final Deque<Integer> nextAnswers = new ArrayDeque<>();
 		/** What the desktop does while a question is open. */
 		volatile Runnable whileAsking = () -> { };
-		@Override public void warn(Object message, Object parent) { warnings.add(message); }
+		@Override public void warn(Object message, Object parent) {
+			warnings.add(message);
+			whileAsking.run();
+		}
 		@Override public void error(Object message, Object parent) { warnings.add(message); }
 		@Override public int confirmYesNo(Object message) { return confirm(message); }
 		@Override public int confirm(Object message) {
@@ -348,6 +355,161 @@ class TaskFormDocumentCloseTest {
 				assertEquals("Pane draft", pane.getText());
 				assertSame(fx.frame, manager.getCurrentFrame());
 				assertSame(second, manager.getFrameForProject(second.getProject()));
+			});
+		}
+	}
+
+	/** Issue #3579: the save prompt gives the focus back as well, after the question about the form already did. */
+	@ParameterizedTest
+	@ValueSource(ints = { Alert.CANCEL_OPTION, Alert.NO_OPTION })
+	void theSavePromptOfADocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront(int answer) throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_CANCEL;
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				alerts.answer = answer;
+				manager.closeDocumentWindow(second);
+				assertEquals(1, alerts.questions.size(), "the save prompt");
+				manager.activateDocumentWindow(second);
+				assertEquals(0, manager.paneAsked, "the desktop gave the focus back, the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				if (answer == Alert.NO_OPTION) return; // the document goes away
+
+				manager.activateDocumentWindow(second);
+				assertEquals(1, manager.paneAsked, "the user chooses the window");
+				assertEquals("Pane draft", pane.getText());
+			});
+		}
+	}
+
+	/** Issue #3603: a warning after the answer gives the focus back too. */
+	@ParameterizedTest
+	@ValueSource(strings = { "open.mpo", "table.xlsx" })
+	void aWarningAfterTheSavePromptOfADocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront(String target,
+			@TempDir Path directory) throws Exception {
+		UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			String destination = directory.resolve(target).toString();
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+					manager.activateDocumentWindow(second);
+					return destination;
+				}
+				@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+					return List.of();
+				}
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setFileName(directory.resolve("open.mpo").toString());
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				alerts.answer = Alert.YES_OPTION;
+				manager.closeDocumentWindow(second);
+				assertEquals(1, alerts.questions.size(), "the save prompt");
+				assertEquals(1, alerts.warnings.size(), "the refused target");
+				manager.activateDocumentWindow(second); // the warning gives the focus back
+				assertEquals(0, manager.paneAsked, "the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+				assertSame(second, manager.getFrameForProject(second.getProject()));
+
+				manager.activateDocumentWindow(second);
+				assertEquals(1, manager.paneAsked, "the user chooses the window");
+			});
+		} finally {
+			UiServices.setFileChooserProvider(previousChooser);
+		}
+	}
+
+	/** A native chooser reports the window that it gives the focus back to only while the close still runs. */
+	@Test
+	void commandsFollowTheWindowThatACancelledSaveChooserGivesTheFocusTo() throws Exception {
+		UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var frames = new DocumentFrame[1];
+			HeadlessDocumentFixture.onEdt(() -> frames[0] = manager.addProjectFrame(project("Second")));
+			UiServices.setFileChooserProvider(new UiServices.FileChooserProvider() {
+				@Override public String chooseFileName(boolean save, String selectedFileName, Object parent) {
+					manager.activateDocumentWindow(fx.frame);
+					return null;
+				}
+				@Override public List<String> chooseFileNames(boolean save, String selectedFileName, Object parent) {
+					return List.of();
+				}
+			});
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(frames[0]);
+				frames[0].getProject().setGroupDirty(true);
+				alerts.answer = Alert.YES_OPTION;
+				manager.closeDocumentWindow(frames[0]);
+				assertEquals(1, alerts.questions.size());
+				assertSame(fx.frame, manager.getCurrentFrame());
+				assertSame(frames[0], manager.getFrameForProject(frames[0].getProject()));
+			});
+		} finally {
+			UiServices.setFileChooserProvider(previousChooser);
+		}
+	}
+
+	@Test
+	void cancellingTheSavePromptOfAReplacedDocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.nextAnswers.addAll(List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION));
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				assertFalse(ProjectFactory.getInstance().addProject(project("Second"), false, true));
+				assertEquals(2, alerts.questions.size(), "the replacement and the unsaved changes");
+				int asked = manager.paneAsked;
+				manager.activateDocumentWindow(second);
+				assertEquals(asked, manager.paneAsked, "the save prompt closed, the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+			});
+		}
+	}
+
+	/** Issue #3573: the row of the form can go away under the question, and the form must not ask a second one over it. */
+	@Test
+	void theFormDoesNotAskAgainWhenItsRowGoesAwayDuringAClosingQuestion() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				manager.whileAsking = asked -> {
+					fx.frame.getTopSpreadSheet().clearSelection();
+					fx.frame.refreshTaskFormSelection();
+				};
+				int asked = 0;
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
+					route.getValue().run();
+					assertEquals(++asked, manager.asked.size(), route.getKey());
+					assertEquals("Form draft", nameField(form).getText(), route.getKey());
+					assertTrue(form.hasDraft(), route.getKey());
+				}
+				// Afterwards another selection asks as before; without a desktop the question itself cannot open.
+				assertThrows(java.awt.HeadlessException.class, fx.frame::refreshTaskFormSelection);
+				assertEquals("Form draft", nameField(form).getText());
 			});
 		}
 	}

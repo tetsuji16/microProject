@@ -136,7 +136,7 @@ public final class YearlessDateInputParser {
 	 * in a spreadsheet editor because a typo can move a task to an unrelated
 	 * date.  Require the complete input to parse and disable lenient rollover.
 	 */
-	private static Date parseStrict(DateFormat format, String text) throws ParseException {
+	public static Date parseStrict(DateFormat format, String text) throws ParseException {
 		if (format == null) {
 			throw new ParseException(text, 0);
 		}
@@ -183,10 +183,11 @@ public final class YearlessDateInputParser {
 		}
 	}
 
-	private static ZonedDateTime applyTime(ZonedDateTime dateTime, String remainder) {
+	/** Text after the month and day must be a time; anything else is not silently dropped (#3538). */
+	private static ZonedDateTime applyTime(ZonedDateTime dateTime, String remainder) throws ParseException {
 		String[] parts = remainder.trim().split(":", -1);
-		if (parts.length < 2) {
-			return dateTime;
+		if (parts.length < 2 || parts.length > 3) {
+			throw new ParseException(remainder, 0);
 		}
 		try {
 			int hour = Integer.parseInt(parts[0].trim());
@@ -196,9 +197,8 @@ public final class YearlessDateInputParser {
 				result = result.withSecond(Integer.parseInt(parts[2].trim()));
 			}
 			return result.withNano(0);
-		} catch (NumberFormatException ignored) {
-			// Leave the time at midnight when the suffix is not a simple numeric time.
-			return dateTime;
+		} catch (NumberFormatException invalid) {
+			throw new ParseException(remainder, 0);
 		}
 	}
 }

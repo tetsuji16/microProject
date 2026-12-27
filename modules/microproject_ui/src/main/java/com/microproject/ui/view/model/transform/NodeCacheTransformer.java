@@ -171,9 +171,11 @@ public class NodeCacheTransformer implements CacheTransformer<GraphicNode> {
         if (!transformer.isShowEmptyLines()) removeVoids(list);
         if (transformer.isShowEmptyLines()&&!transformer.isShowEndEmptyLines()) removeEndVoids(list);
         // Assignment rows follow their task, with or without an outline: filtering, sorting and grouping
-        // apply to tasks only.  Levels are read before hidden summaries leave the list.
+        // apply to tasks only.  Levels are read before hidden summaries leave the list.  A view whose own filter
+        // picks single rows, as the assignment lists of the information dialogs do, tests its assignments itself.
         Map<GraphicNode,List<GraphicNode>> assignmentsMap=null;
-        if (arranging&&transformer.isShowAssignments()&&!transformer.isTreatAssignmentsAsTasks()) assignmentsMap=extractAssignments(list);
+        boolean picksRows=hiddenFilter!=null&&!hiddenFilter.isPreserveHierarchy();
+        if (arranging&&!picksRows&&transformer.isShowAssignments()&&!transformer.isTreatAssignmentsAsTasks()) assignmentsMap=extractAssignments(list);
         if (!transformer.isShowSummary()) removeSummaries(list);
 
         if (!arranging) {

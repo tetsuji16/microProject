@@ -39,8 +39,8 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
 final class InformationPane extends JPanel implements Scrollable {
 	/** Places of the answers in {@link GraphicManager#chooseInformationDraft}. */
-	private static final int APPLY = 0;
-	private static final int DISCARD = 1;
+	static final int APPLY = 0;
+	static final int DISCARD = 1;
 	private static final int SIDE_MARGIN = 12;
 	private static final int FIRST_WIDTH = 260;
 	private static final int DOCUMENT_WIDTH = 120;
