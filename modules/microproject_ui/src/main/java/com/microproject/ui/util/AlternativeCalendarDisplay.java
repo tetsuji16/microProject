@@ -157,7 +157,7 @@ public final class AlternativeCalendarDisplay {
 		public String date(LocalDate iso, Locale locale, FormatStyle style) {
 			var value = ChineseLunisolarDisplay.date(iso);
 			if (value == null) return "";
-			return (style == FormatStyle.FULL ? name(locale) + ": " : "") + value.label(locale);
+			return style == FormatStyle.FULL ? name(locale) + ": " + value.label(locale) : value.shortLabel(locale);
 		}
 		public String day(LocalDate iso) {
 			var value = ChineseLunisolarDisplay.date(iso);

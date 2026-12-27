@@ -61,14 +61,17 @@ class ChineseLunisolarDisplayTest {
 			CalendarDisplayPreference.select(CalendarDisplayPreference.CHINESE_LUNISOLAR);
 			var firstSix = LocalDate.of(2025, 6, 25);
 			var secondSix = LocalDate.of(2025, 7, 25);
-			assertEquals("2025, month 6, day 1", AlternativeCalendarDisplay.companionDate(firstSix, Locale.US));
-			assertEquals("2025, leap month 6, day 1", AlternativeCalendarDisplay.companionDate(secondSix, Locale.US));
+			assertEquals("Lunar 2025/6/1", AlternativeCalendarDisplay.companionDate(firstSix, Locale.US));
+			assertEquals("Lunar 2025/leap 6/1", AlternativeCalendarDisplay.companionDate(secondSix, Locale.US));
+			// Without the calendar's name, the second line of a date cell reads as another Gregorian date.
+			assertEquals("農暦2025/6/1", AlternativeCalendarDisplay.companionDate(firstSix, Locale.JAPAN));
+			assertEquals("農暦2025/閏6/1", AlternativeCalendarDisplay.companionDate(secondSix, Locale.JAPAN));
 			assertTrue(AlternativeCalendarDisplay.dayTooltip(secondSix, Locale.JAPAN).contains("中国農暦（太陰太陽暦）: 2025年閏6月1日"));
 			assertEquals("", AlternativeCalendarDisplay.companionDay(LocalDate.of(1850, 1, 1), Locale.US));
 			assertTrue(AlternativeCalendarDisplay.dayTooltip(LocalDate.of(2200, 1, 1), Locale.US).contains("outside"));
 			CalendarDisplayPreference.select(CalendarDisplayPreference.SYSTEM);
 			var chinese = Locale.forLanguageTag("en-US-u-ca-chinese");
-			assertEquals("2025, leap month 6, day 1", AlternativeCalendarDisplay.companionDate(secondSix, chinese));
+			assertEquals("Lunar 2025/leap 6/1", AlternativeCalendarDisplay.companionDate(secondSix, chinese));
 			assertEquals("", AlternativeCalendarDisplay.companionDate(secondSix, Locale.forLanguageTag("ja-JP-u-ca-dangi")));
 			CalendarDisplayPreference.select(CalendarDisplayPreference.GREGORIAN);
 			assertEquals("", AlternativeCalendarDisplay.companionDate(secondSix, chinese));
