@@ -49,8 +49,9 @@ import com.microproject.util.AlertPresenter;
 import com.microproject.util.Environment;
 import com.microproject.util.UiDispatch;
 
-/** Issue #3516: closing a document or quitting asks about input that the Task Form has not confirmed. */
+/** Closing a document or quitting asks about input that the Task Form (#3516) or the information pane (#3524) holds. */
 class TaskFormDocumentCloseTest {
+	private static final int PANE_APPLY = 0;
 	private static final int PANE_DISCARD = 1;
 	private static final int PANE_CANCEL = 2;
 
@@ -125,13 +126,8 @@ class TaskFormDocumentCloseTest {
 				var form = openForm(fx.frame);
 				var name = nameField(form);
 				name.setText("Draft");
-				Map<String, Runnable> routes = new LinkedHashMap<>();
-				routes.put("File > Close", () -> manager.closeProject(fx.project));
-				routes.put("window close button", () -> manager.closeDocumentWindow(fx.frame));
-				routes.put("quit", () -> assertFalse(
-					manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null)));
 				int asked = 0;
-				for (var route : routes.entrySet()) {
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
 					route.getValue().run();
 					String message = route.getKey();
 					assertEquals(++asked, manager.asked.size(), "one question for " + message);
@@ -146,6 +142,128 @@ class TaskFormDocumentCloseTest {
 				assertFalse(fx.undo.canUndo());
 			});
 			assertEquals(0, manager.terminations);
+		}
+	}
+
+	private static Map<String, Runnable> refusedClosingRoutes(HeadlessDocumentFixture fx) {
+		Map<String, Runnable> routes = new LinkedHashMap<>();
+		routes.put("File > Close", () -> fx.manager.closeProject(fx.project));
+		routes.put("window close button", () -> fx.manager.closeDocumentWindow(fx.frame));
+		routes.put("quit", () -> assertFalse(
+			fx.manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null)));
+		return routes;
+	}
+
+	/** Issue #3524: "Discard" takes effect only when no later answer keeps the document open. */
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutTheFormOnEveryClosingRoute() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_DISCARD;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				int asked = 0;
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
+					route.getValue().run();
+					String message = route.getKey();
+					assertEquals(++asked, manager.paneAsked, "one question about the pane for " + message);
+					assertEquals(asked, manager.asked.size(), "one question about the form for " + message);
+					assertSame(fx.frame, manager.getFrameForProject(fx.project), message);
+					assertEquals("Pane draft", pane.getText(), message);
+					assertTrue(fx.frame.hasInformationDraft(), message);
+					assertEquals("Form draft", nameField(form).getText(), message);
+					assertEquals("Before", fx.task(0).getName(), message);
+				}
+				assertEquals(List.of(), alerts.questions, "a refused close must not go on to the save prompt");
+				assertFalse(fx.undo.canUndo());
+
+				manager.discard = true;
+				manager.closeProject(fx.project);
+				assertEquals(asked + 1, manager.paneAsked);
+				assertEquals(asked + 1, manager.asked.size());
+			});
+			awaitClosed(fx);
+			assertEquals("Before", fx.task(0).getName(), "discarded input must not reach the task");
+		}
+	}
+
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutAnotherDocumentWhenQuitting() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var frames = new DocumentFrame[1];
+			HeadlessDocumentFixture.onEdt(() -> frames[0] = manager.addProjectFrame(project("Second")));
+			HeadlessDocumentFixture.onEdt(() -> {
+				var second = frames[0];
+				second.activateGanttView();
+				second.getTopSpreadSheet().setRowSelectionInterval(0, 0);
+				var form = openForm(second);
+				nameField(form).setText("Form draft");
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_DISCARD;
+				assertFalse(manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null));
+				assertEquals(1, manager.paneAsked);
+				assertEquals(List.of(form), manager.asked);
+				assertEquals("Pane draft", pane.getText());
+				assertTrue(fx.frame.hasInformationDraft());
+				assertEquals("Form draft", nameField(form).getText());
+
+				manager.discard = true;
+				manager.performExit(ApplicationQuitCoordinator.QuitMode.WINDOW_CLOSE, null);
+				assertEquals(2, manager.paneAsked);
+				assertEquals(2, manager.asked.size());
+			});
+			await(() -> manager.terminations == 1, "the accepted quit");
+			assertEquals("Before", fx.task(0).getName());
+		}
+	}
+
+	/** A document that another one of its name would replace closes too, so the same questions protect it. */
+	@Test
+	void discardingThePaneInputWaitsForTheAnswerAboutTheFormWhenAnotherDocumentReplacesIt() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_DISCARD;
+			alerts.answer = Alert.YES_OPTION;
+			HeadlessDocumentFixture.onEdt(() -> {
+				fx.project.setName("Plan");
+				fx.project.markSaved();
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				assertFalse(ProjectFactory.getInstance().addProject(project("Plan"), false, true));
+				assertEquals(1, manager.paneAsked);
+				assertEquals(List.of(form), manager.asked);
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Pane draft", pane.getText());
+				assertEquals("Form draft", nameField(form).getText());
+			});
+		}
+	}
+
+	/** "Apply" is no part of the close: it writes at once, and Undo takes it back. */
+	@Test
+	void applyingThePaneInputStaysWhenTheFormKeepsTheDocumentOpen() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			manager.paneChoice = PANE_APPLY;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				openPane(fx.frame).setText("Pane draft");
+				manager.closeProject(fx.project);
+				assertEquals(1, manager.asked.size());
+				assertSame(fx.frame, manager.getFrameForProject(fx.project));
+				assertEquals("Pane draft", fx.task(0).getName());
+				assertFalse(fx.frame.hasInformationDraft());
+				assertTrue(fx.undo.canUndo());
+			});
 		}
 	}
 

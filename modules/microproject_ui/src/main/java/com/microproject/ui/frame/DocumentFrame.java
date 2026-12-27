@@ -185,13 +185,14 @@ public class DocumentFrame extends NamedFrame implements
 
 	/**
 	 * Asks about input that is not in the project yet and would be lost with this document. When the document may
-	 * close, {@link #dropDrafts()} has to follow; until then a refusal elsewhere still leaves the form as it was.
+	 * close, {@link #dropDrafts()} has to follow; until then a refusal elsewhere still leaves the input as it was.
 	 */
 	boolean mayCloseWithDrafts() {
-		return finishInformationEdit() && viewHost.mayCloseWithTaskFormDraft();
+		return (informationPane == null || informationPane.mayClose()) && viewHost.mayCloseWithTaskFormDraft();
 	}
 
 	void dropDrafts() {
+		if (informationPane != null) informationPane.dropDraft();
 		viewHost.resetTaskFormDraft();
 	}
 

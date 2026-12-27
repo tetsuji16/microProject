@@ -2555,7 +2555,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
 	}
 
-	/** No form loses its draft unless every document may close. */
+	/** No form or information pane loses its draft unless every document may close. */
 	boolean finishDraftsBeforeExit() {
 		List<DocumentFrame> frames = liveDocumentFrames().toList();
 		if (!frames.stream().allMatch(DocumentFrame::mayCloseWithDrafts)) return false;
