@@ -365,5 +365,18 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertNotIn("run-gui-acceptance.ps1", diagnostics)
 		self.assertNotIn("gradlew", diagnostics)
 
+	def test_supplemental_gui_tests_fit_on_a_windows_command_line(self):
+		runner = (REPO_ROOT / ".github" / "scripts" / "run-gui-acceptance.ps1").read_text(encoding="utf-8-sig")
+		block = re.search(r"\$supplementalTests = @\((.*?)\n    \)", runner, re.S).group(1)
+		names = re.findall(r"^\s*'([\w.]+)'", block, re.M)
+		self.assertGreater(len(names), 50)
+		self.assertIn("-creplace '^([a-z0-9_]+\\.)+', ''", runner)
+		selectors = [re.sub(r"^([a-z0-9_]+\.)+", "", name) for name in names]
+		self.assertLess(sum(len(" --tests ") + len(selector) for selector in selectors), 7500,
+			"gradlew.bat takes at most 8191 characters; run these tests in a second gate or by class")
+		classes = [path.stem for path in (REPO_ROOT / "modules/microproject_ui/src/guiTest/java").rglob("*Test.java")]
+		for selector in selectors:
+			self.assertEqual(1, classes.count(selector.split(".")[0]), selector)
+
 if __name__ == "__main__":
 	unittest.main()

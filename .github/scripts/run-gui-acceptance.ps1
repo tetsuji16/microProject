@@ -978,7 +978,9 @@ try {
       ':microproject_ui:guiTest', '--max-workers=1', '--console=plain',
       '-PguiTestLocale=ja', '-PguiTestUiScale=1.0', '-PguiTestSuite=full'
     )
-    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', $required) }
+    # gradlew.bat takes at most 8191 characters. Gradle finds a class by its simple name too, and the full
+    # names in -requiredTests still prove which tests ran.
+    foreach ($required in $supplementalTests) { $supplementalArgs += @('--tests', ($required -creplace '^([a-z0-9_]+\.)+', '')) }
     Invoke-GuiGate 'supplemental-ja-100' $supplementalArgs 1200 -requiredTests $supplementalTests
   }
 
