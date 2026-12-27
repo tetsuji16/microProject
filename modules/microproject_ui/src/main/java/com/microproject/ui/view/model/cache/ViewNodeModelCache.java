@@ -393,7 +393,7 @@ public class ViewNodeModelCache implements NodeModelCache, ViewTransformerListen
 	public boolean isTaskOrderEditable(){
 		if (getModel().getDataFactory() instanceof Project project && project.isReadOnly()) return false;
 		var transformer=((NodeCacheTransformer)visibleNodes.getTransformer()).getTransformer();
-		return transformer.isNoneFilter()&&transformer.isNoneSorter()&&transformer.isNoneGrouper();
+		return transformer.isNoneFilter()&&transformer.getColumnFilter()==null&&transformer.isNoneSorter()&&transformer.isNoneGrouper();
 	}
 
 	public boolean canMoveNodes(List<GraphicNode> nodes,int direction){
