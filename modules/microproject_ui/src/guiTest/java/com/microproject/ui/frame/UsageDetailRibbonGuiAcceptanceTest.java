@@ -254,7 +254,7 @@ class UsageDetailRibbonGuiAcceptanceTest {
 					DocumentFrame frame = mgr.getCurrentFrame();
 					frame.activateView(MenuActionConstants.ACTION_TASK_USAGE_DETAIL);
 					var view = (UsageDetailView) frame.getActiveTopView();
-					GraphicManager.applySheetGridVisibility(view, false);
+					ChartStyleCommands.applySheetGridVisibility(view, false);
 					assertFalse(view.getSpreadSheet().isGridVisible());
 					frame.activateGanttView(); // only the active Gantt view is constructed on reopen
 					project.setDirty(true);

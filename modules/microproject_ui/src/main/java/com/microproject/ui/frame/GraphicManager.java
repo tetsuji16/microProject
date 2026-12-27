@@ -24,7 +24,6 @@
 package com.microproject.ui.frame;
 import java.awt.*;
 import java.awt.desktop.*;
-import java.awt.event.ActionEvent;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.WindowEvent;
@@ -35,7 +34,6 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.function.Consumer;
-import java.util.function.ToIntFunction;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -46,20 +44,15 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.Action;
-import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
-import javax.swing.JComboBox;
-import javax.swing.JCheckBox;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.LookAndFeel;
 import javax.swing.RootPaneContainer;
 import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
-import javax.swing.border.EmptyBorder;
 
 import com.microproject.ui.menu.resource.MissingListenerException;
 import com.microproject.ui.shell.MicroProjectShell;
@@ -69,8 +62,6 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.collaboration.CollaborationUserIdentity;
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.ui.dialog.AssignmentInformationDialog;
-import com.microproject.ui.dialog.ResourceSortOrderPanel;
-import com.microproject.ui.dialog.SheetTextStylesDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.document.ObjectEvent;
 import com.microproject.field.Field;
@@ -82,7 +73,6 @@ import com.microproject.ui.frame.InformationSelectionResolver.InformationTarget;
 import com.microproject.node.transform.ViewTransformer;
 import com.microproject.node.transform.filtering.NodeFilter;
 import com.microproject.node.transform.filtering.ResourceInTeamFilter;
-import com.microproject.node.transform.sorting.TaskSortSpec;
 import com.microproject.job.JobQueue;
 import com.microproject.ui.menu.MenuActionConstants;
 import com.microproject.ui.menu.MenuActionsMap;
@@ -99,15 +89,12 @@ import com.microproject.ui.theme.LafManager;
 import com.microproject.ui.theme.LafManagerImpl;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.command.DependencyHistoryFeedback;
-import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
 import com.microproject.ui.view.views.ChartView;
 import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.view.views.PertView;
 import com.microproject.ui.view.views.BaseView;
-import com.microproject.ui.privacy.PrivacyDisplayMode;
-import com.microproject.ui.view.views.ResourceView;
 import com.microproject.ui.view.views.TaskFormView;
 import com.microproject.ui.view.views.UsageDetailView;
 import com.microproject.ui.view.views.Searchable;
@@ -122,8 +109,6 @@ import com.microproject.preference.GlobalPreferences;
 import com.microproject.session.LocalSession;
 import com.microproject.session.SessionFactory;
 import com.microproject.i18n.Messages;
-import com.microproject.ui.toolbar.TransformComboBox;
-import com.microproject.ui.toolbar.TransformComboBoxModel;
 import com.microproject.undo.CommandInfo;
 import com.microproject.undo.UndoController;
 import com.microproject.util.Alert;
@@ -156,6 +141,8 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	final WelcomeDialogCoordinator welcomeDialog = new WelcomeDialogCoordinator(this);
 	private final RibbonStateSynchronizer ribbonState = new RibbonStateSynchronizer(this);
 	final ViewTransformCommands viewTransforms = new ViewTransformCommands(this);
+	private final ViewCommandActions viewCommands = new ViewCommandActions(this);
+	final RecentReports recentReports = new RecentReports(this);
 
 	/** Returns a snapshot of projects currently open in this desktop window. */
 	public List<Project> getOpenProjects() {
@@ -194,8 +181,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	private final Path workspaceRoot;
 
 	protected GlobalPreferences preferences=null;
-	private ViewBarVisibility viewBarVisibility;
-	private Runnable viewBarListener;
 
 	private ArrayList<CommandInfo> history=new ArrayList<>();
 
@@ -289,6 +274,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			: recoveryStore == null ? new AutoRecoveryManager(projectFactory, this)
 			: new AutoRecoveryManager(projectFactory, this, recoveryStore, java.util.Objects.requireNonNull(recoveryPreferences));
 		projectFactory.getPortfolio().addObjectListener(this);
+		projectFactory.getPortfolio().addReplacementConsent(documentClose.replacementConsent);
 
 		this.container=container;
 		if (container instanceof Frame ownerFrame)
@@ -342,6 +328,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 //		I have submitted a bug report: https://substance.dev.java.net/issues/show_bug.cgi?id=155 with a proposed fix
 
 		projectFactory.getPortfolio().removeObjectListener(this);
+		projectFactory.getPortfolio().removeReplacementConsent(documentClose.replacementConsent);
 		if (frameManager != null) {
 			retainingProjectArtifactsDuringFrameCleanup = rebuildingWorkspace;
 			try {
@@ -355,10 +342,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		// must never route a later project-open event into an emptied workspace.
 		frameManager = null;
 		MANAGER_REGISTRY.remove(this);
-		if (viewBarListener != null) {
-			viewBarVisibility.removeListener(viewBarListener);
-			viewBarListener = null;
-		}
+		viewCommands.stopFollowingViewBar();
 		if (MANAGER_REGISTRY.isEmpty())
 			getLafManager().clean();
 
@@ -376,9 +360,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return lafManager;
 	}
 
-
-	private String fileName = "../microproject_exchange/testdata/New Product.mpp"; //$NON-NLS-1$
-	private ViewAction resourceAction;
 
     static String getTabIdForProject(Project project) {
     	if (project == null)
@@ -447,10 +428,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return new LinkedSubprojectCommands(this).locate(reference);
 	}
 
-	public boolean relinkMissingSubproject(SubProj reference, String replacementFile) {
-		return new LinkedSubprojectCommands(this).relink(reference, replacementFile);
-	}
-
 	/** Factory seam for refresh recovery; production always uses the normal merge service. */
 	protected ProjectMergeService projectMergeService() {
 		return new ProjectMergeService();
@@ -477,6 +454,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** The form retains the draft; the manager supplies the decision to discard it when the form is hidden. */
 	boolean confirmTaskFormDiscard(TaskFormView form) {
 		return form.confirmDiscardOnClose();
+	}
+
+	/** The same decision when the document of the form is about to close, on its own or with the application. */
+	boolean confirmTaskFormDiscardOnDocumentClose(TaskFormView form) {
+		return form.confirmDiscardOnDocumentClose();
 	}
 
 	/** Resolve the departing document before changing ownership or publishing a new one. */
@@ -669,10 +651,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (!ProjectLoadWorkflow.inspection().preventsAttachment(project)) return false;
 		Alert.warn(Messages.getString("Message.externalAttachment"));
 		return true;
-	}
-
-	public void insertSubproject(final Project project, final long subprojectUniqueId,final boolean undo) {
-		new LinkedSubprojectCommands(this).insert(project, subprojectUniqueId, undo, false, null);
 	}
 
 	/** Called by an independent project window when it receives desktop focus. */
@@ -999,132 +977,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		new InformationCommandActions(this).register();
 		new TaskCommandActions(this).register();
 		new EditCommandActions(this).register();
-		actionsMap.addHandler(ACTION_DELEGATE_TASKS, new DelegateTasksAction());
-		actionsMap.addHandler(ACTION_TIMELINE, new TimelineAction());
-		actionsMap.addHandler(ACTION_CALENDAR_VIEW, new ViewAction(ACTION_CALENDAR_VIEW));
-		actionsMap.addHandler(ACTION_CUSTOM_REPORT, new CustomReportAction());
-		// Keep the legacy action id as a compatibility alias, but expose only the
-		// canonical Bar Styles command in the current ribbon/menu definition.
-		BarStylesAction barStylesAction = new BarStylesAction();
-		actionsMap.addHandler(ACTION_BAR, barStylesAction);
-		actionsMap.addHandler(ACTION_TIMESCALE, new TimescaleAction());
-		actionsMap.addHandler(ACTION_GRIDLINES, new GridlinesAction());
-		actionsMap.addHandler(ACTION_SHEET_GRIDLINES, new SheetGridlinesAction());
-		actionsMap.addHandler(ACTION_TEXT_STYLES, new TextStylesAction());
-		actionsMap.addHandler(ACTION_BAR_STYLES, barStylesAction);
-		actionsMap.addHandler(ACTION_DRAWINGS, new MenuActionsMap.DocumentMenuAction() {
-			public void actionPerformed(ActionEvent event) {
-				setMeAsLastGraphicManager();
-				if (beforeChooserRoute(ACTION_DRAWINGS)) GanttDrawingCommand.show(GraphicManager.this);
-			}
-		});
-		actionsMap.addHandler(ACTION_DRAW_RECTANGLE, drawingToolAction(ACTION_DRAW_RECTANGLE, com.microproject.model.gantt.GanttDrawing.Kind.RECTANGLE));
-		actionsMap.addHandler(ACTION_DRAW_LINE, drawingToolAction(ACTION_DRAW_LINE, com.microproject.model.gantt.GanttDrawing.Kind.LINE));
-		actionsMap.addHandler(ACTION_DRAW_TEXT_BOX, drawingToolAction(ACTION_DRAW_TEXT_BOX, com.microproject.model.gantt.GanttDrawing.Kind.TEXT_BOX));
-		actionsMap.addHandler(ACTION_DRAWING_PROPERTIES, new MenuActionsMap.DocumentMenuAction() {
-			public void actionPerformed(ActionEvent event) {
-				setMeAsLastGraphicManager();
-				if (beforeChooserRoute(ACTION_DRAWING_PROPERTIES)) GanttDrawingCommand.showProperties(GraphicManager.this);
-			}
-		});
-		actionsMap.addHandler(ACTION_LAYOUT, new LayoutAction());
+		viewCommands.register();
+		viewTransforms.register();
+		new TimescaleCommands(this).register();
+		new ChartStyleCommands(this).register();
+		recentReports.register();
 		new ViewFormatCommands(this).register();
-		// Legacy menu ids remain aliases of the canonical transform commands.  A
-		// single action instance keeps menu, ribbon and toolbar behavior identical.
-		TransformAction filterTransform = new TransformAction(TransformComboBoxModel.FILTER);
-		TransformAction sortTransform = new SortOrderAction();
-		TransformAction groupTransform = new TransformAction(TransformComboBoxModel.GROUPER);
-		actionsMap.addHandler(ACTION_FILTER, filterTransform);
-		actionsMap.addHandler(ACTION_CHOOSE_FILTER, filterTransform);
-		// Highlight is chosen from the ribbon drop-down list (see RibbonDropDownLists); the command itself has nothing to run.
-		actionsMap.addHandler(ACTION_HIGHLIGHT_FILTER, new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			@Override public void actionPerformed(ActionEvent event) { }
-		});
-		actionsMap.addHandler(ACTION_HIGHLIGHT_CLEAR, new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			@Override public void actionPerformed(ActionEvent event) { viewTransforms.clearHighlight(); }
-		});
-		actionsMap.addHandler(ACTION_SORT, sortTransform);
-		actionsMap.addHandler(ACTION_CHOOSE_SORT, sortTransform);
-		actionsMap.addHandler(ACTION_GROUP, groupTransform);
-		actionsMap.addHandler(ACTION_CHOOSE_GROUP, groupTransform);
-		actionsMap.addHandler(ACTION_CALENDAR_VIEW_SETTINGS, new CalendarViewSettingsAction());
-		actionsMap.addHandler(ACTION_ZOOM_IN, new ZoomInAction());
-		actionsMap.addHandler(ACTION_ZOOM_OUT, new ZoomOutAction());
-		actionsMap.addHandler(ACTION_ZOOM_SELECTED_TASKS, new ZoomSelectedTasksAction());
-		actionsMap.addHandler(ACTION_FOLLOW_SELECTED_TASK, new FollowSelectedTaskAction());
-		actionsMap.addHandler(ACTION_ZOOM_ENTIRE_PROJECT, new ZoomEntireProjectAction());
-		actionsMap.addHandler(ACTION_SCROLL_TO_TASK, new ScrollToTaskAction());
-		actionsMap.addHandler(ACTION_SCROLL_TO_TODAY, new ScrollToTodayAction());
-		actionsMap.addHandler(ACTION_TOGGLE_PROGRESS_LINE, new ToggleProgressLineAction());
-		actionsMap.addHandler(ACTION_LABEL_RESOURCE_NAMES, new LabelResourceNamesAction());
-		actionsMap.addHandler(ACTION_LABEL_TASK_NAME, new LabelTaskNameAction());
-		actionsMap.addHandler(ACTION_CLEAR_FILTER, new ClearFilterAction());
-		actionsMap.addHandler(ACTION_TOGGLE_PRIVACY_MASK, new TogglePrivacyMaskAction());
-
-
-		actionsMap.addHandler("QuickSortStartDate", new QuickSortAction("QuickSortStartDate", "Sorter.StartDate", "Field.start"));
-		actionsMap.addHandler("QuickSortFinishDate", new QuickSortAction("QuickSortFinishDate", "Sorter.FinishDate", "Field.finish"));
-		actionsMap.addHandler("QuickSortPriority", new QuickSortAction("QuickSortPriority", "Field.priority", "Field.priority"));
-		actionsMap.addHandler("QuickSortCost", new QuickSortAction("QuickSortCost", "Sorter.Cost", "Field.cost"));
-		actionsMap.addHandler("QuickSortId", new QuickSortAction("QuickSortId", null, "Field.id"));
-
-		actionsMap.addHandler(ACTION_GANTT, new ViewAction(ACTION_GANTT));
-		actionsMap.addHandler(ACTION_TRACKING_GANTT, new ViewAction(ACTION_TRACKING_GANTT));
-		actionsMap.addHandler(ACTION_TASK_SHEET, new ViewAction(ACTION_TASK_SHEET));
-		actionsMap.addHandler(ACTION_TASK_USAGE_DETAIL, new ViewAction(ACTION_TASK_USAGE_DETAIL));
-		actionsMap.addHandler(ACTION_RESOURCE_USAGE_DETAIL, new ViewAction(ACTION_RESOURCE_USAGE_DETAIL));
-		actionsMap.addHandler(ACTION_NETWORK, new ViewAction(ACTION_NETWORK));
-		actionsMap.addHandler(ACTION_WBS, new ViewAction(ACTION_WBS));
-		actionsMap.addHandler(ACTION_RBS, new ViewAction(ACTION_RBS));
-		actionsMap.addHandler(ACTION_REPORT, new ViewAction(ACTION_REPORT));
-		actionsMap.addHandler(ACTION_PROJECTS, new ViewAction(ACTION_PROJECTS));
-		actionsMap.addHandler(ACTION_RESOURCES, resourceAction = new ViewAction(ACTION_RESOURCES));
-		actionsMap.addHandler(ACTION_HISTOGRAM, new ViewAction(ACTION_HISTOGRAM));
-		actionsMap.addHandler(ACTION_CHARTS, new ViewAction(ACTION_CHARTS));
-		actionsMap.addHandler(ACTION_TASK_USAGE, new ViewAction(ACTION_TASK_USAGE));
-		actionsMap.addHandler(ACTION_REPORT_DETAIL_GANTT, new ViewAction(ACTION_REPORT_DETAIL_GANTT) {
-			@Override protected boolean allowed(boolean enable) {
-				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsReportDetailGantt();
-			}
-		});
-		actionsMap.addHandler(ACTION_TASK_FORM, new ViewAction(ACTION_TASK_FORM) {
-			@Override protected boolean allowed(boolean enable) {
-				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
-			}
-		});
-		actionsMap.addHandler(ACTION_TASK_DETAILS_FORM, new ViewAction(ACTION_TASK_DETAILS_FORM) {
-			@Override protected boolean allowed(boolean enable) {
-				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsTaskForm();
-			}
-		});
-		actionsMap.addHandler(ACTION_RESOURCE_FORM, new ViewAction(ACTION_RESOURCE_FORM) {
-			@Override protected boolean allowed(boolean enable) {
-				return !enable || getCurrentFrame() != null && getCurrentFrame().supportsResourceForm();
-			}
-		});
-		actionsMap.addHandler(ACTION_RESOURCE_USAGE, new ViewAction(ACTION_RESOURCE_USAGE));
-		actionsMap.addHandler(ACTION_DETAILS, new ViewAction(ACTION_DETAILS));
-		actionsMap.addHandler(ACTION_NO_SUB_WINDOW, new ViewAction(ACTION_NO_SUB_WINDOW));
-		actionsMap.addHandler(ACTION_ARRANGE_ALL, new ArrangeAllAction());
-		actionsMap.addHandler(ACTION_SWITCH_WINDOWS, new SwitchWindowsAction());
-		actionsMap.addHandler(ACTION_TEAM_PLANNER, new TeamPlannerAction());
-		actionsMap.addHandler(ACTION_VIEW_BAR, new ViewBarAction());
-		followViewBarVisibility();
-		actionsMap.addHandler(ACTION_RECENT_REPORTS, new RecentReportsAction());
-
-
-	}
-
-	/** Opens the calendar view settings dialog; the Task Views group dialog launcher runs it. */
-	public class CalendarViewSettingsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doCalendarViewDialog();
-		}
 	}
 
 	/** Selection routing must tolerate a cleared table selection. */
@@ -1279,139 +1137,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			return null;
 		return frame.getActiveResourceGraphView();
 	}
-	public class DelegateTasksAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive())
-				getCurrentFrame().doDelegateTasksDialog();
-		}
-	}
-
-	public class TimescaleAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeChooserRoute(ACTION_TIMESCALE)) return;
-			showTimescaleChooser();
-		}
-	}
-	public class GridlinesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeChooserRoute(ACTION_GRIDLINES)) return;
-			if (getActiveResourceGraphView() != null) {
-				actionsMap.getConcreteAction(ACTION_RESOURCE_GRAPH_GRIDLINES).actionPerformed(arg0);
-				return;
-			}
-			if (!GraphicsEnvironment.isHeadless())
-				com.microproject.ui.dialog.GridlinesDialogBox.show(getFrame(), getActiveGanttView());
-		}
-	}
-	/** Gridlines of a table view: the sheet has no chart lines, so the dialog only chooses whether the sheet grid shows. */
-	/** A Gantt view keeps its own gridline state (saved in the workspace), so it is set through the view. */
-	/** A UsageDetailView (Task/Resource Usage) keeps its own gridline state (saved in the workspace), so it is set through the view. */
-	/** A ResourceView keeps its own gridline state (saved in the workspace), so it is set through the view. */
-	static void applySheetGridVisibility(BaseView sheetView, boolean visible) {
-		if (sheetView instanceof GanttView ganttView)
-			ganttView.setSpreadsheetGridVisible(visible);
-		else if (sheetView instanceof UsageDetailView usageDetailView)
-			usageDetailView.setSpreadsheetGridVisible(visible);
-		else if (sheetView instanceof ResourceView resourceView)
-			resourceView.setSpreadsheetGridVisible(visible);
-		else
-			sheetView.getSpreadSheet().setGridVisible(visible);
-	}
-	public class SheetGridlinesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeChooserRoute(ACTION_SHEET_GRIDLINES)) return;
-			com.microproject.ui.dialog.CalendarViewDialogBox calendar = getActiveCalendarDialog();
-			if (calendar != null) {
-				if (GraphicsEnvironment.isHeadless()) return;
-				javax.swing.JCheckBox calendarGrid = new javax.swing.JCheckBox(
-					getMenuManager().getString("RibbonSheetGridlines.text"), calendar.isGridlinesVisible());
-				int answer = PopupDialogSupport.showConfirmDialog(getFrame(), calendarGrid,
-					getMenuManager().getString("RibbonSheetGridlines.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-				if (answer == JOptionPane.OK_OPTION) calendar.setGridlinesVisible(calendarGrid.isSelected());
-				return;
-			}
-			BaseView sheetView = getActiveSheetView();
-			if (sheetView == null || GraphicsEnvironment.isHeadless()) return;
-			javax.swing.JCheckBox visible = new javax.swing.JCheckBox(
-				getMenuManager().getString("RibbonSheetGridlines.text"), sheetView.getSpreadSheet().isGridVisible());
-			int choice = PopupDialogSupport.showConfirmDialog(getFrame(), visible,
-				getMenuManager().getString("RibbonSheetGridlines.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-			if (choice == JOptionPane.OK_OPTION) {
-				applySheetGridVisibility(sheetView, visible.isSelected());
-				syncGanttViewRibbonState();
-			}
-		}
-	}
-	public class TextStylesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeChooserRoute(ACTION_TEXT_STYLES)) return;
-			if (getActiveResourceGraphView() != null) {
-				actionsMap.getConcreteAction(ACTION_RESOURCE_GRAPH_TEXT_STYLES).actionPerformed(arg0);
-				return;
-			}
-			if (getActiveTimelineDialog() != null) {
-				actionsMap.getConcreteAction(ACTION_TIMELINE_TEXT_STYLES).actionPerformed(arg0);
-				return;
-			}
-			if (getActiveTeamPlannerDialog() != null) {
-				actionsMap.getConcreteAction(ACTION_TEAM_PLANNER_TEXT_STYLES).actionPerformed(arg0);
-				return;
-			}
-			BaseView sheetView = getActiveSheetView();
-			if (sheetView != null) {
-				if (GraphicsEnvironment.isHeadless()) return;
-				DocumentFrame frame = getCurrentFrame();
-				String viewId = frame.getTopViewId();
-				boolean resourceView = ACTION_RESOURCES.equals(viewId) || ACTION_RESOURCE_USAGE_DETAIL.equals(viewId);
-				Project owner = frame.getProject();
-				Frame dialogOwner = getFrame();
-				Runnable barLabels = bindGanttTextStyleChooser(frame, combo -> confirmGanttTextStyle(dialogOwner, combo));
-				new SheetTextStylesDialog(dialogOwner, owner,
-					resourceView ? SheetTextStylesDialog.resourceCategories() : SheetTextStylesDialog.taskCategories(),
-					barLabels, () -> refreshProjectWrapGeometry(owner)).doModal();
-				return;
-			}
-			Frame dialogOwner = getFrame();
-			Runnable barLabels = bindGanttTextStyleChooser(getCurrentFrame(), combo -> confirmGanttTextStyle(dialogOwner, combo));
-			if (barLabels != null)
-				barLabels.run();
-		}
-	}
-
-	private static void refreshProjectWrapGeometry(Project owner) {
-		if (!SwingUtilities.isEventDispatchThread()) {
-			SwingUtilities.invokeLater(() -> refreshProjectWrapGeometry(owner));
-			return;
-		}
-		liveFramesForProject(owner).forEach(DocumentFrame::refreshWrappedRowGeometry);
-	}
-
-	/** An Undo edit survives a language rebuild; find current views of the same model, not the old frame. */
-	static java.util.stream.Stream<DocumentFrame> liveFramesForProject(Project owner) {
-		return MANAGER_REGISTRY.snapshot().stream()
-				.map(manager -> manager.getFrameForProject(owner)).filter(java.util.Objects::nonNull);
-	}
-
-	/** Adapter of one Drawing-group tool: arms the shape gesture on the active Gantt chart. */
-	private MenuActionsMap.DocumentMenuAction drawingToolAction(String actionId, com.microproject.model.gantt.GanttDrawing.Kind kind) {
-		return new MenuActionsMap.DocumentMenuAction() {
-			private static final long serialVersionUID = 1L;
-			@Override public void actionPerformed(ActionEvent event) {
-				setMeAsLastGraphicManager();
-				if (beforeChooserRoute(actionId)) GanttDrawingCommand.arm(GraphicManager.this, kind);
-			}
-		};
-	}
 
 	String formatText(String key) {
 		return getMenuManager().getString(key);
@@ -1422,289 +1147,10 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return !GraphicsEnvironment.isHeadless() && PopupDialogSupport.showConfirmDialog(getFrame(), panel, formatText(titleKey),
 			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION) == JOptionPane.OK_OPTION;
 	}
-
-	public class BarStylesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeChooserRoute(ACTION_BAR_STYLES)) return;
-			if (getActiveResourceGraphView() != null) {
-				actionsMap.getConcreteAction(ACTION_RESOURCE_GRAPH_BAR_STYLES).actionPerformed(arg0);
-				return;
-			}
-			showBarStyleChooser();
-		}
-	}
-	public class LayoutAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeChooserRoute(ACTION_LAYOUT)) return;
-			showLayoutChooser();
-		}
-	}
-
-	public class ToggleProgressLineAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_TOGGLE_PROGRESS_LINE)) return;
-			if (!isActiveGanttView())
-				return;
-			new ProgressLineCommands(GraphicManager.this).showDialog();
-		}
-		protected boolean allowed(boolean enable) {
-			return !enable || isDocumentWritable();
-		}
-	}
-
-	// The button model may already have changed when the action fires. Use the chart's actual choice.
-	private void toggleGanttLabel(String actionId, String fieldId) {
-		setMeAsLastGraphicManager();
-		if (!beforeToggleRoute(actionId)) return;
-		GanttView view = getActiveGanttView();
-		if (view != null)
-			view.setCurrentAnnotationFieldId(fieldId.equals(view.getCurrentAnnotationFieldId())
-				? Gantt.ANNOTATION_FIELD_HIDDEN : fieldId);
-	}
-
-	public class LabelResourceNamesAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			toggleGanttLabel(ACTION_LABEL_RESOURCE_NAMES, GanttView.ANNOTATION_FIELD_RESOURCE_NAMES);
-		}
-	}
-
-	public class LabelTaskNameAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			toggleGanttLabel(ACTION_LABEL_TASK_NAME, GanttView.ANNOTATION_FIELD_TASK_NAME);
-		}
-	}
 	boolean canStartSplitOnActiveGantt() {
 		GanttView ganttView = getActiveGanttView();
 		return ganttView != null && ganttView.getGantt() != null
 			&& ganttView.getGantt().getInteractor().canStartSplitMode();
-	}
-
-	public class TogglePrivacyMaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) return;
-			DocumentFrame frame = getCurrentFrame();
-			if (!frame.finishInformationEdit()) return;
-			boolean masked = PrivacyDisplayMode.toggle(frame.getProject());
-			frame.refreshInformationPane();
-			frame.syncPrivacyMaskToggle();
-			GanttView ganttView = frame.getGanttView();
-			if (ganttView != null) {
-				if (ganttView.getGantt() != null) ganttView.getGantt().repaint();
-				if (ganttView.getSpreadSheet() != null) ganttView.getSpreadSheet().repaint();
-			}
-			frame.repaint();
-			if (frame.getCalendarViewDialog() != null) {
-				frame.getCalendarViewDialog().refreshTaskList();
-				frame.getCalendarViewDialog().repaint();
-			}
-			if (frame.getEmbeddedCalendarDialog() != null) {
-				frame.getEmbeddedCalendarDialog().refreshTaskList();
-				frame.getEmbeddedCalendarDialog().repaint();
-			}
-			if (frame.getTimelineView() != null) frame.getTimelineView().repaint();
-			frame.setTabTitle(masked ? "Project (Masked)" : frame.getProject().getName());
-		}
-	}
-	public class ZoomInAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			applyZoom(true);
-
-		}
-	}
-	public class ZoomOutAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			applyZoom(false);
-		}
-	}
-	public class FollowSelectedTaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!beforeToggleRoute(ACTION_FOLLOW_SELECTED_TASK)) return;
-			GlobalPreferences prefs = getPreferences();
-			prefs.setFollowSelectedTask(!prefs.isFollowSelectedTask());
-			if (prefs.isFollowSelectedTask() && isDocumentActive()
-					&& getCurrentFrame().getActiveTopView() instanceof GanttView ganttView)
-				ganttView.startFollowingSelectedTask();
-			setZoomButtons();
-		}
-	}
-	public class ZoomSelectedTasksAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) {
-				BaseView activeView = getCurrentFrame().getActiveTopView();
-				if (activeView instanceof UsageDetailView usageView && usageView.canZoomToSelectedTasks())
-					usageView.zoomToSelectedTasks();
-				else if (activeView instanceof GanttView ganttView && ganttView.canZoomToSelectedTasks())
-					ganttView.zoomToSelectedTasks();
-			}
-			setZoomButtons();
-		}
-	}
-	public class ZoomEntireProjectAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) {
-				BaseView activeView = getCurrentFrame().getActiveTopView();
-				if (activeView instanceof UsageDetailView usageView && usageView.canZoomToProject())
-					usageView.zoomToProject();
-				else if (activeView instanceof GanttView ganttView && ganttView.canZoomToProject())
-					ganttView.zoomToProject();
-			}
-			setZoomButtons();
-		}
-	}
-	public class ScrollToTodayAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().getActiveTopView() instanceof GanttView ganttView)
-				ganttView.scrollToToday();
-		}
-	}
-	public class ScrollToTaskAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent arg0) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive() && getCurrentFrame().canScrollToTask()
-					&& getCurrentFrame().hasTaskSelection(true, 1, false))
-				getCurrentFrame().doScrollToTask();
-		}
-	}
-
-	/**
-	 * Sort quick sort (ascending) by one field of the active view. Task views use the
-	 * view's sorter {@code taskSorterId} (outline order when {@code null}); resource views sort
-	 * by {@code resourceFieldId} and reject the command when that column is not shown.
-	 */
-	public class QuickSortAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final String commandId;
-		private final String taskSorterId;
-		private final String resourceFieldId;
-		QuickSortAction(String commandId, String taskSorterId, String resourceFieldId) {
-			this.commandId = commandId;
-			this.taskSorterId = taskSorterId;
-			this.resourceFieldId = resourceFieldId;
-		}
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			DocumentFrame frame = getCurrentFrame();
-			if (!isDocumentActive() || frame == null) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-active-document"));
-				return;
-			}
-			if (frame.getActiveTopView() instanceof ResourceView resourceView) {
-				List<ResourceView.SortKey> previousKeys = resourceView.getSortKeys();
-				if (!resourceView.applySortOrder(resourceFieldId, true)) {
-					publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "invalid-sort-field")
-						.withActiveView(frame.getTopViewId()));
-					return;
-				}
-				publishTaskCommandOutcome(this, (previousKeys.equals(resourceView.getSortKeys())
-					? RibbonCommandResult.noChange(commandId) : RibbonCommandResult.changed(commandId))
-					.withActiveView(frame.getTopViewId()));
-				return;
-			}
-			com.microproject.node.transform.ViewConfiguration view =
-				frame.topTransformConfiguration();
-			if (view == null || view.getTransform() == null) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-sortable-view"));
-				return;
-			}
-			TaskSortSpec spec = taskSorterId == null ? TaskSortSpec.outlineDefault()
-				: new TaskSortSpec(List.of(new TaskSortSpec.Key(taskSorterId, true)), true);
-			boolean same = spec.equals(view.getTransform().getTaskSortSpec());
-			view.getTransform().setTaskSortSpec(spec);
-			publishTaskCommandOutcome(this, (same ? RibbonCommandResult.noChange(commandId)
-				: RibbonCommandResult.changed(commandId)).withActiveView(frame.getTopViewId()));
-		}
-	}
-
-	public class ViewAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private String viewName;
-		public ViewAction(String viewName) {
-			this.viewName = viewName;
-		}
-		public void actionPerformed(ActionEvent e) {
-			setMeAsLastGraphicManager();
-			if (getCurrentFrame() == null)
-				return;
-			if (!beforeViewSwitchRoute(viewName))
-				return;
-			// Only physical Report-band chart controls are toggles. Restore,
-			// Recent, galleries and exclusive view selectors remain idempotent.
-			DocumentFrame frame = getCurrentFrame();
-			boolean toggleOff = com.microproject.ui.ribbon.ReportChartPaneToggle.invokedBy(e)
-				&& frame.isActiveBottomView(viewName);
-			if (toggleOff) {
-				if (!frame.deactivateBottomView()) return;
-				setColorTheme(frame.getTopViewId());
-			} else {
-				if (frame.activateViewCommand(viewName) == DocumentViewHost.ViewActivation.CANCELLED) return;
-				setColorTheme(viewName);
-			}
-			rememberReport(viewName);
-			setButtonState(null,getCurrentFrame().getProject()); // disable buttons because no selection when first activated
-
-		}
-		public final String getViewName() {
-			return viewName;
-		}
-
-	}
-
-	public class TransformAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		private final int type;
-		public TransformAction(int type) {
-			this.type = type;
-		}
-		public void actionPerformed(ActionEvent e) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive())
-				return;
-			String actionId = switch (type) {
-			case TransformComboBoxModel.SORTER -> ACTION_CHOOSE_SORT;
-			case TransformComboBoxModel.GROUPER -> ACTION_CHOOSE_GROUP;
-			default -> ACTION_CHOOSE_FILTER;
-			};
-			if (!beforeChooserRoute(actionId))
-				return;
-	        CommonSpreadSheet spreadSheet=getCurrentFrame().getTopSpreadSheet();
-	        List<Node> taskSortSelection = List.of();
-	        if (type == TransformComboBoxModel.SORTER && spreadSheet != null) {
-			taskSortSelection = new ArrayList<>(spreadSheet.getSelectedNodes());
-		}
-	        if (spreadSheet!=null){
-	            if (spreadSheet.isEditing())
-		spreadSheet.getCellEditor().stopCellEditing();
-	            if (type != TransformComboBoxModel.SORTER) spreadSheet.clearSelection();
-	        }
-	        if (e.getSource() instanceof TransformComboBox combo) {
-	        	combo.transformBasedOnValue();
-	        	return;
-	        }
-	        viewTransforms.showChooser(type, this, actionId, taskSortSelection);
-	        viewTransforms.refreshLists();
-		}
 	}
 
 	static final String RIBBON_FONT_NAME_ID = "RibbonFontName";
@@ -1713,56 +1159,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	/** Re-reads the filter and group labels of the ribbon from the active view. */
 	void refreshNamedFilterRibbon() {
 		viewTransforms.refreshList(ViewTransformCommands.RIBBON_FILTER_ID);
-	}
-
-
-	/** Opens Resource Sort Order through the existing resource-view sort pipeline. */
-	public class SortOrderAction extends TransformAction {
-		private static final long serialVersionUID = 1L;
-		public SortOrderAction() { super(TransformComboBoxModel.SORTER); }
-
-		@Override
-		public void actionPerformed(ActionEvent event) {
-			String commandId = event == null || event.getActionCommand() == null
-					? ACTION_SORT : event.getActionCommand();
-			if (event.getSource() instanceof TransformComboBox) {
-				super.actionPerformed(event);
-				return;
-			}
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "no-active-document"));
-				return;
-			}
-			DocumentFrame frame = getCurrentFrame();
-			if (frame == null || !(frame.getActiveTopView() instanceof ResourceView resourceView)) {
-				super.actionPerformed(event);
-				return;
-			}
-			if (!beforeChooserRoute("SortOrder")) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "route-rejected"));
-				return;
-			}
-			ResourceSortOrderPanel panel = new ResourceSortOrderPanel(resourceView.getResourceSortFields(),
-				resourceView.getSortKeys());
-			int choice = PopupDialogSupport.showConfirmDialog(getFrame(), panel,
-				Messages.getString("ResourceSortOrder.Title"), JOptionPane.OK_CANCEL_OPTION,
-				JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-			if (choice != JOptionPane.OK_OPTION) {
-				publishTaskCommandOutcome(this, new RibbonCommandResult(commandId, RibbonCommandResult.Status.NO_CHANGE,
-					"dialog-cancelled").withActiveView(frame.getTopViewId()));
-				return;
-			}
-			List<ResourceView.SortKey> previousKeys = resourceView.getSortKeys();
-			boolean applied = resourceView.applySortOrder(panel.getKeys());
-			if (!applied) {
-				publishTaskCommandOutcome(this, RibbonCommandResult.rejected(commandId, "invalid-sort-field"));
-				return;
-			}
-			boolean changed = !previousKeys.equals(resourceView.getSortKeys());
-			publishTaskCommandOutcome(this, (changed ? RibbonCommandResult.changed(commandId) : RibbonCommandResult.noChange(commandId))
-				.withActiveView(frame.getTopViewId()));
-		}
 	}
 
 
@@ -1821,36 +1217,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public boolean saveMasterAsMpo() {
 		return documentSave.saveMasterAsMpo();
 	}
-	/** Clears the active view's user filter without changing project data. */
-	public class ClearFilterAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (!isDocumentActive()) return;
-			DocumentFrame frame = getCurrentFrame();
-			com.microproject.node.transform.ViewConfiguration view =
-				ViewTransformCommands.configurationOf(frame, TransformComboBoxModel.FILTER);
-			if (view == null || view.getTransform() == null) return;
-			boolean chart = frame.getNamedFilterChart() != null;
-			if (!view.getTransform().isNoneFilter()) {
-				view.getTransform().setUserFilterId(
-					com.microproject.node.transform.ViewTransformer.FILTER_NONE_ID);
-				if (!chart)
-					frame.bindTransformControls();
-			}
-			if (chart)
-				refreshNamedFilterRibbon();
-			else
-				setButtonState(frame.getSelectedImpl(), frame.getProject());
-		}
-		@Override protected boolean allowed(boolean enable) {
-			// This action is reachable only by the document-wide F3 binding.  Keep it
-			// enabled for every active document: when no filter is active it is a
-			// deterministic no-op, and a later filter activation cannot leave a stale
-			// disabled Action in the root-pane map.
-			return !enable || isDocumentActive();
-		}
-	}
 
 	/** A torn-down frame may be immediately rebuilt for the same still-open model. */
 	void closeProjectArtifactsFromFrameCleanup(Project project) {
@@ -1904,99 +1270,9 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	static final String RIBBON_TIMESCALE_ID = "RibbonTimescaleGallery";
 	static final String RIBBON_LOWER_VIEW_PICKER_ID = "RibbonDetailsViewPicker";
 	static final String RIBBON_RECENT_REPORTS_ID = "RibbonReportRecent";
-	private static final int RECENT_REPORT_LIMIT = 8;
-	/** Report commands remembered by Report > Recent; each is also a registered action id. */
-	private static final List<String> REPORT_ACTION_IDS = List.of(ACTION_REPORT, ACTION_CHARTS, ACTION_HISTOGRAM,
-		ACTION_TASK_USAGE, ACTION_RESOURCE_USAGE, ACTION_CUSTOM_REPORT, ACTION_CCPM_BUFFER_STATUS);
-	/** Report action ids opened in this session, most recent first. */
-	final List<String> recentReportActions = new ArrayList<>();
-
-	void rememberReport(String actionId) {
-		if (!REPORT_ACTION_IDS.contains(actionId))
-			return;
-		recentReportActions.remove(actionId);
-		recentReportActions.add(0, actionId);
-		while (recentReportActions.size() > RECENT_REPORT_LIMIT)
-			recentReportActions.remove(recentReportActions.size() - 1);
-	}
-
-	/** Report > Recent: reopens the report opened last in this session. */
-	public class RecentReportsAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			openRecentReport(0);
-		}
-	}
-
-	void openRecentReport(int index) {
-		if (!isDocumentActive() || index < 0 || index >= recentReportActions.size())
-			return;
-		Action action = actionsMap.getConcreteAction(recentReportActions.get(index));
-		if (action != null && action.isEnabled())
-			action.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, recentReportActions.get(index)));
-	}
-
-	/** View > Team Planner: shows the Team Planner view. */
-	/** View > Gantt Chart > View Bar: shows or hides the view icons in every open window. */
-	public class ViewBarAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		@Override public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			ViewBarVisibility visibility = ViewBarVisibility.shared();
-			visibility.setVisible(!visibility.isVisible());
-			// Swing flips a check item before it calls the Action.
-			syncViewBarToggle();
-		}
-	}
-
-	private void followViewBarVisibility() {
-		if (viewBarListener == null) {
-			viewBarVisibility = ViewBarVisibility.shared();
-			viewBarListener = this::syncViewBarToggle;
-			viewBarVisibility.addListener(viewBarListener);
-		}
-		syncViewBarToggle();
-	}
-
-	private void syncViewBarToggle() {
-		getMenuManager().setActionSelected(ACTION_VIEW_BAR, ViewBarVisibility.shared().isVisible());
-	}
-
-	public class TeamPlannerAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) getCurrentFrame().doDelegateTasksDialog();
-		}
-	}
 
 	List<DocumentFrame> openDocumentFrames() {
 		return getFrameManager() == null ? List.of() : getFrameManager().getDocumentFrames();
-	}
-
-	/** View > Switch Windows: activates the next open project; the ribbon menu lists them all. */
-	public class SwitchWindowsAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			List<DocumentFrame> frames = openDocumentFrames();
-			if (frames.size() < 2)
-				return;
-			int current = frames.indexOf(getCurrentFrame());
-			setCurrentFrame(frames.get((current + 1) % frames.size()));
-		}
-	}
-
-	public class ArrangeAllAction extends MenuActionsMap.GlobalMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			getFrameManager().arrangeAll();
-		}
-		protected boolean allowed(boolean enable) {
-			return getFrameManager() != null && getFrameManager().getAllFrames().size() > 1;
-		}
 	}
 
 
@@ -2106,203 +1382,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		if (!isActiveGanttView() || getCurrentFrame() == null)
 			return null;
 		return getCurrentFrame().getGanttView();
-	}
-
-	/**
-	 * The one place that turns a row of the Team Planner Timescale list into the planner's unit. Both the
-	 * View tab's Timescale gallery and its options dialog pass the row they chose, so the list order and the
-	 * labels and command indices share the enum order.
-	 *
-	 * @return false when the row does not name a unit, leaving the planner unchanged
-	 */
-	static boolean chooseTeamPlannerTimescale(com.microproject.ui.dialog.TeamPlannerDialogBox planner, int index) {
-		com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale unit =
-			com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.at(index);
-		if (unit == null)
-			return false;
-		planner.setTimescale(unit);
-		return true;
-	}
-
-	List<String> timescaleLabels(GanttView ganttView) {
-		if (ganttView == null)
-			return List.of();
-		return List.of(DocumentStatusBar.formatScaleChoices(getMenuManager().getString("RibbonTimescale.text"),
-			ganttView.getScaleCount(), ganttView::getTimeScale));
-	}
-
-	private void showTimescaleChooser() {
-		com.microproject.ui.dialog.TeamPlannerDialogBox planner = getActiveTeamPlannerDialog();
-		if (planner != null) {
-			showTeamPlannerTimescaleChooser(planner);
-			return;
-		}
-		GanttView ganttView = getActiveGanttView();
-		if (ganttView == null)
-			return;
-		MenuManager manager = getMenuManager();
-		int scaleCount = ganttView.getScaleCount();
-		String[] labels = DocumentStatusBar.formatScaleChoices(manager.getString("RibbonTimescale.text"),
-			scaleCount, ganttView::getTimeScale);
-		int selectedIndex = chooseTimescaleIndex(labels, ganttView.getScale());
-		if (selectedIndex >= 0) {
-			ganttView.setScale(selectedIndex);
-			setZoomButtons();
-		}
-	}
-
-	/**
-	 * The Team Planner follows the same View tab Timescale command as the Gantt chart, but chooses one of the
-	 * planner's own time units. Choosing a unit fixes the pixels per day and the two date-header bands.
-	 */
-	private void showTeamPlannerTimescaleChooser(com.microproject.ui.dialog.TeamPlannerDialogBox planner) {
-		int selectedIndex = chooseTimescaleIndex(teamPlannerTimescaleLabels(), planner.getTimescale().ordinal());
-		if (chooseTeamPlannerTimescale(planner, selectedIndex))
-			setZoomButtons();
-	}
-
-	private int chooseTimescaleIndex(String[] labels, int currentIndex) {
-		JComboBox<String> combo = new JComboBox<>(labels);
-		combo.setSelectedIndex(currentIndex);
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
-			getMenuManager().getString("RibbonTimescale.text"), JOptionPane.OK_CANCEL_OPTION,
-			JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		return choice == JOptionPane.OK_OPTION ? combo.getSelectedIndex() : -1;
-	}
-
-	static String[] teamPlannerTimescaleLabels() {
-		return java.util.Arrays.stream(com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale.values())
-			.map(GraphicManager::teamPlannerTimescaleLabel)
-			.toArray(String[]::new);
-	}
-
-	static String teamPlannerTimescaleLabel(com.microproject.ui.dialog.TeamPlannerViewSettings.Timescale unit) {
-		var upper = unit.coarser();
-		return DocumentStatusBar.formatScaleHierarchy(upper.calendarField(), upper.calendarAmount(),
-			unit.calendarField(), unit.calendarAmount());
-	}
-
-	public void showBarStyleChooser() {
-		GanttChartOwner owner = captureGanttChartOwner(getCurrentFrame());
-		if (!ownsGanttChart(owner)) return;
-		MenuManager manager = getMenuManager();
-		JComboBox<String> combo = ganttBarStyleChooser(owner.view());
-		int choice = PopupDialogSupport.showConfirmDialog(getFrame(), combo,
-				manager.getString("RibbonBarStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-		if (choice == JOptionPane.OK_OPTION && ownsGanttChart(owner)) {
-			owner.view().setBarStyles((String) combo.getSelectedItem());
-			refreshSaveStatus(false);
-		}
-	}
-
-	private static JComboBox<String> ganttBarStyleChooser(GanttView view) {
-		JComboBox<String> combo = new JComboBox<>(new String[] { "standard", "Tracking" });
-		combo.setSelectedItem(view.getCurrentBarStyleName());
-		return combo;
-	}
-
-	private record GanttAnnotationChoice(String fieldId, String label) {
-		@Override public String toString() { return label; }
-	}
-
-	private JComboBox<GanttAnnotationChoice> ganttAnnotationChooser(GanttView view) {
-		MenuManager manager = getMenuManager();
-		GanttAnnotationChoice[] choices = {
-			new GanttAnnotationChoice(GanttView.ANNOTATION_FIELD_RESOURCE_NAMES, manager.getString("RibbonLabelResourceNames.text")),
-			new GanttAnnotationChoice(GanttView.ANNOTATION_FIELD_TASK_NAME, manager.getString("RibbonLabelTaskName.text")),
-			new GanttAnnotationChoice(Gantt.ANNOTATION_FIELD_HIDDEN, Messages.getString("Gantt.Popup.annotationHidden"))
-		};
-		JComboBox<GanttAnnotationChoice> combo = new JComboBox<>(choices);
-		for (GanttAnnotationChoice choice : choices) {
-			if (choice.fieldId().equals(view.getCurrentAnnotationFieldId())) {
-				combo.setSelectedItem(choice);
-				break;
-			}
-		}
-		return combo;
-	}
-
-	private static void applyGanttAnnotationChoice(GanttView view, JComboBox<GanttAnnotationChoice> choices) {
-		if (choices.getSelectedItem() instanceof GanttAnnotationChoice choice
-				&& !Objects.equals(view.getCurrentAnnotationFieldId(), choice.fieldId()))
-			view.setCurrentAnnotationFieldId(choice.fieldId());
-	}
-
-	private int confirmGanttTextStyle(Frame owner, JComboBox<?> combo) {
-		return PopupDialogSupport.showConfirmDialog(owner, combo,
-			getMenuManager().getString("RibbonTextStyles.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION);
-	}
-
-	private record GanttChartOwner(FrameManager workspace, DocumentFrame document, Project project, GanttView view) { }
-
-	private GanttChartOwner captureGanttChartOwner(DocumentFrame document) {
-		if (!isGanttView(document) || document.ganttView == null)
-			return null;
-		return new GanttChartOwner(frameManager, document, document.getProject(), document.ganttView);
-	}
-
-	private boolean ownsGanttChart(GanttChartOwner owner) {
-		return owner != null && !cleanedUp && owner.workspace() != null && owner.workspace() == frameManager
-			&& owner.workspace().isActive() && getFrameForProject(owner.project()) == owner.document()
-			&& owner.document().ganttView == owner.view() && owner.view().getGantt() != null
-			&& !getProjectFactory().hasPendingClose(owner.project());
-	}
-
-	/** Keeps the outer dialog's chart even if asynchronous opening activates another document. */
-	Runnable bindGanttTextStyleChooser(DocumentFrame document, ToIntFunction<JComboBox<?>> confirm) {
-		GanttChartOwner owner = captureGanttChartOwner(document);
-		if (!ownsGanttChart(owner))
-			return null;
-		return () -> {
-			if (!ownsGanttChart(owner))
-				return;
-			JComboBox<GanttAnnotationChoice> combo = ganttAnnotationChooser(owner.view());
-			if (confirm.applyAsInt(combo) == JOptionPane.OK_OPTION && ownsGanttChart(owner))
-				applyGanttAnnotationChoice(owner.view(), combo);
-		};
-	}
-
-	private void showLayoutChooser() {
-		Frame dialogOwner = getFrame();
-		showLayoutChooser(getCurrentFrame(), panel -> PopupDialogSupport.showConfirmDialog(dialogOwner, panel,
-			getMenuManager().getString("RibbonLayout.text"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, JOptionPane.CANCEL_OPTION));
-	}
-
-	void showLayoutChooser(DocumentFrame document, ToIntFunction<JPanel> confirm) {
-		GanttChartOwner owner = captureGanttChartOwner(document);
-		if (!ownsGanttChart(owner))
-			return;
-		GanttView ganttView = owner.view();
-		MenuManager manager = getMenuManager();
-		int scaleCount = ganttView.getScaleCount();
-		String[] scaleLabels = DocumentStatusBar.formatScaleChoices(manager.getString("RibbonTimescale.text"),
-			scaleCount, ganttView::getTimeScale);
-		JComboBox<String> timescaleCombo = new JComboBox<>(scaleLabels);
-		timescaleCombo.setSelectedIndex(ganttView.getScale());
-		JComboBox<String> barStyleCombo = ganttBarStyleChooser(ganttView);
-		JComboBox<GanttAnnotationChoice> labelCombo = ganttAnnotationChooser(ganttView);
-		JCheckBox gridlines = new JCheckBox(manager.getString("RibbonGridlines.text"), ganttView.isSpreadsheetGridVisible());
-
-		JPanel panel = new JPanel(new GridLayout(0, 1, 0, 8));
-		panel.setBorder(new EmptyBorder(8, 8, 8, 8));
-		panel.add(new JLabel(manager.getString("RibbonTimescale.text")));
-		panel.add(timescaleCombo);
-		panel.add(new JLabel(manager.getString("RibbonBarStyles.text")));
-		panel.add(barStyleCombo);
-		panel.add(new JLabel(manager.getString("RibbonTextStyles.text")));
-		panel.add(labelCombo);
-		panel.add(gridlines);
-
-		if (confirm.applyAsInt(panel) != JOptionPane.OK_OPTION || !ownsGanttChart(owner))
-			return;
-		ganttView.setScale(timescaleCombo.getSelectedIndex());
-		ganttView.setBarStyles((String) barStyleCombo.getSelectedItem());
-		refreshSaveStatus(false);
-		applyGanttAnnotationChoice(ganttView, labelCombo);
-		ganttView.setSpreadsheetGridVisible(gridlines.isSelected());
-		ganttView.getGantt().repaint();
-		setZoomButtons();
-		syncGanttViewRibbonState();
 	}
 
 	/** The chart popup and the ribbon dialog share the edit in {@link ProgressLineCommands}. */
@@ -2453,7 +1532,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return isGanttView(getCurrentFrame());
 	}
 
-	private static boolean isGanttView(DocumentFrame frame) {
+	static boolean isGanttView(DocumentFrame frame) {
 		if (frame == null || frame.getProject() == null)
 			return false;
 		String topViewId = frame.getTopViewId();
@@ -2548,8 +1627,12 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
 	}
 
-	boolean finishInformationEdits() {
-		return liveDocumentFrames().allMatch(DocumentFrame::finishInformationEdit);
+	/** No form loses its draft unless every document may close. */
+	boolean finishDraftsBeforeExit() {
+		List<DocumentFrame> frames = liveDocumentFrames().toList();
+		if (!frames.stream().allMatch(DocumentFrame::mayCloseWithDrafts)) return false;
+		frames.forEach(DocumentFrame::dropDrafts);
+		return true;
 	}
 
 	/**
@@ -2626,17 +1709,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return cleanedUp;
 	}
 
-	/** Shared execution and command-state refresh for Ribbon and document shortcuts. */
-	void applyZoom(boolean zoomIn) {
-		setMeAsLastGraphicManager();
-		if (isDocumentActive()) {
-			DocumentFrame frame = getCurrentFrame();
-			if (zoomIn) frame.doZoomIn();
-			else frame.doZoomOut();
-		}
-		setZoomButtons();
-	}
-
     private LookAndFeel getPlaf() {
     	return getLafManager().getPlaf();
     }
@@ -2670,10 +1742,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			colorThemes.put(ACTION_RESOURCE_USAGE_DETAIL,"Earth Fresco"); //$NON-NLS-1$
 		}
 		return colorThemes;
-	}
-
-	public void setPaletteText(String themeName){
-		getMenuManager().setText(ACTION_PALETTE,themeName);
 	}
 
 	void setColorTheme(String viewName){
@@ -2929,23 +1997,6 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	public void showReportView() {
 		if (getCurrentFrame() != null) {
 			getCurrentFrame().activateView(MenuActionConstants.ACTION_REPORT);
-		}
-	}
-	public class TimelineAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) getCurrentFrame().toggleTimelineView();
-		}
-	}
-	public class CustomReportAction extends MenuActionsMap.DocumentMenuAction {
-		private static final long serialVersionUID = 1L;
-		public void actionPerformed(ActionEvent event) {
-			setMeAsLastGraphicManager();
-			if (isDocumentActive()) {
-				getCurrentFrame().doCustomReportDialog();
-				rememberReport(ACTION_CUSTOM_REPORT);
-			}
 		}
 	}
 	public void doFind(Searchable searchable, Field field, String initialQuery) {

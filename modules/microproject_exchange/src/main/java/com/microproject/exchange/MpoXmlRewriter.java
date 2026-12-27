@@ -75,13 +75,25 @@ final class MpoXmlRewriter {
 	static boolean rewritePaths(Document document, Map<String, String> extractedBySource) {
 		java.util.List<Pattern> patterns = new java.util.ArrayList<>();
 		java.util.List<String> targets = new java.util.ArrayList<>();
+		collectPatterns(extractedBySource, patterns, targets);
+		if (patterns.isEmpty()) return false;
+		return rewriteNode(document.getDocumentElement(), patterns, targets, false);
+	}
+
+	/** Rewrites a {@code path\id} reference exactly as {@link #rewritePaths} rewrites a {@code CrossProjectName}. */
+	static java.util.function.UnaryOperator<String> referenceRewriter(Map<String, String> extractedBySource) {
+		java.util.List<Pattern> patterns = new java.util.ArrayList<>();
+		java.util.List<String> targets = new java.util.ArrayList<>();
+		collectPatterns(extractedBySource, patterns, targets);
+		return reference -> rewrite(reference, patterns, targets, true);
+	}
+
+	private static void collectPatterns(Map<String, String> extractedBySource, List<Pattern> patterns, List<String> targets) {
 		for (Map.Entry<String, String> entry : extractedBySource.entrySet())
 			for (String variant : pathVariants(entry.getKey())) {
 				patterns.add(Pattern.compile(Pattern.quote(variant) + "(\\\\[0-9]+)?", Pattern.CASE_INSENSITIVE));
 				targets.add(entry.getValue());
 			}
-		if (patterns.isEmpty()) return false;
-		return rewriteNode(document.getDocumentElement(), patterns, targets, false);
 	}
 
 	private static boolean rewriteNode(Node node, List<Pattern> patterns, List<String> targets, boolean crossProjectName) {

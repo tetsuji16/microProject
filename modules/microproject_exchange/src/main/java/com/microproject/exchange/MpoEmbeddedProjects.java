@@ -272,8 +272,9 @@ final class MpoEmbeddedProjects {
 		// New MPOF manifests also checksum every payload entry.  Keep the
 		// content.xml checksum in sync after portable path rewriting.
 		String rewrittenProjectSha = MpoFileImporter.sha256(rewrittenProject);
+		// The saved dates of external predecessors are keyed by the same reference as the links (#3345).
+		byte[] rewrittenDates = MpoExternalPredecessors.rewriteDates(entries.get(MpoExternalPredecessors.DATES_ENTRY), extractedBySource);
 		org.w3c.dom.Element manifestRoot = manifestDocument.getDocumentElement();
-		boolean projectEntryUpdated = false;
 		java.util.List<org.w3c.dom.Element> nestedElements = new java.util.ArrayList<org.w3c.dom.Element>();
 		for (org.w3c.dom.Node node = manifestRoot.getFirstChild(); node != null; node = node.getNextSibling()) {
 			if (!(node instanceof org.w3c.dom.Element child)) continue;
@@ -283,15 +284,18 @@ final class MpoEmbeddedProjects {
 		}
 		for (org.w3c.dom.Element nested : nestedElements) MpoXmlRewriter.removeWithIndentation(nested);
 		manifestRoot.setAttribute("projectSha256", rewrittenProjectSha);
-		for (org.w3c.dom.Node child = manifestRoot.getFirstChild(); child != null && !projectEntryUpdated; child = child.getNextSibling())
-			if (child instanceof org.w3c.dom.Element entry && "entry".equals(entry.getTagName())
-				&& MpoFileImporter.PROJECT_ENTRY.equals(entry.getAttribute("path")) && entry.hasAttribute("sha256")) {
+		for (org.w3c.dom.Node child = manifestRoot.getFirstChild(); child != null; child = child.getNextSibling()) {
+			if (!(child instanceof org.w3c.dom.Element entry) || !"entry".equals(entry.getTagName()) || !entry.hasAttribute("sha256"))
+				continue;
+			if (MpoFileImporter.PROJECT_ENTRY.equals(entry.getAttribute("path")))
 				entry.setAttribute("sha256", rewrittenProjectSha);
-				projectEntryUpdated = true;
-			}
+			else if (rewrittenDates != null && MpoExternalPredecessors.DATES_ENTRY.equals(entry.getAttribute("path")))
+				entry.setAttribute("sha256", MpoFileImporter.sha256(rewrittenDates));
+		}
 		byte[] rewrittenManifest = MpoXmlRewriter.serialize(manifestDocument);
 		entries.put(MpoFileImporter.PROJECT_ENTRY, rewrittenProject);
 		entries.put(MpoFileImporter.MANIFEST_ENTRY, rewrittenManifest);
+		if (rewrittenDates != null) entries.put(MpoExternalPredecessors.DATES_ENTRY, rewrittenDates);
 		Path temporary = Files.createTempFile(extractedFile.getParent(), extractedFile.getFileName().toString(), ".tmp");
 		boolean moved = false;
 		try {

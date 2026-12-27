@@ -41,6 +41,8 @@ class WindowsDistributionGateTest(unittest.TestCase):
         self.assertIn("-DistributionMsiPath $msi -ExpectedMsiSha256 $env:DISTRIBUTION_MSI_SHA256", args)
         self.assertIn("-RequireCanonicalAutoRecovery", args.split(),
                       "The distributed MSI must exercise recovery followed by a fresh reopen")
+        self.assertIn("-RequireBackwardPlan", args.split(),
+                      "The distributed MSI must exercise the backward-scheduled plan")
         self.assertLess(check.index("$zipHash -cne $env:DISTRIBUTION_ZIP_SHA256"),
                         check.index("test-windows-candidate-packages.ps1"))
         self.assertIn("Staged packages no longer match the verified release build", check)

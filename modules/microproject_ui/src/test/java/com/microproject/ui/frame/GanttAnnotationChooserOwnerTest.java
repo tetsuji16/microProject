@@ -87,7 +87,7 @@ class GanttAnnotationChooserOwnerTest {
 					} finally {
 						manager.getPreferences().setDefaultGanttBarText(defaultBefore);
 					}
-					Runnable cancel = manager.bindGanttTextStyleChooser(owner, combo -> {
+					Runnable cancel = new ChartStyleCommands(manager).bindGanttTextStyleChooser(owner, combo -> {
 						combo.setSelectedIndex(2);
 						return JOptionPane.CANCEL_OPTION;
 					});
@@ -95,7 +95,7 @@ class GanttAnnotationChooserOwnerTest {
 					assertFalse(save.isEnabled());
 					assertNull(project.getGanttAnnotationState().current());
 
-					Runnable apply = manager.bindGanttTextStyleChooser(owner, combo -> {
+					Runnable apply = new ChartStyleCommands(manager).bindGanttTextStyleChooser(owner, combo -> {
 						combo.setSelectedIndex(2);
 						return JOptionPane.OK_OPTION;
 					});
@@ -145,7 +145,7 @@ class GanttAnnotationChooserOwnerTest {
 					var dirty = fixture.project.captureDirtyState();
 					var undo = fixture.project.getUndoController().getUndoNames(10);
 
-					Runnable fromFirst = manager.bindGanttTextStyleChooser(first, combo -> {
+					Runnable fromFirst = new ChartStyleCommands(manager).bindGanttTextStyleChooser(first, combo -> {
 						assertEquals(0, combo.getSelectedIndex(), "initial choice must belong to the captured owner");
 						combo.setSelectedIndex(2);
 						return JOptionPane.OK_OPTION;
@@ -163,14 +163,14 @@ class GanttAnnotationChooserOwnerTest {
 
 					manager.activateDocumentWindow(first);
 					first.activateTaskSheetView();
-					assertNull(manager.bindGanttTextStyleChooser(first, combo -> JOptionPane.OK_OPTION),
+					assertNull(new ChartStyleCommands(manager).bindGanttTextStyleChooser(first, combo -> JOptionPane.OK_OPTION),
 						"a Task Sheet must not capture its hidden Gantt");
 					first.activateGanttView();
 
-					Runnable stale = manager.bindGanttTextStyleChooser(first, combo -> {
+					Runnable stale = new ChartStyleCommands(manager).bindGanttTextStyleChooser(first, combo -> {
 						throw new AssertionError("closed owner must not open a chooser");
 					});
-					Runnable duringClose = manager.bindGanttTextStyleChooser(first, combo -> {
+					Runnable duringClose = new ChartStyleCommands(manager).bindGanttTextStyleChooser(first, combo -> {
 						combo.setSelectedIndex(1);
 						manager.getFrameManager().removeFrame(first);
 						assertSame(second, manager.getCurrentFrame());
@@ -198,14 +198,14 @@ class GanttAnnotationChooserOwnerTest {
 					var manager = fixture.manager;
 					var frame = fixture.frame;
 					var view = frame.getGanttView();
-					manager.showLayoutChooser(frame, panel -> {
+					new ChartStyleCommands(manager).showLayoutChooser(frame, panel -> {
 						((JComboBox<?>) panel.getComponent(3)).setSelectedItem("Tracking");
 						return JOptionPane.OK_OPTION;
 					});
 					assertFalse(view.isTracking());
 					assertTrue(view.getGantt().isTrackingBarStyle());
 					assertEquals("Gantt", view.getGantt().getFormatViewName());
-					manager.showLayoutChooser(frame, panel -> {
+					new ChartStyleCommands(manager).showLayoutChooser(frame, panel -> {
 						var styles = (JComboBox<?>) panel.getComponent(3);
 						assertEquals("Tracking", styles.getSelectedItem());
 						styles.setSelectedItem("standard");
@@ -244,7 +244,7 @@ class GanttAnnotationChooserOwnerTest {
 					int scale = firstView.getScale();
 					String style = firstView.getCurrentBarStyleName();
 
-					manager.showLayoutChooser(first, panel -> {
+					new ChartStyleCommands(manager).showLayoutChooser(first, panel -> {
 						gridlines(panel).setSelected(false);
 						manager.activateDocumentWindow(second);
 						return JOptionPane.OK_OPTION;
@@ -256,7 +256,7 @@ class GanttAnnotationChooserOwnerTest {
 					assertChoice(firstView, Gantt.ANNOTATION_FIELD_HIDDEN);
 
 					manager.activateDocumentWindow(first);
-					manager.showLayoutChooser(first, panel -> {
+					new ChartStyleCommands(manager).showLayoutChooser(first, panel -> {
 						gridlines(panel).setSelected(true);
 						manager.getFrameManager().removeFrame(first);
 						return JOptionPane.OK_OPTION;
@@ -265,7 +265,7 @@ class GanttAnnotationChooserOwnerTest {
 					assertFalse(firstView.isSpreadsheetGridVisible(), "do not apply to the detached view");
 					assertTrue(secondView.isSpreadsheetGridVisible());
 					assertChoice(secondView, GanttView.ANNOTATION_FIELD_TASK_NAME);
-					manager.showLayoutChooser(first, panel -> {
+					new ChartStyleCommands(manager).showLayoutChooser(first, panel -> {
 						throw new AssertionError("a closed owner must not display Layout");
 					});
 				});

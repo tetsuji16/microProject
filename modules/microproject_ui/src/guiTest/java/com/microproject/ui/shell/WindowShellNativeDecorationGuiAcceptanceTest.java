@@ -118,20 +118,31 @@ class WindowShellNativeDecorationGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(25);
 		robot.waitForIdle();
+		// Load the native handles before the pointer moves, so that the trace does not delay the first press.
+		var nativeTrace = WindowAcceptanceAssertions.nativeTitleTrace(frame);
+		nativeTrace.sample("before-hover");
 		Point start = awaitOwnedNativeCaptionPoint(frame, title[0], robot);
 		WindowAcceptanceAssertions.logNativeInputState("before caption drag", title[0]);
+		nativeTrace.sample("before-press");
 		robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-		// Hold and move in small steps, as a person drags: Windows starts the native move
-		// only after it has handled the caption press, which waits for FlatLaf's hit test
-		// on the AWT toolkit thread.
-		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
-		// Keep the saved restore bounds valid: the desktop window manager clamps a
-		// restore rectangle that a larger drag would move beyond the usable work area.
-		for (int step = 1; step <= 12; step++)
-			robot.mouseMove(start.x + 2 * step, start.y + 2 * step);
-		robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
-		robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		try {
+			nativeTrace.sample("pressed");
+			// Hold and move in small steps, as a person drags: Windows starts the native move
+			// only after it has handled the caption press, which waits for FlatLaf's hit test
+			// on the AWT toolkit thread.
+			robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
+			// Keep the saved restore bounds valid: the desktop window manager clamps a
+			// restore rectangle that a larger drag would move beyond the usable work area.
+			for (int step = 1; step <= 12; step++)
+				robot.mouseMove(start.x + 2 * step, start.y + 2 * step);
+			robot.delay(WindowAcceptanceAssertions.NATIVE_TITLE_PRESS_HOLD_MILLIS);
+			nativeTrace.sample("before-release");
+		} finally {
+			robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+		}
 		robot.waitForIdle();
+		nativeTrace.sample("released");
+		nativeTrace.print("caption");
 		WindowAcceptanceAssertions.logNativeInputState("after caption drag", title[0]);
 		GuiAcceptanceSupport.await(() -> !before.equals(frame.getLocation()), "native caption drag did not move the window: before="
 			+ before + ", after=" + frame.getLocation() + ", dragTarget=" + start

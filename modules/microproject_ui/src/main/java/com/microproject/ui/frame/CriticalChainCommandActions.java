@@ -62,7 +62,7 @@ final class CriticalChainCommandActions {
 		public void actionPerformed(ActionEvent event) {
 			manager.setMeAsLastGraphicManager();
 			if (manager.isDocumentActive()) {
-				manager.rememberReport(ACTION_CCPM_BUFFER_STATUS);
+				manager.recentReports.remember(ACTION_CCPM_BUFFER_STATUS);
 				com.microproject.ui.dialog.CriticalChainStatusDialogBox.show(
 					manager.getFrame(), manager.getCurrentFrame().getProject(), com.microproject.ui.dialog.CriticalChainStatusDialogBox.Surface.BUFFER_STATUS);
 			}
