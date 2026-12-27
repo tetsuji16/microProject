@@ -781,6 +781,13 @@ public class Gantt extends Graph implements ScaledComponent, TimeScaleListener, 
 		}
 	}
 
+	/** The earliest start of a shown CCPM buffer, or {@code start} when none begins before it. */
+	public long firstBufferTime(long start) {
+		if (!ccpmBuffersVisible) return start;
+		return new CriticalChainService().appliedBuffers(getProject()).stream()
+			.mapToLong(CriticalChainService.AppliedBuffer::start).reduce(start, Math::min);
+	}
+
 	/** Every edit can move a buffer, so the range is checked here; it must not change while painting. */
 	private void growRangeForCcpmBuffers() {
 		CoordinatesConverter coord = getCoord();

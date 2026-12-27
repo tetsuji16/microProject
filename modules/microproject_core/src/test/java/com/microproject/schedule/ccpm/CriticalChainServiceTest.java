@@ -439,6 +439,33 @@ class CriticalChainServiceTest {
 		assertEquals(List.of(), service.appliedBuffers(project));
 	}
 
+	/** Eight hours before Monday morning is Friday morning, not Thursday evening. */
+	@Test
+	void anAppliedFeedingBufferBeforeAWeekendStartsInTheMorning() throws Exception {
+		Fixture fixture = fixture();
+		Project project = fixture.project;
+		NormalTask driver = datedTask(fixture, "2026-08-20", "Driver");
+		NormalTask feeder = datedTask(fixture, "2026-08-20", "Feeder");
+		NormalTask merge = datedTask(fixture, "2026-08-20", "Merge");
+		NormalTask delivered = datedTask(fixture, "2026-08-20", "Delivered");
+		driver.setDuration(16L * HOUR);
+		delivered.setDuration(0L);
+		DependencyService.getInstance().newDependency(driver, merge, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(feeder, merge, DependencyType.FS, 0L, this);
+		DependencyService.getInstance().newDependency(merge, delivered, DependencyType.FS, 0L, this);
+		project.recalculate();
+		assertEquals(projectTime("2026-08-24", "08:00"), merge.getStart(), "fixture");
+		CriticalChainService service = applyWithFullDurationBuffer(fixture);
+
+		var buffers = service.appliedBuffers(project);
+		assertEquals(projectTime("2026-08-21", "08:00"), buffers.get(0).start());
+		assertEquals(merge.getEnd(), delivered.getEnd(), "fixture");
+		assertSame(delivered, buffers.get(1).task(), "the finish milestone is the end of the plan");
+
+		feeder.setUniqueId(merge.getUniqueId());
+		assertEquals(List.of(), service.appliedBuffers(project), "an ID of two tasks names neither");
+	}
+
 	@Test
 	void actualFinishEditUpdatesCurrentBufferWithoutChangingBaselineOrHistory() {
 		Fixture fixture = fixture();

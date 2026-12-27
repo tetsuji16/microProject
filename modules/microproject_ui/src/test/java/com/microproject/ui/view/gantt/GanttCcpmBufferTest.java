@@ -31,6 +31,8 @@ import com.microproject.schedule.ccpm.CriticalChainService.BufferKind;
 import com.microproject.ui.view.model.cache.NodeModelCacheFactory;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.undo.DataFactoryUndoController;
+import com.microproject.configuration.Dictionary;
+import com.microproject.view.configuration.BarStyles;
 import com.microproject.view.configuration.GraphicConfiguration;
 
 /** Issue #453: the buffers of an applied critical chain plan in the Gantt chart. */
@@ -44,8 +46,8 @@ class GanttCcpmBufferTest {
 			BufferedImage unused = fixture.paint();
 			AppliedBuffer buffer = fixture.buffer(BufferKind.PROJECT);
 			GraphicConfiguration config = GraphicConfiguration.getInstance();
-			int row = fixture.gantt.getRowHeights().contentYOf(2)
-				+ config.getGanttBarYOffset() + config.getGanttBarHeight() / 2;
+			int top = fixture.gantt.getRowHeights().contentYOf(2) + config.getGanttBarYOffset();
+			int row = top + config.getGanttBarHeight() / 2;
 			assertTrue(differentPixels(without, unused) > 0);
 			assertFalse(filled(unused, fixture.x(buffer, 0.25D), row), "an unused buffer is an outline");
 
@@ -55,9 +57,15 @@ class GanttCcpmBufferTest {
 			double used = buffer.buffer().consumptionRatio();
 			assertTrue(used > 0D && used < 0.5D, "used: " + used);
 			BufferedImage partly = fixture.paint();
-			int strip = fixture.gantt.getRowHeights().contentYOf(2) + config.getGanttBarYOffset() + config.getGanttBarHeight() - 2;
+			fixture.gantt.setCcpmBuffersVisible(false);
+			BufferedImage late = fixture.paint();
+			int strip = top + config.getGanttBarHeight() - 2;
 			assertTrue(filled(partly, fixture.x(buffer, 0.05D), strip), "the used part");
-			assertFalse(filled(partly, fixture.x(buffer, 0.05D), row), "the bar of the late task stays in sight");
+			int from = fixture.x(fixture.merge.getStart());
+			// A buffer behind the bar may show at its round corners.
+			assertPicture(late, partly, from + 5, top, fixture.x(fixture.merge.getEnd()) - from - 10, config.getGanttBarHeight() - 4,
+				"the bar of the late task stays in sight");
+			assertNotEquals(late.getRGB(from + 8, row), without.getRGB(5, row), "fixture: the bar is painted");
 			assertFalse(filled(partly, fixture.x(buffer, 0.9D), row), "the part that is left");
 		});
 	}
@@ -81,6 +89,38 @@ class GanttCcpmBufferTest {
 			fixture.chain.setDuration(Duration.getInstance(12, TimeUnit.DAYS));
 			fixture.project.recalculate();
 			assertTrue(filled(fixture.paint(), fixture.x(fixture.buffer(BufferKind.FEEDING), 0.5D), row), "all used up");
+		});
+	}
+
+	/** The diamond is centred on the date at which the buffers beside it end and start. */
+	@Test
+	void theBuffersLeaveAMilestoneWhole() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = new Fixture(10, 0.5D, 0);
+			assertEquals(fixture.merge, fixture.buffer(BufferKind.PROJECT).task(), "the plan ends at the milestone");
+			GraphicConfiguration config = GraphicConfiguration.getInstance();
+			int top = fixture.gantt.getRowHeights().contentYOf(2) + config.getGanttBarYOffset();
+			int centre = fixture.x(fixture.merge.getStart());
+			BufferedImage without = fixture.paint();
+			fixture.gantt.setCcpmBuffersVisible(true);
+			BufferedImage with = fixture.paint();
+			assertPicture(without, with, centre, top + 2, 1, config.getGanttBarHeight() - 4, "the height of the milestone");
+			int middle = top + config.getGanttBarHeight() / 2;
+			assertPicture(without, with, centre - 3, middle, 7, 1, "the width of the milestone");
+			assertNotEquals(0, differentPixels(without, with), "the buffers are drawn beside it");
+		});
+	}
+
+	/** Six feeders in parallel give a buffer that begins before the project; Entire Project has to show it. */
+	@Test
+	void theFirstTimeOfTheChartIncludesABufferBeforeTheProject() throws Exception {
+		SwingUtilities.invokeAndWait(() -> {
+			Fixture fixture = new Fixture(4, 1D, 5, 6);
+			long start = fixture.project.getStart();
+			assertEquals(start, fixture.gantt.firstBufferTime(start), "no buffer is shown");
+			fixture.gantt.setCcpmBuffersVisible(true);
+			assertTrue(fixture.gantt.firstBufferTime(start) < start);
+			assertEquals(fixture.buffer(BufferKind.FEEDING).start(), fixture.gantt.firstBufferTime(start));
 		});
 	}
 
@@ -132,6 +172,10 @@ class GanttCcpmBufferTest {
 			- Math.min(color.getRed(), Math.min(color.getGreen(), color.getBlue())) > 60;
 	}
 
+	private static void assertPicture(BufferedImage expected, BufferedImage actual, int x, int y, int width, int height, String what) {
+		assertEquals(0, differentPixels(expected.getSubimage(x, y, width, height), actual.getSubimage(x, y, width, height)), what);
+	}
+
 	private static int differentPixels(BufferedImage first, BufferedImage second) {
 		int different = 0;
 		for (int y = 0; y < first.getHeight(); y++)
@@ -149,15 +193,25 @@ class GanttCcpmBufferTest {
 		final Gantt gantt;
 
 		Fixture(int chainDays, double bufferFraction) {
+			this(chainDays, bufferFraction, 5);
+		}
+
+		Fixture(int chainDays, double bufferFraction, int mergeDays) {
+			this(chainDays, bufferFraction, mergeDays, 1);
+		}
+
+		Fixture(int chainDays, double bufferFraction, int mergeDays, int feeders) {
 			DataFactoryUndoController undo = new DataFactoryUndoController();
 			project = Project.createProject(ResourcePool.createRourcePool("gantt-buffers", undo), undo);
 			project.initialize(false, false);
 			chain = task("Chain", chainDays);
 			feeder = task("Feeder", 2);
-			merge = task("Merge", 5);
+			merge = task("Merge", mergeDays);
 			try {
 				DependencyService.getInstance().newDependency(chain, merge, DependencyType.FS, 0, null);
 				DependencyService.getInstance().newDependency(feeder, merge, DependencyType.FS, 0, null);
+				for (int extra = 1; extra < feeders; extra++)
+					DependencyService.getInstance().newDependency(task("Feeder " + extra, 2), merge, DependencyType.FS, 0, null);
 			} catch (Exception failure) {
 				throw new AssertionError(failure);
 			}
@@ -172,6 +226,7 @@ class GanttCcpmBufferTest {
 				NodeModelCacheFactory.createTaskNodeModelCache(project, project.getTaskModel()), "ccpm-buffers", null);
 			cache.update();
 			gantt.setCache(cache);
+			gantt.setBarStyles((BarStyles) Dictionary.get(BarStyles.category, "standard"));
 			gantt.setAnnotationFieldId(Gantt.ANNOTATION_FIELD_HIDDEN);
 		}
 
@@ -187,6 +242,10 @@ class GanttCcpmBufferTest {
 		AppliedBuffer buffer(BufferKind kind) {
 			return new CriticalChainService().appliedBuffers(project).stream()
 				.filter(buffer -> buffer.buffer().kind() == kind).findFirst().orElseThrow();
+		}
+
+		int x(long time) {
+			return (int) Math.round(gantt.getCoord().toX(time));
 		}
 
 		int x(AppliedBuffer buffer, double share) {

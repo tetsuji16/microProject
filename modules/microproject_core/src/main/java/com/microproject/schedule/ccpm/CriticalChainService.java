@@ -8,6 +8,7 @@ package com.microproject.schedule.ccpm;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -270,9 +271,10 @@ public final class CriticalChainService {
 	}
 
 	/**
-	 * The buffers of the applied plan, measured against the current dates like {@link #analysis(Project)} but
-	 * without leveling, so a chart can ask for them on every paint. Resource buffers have no place on a task.
-	 * Nothing in the project changes. Empty while no plan is applied.
+	 * The buffers of the applied plan with their consumption at the current dates, without leveling, so a chart can
+	 * ask for them on every paint. {@link #analysis(Project)} finds the chain again and so can list other feeding
+	 * buffers once the chain has changed; this method keeps to the applied plan. Resource buffers have no place on
+	 * a task. Nothing in the project changes. Empty while no plan is applied, or when two tasks share an ID.
 	 */
 	public List<AppliedBuffer> appliedBuffers(Project project) {
 		Settings settings = findSettings(project);
@@ -281,16 +283,21 @@ public final class CriticalChainService {
 		WorkCalendar calendar = project.getEffectiveWorkCalendar();
 		Set<Long> chain = Set.copyOf(baseline.criticalTaskIds());
 		List<AppliedBuffer> feeding = new ArrayList<>(baseline.feedingBufferMillis().size());
+		Map<Long, Task> ids = new HashMap<>();
 		Task last = null;
 		for (Task task : project.getTaskList()) {
+			Task sameId = ids.put(Long.valueOf(task.getUniqueId()), task);
+			if (sameId == task) continue;
+			if (sameId != null) return List.of();
 			if (task.isSummary()) continue;
+			// A finish milestone ends with the work before it and is the end of the plan.
 			if (last == null || task.getEnd() > last.getEnd()
-				|| task.getEnd() == last.getEnd() && !chain.contains(last.getUniqueId()) && chain.contains(task.getUniqueId()))
+				|| task.getEnd() == last.getEnd() && (chain.contains(task.getUniqueId()) || !chain.contains(last.getUniqueId())))
 				last = task;
 			Long planned = baseline.feedingBufferMillis().get(Long.valueOf(task.getUniqueId()));
 			if (planned == null || planned.longValue() <= 0L || task.getStart() <= 0L) continue;
 			Long referenceStart = baseline.feedingTaskStartMillis().get(Long.valueOf(task.getUniqueId()));
-			feeding.add(new AppliedBuffer(task, calendar.add(task.getStart(), -planned.longValue(), true), task.getStart(),
+			feeding.add(new AppliedBuffer(task, calendar.add(task.getStart(), -planned.longValue(), false), task.getStart(),
 				buffer(planned.longValue(), referenceStart == null ? 0L
 					: workingDelay(project, referenceStart.longValue(), task.getStart()), BufferKind.FEEDING)));
 		}

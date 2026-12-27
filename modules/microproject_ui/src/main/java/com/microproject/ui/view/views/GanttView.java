@@ -422,10 +422,24 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	private boolean fitWholeProject(BooleanSupplier stillValid) {
 		if (ganttScrollPane == null || !SelectedTasksTimescaleZoom.zoomProject(project, coord, ganttScrollPane,
-				gantt::barLabelRightEdge, stillValid))
+				chartContent(), stillValid))
 			return false;
 		followedScaleIndex = getScale();
 		return true;
+	}
+
+	private SelectedTasksTimescaleZoom.BarContent chartContent() {
+		return new SelectedTasksTimescaleZoom.BarContent() {
+			@Override
+			public double rightEdge(int viewportWidth, java.util.function.DoubleUnaryOperator toX) {
+				return gantt.barLabelRightEdge(viewportWidth, toX);
+			}
+
+			@Override
+			public long firstTime(long projectStart) {
+				return gantt.firstBufferTime(projectStart);
+			}
+		};
 	}
 
 	/** Coalesces schedule changes into one check that runs after the chart has taken them in. */
@@ -442,7 +456,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 				cancelInitialProjectFit();
 				return;
 			}
-			if (SelectedTasksTimescaleZoom.isProjectVisible(project, coord, ganttScrollPane, gantt::barLabelRightEdge))
+			if (SelectedTasksTimescaleZoom.isProjectVisible(project, coord, ganttScrollPane, chartContent()))
 				return;
 			long generation = initialProjectFitGeneration;
 			fitWholeProject(() -> generation == initialProjectFitGeneration);

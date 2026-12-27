@@ -249,25 +249,42 @@ class RibbonViewStateGuiAcceptanceTest {
 			AbstractButton shown = fixture.showCommand("RibbonToggleCcpmBuffers");
 			GuiAcceptanceSupport.await(() -> enabled(fixture, shown) && !pressed(fixture, shown),
 				"CCPM Buffers must be offered, and off, once a plan is applied");
+			java.awt.image.BufferedImage plain = chart(fixture, gantt);
 			fixture.click(shown);
-			GuiAcceptanceSupport.await(() -> pressed(fixture, shown) && buffersDrawn(fixture, gantt), "the click did not show the buffers");
+			GuiAcceptanceSupport.await(() -> pressed(fixture, shown) && !samePicture(plain, chart(fixture, gantt)),
+				"the click did not show the buffers");
 			fixture.clickRow(1);
 			fixture.robot.waitForIdle();
 			assertTrue(pressed(fixture, fixture.showCommand("RibbonToggleCcpmBuffers")), "another selection released the button");
-			fixture.clickRow(1);
+			fixture.clickRow(0);
 			formatKeyTip(fixture, KeyEvent.VK_B, KeyEvent.VK_F);
-			GuiAcceptanceSupport.await(() -> !buffersDrawn(fixture, gantt), "Alt, G, B, F did not hide the buffers");
+			GuiAcceptanceSupport.await(() -> samePicture(plain, chart(fixture, gantt)), "Alt, G, B, F did not hide the buffers");
 			assertEquals(before, fixture.onEdt(() -> schedule(tasks)), "task dates changed");
 			assertTrue(fixture.onEdt(() -> project.getUndoController().getUndoNames(10)).isEmpty(), "a display switch is no edit");
 		}
 	}
 
-	private static boolean buffersDrawn(RibbonCommandGuiFixture fixture, Gantt gantt) {
+	private static java.awt.image.BufferedImage chart(RibbonCommandGuiFixture fixture, Gantt gantt) {
 		try {
-			return fixture.onEdt(gantt::isCcpmBuffersVisible);
+			return fixture.onEdt(() -> {
+				var visible = gantt.getVisibleRect();
+				var image = new java.awt.image.BufferedImage(visible.width, visible.height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+				var graphics = image.createGraphics();
+				graphics.translate(-visible.x, -visible.y);
+				graphics.setClip(visible);
+				gantt.paint(graphics);
+				graphics.dispose();
+				return image;
+			});
 		} catch (Exception failure) {
 			throw new AssertionError(failure);
 		}
+	}
+
+	private static boolean samePicture(java.awt.image.BufferedImage first, java.awt.image.BufferedImage second) {
+		int width = first.getWidth(), height = first.getHeight();
+		return width == second.getWidth() && height == second.getHeight() && java.util.Arrays.equals(
+			first.getRGB(0, 0, width, height, null, 0, width), second.getRGB(0, 0, width, height, null, 0, width));
 	}
 
 	private static String schedule(Task[] tasks) {

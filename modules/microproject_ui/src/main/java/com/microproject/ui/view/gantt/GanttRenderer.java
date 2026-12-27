@@ -1375,11 +1375,11 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 	/**
 	 * The buffers of an applied CCPM plan: an outlined bar beside the task, with the part that is used up filled,
-	 * so the amount reads without the colour. A late last task covers the start of the project buffer; there the
-	 * used part is a strip along the lower edge, which leaves the bar of the task in sight. The buffers are an
-	 * overlay; no task or date belongs to them.
+	 * so the amount reads without the colour. They lie under the links and the task bars. A late last task covers the
+	 * used part of the project buffer, so {@code usedStripOnly} marks that part again along the lower edge of the
+	 * finished bar. The buffers are an overlay; no task or date belongs to them.
 	 */
-	private void paintCcpmBuffers(Graphics2D g2, RevisionedProjectionIndex projection) {
+	private void paintCcpmBuffers(Graphics2D g2, RevisionedProjectionIndex projection, boolean usedStripOnly) {
 		CoordinatesConverter coord = ((GanttParams) graphInfo).getCoord();
 		if (ccpmBuffers.isEmpty() || coord == null)
 			return;
@@ -1401,14 +1401,16 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 				};
 				double x0 = coord.toX(buffer.start());
 				double x1 = Math.max(x0 + 2.0d, coord.toX(buffer.end()));
-				double used = x0 + (x1 - x0) * buffer.buffer().consumptionRatio();
-				if (buffer.buffer().kind() == CriticalChainService.BufferKind.PROJECT) {
-					used = Math.min(x1, Math.max(x0, coord.toX(buffer.task().getEnd())));
+				// The project buffer is used up to the date at which the plan now ends.
+				double used = buffer.buffer().kind() == CriticalChainService.BufferKind.PROJECT
+					? Math.min(x1, Math.max(x0, coord.toX(buffer.task().getEnd())))
+					: x0 + (x1 - x0) * buffer.buffer().consumptionRatio();
+				if (usedStripOnly) {
+					if (buffer.buffer().kind() != CriticalChainService.BufferKind.PROJECT) continue;
 					g2.setColor(color);
 					g2.fill(new Rectangle2D.Double(x0, barTop + config.getGanttBarHeight() - BUFFER_STRIP, used - x0, BUFFER_STRIP));
-					x0 = used;
+					continue;
 				}
-				if (x1 <= x0) continue;
 				g2.setColor(palette.getChartBackground());
 				g2.fill(new Rectangle2D.Double(x0, top, x1 - x0, height));
 				g2.setColor(color);
@@ -1765,6 +1767,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 			paintNode(g2,node,true,projection);
 		}
 
+		paintCcpmBuffers(g2,projection,false);
 		GraphicDependency dependency;
 		@SuppressWarnings("unchecked")
 		Iterator<GraphicDependency> dependencyIterator = cache.getVisibleDependencies().getIterator();
@@ -1790,7 +1793,7 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 		}
 		// Slack and slippage lie under the labels.
 		paintSlackAndSlippage(g2,projection);
-		paintCcpmBuffers(g2,projection);
+		paintCcpmBuffers(g2,projection,true);
 		// Keep bar labels in the topmost layer.  Dependency paths can cross the
 		// area beside a task bar, so painting annotations before links makes task
 		// names hard to read.
