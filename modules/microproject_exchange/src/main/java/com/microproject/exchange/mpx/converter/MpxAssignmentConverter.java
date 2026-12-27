@@ -492,10 +492,14 @@ public class MpxAssignmentConverter {
 			long remaining = segmentWork(plan.remaining(), start, end, calendar);
 			segments.add(new WorkSegment(start, end, actual, remaining));
 		}
-		// A file that records work inside a gap of the task does not have that gap.
+		long finish = plan.finish();
+		// A native snapshot already states positions in the profile; other files state dates (#3338).
 		if (!state.isNativeMpoSnapshot() && target.getTask() instanceof com.microproject.model.task.NormalTask task
-				&& !task.getImportedTaskSplitIntervals().isEmpty())
-			dropWorkedSplitGaps(task, segments, calendar);
+				&& !task.getImportedTaskSplitIntervals().isEmpty()) {
+			List<TaskSplitInterval> gaps = dropWorkedSplitGaps(task, segments, calendar);
+			segments = withoutSplitGaps(segments, plan.start(), task.getStart(), gaps, calendar);
+			finish = positionDate(finish, plan.start(), task.getStart(), gaps, calendar);
+		}
 		long mappedActual = 0L;
 		long mappedRemaining = 0L;
 		for (WorkSegment segment : segments) {
@@ -509,7 +513,7 @@ public class MpxAssignmentConverter {
 				+ ", segments=" + segments);
 
 		// Rebuild the source contour in place so zero-work buckets and bounds remain intact.
-		target.setInterval(Assignment.WORK, plan.start(), plan.finish(), 0L);
+		target.setInterval(Assignment.WORK, plan.start(), finish, 0L);
 		for (WorkSegment segment : segments) {
 			target.setInterval(Assignment.WORK, segment.start(), segment.end(), segment.totalWork());
 		}
@@ -544,8 +548,8 @@ public class MpxAssignmentConverter {
 		return PersonalContour.getInstance(buckets);
 	}
 
-	/** A gap in which the file records work is not a gap of the task. */
-	private static void dropWorkedSplitGaps(com.microproject.model.task.NormalTask task,
+	/** A gap in which the file records work is not a gap of the task; keeps and returns the others. */
+	private static List<TaskSplitInterval> dropWorkedSplitGaps(com.microproject.model.task.NormalTask task,
 			List<WorkSegment> segments, com.microproject.model.calendar.WorkCalendar calendar) {
 		List<TaskSplitInterval> imported = task.getImportedTaskSplitIntervals();
 		List<TaskSplitInterval> gaps = imported.stream().filter(gap -> segments.stream()
@@ -553,6 +557,31 @@ public class MpxAssignmentConverter {
 				&& calendar.compare(Math.min(segment.end(), task.getStart() + gap.endOffset()),
 					Math.max(segment.start(), task.getStart() + gap.startOffset()), false) > 0L)).toList();
 		if (gaps.size() != imported.size()) task.restoreImportedTaskSplitIntervals(gaps);
+		return gaps;
+	}
+
+	/** The segments on the positions of the profile, which does not hold the gaps of its task. */
+	private static List<WorkSegment> withoutSplitGaps(List<WorkSegment> segments, long start, long taskStart,
+			List<TaskSplitInterval> gaps, com.microproject.model.calendar.WorkCalendar calendar) {
+		List<WorkSegment> result = new ArrayList<>(segments.size());
+		for (WorkSegment segment : segments) {
+			long from = positionDate(segment.start(), start, taskStart, gaps, calendar);
+			long to = positionDate(segment.end(), start, taskStart, gaps, calendar);
+			if (calendar.compare(to, from, false) > 0L)
+				result.add(new WorkSegment(from, to, segment.actualWork(), segment.remainingWork()));
+		}
+		return result;
+	}
+
+	private static long positionDate(long date, long start, long taskStart, List<TaskSplitInterval> gaps,
+			com.microproject.model.calendar.WorkCalendar calendar) {
+		long gapTime = 0L;
+		for (TaskSplitInterval gap : gaps) {
+			long from = Math.max(start, taskStart + gap.startOffset());
+			long to = Math.min(date, taskStart + gap.endOffset());
+			if (to > from) gapTime += calendar.compare(to, from, false);
+		}
+		return gapTime == 0L ? date : calendar.add(start, calendar.compare(date, start, false) - gapTime, true);
 	}
 
 	private void validateAppliedCustomWorkPlan(Assignment target, CustomWorkPlan plan, List<WorkSegment> segments,
