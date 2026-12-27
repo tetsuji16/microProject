@@ -116,8 +116,13 @@ final class TaskGeneralPanel {
 	void apply(Task task, Gantt gantt) {
 		if (task == null || task.isReadOnly() || gantt == null)
 			return;
-		gantt.applyBarFormat(task, new BarFormat(barColorEditor.getStart().getRgb(),
-				barColorEditor.getMiddle().getRgb(), barColorEditor.getEnd().getRgb()));
+		gantt.applyBarFormat(task, barFormat(gantt.getBarFormat(task)));
+	}
+
+	/** The {@code current} format with the colours that are selected now; its milestone shape is not edited here. */
+	BarFormat barFormat(BarFormat current) {
+		return current.withStartRgb(barColorEditor.getStart().getRgb()).withMiddleRgb(barColorEditor.getMiddle().getRgb())
+			.withEndRgb(barColorEditor.getEnd().getRgb());
 	}
 
 	static void refreshBarColorFields(BarColorEditorPanel editor, BarFormat format, boolean readOnly) {

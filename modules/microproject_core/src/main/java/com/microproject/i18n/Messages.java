@@ -68,6 +68,7 @@ public class Messages {
 
 	static volatile LinkedList<ResourceBundle> bundles = null;
 	static Lock lock=new ReentrantLock();
+	private static volatile long generation = 0L;
 
 	private static String getStringFromBundles(String key) {
 		if (key==null)
@@ -158,10 +159,16 @@ public class Messages {
 		try {
 			bundles = null;
 			metaBundle = null;
+			generation++;
 			ResourceBundle.clearCache(ClassLoaderUtils.getLocalClassLoader());
 		} finally {
 			lock.unlock();
 		}
+	}
+
+	/** Increases whenever {@link #reset()} drops the cached bundles. */
+	public static long generation() {
+		return generation;
 	}
     public static Properties getTipProperties() {
     	ResourceBundle bundle;

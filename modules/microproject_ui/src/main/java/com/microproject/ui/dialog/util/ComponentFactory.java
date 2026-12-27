@@ -375,6 +375,8 @@ public class ComponentFactory {
 			@Override public void removeUpdate(DocumentEvent event) { deferUpdate(); }
 			@Override public void changedUpdate(DocumentEvent event) { deferUpdate(); }
 			private void deferUpdate() {
+				if (trackedText.getInputVerifier() instanceof FieldVerifier verifier)
+					verifier.textChanged(java.awt.EventQueue.getCurrentEvent());
 				int expectedGeneration = dirtyGeneration(trackedText);
 				SwingUtilities.invokeLater(() -> stateTracker.markDirtyIfCommitted(expectedGeneration));
 			}

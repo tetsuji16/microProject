@@ -43,6 +43,7 @@ public class SelectOption {
 			NumericEntityEscaper.between(0x7f, Integer.MAX_VALUE));
 	private static final Logger logger = Logger.getLogger(SelectOption.class.getName());
 	String key;
+	private String messageKey;
 	Object value;
 	String object = null;
 	String objectField = null;
@@ -56,7 +57,13 @@ public class SelectOption {
 	 * @param key The key to set.
 	 */
 	public void setKey(String key) {
+		this.messageKey = key;
 		this.key = Messages.getStringOrSelf(key);
+	}
+
+	/** The configured key before translation, from which the label is read again after a language change. */
+	String getMessageKey() {
+		return messageKey;
 	}
 	/**
 	 * @return Returns the value.

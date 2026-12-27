@@ -62,6 +62,7 @@ import com.microproject.application.RecentProjectStore;
 import com.microproject.collaboration.CollaborationUserIdentity;
 import com.microproject.collaboration.ProjectMergeService;
 import com.microproject.ui.dialog.AssignmentInformationDialog;
+import com.microproject.ui.dialog.InformationDialog;
 import com.microproject.ui.dialog.options.CalendarDialogBox;
 import com.microproject.document.ObjectEvent;
 import com.microproject.field.Field;
@@ -318,6 +319,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 
 	private void cleanUp(boolean rebuildingWorkspace, boolean retainingRecovery) {
 		cleanedUp = true;
+		if (rebuildingWorkspace) informationDialogCoordinator.dispose();
 		documentOpen.close();
 		// Discard any document-load completions already queued on the EDT before
 		// tearing down the frame manager they would otherwise target.
@@ -458,6 +460,19 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
 		return PopupDialogSupport.showOptionDialog(owner, InformationPane.text("prompt"), InformationPane.text("title"),
 			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+	}
+
+	/** The same decision for a dialog that a rebuild of the screens is about to close. */
+	int chooseInformationDialogDraft(InformationDialog dialog) {
+		String[] choices = { InformationPane.text("apply"), InformationPane.text("discard"), InformationPane.text("cancel") };
+		dialog.toFront();
+		return PopupDialogSupport.showOptionDialog(dialog, Messages.getString("InformationDialog.RebuildDraft"), dialog.getTitle(),
+			JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[2]);
+	}
+
+	/** Settles the information dialogs, which would otherwise outlive the screen they belong to (#3540). */
+	boolean closeInformationDialogsBeforeRebuild() {
+		return informationDialogCoordinator.closeBeforeRebuild(this::chooseInformationDialogDraft);
 	}
 
 	/** The form retains the draft; the manager supplies the decision to discard it when the form is hidden. */

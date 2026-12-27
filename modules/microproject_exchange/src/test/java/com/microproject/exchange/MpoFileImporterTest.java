@@ -960,6 +960,47 @@ class MpoFileImporterTest {
 		assertEquals(targetStart, findByName(b, "Target").getStart());
 	}
 
+	@Test
+	void savingAfterALocaleChangeMatchesTheUnchangedSave(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		java.util.Locale previousLocale = java.util.Locale.getDefault();
+		try {
+			java.util.Locale.setDefault(java.util.Locale.ENGLISH);
+			com.microproject.i18n.Messages.reset();
+			Project project = projectForRoundTrip();
+			NormalTask task = (NormalTask) firstTask(project);
+			task.setName("固定 3 日");
+			task.setDuration(com.microproject.datatype.Duration.getInstance(3D,
+					com.microproject.datatype.TimeUnit.DAYS));
+			project.recalculate();
+			Path unchanged = dir.resolve("unchanged.mpo");
+			saveExternalModel(project, unchanged);
+			java.util.Locale.setDefault(java.util.Locale.JAPAN);
+			com.microproject.i18n.Messages.reset();
+			Path changed = dir.resolve("changed.mpo");
+			saveExternalModel(project, changed);
+			var expected = readEntries(Files.readAllBytes(unchanged));
+			var actual = readEntries(Files.readAllBytes(changed));
+			assertEquals(expected.keySet(), actual.keySet());
+			for (String name : expected.keySet())
+				assertArrayEquals(withoutExportClock(expected.get(name)), withoutExportClock(actual.get(name)), name);
+		} finally {
+			java.util.Locale.setDefault(previousLocale);
+			com.microproject.i18n.Messages.reset();
+		}
+	}
+
+	private static byte[] withoutExportClock(byte[] bytes) {
+		return new String(bytes, StandardCharsets.UTF_8).replaceAll("<CurrentDate>[^<]*</CurrentDate>", "")
+			.replace("\r\n", "\n")
+			.replaceAll("\"profileUid\":-?\\d+", "\"profileUid\":0")
+			.replaceAll("projectUniqueId=\"-?[0-9]+\"", "projectUniqueId=\"0\"")
+			.replaceAll(" applicationVersion=\"[^\"]*\"", "")
+			.replaceAll("projectSha256=\"[0-9a-f]+\"", "projectSha256=\"\"")
+			.replaceAll("\"projectionSha256\":\"[0-9a-f]+\"", "\"projectionSha256\":\"\"")
+			.replaceAll("sha256=\"[0-9a-f]+\"", "sha256=\"\"")
+			.getBytes(StandardCharsets.UTF_8);
+	}
+
 	private void assertUntouchedOnRefusal(Project changed, Path file) throws Exception {
 		var dir = file.getParent();
 		byte[] before = Files.readAllBytes(file);

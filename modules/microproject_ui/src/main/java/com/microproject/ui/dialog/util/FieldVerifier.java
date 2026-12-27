@@ -34,6 +34,7 @@ import java.util.List;
 
 import javax.swing.InputVerifier;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
 import com.microproject.ui.theme.ThemeColor;
@@ -71,6 +72,8 @@ public class FieldVerifier extends InputVerifier {
 	protected Object value;
 	protected Exception exception = null;
 	protected boolean updating = false;
+	/** The user typed in the control since its value was last read or set, even if it shows the same text again. */
+	private boolean typed;
 	boolean testing = false;
 	/**
 	 * @param value the value that should be compared against the current field state
@@ -108,6 +111,30 @@ public class FieldVerifier extends InputVerifier {
 
 
 	
+	/** Whether the control shows something else than the value it was filled with. Changes nothing. */
+	public boolean hasUnappliedText(JComponent component) {
+		if (updating || !component.isEnabled()) return false;
+		if (component instanceof javax.swing.text.JTextComponent text && text.getText().isBlank() && isZero(value)) return false;
+		if (component instanceof JFormattedTextField text) // the editor of a date or a number
+			return typed || !text.getText().equals(shownFor(text));
+		Object shown = ComponentFactory.getValueFromComponent(valueHoldingComponent(component), field);
+		return !java.util.Objects.toString(shown, "").equals(java.util.Objects.toString(value, ""));
+	}
+
+	private String shownFor(JFormattedTextField text) {
+		if (value == null || com.microproject.util.DateTime.getZeroDate().equals(value)) return "";
+		try {
+			return text.getFormatter() == null ? value.toString() : text.getFormatter().valueToString(value);
+		} catch (ParseException notShown) {
+			return "";
+		}
+	}
+
+	/** Some numbers leave the control empty instead of showing zero. */
+	private static boolean isZero(Object value) {
+		return value instanceof Number number && number.doubleValue() == 0D;
+	}
+
 	public boolean verify(JComponent component) {
 		com.microproject.undo.UndoController.enterDialogEditScope(ComponentFactory.getParentFieldDialog(component)); // only edits made here belong to a dialog session
 		try {
@@ -129,6 +156,8 @@ public class FieldVerifier extends InputVerifier {
 		
 		JComponent c = component;
 		component = valueHoldingComponent(component);
+		boolean unapplied = hasUnappliedText(c);
+		typed = false;
 		
 		component.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
 		c.setForeground(ThemeColor.of(FlatUiSupport::infoForeground));
@@ -141,6 +170,9 @@ public class FieldVerifier extends InputVerifier {
 				&& field.getValue(objectRef, context) == null)
 			return true;
 		
+		// The shown text can read as another value than the one it stands for, such as "33%" for a third.
+		if ((component instanceof JSpinner || component instanceof ExtDateField) && !unapplied) return true;
+
 		// avoid validating unchanged controls
 		if (newValue == value || (newValue != null && newValue.equals(value))) { //unchanged
 			if (component instanceof JSpinner || component instanceof ExtDateField) { // if a spinner, check for modified text
@@ -582,6 +614,12 @@ public class FieldVerifier extends InputVerifier {
 	 */
 	void setValue(Object value) {
 		this.value = value;
+		typed = false;
+	}
+
+	/** Records a change of the text by the user; entering or leaving a number rewrites it as well, for a focus event. */
+	void textChanged(java.awt.AWTEvent cause) {
+		if (!updating && (cause instanceof java.awt.event.InputEvent || cause instanceof java.awt.event.InputMethodEvent)) typed = true;
 	}
 
 	/** A generic listener class that will validate on an event */
