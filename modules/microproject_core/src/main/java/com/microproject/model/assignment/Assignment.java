@@ -1642,7 +1642,19 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 		query.selectFrom(clause)
 			.action(work(clause))
 			.execute();
-		return (long) ((DoubleValue)query.getActionVisitor()).getValue();
+		double value = ((DoubleValue) query.getActionVisitor()).getValue();
+		// A detached unassigned baseline stores work as duration * rate. Recover an
+		// integer millisecond lost solely to binary64 arithmetic (for example
+		// 1ms over 8h), without changing genuine fractional quantities or the
+		// ordinary live/partial-period work conversion. Long.MAX_VALUE is
+		// also used by the exchange layer as a full-range query.
+		if (isBaselineAssignment() && isDefault() && isLabor() && start <= getStart() && end >= getEnd()
+				&& Double.isFinite(value)) {
+			double nearest = Math.rint(value);
+			if (Math.abs(value - nearest) <= Math.min(0.25D, 4.0D * Math.ulp(value)))
+				return (long) nearest;
+		}
+		return (long) value;
 
 	}
 	public double actualCost(long start, long end) {

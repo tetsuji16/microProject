@@ -105,7 +105,11 @@ public class MPXConverter {
 	private static final Logger logger = Logger.getLogger(MPXConverter.class.getName());
 
 	public static int nameFieldWidth = Configuration.getFieldFromId("Field.name").getTextWidth();
-	private static final ThreadLocal<ExportIdAllocator> EXPORT_IDS = new ThreadLocal<ExportIdAllocator>();
+	// IDs and calendar mappings belong to the same export operation. Nested exports
+	// restore the caller's frame; the outermost finally removes the thread-local.
+	private record ExportContext(ExportIdAllocator ids, ImportedCalendarService calendars,
+	                             ExportContext parent) {}
+	private static final ThreadLocal<ExportContext> EXPORT_CONTEXT = new ThreadLocal<>();
 
 	public static void beginExport(com.microproject.model.task.Project project) {
 		ExportIdAllocator allocator = new ExportIdAllocator();
@@ -115,20 +119,37 @@ public class MPXConverter {
 				allocator.get(IdNamespace.TASK, task.getUniqueId());
 			}
 		}
-		EXPORT_IDS.set(allocator);
+		ExportContext previous = EXPORT_CONTEXT.get();
+		// The fallback IDs of direct standalone converter calls have no active
+		// export and must not become a parent of a real serialization.
+		ExportContext parent = previous != null && previous.calendars() != null ? previous : null;
+		EXPORT_CONTEXT.set(new ExportContext(allocator, new ImportedCalendarService(), parent));
+	}
+
+	static void registerExportedCalendar(ProjectCalendar converted, WorkingCalendar source) {
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context == null || context.calendars() == null) throw new IllegalStateException("No active export");
+		context.calendars().addExportedCalendar(converted, source);
+	}
+
+	static ProjectCalendar findExportedCalendar(WorkCalendar source) {
+		ExportContext context = EXPORT_CONTEXT.get();
+		return context == null || context.calendars() == null ? null : context.calendars().findExportedCalendar(source);
 	}
 
 	public static void endExport() {
-		EXPORT_IDS.remove();
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context == null || context.parent() == null) EXPORT_CONTEXT.remove();
+		else EXPORT_CONTEXT.set(context.parent());
 	}
 
 	private static int exportId(IdNamespace namespace, long sourceId) {
-		ExportIdAllocator allocator = EXPORT_IDS.get();
-		if (allocator == null) {
-			allocator = new ExportIdAllocator();
-			EXPORT_IDS.set(allocator);
+		ExportContext context = EXPORT_CONTEXT.get();
+		if (context == null) {
+			context = new ExportContext(new ExportIdAllocator(), null, null);
+			EXPORT_CONTEXT.set(context);
 		}
-		return allocator.get(namespace, sourceId);
+		return context.ids().get(namespace, sourceId);
 	}
 
 	/** Returns the exact MSPDI UID assigned to a resource during the active export. */
@@ -390,7 +411,7 @@ public class MPXConverter {
 
 		WorkingCalendar sourceCalendar = (WorkingCalendar)sourceResource.getWorkCalendar();
 		if (sourceCalendar != null) { // there should be a calendar, except for the unassigned instance
-			ProjectCalendar mpxCalendar = ImportedCalendarService.getInstance().findExportedCalendar(sourceCalendar);
+			ProjectCalendar mpxCalendar = findExportedCalendar(sourceCalendar);
 			if (mpxCalendar == null) {
 				try {
 					mpxCalendar = mpxResource.addCalendar();
@@ -839,7 +860,7 @@ private static int autoId = 0;
 		WorkCalendar cal = sourceTask.getWorkCalendar();
 
 		if (cal != null)
-			mpxTask.setCalendar(ImportedCalendarService.getInstance().findExportedCalendar(cal));
+			mpxTask.setCalendar(findExportedCalendar(cal));
 		if (sourceTask instanceof SubProj subproject) {
 			mpxTask.set(org.mpxj.TaskField.EXTERNAL_PROJECT, Boolean.TRUE);
 			mpxTask.setSubprojectFile(sourceTask.getSubprojectFile());
