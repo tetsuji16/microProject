@@ -30,9 +30,14 @@ public final class ReportPrintable implements Printable, Pageable {
 	private final ReportModel model;
 	private final ReportLayout layout;
 	private final PageFormat pageFormat;
+	private final boolean bandedRows;
+	private static final Color ROW_BAND = new Color(0xE7, 0xF3, 0xF1);
 
-	public ReportPrintable(ReportModel model) {
+	public ReportPrintable(ReportModel model) { this(model, false); }
+
+	public ReportPrintable(ReportModel model, boolean bandedRows) {
 		this.model = model;
+		this.bandedRows = bandedRows && !model.labelValueSheet();
 		this.layout = new ReportLayout(model);
 		PageFormat format = new PageFormat();
 		format.setOrientation(model.portrait() ? PageFormat.PORTRAIT : PageFormat.LANDSCAPE);
@@ -59,8 +64,7 @@ public final class ReportPrintable implements Printable, Pageable {
 			if (pageIndex < 0 || pageIndex >= getNumberOfPages()) return NO_SUCH_PAGE;
 		Graphics2D g = (Graphics2D) graphics.create();
 		try {
-			g.translate(format.getImageableX(), format.getImageableY());
-			g.scale(format.getImageableWidth() / layout.pageWidth(model), format.getImageableHeight() / layout.pageHeight(model));
+			g.transform(contentTransform(format));
 			g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 			g.setColor(Color.BLACK);
 			ReportLayout.Page page = layout.page(pageIndex);
@@ -139,8 +143,7 @@ public final class ReportPrintable implements Printable, Pageable {
 			List<Object> row = model.rows().get(rowIndex);
 			Object groupKey = model.groupValue(rowIndex);
 			boolean summary = model.summaryRow(rowIndex);
-			if (!summary && model.groupColumn() >= 0
-					&& (rowIndex == page.firstRow() || !java.util.Objects.equals(model.groupValue(rowIndex - 1), groupKey))) {
+			if (startsGroup(page, rowIndex)) {
 				y += 3;
 				g.setColor(new Color(0x99, 0x99, 0x99));
 				g.fillRect(20, y, (int) ReportLayout.contentWidth(model), 18);
@@ -157,6 +160,11 @@ public final class ReportPrintable implements Printable, Pageable {
 				g.setColor(new Color(0x66, 0x66, 0x66));
 				g.drawLine(20, y, 20 + (int) ReportLayout.contentWidth(model), y);
 				g.setFont(HEADER);
+				g.setColor(Color.BLACK);
+			}
+			if (bandedRows && !summary && rowIndex % 2 == 1) {
+				g.setColor(ROW_BAND);
+				g.fillRect(20, y, (int) ReportLayout.contentWidth(model), visibleRowHeight(page, segment, rowIndex));
 				g.setColor(Color.BLACK);
 			}
 			double x = 20;
@@ -215,6 +223,45 @@ public final class ReportPrintable implements Printable, Pageable {
 		for (int i = Math.max(0, from); i < Math.min(lines.size(), to); i++)
 			drawClipped(g, lines.get(i), x, baseline + (i - from) * 12, width, fm);
 	}
+
+	/** Exact logical transform used by print; the interactive preview uses this same geometry. */
+	private java.awt.geom.AffineTransform contentTransform(PageFormat format) {
+		var transform = java.awt.geom.AffineTransform.getTranslateInstance(format.getImageableX(), format.getImageableY());
+		transform.scale(format.getImageableWidth() / layout.pageWidth(model), format.getImageableHeight() / layout.pageHeight(model));
+		return transform;
+	}
+
+	private boolean startsGroup(ReportLayout.Page page, int row) {
+		return !model.summaryRow(row) && model.groupColumn() >= 0
+			&& (row == page.firstRow() || !java.util.Objects.equals(model.groupValue(row - 1), model.groupValue(row)));
+	}
+
+	private int visibleRowHeight(ReportLayout.Page page, ReportLayout.Segment segment, int row) {
+		return page.hasRowFragment() ? Math.max(15, (page.endRowLine() - page.firstRowLine()) * 12 + 3)
+			: (int) ReportLayout.tableRowHeight(model, segment, row);
+	}
+
+	/** Bounds of the actual printed table on a page, in physical page coordinates, excluding title and footer. */
+	public java.awt.geom.Rectangle2D tableBounds(int pageIndex) {
+		if (model.labelValueSheet() || model.columns().isEmpty()) return new java.awt.geom.Rectangle2D.Double();
+		var page = layout.page(pageIndex);
+		var segment = layout.segment(page.segmentIndex());
+		int bottom = 102;
+		if (page.firstRow() < page.endRow()) {
+			bottom = 117;
+			for (int row = page.firstRow(); row < page.endRow(); row++) {
+				if (startsGroup(page, row)) bottom += 24;
+				if (model.summaryRow(row)) bottom += 2;
+				bottom += visibleRowHeight(page, segment, row);
+			}
+		}
+		if (model.totalRow() && page.endRow() == model.rows().size()) bottom += 19;
+		double height = Math.min(bottom, layout.pageHeight(model) - 58) - 82;
+		var logical = new java.awt.geom.Rectangle2D.Double(20, 82, ReportLayout.contentWidth(model), Math.max(0, height));
+		return contentTransform(getPageFormat(pageIndex)).createTransformedShape(logical).getBounds2D();
+	}
+
+	public boolean bandedRows() { return bandedRows; }
 
 	public ReportLayout layout() { return layout; }
 	public ReportModel model() { return model; }

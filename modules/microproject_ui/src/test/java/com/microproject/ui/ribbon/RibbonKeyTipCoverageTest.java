@@ -58,7 +58,7 @@ class RibbonKeyTipCoverageTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"TaskRibbonTask", "ResourceRibbonTask", "ReportRibbonTask", "ProjectRibbonTask",
-        "ViewRibbonTask", "HelpRibbonTask", "FormatRibbonTask"})
+        "ViewRibbonTask", "HelpRibbonTask", "FormatRibbonTask", "ReportTableDesignRibbonTask"})
     void tabCommandsHaveKeyTipsNoDuplicates(String tabId) {
         SwingRibbonModel.RibbonTab tab = findTab(buildModel(), tabId);
         assertNotNull(tab, tabId + " must exist");

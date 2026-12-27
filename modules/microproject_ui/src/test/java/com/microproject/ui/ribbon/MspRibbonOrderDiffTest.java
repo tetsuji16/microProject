@@ -120,8 +120,6 @@ class MspRibbonOrderDiffTest {
 			AGILE),
 		Map.entry("TabReportToolsDesign",
 			"no interactive report designer exists (report preview is static); phase 3, #1166"),
-		Map.entry("TabTableToolsDesign",
-			"no interactive report designer table design exists; phase 3, #1166"),
 		Map.entry("TabTableToolsLayout",
 			"no interactive report designer table layout exists; phase 3, #1166"),
 		Map.entry("TabChartToolsDesignNew",
@@ -157,7 +155,8 @@ class MspRibbonOrderDiffTest {
 		Map.entry("TimelineFormatRibbonTask", "TabTimelineViewFormat"),
 		Map.entry("TeamPlannerFormatRibbonTask", "TabTeamPlannerFormat"),
 		Map.entry("ResourceGraphFormatRibbonTask", "TabResourceGraphFormat"),
-		Map.entry("TaskFormFormatRibbonTask", "TabTaskFormViewFormat"));
+		Map.entry("TaskFormFormatRibbonTask", "TabTaskFormViewFormat"),
+		Map.entry("ReportTableDesignRibbonTask", "TabTableToolsDesign"));
 
 	/** Our band ("tab/band") -> the Microsoft group of the same tab it implements. */
 	private static final Map<String, String> BAND_GROUPS = Map.ofEntries(
@@ -226,7 +225,8 @@ class MspRibbonOrderDiffTest {
 		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphFormatRibbonBand", "GroupResourceGraphFormat"),
 		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphNavigateRibbonBand", "GroupResourceGraphNavigate"),
 		Map.entry("ResourceGraphFormatRibbonTask/ResourceGraphDataRibbonBand", "GroupResourceGraphData"),
-		Map.entry("TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand", "GroupTaskFormViewType"));
+		Map.entry("TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand", "GroupTaskFormViewType"),
+		Map.entry("ReportTableDesignRibbonTask/ReportTableStyleOptionsRibbonBand", "GroupTableStyleOptionsPowerPoint"));
 
 	/**
 	 * Bands with no group of their own on that Microsoft tab. They stay, are placed after every
@@ -256,6 +256,10 @@ class MspRibbonOrderDiffTest {
 	/** Microsoft groups of the compared tabs that we have no band for ("tab/group"), with the reason. */
 	private static final Map<String, String> MISSING_GROUPS = Map.ofEntries(
 			Map.entry("TabTaskFormViewFormat/GroupTaskFormViewDetails", "task form detail grid modes are not implemented; #1180"),
+
+			Map.entry("TabTableToolsDesign/GroupTableStylesPowerPoint", "custom table styles, fills and effects are not implemented; #942"),
+			Map.entry("TabTableToolsDesign/GroupTextStylesTable", "text style effects are not implemented; #942"),
+			Map.entry("TabTableToolsDesign/GroupTableOptionsShowHide", "field-list/data pane authoring remains unresolved; #942"),
 			Map.entry("TabReportOverview/GroupCompareProject", "Compare Projects; " + PHASE_1B),
 			Map.entry("TabReportOverview/GroupVisualReports",
 				"desktop Visual Reports and local Excel/Visio integration remain unverified"),
@@ -281,6 +285,12 @@ class MspRibbonOrderDiffTest {
 	 */
 	private static final Map<String, String> MISSING_CONTROLS = Map.ofEntries(
 		Map.entry("TabTaskFormViewFormat/TaskNameForm", "Task Name Form is not implemented; #1180"),
+
+		Map.entry("TabTableToolsDesign/TableStyleFirstRowPowerPoint", "header style toggle is not implemented; #942"),
+		Map.entry("TabTableToolsDesign/TableStyleTotalRowPowerPoint", "total row style toggle is not implemented; #942"),
+		Map.entry("TabTableToolsDesign/TableStyleFirstColumnPowerPoint", "first column style toggle is not implemented; #942"),
+		Map.entry("TabTableToolsDesign/TableStyleLastColumnPowerPoint", "last column style toggle is not implemented; #942"),
+		Map.entry("TabTableToolsDesign/TableStyleBandedColumnsPowerPoint", "column banding is not implemented; #942"),
 		Map.entry("TabNetworkDiagramFormat/ProjectSummaryTaskShow", NO_PROJECT_SUMMARY),
 		Map.entry("TabCalendarFormat/ProjectSummaryTaskShow", NO_PROJECT_SUMMARY),
 		Map.entry("TabResourceGraphFormat/GraphLabel",
