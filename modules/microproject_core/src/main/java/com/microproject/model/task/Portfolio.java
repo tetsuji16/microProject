@@ -265,7 +265,8 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	private boolean replaceProjectCoordinated(Project previous, Project replacement, boolean publishUpdate) {
 		if (previous == null || replacement == null)
 			return false;
-		Node node = nodeModel.search(previous, comparator);
+		// Not by name: two linked files can hold projects of one name, and only this one is replaced.
+		Node node = nodeModel.search(previous, com.microproject.node.model.DefaultNodeModel.getImplComparatorInstance());
 		if (node == null)
 			return false;
 		com.microproject.transaction.ProjectMutationState.Checkpoint mutationCheckpoint =
