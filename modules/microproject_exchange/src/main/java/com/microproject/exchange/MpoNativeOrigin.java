@@ -206,7 +206,10 @@ final class MpoNativeOrigin {
 		// A new resource pool has a model-only pool flag: its archive can report an empty
 		// standalone projection. Never equate that scope change with any actual link.
 		boolean linkedScope = local == null || remote == null;
-		if (linkedScope && (hasLinks(local) || hasLinks(remote))) return false;
+		// A document that lost its last subproject or its shared pool still finds its own linked file here,
+		// whose links were never compared. Its placeholders came from that file (#3530).
+		boolean leftLinkedScope = remote == null && MpoExternalPredecessors.openedFromLinkedFile(project);
+		if (linkedScope && (hasLinks(local) && !leftLinkedScope || hasLinks(remote))) return false;
 		var state = project.findTransientDocumentState(MpoNativeOrigin.class);
 		var verified = OpenProjectFileIdentity.capture(file.toString());
 		if (state == null || verified == null) return linkedScope;
