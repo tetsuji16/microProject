@@ -120,15 +120,16 @@ final class MpoTaskSchedulesJson {
 		return calendar;
 	}
 
-	/** Start and finish saved for one task, or null. {@link #restoreTaskSchedules} validates the entry itself. */
-	static long[] savedDates(byte[] bytes, long taskUid) throws IOException {
-		if (bytes == null) return null;
+	/** Start and finish saved for each task UID. {@link #restoreTaskSchedules} validates the entry itself. */
+	static Map<Long, long[]> savedDates(byte[] bytes) throws IOException {
+		var dates = new HashMap<Long, long[]>();
+		if (bytes == null) return dates;
 		for (JsonNode task : MpoFileImporter.readTree(bytes).path("tasks")) {
-			if (!task.path("taskUid").canConvertToLong() || task.path("taskUid").longValue() != taskUid) continue;
 			long start = task.path("start").longValue(0L), finish = task.path("finish").longValue(0L);
-			return start > 0L && finish >= start ? new long[] { start, finish } : null;
+			if (task.path("taskUid").canConvertToLong() && start > 0L && finish >= start)
+				dates.put(task.path("taskUid").longValue(), new long[] { start, finish });
 		}
-		return null;
+		return dates;
 	}
 
 	static void restoreTaskSchedules(Project project, byte[] bytes) throws IOException {

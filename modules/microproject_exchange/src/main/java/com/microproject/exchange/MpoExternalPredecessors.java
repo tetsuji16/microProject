@@ -235,9 +235,13 @@ public final class MpoExternalPredecessors {
 		} catch (IOException invalid) {
 			throw unreadableDates(invalid);
 		}
+		Map<Long, long[]> scheduled = null;
 		for (var entry : state.references.entrySet()) {
 			long[] saved = dates.get(referenceKey(entry.getValue().file(), entry.getValue().row()));
-			if (saved == null) saved = MpoTaskSchedulesJson.savedDates(taskSchedules, entry.getValue().uid());
+			if (saved == null) {
+				if (scheduled == null) scheduled = MpoTaskSchedulesJson.savedDates(taskSchedules);
+				saved = scheduled.get(entry.getValue().uid());
+			}
 			if (saved == null) state.undated.add(entry.getKey());
 			if (saved == null || !(entry.getKey() instanceof NormalTask placeholder)) continue;
 			placeholder.setRawDuration(placeholder.getEffectiveWorkCalendar().compare(saved[1], saved[0], false));
