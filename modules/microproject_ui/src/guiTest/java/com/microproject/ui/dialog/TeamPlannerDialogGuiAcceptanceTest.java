@@ -470,6 +470,50 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		}), "wheel input must scroll both viewports to the same nonzero position in the shared model");
 	}
 
+	/** #3636: the visible list follows ordinary assignment mutations, without re-opening or refreshing the view manually. */
+	@Test
+	void ordinaryUnassignedTaskMovesInAndOutOfTheLiveSideList() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		Project project = newProject("unassigned-list-live");
+		ResourceImpl resource = resource(project, "Engineer");
+		NormalTask task = task(project, "Ordinary task");
+		assertEquals(1, task.getAssignments().size());
+		assertTrue(((Assignment) task.getAssignments().get(0)).isDefault());
+		TeamPlannerDialogBox dialog = openFocusedPlanner(project);
+		var canvas = findCanvas(dialog);
+		assertNotNull(canvas);
+		SwingUtilities.invokeAndWait(() -> {
+			dialog.getSettings().setShowUnassigned(true);
+			dialog.settingsChanged();
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+			"normal default assignment was not visible in the lane and unassigned list");
+
+		var assigned = onEdt(() -> AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L, this));
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			!visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == resource)),
+			"the live list retained a task after the resource assignment");
+
+		SwingUtilities.invokeAndWait(() -> AssignmentService.getInstance().remove(assigned, this, false));
+		GuiAcceptanceSupport.await(() -> onEdt(() ->
+			visibleListHasTask(dialog, task.getName()) && canvas.names().keySet().stream().anyMatch(slot ->
+				slot.task() == task && slot.resource() == ResourceImpl.getUnassignedInstance())),
+			"removing the last assignment did not return the task to both unassigned surfaces");
+	}
+
+	private static boolean visibleListHasTask(Component component, String text) {
+		if (component instanceof javax.swing.JList<?> list && list.isShowing())
+			for (int index = 0; index < list.getModel().getSize(); index++)
+				if (text.equals(list.getModel().getElementAt(index))) return true;
+		if (component instanceof java.awt.Container container)
+			for (Component child : container.getComponents())
+				if (visibleListHasTask(child, text)) return true;
+		return false;
+	}
+
 	private static JScrollPane findScrollPane(Component component) {
 		return findScrollPane(component, TeamPlannerDialogBox.TeamPlannerCanvas.class);
 	}
