@@ -286,6 +286,45 @@ class CustomReportDialogBoxCsvTest {
 		assertFalse(CustomReportDialogBox.matchesName(beta, "Alpha"));
 	}
 
+	@Test
+	void namedTableUsesExactlyTheSavedBuilderProjectionWithoutRewritingPresets() {
+		Project project = newProject();
+		task(project, "Alpha");
+		task(project, "Beta");
+		Map<String, String> alpha = Map.of("template", "table", "columns", "Field.name,Field.duration",
+			"filterId", "all", "groupId", "none", "sort", "Field.name", "nameContains", "Alpha");
+		Map<String, String> beta = Map.of("columns", "Field.name", "filter", "すべてのタスク",
+			"group", "なし", "nameContains", "Beta");
+		project.putCustomReportPreset("Alpha report", CustomReportProjection.encodePreset(alpha));
+		project.putCustomReportPreset("Beta report", CustomReportProjection.encodePreset(beta));
+		project.putCustomReportPreset("Hidden chart", CustomReportProjection.encodePreset(Map.of(
+			"template", "chart", "columns", "Field.name", "filterId", "all", "groupId", "none")));
+		project.putCustomReportPreset("Unknown field", CustomReportProjection.encodePreset(Map.of(
+			"template", "table", "columns", "Field.missing", "filterId", "all", "groupId", "none")));
+		project.putCustomReportPreset("Unknown filter", CustomReportProjection.encodePreset(Map.of(
+			"template", "table", "columns", "Field.name", "filterId", "future", "groupId", "none")));
+		project.markSaved();
+		var before = project.snapshotCustomReportPresets();
+
+		assertEquals(List.of("Alpha report", "Beta report"), CustomReportProjection.namedTables(project)
+			.stream().map(CustomReportProjection.NamedTable::name).toList());
+		var a = CustomReportProjection.namedTable(project, new CustomReportProjection.NamedTable("Alpha report"), "Project 01");
+		var b = CustomReportProjection.namedTable(project, new CustomReportProjection.NamedTable("Beta report"), project.getName());
+		assertEquals(List.of("Field.name", "Field.duration"), a.columns().stream().map(Field::getId).toList());
+		assertEquals("Alpha report", a.title());
+		assertEquals("Project 01", a.projectName(), "the caller owns workspace display metadata");
+		assertEquals(project.getName(), b.projectName());
+		assertEquals(List.of("Alpha"), a.rows().stream().map(row -> row.getFirst()).toList());
+		assertEquals(List.of(List.of("Beta")), b.rows());
+		var builder = CustomReportProjection.generate(project, "builder", project.getName(), a.columns(), ReportPresetChoices.Filter.ALL,
+			ReportPresetChoices.Group.NONE, a.columns().getFirst(), false, "Alpha", false, 0, 0, 0);
+		assertEquals(builder.result().model().rows(), a.rows());
+		assertEquals(project.getName(), builder.result().model().projectName(), "builder retains its own display-name behavior");
+		assertNull(CustomReportProjection.namedTable(project, new CustomReportProjection.NamedTable("Unknown field"), project.getName()));
+		assertEquals(before, project.snapshotCustomReportPresets());
+		assertFalse(project.needsSaving(), "viewing named reports must not dirty the project");
+	}
+
 	private Project newProject() {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool("report-test", undo), undo);
