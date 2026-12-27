@@ -40,7 +40,6 @@ import java.util.Set;
 import java.util.ListIterator;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1438,13 +1437,8 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	boolean supportsTaskForm() {
-		return supportsTaskForm(activeTopView);
-	}
-
-	/** Whether a Task Form can stay open below {@code top}. */
-	boolean supportsTaskForm(BaseView top) {
-		CommonSpreadSheet sheet = top == null ? null : top.getSpreadSheet();
-		return top != null && top.showsTasks() && sheet != null
+		SpreadSheet sheet = getTopSpreadSheet();
+		return activeTopView != null && activeTopView.showsTasks() && sheet != null
 			&& com.microproject.view.configuration.SpreadSheetCategories.taskSpreadsheetCategory
 				.equals(sheet.getSpreadSheetCategory());
 	}
@@ -1642,9 +1636,8 @@ public class DocumentFrame extends NamedFrame implements
 		}
 	}
 
-	/** @return false when the user keeps the unconfirmed draft of the open Task Form, which then stays open */
-	public boolean deactivateBottomView() {
-		return viewHost.deactivateBottomView();
+	public void deactivateBottomView() {
+		viewHost.deactivateBottomView();
 	}
 
 	/** The view whose contextual ribbon tab applies: the active Timeline or lower pane, else the top view. */
@@ -2401,7 +2394,6 @@ public class DocumentFrame extends NamedFrame implements
 				chartSelections.put(chartView, chartView.snapshotSelection());
 		}
 		if (!finishInformationEdit()) return;
-		if (!Objects.equals(ws.bottomViewName, lastBottomButton) && !viewHost.mayHideBottomView()) return;
 		boolean reopenInformation = informationPane != null && informationPane.open();
 		if (reopenInformation) informationPane.detach(taskInspectorSplit);
 		workspace = ws;
