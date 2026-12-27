@@ -82,6 +82,102 @@ class ResourceSheetRowPopupGuiAcceptanceTest {
 		Alert.setPresenter(null);
 	}
 
+	/** #3368: Ctrl+Z after renaming in the Resource Sheet takes back the initials the rename filled in. */
+	@Test
+	void physicalUndoOfARenameTakesBackTheFilledInitials() throws Exception {
+		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
+				"A desktop session is required for Robot acceptance coverage.");
+		previousClientSide = Environment.isClientSide();
+		Environment.setClientSide(true);
+		Alert.setPresenter(new SwingAlertPresenter());
+		confirmDeletes = GeneralOption.getInstance().isConfirmDeletes();
+
+		DataFactoryUndoController undo = new DataFactoryUndoController();
+		ResourcePool pool = ResourcePool.createRourcePool("resource-sheet-rename", undo);
+		pool.setLocal(true);
+		Project project = Project.createProject(pool, undo);
+		project.initialize(false, false);
+		pool.addProject(project);
+		project.setName("Resource sheet rename");
+		Resource alpha = pool.createScriptedResource();
+		alpha.setName("Old");
+		((com.microproject.model.resource.ResourceImpl) alpha).setInitials("");
+
+		GraphicManager[] manager = new GraphicManager[1];
+		SwingUtilities.invokeAndWait(() -> {
+			frame = new MainRibbonFrame("resource-sheet-rename", null);
+			manager[0] = new GraphicManager(frame);
+			frame.setGraphicManager(manager[0]);
+			manager[0].initView();
+			manager[0].addProjectFrame(project);
+			frame.setSize(1280, 760);
+			frame.setLocationByPlatform(true);
+			frame.setVisible(true);
+		});
+		SwingUtilities.invokeAndWait(() -> manager[0].getCurrentFrame().activateResourceView());
+		DocumentFrame documentFrame = manager[0].getCurrentFrame();
+		ResourceView resourceView = documentFrame.getResourceView();
+		GuiAcceptanceSupport.await(() -> documentFrame.getActiveTopView() == resourceView,
+				"Resource Sheet did not become active");
+
+		GuiRobot robot = new GuiRobot();
+		robot.setAutoDelay(45);
+		// ResourceView presents a one-time product notice for ordinary projects.
+		if (Arrays.stream(Window.getWindows()).anyMatch(candidate -> candidate instanceof Dialog && candidate.isShowing())) {
+			robot.keyPress(KeyEvent.VK_ENTER);
+			robot.keyRelease(KeyEvent.VK_ENTER);
+			GuiAcceptanceSupport.await(() -> Arrays.stream(Window.getWindows())
+					.noneMatch(candidate -> candidate instanceof Dialog && candidate.isShowing()),
+					"the expected Resource Sheet notice did not close");
+		}
+
+		SpreadSheet sheet = resourceView.getSpreadSheet();
+		GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "Resource Sheet painted");
+		int row = rowForResource(sheet, "Old");
+		int[] column = new int[1];
+		Rectangle[] cell = new Rectangle[1];
+		SwingUtilities.invokeAndWait(() -> {
+			var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+			column[0] = sheet.convertColumnIndexToView(model.getModelColumnForField(
+					com.microproject.configuration.Configuration.getFieldFromId("Field.name")));
+			cell[0] = sheet.getCellRect(row, column[0], true);
+		});
+		click(robot, sheet, cell[0], InputEvent.BUTTON1_DOWN_MASK);
+		press(robot, KeyEvent.VK_F2);
+		GuiAcceptanceSupport.await(() -> sheet.isEditing(), "F2 did not open the name editor");
+		chord(robot, KeyEvent.VK_A);
+		for (int code : new int[] { KeyEvent.VK_Z, KeyEvent.VK_E, KeyEvent.VK_T, KeyEvent.VK_A })
+			press(robot, code);
+		press(robot, KeyEvent.VK_ENTER);
+		GuiAcceptanceSupport.await(() -> "zeta".equalsIgnoreCase(alpha.getName()), "the rename was not committed");
+		String renamed = alpha.getName();
+		String initials = alpha.getInitials();
+		assertEquals(renamed.substring(0, 1), initials, "the rename fills blank initials");
+
+		chord(robot, KeyEvent.VK_Z);
+		GuiAcceptanceSupport.await(() -> "Old".equals(alpha.getName()), "Ctrl+Z did not restore the name");
+		assertEquals("", alpha.getInitials());
+		assertEquals("Old", alpha.getWorkCalendar().getName());
+		chord(robot, KeyEvent.VK_Y);
+		GuiAcceptanceSupport.await(() -> renamed.equals(alpha.getName()), "Ctrl+Y did not repeat the rename");
+		assertEquals(initials, alpha.getInitials());
+	}
+
+	private static void press(GuiRobot robot, int code) {
+		robot.keyPress(code);
+		robot.keyRelease(code);
+		robot.waitForIdle();
+	}
+
+	private static void chord(GuiRobot robot, int code) {
+		robot.keyPress(KeyEvent.VK_CONTROL);
+		try {
+			press(robot, code);
+		} finally {
+			robot.keyRelease(KeyEvent.VK_CONTROL);
+		}
+	}
+
 	@Test
 	@GuiJourney(GuiJourney.InputMechanism.CONTEXT_MENU)
 	void physicalRightClickOnAResourceRowDeletesIt() throws Exception {

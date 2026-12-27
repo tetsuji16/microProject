@@ -992,7 +992,21 @@ public class DefaultNodeModel implements NodeModel {
 				com.microproject.model.task.TaskProgressHistory.change(before, after), tasks);
 			return;
 		}
+		if (isUndo(actionType) && getUndoableEditSupport() != null && !FieldContext.isParseOnly(context)
+				&& ScheduleEdit.needsTaskSnapshot(field.getId())
+				&& node != null && node.getImpl() instanceof NormalTask task
+				&& task.getProject() != null && task.getProject().getTasks().contains(task)) {
+			Project project = task.getProject();
+			var entry = ScheduleEdit.beginTaskEntry(project, java.util.List.of(task));
+			field.setValue(node, this, eventSource, value, context);
+			entry.post(project, eventSource);
+			return;
+		}
 		Object oldValue=field.getValue(node,this,context);
+		// A rename fills blank initials without an edit of its own (#3368).
+		ResourceImpl renamed = isUndo(actionType) && "Field.name".equals(field.getId())
+			&& node.getImpl() instanceof ResourceImpl resource ? resource : null;
+		String initialsBefore = renamed == null ? null : renamed.getInitials();
 		var legacyRateRepair = isUndo(actionType) && !FieldContext.isParseOnly(context)
 			? CostRate.captureLegacyRepair(node.getImpl(), field.getId()) : null;
 
@@ -1003,6 +1017,12 @@ public class DefaultNodeModel implements NodeModel {
 			field.setValue(node, this,eventSource, value, context);
 
 		// Field notifications are handled by the field implementation.
+
+		// Recorded before the name, so Undo renames first and then takes the initials back.
+		if (renamed != null && (initialsBefore == null || initialsBefore.isEmpty())
+				&& !java.util.Objects.equals(initialsBefore, renamed.getInitials()))
+			postEdit(ModelFieldEdit.create(this, com.microproject.configuration.Configuration.getFieldFromId("Field.initials"),
+				node, eventSource, renamed.getInitials(), initialsBefore, context, null));
 
 		//Undo
 		if (isUndo(actionType)) {

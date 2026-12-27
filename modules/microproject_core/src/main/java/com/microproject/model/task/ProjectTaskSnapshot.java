@@ -6,6 +6,7 @@ package com.microproject.model.task;
 
 import java.util.IdentityHashMap;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 import com.microproject.schedule.ScheduleEvent;
@@ -19,10 +20,14 @@ public final class ProjectTaskSnapshot {
 	private final Runnable schedulingRollback;
 
 	private ProjectTaskSnapshot(Project project, Runnable schedulingRollback) {
+		this(project, schedulingRollback, project.getTaskList());
+	}
+
+	private ProjectTaskSnapshot(Project project, Runnable schedulingRollback, Iterable<? extends Task> targets) {
 		this.schedulingRollback = schedulingRollback;
 		this.project = project;
 		Map<Task, TaskState> result = new IdentityHashMap<>();
-		for (Task task : project.getTaskList()) {
+		for (Task task : targets) {
 			Double override = task instanceof NormalTask normal
 				? normal.getImportedPercentCompleteOverride() : null;
 			result.put(task, new TaskState(task.backupDetail(), override, task.isInactiveTask(), task.isDirty(),
@@ -44,6 +49,23 @@ public final class ProjectTaskSnapshot {
 		if (!(project.getSchedulingAlgorithm() instanceof com.microproject.schedule.criticalpath.CriticalPath scheduler))
 			return capture(project);
 		return new ProjectTaskSnapshot(project, scheduler.captureSchedulingRollback());
+	}
+
+	/**
+	 * Captures only the given tasks, for an entry in one row (#3357): a whole-project snapshot costs megabytes in a
+	 * large plan. {@link #restore} recalculates the other tasks from the restored ones; never restore it exactly.
+	 */
+	public static ProjectTaskSnapshot captureTasks(Project project, java.util.Collection<? extends Task> targets) {
+		java.util.Objects.requireNonNull(project, "project");
+		// A summary entry reaches its subtasks.
+		if (targets.stream().anyMatch(Task::isWbsParent)) return capture(project);
+		return new ProjectTaskSnapshot(project, null, List.copyOf(targets));
+	}
+
+	/** The present state of the same tasks as this snapshot. */
+	public ProjectTaskSnapshot captureAgain() {
+		if (schedulingRollback != null) return captureWithScheduling(project);
+		return new ProjectTaskSnapshot(project, null, tasks.keySet());
 	}
 
 	public boolean includesSchedulingState() { return schedulingRollback != null; }
