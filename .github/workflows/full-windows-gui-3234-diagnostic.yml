@@ -1,0 +1,54 @@
+name: Final full Windows GUI diagnostic 3234
+
+# Temporary same-repository diagnostic; invokes the existing stable release GUI gate
+# without a release, packaging, publish, or a second copy of its test selectors.
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  provenance:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'test/3234-full-gui-final-3683' && contains(github.event.pull_request.body, '<!-- windows-full-gui:3234-final -->') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Require the exact staged source and identical merge tree
+        shell: bash
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          FIXED_SOURCE_HEAD: b11fc16c3b80b6857330148531c2b3459b8404ad
+          FIXED_SOURCE_TREE: 69d843272502239beec23632f570c0574c9045cc
+          CALLER_PATH: .github/workflows/full-windows-gui-3234-diagnostic.yml
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          # The staged source can have squash-equivalent history; do not accept
+          # extra source changes merely because they merge without conflicts.
+          test "$(git rev-list --parents -n 1 "$EXPECTED_HEAD")" = "$EXPECTED_HEAD $FIXED_SOURCE_HEAD"
+          test "$(git rev-parse "$FIXED_SOURCE_HEAD^{tree}")" = "$FIXED_SOURCE_TREE"
+          test "$(git diff --name-status "$FIXED_SOURCE_HEAD" "$EXPECTED_HEAD")" = "$(printf 'A\t%s' "$CALLER_PATH")"
+          candidate_tree="$(git rev-parse 'HEAD^2^{tree}')"
+          merge_tree="$(git rev-parse 'HEAD^{tree}')"
+          printf 'PR head=%s\nPR base=%s\nMerge SHA=%s\nCandidate tree=%s\nMerge tree=%s\n' "$EXPECTED_HEAD" "$EXPECTED_BASE" "$GITHUB_SHA" "$candidate_tree" "$merge_tree" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'Fixed source=%s\nFixed source tree=%s\n' "$FIXED_SOURCE_HEAD" "$FIXED_SOURCE_TREE" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$candidate_tree" = "$merge_tree"
+
+  full-gate:
+    needs: provenance
+    if: ${{ needs.provenance.result == 'success' }}
+    uses: ./.github/workflows/windows-gui-gate.yml
+    with:
+      suite: full
+      stable_release_gate: true
