@@ -524,6 +524,66 @@ class SaveThenCloseCollaborationTest {
 		}
 	}
 
+	/** Temporary: what an ordinary save of a master writes into an opened child with a name of its own. */
+	@Test
+	void observeOpenedChildSaves() throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		var previousFactory = ProjectFactory.getInstance();
+		List<String> seen = new ArrayList<>();
+		try {
+			Path childFile = null;
+			for (int round = 1; round <= 3; round++) {
+				var factory = ProjectFactory.createInstance();
+				singleton.set(null, factory);
+				Project child;
+				if (round == 1) {
+					child = openedChild(factory, "single", "Child", 42310L);
+					childFile = Path.of(child.getFileName());
+					seen.add("before " + describe(childFile));
+				} else {
+					child = new ProjectMergeService().loadExternalProjectResult(childFile.toString()).getProject();
+					child.setLocal(true);
+					child.setUniqueId(42310L);
+					child.setFileName(childFile.toString());
+					child.setOpenedFileIdentity(com.microproject.util.OpenProjectFileIdentity.capture(childFile.toString()));
+					factory.addProject(child, false, false);
+				}
+				Project master = namedLocalProject("Master");
+				Path masterFile = folder.resolve("master" + round + ".mpo");
+				master.setFileName(masterFile.toString());
+				factory.addProject(master, false, false);
+				attach(factory, master, child);
+				save(master, masterFile);
+				var options = new SaveOptions();
+				options.setLocal(true);
+				LocalSession.configureUserSaveTarget(options, masterFile.toString());
+				for (int again = 1; again <= 2; again++) {
+					Job job = factory.getSaveProjectJob(master, (SaveOptions) options.clone());
+					CountDownLatch completed = new CountDownLatch(1);
+					job.addCompletionRunnable(completed::countDown);
+					SessionFactory.getInstance().getLocalSession().schedule(job);
+					assertTrue(completed.await(30, TimeUnit.SECONDS));
+					EventQueue.invokeAndWait(() -> { });
+					seen.add("round " + round + " save " + again + " " + describe(childFile) + " failure=" + job.getFailureException());
+				}
+			}
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+		throw new AssertionError("[OBSERVE] " + String.join(" ;; ", seen));
+	}
+
+	private static String describe(Path file) throws Exception {
+		var opened = new ProjectMergeService().loadExternalProjectResult(file.toString());
+		if (!opened.isSuccess()) return "unreadable";
+		StringBuilder text = new StringBuilder();
+		opened.getProject().getTaskOutlineIterator().forEachRemaining(task -> text.append(task.getName()).append(" level ")
+			.append(task.getOutlineLevel()).append(" start ").append(task.getStart()).append(" end ").append(task.getEnd()).append(" uid ")
+			.append(task.getUniqueId()).append(", "));
+		return text.toString();
+	}
+
 	private Project openedChild(ProjectFactory factory, String folderName, String name, long id) throws Exception {
 		Project child = namedLocalProject(name);
 		child.setUniqueId(id); // a reference refuses the negative ids that a fixture can get after an import
