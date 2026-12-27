@@ -101,6 +101,7 @@ public interface MenuActionConstants {
 
 	public static final String ACTION_ZOOM_IN                 = "ZoomIn";
 	public static final String ACTION_ZOOM_OUT                = "ZoomOut";
+	public static final String ACTION_FOLLOW_SELECTED_TASK     = "FollowSelectedTask";
 	public static final String ACTION_ZOOM_SELECTED_TASKS      = "ZoomSelectedTasks";
 	public static final String ACTION_ZOOM_ENTIRE_PROJECT      = "ZoomEntireProject";
 	public static final String ACTION_SCROLL_TO_TASK          = "ScrollToTask";

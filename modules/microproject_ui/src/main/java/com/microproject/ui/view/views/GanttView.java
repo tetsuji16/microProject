@@ -68,6 +68,8 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetUtils;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
 import com.microproject.ui.view.timescale.ScaledScrollPane;
 import com.microproject.timescale.TimeScale;
+import com.microproject.timescale.TimeScaleEvent;
+import com.microproject.timescale.TimeScaleListener;
 import com.microproject.ui.view.views.synchro.ScrollPaneSynchronizer;
 import com.microproject.ui.view.views.synchro.Synchronizer;
 import com.microproject.configuration.Dictionary;
@@ -116,6 +118,15 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	private String currentAnnotationFieldId = ANNOTATION_FIELD_RESOURCE_NAMES;
 	private ChangeListener spreadsheetViewportListener;
 	private TaskSelectionController taskSelectionController;
+	private final SelectionFollowTrigger selectionFollow = new SelectionFollowTrigger(
+			GlobalPreferences::isSelectedTaskFollowed, this::followSelectedTask);
+	/** The user's scale while following has made the chart coarser, otherwise -1. */
+	private int scaleBeforeFollow = -1;
+	private boolean followChangesScale;
+	private final TimeScaleListener userScaleListener = event -> {
+		if (!followChangesScale && event.getType() == TimeScaleEvent.ChangeType.SCALE)
+			scaleBeforeFollow = -1;
+	};
 	private boolean synchronizingRowGeometry;
 	private Runnable columnHeaderHeightBinding;
 	private ComponentAdapter initialProjectFitListener;
@@ -169,6 +180,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 
 	public void init(ReferenceNodeModelCache cache, NodeModel model,CoordinatesConverter coord){
 		this.coord = coord;
+		coord.addTimeScaleListener(userScaleListener);
 		viewConfiguration = ViewConfiguration.createLocalView(getViewName());
 		this.cache = new ViewNodeModelCache(cache, getViewName(), null, viewConfiguration);
 
@@ -207,6 +219,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		columnHeaderHeightBinding = ganttScrollPane.followColumnHeaderHeight(spreadSheet);
 	}
 	public void cleanUp() {
+		selectionFollow.cancel();
 		cancelInitialProjectFit();
 		if (ganttScrollPane != null) {
 			removeWorkspaceRestoreLayoutListener();
@@ -230,6 +243,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		if (coord != null && ganttScrollPane != null) {
 			coord.removeTimeScaleListener(ganttScrollPane);
 		}
+		if (coord != null)
+			coord.removeTimeScaleListener(userScaleListener);
 		if (project != null) {
 			project.removeScheduleListener(this);
 		}
@@ -383,6 +398,8 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		workspaceRestoreLayoutPending = false;
 		removeWorkspaceRestoreLayoutListener();
 		ganttScrollPane.completeInitialLayout();
+		// Restoring the selected rows is not a choice that may move the restored chart.
+		selectionFollow.cancel();
 	}
 
 	private void removeWorkspaceRestoreLayoutListener() {
@@ -1060,6 +1077,59 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 		gantt.scrollToTask(interval, false);
 	}
 
+	/** Follows from the scale shown now, whatever an earlier period of following did to it. */
+	public void startFollowingSelectedTask() {
+		scaleBeforeFollow = -1;
+		followSelectedTask();
+	}
+
+	/** Moves the chart only as far as needed to show the tasks selected in the table. */
+	public void followSelectedTask() {
+		// The opening fit and a restored workspace place the chart themselves.
+		if (!canScrollChart() || spreadSheet == null || coord == null || ganttScrollPane == null
+				|| initialProjectFitListener != null || workspaceRestoreLayoutPending)
+			return;
+		var viewport = ganttScrollPane.getViewport();
+		int width = viewport.getExtentSize().width;
+		List<Object> selected = spreadSheet.getSelectedNodesImpl();
+		var all = SelectedTasksTimescaleZoom.resolve(selected);
+		if (width <= 0 || all == null)
+			return;
+		var leadNode = spreadSheet.getNodeAtRow(spreadSheet.getSelectionModel().getLeadSelectionIndex());
+		Object lead = leadNode == null ? null : leadNode.getImpl();
+		Object last = selected.contains(lead) ? lead : selected.get(selected.size() - 1);
+		var lastRange = SelectedTasksTimescaleZoom.resolve(java.util.Collections.singletonList(last));
+		if (lastRange == null)
+			lastRange = all;
+		var scales = coord.getTimescaleManager();
+		double origin = coord.getOrigin();
+		int scaleNow = scales.getCurrentScaleIndex();
+		int userScale = scaleBeforeFollow >= 0 ? scaleBeforeFollow : scaleNow;
+		var placement = SelectionFollowPolicy.place(
+				(scale, time) -> scales.getScale(scale).toX(time - origin),
+				new SelectionFollowPolicy.View(scaleNow, userScale, scales.getScaleCount(),
+						viewport.getViewPosition().x, width),
+				all, lastRange, last instanceof Task task && task.isSummary());
+		if (placement == null)
+			return;
+		cancelInitialProjectFit();
+		// Growing the range moves the origin, so the target is kept as dates.
+		var target = scales.getScale(placement.scale());
+		long leftDate = (long) (origin + target.toTime(placement.left()));
+		long rightDate = (long) Math.ceil(origin + target.toTime(placement.left() + width));
+		scaleBeforeFollow = placement.scale() > userScale ? userScale : -1;
+		followChangesScale = true;
+		try {
+			coord.zoomTo(placement.scale());
+		} finally {
+			followChangesScale = false;
+		}
+		coord.ensureRangeIncludes(leftDate, 0);
+		coord.ensureRangeIncludes(rightDate, 0);
+		ganttScrollPane.validate();
+		ganttScrollPane.scrollToViewX((int) Math.round(coord.toX(leftDate)));
+	}
+
 	public NodeModelCache getCache(){
 		return cache;
 	}
@@ -1173,7 +1243,7 @@ public class GanttView extends SplittedView implements BaseView, ScheduleEventLi
 	 */
 	private void installTaskSelectionController() {
 		if (taskSelectionController == null && spreadSheet != null && gantt != null) {
-			taskSelectionController = new TaskSelectionController(gantt, spreadSheet);
+			taskSelectionController = new TaskSelectionController(gantt, spreadSheet, selectionFollow);
 			gantt.durationFeedback().bind(spreadSheet);
 		}
 	}

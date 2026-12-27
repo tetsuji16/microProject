@@ -275,4 +275,20 @@ class GlobalPreferencesTest {
 			preferences.setShowProjectResourcesOnly(original);
 		}
 	}
+
+	@Test
+	void followingTheSelectedTaskIsOffUntilSwitchedOnAndIsStored() throws Exception {
+		var node = java.util.prefs.Preferences.userNodeForPackage(GlobalPreferences.class).node("ui");
+		GlobalPreferences preferences = new GlobalPreferences();
+		boolean original = preferences.isFollowSelectedTask();
+		String stored = node.get("followSelectedTask", null);
+		try {
+			if (stored == null) assertFalse(original, "off by default");
+			preferences.setFollowSelectedTask(!original);
+			assertEquals(!original, new GlobalPreferences().isFollowSelectedTask());
+			assertEquals(!original, GlobalPreferences.isSelectedTaskFollowed());
+		} finally {
+			preferences.setFollowSelectedTask(original);
+		}
+	}
 }

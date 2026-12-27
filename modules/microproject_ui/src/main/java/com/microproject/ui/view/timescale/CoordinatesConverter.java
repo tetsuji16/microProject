@@ -239,6 +239,13 @@ public class CoordinatesConverter implements ScheduleEventListener, Serializable
 		}
 	}
 	
+	/** Moves to a scale in one step, so listeners lay out and repaint once however far it is. */
+	public void zoomTo(int scaleIndex) {
+		if (timescaleManager.zoomTo(scaleIndex)) {
+			fireTimeScaleChanged(this, ChangeType.SCALE);
+		}
+	}
+
 	public void zoomReset(){
 		if(timescaleManager.zoomReset()){
 			fireTimeScaleChanged(this, ChangeType.SCALE);

@@ -24,12 +24,15 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 	private final Gantt gantt;
 	private final SpreadSheet sheet;
 	private final Set<ProjectionRowKey> selectedKeys = new LinkedHashSet<>();
+	private final SelectionFollowTrigger follow;
 	private boolean applyingChartSelection;
 	private boolean closed;
 	private NodeModelCache listenedCache;
 	private long selectionTopologyRevision = -1L;
 
-	TaskSelectionController(Gantt gantt, SpreadSheet sheet) {
+	/** {@code follow} is told about table selections only; a click in the chart cancels it. */
+	TaskSelectionController(Gantt gantt, SpreadSheet sheet, SelectionFollowTrigger follow) {
+		this.follow = follow;
 		this.gantt = gantt;
 		this.sheet = sheet;
 		if (sheet != null && sheet.getSelectionModel() != null) {
@@ -58,6 +61,7 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 			return;
 		}
 		captureTableSelection();
+		follow.selectionChanged();
 	}
 
 	@Override
@@ -130,6 +134,7 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 		if (closed || click == null || sheet == null) {
 			return;
 		}
+		follow.cancel();
 		if (click.node() == null) {
 			selectedKeys.clear();
 			applyingChartSelection = true;

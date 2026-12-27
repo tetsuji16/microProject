@@ -966,7 +966,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		SwingUtilities.invokeAndWait(() -> {
-			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet, new SelectionFollowTrigger(() -> false, () -> { }));
 			frame.toFront();
 			frame.requestFocus();
 			fixture.sheet.requestFocusInWindow();
@@ -1133,7 +1133,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		JScrollPane tableScroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, fixture.sheet);
 		assertTrue(tableScroll != null, "task table must be hosted by a scroll pane");
 		SwingUtilities.invokeAndWait(() -> {
-			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet, new SelectionFollowTrigger(() -> false, () -> { }));
 			frame.setSize(1100, 500);
 			frame.toFront();
 			frame.requestFocus();
@@ -2087,7 +2087,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		SwingUtilities.invokeAndWait(() -> {
-			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet, new SelectionFollowTrigger(() -> false, () -> { }));
 			frame.toFront();
 			frame.requestFocus();
 		});
@@ -2169,7 +2169,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		SwingUtilities.invokeAndWait(() -> {
-			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet, new SelectionFollowTrigger(() -> false, () -> { }));
 			frame.toFront();
 			frame.requestFocus();
 		});
@@ -2234,7 +2234,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(40);
 		SwingUtilities.invokeAndWait(() -> {
-			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet, new SelectionFollowTrigger(() -> false, () -> { }));
 			frame.toFront();
 			frame.requestFocus();
 		});
@@ -2329,7 +2329,7 @@ class TaskTableGanttGridGuiAcceptanceTest {
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(50);
 		SwingUtilities.invokeAndWait(() -> {
-			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet);
+			selectionController = new TaskSelectionController(fixture.gantt, fixture.sheet, new SelectionFollowTrigger(() -> false, () -> { }));
 			frame.toFront();
 			frame.requestFocus();
 			fixture.sheet.requestFocusInWindow();
