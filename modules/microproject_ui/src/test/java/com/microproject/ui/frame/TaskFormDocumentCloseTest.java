@@ -352,6 +352,60 @@ class TaskFormDocumentCloseTest {
 		}
 	}
 
+	/** Issue #3579: the save prompt gives the focus back as well, after the question about the form already did. */
+	@Test
+	void cancellingTheSavePromptOfADocumentBehindDoesNotAskAboutThePaneOfTheDocumentInFront() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			var second = openDocumentWithFormDraft(manager, "Second");
+			HeadlessDocumentFixture.onEdt(() -> {
+				manager.setCurrentFrame(fx.frame);
+				var pane = openPane(fx.frame);
+				pane.setText("Pane draft");
+				manager.paneChoice = PANE_CANCEL;
+				manager.discard = true;
+				second.getProject().setGroupDirty(true);
+				alerts.whileAsking = () -> manager.activateDocumentWindow(second);
+				manager.closeDocumentWindow(second);
+				assertEquals(1, alerts.questions.size(), "the save prompt, which is cancelled");
+				manager.activateDocumentWindow(second);
+				assertEquals(0, manager.paneAsked, "the desktop gave the focus back, the user did not choose the window");
+				assertEquals("Pane draft", pane.getText());
+				assertSame(fx.frame, manager.getCurrentFrame());
+
+				manager.activateDocumentWindow(second);
+				assertEquals(1, manager.paneAsked, "the user chooses the window");
+				assertEquals("Pane draft", pane.getText());
+			});
+		}
+	}
+
+	/** Issue #3573: the row of the form can go away under the question, and the form must not ask a second one over it. */
+	@Test
+	void theFormDoesNotAskAgainWhenItsRowGoesAwayDuringAClosingQuestion() throws Exception {
+		try (var fx = openDocument()) {
+			var manager = (AskingManager) fx.manager;
+			HeadlessDocumentFixture.onEdt(() -> {
+				var form = openForm(fx.frame);
+				nameField(form).setText("Form draft");
+				manager.whileAsking = asked -> {
+					fx.frame.getTopSpreadSheet().clearSelection();
+					fx.frame.refreshTaskFormSelection();
+				};
+				int asked = 0;
+				for (var route : refusedClosingRoutes(fx).entrySet()) {
+					route.getValue().run();
+					assertEquals(++asked, manager.asked.size(), route.getKey());
+					assertEquals("Form draft", nameField(form).getText(), route.getKey());
+					assertTrue(form.hasDraft(), route.getKey());
+				}
+				// Afterwards another selection asks as before; without a desktop the question itself cannot open.
+				assertThrows(java.awt.HeadlessException.class, fx.frame::refreshTaskFormSelection);
+				assertEquals("Form draft", nameField(form).getText());
+			});
+		}
+	}
+
 	/** The selected row can also go away under the question, so the pane has to settle its draft. */
 	@Test
 	void thePaneDoesNotSettleItsDraftDuringAQuitQuestion() throws Exception {

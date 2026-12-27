@@ -1653,6 +1653,11 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 		return settleDraftsBeforeClose(liveDocumentFrames().toList());
 	}
 
+	/** A question about the document has closed and kept it open, so its window gets the focus back once more. */
+	void expectFocusAfterQuestion(DocumentFrame frame) {
+		if (getCurrentFrame() != frame) questionedDocument = frame;
+	}
+
 	static boolean isAskingBeforeClose() {
 		return askingBeforeClose;
 	}

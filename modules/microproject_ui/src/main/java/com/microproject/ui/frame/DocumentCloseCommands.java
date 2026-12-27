@@ -78,7 +78,10 @@ final class DocumentCloseCommands {
 	}
 
 	private void requestClose(Project project) {
+		DocumentFrame frame = manager.getFrameForProject(project);
 		manager.projectFactory.removeProject(project, true, true, true, closeView);
+		if (frame != null && manager.getFrameForProject(project) == frame
+				&& !manager.projectFactory.isProjectClosing(project.getUniqueId())) manager.expectFocusAfterQuestion(frame);
 	}
 
 	/** Routes a secondary desktop window close request through normal project close handling. */
