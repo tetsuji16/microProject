@@ -1,3 +1,5 @@
+import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -31,6 +33,86 @@ class FocusedRibbonSelectorsTest(unittest.TestCase):
         ):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 selectors(source, "x.y.Example", {"first"})
+
+def evaluate(expression, github):
+    """Evaluate the small subset of GitHub expressions that this workflow uses."""
+    def lookup(path):
+        values = [github]
+        for name in path.split(".")[1:]:
+            if name == "*":
+                values = [item for value in values for item in value]
+            else:
+                values = [(value or {}).get(name) for value in values]
+        return values if ".*." in path else values[0]
+
+    def translate(token):
+        if token.startswith("'"):
+            return token
+        if token.startswith("github."):
+            return f"lookup({token!r})"
+        return {"&&": " and ", "||": " or ", "!": " not "}.get(token, token)
+
+    tokens = re.findall(r"'[^']*'|github\.[\w.*]+|&&|\|\||[!=]=|!|[\w]+|[(),]|\s+", expression)
+    assert "".join(tokens) == expression, "unsupported expression: " + expression
+    return eval("".join(map(translate, tokens)), {  # the expression comes from this repository's own workflow
+        "lookup": lookup, "fromJSON": json.loads,
+        "contains": lambda values, item: item in (values or ""),
+        "format": lambda text, *values: text.format(*values)})
+
+
+class FocusedRibbonTriggerTest(unittest.TestCase):
+    MARKER = "<!-- ribbon-matrix:keytip -->"
+
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/focused-ribbon-gui.yml").read_text(encoding="utf-8")
+        cls.group = re.search(r"(?m)^  group: (.+)$", workflow).group(1)
+        cls.condition = re.search(r"(?m)^    if: \$\{\{ (.+) \}\}$", workflow).group(1)
+        assert re.search(r"(?m)^  cancel-in-progress: true$", workflow)
+
+    def event(self, action, run_id, labels=(), body="", label=None):
+        event = {"action": action, "pull_request": {
+            "number": 7, "body": body, "labels": [{"name": name} for name in labels],
+            "head": {"repo": {"full_name": "owner/repo"}}}}
+        if label:
+            event["label"] = {"name": label}
+        return {"repository": "owner/repo", "run_id": run_id, "event": event}
+
+    def outcome(self, github):
+        group = re.sub(r"\$\{\{ (.+?) \}\}", lambda match: str(evaluate(match.group(1), github)), self.group)
+        return group, bool(evaluate(self.condition, github))
+
+    def test_unrelated_label_neither_cancels_nor_repeats_a_running_matrix(self):
+        for labels, body in ((("keytip-matrix",), ""), (("task-form-matrix",), ""), ((), self.MARKER)):
+            running, runs = self.outcome(self.event("synchronize", 100, labels, body))
+            self.assertTrue(runs)
+            for number, unrelated in enumerate(("documentation", "area: ui", "keytip", "matrix"), 101):
+                with self.subTest(labels=labels, body=body, unrelated=unrelated):
+                    group, runs = self.outcome(self.event("labeled", number, (*labels, unrelated), body, unrelated))
+                    self.assertNotEqual(group, running, "the same group would cancel the running matrix")
+                    self.assertFalse(runs, "an unrelated label must not start the six legs again")
+
+    def test_two_unrelated_labels_do_not_share_a_group(self):
+        first, _ = self.outcome(self.event("labeled", 1, ("bug",), self.MARKER, "bug"))
+        second, _ = self.outcome(self.event("labeled", 2, ("bug", "chore"), self.MARKER, "chore"))
+        self.assertNotEqual(first, second)
+
+    def test_opt_in_label_and_new_commit_still_replace_the_running_matrix(self):
+        running, _ = self.outcome(self.event("opened", 1, (), self.MARKER))
+        for github in (self.event("labeled", 2, ("keytip-matrix",), "", "keytip-matrix"),
+                       self.event("labeled", 3, ("bug", "task-form-matrix"), self.MARKER, "task-form-matrix"),
+                       self.event("synchronize", 4, ("keytip-matrix", "bug")),
+                       self.event("reopened", 5, (), self.MARKER)):
+            with self.subTest(github=github):
+                self.assertEqual(self.outcome(github), (running, True))
+
+    def test_no_opt_in_starts_nothing(self):
+        for github in (self.event("opened", 1), self.event("synchronize", 2, ("bug",)),
+                       self.event("labeled", 3, ("bug",), "", "bug")):
+            with self.subTest(github=github):
+                self.assertFalse(self.outcome(github)[1])
+
 
 class FocusedRibbonWorkflowPolicyTest(unittest.TestCase):
     def test_only_opt_in_fixed_targets_and_exact_head(self):

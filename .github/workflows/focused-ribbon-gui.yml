@@ -9,13 +9,15 @@ on:
 permissions:
   contents: read
 
+# Concurrency applies before the job condition. A label that opts in to nothing therefore gets a group of
+# its own and skips the job: it neither cancels a running matrix nor starts the six legs again.
 concurrency:
-  group: focused-ribbon-gui-${{ github.event.pull_request.number }}
+  group: focused-ribbon-gui-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && !contains(fromJSON('["keytip-matrix","task-form-matrix"]'), github.event.label.name) && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   focused-ribbon:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'keytip-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:keytip -->') || contains(github.event.pull_request.labels.*.name, 'task-form-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:task-form -->')) }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'keytip-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:keytip -->') || contains(github.event.pull_request.labels.*.name, 'task-form-matrix') || contains(github.event.pull_request.body, '<!-- ribbon-matrix:task-form -->')) && (github.event.action != 'labeled' || contains(fromJSON('["keytip-matrix","task-form-matrix"]'), github.event.label.name)) }}
     name: Focused ribbon GUI (${{ matrix.locale }}, ${{ matrix.scale }})
     runs-on: windows-latest
     timeout-minutes: 50

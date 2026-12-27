@@ -353,7 +353,7 @@ them.  In particular:
   `keytip-matrix` or `task-form-matrix` label (or both), or place the matching
   literal marker `<!-- ribbon-matrix:keytip -->` or `<!-- ribbon-matrix:task-form -->`
   in the PR body before opening it or pushing its next head. Body-only edits do
-  not start new runs. Only same-repository PRs are eligible. The Task Form opt-in is
+  not start new runs, and any other label neither starts, repeats nor cancels one. Only same-repository PRs are eligible. The Task Form opt-in is
   reserved for a PR that contains `TaskFormFormatGuiAcceptanceTest`; if that
   class is absent, the targeted leg fails explicitly. The KeyTip label can run
   against the existing KeyTip class independently. Without either opt-in no
