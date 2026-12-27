@@ -363,6 +363,13 @@ them.  In particular:
   themes, and the shell display route). The extra unselected-project class is
   excluded from ordinary full discovery and shard weighting; its screenshot
   appearance is reviewed manually, not a new calibrated pixel oracle.
+  Each opt-in visual leg requests a session-only hosted 1920×1080 physical
+  desktop and fails if the observed Windows bounds are different. The focused
+  Java guard still verifies actual locale and transform; the real-project
+  capture also corroborates physical bounds from the actual Java display.
+  KeyTip/Task Form-only matrices and ordinary GUI gates leave resolution
+  unchanged. The 1024×768 hosted desktop at 150% cannot exercise the wide
+  contextual-tab or search-field conditions without falsifying their oracles.
   The normal sweep proves tab selection
   and surface bounds, not per-command clipping; the high-DPI method checks
   individual visible controls. Native MSP and the full visual gate are separate.

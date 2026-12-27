@@ -30,18 +30,18 @@ class RibbonUnselectedVisualGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		boolean originalDark = FlatUiSupport.isDarkTheme();
 		try (RibbonCommandGuiFixture fixture = RibbonCommandGuiFixture.open(3)) {
+			var configuration = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+			var transform = configuration.getDefaultTransform();
+			Rectangle screen = configuration.getBounds();
+			assertEquals(1920L, Math.round(screen.width * transform.getScaleX()), "visual matrix requires the measured 1920px physical desktop");
+			assertEquals(1080L, Math.round(screen.height * transform.getScaleY()), "visual matrix requires the measured 1080px physical desktop");
 			Rectangle work = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 			assertTrue(work.width >= 672 && work.height >= 480, "the actual desktop must accommodate the minimum window");
 			int width = Math.min(1200, work.width - 16), height = Math.min(700, work.height - 16);
 			for (boolean dark : List.of(false, true)) {
 				String theme = dark ? "dark" : "light";
 				ThemeManager.applyTheme(dark);
-				fixture.onEdt(() -> {
-					fixture.window.setExtendedState(Frame.NORMAL);
-					fixture.window.setBounds(work.x + 8, work.y + 8, width, height);
-					return null;
-				});
-				fixture.robot.waitForIdle();
+				resizeRestored(fixture, work, width, height, theme + "-normal");
 				var sheet = fixture.activeSheet();
 				fixture.onEdt(() -> { sheet.clearSelection(); return null; });
 				GuiAcceptanceSupport.await(() -> sheet.getSelectedRowCount() == 0, "the real project still has a selected task");
@@ -51,22 +51,24 @@ class RibbonUnselectedVisualGuiAcceptanceTest {
 				GuiAcceptanceSupport.await(() -> !normal.isEnabled(), "unselected project must disable Bold");
 				assertUnselectedProjectGeometry(fixture, work, theme + "-normal", width, false);
 				closeVisualPopup(fixture);
+				Rectangle normalBounds = fixture.onEdt(fixture.window::getBounds);
 
 				fixture.onEdt(() -> { fixture.window.setExtendedState(Frame.MAXIMIZED_BOTH); return null; });
-				GuiAcceptanceSupport.await(() -> (fixture.window.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH,
-					"native maximized geometry was not reached");
-				fixture.robot.waitForIdle();
+				awaitWindow(fixture, () -> (fixture.window.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH
+					&& fixture.window.getBounds().contains(work), "native maximized geometry was not reached");
+				awaitRibbonLayout(fixture, theme + "-maximized");
 				assertUnselectedProjectGeometry(fixture, work, theme + "-maximized", -1, true);
 				closeVisualPopup(fixture);
 
-				fixture.onEdt(() -> {
-					fixture.window.setExtendedState(Frame.NORMAL);
-					fixture.window.setBounds(work.x + 8, work.y + 8, 640, height);
-					return null;
-				});
-				GuiAcceptanceSupport.await(() -> fixture.window.getWidth() >= 640 && fixture.window.getWidth() <= 680
-					&& (fixture.window.getExtendedState() & Frame.MAXIMIZED_BOTH) == 0, "minimum restored width was not reached");
-				fixture.robot.waitForIdle();
+				// Windows asynchronously restores the previous native bounds after the state
+				// flag changes. Resizing in that same callback can momentarily report 640,
+				// then be overwritten by the old restored width while a proxy is clicked.
+				fixture.onEdt(() -> { fixture.window.setExtendedState(Frame.NORMAL); return null; });
+				awaitWindow(fixture, () -> fixture.window.getExtendedState() == Frame.NORMAL
+					&& fixture.window.getBounds().equals(normalBounds), "native restore did not recover the previously observed normal geometry");
+				awaitRibbonLayout(fixture, theme + "-restored-before-resize");
+				System.out.printf("ribbon visual %s restored-before-resize bounds=%s%n", theme, fixture.onEdt(fixture.window::getBounds));
+				resizeRestored(fixture, work, 640, height, theme + "-narrow");
 				assertUnselectedProjectGeometry(fixture, work, theme + "-narrow", 640, false);
 				closeVisualPopup(fixture);
 			}
@@ -75,19 +77,54 @@ class RibbonUnselectedVisualGuiAcceptanceTest {
 		}
 	}
 
+	private static void resizeRestored(RibbonCommandGuiFixture fixture, Rectangle work, int width, int height, String label) throws Exception {
+		fixture.onEdt(() -> {
+			assertEquals(Frame.NORMAL, fixture.window.getExtendedState(), "resize must follow completed native restore");
+			fixture.window.setBounds(work.x + 8, work.y + 8, width, height);
+			return null;
+		});
+		awaitWindow(fixture, () -> fixture.window.getExtendedState() == Frame.NORMAL
+			&& fixture.window.getWidth() >= width && fixture.window.getWidth() <= width + 40,
+			"restored width was not reached at " + label);
+		awaitRibbonLayout(fixture, label);
+		assertWindowGeometry(fixture, width, false);
+	}
+
+	private static void awaitWindow(RibbonCommandGuiFixture fixture, java.util.concurrent.Callable<Boolean> predicate,
+			String message) throws Exception {
+		GuiAcceptanceSupport.await(() -> {
+			try { return fixture.onEdt(predicate); }
+			catch (Exception failure) { throw new AssertionError(failure); }
+		}, message);
+	}
+
+	private static void awaitRibbonLayout(RibbonCommandGuiFixture fixture, String label) throws Exception {
+		fixture.robot.waitForIdle();
+		GuiAcceptanceSupport.awaitLaidOut(fixture.window, "native ribbon layout not settled at " + label, fixture.window.getRibbonPanel());
+	}
+
+	private static Rectangle assertWindowGeometry(RibbonCommandGuiFixture fixture, int expectedWidth, boolean maximized) throws Exception {
+		return fixture.onEdt(() -> {
+			Rectangle bounds = fixture.window.getBounds();
+			int state = fixture.window.getExtendedState();
+			if (maximized) assertEquals(Frame.MAXIMIZED_BOTH, state & Frame.MAXIMIZED_BOTH);
+			else {
+				assertEquals(Frame.NORMAL, state);
+				assertTrue(bounds.width >= expectedWidth && bounds.width <= expectedWidth + 40, "unexpected restored width " + bounds);
+			}
+			return bounds;
+		});
+	}
+
 	private static void assertUnselectedProjectGeometry(RibbonCommandGuiFixture fixture, Rectangle work,
 			String label, int expectedWidth, boolean maximized) throws Exception {
+		assertWindowGeometry(fixture, expectedWidth, maximized);
 		assertEquals(0, fixture.onEdt(() -> fixture.manager.getCurrentFrame().getActiveSpreadSheet().getSelectedRowCount()));
 		AbstractButton disabled = fixture.command("RibbonBold");
 		assertNotNull(disabled, "disabled command remains discoverable");
 		GuiAcceptanceSupport.await(() -> !disabled.isEnabled(), "disabled command lost its state at " + label);
 		assertNotNull(fixture.onEdt(disabled::getDisabledIcon), "disabled command must expose its actual disabled icon");
-		Rectangle windowBounds = fixture.onEdt(fixture.window::getBounds);
-		if (maximized) assertEquals(Frame.MAXIMIZED_BOTH, fixture.onEdt(fixture.window::getExtendedState) & Frame.MAXIMIZED_BOTH);
-		else {
-			assertFalse((fixture.onEdt(fixture.window::getExtendedState) & Frame.MAXIMIZED_BOTH) != 0);
-			assertTrue(windowBounds.width >= expectedWidth && windowBounds.width <= expectedWidth + 40, "unexpected restored width " + windowBounds);
-		}
+		Rectangle windowBounds = assertWindowGeometry(fixture, expectedWidth, maximized);
 		Rectangle buttonBounds = fixture.onEdt(() -> new Rectangle(disabled.getLocationOnScreen(), disabled.getSize()));
 		assertTrue(work.contains(buttonBounds), "the disabled control must remain inside the usable screen: " + buttonBounds);
 		assertEquals(disabled.getSize(), fixture.onEdt(() -> disabled.getVisibleRect().getSize()),
