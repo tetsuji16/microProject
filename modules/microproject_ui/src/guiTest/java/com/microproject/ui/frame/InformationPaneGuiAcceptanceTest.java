@@ -83,8 +83,15 @@ class InformationPaneGuiAcceptanceTest {
 			click(robot, otherTaskCell(second, other, window.window()));
 			JDialog prompt = awaitPrompt("clicking the other document must ask about the name");
 			assertSame(first, onEdt(manager::getCurrentFrame), "the other document must not become current before the answer");
+			var trace = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+			java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> trace.add(event.paramString() + "@" + event.getSource().getClass().getSimpleName()
+				+ (event.getSource() instanceof java.awt.Frame f ? f.getTitle() : "")),
+				java.awt.AWTEvent.WINDOW_EVENT_MASK | java.awt.AWTEvent.WINDOW_FOCUS_EVENT_MASK | java.awt.AWTEvent.FOCUS_EVENT_MASK | java.awt.AWTEvent.MOUSE_EVENT_MASK);
 			press(robot, KeyEvent.VK_ESCAPE);
 			awaitClosed(prompt);
+			robot.delay(1500);
+			String seen = String.join("\n  ", trace);
+			assertTrue(onEdt(window.window()::isActive), "TRACE " + seen);
 			awaitCurrent(manager, first, "cancel must keep the document current");
 			GuiAcceptanceSupport.await(() -> onEdt(window.window()::isActive), "cancel must bring the window with the draft back");
 			GuiAcceptanceSupport.await(() -> onEdt(input::isFocusOwner), "cancel must return the keyboard to the draft");

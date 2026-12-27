@@ -8,6 +8,7 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
+import java.awt.Window;
 import java.util.ResourceBundle;
 
 import javax.swing.BorderFactory;
@@ -88,7 +89,13 @@ final class InformationPane extends JPanel implements Scrollable {
 
 	/** Returns to a draft whose document the user chose not to leave, also from another document's window. */
 	void resumeEdit() {
-		if (dirty()) name.requestFocus();
+		// The other window is still handling the click that activated it; take the focus back once that is over.
+		SwingUtilities.invokeLater(() -> {
+			if (!dirty()) return;
+			Window window = SwingUtilities.getWindowAncestor(this);
+			if (window != null && !window.isActive()) window.toFront();
+			name.requestFocus();
+		});
 	}
 
 	@Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
