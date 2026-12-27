@@ -665,9 +665,6 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		// The same text typed by the user is a value of its own.
 		TaskInformationDialog dialog = openInformation(TaskInformationDialog.class,
 			() -> window.getGraphicManager().doInformationDialog(firstTask(project), false));
-		TestAwait.awaitTrue(() -> onEdt(() -> descendants(dialog).stream()
-			.anyMatch(c -> c instanceof JTextField field && field.isShowing() && "33%".equals(field.getText()))),
-			Duration.ofSeconds(10), "the percent field to show its value");
 		JTextField percent = onEdt(() -> nameField(dialog, "33%"));
 		click(robot, screenBounds(percent));
 		TestAwait.awaitTrue(() -> onEdt(percent::isFocusOwner), Duration.ofSeconds(10), "the percent field to take the focus");
@@ -744,7 +741,17 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		SwingUtilities.invokeAndWait(open);
 		TestAwait.awaitTrue(() -> onEdt(() -> informationDialogs().stream().anyMatch(type::isInstance)),
 			Duration.ofSeconds(10), type.getSimpleName() + " to open");
-		return onEdt(() -> type.cast(informationDialogs().stream().filter(type::isInstance).findFirst().orElseThrow()));
+		T dialog = onEdt(() -> type.cast(informationDialogs().stream().filter(type::isInstance).findFirst().orElseThrow()));
+		// The window manager can still move the dialog to make room for its title bar; a click then lands on a tab.
+		java.awt.Point[] last = { null };
+		long[] since = { System.nanoTime() };
+		TestAwait.awaitTrue(() -> {
+			java.awt.Point place = onEdt(() -> dialog.getContentPane().getLocationOnScreen());
+			if (!place.equals(last[0])) since[0] = System.nanoTime();
+			last[0] = place;
+			return System.nanoTime() - since[0] > 300_000_000L;
+		}, Duration.ofSeconds(10), type.getSimpleName() + " to stay in its place");
+		return dialog;
 	}
 
 	private static List<InformationDialog> informationDialogs() {
