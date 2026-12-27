@@ -400,6 +400,8 @@ public class FieldVerifier extends InputVerifier {
 		private final com.microproject.model.task.ProjectTaskSnapshot before;
 		private final java.util.Map<Task, Integer> calculationStates;
 
+		private com.microproject.undo.ScheduleEdit.TaskEntry taskEntry;
+
 		private ScheduleUndo(com.microproject.model.task.Project project, com.microproject.model.task.ProjectTaskSnapshot before,
 				java.util.Map<Task, Integer> calculationStates) {
 			this.project = project;
@@ -413,7 +415,29 @@ public class FieldVerifier extends InputVerifier {
 					|| com.microproject.model.task.TaskSheetScheduleWorkflow.PERCENT_COMPLETE_FIELD_ID.equals(id);
 		}
 
+		/** An entry that rewrites more than its own value, in one task or each of the selected ones (#3357). */
+		private static ScheduleUndo beginTaskEntry(ObjectRef objectRef) {
+			Collection<?> targets = objectRef.getCollection() != null ? objectRef.getCollection()
+					: java.util.Collections.singletonList(objectRef.getObject());
+			List<NormalTask> tasks = new ArrayList<>();
+			for (Object target : targets) {
+				Object value = target instanceof com.microproject.node.Node node ? node.getImpl() : target;
+				if (!(value instanceof NormalTask task) || task.getProject() == null
+						|| (!tasks.isEmpty() && tasks.get(0).getProject() != task.getProject()))
+					return null;
+				tasks.add(task);
+			}
+			if (tasks.isEmpty())
+				return null;
+			com.microproject.model.task.Project project = tasks.get(0).getProject();
+			ScheduleUndo undo = new ScheduleUndo(project, null, null);
+			undo.taskEntry = com.microproject.undo.ScheduleEdit.beginTaskEntry(project, tasks);
+			return undo;
+		}
+
 		static ScheduleUndo begin(Field field, ObjectRef objectRef, FieldContext context) {
+			if (com.microproject.undo.ScheduleEdit.needsTaskSnapshot(field.getId()))
+				return beginTaskEntry(objectRef);
 			if (!FieldContext.isTaskSheetUpdate(context) || objectRef.getCollection() != null
 					|| !(objectRef.getObject() instanceof NormalTask task) || task.getProject() == null)
 				return null;
@@ -432,6 +456,10 @@ public class FieldVerifier extends InputVerifier {
 		}
 
 		void post(Object source) {
+			if (taskEntry != null) {
+				taskEntry.post(project, source);
+				return;
+			}
 			if (before == null)
 				return;
 			com.microproject.undo.ScheduleEdit.postProjectSnapshotEdit(project, before, calculationStates,

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -147,11 +148,53 @@ class ProjectFactoryLinkedIdentityTest {
 		}
 	}
 
+	/** The master shows a child as soon as it is attached; a child that the portfolio did not own would lose its edits. */
+	@Test
+	void anAttachedChildIsRegisteredBesideAnOpenProjectOfItsNameThatStays() throws Exception {
+		boolean wasClient = Environment.isClientSide(), wasBatch = Environment.isBatchMode();
+		Environment.setClientSide(true);
+		Environment.setBatchMode(false);
+		var attach = java.util.Arrays.stream(ProjectFactory.class.getDeclaredMethods())
+			.filter(method -> method.getName().equals("attachLoadedSubproject")).findFirst().orElseThrow();
+		attach.setAccessible(true);
+		try {
+			// "No" to the replacement, then "Yes" with "Cancel" at the save prompt.
+			for (var answers : List.of(List.of(Alert.NO_OPTION), List.of(Alert.YES_OPTION, Alert.CANCEL_OPTION))) {
+				factory.portfolio = new Portfolio(factory);
+				Project master = project("Master");
+				Project open = project("Child");
+				Project child = project("Child");
+				factory.addProject(master, false, false);
+				factory.addProject(open, false, false);
+				open.setGroupDirty(true);
+				var reference = new DefaultSubProj(master, child.getUniqueId());
+				Node node = NodeFactory.getInstance().createNode(reference);
+				master.addToDefaultOutline(null, node);
+				var presenter = new LinkConsent();
+				presenter.confirmations.addAll(answers);
+				Alert.setPresenter(presenter);
+
+				attach.invoke(factory, master, node, false, child, false, null);
+
+				assertEquals(List.of(), List.copyOf(presenter.confirmations), "every question was asked");
+				assertSame(child, reference.getSubproject());
+				assertSame(child, factory.findFromId(child.getUniqueId()), "the portfolio must own the attached child");
+				assertSame(open, factory.findFromId(open.getUniqueId()));
+				assertFalse(factory.hasPendingClose(open));
+			}
+		} finally {
+			Alert.setPresenter(null);
+			Environment.setClientSide(wasClient);
+			Environment.setBatchMode(wasBatch);
+		}
+	}
+
 	private static final class LinkConsent implements AlertPresenter {
 		private int prompts;
 		private int choice = Alert.NO_OPTION;
+		private final java.util.ArrayDeque<Integer> confirmations = new java.util.ArrayDeque<>();
 		@Override public int confirmYesNo(Object message) { prompts++; return choice; }
-		@Override public int confirm(Object message) { return choice; }
+		@Override public int confirm(Object message) { return confirmations.isEmpty() ? choice : confirmations.removeFirst(); }
 		@Override public boolean okCancel(Object message) { return false; }
 		@Override public void warn(Object message, Object parent) { }
 		@Override public void error(Object message, Object parent) { }

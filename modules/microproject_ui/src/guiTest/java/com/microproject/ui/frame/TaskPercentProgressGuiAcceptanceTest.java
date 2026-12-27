@@ -45,6 +45,8 @@ import com.microproject.exchange.MpoFileImporter;
 import com.microproject.i18n.Messages;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.AssignmentService;
+import com.microproject.model.dependency.DependencyService;
+import com.microproject.model.dependency.DependencyType;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
@@ -293,6 +295,108 @@ class TaskPercentProgressGuiAcceptanceTest {
 	private static void noMenu() throws Exception {
 		GuiAcceptanceSupport.await(() -> MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
 			"no menu should remain active");
+	}
+
+	/** #3357: Actual Finish typed or pasted in the task table is taken back completely by Ctrl+Z. */
+	@Test
+	void robotUndoesActualFinishEnteredInTheTaskTable() throws Exception {
+		assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required.");
+		var clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+		var previousClipboard = clipboard.getContents(null);
+		Fixture fixture = newFixture();
+		NormalTask task = (NormalTask) fixture.named().getImpl();
+		NormalTask successor = (NormalTask) fixture.unassigned().getImpl();
+		DependencyService.getInstance().newDependency(task, successor, DependencyType.Kind.FS.code(), 0L, this);
+		fixture.project().recalculate();
+		fixture.project().getUndoController().discardAllEdits();
+		try (var window = GuiProjectWindow.open(fixture.project())) {
+			fitDesktop(window);
+			Robot robot = window.robot();
+			SpreadSheet sheet = onEdt(() -> window.manager().getCurrentFrame().getActiveSpreadSheet());
+			int column = onEdt(() -> {
+				SpreadSheetUtils.setFieldsAndContext(sheet, ((SpreadSheetModel) sheet.getModel()).getCache(),
+					SpreadSheetCategories.taskSpreadsheetCategory, "Spreadsheet.Task.tracking", true);
+				SpreadSheetModel model = (SpreadSheetModel) sheet.getModel();
+				return sheet.convertColumnIndexToView(model.getModelColumnForField(Configuration.getFieldFromId("Field.actualFinish")));
+			});
+			int row = onEdt(() -> sheet.taskNodeToViewRow(fixture.named()));
+			String typed = onEdt(() -> com.microproject.options.EditOption.getInstance().getDateFormat()
+				.format(new java.util.Date(task.getEnd() + 24L * HOUR)));
+			var gantt = onEdt(() -> UiComponentWalker.flatten(window.window()).stream()
+				.filter(c -> c.isShowing() && c instanceof com.microproject.ui.view.gantt.Gantt)
+				.map(javax.swing.JComponent.class::cast).findFirst().orElseThrow());
+			// Cancel: nothing is entered and no history is recorded.
+			Dates untouched = onEdt(() -> dates(task, successor));
+			clickCell(robot, sheet, row, column);
+			clipboard.setContents(new java.awt.datatransfer.StringSelection(typed), null);
+			key(robot, KeyEvent.VK_F2);
+			GuiAcceptanceSupport.await(() -> sheet.isEditing(), "F2 did not open the Actual Finish editor");
+			historyKey(robot, KeyEvent.VK_A);
+			historyKey(robot, KeyEvent.VK_V);
+			key(robot, KeyEvent.VK_ESCAPE);
+			robot.waitForIdle();
+			// A date editor may spend the first Escape on its calendar drop-down.
+			if (onEdt(sheet::isEditing))
+				key(robot, KeyEvent.VK_ESCAPE);
+			GuiAcceptanceSupport.await(() -> !sheet.isEditing(), "Escape did not cancel the entry");
+			assertEquals(untouched, onEdt(() -> dates(task, successor)));
+			assertTrue(onEdt(() -> !fixture.project().getUndoController().canUndo()), "a cancelled entry records nothing");
+			for (boolean cellEditor : new boolean[] { true, false }) {
+				Dates original = onEdt(() -> dates(task, successor));
+				String shown = onEdt(() -> String.valueOf(sheet.getValueAt(row, column)));
+				clickCell(robot, sheet, row, column);
+				int[] bars = paint(robot, gantt);
+				clipboard.setContents(new java.awt.datatransfer.StringSelection(typed), null);
+				if (cellEditor) {
+					key(robot, KeyEvent.VK_F2);
+					GuiAcceptanceSupport.await(() -> sheet.isEditing() && sheet.getEditorComponent() != null,
+						"F2 did not open the Actual Finish editor");
+					historyKey(robot, KeyEvent.VK_A);
+					historyKey(robot, KeyEvent.VK_V);
+					key(robot, KeyEvent.VK_ENTER);
+				} else {
+					historyKey(robot, KeyEvent.VK_V);
+				}
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 1D, "Actual Finish was not entered");
+				Dates entered = onEdt(() -> dates(task, successor));
+				assertTrue(entered.successorStart() > original.successorStart(), "the successor follows the finish");
+				int[] moved = paint(robot, gantt);
+				assertTrue(!java.util.Arrays.equals(bars, moved), "the Gantt chart shows the entry");
+				historyKey(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "Ctrl+Z did not restore the task");
+				assertEquals(original, onEdt(() -> dates(task, successor)));
+				assertEquals(shown, onEdt(() -> String.valueOf(sheet.getValueAt(row, column))));
+				org.junit.jupiter.api.Assertions.assertArrayEquals(bars, paint(robot, gantt),
+					"Ctrl+Z redraws the Gantt chart without a click");
+				historyKey(robot, KeyEvent.VK_Y);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 1D, "Ctrl+Y did not repeat the entry");
+				assertEquals(entered, onEdt(() -> dates(task, successor)));
+				historyKey(robot, KeyEvent.VK_Z);
+				GuiAcceptanceSupport.await(() -> task.getPercentComplete() == 0D, "the second Ctrl+Z did not restore the task");
+				assertEquals(original, onEdt(() -> dates(task, successor)));
+			}
+		} finally {
+			if (previousClipboard != null) clipboard.setContents(previousClipboard, null);
+		}
+	}
+
+	private static int[] paint(Robot robot, javax.swing.JComponent component) throws Exception {
+		robot.waitForIdle();
+		return onEdt(() -> {
+			Rectangle visible = component.getVisibleRect();
+			var image = new java.awt.image.BufferedImage(visible.width, visible.height,
+				java.awt.image.BufferedImage.TYPE_INT_RGB);
+			var graphics = image.createGraphics();
+			graphics.translate(-visible.x, -visible.y);
+			component.paint(graphics);
+			graphics.dispose();
+			return image.getRGB(0, 0, visible.width, visible.height, null, 0, visible.width);
+		});
+	}
+
+	private static Dates dates(NormalTask task, NormalTask successor) {
+		return new Dates(state(task), task.getEnd(), task.getActualFinish(), task.getDurationMillis(),
+			successor.getStart(), successor.getEnd());
 	}
 
 	@Test
@@ -565,6 +669,8 @@ class TaskPercentProgressGuiAcceptanceTest {
 	}
 
 	private record Fixture(Project project, Node named, Node unassigned) { }
+	private record Dates(State progress, long end, long actualFinish, long duration, long successorStart,
+			long successorEnd) { }
 	private record State(double fraction, double assignmentFraction, long start, long assignmentStart, long stop,
 			long assignmentStop, long actualDuration, long actual, long remaining, long work) { }
 }

@@ -276,7 +276,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			: recoveryStore == null ? new AutoRecoveryManager(projectFactory, this)
 			: new AutoRecoveryManager(projectFactory, this, recoveryStore, java.util.Objects.requireNonNull(recoveryPreferences));
 		projectFactory.getPortfolio().addObjectListener(this);
-		projectFactory.getPortfolio().addReplacementConsent(documentClose.replacementConsent);
+		projectFactory.getPortfolio().addReplacementGuard(documentClose.replacementGuard);
 
 		this.container=container;
 		if (container instanceof Frame ownerFrame)
@@ -330,7 +330,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 //		I have submitted a bug report: https://substance.dev.java.net/issues/show_bug.cgi?id=155 with a proposed fix
 
 		projectFactory.getPortfolio().removeObjectListener(this);
-		projectFactory.getPortfolio().removeReplacementConsent(documentClose.replacementConsent);
+		projectFactory.getPortfolio().removeReplacementGuard(documentClose.replacementGuard);
 		if (frameManager != null) {
 			retainingProjectArtifactsDuringFrameCleanup = rebuildingWorkspace;
 			try {
@@ -1641,7 +1641,7 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 			.flatMap(manager -> manager.getOpenDocumentFrames().stream());
 	}
 
-	/** No form loses its draft unless every document may close. */
+	/** No form or information pane loses its draft unless every document may close. */
 	boolean finishDraftsBeforeExit() {
 		List<DocumentFrame> frames = liveDocumentFrames().toList();
 		if (!frames.stream().allMatch(DocumentFrame::mayCloseWithDrafts)) return false;

@@ -38,6 +38,9 @@ import com.microproject.ui.view.spreadsheet.SpreadSheetModel;
 
 /** Document-local inspector. A draft belongs to the original node even after a selection event. */
 final class InformationPane extends JPanel implements Scrollable {
+	/** Places of the answers in {@link GraphicManager#chooseInformationDraft}. */
+	private static final int APPLY = 0;
+	private static final int DISCARD = 1;
 	private static final int SIDE_MARGIN = 12;
 	private static final int FIRST_WIDTH = 260;
 	private static final int DOCUMENT_WIDTH = 120;
@@ -86,9 +89,9 @@ final class InformationPane extends JPanel implements Scrollable {
 			@Override public void removeUpdate(DocumentEvent e) { updateButtons(); }
 			@Override public void changedUpdate(DocumentEvent e) { updateButtons(); }
 		});
-		apply.addActionListener(e -> resolve(0));
-		name.addActionListener(e -> { if (apply.isEnabled()) resolve(0); });
-		discard.addActionListener(e -> resolve(1));
+		apply.addActionListener(e -> resolve(APPLY));
+		name.addActionListener(e -> { if (apply.isEnabled()) resolve(APPLY); });
+		discard.addActionListener(e -> resolve(DISCARD));
 		close.addActionListener(e -> frame.toggleInformationPane());
 	}
 
@@ -221,12 +224,30 @@ final class InformationPane extends JPanel implements Scrollable {
 		discard.setEnabled(dirty());
 	}
 
+	/** Asks about the draft and settles it at once. */
 	boolean finish() {
+		return settle(false);
+	}
+
+	/**
+	 * Asks the same question before the document closes. "Discard" only allows the close: the draft stays until
+	 * {@link #dropDraft()}, because the answer about another draft can still call the close off.
+	 */
+	boolean mayClose() {
+		return settle(true);
+	}
+
+	void dropDraft() {
+		if (dirty()) load(selected());
+	}
+
+	private boolean settle(boolean closing) {
 		if (resolving) return false;
 		if (!dirty()) return true;
 		resolving = true;
 		try {
-			boolean accepted = resolve(frame.getGraphicManager().chooseInformationDraft(this));
+			int choice = frame.getGraphicManager().chooseInformationDraft(this);
+			boolean accepted = closing && choice == DISCARD || resolve(choice);
 			if (!accepted) name.requestFocusInWindow();
 			return accepted;
 		} finally {
@@ -255,8 +276,8 @@ final class InformationPane extends JPanel implements Scrollable {
 	}
 
 	private boolean resolve(int choice) {
-		if (choice != 0 && choice != 1) return false;
-		if (choice == 0 && !target.write(original, name.getText())) {
+		if (choice != APPLY && choice != DISCARD) return false;
+		if (choice == APPLY && !target.write(original, name.getText())) {
 			PopupDialogSupport.showMessageDialog(this, text("invalid"), text("title"), JOptionPane.WARNING_MESSAGE);
 			name.requestFocusInWindow();
 			return false;

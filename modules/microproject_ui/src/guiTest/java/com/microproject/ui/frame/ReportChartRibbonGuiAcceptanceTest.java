@@ -438,7 +438,7 @@ class ReportChartRibbonGuiAcceptanceTest {
 	}
 
 	private static java.awt.Rectangle paintedName(JTree tree, String name) {
-		var texts = ScreenPicture.of(tree, 1).texts();
+		var texts = ScreenPicture.textsOf(tree);
 		var painted = texts.stream().filter(text -> text.text().equals(name)).findFirst()
 				.orElseThrow(() -> new AssertionError("Missing complete name; painted " + texts.stream()
 						.map(ScreenPicture.Text::text).toList()));

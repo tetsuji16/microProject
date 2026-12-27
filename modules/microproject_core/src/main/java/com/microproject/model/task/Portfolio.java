@@ -69,7 +69,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	private Runnable afterExternalTaskRebinding = () -> {};
 	private Runnable afterSharedResourcePoolResolution = () -> {};
 	ProjectFactory projectFactory = null;
-	private final List<Predicate<Project>> replacementConsents = new java.util.concurrent.CopyOnWriteArrayList<>();
+	private final List<ReplacementGuard> replacementGuards = new java.util.concurrent.CopyOnWriteArrayList<>();
 	/**
 	 *
 	 */
@@ -106,7 +106,6 @@ public class Portfolio implements Document, NodeModelDataFactory {
 			_addProject(project);
 			return true;
 		}
-		Job job=null;
 		if (creating)
 			return true;
 		Node oldNode=nodeModel.search(project,sameDocument);
@@ -116,11 +115,11 @@ public class Portfolio implements Document, NodeModelDataFactory {
 				//TODO be sure all references are removed
 				return false;
 			}else{
-				job=getRemoveProjectJob((Project)oldNode.getImpl(),true);
-				if (job!=null&&!createJob){
-					// Do not wait synchronously here; it deadlocks the shared job queue.
-					SessionFactory.getInstance().getLocalSession().schedule(job);
-				}
+				Job job=getReplacementCloseJob((Project)oldNode.getImpl());
+				if (job==null) return false; // The open project stays, for example after "Cancel" at its save prompt.
+				// Do not wait here; it deadlocks the shared job queue. The new project does not depend on the result
+				// either: its window can already show, and late input can still keep the open project beside it.
+				SessionFactory.getInstance().getLocalSession().schedule(job);
 			}
 		}
 
@@ -137,9 +136,9 @@ public class Portfolio implements Document, NodeModelDataFactory {
     			return null;
     		}
     	});
-	   	if (job==null) job=addProjectJob;
-	   	else job.addJob(addProjectJob);
-		SessionFactory.getInstance().getLocalSession().schedule(job);
+		// Another project can be waiting under the same job name; that must not swallow this one.
+		addProjectJob.setQueueAdmissionKey("add-project:" + project.getUniqueId());
+		SessionFactory.getInstance().getLocalSession().schedule(addProjectJob);
 		return true;
 	}
 
@@ -154,7 +153,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 					|| !shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
 					|| !mayReplace(oldOwner)
 					|| load.isCanceled() || !isCurrentTopLevelReplacement(previous, oldOwner, candidate)) return false;
-			acceptedClose = getRemoveProjectJob(oldOwner, true);
+			acceptedClose = getReplacementCloseJob(oldOwner);
 			if (acceptedClose == null || acceptedClose.getJobQueue() != load.getJobQueue()) return false;
 		}
 		Job close = acceptedClose;
@@ -190,20 +189,34 @@ public class Portfolio implements Document, NodeModelDataFactory {
 		return !creating && isExactTopLevelNode(previous, oldOwner) && nodeModel.search(candidate, sameDocument) == previous;
 	}
 
-	/**
-	 * Adds a desktop check that runs after the user agreed to replace an open project and before it is closed.
-	 * It settles input that is not in the project yet; false keeps the open project.
-	 */
-	public void addReplacementConsent(Predicate<Project> consent) {
-		replacementConsents.add(consent);
+	/** A desktop that shows open projects, and so protects their input when another project of the same name replaces them. */
+	public interface ReplacementGuard {
+		/**
+		 * Settles input that is not in the project yet, after the user agreed to the replacement and before the
+		 * project is closed; false keeps the open project.
+		 */
+		boolean mayReplace(Project open);
+		/** @return the checks of an ordinary close of {@code open}, or null when this desktop does not show it */
+		ProjectFactory.CloseView closeView(Project open);
 	}
 
-	public void removeReplacementConsent(Predicate<Project> consent) {
-		replacementConsents.remove(consent);
+	public void addReplacementGuard(ReplacementGuard guard) {
+		replacementGuards.add(guard);
+	}
+
+	public void removeReplacementGuard(ReplacementGuard guard) {
+		replacementGuards.remove(guard);
 	}
 
 	private boolean mayReplace(Project open) {
-		return replacementConsents.stream().allMatch(consent -> consent.test(open));
+		return replacementGuards.stream().allMatch(guard -> guard.mayReplace(open));
+	}
+
+	/** The replaced project closes like any other: input typed until then keeps it open. */
+	private Job getReplacementCloseJob(Project open) {
+		ProjectFactory.CloseView view = replacementGuards.stream().map(guard -> guard.closeView(open))
+			.filter(java.util.Objects::nonNull).findFirst().orElse(null);
+		return projectFactory.getRemoveProjectJob(open, true, true, true, view);
 	}
 
 	static boolean shouldReplaceExistingProject(int confirmation) {

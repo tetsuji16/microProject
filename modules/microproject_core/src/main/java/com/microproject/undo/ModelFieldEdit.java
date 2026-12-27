@@ -134,6 +134,10 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 			model.setFieldValue(field,node,source,value,context,NodeModel.EVENT);
 		} catch (FieldParseException e) {
 			logger.log(Level.WARNING, "Failed to redo model field edit", e);
+			// The history must not move past a step that could not be applied (#3357).
+			CannotRedoException refused = new CannotRedoException();
+			refused.initCause(e);
+			throw refused;
 		}
 	}
 	public void undo() throws CannotUndoException {
@@ -153,6 +157,10 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 			model.setFieldValue(field,node,source,oldValue,context,NodeModel.EVENT);
 		} catch (FieldParseException e) {
 			logger.log(Level.WARNING, "Failed to undo model field edit", e);
+			// The history must not move past a step that could not be applied (#3357).
+			CannotUndoException refused = new CannotUndoException();
+			refused.initCause(e);
+			throw refused;
 		}
 	}
 }
