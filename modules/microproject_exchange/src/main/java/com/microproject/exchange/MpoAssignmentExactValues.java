@@ -63,7 +63,7 @@ final class MpoAssignmentExactValues {
 		root.put("version", 1);
 		var assignments = root.putArray("assignments");
 		boolean contours = false;
-		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+		for (java.util.Iterator<?> tasks = MpoSidecarJson.writtenOutline(project); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
 			for (Object value : task.getAssignments()) {
 				Assignment assignment = (Assignment) value;
@@ -114,7 +114,7 @@ final class MpoAssignmentExactValues {
 		if (!root.path("version").isInt() || root.path("version").intValue() != 1 || !records.isArray()
 				|| records.size() > MpoFileImporter.MAX_RECORD_COUNT) throw invalid();
 		Map<Long, Assignment> assignments = new HashMap<>();
-		for (java.util.Iterator<?> tasks = project.getTaskOutlineIterator(); tasks.hasNext();) {
+		for (java.util.Iterator<?> tasks = MpoSidecarJson.writtenOutline(project); tasks.hasNext();) {
 			if (!(tasks.next() instanceof NormalTask task)) continue;
 			for (Object value : task.getAssignments()) {
 				Assignment assignment = (Assignment) value;
