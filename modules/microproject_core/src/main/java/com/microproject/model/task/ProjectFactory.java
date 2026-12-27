@@ -128,7 +128,8 @@ public class ProjectFactory {
 		project.setInitialized(true);
 		//two following lines inverted to have a NodeModel with dataFactory set in DocumentFrame
 		((DefaultNodeModel)project.getTaskOutline()).setDataFactory(project);
-		addProject(project,!opt.isSync(),opt.isVerify());
+		if (!addProject(project,!opt.isSync(),opt.isVerify()))
+			return null; // The open project of this name stays; a second one would have no owner.
 		logger.fine("Project returned");
 		return project;
 	}
@@ -171,8 +172,9 @@ public class ProjectFactory {
 	public void addProject(Project project,boolean verify) {
 		addProject(project,true,verify);
 	}
-	public void addProject(Project project,boolean createJob,boolean verify) {
-		portfolio.addProject(project,createJob,verify);
+	/** @return false when the user kept an open project of the same name, so {@code project} was not added */
+	public boolean addProject(Project project,boolean createJob,boolean verify) {
+		return portfolio.addProject(project,createJob,verify);
 	}
 	protected Set<Long> loadingProjects = new HashSet<>();
 	private final Map<Long, Integer> loadingProjectReferences = new HashMap<>();
@@ -393,15 +395,12 @@ public class ProjectFactory {
 						return null;
 					}
 				}
+				if (!alreadyRegistered && !verifiedChooserMpo && project != null && !registerOpened(project, opt, completion)) {
+					discardUnpublishedOpen(project, opt.getImporter());
+					completion.accept(null);
+					return null;
+				}
 				return finishProjectOpen(project, completion, loadedProject -> {
-					if (!alreadyRegistered && !verifiedChooserMpo){
-						if (loadedProject!=null) {
-							// A child belongs to the master outline; it must not create a
-							// separate top-level document frame while loading.
-							if (opt.isSubproject()) loadedProject.setOpenedAsSubproject(true);
-							addProject(loadedProject,false,true);
-						}
-					}
 					// A canonical local file can be recovered from the portfolio instead
 					// of imported again.  Both that recovery route and a first import must
 					// reattach a master's persisted child references.
@@ -573,6 +572,19 @@ public class ProjectFactory {
 				occupied.set(true);
 		});
 		return occupied.get();
+	}
+
+	/** @return false when the open document of the same name stays, so that this one must not be shown either */
+	private boolean registerOpened(Project project, LoadOptions opt, Consumer<Object> completion) {
+		// A child belongs to the master outline; it must not create a
+		// separate top-level document frame while loading.
+		if (opt.isSubproject()) project.setOpenedAsSubproject(true);
+		try {
+			return addProject(project, false, true) || opt.isSubproject();
+		} catch (RuntimeException | Error failure) {
+			completion.accept(null);
+			throw failure;
+		}
 	}
 
 	private static void discardUnpublishedOpen(Project project, String importer) {

@@ -100,20 +100,21 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	}
 
 
-	void addProject(final Project project,boolean createJob,boolean verify) {
+	/** @return false when an open project of the same name stays and {@code project} was therefore not added */
+	boolean addProject(final Project project,boolean createJob,boolean verify) {
 		if (!verify){
 			_addProject(project);
-			return;
+			return true;
 		}
 		Job job=null;
 		if (creating)
-			return;
+			return true;
 		Node oldNode=nodeModel.search(project,sameDocument);
 		if (oldNode!=null){
 			if (!shouldReplaceExistingProject(Alert.confirm(Messages.getString("Message.projectAlreadyExists")))
 					|| !mayReplace((Project)oldNode.getImpl())){
 				//TODO be sure all references are removed
-				return;
+				return false;
 			}else{
 				job=getRemoveProjectJob((Project)oldNode.getImpl(),true);
 				if (job!=null&&!createJob){
@@ -125,7 +126,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 
 		if (!createJob){
 			_addProject(project);
-			return;
+			return true;
 		}
 
 		Job addProjectJob=new Job(SessionFactory.getInstance().getLocalSession().getJobQueue(),"addProject","Adding project...",false);
@@ -139,7 +140,7 @@ public class Portfolio implements Document, NodeModelDataFactory {
 	   	if (job==null) job=addProjectJob;
 	   	else job.addJob(addProjectJob);
 		SessionFactory.getInstance().getLocalSession().schedule(job);
-
+		return true;
 	}
 
 	/** Registers only a newly imported ordinary native MPO requested by the File/Open chooser. */
