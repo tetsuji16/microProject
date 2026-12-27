@@ -1426,7 +1426,8 @@ public class ProjectFactory {
 		List<Project> leftOut = uncertainLinks(projects, project);
 		if (!leftOut.isEmpty()) {
 			projects = new ArrayList<>(projects);
-			projects.removeAll(leftOut);
+			// Projects compare by name; a healthy project may share the name of one that is left out.
+			projects.removeIf(member -> leftOut.stream().anyMatch(left -> left == member));
 		}
 		if (!opt.isRecoverySnapshot() && warnIfSaveReplacesTheLastGoodFile(project, leftOut, opt.getFileName()))
 			return null;
