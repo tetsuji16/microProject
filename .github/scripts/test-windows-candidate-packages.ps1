@@ -5,8 +5,7 @@ param(
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedMsiSha256,
   [Parameter(ParameterSetName = 'Distribution')][switch] $RequireCanonicalAutoRecovery,
   [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedZipSha256,
-  [Parameter(ParameterSetName = 'Distribution')][string] $BackwardFixturePath,
-  [Parameter(ParameterSetName = 'Distribution')][string] $ExpectedBackwardFixtureSha256,
+  [switch] $RequireBackwardPlan,
   [Parameter(Mandatory, Position = 1)][string] $ZipPath,
   [Parameter(Mandatory, Position = 2)][string] $ExpectedUiJar,
   [Parameter(Mandatory, Position = 3)][string] $EvidenceDirectory
@@ -227,12 +226,9 @@ $mode = $PSCmdlet.ParameterSetName
 if ($mode -eq 'Distribution' -and ($env:MP_QA_2719_FULL -ceq '1' -or $env:MP_QA_2719 -ceq '1')) {
   throw 'Experimental 2719 environment flags cannot alter Distribution verification.'
 }
-if (($RequireCanonicalAutoRecovery -or $BackwardFixturePath) -and $ExpectedZipSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
+$pinZip = $mode -eq 'Distribution' -and ($RequireCanonicalAutoRecovery -or $RequireBackwardPlan)
+if ($pinZip -and $ExpectedZipSha256 -cnotmatch '\A[0-9A-F]{64}\z') {
   throw 'The requested distribution journey requires an independently pinned portable ZIP SHA-256.'
-}
-if ([bool]$BackwardFixturePath -ne [bool]$ExpectedBackwardFixtureSha256 -or
-    ($BackwardFixturePath -and $ExpectedBackwardFixtureSha256 -cnotmatch '\A[0-9A-F]{64}\z')) {
-  throw 'The optional backward journey requires both a current MPO fixture and its independent SHA-256.'
 }
 if ($mode -eq 'Distribution' -and @(Get-ChildItem -LiteralPath $evidence -Force).Count -ne 0) {
   throw 'Use a fresh, empty distribution evidence directory; never reuse an earlier journey result.'
@@ -259,9 +255,9 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
   }
 
   $zip = Get-Item -LiteralPath $ZipPath
-  $zipLock = if ($RequireCanonicalAutoRecovery -or $BackwardFixturePath) { [IO.File]::Open($zip.FullName, 'Open', 'Read', 'Read') } else { $null }
+  $zipLock = if ($RequireCanonicalAutoRecovery -or $RequireBackwardPlan) { [IO.File]::Open($zip.FullName, 'Open', 'Read', 'Read') } else { $null }
   try {
-  if (($RequireCanonicalAutoRecovery -or $BackwardFixturePath) -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock)) -cne $ExpectedZipSha256) {
+  if ($pinZip -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipLock)) -cne $ExpectedZipSha256) {
     throw 'Portable ZIP bytes do not match the independently pinned SHA-256.'
   }
   $installed = Join-Path $workspace 'msi-installed'
@@ -281,18 +277,27 @@ Invoke-WithCandidateMsi -Mode $mode -SourcePath $source -ExpectedSha256 $Expecte
     $caseOrder += 'canonical2719'
   }
   if ($RequireCanonicalAutoRecovery) { $caseOrder += 'canonical2719' }
-  if ($BackwardFixturePath) {
-    # Add coverage; do not replace any of the selected installed journeys.
-    $backwardSource = (Get-Item -LiteralPath $BackwardFixturePath).FullName
+  if ($RequireBackwardPlan) {
+    # Add coverage; do not replace any of the selected installed journeys. The writer
+    # classes come from the ZIP checked above; the expected dates are fixed separately
+    # in the journey, never read back from this file.
+    $fixtureWork = Join-Path $workspace 'backward-fixture'
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath (Join-Path $fixtureWork 'application')
+    $writerUi = @(Get-ChildItem -LiteralPath $fixtureWork -Recurse -File -Filter 'microproject_ui.jar')
+    if ($writerUi.Count -ne 1 -or (Get-FileHash -LiteralPath $writerUi[0].FullName -Algorithm SHA256).Hash -cne
+        (Get-FileHash -LiteralPath $ExpectedUiJar -Algorithm SHA256).Hash) {
+      throw 'The portable ZIP does not hold exactly one UI JAR from this build.'
+    }
+    $writerClasses = Join-Path $writerUi[0].Directory.FullName '*'
     $backwardFixture = Join-Path $workspace 'backward-input.mpo'
-    $backwardSha = $ExpectedBackwardFixtureSha256
-    if ((Get-FileHash -LiteralPath $backwardSource -Algorithm SHA256).Hash -cne $backwardSha) {
-      throw 'The source backward fixture hash does not match the independent expectation.'
+    & javac --release 25 -encoding UTF-8 -cp $writerClasses -d $fixtureWork (Join-Path $PSScriptRoot 'legacy-mpo-probe\BackwardAnchorFixture.java')
+    if ($LASTEXITCODE -ne 0) { throw "The backward fixture writer did not compile (exit $LASTEXITCODE)." }
+    & java '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' '-Duser.timezone=Asia/Tokyo' '-Duser.language=en' '-Duser.country=US' `
+      "-Djava.util.prefs.userRoot=$fixtureWork" -cp "$fixtureWork;$writerClasses" BackwardAnchorFixture $backwardFixture
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $backwardFixture -PathType Leaf)) {
+      throw "The backward fixture was not written (exit $LASTEXITCODE)."
     }
-    Copy-Item -LiteralPath $backwardSource -Destination $backwardFixture
-    if ((Get-FileHash -LiteralPath $backwardFixture -Algorithm SHA256).Hash -cne $backwardSha) {
-      throw 'The isolated backward fixture does not match the source.'
-    }
+    $backwardSha = (Get-FileHash -LiteralPath $backwardFixture -Algorithm SHA256).Hash
     $caseOrder += 'backward'
   }
   & (Join-Path $PSScriptRoot 'build-legacy-mpo-probe.ps1') -OutputJar $probeJar

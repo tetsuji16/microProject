@@ -95,6 +95,22 @@ class WindowsCandidatePolicyTest(unittest.TestCase):
                                                "saved new project manifest format version", "reopened saved new project manifest format version",
                                                "backward copy manifest format version", "reopened backward copy manifest format version"])
 
+    def test_backward_plan_is_written_from_the_checked_zip_and_checked_against_fixed_values(self):
+        self.assertIn("RequireBackwardPlan = $true", self.workflow)
+        checked = self.smoke.index("throw 'Portable ZIP bytes do not match the independently pinned SHA-256.'")
+        writer = self.smoke.index("BackwardAnchorFixture $backwardFixture", checked)
+        self.assertLess(self.smoke.index("throw 'The portable ZIP does not hold exactly one UI JAR from this build.'", checked), writer)
+        self.assertLess(writer, self.smoke.index("$caseOrder += 'backward'"))
+        journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
+        reopened = journey.split("Add-BackwardHash 'after fresh-process recalculation'", 1)[1].split("elseif ($Case -eq 'legacy')", 1)[0]
+        for check in ("Test-BackwardStandardMspdi $openPath", "Test-BackwardDirectionChange $openPath"):
+            self.assertIn(check, reopened)
+        expected = (ROOT / ".github/scripts/installed-journey-expectations.ps1").read_text(encoding="utf-8")
+        plan = re.search(r"(?ms)^\$BackwardForwardPlan = @\(\n(.*?)^\)", expected).group(1)
+        self.assertEqual(re.findall(r"start = '2030-06-17T(\d\d):00:00'; finish = '2030-06-17T(\d\d):00:00'", plan),
+                         [("08", "10"), ("10", "12"), ("08", "10")])
+        self.assertIn("$BackwardCalculatedFinish = '2030-06-17T12:00:00'", expected)
+
     def test_restart_uses_the_first_process_receipt_before_open_and_after_reopen(self):
         journey = (ROOT / ".github/scripts/invoke-installed-journey.ps1").read_text(encoding="utf-8")
         self.assertIn("$journeyArguments.FirstSavedSha256 = $record.details.savedSha256", self.smoke)

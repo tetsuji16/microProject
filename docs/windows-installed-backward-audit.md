@@ -1,28 +1,26 @@
 # Installed Windows backward-plan acceptance
 
 This checks a **current-format** MPO in an application installed from a pinned MSI.
-It is supplementary, not a replacement for the new-project or legacy cases.
+It is added to the new-project and legacy cases and replaces neither.
 It does not sign or publish anything and must run on a disposable GitHub-hosted
-Windows x64 desktop. The normal stable release workflow does not opt into this
-scenario.
+Windows x64 desktop. The stable release workflow runs it on the staged MSI, and
+the `Windows candidate package` workflow runs it on a rebuilt one.
 
 ## Inputs
 
 - A release MSI and portable ZIP with their independently recorded SHA-256 values,
   and source SHA/product version. Do not use a rebuilt installer as evidence for
   those published bytes.
-- The expected UI JAR, extracted from the already hash-verified ZIP.
-- An isolated fixture generated **after** ZIP verification, using
-  `.github/scripts/legacy-mpo-probe/BackwardAnchorFixture.java` and the ZIP's
-  application classpath. Use JDK 25, English/US and Asia/Tokyo for fixture creation.
-  The generator refuses an existing target and validates the seeded dates/link.
+- The expected UI JAR of the same build.
+- JDK 25.
 
 Run `.github/scripts/test-windows-candidate-packages.ps1` with its normal
-Distribution arguments, adding `-BackwardFixturePath` and
-`-ExpectedBackwardFixtureSha256` from the generated file. The optional route is
-added to the existing cases. It cannot replace them. The MSI/ZIP identities,
-absence of an existing installation, process ownership and clean exit remain
-required.
+arguments, adding `-RequireBackwardPlan`. **After** the ZIP hash is checked, the
+script writes an isolated plan with
+`.github/scripts/legacy-mpo-probe/BackwardAnchorFixture.java` and the ZIP's own
+classes, in English/US and Asia/Tokyo. The generator refuses an existing target and
+validates the seeded dates and link. The MSI/ZIP identities, absence of an existing
+installation, process ownership and clean exit remain required.
 
 ## Independent oracles
 
@@ -41,7 +39,16 @@ close and reopen using the same installed executable and a new process. The
 source archive must stay byte-identical; compare the edited copy's hash before
 and after reopen and recalculation too.
 
+The reopened process then writes the same document as standard Microsoft Project
+XML (MSPDI). That format has no backward finish input, so its header must hold the
+finish calculated from the start, 2030-06-17 12:00, and the backward flag. Last, the
+Project Information checkbox is clicked to schedule from the start: the three tasks
+keep their "start no later than" dates and move to June 17 (the second after the
+first, 10:00–12:00). That plan is saved to a third file, and both backward files must
+stay byte-identical. The expected values are in `installed-journey-expectations.ps1`.
+v0.1.0.1368 and earlier show the second task's finish as 13:00, the end of the lunch
+break, because of a bug that was fixed later (#3174).
+
 Evidence: exact package hashes, version, source SHA, installed executable,
-before/after PIDs, and both stage receipts. This case is separate from legacy
-compatibility, direction changes, and standard MSPDI export; it does not claim
-those routes.
+before/after PIDs, both stage receipts and the exported XML. This case is separate
+from legacy compatibility.

@@ -443,6 +443,67 @@ function Read-BackwardStage([string] $Path, [string] $Stage, [string] $FinishDay
   return $info
 }
 
+# Standard Microsoft Project XML has no backward finish input: its header holds the
+# calculated finish, unlike the MPO header that Test-BackwardArchive reads.
+function Test-BackwardStandardMspdi([string] $Path) {
+  $standard = Send-ProbeCommand @('backward-standard-mspdi') 90
+  $sheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90
+  Test-BackwardVisible $standard $sheet $Path 'standard MSPDI source document' '2030-08-07'
+  $xmlPath = Join-Path $evidence 'backward-standard-mspdi.xml'
+  [IO.File]::WriteAllBytes($xmlPath, [Convert]::FromBase64String($standard.standardMspdiBase64))
+  $settings = [Xml.XmlReaderSettings]::new()
+  $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+  $settings.XmlResolver = $null
+  $reader = [Xml.XmlReader]::Create($xmlPath, $settings)
+  try {
+    $doc = [Xml.XmlDocument]::new()
+    $doc.XmlResolver = $null
+    $doc.Load($reader)
+  } finally { $reader.Dispose() }
+  $ns = [Xml.XmlNamespaceManager]::new($doc.NameTable)
+  $ns.AddNamespace('m', 'http://schemas.microsoft.com/project')
+  foreach ($field in @('FinishDate', 'ScheduleFromStart')) {
+    Add-Check "standard MSPDI has one $field header" '1' $doc.SelectNodes("/m:Project/m:$field", $ns).Count
+  }
+  Add-Check 'standard MSPDI calculated finish' $BackwardCalculatedFinish $doc.SelectSingleNode('/m:Project/m:FinishDate', $ns).InnerText
+  Add-Check 'standard MSPDI backward flag' '0' $doc.SelectSingleNode('/m:Project/m:ScheduleFromStart', $ns).InnerText
+  Add-BackwardHash 'after standard MSPDI export'
+  Add-Check 'saved MPO unchanged after standard MSPDI export' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+}
+
+function Test-BackwardDirectionChange([string] $Path) {
+  $toggle = Send-ProbeCommand @('backward-toggle-direction') 90
+  Add-Check 'direction change bound document' ([IO.Path]::GetFullPath($Path)) ([IO.Path]::GetFullPath($toggle.boundPath))
+  Add-Check 'direction checkbox after physical click' 'forward' $toggle.afterClick
+  Add-Check 'direction change accepted with actual OK result' '0' $toggle.dialogResult
+  Add-Check 'model direction after physical OK' 'forward' $toggle.afterOk
+  $forward = Send-ProbeCommand @('backward-info') 90
+  $sheet = Send-ProbeCommand @('await-rows', 'Backward QA T1', 'Backward QA T2', 'Backward QA T3') 90
+  Add-Check 'forward plan: visible direction when opened again' 'forward' $forward.forwardSelected
+  Add-Check 'forward plan: model direction when opened again' 'forward' $forward.modelDirection
+  Add-Check 'forward plan: start' '2030-06-17T08:00:00' $forward.startEditorValue
+  foreach ($expected in $BackwardForwardPlan) {
+    $name = $expected.name
+    $task = @($forward.schedule | Where-Object { $_.name -ceq $name })
+    Add-Check "forward plan: unique $name" '1' $task.Count
+    Add-Check "forward plan: $name keeps its constraint" 'SNLT' $task[0].constraintKind
+    Add-Check "forward plan: $name keeps its constraint date" $expected.constraintDate $task[0].constraintDate
+    Add-Check "forward plan: $name start" $expected.start $task[0].start
+    Add-Check "forward plan: $name finish" $expected.finish $task[0].finish
+    $row = Get-TaskRow $sheet $name
+    Add-Check "forward plan: $name visible start" '2030-06-17' $row.startDate
+    Add-Check "forward plan: $name visible finish" '2030-06-17' $row.finishDate
+  }
+  # Saving the forward plan to its own file lets the window close normally and leaves both backward files alone.
+  $forwardCopy = Join-Path (Split-Path -Parent $SavedPath) 'backward-to-forward-copy.mpo'
+  if (Test-Path -LiteralPath $forwardCopy) { throw 'The forward plan Save As target is not fresh.' }
+  $null = Send-ProbeCommand @('backstage', 'saveAs', 'RibbonSaveProjectAs')
+  Invoke-NativeFilePicker -Path $forwardCopy -Purpose 'Save As forward plan'
+  Add-Check 'forward plan copy format version' $ExpectedSavedMpoFormatVersion (Wait-SavedMpo $forwardCopy).formatVersion
+  Add-BackwardHash 'after direction change and separate Save As'
+  Add-Check 'saved backward MPO unchanged after direction change' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+}
+
 function Add-BackwardHash([string] $Stage) {
   $hash = (Get-FileHash -LiteralPath $BackwardSourcePath -Algorithm SHA256).Hash
   $script:shaRecords[$Stage] = $hash
@@ -595,6 +656,8 @@ try {
       }
       Add-BackwardHash 'after fresh-process recalculation'
       Add-Check 'saved MPO unchanged after fresh-process recalculation' $FirstSavedSha256 (Get-FileHash -LiteralPath $SavedPath -Algorithm SHA256).Hash
+      Test-BackwardStandardMspdi $openPath
+      Test-BackwardDirectionChange $openPath
     }
   } elseif ($Case -eq 'legacy') {
     if (-not $LegacySourcePath) { throw 'The legacy case needs the isolated legacy input path.' }
