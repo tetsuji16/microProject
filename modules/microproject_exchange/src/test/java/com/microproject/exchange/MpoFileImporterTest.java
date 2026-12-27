@@ -659,11 +659,14 @@ class MpoFileImporterTest {
 		Project both = load(dir.resolve("both.mpo").toFile());
 		assertEquals(List.of(), both.takeLoadWarnings());
 		assertEquals(2, findByName(both, "Target").getPredecessorList().size());
+		var files = new java.util.HashSet<String>();
 		for (Object link : findByName(both, "Target").getPredecessorList()) {
 			Task predecessor = (Task) ((Dependency) link).getPredecessor();
+			files.add(Path.of(predecessor.getExternalProjectFile()).getFileName().toString());
 			assertTrue(predecessor.isExternal());
 			assertEquals(firstTask(second).getEnd(), predecessor.getEnd());
 		}
+		assertEquals(java.util.Set.of("peer.mpo", "second.mpo"), files);
 	}
 
 	/** Issue #3530: a row whose link was deleted leaves the file, unless the user formatted it. */

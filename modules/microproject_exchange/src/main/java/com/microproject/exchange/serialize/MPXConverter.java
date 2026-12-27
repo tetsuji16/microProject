@@ -779,8 +779,8 @@ private static int autoId = 0;
 			exportId(IdNamespace.TASK, sourceTask.getUniqueId()));
 	}
 
-	/** Writes a task of another project with free IDs. Its own ones can belong to a task of this project, which
-	 * would lose its assignments, and a blank row written later must not get them (#3530). */
+	/** Writes a task of another project with free IDs. Its own UID can belong to a task of this project, which
+	 * would lose its assignments, and a blank row written later must not get the same one (#3530). */
 	static void toMPXExternalTask(NormalTask sourceTask, Task mpxTask, int freeId, int freeUniqueId) {
 		toMPXTask(sourceTask, mpxTask, freeId, exportId(IdNamespace.TASK, freeUniqueId));
 	}
