@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -55,10 +54,7 @@ class GraphicManagerExternalRefreshLockTest {
 			@Override public DocumentFrame getCurrentFrame() { return testFrame; }
 		};
 		try {
-			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class, CollaborationSession.class,
-				CollaborationSession.ExternalProjectReloadHandler.class);
-			refresh.setAccessible(true);
-			refresh.invoke(manager, target, session, null);
+			manager.collaboration.refreshFromExternalFile(target, session, null);
 
 			assertEquals("before external refresh", targetTask.getName(),
 				"a failed lock verification must return before applying values from the changed MPO");
@@ -89,10 +85,7 @@ class GraphicManagerExternalRefreshLockTest {
 			Field requested = CollaborationSession.class.getDeclaredField("externalReloadRequested");
 			requested.setAccessible(true);
 			requested.setBoolean(session, true); // set by the session when it requested the reload
-			Method refresh = GraphicManager.class.getDeclaredMethod("refreshProjectFromExternalFile", Project.class, CollaborationSession.class,
-				CollaborationSession.ExternalProjectReloadHandler.class);
-			refresh.setAccessible(true);
-			refresh.invoke(manager, target, session, null);
+			manager.collaboration.refreshFromExternalFile(target, session, null);
 
 			assertTrue(session.failureCallbackInvoked, "a skipped reload must re-arm the session");
 			assertFalse(requested.getBoolean(session), "the request flag must be cleared so auto reload can run again");
