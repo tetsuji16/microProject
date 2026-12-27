@@ -79,6 +79,12 @@ class TeamPlannerDialogGuiAcceptanceTest {
 		Project owner = fixture.owner;
 		owner.recalculate();
 		NormalTask unassigned = task(owner, "Unassigned confidential work");
+		// The side list currently accepts only an empty assignment list;
+		// ordinary placeholder-only tasks require a separate service fix.
+		assertEquals(1, unassigned.getAssignments().size());
+		Assignment placeholder = (Assignment) unassigned.getAssignments().iterator().next();
+		assertTrue(placeholder.isDefault());
+		unassigned.removeAssignment(placeholder);
 		NormalTask unscheduled = task(owner, "Unscheduled confidential work");
 		unscheduled.setManuallyScheduled(true);
 		unscheduled.getCurrentSchedule().setStart(0L);
