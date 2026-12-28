@@ -807,6 +807,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public void selectAll() {
 		if (isEditing() && !getCellEditor().stopCellEditing())
 			return;
+		selectionIntentChanged();
 		int rowCount = getRowSorter() == null ? getRowCount() : getRowSorter().getViewRowCount();
 		int columnCount = getColumnCount();
 		var rows = getSelectionModel();
@@ -1528,6 +1529,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		int nameColumn = findNameColumn();
 		if (row < 0 || row >= getRowCount() || nameColumn < 0)
 			return;
+		selectionIntentChanged();
 		getSelectionModel().setSelectionInterval(row, row);
 		getColumnModel().getSelectionModel().setSelectionInterval(nameColumn, nameColumn);
 	}
@@ -2727,6 +2729,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			boolean rowHeaderSelection, boolean keepExisting, int explicitAnchor, int activeColumn) {
 		if (row < 0 || row >= getRowCount() || getColumnCount() == 0 || getSelection() == null)
 			return;
+		selectionIntentChanged();
 		setHeaderColumnSelectionActive(false);
 		if (extend) {
 			int anchor = explicitAnchor >= 0 ? explicitAnchor : getSelectionModel().getAnchorSelectionIndex();

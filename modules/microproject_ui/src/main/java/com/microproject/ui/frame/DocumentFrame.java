@@ -876,7 +876,7 @@ public class DocumentFrame extends NamedFrame implements
 		publishTaskCommandResultWithSelectedIds(CommandId.LINK, RibbonCommandResult.Status.REJECTED,
 			selectionReason, selection.stableTaskIds());
 		if (taskNodes.size() > 1)
-			undoRedoSelection = new ArrayList<>(taskNodes);
+			rememberUndoRedoSelection(taskNodes);
 		GraphicManager.traceUi("link start selectedTasks=" + taskNodes.size()
 				+ " undo=" + canUndoState() + " redo=" + canRedoState());
 		finishAnyOperations();
@@ -922,7 +922,7 @@ public class DocumentFrame extends NamedFrame implements
 		publishTaskCommandResultWithSelectedIds(CommandId.UNLINK, RibbonCommandResult.Status.REJECTED,
 			selectionReason, selection.stableTaskIds());
 		if (taskNodes.size() > 1)
-			undoRedoSelection = new ArrayList<>(taskNodes);
+			rememberUndoRedoSelection(taskNodes);
 		GraphicManager.traceUi("unlink start selectedTasks=" + taskNodes.size()
 				+ " undo=" + canUndoState() + " redo=" + canRedoState());
 		finishAnyOperations();
@@ -998,9 +998,9 @@ public class DocumentFrame extends NamedFrame implements
 		if (!isActive() || rejectRetiredHistory())
 			return;
 		GraphicManager.traceUi((isUndo ? "undo" : "redo") + " start canUndo=" + canUndoState() + " canRedo=" + canRedoState());
-		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(getActiveSpreadSheet(), undoRedoSelection);
+		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(this, undoRedoSelectionForCurrentSheet());
 		if (selectionSnapshot.selectedNodes.size() > 1)
-			undoRedoSelection = new ArrayList<>(selectionSnapshot.selectedNodes);
+			rememberUndoRedoSelection(selectionSnapshot.selectedNodes);
 		finishAnyOperations();
 		UndoController undoController=getUndoController();
 		if (rejectRetiredHistory()) return;
@@ -1045,6 +1045,11 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	static final class SelectionSnapshot {
+		private final DocumentFrame frame;
+		private final Project project;
+		private final String topViewId;
+		private final long intentRevision;
+		private long restoreRevision = -1;
 		private final CommonSpreadSheet spreadSheet;
 		final List<Node> selectedNodes;
 		private final Node node;
@@ -1055,8 +1060,12 @@ public class DocumentFrame extends NamedFrame implements
 		private final boolean focusInChart = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
 			.getPermanentFocusOwner() instanceof com.microproject.ui.view.gantt.Gantt;
 
-		private SelectionSnapshot(CommonSpreadSheet spreadSheet, Node node, Object impl, int row, int column,
-				List<Node> selectedNodes) {
+		private SelectionSnapshot(DocumentFrame frame, CommonSpreadSheet spreadSheet, Node node, Object impl,
+				int row, int column, List<Node> selectedNodes) {
+			this.frame = frame;
+			this.project = frame.getProject();
+			this.topViewId = frame.getTopViewId();
+			this.intentRevision = spreadSheet == null ? -1 : spreadSheet.selectionIntentRevision();
 			this.spreadSheet = spreadSheet;
 			this.node = node;
 			this.impl = impl;
@@ -1065,23 +1074,24 @@ public class DocumentFrame extends NamedFrame implements
 			this.selectedNodes = selectedNodes;
 		}
 
-		static SelectionSnapshot capture(CommonSpreadSheet spreadSheet, List<Node> fallbackSelection) {
+		static SelectionSnapshot capture(DocumentFrame frame, List<Node> fallbackSelection) {
+			CommonSpreadSheet spreadSheet = frame.getActiveSpreadSheet();
 			if (spreadSheet == null)
-				return new SelectionSnapshot(null, null, null, -1, -1, Collections.emptyList());
+				return new SelectionSnapshot(frame, null, null, null, -1, -1, Collections.emptyList());
 			int row = spreadSheet.getCurrentRow();
 			if (row < 0)
-				return new SelectionSnapshot(spreadSheet, null, null, -1, -1,
+				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, -1,
 						selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 			int column = spreadSheet.getCurrentViewColumn();
 			CommonSpreadSheet.PendingUndoSelection pendingUndoSelection = spreadSheet.consumePendingUndoSelection(row, column);
 			if (pendingUndoSelection != null) {
-				return new SelectionSnapshot(spreadSheet, pendingUndoSelection.node(), pendingUndoSelection.impl(),
+				return new SelectionSnapshot(frame, spreadSheet, pendingUndoSelection.node(), pendingUndoSelection.impl(),
 						pendingUndoSelection.row(), pendingUndoSelection.column(),
 						selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 			}
 			Node node = spreadSheet.getCurrentRowNode();
 			Object impl = (node == null) ? null : node.getImpl();
-			return new SelectionSnapshot(spreadSheet, node, impl, row, column,
+			return new SelectionSnapshot(frame, spreadSheet, node, impl, row, column,
 					selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
 		}
 
@@ -1089,9 +1099,20 @@ public class DocumentFrame extends NamedFrame implements
 			return selected == null || selected.isEmpty() ? new ArrayList<>(fallback) : selected;
 		}
 
+		private boolean stillOwnsSelection() {
+			return spreadSheet != null && project != null && frame.getProject() == project
+				&& frame.ownsSharedViewControls() && frame.getActiveSpreadSheet() == spreadSheet
+				&& java.util.Objects.equals(topViewId, frame.getTopViewId())
+				&& spreadSheet.selectionIntentRevision() == intentRevision
+				&& (restoreRevision < 0 || spreadSheet.ownsDeferredSelectionRestore(restoreRevision));
+		}
+
 		void restore() {
-			if (spreadSheet == null)
+			if (!stillOwnsSelection())
 				return;
+			// Only an admitted restore supersedes an older one. Capturing a
+			// snapshot for a command that is subsequently refused does not.
+			restoreRevision = spreadSheet.beginDeferredSelectionRestore();
 			if (spreadSheet instanceof SpreadSheet taskSheet && selectedNodes != null && selectedNodes.size() > 1) {
 				restoreMultiSelectionWhenRowsAreReady(taskSheet, 0);
 				return;
@@ -1099,18 +1120,19 @@ public class DocumentFrame extends NamedFrame implements
 			if (column < 0)
 				return;
 			SwingUtilities.invokeLater(() -> {
+				if (!stillOwnsSelection()) return;
 				int targetRow = resolveRow();
 				if (targetRow < 0 || targetRow >= spreadSheet.getRowCount() || column >= spreadSheet.getColumnCount())
 					return;
 				if (!focusInChart)
 					spreadSheet.requestFocusInWindow();
-				spreadSheet.changeSelection(targetRow, column, false, false);
+				spreadSheet.restoreActiveCellSelection(targetRow, column);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
 		}
 
 		private void restoreMultiSelectionWhenRowsAreReady(SpreadSheet taskSheet, int attempt) {
-			if (selectedNodes == null || selectedNodes.isEmpty())
+			if (!stillOwnsSelection() || selectedNodes == null || selectedNodes.isEmpty())
 				return;
 			if (taskSheet.getModel() instanceof SpreadSheetModel model) {
 				List<Integer> rows = new ArrayList<>(selectedNodes.size());
@@ -2154,7 +2176,26 @@ public class DocumentFrame extends NamedFrame implements
 
 	protected UndoController currentUndoController=null;
 	/** Stable task selection carried across the asynchronous undo/redo projection. */
-	private List<Node> undoRedoSelection = Collections.emptyList();
+	private record HistorySelection(Project project, CommonSpreadSheet sheet, String viewId,
+			long intentRevision, List<Node> nodes) { }
+	private HistorySelection undoRedoSelection;
+
+	private void rememberUndoRedoSelection(List<Node> nodes) {
+		CommonSpreadSheet sheet = getActiveSpreadSheet();
+		undoRedoSelection = sheet == null ? null : new HistorySelection(project, sheet, getTopViewId(),
+			sheet.selectionIntentRevision(), List.copyOf(nodes));
+	}
+
+	private List<Node> undoRedoSelectionForCurrentSheet() {
+		HistorySelection remembered = undoRedoSelection;
+		CommonSpreadSheet sheet = getActiveSpreadSheet();
+		if (remembered != null && remembered.project() == project && remembered.sheet() == sheet
+				&& java.util.Objects.equals(remembered.viewId(), getTopViewId())
+				&& sheet.selectionIntentRevision() == remembered.intentRevision())
+			return remembered.nodes();
+		undoRedoSelection = null;
+		return List.of();
+	}
 	public UndoController getUndoController(){
 		return currentUndoController;
 	}
@@ -2410,6 +2451,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	void onClose() {
+		undoRedoSelection = null;
 		project = null; // get rid of reference
 	}
 
@@ -2509,6 +2551,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	void resetViews() {
+		undoRedoSelection = null;
 		for (HostedViewSlot slot : hostedViewSlots())
 			slot.clear().run();
 		activeTopView = null;

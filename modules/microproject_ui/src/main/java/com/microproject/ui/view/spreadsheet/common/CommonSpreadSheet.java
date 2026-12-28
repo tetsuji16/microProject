@@ -773,6 +773,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 				&& SpreadSheetCategories.taskSpreadsheetCategory.equals(getSpreadSheetCategory())
 				&& !inputMethodEditingSessionActive && !isEditorCompositionActive()) {
 			if (taskCellExtension != null) {
+				selectionIntentChanged();
 				stopTaskCellExtension();
 				return true;
 			}
@@ -781,6 +782,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			if (row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount()
 					|| !isCellSelected(row, column)) return false;
 			var projection = getCache().getVisibleNodes().getProjectionIndex();
+			selectionIntentChanged();
 			taskCellExtension = new TaskCellExtension(row, column, row, column, projection, taskCellExtensionFields());
 			publishTaskCellExtension(true);
 			return true;
@@ -788,6 +790,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		TaskCellExtension mode = taskCellExtension;
 		if (mode == null) return false;
 		if (code == KeyEvent.VK_ESCAPE && plain) {
+			selectionIntentChanged();
 			stopTaskCellExtension();
 			// Do not intercept the document's existing Escape command.
 			return false;
@@ -813,6 +816,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		int row = mode.activeRow() + (code == KeyEvent.VK_UP ? -1 : code == KeyEvent.VK_DOWN ? 1 : 0);
 		int column = mode.activeColumn() + (code == KeyEvent.VK_LEFT ? -1 : code == KeyEvent.VK_RIGHT ? 1 : 0);
 		if (row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount()) return true;
+		selectionIntentChanged();
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = false;
 		getSelection().getRowSelection().setSelectionInterval(mode.anchorRow(), row);
@@ -860,6 +864,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return false;
 		boolean byColumn = event.getKeyCode() == KeyEvent.VK_ENTER;
 		if (!byColumn && event.getKeyCode() != KeyEvent.VK_TAB) return false;
+		selectionIntentChanged();
 		SpreadSheetSelectionModel selection = getSelection();
 		var rows = selection.getRowSelection();
 		var columns = selection.getColumnSelection();
@@ -2166,12 +2171,43 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		this.editOnSelect = editOnSelect;
 	}
 
+	// Explicit selection intent is distinct from presentation repairs such as
+	// tableChanged/restoreSelectedRows, which may run after a command.
+	private long selectionIntentRevision;
+	private long deferredSelectionRestoreRevision;
+
+	public final long selectionIntentRevision() {
+		return selectionIntentRevision;
+	}
+
+	public final long beginDeferredSelectionRestore() {
+		return ++deferredSelectionRestoreRevision;
+	}
+
+	public final boolean ownsDeferredSelectionRestore(long revision) {
+		return deferredSelectionRestoreRevision == revision;
+	}
+
+	protected final void selectionIntentChanged() {
+		++selectionIntentRevision;
+	}
+
 	public void changeSelection(int rowIndex, int columnIndex, boolean toggle,
 			boolean extend) {
 		changeSelection(rowIndex,columnIndex,toggle,extend,true);
 	}
 	public void changeSelection(int rowIndex, int columnIndex, boolean toggle,
 			boolean extend,boolean forwards) {
+		selectionIntentChanged();
+		applyCellSelection(rowIndex, columnIndex, toggle, extend);
+	}
+
+	/** Reapply an admitted history snapshot without creating new user-selection intent. */
+	public final void restoreActiveCellSelection(int row, int column) {
+		applyCellSelection(row, column, false, false);
+	}
+
+	private void applyCellSelection(int rowIndex, int columnIndex, boolean toggle, boolean extend) {
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = false;
 		super.changeSelection(rowIndex,columnIndex,toggle,extend);
@@ -2279,6 +2315,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	public void selectRowAndAllColumns(int row) {
+		selectionIntentChanged();
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = false;
 		if (row < 0 || row >= getRowCount())
@@ -2293,6 +2330,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	public void selectColumnAndAllRows(int column) {
+		selectionIntentChanged();
 		rowHeaderSelectionActive = false;
 		if (column < 0 || column >= getColumnCount())
 			return;
@@ -2309,6 +2347,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	public void selectEntireSpreadsheet() {
+		selectionIntentChanged();
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = true;
 		if (!hasSelectionModel())
