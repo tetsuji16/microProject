@@ -467,7 +467,11 @@ public class DocumentFrame extends NamedFrame implements
 
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
+			Project owner = project;
+			MainView installedView = mainView;
 			SwingUtilities.invokeLater(() -> {
+				// Close and workspace reconstruction may retire this initial view before delivery.
+				if (project == null || project != owner || mainView != installedView) return;
 				if (GraphicManager.getLastWorkspace() == null) {
 					if (isEditingResourcePool()) {
 						activateResourceView();
