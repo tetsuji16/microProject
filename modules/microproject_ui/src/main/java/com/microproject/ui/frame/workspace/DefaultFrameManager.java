@@ -727,6 +727,12 @@ public class DefaultFrameManager implements FrameManager {
 		changingProjectSelection = true;
 		try { getProjectComboBox().removeItem(frame); }
 		finally { changingProjectSelection = wasChanging; }
+		// A noneditable Swing combo still has an editor: its previous Object
+		// may retain a removed DocumentFrame when selection becomes empty.
+		// Give the unused editor a string, never the closed frame or null
+		// (BasicComboBoxEditor leaves its oldValue unchanged for null).
+		if (!getProjectComboBox().isEditable() && getProjectComboBox().getEditor() != null)
+			getProjectComboBox().getEditor().setItem("");
 		JFrame documentWindow = documentWindows.remove(frame);
 		if (documentWindow != null) {
 			uninstallDocumentWindowActivation(documentWindow);
