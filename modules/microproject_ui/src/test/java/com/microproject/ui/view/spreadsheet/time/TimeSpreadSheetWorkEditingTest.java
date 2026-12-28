@@ -228,11 +228,17 @@ class TimeSpreadSheetWorkEditingTest {
 			assertEquals(HOUR, accepted.actual());
 			var undo = f.project().getUndoController();
 			var history = undo.getUndoNames(5);
+			long taskId = f.assignment().getTask().getUniqueId();
+			long resourceId = f.assignment().getResource().getUniqueId();
+			assertTrue(taskId > 0L, "fixture uses a persisted task UID");
+			assertTrue(resourceId > 0L, "fixture uses a persisted resource UID");
 			assertEquals(List.of(com.microproject.i18n.Messages.getString("Field.actualWork")), history);
 			assertTrue(f.project().needsSaving());
 			var file = folder.resolve("accepted.mpo");
 			saveNativeProject(f.project(), file);
 			assertEquals(file.toString(), f.project().getFileName());
+			assertEquals(taskId, f.assignment().getTask().getUniqueId(), "native save keeps the live task UID");
+			assertEquals(resourceId, f.assignment().getResource().getUniqueId(), "native save keeps the live resource UID");
 			assertFalse(f.project().needsSaving());
 			assertEquals(history, undo.getUndoNames(5));
 			byte[] saved = java.nio.file.Files.readAllBytes(file);
@@ -243,19 +249,19 @@ class TimeSpreadSheetWorkEditingTest {
 			}
 			try {
 				org.junit.jupiter.api.Assertions.assertNotSame(f.project(), reopened);
-				long taskId = f.assignment().getTask().getUniqueId();
-				long resourceId = f.assignment().getResource().getUniqueId();
 				var reloadedTask = (NormalTask) reopened.getTaskList().stream().filter(t -> t.getUniqueId() == taskId).findFirst()
 					.orElseThrow(() -> new AssertionError("MPO re-open omitted task UID " + taskId + "; live tasks="
 						+ f.project().getTaskList().stream().map(t -> t.getUniqueId() + ":" + t.getName()).toList()
 						+ "; reloaded tasks=" + reopened.getTaskList().stream()
 							.map(t -> t.getUniqueId() + ":" + t.getName()).toList()));
+				assertEquals(taskId, reloadedTask.getUniqueId(), "MPO round-trip keeps the persisted task UID");
 				assertEquals(f.assignment().getTask().getName(), reloadedTask.getName());
 				// MSPDI exports a per-file assignment UID; the persisted task/resource pair owns this single assignment.
 				var reloadedAssignments = reloadedTask.getAssignments().stream().map(a -> (Assignment) a)
 					.filter(a -> a.getResource().getUniqueId() == resourceId).toList();
 				assertEquals(1, reloadedAssignments.size());
 				var reloadedAssignment = reloadedAssignments.getFirst();
+				assertEquals(resourceId, reloadedAssignment.getResource().getUniqueId(), "MPO round-trip keeps the persisted resource UID");
 				assertEquals(f.assignment().getResource().getName(), reloadedAssignment.getResource().getName());
 				assertEquals(accepted, actualState(reloadedAssignment, f.start(), f.end()));
 			} finally { reopened.dispose(); }
@@ -488,8 +494,10 @@ class TimeSpreadSheetWorkEditingTest {
 			project.setStart(MONDAY + 8 * HOUR);
 			project.setStartConstraint(MONDAY + 8 * HOUR);
 			NormalTask task = project.createScriptedTask();
+			task.setUniqueId(371201L);
 			task.setDuration(16 * HOUR);
 			Resource resource = pool.createScriptedResource();
+			resource.setUniqueId(371202L);
 			if (material)
 				resource.setResourceTypeKind(ResourceType.Kind.MATERIAL);
 			Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, 1D, 0L,
