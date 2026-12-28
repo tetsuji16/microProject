@@ -298,7 +298,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		load(row);
 		original = draft.original();
 		name.setText(draft.text());
-		displayed = name.getText();
+		displayed = original;
 	}
 
 	private boolean resolve(int choice) {
