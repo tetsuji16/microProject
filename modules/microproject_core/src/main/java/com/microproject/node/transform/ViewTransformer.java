@@ -266,8 +266,11 @@ public class ViewTransformer{
     private CommonTransform getTransform(String listName,String id){
     	TransformList list=TransformList.getInstance(listName);
     	if (list==null) return null;
-		CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> list.newTransform(id));
-    	if (transform!=null) transform.askForParameters();
+		CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> {
+			CommonTransform created = list.newTransform(id);
+			if (created != null) created.askForParameters();
+			return created;
+		});
     	return transform;
     }
 
