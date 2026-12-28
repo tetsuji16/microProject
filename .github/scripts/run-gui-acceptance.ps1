@@ -960,6 +960,7 @@ try {
       'com.microproject.ui.ribbon.RibbonTabGuiAcceptanceTest.narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs',
       'com.microproject.ui.ribbon.RibbonKeyTipGuiAcceptanceTest.customTaskGroupKeyTipDoesNotStealTheCopyKey',
       'com.microproject.ui.view.spreadsheet.TaskTextInputGuiAcceptanceTest.firstHalfTimeResourcePreservesFixedWork',
+      'com.microproject.ui.view.views.GanttBarDateDragGuiAcceptanceTest.robotBlankTaskInsertionKeepsNameSelectionWithoutAChartBand',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.savingDuringACellEditWritesTheShownEntry',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.theSaveButtonWritesConfirmedInputMethodTextAndWaitsForUnconfirmedText',
       'com.microproject.ui.frame.CellInputGuiAcceptanceTest.taskInformationKeepsUnconfirmedInputMethodTextOutOfTheTask',
