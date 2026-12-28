@@ -15,6 +15,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.microproject.datatype.Rate;
 import com.microproject.datatype.TimeUnit;
@@ -33,7 +35,6 @@ import com.microproject.undo.DataFactoryUndoController;
 /** A machine is a separate category that is scheduled, priced and leveled as a work resource (#3724). */
 class MachineResourceTest {
 	private static final long HOUR = 3_600_000L;
-	private static final double PER_HOUR = 1.0D / HOUR;
 
 	@RegisterExtension
 	final OpenedProjectContext opened = new OpenedProjectContext();
@@ -41,7 +42,7 @@ class MachineResourceTest {
 	@Test
 	void hasTimeRatesACalendarAndNoMaterialLabel() {
 		ResourceImpl machine = resource(project(), ResourceType.Kind.MACHINE);
-		machine.setStandardRate(new Rate(10.0D * PER_HOUR, TimeUnit.HOURS));
+		machine.setStandardRate(new Rate(10.0D / HOUR, TimeUnit.HOURS));
 
 		assertTrue(machine.isLabor());
 		assertFalse(machine.isMaterial());
@@ -72,7 +73,7 @@ class MachineResourceTest {
 	void changingBetweenWorkAndMachineKeepsRatesAndAssignments() {
 		Project project = project();
 		ResourceImpl resource = resource(project, ResourceType.Kind.WORK);
-		resource.setStandardRate(new Rate(10.0D * PER_HOUR, TimeUnit.HOURS));
+		resource.setStandardRate(new Rate(10.0D / HOUR, TimeUnit.HOURS));
 		NormalTask task = task(project);
 		assign(task, resource, 2.0D);
 		project.recalculate();
@@ -97,33 +98,117 @@ class MachineResourceTest {
 	void savingKeepsTheRatesCostAndSchedule(@TempDir Path directory) throws Exception {
 		Project project = project();
 		ResourceImpl machine = resource(project, ResourceType.Kind.MACHINE);
-		machine.setStandardRate(new Rate(10.0D * PER_HOUR, TimeUnit.HOURS));
+		machine.setStandardRate(new Rate(10.0D / HOUR, TimeUnit.HOURS));
 		machine.setCostPerUse(5.0D);
 		NormalTask task = task(project);
 		assign(task, machine, 2.0D);
 		project.recalculate();
 		String before = state(task);
 
-		Path file = directory.resolve("machine.mpo");
+		Project reopened = roundTrip(project, directory.resolve("machine.mpo"));
+
+		assertEquals(before, state((NormalTask) reopened.getTaskOutlineIterator().next()));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ResourceType.Kind.class, names = { "WORK", "MACHINE", "LOCATION", "OTHER" })
+	void savingKeepsTheKindRatesAndProgress(ResourceType.Kind kind, @TempDir Path directory) throws Exception {
+		Project project = project();
+		ResourceImpl resource = resource(project, kind);
+		resource.setStandardRate(resource.isLabor() ? new Rate(10.0D / HOUR, TimeUnit.HOURS)
+			: new Rate(10.0D, TimeUnit.NON_TEMPORAL));
+		resource.setCostPerUse(5.0D);
+		((com.microproject.model.costing.CostRate) resource.getCostRateTable(1).getList().getFirst())
+			.setStandardRate(new Rate(3.0D / (resource.isLabor() ? HOUR : 1L),
+				resource.isLabor() ? TimeUnit.HOURS : TimeUnit.NON_TEMPORAL));
+		NormalTask task = task(project);
+		assign(task, resource, 2.0D);
+		project.recalculate();
+		task.setPercentComplete(0.5D);
+		String before = state(task), rates = rates(resource);
+
+		// Twice, because the second save starts from what the first one could be read back as.
+		Project reopened = roundTrip(roundTrip(project, directory.resolve("first.mpo")), directory.resolve("second.mpo"));
+
+		ResourceImpl read = only(reopened);
+		assertEquals(kind, read.getResourceTypeKind());
+		assertEquals(rates, rates(read));
+		NormalTask readTask = (NormalTask) reopened.getTaskOutlineIterator().next();
+		assertEquals(before, state(readTask));
+		reopened.recalculate();
+		assertEquals(before, state(readTask), "after recalculation");
+	}
+
+	@Test
+	void onlyKindsWithoutAnMspdiTypeAreWritten(@TempDir Path directory) throws Exception {
+		for (ResourceType.Kind kind : ResourceType.Kind.values()) {
+			Path file = directory.resolve(kind + ".mpo");
+			Project project = project();
+			resource(project, kind);
+			save(project, file);
+
+			String values = entry(file);
+			boolean written = kind == ResourceType.Kind.MACHINE || kind == ResourceType.Kind.LOCATION
+				|| kind == ResourceType.Kind.OTHER;
+			assertEquals(written, values.contains("\"kind\""), kind + ": " + values);
+			if (written) assertTrue(values.replaceAll("\\s", "").contains("\"kind\":\"" + kind + "\""), values);
+		}
+	}
+
+	@Test
+	void anUnknownKindIsIgnoredAndAMalformedOneRejected() throws Exception {
+		assertEquals(java.util.Map.of(7L, ResourceType.Kind.MACHINE), MpoTaskExtensionsJson.resourceKinds(
+			"{\"version\":1,\"resources\":[{\"resourceUid\":7,\"kind\":\"MACHINE\"},{\"resourceUid\":8,\"kind\":\"LATER\"},{\"resourceUid\":9}]}"
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		assertEquals(java.util.Map.of(), MpoTaskExtensionsJson.resourceKinds(null));
+		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> MpoTaskExtensionsJson.resourceKinds(
+			"{\"version\":1,\"resources\":[{\"resourceUid\":7,\"kind\":3}]}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+	}
+
+	private static String entry(Path file) throws Exception {
+		try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+			var entry = zip.getEntry(MpoFileImporter.RESOURCE_EXACT_VALUES_ENTRY);
+			return entry == null ? "" : new String(zip.getInputStream(entry).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		}
+	}
+
+	private static void save(Project project, Path file) throws Exception {
 		var writer = new MpoFileImporter();
 		writer.setProject(project);
 		writer.setFileName(file.toString());
 		writer.exportFile();
+	}
+
+	private Project roundTrip(Project project, Path file) throws Exception {
+		save(project, file);
 		var reader = new MpoFileImporter();
 		reader.setProjectFactory(ProjectFactory.getInstance());
 		reader.setFileName(file.toString());
 		reader.importFile();
 		opened.open(reader.getProject());
+		return reader.getProject();
+	}
 
-		NormalTask reopened = (NormalTask) reader.getProject().getTaskOutlineIterator().next();
-		assertEquals(before, state(reopened));
+	private static ResourceImpl only(Project project) {
+		return (ResourceImpl) project.getResourcePool().getResourceList().stream()
+			.filter(value -> !((ResourceImpl) value).isDefault()).findFirst().orElseThrow();
+	}
+
+	private static String rates(ResourceImpl resource) {
+		StringBuilder rates = new StringBuilder();
+		for (int table = 0; table < 2; table++) {
+			var row = (com.microproject.model.costing.CostRate) resource.getCostRateTable(table).getList().getFirst();
+			rates.append(row.getStandardRate().getValue()).append('/').append(row.getStandardRate().getTimeUnit())
+				.append(" use=").append(row.getCostPerUse()).append(' ');
+		}
+		return rates.toString();
 	}
 
 	@Test
 	void standardXmlHasTheMachineAsAWorkResource(@TempDir Path directory) throws Exception {
 		Project project = project();
 		ResourceImpl machine = resource(project, ResourceType.Kind.MACHINE);
-		machine.setStandardRate(new Rate(10.0D * PER_HOUR, TimeUnit.HOURS));
+		machine.setStandardRate(new Rate(10.0D / HOUR, TimeUnit.HOURS));
 		assign(task(project), machine, 2.0D);
 		project.recalculate();
 		Path file = directory.resolve("machine.xml");
@@ -158,7 +243,7 @@ class MachineResourceTest {
 	private String scheduled(ResourceType.Kind kind) {
 		Project project = project();
 		ResourceImpl resource = resource(project, kind);
-		resource.setStandardRate(new Rate(10.0D * PER_HOUR, TimeUnit.HOURS));
+		resource.setStandardRate(new Rate(10.0D / HOUR, TimeUnit.HOURS));
 		NormalTask task = task(project);
 		assign(task, resource, 2.0D);
 		project.recalculate();
