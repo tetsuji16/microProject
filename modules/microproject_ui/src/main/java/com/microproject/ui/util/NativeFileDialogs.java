@@ -18,6 +18,12 @@ public final class NativeFileDialogs {
 	private NativeFileDialogs() {
 	}
 
+	/** Install only into the current FlatLaf theme; the native-dialog provider is untouched. */
+	static void installWindowsSwingFallbackUi() {
+		javax.swing.UIManager.getLookAndFeelDefaults().put("FileChooserUI",
+			WindowsSwingFallbackFileChooserUI.class.getName());
+	}
+
 	public static SystemFileChooser create() {
 		keepExplorerFrameLoaded();
 		return new SystemFileChooser();

@@ -96,6 +96,8 @@ public final class FlatLafSupport {
 		else
 			FlatLightLaf.setup();
 		Environment.setNewLaf(isFlatLafLookAndFeel());
+		if (isFlatLafLookAndFeel() && com.formdev.flatlaf.util.SystemInfo.isWindows)
+			NativeFileDialogs.installWindowsSwingFallbackUi();
 
 		if (defaultFont != null) {
 			platformDefaultFont = platformDefaultFont == null ? defaultFont : platformDefaultFont;
