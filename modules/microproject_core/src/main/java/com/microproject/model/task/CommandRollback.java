@@ -33,6 +33,10 @@ final class CommandRollback {
 	private final Set<Project> scheduleCovered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final List<Runnable> restores = new ArrayList<>();
 	private final Map<Project, List<Runnable>> settledCallbacks = new IdentityHashMap<>();
+	/** Persisted owners of successfully written, projected task fields, by exact identity. */
+	private final Set<Project> projectedOwners = Collections.newSetFromMap(new IdentityHashMap<>());
+	/** Owners that already advanced their revision in a completed nested command of this transaction. */
+	private final Set<Project> committedOwners = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final ProjectMutationState.Checkpoint coordination = ProjectMutationState.checkpoint();
 	private int depth;
 	private Throwable unrepairedFailure;
@@ -99,6 +103,26 @@ final class CommandRollback {
 			|| object instanceof com.microproject.model.resource.ResourcePool
 			|| object instanceof com.microproject.model.calendar.WorkCalendar
 			|| object instanceof com.microproject.schedule.criticalpath.CriticalPath);
+	}
+
+	/** Delays the additional document's dirty/revision update until the enclosing command has succeeded. */
+	static boolean noteProjectedOwner(Project owner) {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback == null) return false;
+		if (rollback.projectedOwners.add(owner) && rollback.hasCaptures())
+			rollback.restores.add(() -> rollback.projectedOwners.remove(owner));
+		return true;
+	}
+
+	void noteCommittedOwner(Project owner) {
+		if (committedOwners.add(owner) && hasCaptures())
+			restores.add(() -> committedOwners.remove(owner));
+	}
+
+	boolean commitProjectedOwners(Project commandOwner) {
+		for (Project owner : projectedOwners)
+			owner.commitProjectedTaskFields(owner == commandOwner || committedOwners.contains(owner));
+		return projectedOwners.contains(commandOwner);
 	}
 
 	/** Runs the action when the running command fails, before the state from its start is put back. */
@@ -170,6 +194,9 @@ final class CommandRollback {
 		documents.add(owner);
 		documents.addAll(covered);
 		documents.addAll(scheduleCovered);
+		// Targeted row captures do not traverse into the persisted owner Project.
+		// It must nevertheless be protected if restoration or withdrawal proves uncertain.
+		documents.addAll(projectedOwners);
 		return documents;
 	}
 }

@@ -544,6 +544,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 				settleScheduleOrFail();
 				rollback.finishSettlement(this);
 			}
+			// Persisted linked owners participate in this same successful command, without
+			// rerunning the scheduler that owns the materialized master projection.
+			if (rollback.isOutermost() && rollback.unrepairedFailure() == null)
+				changed |= rollback.commitProjectedOwners(this);
 		} catch (RuntimeException | Error failure) {
 			finishFailedCommand(mutation, rollback, position, eventCheckpoint, initialPendingEvents, applied[0],
 				restoresItself && !operationDone, failure, ownDirty);
@@ -560,7 +564,10 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 			restoreCommand(mutation, rollback, 0, eventCheckpoint, failure);
 			throw new IllegalStateException("The edit was taken back because a part of it failed", failure);
 		}
+		long revisionBeforeCommit = getMutationState().revision();
 		PendingEventBatch pending = commitEventBatch(mutation, changed);
+		if (!rollback.isOutermost() && changed && getMutationState().revision() != revisionBeforeCommit)
+			rollback.noteCommittedOwner(this);
 		if (changed && ownDirty != null) ownDirty.markApplied();
 		publishEventBatch(pending);
 		return result;
@@ -3398,6 +3405,26 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 
 	final long getDirtyPublicationRevision() {
 		return dirtyPublicationRevision;
+	}
+
+	/** Publishes one projected field command to its exact persisted owner, alongside the display document. */
+	final void commitProjectedTaskFields(boolean revisionCovered) {
+		DirtyState previous = captureDirtyState();
+		long previousPublication = dirtyPublicationRevision;
+		CommandRollback.beforeRestore(() -> {
+			// No transient dirty notification may escape a rollback of the enclosing command.
+			isDirty = previous.dirty();
+			isGroupDirty = previous.groupDirty();
+			DIRTY_PUBLICATION_REVISION.set(this, previousPublication);
+		});
+		if (revisionCovered) {
+			markGroupDirtyCoordinated();
+		} else {
+			try (var mutation = getMutationState().begin()) {
+				markGroupDirtyCoordinated();
+				mutation.commit(true);
+			}
+		}
 	}
 
 	/** Publishes verified selected-assignment dirtiness after the model mutation coordinator releases. */
