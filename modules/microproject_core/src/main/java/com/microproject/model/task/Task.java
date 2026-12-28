@@ -940,8 +940,14 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 	}
 	public void recalculateLater(final Object eventSource) {
 		markTaskAsNeedingRecalculation(); // task needs to be recalculated
-
-            UiDispatch.invokeLater(() -> recalculate(eventSource));
+		// An authored assignment edit already owns the scheduler's event batch.
+		// Do not leak a second, irreversible EDT command after its settlement or rollback.
+		Project owner = getOwningProject();
+		if (owner != null && owner == getDocument() && owner.getMutationState().hasActiveScopeForCurrentThread()) {
+			owner.getObjectEventManager().fireUpdateEvent(eventSource, this, getEndField());
+			return;
+		}
+		UiDispatch.invokeLater(() -> recalculate(eventSource));
 	}
 
 

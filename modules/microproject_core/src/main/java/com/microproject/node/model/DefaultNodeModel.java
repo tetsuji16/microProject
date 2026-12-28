@@ -897,12 +897,19 @@ public class DefaultNodeModel implements NodeModel {
 		rejectRetiredActualWorkOwner(field, node, context, actionType);
 		boolean topLevelEntry = !ProjectMutationState.isCoordinatorHeldByCurrentThread();
 		Project project = dataFactory instanceof Project document ? document : null;
+		// An aggregate can never fall through to scalar history or a partial compound edit.
+		if (isAggregateActualWork(field, node, context) && isEvent(actionType) && !FieldContext.isParseOnly(context)) {
+			if (field.isReadOnly(node, this, context)) return;
+			if (!topLevelEntry || ordinaryActualWorkOwner(field, node, context, actionType) == null)
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.aggregateActualWorkUnsupported"));
+		}
 		// Resource Usage is backed by a ResourcePool. Ordinary actual work still belongs to the
 		// assignment's exact document, and its schedule/history must settle or roll back together.
 		NormalTask resourceOwner = project == null && topLevelEntry
 			? ordinaryActualWorkOwner(field, node, context, actionType) : null;
 		if (resourceOwner != null) project = resourceOwner.getOwningProject();
-		final FieldContext editContext = resourceOwner == null ? context : fixedActualWorkContext(context);
+		final FieldContext editContext = resourceOwner != null || isAggregateActualWork(field, node, context)
+			? fixedActualWorkContext(context) : context;
 		if (project == null || !isEvent(actionType) || FieldContext.isParseOnly(editContext)) {
 			rejectRetiredActualWorkOwner(field, node, context, actionType);
 			requireResourceFieldHistory(actionType, context);
@@ -917,10 +924,18 @@ public class DefaultNodeModel implements NodeModel {
 			setFieldValueWithinBoundary(field, node, eventSource, value, editContext, actionType, topLevelEntry);
 			return false; // the facts of the edit say whether anything changed
 		};
-		if (node != null && node.getImpl() instanceof com.microproject.model.task.Task task && ROW_FIELDS.contains(field.getId()))
-			project.runRowCommand(List.of(task), edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
-		else
-			project.runModelCommand(edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+		try {
+			if (node != null && node.getImpl() instanceof com.microproject.model.task.Task task && ROW_FIELDS.contains(field.getId()))
+				project.runRowCommand(List.of(task), edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+			else
+				project.runModelCommand(edit, Boolean.TRUE::equals, unchanged -> Boolean.TRUE);
+		} catch (NormalTask.AggregateActualWorkRejection refusal) {
+			// Schedule-settlement validation happens after the reflective field setter returns.
+			// Project has already rolled the command back. Keep unrelated or failed rollback
+			// errors visible rather than classifying them as an ordinary rejected value.
+			if (!isAggregateActualWork(field, node, editContext) || refusal.getSuppressed().length != 0) throw refusal;
+			throw new FieldParseException(refusal.getMessage());
+		}
 	}
 
 	/** Frequent task fields whose edit writes the task and the dates that follow from it, but no other row. */
@@ -944,11 +959,23 @@ public class DefaultNodeModel implements NodeModel {
 		return fixed;
 	}
 
-	/** Exact, ordinary direct-edit owner; other actual-work routes retain their separate contracts. */
+	private static boolean isAggregateActualWork(Field field, Node node, FieldContext context) {
+		return "Field.actualWork".equals(field.getId()) && FieldContext.hasInterval(context)
+			&& node != null && node.getImpl() instanceof NormalTask;
+	}
+
+	/** Exact, ordinary direct/aggregate owner; other actual-work routes retain their separate contracts. */
 	private NormalTask ordinaryActualWorkOwner(Field field, Node node, FieldContext context, int actionType) {
 		if (!isUndo(actionType) || !isEvent(actionType) || getUndoableEditSupport() == null || FieldContext.isParseOnly(context)
-				|| !"Field.actualWork".equals(field.getId()) || !FieldContext.hasInterval(context)
-				|| node == null || !(node.getImpl() instanceof Assignment assignment)
+				|| !"Field.actualWork".equals(field.getId()) || !FieldContext.hasInterval(context) || node == null)
+			return null;
+		if (node.getImpl() instanceof NormalTask owner) {
+			return dataFactory == owner.getProject()
+				&& com.microproject.model.task.TaskProgressHistory.ownsOrdinaryActualWork(owner.getProject(), owner)
+				&& getUndoController() == owner.getProject().getUndoController()
+				&& context.getEnd() > context.getStart() ? owner : null;
+		}
+		if (!(node.getImpl() instanceof Assignment assignment)
 				|| !(assignment.getTask() instanceof NormalTask owner)
 				|| !com.microproject.model.task.TaskProgressHistory.ownsOrdinaryActualWork(owner.getProject(), owner)
 				|| owner.getAssignments().stream().noneMatch(item -> item == assignment)
@@ -1069,13 +1096,17 @@ public class DefaultNodeModel implements NodeModel {
 		// Direct time-phased actual work derives task dates, assignments and remaining work.
 		// Preserve the exact ordinary owner, and do not retain the usage sheet's mutable interval.
 		NormalTask actualOwner = topLevelEntry ? ordinaryActualWorkOwner(field, node, context, actionType) : null;
+		if (isAggregateActualWork(field, node, context) && !FieldContext.isParseOnly(context)
+				&& (actualOwner == null || field.isReadOnly(node, this, context)))
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.aggregateActualWorkUnsupported"));
 		if (actualOwner != null) {
 			NormalTask owner = actualOwner;
-			Assignment assignment = (Assignment) node.getImpl();
+			Object target = node.getImpl();
 			Project project = owner.getProject();
 			FieldContext fixed = fixedActualWorkContext(context);
-			if (field.matchesDurationMillis(assignment, value, fixed,
-					com.microproject.datatype.Duration.millis(assignment.getActualWork(fixed)))) return;
+			long current = target instanceof Assignment assignment ? assignment.getActualWork(fixed) : owner.getActualWork(fixed);
+			if (field.matchesDurationMillis(target, value, fixed,
+					com.microproject.datatype.Duration.millis(current))) return;
 			long periodStart = fixed.getStart(), periodEnd = fixed.getEnd();
 			var before = com.microproject.model.task.TaskProgressHistory.captureActualWork(project,
 				java.util.List.of(owner), periodStart, periodEnd);

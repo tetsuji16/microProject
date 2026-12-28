@@ -2810,27 +2810,54 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 
 	public void setActualWork(long actualWork, FieldContext context) {
 		requireEditableSchedule();
+		if (FieldContext.hasInterval(context)) {
+			Project owner = getOwningProject();
+			if (owner == null) throw AggregateActualWork.unsupported();
+			// A direct domain entry must also put back every assignment if any share fails.
+			if (owner.getMutationState().hasActiveScopeForCurrentThread()) {
+				applyAggregateActualWork(AggregateActualWork.prepare(this, actualWork, context));
+			} else {
+				if (ProjectMutationState.isCoordinatorHeldByCurrentThread()) throw AggregateActualWork.unsupported();
+				owner.runModelMutation(markApplied -> {
+					var plan = AggregateActualWork.prepare(this, actualWork, context);
+					if (!plan.changed()) return false;
+					markApplied.run();
+					applyAggregateActualWork(plan);
+					return true;
+				});
+			}
+			return;
+		}
 		// Actual work moves the duration progress too, so no earlier percentage is kept over the assignments (#3359).
 		importedPercentComplete = null;
 		importedPercentWorkComplete = null;
-
-		if (FieldContext.hasInterval(context)) {
-			for (Association association : getAssignments()) {
-				Assignment assignment = (Assignment) association;
-				assignment.setActualWork(actualWork,context);
-			}
+		long workValue = Duration.millis(actualWork);
+		long totalWork = Duration.millis(getWork(null));
+		if (workValue == 0L) {
+			setPercentComplete(0.0D); // also takes back the actual duration the task recorded
+		} else if (workValue <= totalWork) {
+			double percentWorkComplete = totalWork == 0L ? 0.0D : ((double) workValue) / totalWork;
+			updateAssignmentPercentComplete(percentWorkComplete);
 		} else {
-			long workValue = Duration.millis(actualWork);
-			long totalWork = Duration.millis(getWork(null));
-			if (workValue == 0L) {
-				setPercentComplete(0.0D); // also takes back the actual duration the task recorded
-			} else if (workValue <= totalWork) {
-				double percentWorkComplete = totalWork == 0L ? 0.0D : ((double) workValue) / totalWork;
-				updateAssignmentPercentComplete(percentWorkComplete);
-			} else {
-				raiseWorkToActualWork(workValue, totalWork);
-			}
+			raiseWorkToActualWork(workValue, totalWork);
 		}
+	}
+
+	/** A scoped calculation refusal, translated to a field error only after owner rollback. */
+	public static final class AggregateActualWorkRejection extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+		AggregateActualWorkRejection(String message) { super(message); }
+	}
+
+	private void applyAggregateActualWork(AggregateActualWork.Plan plan) {
+		if (!plan.changed()) return;
+		// A bare mutation barrier does not supply a rollback checkpoint. Refuse
+		// before touching progress or any share unless settlement is registered.
+		if (!plan.owner().afterCurrentScheduleSettlement(plan::verify))
+			throw AggregateActualWork.unsupported();
+		importedPercentComplete = null;
+		importedPercentWorkComplete = null;
+		plan.apply();
 	}
 
 	/** Shares actual work above the work among the work assignments, which raises their work to it (#3299). */
