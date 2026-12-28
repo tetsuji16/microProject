@@ -323,7 +323,10 @@ final class RibbonBandFactory {
 		trigger.setVerticalTextPosition(SwingConstants.CENTER);
 		trigger.setIconTextGap(2);
 		Dimension proxySize = trigger.getPreferredSize();
-		Dimension disclosedProxySize = new Dimension(proxySize.width + 12, proxySize.height);
+		// The disclosure is beside the icon. Measure that layout without the stacked command size.
+		trigger.setPreferredSize(null);
+		int proxyHeight = Math.max(theme.largeButtonHeight(), trigger.getPreferredSize().height);
+		Dimension disclosedProxySize = new Dimension(proxySize.width + 12, proxyHeight);
 		trigger.setPreferredSize(disclosedProxySize);
 		trigger.setMinimumSize(disclosedProxySize);
 		JPopupMenu popup = new JPopupMenu();
