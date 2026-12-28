@@ -325,7 +325,7 @@ final class RibbonBandFactory {
 		Dimension proxySize = trigger.getPreferredSize();
 		// The disclosure is beside the icon. Measure that layout without the stacked command size.
 		trigger.setPreferredSize(null);
-		int proxyHeight = Math.max(theme.largeButtonHeight(), trigger.getPreferredSize().height);
+		int proxyHeight = Math.max(theme.inlineButtonHeight(), trigger.getPreferredSize().height);
 		Dimension disclosedProxySize = new Dimension(proxySize.width + 12, proxyHeight);
 		trigger.setPreferredSize(disclosedProxySize);
 		trigger.setMinimumSize(disclosedProxySize);
@@ -340,9 +340,9 @@ final class RibbonBandFactory {
 		trigger.putClientProperty(ModernRibbonPanel.BAND_PROXY_PROPERTY, Boolean.TRUE);
 		trigger.addActionListener(RibbonControlPopups.popupToggle(trigger, popup,
 			new CollapsedGroupPopupOpen(trigger, popup)));
-		JPanel content = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+		JPanel content = new JPanel(new BorderLayout());
 		content.setOpaque(false);
-		content.add(trigger);
+		content.add(trigger, BorderLayout.CENTER);
 		JLabel title = createBandTitle(band);
 		panel.bind(content, title, Math.max(BAND_MIN_WIDTH,
 			Math.max(content.getPreferredSize().width, title.getPreferredSize().width) + BAND_HORIZONTAL_INSETS));
