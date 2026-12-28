@@ -483,7 +483,7 @@ class TimeSpreadSheetWorkEditingTest {
 				project.setDurationDefaults(defaults);
 			project.setStart(MONDAY + 8 * HOUR);
 			project.setStartConstraint(MONDAY + 8 * HOUR);
-			NormalTask task = (NormalTask) project.createLocalTaskNode(null).getImpl();
+			NormalTask task = project.createScriptedTask();
 			task.setDuration(16 * HOUR);
 			Resource resource = pool.createScriptedResource();
 			if (material)
