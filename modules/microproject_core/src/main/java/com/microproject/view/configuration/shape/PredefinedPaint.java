@@ -42,7 +42,7 @@ public class PredefinedPaint extends TexturePaint {
 
 
 	public PredefinedPaint(int width, int height, int[] array) {
-		this(width, height, array, Color.black, Color.white);
+		this(width, height, array.clone(), Color.black, Color.white);
 	}
 	public PredefinedPaint(PredefinedPaint pattern, Color foreground, Color background) {
 		this(pattern.width, pattern.height, pattern.points, foreground,
