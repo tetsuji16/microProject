@@ -4,9 +4,11 @@
  ******************************************************************************/
 package com.microproject.transaction;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -75,6 +77,43 @@ class ModelMementoTest {
 		memento.restore();
 		assertEquals("Changed meanwhile", foreign.getName());
 		assertTrue(other.getTaskList().contains(foreign));
+	}
+
+	@Test
+	void repeatedRestorationFailureDoesNotPreventIndependentModelAndContainerRestoration() {
+		Project owner = project("restore owner");
+		NormalTask own = task(owner, "Before");
+		Project foreignOwner = project("other owner");
+		NormalTask foreign = task(foreignOwner, "Foreign");
+		RuntimeException original = new IllegalStateException("shared restoration failure");
+		RuntimeException distinct = new IllegalArgumentException("distinct restoration failure");
+		RestoreFixture first = new RestoreFixture(original);
+		RestoreFixture second = new RestoreFixture(original);
+		RestoreFixture third = new RestoreFixture(distinct);
+		int[] container = { 17 };
+		ModelMemento snapshot = ModelMemento.capture(List.of(first, second, third, owner, container), 16);
+		own.setName("After");
+		foreign.setName("Foreign changed independently");
+		container[0] = 21;
+		RuntimeException failure = assertThrows(RuntimeException.class, snapshot::restore);
+		assertAll(
+			() -> assertSame(original, failure, "preserve original restoration failure"),
+			() -> assertEquals(List.of(distinct), List.of(failure.getSuppressed()), "retain distinct later error"),
+			() -> assertEquals(1, first.restores),
+			() -> assertEquals(1, second.restores),
+			() -> assertEquals(1, third.restores, "later failing object still attempted"),
+			() -> assertEquals("Before", own.getName(), "real task model is restored"),
+			() -> assertEquals(17, container[0], "later second-pass container is restored"),
+			() -> assertEquals("Foreign changed independently", foreign.getName(), "foreign owner untouched"));
+	}
+
+	private static final class RestoreFixture implements ModelMemento.DocumentContent, ModelMemento.InheritedState {
+		@ModelMemento.CommandState private final RuntimeException failure;
+		@ModelMemento.CommandState private int restores;
+
+		RestoreFixture(RuntimeException failure) { this.failure = failure; }
+		@Override public Object[] captureInheritedState() { return new Object[0]; }
+		@Override public void restoreInheritedState(Object[] state) { restores++; throw failure; }
 	}
 
 	private static Project project(String name) {

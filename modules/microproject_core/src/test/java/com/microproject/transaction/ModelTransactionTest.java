@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ModelTransactionTest {
 	@Test
@@ -100,11 +102,31 @@ class ModelTransactionTest {
 		assertEquals(1, fixture.commits);
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void fatalRollbackFailurePreservesOriginalErrorAndRestores(boolean same) {
+		Fixture fixture = new Fixture(null);
+		AssertionError original = new AssertionError("fatal apply failure");
+		AssertionError restore = same ? original : new AssertionError("distinct rollback failure");
+		fixture.failure = original;
+		fixture.failApply = true;
+		fixture.restoreFatal = restore;
+		Error failure = assertThrows(Error.class, () -> ModelTransaction.execute(fixture));
+		assertSame(original, failure);
+		assertEquals(same ? 0 : 1, failure.getSuppressed().length);
+		if (!same) assertSame(restore, failure.getSuppressed()[0]);
+		assertEquals(4, fixture.value);
+		assertEquals(0, fixture.commits);
+		assertEquals(1, fixture.restores);
+	}
+
 	private static final class Fixture implements ModelTransaction.Steps<Integer, Integer> {
 		private final ModelTransaction.Stage failingStage;
 		private int value = 4;
 		private int commits;
 		private boolean failRestore;
+		private AssertionError restoreFatal;
+		private int restores;
 		private boolean failCommit;
 		private boolean failApply;
 		private Throwable failure = new IllegalStateException("injected failure");
@@ -136,8 +158,10 @@ class ModelTransactionTest {
 			if (failingStage == ModelTransaction.Stage.INVARIANT) throw (Exception) failure;
 		}
 		@Override public void restore(Integer snapshot) {
+			restores++;
 			if (failRestore) throw new IllegalStateException("injected rollback failure");
 			value = snapshot;
+			if (restoreFatal != null) throw restoreFatal;
 		}
 		@Override public void commit(Integer result) {
 			commits++;
