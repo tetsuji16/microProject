@@ -77,15 +77,33 @@ class AggregateActualWorkUsageTest {
         }
     }
 
-    @Test
-    void aggregateSurvivesRealMpoSaveReloadAndUndo(@TempDir Path folder) throws Exception {
-        try (Fixture f = fixture(0.5, false)) {
+    @ParameterizedTest(name = "negative local IDs={0}")
+    @CsvSource({"false", "true"})
+    void aggregateSurvivesRealMpoSaveReloadAndUndo(boolean negativeIds, @TempDir Path folder) throws Exception {
+        try (var identity = new NativeUsageSaveIdentity(negativeIds); Fixture f = fixture(0.5, false)) {
             var before = state(f);
             type(f, "3h");
             var accepted = state(f);
             assertEquals(3 * HOUR, accepted.periodActual());
             Path file = folder.resolve("aggregate-actual.mpo");
+            long sourceTaskId = f.task.getUniqueId();
+            assertEquals(negativeIds, sourceTaskId < 0, "local task ID generator");
+            var exportedResources = com.microproject.exchange.serialize.MPXConverter.exportedResourceIdentities(f.project);
+            List<Long> resourceIds = new ArrayList<>();
+            for (Assignment source : f.assignments) {
+                long sourceId = source.getResource().getUniqueId();
+                assertEquals(negativeIds, sourceId < 0, "local resource ID generator");
+                var exported = exportedResources.get(sourceId);
+                assertNotNull(exported, "resource must have an export UID");
+                assertTrue(exported > 0 && (!negativeIds || exported != sourceId));
+                resourceIds.add(exported);
+            }
+            assertEquals(resourceIds.size(), resourceIds.stream().distinct().count());
             saveNativeProject(f.project, file);
+            long taskId = NativeUsageSaveIdentity.savedTaskUid(file, sourceTaskId, resourceIds.getFirst());
+            for (long resourceId : resourceIds)
+                assertEquals(taskId, NativeUsageSaveIdentity.savedTaskUid(file, sourceTaskId, resourceId));
+            assertTrue(!negativeIds || taskId != sourceTaskId, "local task ID is remapped");
             assertFalse(f.project.needsSaving());
             byte[] bytes = Files.readAllBytes(file);
             Project reloaded;
@@ -93,9 +111,19 @@ class AggregateActualWorkUsageTest {
                 reloaded = new com.microproject.exchange.MpoFileImporter().loadProject(in);
             }
             try {
-                var task = (NormalTask) reloaded.getTaskList().stream().filter(t -> t.getUniqueId() == f.task.getUniqueId()).findFirst().orElseThrow();
-                List<Assignment> ordered = f.assignments.stream().map(source -> task.getAssignments().stream().map(a -> (Assignment) a)
-                    .filter(a -> a.getResource().getUniqueId() == source.getResource().getUniqueId()).findFirst().orElseThrow()).toList();
+                var task = (NormalTask) reloaded.getTaskList().stream().filter(t -> t.getUniqueId() == taskId).findFirst().orElseThrow();
+                assertEquals(f.task.getName(), task.getName());
+                assertEquals(f.assignments.size(), task.getAssignments().size());
+                List<Assignment> ordered = new ArrayList<>();
+                for (int i = 0; i < resourceIds.size(); i++) {
+                    long resourceId = resourceIds.get(i);
+                    var matches = task.getAssignments().stream().map(a -> (Assignment) a)
+                        .filter(a -> a.getResource().getUniqueId() == resourceId).toList();
+                    assertEquals(1, matches.size(), "saved resource has exactly one assignment");
+                    var assignment = matches.getFirst();
+                    assertEquals(f.assignments.get(i).getResource().getName(), assignment.getResource().getName());
+                    ordered.add(assignment);
+                }
                 assertEquals(accepted, state(task, ordered, f.start, f.end));
             } finally { reloaded.dispose(); }
             SwingUtilities.invokeAndWait(f.undo::undo);
