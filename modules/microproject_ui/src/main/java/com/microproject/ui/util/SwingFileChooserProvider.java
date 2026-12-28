@@ -245,7 +245,10 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		SystemFileChooser chooser = prepareFileChooser(options.save(), options.selectedFileName());
 		String previousDialogTitle = chooser.getDialogTitle();
 		configureSpecializedChooser(chooser, options);
-		chooser.setSelectedFile(initialSelectedFile(options.selectedFileName()));
+		File initialSelected = initialSelectedFile(options.selectedFileName());
+		chooser.setSelectedFile(initialSelected);
+		if (initialSelected != null && initialSelected.getParentFile() != null)
+			chooser.setCurrentDirectory(initialSelected.getParentFile());
 		if (options.dialogTitle() != null)
 			chooser.setDialogTitle(options.dialogTitle());
 		try {
@@ -318,7 +321,10 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 
 	SystemFileChooser prepareFileChooser(boolean save, String selectedFileName) {
 		SystemFileChooser chooser = getFileChooser();
-		chooser.setSelectedFile(initialSelectedFile(selectedFileName));
+		File selectedFile = initialSelectedFile(selectedFileName);
+		chooser.setSelectedFile(selectedFile);
+		if (selectedFile != null && selectedFile.getParentFile() != null)
+			chooser.setCurrentDirectory(selectedFile.getParentFile());
 		ensureFileChooserConfigured(save);
 		if (save) {
 			selectSaveFileFilter(chooser, selectedFileName);
