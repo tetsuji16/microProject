@@ -468,6 +468,7 @@ static final String DURATION_DEFAULTS_ENTRY = "microproject/duration-defaults.js
 		delegate.setAggregateSidecar(aggregateData);
 		byte[] origin = aggregateData == null && parts.legacyAggregate == null ? extensions.entries.get(MpoNativeOrigin.ENTRY) : null;
 		delegate.setNativeForwardInput(MpoNativeOrigin.activeInput(origin));
+		delegate.setNativeResourceKinds(MpoTaskExtensionsJson.resourceKinds(extensions.entries.get(RESOURCE_EXACT_VALUES_ENTRY)));
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setProjectFactory(projectFactory);
 		if (parts.legacyAggregate != null) projectXml = MpoAggregateAssignments.splitLegacyCalendars(projectXml);
@@ -1155,7 +1156,8 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 		if (operations.stream().allMatch(operation -> alreadyAppliedOperationIds.contains(operation.id()))) return;
 		SerializedProjectXml preflightXml = MpoSidecarJson.serializeProject(source);
 		Project preflight = copyProjectForTransaction(source, preflightXml.xml(),
-			MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml())).project();
+			MpoAggregateAssignments.write(source, preflightXml), MpoNativeOrigin.eligible(source, preflightXml.xml()),
+			captured.entries().get(RESOURCE_EXACT_VALUES_ENTRY)).project();
 		MpoDependencyLags.restore(preflight, captured.entries().get(MpoDependencyLags.ENTRY),
 			captured.entries().get(TASK_IDENTITIES_ENTRY));
 		// Preflight is an internal validation pass.  Keep it independent from
@@ -1414,7 +1416,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		private Project copyOfCapture(MpoCapture captured) throws IOException {
 			byte[] origin = captured.entries().get(MpoNativeOrigin.ENTRY);
 			TransactionProject transaction = copyProjectForTransaction(project, captured.serialized().xml(),
-				captured.entries().get(MpoAggregateAssignments.ENTRY), MpoNativeOrigin.activeInput(origin));
+				captured.entries().get(MpoAggregateAssignments.ENTRY), MpoNativeOrigin.activeInput(origin),
+				captured.entries().get(RESOURCE_EXACT_VALUES_ENTRY));
 			Project copy = transaction.project();
 			MpoNativeOrigin.restoreDeclaration(copy, origin);
 			MpoViewStateJson.restoreVisibility(copy, captured.entries().get(VISIBILITY_ENTRY));
@@ -1432,7 +1435,8 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 
 	private record TransactionProject(Project project, MicrosoftImporter importer) {}
 
-	private TransactionProject copyProjectForTransaction(Project source, byte[] xml, byte[] aggregates, Long origin) throws IOException {
+	private TransactionProject copyProjectForTransaction(Project source, byte[] xml, byte[] aggregates, Long origin,
+			byte[] resourceValues) throws IOException {
 		MicrosoftImporter delegate = new MicrosoftImporter();
 		delegate.setFileName(PROJECT_ENTRY);
 		// Native unassigned Work belongs to the MPO task extension, not this XML snapshot.
@@ -1440,6 +1444,7 @@ if (DURATION_DEFAULTS_ENTRY.equals(extension.getKey())) continue;
 		delegate.setAggregateSidecar(MpoAggregateAssignments.read(aggregates, xml));
 		delegate.setImportTaskWorkSplits(false);
 		delegate.setNativeForwardInput(origin);
+		delegate.setNativeResourceKinds(MpoTaskExtensionsJson.resourceKinds(resourceValues));
 		delegate.setProjectFactory(projectFactory == null ? ProjectFactory.getInstance() : projectFactory);
 		try (InputStream in = new ByteArrayInputStream(xml)) {
 			Project copy = delegate.loadProject(in);

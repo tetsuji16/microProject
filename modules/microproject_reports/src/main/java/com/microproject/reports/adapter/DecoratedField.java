@@ -23,146 +23,69 @@
  *******************************************************************************/
 package com.microproject.reports.adapter;
 
-
 import com.microproject.configuration.Configuration;
 import com.microproject.field.Field;
 
-/**
- *
- */
-public class DecoratedField {
-	/**
-	 * @return Returns the fieldName.
-	 */
-	public String getFieldName() {
-		return fieldName;
-	}
-	/**
-	 * @param fieldName The fieldName to set.
-	 */
-	private void setFieldName(String fieldName) {
-		this.fieldName = fieldName;
-	}
-	/**
-	 * @return Returns the subField.
-	 */
-	public boolean isSubField() {
-		return subField;
-	}
-	/**
-	 * @return Returns the textField.
-	 */
-	public boolean isTextField() {
-		return textField;
-	}
-	/**
-	 * @param textField The textField to set.
-	 */
-	private void setTextField(boolean textField) {
-		this.textField = textField;
+/** Parses the encoded field names used by legacy report definitions. */
+public final class DecoratedField {
+	private static final String FIELD_MARKER = "FIELD";
+	private static final String TEXT_MARKER = "MODText";
+	private static final String TIME_MARKER = "TIME";
+
+	private final String fieldName;
+	private final boolean textField;
+	private long start;
+	private long end;
+	private boolean timeBased;
+	private final String method;
+
+	public DecoratedField(String name) {
+		textField = name.contains(TEXT_MARKER);
+		fieldName = valueAfter(name, FIELD_MARKER, name);
+		method = parseMethod(name);
+		TimeRange range = parseTimeRange(name);
+		timeBased = range != null;
+		start = range == null ? 0 : range.start();
+		end = range == null ? 0 : range.end();
 	}
 
-	private String fieldName = "";
-	private boolean textField = false;
-	private boolean subField = false;
-	private Class<?> clazz = null;
-	private String method = "";
-	/**
-	 * @return Returns the timeBased.
-	 */
-	public boolean isTimeBased() {
-		return timeBased;
-	}
-	/**
-	 * @param timeBased The timeBased to set.
-	 */
-	public void setTimeBased(boolean timeBased) {
-		this.timeBased = timeBased;
-	}
-	private boolean timeBased = false;
-	/**
-	 * @return Returns the end.
-	 */
-	public long getEnd() {
-		return end;
-	}
-	/**
-	 * @param end The end to set.
-	 */
-	public void setEnd(long end) {
-		this.end = end;
-	}
-	/**
-	 * @return Returns the start.
-	 */
-	public long getStart() {
-		return start;
-	}
-	/**
-	 * @param start The start to set.
-	 */
-	public void setStart(long start) {
-		this.start = start;
-	}
-	private long start = 0;
-	private long end = 0;
+	public String getFieldName() { return fieldName; }
+	public boolean isSubField() { return false; }
+	public boolean isTextField() { return textField; }
+	public boolean isTimeBased() { return timeBased; }
+	public void setTimeBased(boolean timeBased) { this.timeBased = timeBased; }
+	public void setStart(long start) { this.start = start; }
+	public void setEnd(long end) { this.end = end; }
+	public long getStart() { return start; }
+	public long getEnd() { return end; }
+	public String getMethod() { return method; }
+	public Class<?> getClazz() { return null; }
 
-	/**
-	 * @return Returns the method.
-	 */
-	public String getMethod() {
-		return method;
-	}
-	/**
-	 * @param method The method to set.
-	 */
-	private void setMethod(String method) {
-		this.method = method;
-	}
 	Field fieldForReportField() {
 		return Configuration.getFieldFromId("Field." + fieldName);
 	}
-	/**
-	 * @return Returns the clazz.
-	 */
-	public Class<?> getClazz() {
-		return clazz;
-	}
-	
-	public DecoratedField(String name) {
-		
-		String option = "MODText";
-		if (name.indexOf(option) >= 0) {
-			setTextField(true);
-		}
 
-		option = "METHOD";
-		if(name.indexOf(option) >= 0) {
-			String method = name.substring(name.indexOf(option) + option.length());
-			method = method.substring(0, method.indexOf('_'));
-			setMethod(method);
-		}
-		
-		option = "FIELD";
-		if(name.indexOf(option) >= 0) {
-			fieldName = name.substring(name.indexOf(option) + option.length());
-		}
-		else
-		{
-			fieldName = name;
-		}
-		
-		setFieldName(fieldName);
-
-		option = "TIME";
-		if(name.indexOf(option) >= 0) {
-			String timeString = name.substring(name.indexOf(option) + option.length());
-			String startString = timeString.substring(0, timeString.indexOf('_'));
-			String endString = timeString.substring(timeString.indexOf('_') + 1);
-			endString = endString.substring(0, endString.indexOf('_'));
-			setTimeBased(true);
-			setStart(Long.valueOf(startString).longValue());
-			setEnd(Long.valueOf(endString).longValue());
-		}
+	private static String parseMethod(String name) {
+		int marker = name.indexOf("METHOD");
+		if (marker < 0) return "";
+		String value = name.substring(marker + "METHOD".length());
+		return value.substring(0, value.indexOf('_'));
 	}
+
+	private static TimeRange parseTimeRange(String name) {
+		int marker = name.indexOf(TIME_MARKER);
+		if (marker < 0) return null;
+		String timeString = name.substring(marker + TIME_MARKER.length());
+		String startString = timeString.substring(0, timeString.indexOf('_'));
+		String endString = timeString.substring(timeString.indexOf('_') + 1);
+		endString = endString.substring(0, endString.indexOf('_'));
+		return new TimeRange(Long.parseLong(startString), Long.parseLong(endString));
+	}
+
+	private static String valueAfter(String name, String marker, String fallback) {
+		int index = name.indexOf(marker);
+		return index < 0 ? fallback : name.substring(index + marker.length());
+	}
+
+	private record TimeRange(long start, long end) { }
 }

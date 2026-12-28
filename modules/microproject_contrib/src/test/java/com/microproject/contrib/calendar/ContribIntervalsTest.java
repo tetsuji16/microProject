@@ -28,4 +28,17 @@ class ContribIntervalsTest {
 		assertTrue(intervals.containsDate(12L));
 		assertTrue(intervals.containsDate(24L));
 	}
+
+	@Test
+	void bulkCopyPreservesRangesWhileSingleAdditionMergesTouchingRanges() {
+		ContribIntervals spans = new ContribIntervals();
+		assertEquals(-1L, spans.getStart());
+		assertEquals(-1L, spans.getEnd());
+		spans.addAll(java.util.List.of(new DateSpan(30, 40), new DateSpan(10, 20), new DateSpan(15, 25)));
+		assertEquals(3, spans.size());
+		spans.add(new DateSpan(20, 30));
+		assertEquals(1, spans.size());
+		assertTrue(spans.containsDate(10));
+		assertTrue(spans.containsDate(40));
+	}
 }

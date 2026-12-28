@@ -27,19 +27,18 @@ import java.awt.Color;
 import java.awt.Rectangle;
 import java.awt.TexturePaint;
 import java.awt.image.BufferedImage;
-import java.util.HashMap;
 import java.util.Map;
 
 /**
  *
  */
 public class PredefinedPaint extends TexturePaint {
-	private Color foreground;
-	private Color background;
-	private int width;
-	private int height;
-	private int[] points;
-	private float alphaValue=1.0f;
+	private final Color foreground;
+	private final Color background;
+	private final int width;
+	private final int height;
+	private final int[] points;
+	private final float alphaValue;
 
 
 	public PredefinedPaint(int width, int height, int[] array) {
@@ -59,11 +58,10 @@ public class PredefinedPaint extends TexturePaint {
 		this.foreground = foreground;
 		this.background = background;
 		this.points = points;
-		float sum=0;
-		for (int i=0; i<points.length;i++){
-			sum+=points[i];
-		}
-		alphaValue = (float) Math.pow(sum/points.length,1.5); //modify brightness
+		float sum = 0;
+		for (int point : points)
+			sum += point;
+		alphaValue = (float) Math.pow(sum / points.length, 1.5);
 	}
 
 	private static BufferedImage createTexture(int width, int height,
@@ -77,73 +75,35 @@ public class PredefinedPaint extends TexturePaint {
 		return bufferedImage;
 	}
 
-	public static final PredefinedPaint TRANSPARENT =  new PredefinedPaint(4, 4,
-			new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-	public static final PredefinedPaint SOLID = new PredefinedPaint(4, 4,
-			new int[]{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
-	public static final PredefinedPaint DEFAULT = new PredefinedPaint(4, 4,
-			new int[]{1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1});
-	public static final PredefinedPaint SPACED_DOTS = new PredefinedPaint(4, 4,
-			new int[]{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-	public static final PredefinedPaint DIAGONAL = new PredefinedPaint(4, 4,
-			new int[]{0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0});
-	public static final PredefinedPaint DOT_LINE = new PredefinedPaint(4, 4,
-			new int[]{1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0});
-	public static final PredefinedPaint DASH_LINE = new PredefinedPaint(1, 4,
-			new int[]{1, 1, 0, 0});
-	public static final PredefinedPaint DOT_LINE2 = new PredefinedPaint(1, 2,
-			new int[]{1, 0});
-	public static final PredefinedPaint VERY_SPACED_DOTS = new PredefinedPaint(8, 8,
-			new int[]{
-			1, 0, 0, 0, 0, 0, 0, 0, 
-			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, 0, 0, 0, 0, 0
-			});
-	
-	private static Object[][] data = {
-	  {"TRANSPARENT",TRANSPARENT},
-	  {"SOLID",	SOLID},
-	  {"DEFAULT",DEFAULT},
-	  {"SPACED_DOTS",SPACED_DOTS},
-	  {"VERY_SPACED_DOTS",VERY_SPACED_DOTS},
-	  {"DASH_LINE",DASH_LINE},
-	  {"DIAGONAL",DIAGONAL},
-	  {"DOT_LINE2",DOT_LINE2},
-	  {"DOT_LINE",DOT_LINE}
-	};
-	private static volatile Map<String, PredefinedPaint> shapePaintMap;
-	
+	private static PredefinedPaint pattern(String... rows) {
+		int width = rows[0].length();
+		int[] pixels = String.join("", rows).chars().map(c -> c == '#' ? 1 : 0).toArray();
+		return new PredefinedPaint(width, rows.length, pixels);
+	}
+
+	public static final PredefinedPaint TRANSPARENT = pattern("....", "....", "....", "....");
+	public static final PredefinedPaint SOLID = pattern("####", "####", "####", "####");
+	public static final PredefinedPaint DEFAULT = pattern("#.#.", ".#.#", "#.#.", ".#.#");
+	public static final PredefinedPaint SPACED_DOTS = pattern("#...", "....", "....", "....");
+	public static final PredefinedPaint DIAGONAL = pattern("...#", "..#.", ".#..", "#...");
+	public static final PredefinedPaint DOT_LINE = pattern("#...", "..#.", "#...", "..#.");
+	public static final PredefinedPaint DASH_LINE = pattern("#", "#", ".", ".");
+	public static final PredefinedPaint DOT_LINE2 = pattern("#", ".");
+	public static final PredefinedPaint VERY_SPACED_DOTS = pattern(
+			"#.......", "........", "........", "........", "........", "........", "........", "........");
+
+	private static final Map<String, PredefinedPaint> PAINTS = Map.of(
+			"TRANSPARENT", TRANSPARENT, "SOLID", SOLID, "DEFAULT", DEFAULT,
+			"SPACED_DOTS", SPACED_DOTS, "VERY_SPACED_DOTS", VERY_SPACED_DOTS,
+			"DASH_LINE", DASH_LINE, "DIAGONAL", DIAGONAL, "DOT_LINE2", DOT_LINE2, "DOT_LINE", DOT_LINE);
+
 	public static Map<String, PredefinedPaint> getShapePaints() {
-		Map<String, PredefinedPaint> result = shapePaintMap;
-		if (result == null) {
-			synchronized (PredefinedPaint.class) {
-				result = shapePaintMap;
-				if (result == null) {
-					Map<String, PredefinedPaint> m = HashMap.newHashMap(data.length);
-					for (int i = 0; i < data.length; i++) {
-						Object row[] = data[i];
-						m.put((String) row[0], (PredefinedPaint) row[1]);
-					}
-					result = Map.copyOf(m);
-					shapePaintMap = result;
-				}
-			}
-		}
-		return result;
+		return PAINTS;
 	}
 
 	public static PredefinedPaint find(String key) {
-		if (key == null) {
-			return null;
-		}
-		return getShapePaints().get(key);
+		return key == null ? null : PAINTS.get(key);
 	}
-
 
 	public Color getFallbackColor() {
 		return new Color(blend(foreground.getRed(), background.getRed(), alphaValue),

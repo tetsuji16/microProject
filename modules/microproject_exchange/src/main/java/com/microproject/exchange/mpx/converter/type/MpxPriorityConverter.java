@@ -23,25 +23,15 @@
  *******************************************************************************/
 package com.microproject.exchange.mpx.converter.type;
 
-import com.microproject.core.fields.FieldTypeConverter;
-
-
-/**
- * @author Laurent Chretienneau
- *
- */
-public class MpxPriorityConverter extends FieldTypeConverter {
-
+/** Converts between MPXJ priorities and their integer ids. */
+public class MpxPriorityConverter extends MpxIntegerValueConverter {
 	@Override
-	public Object from(Object o) {
-		org.mpxj.Priority p=(org.mpxj.Priority)o;
-		return p.getValue();
+	protected int externalId(Object value) {
+		return ((org.mpxj.Priority) value).getValue();
 	}
 
 	@Override
-	public Object to(Object o) {
-		Integer i=(Integer)o;
-		return org.mpxj.Priority.getInstance(i);
+	protected Object externalValue(int id) {
+		return org.mpxj.Priority.getInstance(id);
 	}
-
 }
