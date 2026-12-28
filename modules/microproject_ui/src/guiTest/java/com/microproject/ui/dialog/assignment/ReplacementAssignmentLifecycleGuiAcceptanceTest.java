@@ -122,7 +122,7 @@ class ReplacementAssignmentLifecycleGuiAcceptanceTest {
                 var node = model.getNode(row).getNode();
                 if (!(node.getImpl() instanceof AssignmentEntry entry) || entry.getResource() != resource) continue;
                 for (int column = 0; column < sheet.getColumnCount(); column++) {
-                    if (!"Field.name".equals(model.getFieldInViewColumn(column).getId())) continue;
+                    if (!"Field.assignmentEntryName".equals(model.getFieldInViewColumn(column).getId())) continue;
                     var cell = sheet.getCellRect(row, column, true);
                     sheet.scrollRectToVisible(cell);
                     assertTrue(sheet.getVisibleRect().contains(cell.x + cell.width / 2, cell.y + cell.height / 2));
