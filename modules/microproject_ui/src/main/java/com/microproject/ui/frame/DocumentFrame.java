@@ -1049,6 +1049,7 @@ public class DocumentFrame extends NamedFrame implements
 		private final Project project;
 		private final String topViewId;
 		private final long intentRevision;
+		private final boolean wholeRowHighlight, rowHeaderSelection, columnHeaderSelection;
 		private long restoreRevision = -1;
 		private final CommonSpreadSheet spreadSheet;
 		final List<Node> selectedNodes;
@@ -1066,6 +1067,9 @@ public class DocumentFrame extends NamedFrame implements
 			this.project = frame.getProject();
 			this.topViewId = frame.getTopViewId();
 			this.intentRevision = spreadSheet == null ? -1 : spreadSheet.selectionIntentRevision();
+			this.wholeRowHighlight = spreadSheet != null && spreadSheet.isWholeRowAroundActiveCell();
+			this.rowHeaderSelection = spreadSheet != null && spreadSheet.isRowHeaderSelectionActive();
+			this.columnHeaderSelection = spreadSheet != null && spreadSheet.isHeaderColumnSelectionActive();
 			this.spreadSheet = spreadSheet;
 			this.node = node;
 			this.impl = impl;
@@ -1078,6 +1082,9 @@ public class DocumentFrame extends NamedFrame implements
 			CommonSpreadSheet spreadSheet = frame.getActiveSpreadSheet();
 			if (spreadSheet == null)
 				return new SelectionSnapshot(frame, null, null, null, -1, -1, Collections.emptyList());
+			// A column header selects all rows for presentation, not a list of task rows.
+			if (spreadSheet.isHeaderColumnSelectionActive())
+				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, spreadSheet.getActiveHeaderColumn(), List.of());
 			int row = spreadSheet.getCurrentRow();
 			if (row < 0)
 				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, -1,
@@ -1121,12 +1128,17 @@ public class DocumentFrame extends NamedFrame implements
 				return;
 			SwingUtilities.invokeLater(() -> {
 				if (!stillOwnsSelection()) return;
+				if (columnHeaderSelection) {
+					if (column < spreadSheet.getColumnCount()) spreadSheet.restoreColumnAndAllRows(column);
+					return;
+				}
 				int targetRow = resolveRow();
 				if (targetRow < 0 || targetRow >= spreadSheet.getRowCount() || column >= spreadSheet.getColumnCount())
 					return;
 				if (!focusInChart)
 					spreadSheet.requestFocusInWindow();
-				spreadSheet.restoreActiveCellSelection(targetRow, column);
+				if (rowHeaderSelection) spreadSheet.restoreRowAndAllColumns(targetRow);
+				else spreadSheet.restoreActiveCellSelection(targetRow, column, wholeRowHighlight);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
 		}
