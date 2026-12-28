@@ -991,7 +991,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public void doUndoRedo(boolean isUndo) {
-		if (!isActive())
+		if (!isActive() || rejectRetiredHistory())
 			return;
 		GraphicManager.traceUi((isUndo ? "undo" : "redo") + " start canUndo=" + canUndoState() + " canRedo=" + canRedoState());
 		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(getActiveSpreadSheet(), undoRedoSelection);
@@ -999,6 +999,7 @@ public class DocumentFrame extends NamedFrame implements
 			undoRedoSelection = new ArrayList<>(selectionSnapshot.selectedNodes);
 		finishAnyOperations();
 		UndoController undoController=getUndoController();
+		if (rejectRetiredHistory()) return;
 		if (undoController!=null && !CollaborationHelper.tryLockHistoryStep(project, undoController, isUndo, this)) {
 			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " refused: task held by another editor");
 			return;
@@ -2157,6 +2158,16 @@ public class DocumentFrame extends NamedFrame implements
 		return activeTopView == null ? null : activeTopView.getUndoController();
 	}
 
+	static boolean hasRetiredHistory(UndoController controller) {
+		return controller instanceof com.microproject.undo.DataFactoryUndoController data && data.isOwnerRetired();
+	}
+
+	boolean rejectRetiredHistory() {
+		if (!hasRetiredHistory(getUndoController())) return false;
+		refreshUndoButtons();
+		return true;
+	}
+
 	public void refreshUndoButtons() {
 		UndoController undoController = workspaceUndoController();
 
@@ -2180,6 +2191,10 @@ public class DocumentFrame extends NamedFrame implements
 		}
 		menuManager.setActionEnabled(ACTION_UNDO,canUndo);
 		menuManager.setActionEnabled(ACTION_REDO,canRedo);
+		String retiredNotice = Messages.getString("Message.sharedHistoryOwnerClosed");
+		if (hasRetiredHistory(undoController))
+			statusBar.setMessage(retiredNotice);
+		else statusBar.clearMessageIfEquals(retiredNotice);
 		getGraphicManager().refreshStatusDateControl();
 		syncTaskStateToggles();
 

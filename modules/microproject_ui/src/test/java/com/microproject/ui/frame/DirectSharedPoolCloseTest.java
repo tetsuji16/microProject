@@ -121,6 +121,104 @@ class DirectSharedPoolCloseTest {
         }
     }
 
+    @Test
+    void closedPoolOriginCannotReplayHistoryFromSurvivingResourceView() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            var retiredUndo = fixture.first.getUndoController();
+            var liveUndo = fixture.second.getUndoController();
+            HeadlessDocumentFixture.onEdt(() -> {
+                assertSame(retiredUndo, fixture.manager.getCurrentFrame().getUndoController());
+                assertTrue(retiredUndo.canUndo());
+                assertTrue(liveUndo.canUndo());
+            });
+            // The save prompt is a refusal path: history remains attached until accepted close.
+            var presenterField = com.microproject.util.Alert.class.getDeclaredField("presenter");
+            presenterField.setAccessible(true);
+            var previous = (com.microproject.util.AlertPresenter) presenterField.get(null);
+            var answered = new java.util.concurrent.CountDownLatch(1);
+            boolean previousBatch = Environment.isBatchMode();
+            try {
+                Environment.setBatchMode(false);
+                fixture.first.setGroupDirty(true);
+                com.microproject.util.Alert.setPresenter(new com.microproject.util.AlertPresenter() {
+                    @Override public void warn(Object m, Object p) { }
+                    @Override public void error(Object m, Object p) { }
+                    @Override public int confirmYesNo(Object m) { return confirm(m); }
+                    @Override public int confirm(Object m) {
+                        answered.countDown(); return com.microproject.util.Alert.CANCEL_OPTION;
+                    }
+                    @Override public boolean okCancel(Object m) { return false; }
+                    @Override public void warnWithOnceOption(Object m, String p, Object a) { }
+                });
+                HeadlessDocumentFixture.onEdt(() -> fixture.manager.closeProject(fixture.first));
+                assertTrue(answered.await(30, java.util.concurrent.TimeUnit.SECONDS));
+                long deadline = System.nanoTime() + 30_000_000_000L;
+                while (fixture.factory.hasPendingClose(fixture.first) && System.nanoTime() < deadline) {
+                    fixture.settle(); Thread.sleep(10);
+                }
+                assertFalse(fixture.factory.hasPendingClose(fixture.first));
+                fixture.settle();
+                assertSame(fixture.first, fixture.factory.findFromId(fixture.first.getUniqueId()));
+                assertTrue(retiredUndo.canUndo());
+            } finally {
+                com.microproject.util.Alert.setPresenter(previous);
+                Environment.setBatchMode(previousBatch);
+            }
+            fixture.first.setGroupDirty(false);
+            fixture.close(fixture.first);
+            boolean closedDirty = fixture.first.isGroupDirty();
+            boolean liveDirty = fixture.second.isGroupDirty();
+            long closedRevision = fixture.first.getMutationState().revision();
+            long liveRevision = fixture.second.getMutationState().revision();
+            HeadlessDocumentFixture.onEdt(() -> {
+                DocumentFrame active = fixture.manager.getCurrentFrame();
+                assertSame(fixture.second, active.getProject());
+                assertSame(retiredUndo, active.getUndoController());
+                assertFalse(retiredUndo.canUndo());
+                assertFalse(retiredUndo.canRedo());
+                var undo = fixture.manager.getAction(MenuActionConstants.ACTION_UNDO);
+                var redo = fixture.manager.getAction(MenuActionConstants.ACTION_REDO);
+                assertFalse(undo.isEnabled());
+                assertFalse(redo.isEnabled());
+                var dropDown = new RibbonDropDownLists(fixture.manager);
+                assertTrue(dropDown.popupSnapshot("RibbonTopBarUndo").labels().isEmpty());
+                assertTrue(dropDown.popupSnapshot("RibbonTopBarRedo").labels().isEmpty());
+                undo.actionPerformed(new java.awt.event.ActionEvent(active, 0, "Undo"));
+                redo.actionPerformed(new java.awt.event.ActionEvent(active, 0, "Redo"));
+                assertFalse(fixture.manager.replayHistoryStep(active, true));
+                assertFalse(fixture.manager.replayHistoryStep(active, false));
+                active.doUndoRedo(true);
+                retiredUndo.undo(); retiredUndo.redo();
+                String expected = java.util.Locale.getDefault().getLanguage().equals("ja")
+                    ? "共有リソースの履歴を所有していた文書は閉じています。現在の文書の履歴はタスクビューで使用できます。"
+                    : "The shared resource history belongs to a closed project. Switch to a task view to use this project's own history.";
+                assertEquals(expected, active.statusBar.historyFeedbackLabel().getText());
+                assertSame(liveUndo, fixture.second.getUndoController());
+                assertEquals(liveDirty, fixture.second.isGroupDirty());
+                assertEquals(liveRevision, fixture.second.getMutationState().revision());
+                assertTrue(active.activateView(MenuActionConstants.ACTION_GANTT));
+            });
+            fixture.settle();
+            HeadlessDocumentFixture.onEdt(() -> {
+                assertSame(liveUndo, fixture.manager.getCurrentFrame().getUndoController());
+                assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).isEnabled());
+                assertNotEquals(com.microproject.i18n.Messages.getString("Message.sharedHistoryOwnerClosed"),
+                    fixture.manager.getCurrentFrame().statusBar.historyFeedbackLabel().getText());
+                fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
+                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(), 0, "Undo"));
+                assertFalse(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
+                fixture.manager.getAction(MenuActionConstants.ACTION_REDO).actionPerformed(
+                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(), 0, "Redo"));
+                assertTrue(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
+            });
+            fixture.settle();
+            assertEquals(closedDirty, fixture.first.isGroupDirty());
+            assertEquals(closedRevision, fixture.first.getMutationState().revision());
+            assertTrue(fixture.firstTask.getAssignments().contains(fixture.firstAssignment));
+        }
+    }
+
     private static final class Fixture implements AutoCloseable {
         final boolean newLook = Environment.isNewLook(), batch = Environment.isBatchMode(), client = Environment.isClientSide();
         final com.microproject.job.JobQueue previousQueue = SessionFactory.getInstance().getJobQueue();
