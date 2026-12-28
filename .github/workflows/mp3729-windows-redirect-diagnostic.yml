@@ -17,11 +17,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $base = 'cde43ca6299ed08e96b9710bb62759a09534384d'
+          $base = 'e844a86093e40faae3b5ee7fcd6b82a4a4d79a78'
           $test = 'modules/microproject_exchange/src/test/java/com/microproject/exchange/MpoFileImporterTest.java'
           $product = 'modules/microproject_exchange/src/main/java/com/microproject/exchange/MpoEmbeddedProjects.java'
           $workflow = '.github/workflows/mp3729-windows-redirect-diagnostic.yml'
-          if ((git rev-parse HEAD^) -ne $base) { throw 'Unexpected diagnostic parent' }
+          if ((git rev-parse HEAD^1) -ne 'bdc9f07513ef631eff948a39b6c353cb5301ee21') { throw 'Unexpected previous diagnostic parent' }
+          if ((git rev-parse HEAD^2) -ne $base) { throw 'Unexpected candidate parent' }
+          if ((git rev-parse "$base^{tree}") -ne 'bfec2ce32642231be31d831b8a884625cca06b84') { throw 'Unexpected candidate tree' }
           if ((git rev-parse "HEAD:$test") -ne '3f4d48246e8a0274964f898245c09b25747cad32') { throw 'Unexpected diagnostic test blob' }
           if ((git rev-parse "HEAD:$product") -ne 'ea3db44f4714f658fdd4ebcbc756a83e73bd18a1') { throw 'Unexpected product blob' }
           $expected = @($workflow, $test) | Sort-Object
@@ -71,6 +73,9 @@ jobs:
           function Clear-Tests {
             & .\gradlew.bat :microproject_exchange:cleanTest --console=plain
             if ($LASTEXITCODE -ne 0) { throw 'cleanTest failed' }
+            if ((Test-Path -LiteralPath $reportDir) -and @(Get-ChildItem -LiteralPath $reportDir -Filter 'TEST-*.xml' -File).Count -ne 0) {
+              throw 'cleanTest left stale XML reports'
+            }
           }
           try {
             if (Test-Path -LiteralPath $alias) { throw 'Unexpected existing alias' }
