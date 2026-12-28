@@ -161,6 +161,10 @@ public class MspImporter {
 		state.setNativeMpoSnapshot(nativeMpoSnapshot);
 	}
 
+	public void setNativeResourceKinds(Map<Long, com.microproject.model.resource.ResourceType.Kind> kinds) {
+		state.setNativeResourceKinds(kinds);
+	}
+
 	private record ImportedAssignmentScheduleDelays(ResourceAssignment source, Assignment target) {}
 	
 	public Project importProject(String name, ProgressClosure progress) throws Exception{
