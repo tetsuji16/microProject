@@ -109,6 +109,7 @@ public final class AssignmentInformationDialog extends AbstractDialog {
 
 	@Override
 	public void onOk() {
+		if (hasPendingComposition()) return;
 		if (readOnly) {
 			super.onOk();
 			return;

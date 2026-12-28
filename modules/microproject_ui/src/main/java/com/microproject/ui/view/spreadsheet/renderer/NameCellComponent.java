@@ -210,6 +210,7 @@ public class NameCellComponent extends JPanel {
 		FontManager.setComponentFont(model.getCellProperties(node), this);
 		TaskFontStyle.apply(this, node.getNode() == null ? null : node.getNode().getImpl(), isSelected,
 			SheetTextStyles.resolve(node.getNode() == null ? null : node.getNode().getImpl()));
+		SheetCellFonts.apply(this, getText());
 	}
 	public static NameCellComponent getInstance() {
 		NameCellComponent instance = new NameCellComponent();
@@ -290,6 +291,7 @@ public class NameCellComponent extends JPanel {
 		FontManager.setComponentFont(format,component);
 		TaskFontStyle.apply(component, node.getNode() == null ? null : node.getNode().getImpl(), false,
 			SheetTextStyles.resolve(node.getNode() == null ? null : node.getNode().getImpl()));
+		SheetCellFonts.apply(component, component.getText());
 		return component;
 	}
 

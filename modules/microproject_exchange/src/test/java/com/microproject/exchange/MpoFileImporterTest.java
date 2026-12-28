@@ -741,6 +741,422 @@ class MpoFileImporterTest {
 
 	private static final long HOST_START = java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli();
 
+	/** Issue #3566: the rows of an opened subproject are not written to content.xml of the master, so they may not
+	 * take the task identities of the rows below the subproject. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "false,false,false", "false,false,true", "true,false,true", "false,true,false",
+		"false,true,true", "true,true,true" })
+	void savingWithAnOpenedSubprojectKeepsTheRowsBelowIt(boolean sameUids, boolean sharedPool, boolean decorated,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		Object previousFactory = singleton.get(null);
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+			Project child = projectForRoundTrip();
+			child.setUniqueId(4201L);
+			child.setStartDate(HOST_START);
+			NormalTask childFirst = (NormalTask) firstTask(child);
+			childFirst.setName("Child first");
+			childFirst.setUniqueId(101);
+			NormalTask childSecond = (NormalTask) child.createScriptedTask();
+			childSecond.setName("Child second");
+			childSecond.setUniqueId(102);
+			childSecond.setMarked(true);
+			child.getGanttBarFormatOverrides().set(
+				com.microproject.view.configuration.GanttBarFormatOverrides.STANDARD_VIEW, childSecond.getUniqueId(),
+				com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat.automatic().withFillRgb(0xCC6633));
+			DependencyService.getInstance().newDependency(childFirst, childSecond, DependencyType.Kind.SS, 0L, this);
+			child.recalculate();
+			Path childFile = dir.resolve("child.mpo");
+			child.setFileName(childFile.toString());
+			saveExternalModel(child, childFile);
+			byte[] originalChildBytes = Files.readAllBytes(childFile);
+			factory.addProject(child, false, false);
+
+			Project master = projectForRoundTrip();
+			master.setUniqueId(888L);
+			master.setStartDate(HOST_START);
+			master.setMaster(true);
+			master.setFileName(dir.resolve("master.mpo").toString());
+			factory.addProject(master, false, false);
+			firstTask(master).setName("Above");
+			firstTask(master).setUniqueId(100);
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			reference.setSubprojectFile(childFile.toString());
+			master.connectTask(reference);
+			var referenceNode = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, referenceNode);
+			NormalTask one = (NormalTask) master.createScriptedTask();
+			one.setName("Below one");
+			one.setUniqueId(sameUids ? 101 : 201);
+			one.setDuration(2 * day);
+			NormalTask two = (NormalTask) master.createScriptedTask();
+			two.setName("Below two");
+			two.setUniqueId(sameUids ? 102 : 202);
+			two.setDuration(3 * day);
+			two.setMarked(decorated);
+			two.setFontBold(decorated);
+			if (decorated) master.getGanttBarFormatOverrides().set(
+				com.microproject.view.configuration.GanttBarFormatOverrides.STANDARD_VIEW, two.getUniqueId(),
+				com.microproject.view.configuration.GanttBarFormatOverrides.BarFormat.automatic().withFillRgb(0x336699));
+			DependencyService.getInstance().newDependency(one, two, DependencyType.Kind.FS, 0L, this);
+			var split = java.util.List.of(new TaskSplitInterval(14_400_000L, 18_000_000L));
+			if (decorated) two.restoreTaskSplitIntervals(this, split);
+			if (sharedPool) {
+				Path poolFile = dir.resolve("pool.mpo");
+				saveExternalModel(projectForRoundTrip(), poolFile);
+				master.setSharedResourcePoolFile(poolFile.toString());
+			}
+			master.recalculate();
+
+			Path closed = dir.resolve("closed.mpo");
+			saveExternalModel(master, closed);
+			var expected = ownRows(load(closed.toFile()));
+			assertEquals(3, expected.size());
+			byte[] closedBytes = Files.readAllBytes(closed);
+			var closedIdentities = MpoSidecarJson.readTaskIdentities(readEntries(closedBytes)
+				.get(MpoFileImporter.TASK_IDENTITIES_ENTRY));
+			assertSame(child, factory.openSubproject(master, referenceNode, false));
+			assertTrue(childFirst.isInSubproject() || firstTask(child).isInSubproject());
+			Path opened = dir.resolve("opened.mpo");
+			saveExternalModel(master, opened);
+			assertArrayEquals(originalChildBytes, Files.readAllBytes(childFile), "saving the master snapshot must not write the child");
+			assertArrayEquals(closedBytes, Files.readAllBytes(closed), "saving the open projection must not rewrite the closed snapshot");
+			var openedIdentities = MpoSidecarJson.readTaskIdentities(readEntries(Files.readAllBytes(opened))
+				.get(MpoFileImporter.TASK_IDENTITIES_ENTRY));
+			assertEquals(closedIdentities, openedIdentities, "the persisted local identity table is independent of the open child");
+			Project reopened = load(opened.toFile());
+			assertEquals(expected, ownRows(reopened));
+			Task belowTwo = findByName(reopened, "Below two");
+			assertEquals(decorated, belowTwo.isMarked());
+			assertEquals(decorated, belowTwo.isFontBold());
+			assertEquals(decorated ? split : java.util.List.of(), ((NormalTask) belowTwo).getTaskSplitIntervals());
+			assertEquals(1, belowTwo.getPredecessorList().size());
+			var link = (Dependency) belowTwo.getPredecessorList().iterator().next();
+			assertSame(findByName(reopened, "Below one"), link.getPredecessor());
+			assertEquals(DependencyType.Kind.FS, link.getDependencyKind());
+			assertEquals(decorated ? Integer.valueOf(0x336699) : null, reopened.getGanttBarFormatOverrides().get(
+				com.microproject.view.configuration.GanttBarFormatOverrides.STANDARD_VIEW, belowTwo.getUniqueId()).getMiddleRgb());
+			assertFalse(findByName(reopened, "Below one").isMarked());
+			assertEquals(0, findByName(reopened, "Below one").getPredecessorList().size());
+
+			// The opened child saves its own rows, not those of the master around it.
+			Path childCopy = dir.resolve("child copy.mpo");
+			saveExternalModel(child, childCopy);
+			Project savedChild = load(childCopy.toFile());
+			assertEquals(java.util.List.of("Child first", "Child second"),
+				savedChild.getTaskList().stream().map(Task::getName).toList());
+			assertTrue(findByName(savedChild, "Child second").isMarked());
+			Task savedSecond = findByName(savedChild, "Child second");
+			assertEquals(1, savedSecond.getPredecessorList().size());
+			var childLink = (Dependency) savedSecond.getPredecessorList().iterator().next();
+			assertSame(findByName(savedChild, "Child first"), childLink.getPredecessor());
+			assertEquals(DependencyType.Kind.SS, childLink.getDependencyKind());
+			assertEquals(0xCC6633, savedChild.getGanttBarFormatOverrides().get(
+				com.microproject.view.configuration.GanttBarFormatOverrides.STANDARD_VIEW, savedSecond.getUniqueId()).getMiddleRgb());
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	private static java.util.List<String> ownRows(Project project) {
+		var rows = new java.util.ArrayList<String>();
+		project.getTaskOutlineIterator().forEachRemaining(task -> {
+			if (!task.isInSubproject() && !(task instanceof DefaultSubProj))
+				rows.add(task.getName() + " " + task.getStart() + ".." + task.getEnd() + " " + task.isMarked());
+		});
+		return rows;
+	}
+
+	/** Issue #3583: a second window that saves may not turn a link to another project, known to the merge only by
+	 * a UID, into a link to the own task with that UID. Links between own tasks are still merged. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "standalone,1", "standalone,2", "master,1", "master,2",
+		"pool file,1", "pool file,2" })
+	void secondSaveDoesNotReplayALinkToAnotherProjectOnOwnTasks(String scope, int peerTaskUid,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Path file = dir.resolve("a.mpo");
+		Project a = projectForRoundTrip();
+		a.setUniqueId(321);
+		a.setStartDate(HOST_START);
+		NormalTask one = (NormalTask) firstTask(a);
+		one.setName("One");
+		one.setUniqueId(1);
+		java.util.List<Task> own = new java.util.ArrayList<>(java.util.List.of(one));
+		for (int i = 2; i <= 6; i++) {
+			Task task = a.createScriptedTask();
+			task.setName("Task " + i);
+			task.setUniqueId(i);
+			own.add(task);
+		}
+		for (Task task : own) ((NormalTask) task).setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		DependencyService service = DependencyService.getInstance();
+		service.newDependency(own.get(4), own.get(5), DependencyType.Kind.FS, 0L, this);
+		// A constraint keeps the file without a saved project start input, which a link to another project drops.
+		NormalTask constrained = (NormalTask) own.get(1);
+		constrained.setConstraintType(com.microproject.schedule.ConstraintType.SNET);
+		constrained.setConstraintDate(HOST_START);
+		if (!"standalone".equals(scope)) addLinkedScope(scope, a, dir);
+		a.recalculate();
+		saveExternalModel(a, file);
+
+		Project first = load(file.toFile()), second = load(file.toFile());
+		Project peer = projectForRoundTrip();
+		peer.setUniqueId(888);
+		Task foreign = firstTask(peer);
+		foreign.setUniqueId(peerTaskUid);
+		service.newDependency(findByName(first, "One"), foreign, DependencyType.Kind.FS, 0L, this);
+		first.recalculate();
+		saveExternalModel(first, file);
+		var expected = ownRows(load(file.toFile()));
+
+		second.findByUniqueId(2).setName("Renamed in the second window");
+		saveExternalModel(second, file);
+
+		Project reopened = load(file.toFile());
+		for (String name : java.util.List.of("One", "Renamed in the second window", "Task 3", "Task 4", "Task 5"))
+			assertEquals(0, findByName(reopened, name).getPredecessorList().size(), name);
+		assertEquals(1, findByName(reopened, "Task 6").getPredecessorList().size());
+		assertEquals(expected.stream().map(row -> row.replace("Task 2", "Renamed in the second window")).toList(),
+			ownRows(reopened));
+
+		// A link between own tasks is still recorded and can be replayed on the
+		// earlier model. The current file merge separately guards exact-lag sidecars.
+		Project stale = load(file.toFile());
+		var previouslyApplied = MpoExternalMerge.externalOperations(file.toFile()).document().appliedOperationIds();
+		service.newDependency(findByName(reopened, "Task 3"), findByName(reopened, "Task 4"), DependencyType.Kind.FS, 0L, this);
+		findByName(reopened, "Task 6").getPredecessorList().stream().toList().forEach(
+			link -> service.remove((Dependency) link, this, false));
+		saveExternalModel(reopened, file);
+		var operations = MpoExternalMerge.externalOperations(file.toFile()).document().operations();
+		var recorded = operations.stream()
+			.filter(operation -> operation.kind().startsWith("dependency."))
+			.map(operation -> operation.kind() + " " + operation.payload().get("predecessorLegacyUniqueId") + "-"
+				+ operation.payload().get("successorLegacyUniqueId"))
+			.toList();
+		assertTrue(recorded.contains("dependency.add 3-4"), recorded.toString());
+		assertTrue(recorded.contains("dependency.delete 5-6"), recorded.toString());
+		assertFalse(recorded.stream().anyMatch(row -> row.endsWith(" 1-1") || row.endsWith(" 1-2")), recorded.toString());
+		var expectedAfterLocalLinks = ownRows(load(file.toFile()));
+		byte[] latestArchive = Files.readAllBytes(file);
+		findByName(stale, "Task 5").setNotes("A separate edit after the local links changed");
+		var conflict = assertThrows(MpoConflictRecoveryException.class, () -> saveExternalModel(stale, file));
+		assertTrue(conflict.conflicts().stream().anyMatch(value ->
+			value.entityId().equals("mpo-sidecar:" + MpoDependencyLags.ENTRY)), conflict.conflicts().toString());
+		assertArrayEquals(latestArchive, Files.readAllBytes(file), "the exact-lag conflict must leave the file untouched");
+		assertTrue(Files.isRegularFile(conflict.recoveryCopy()));
+		assertEquals("A separate edit after the local links changed", findByName(load(conflict.recoveryCopy().toFile()), "Task 5").getNotes());
+
+		// Test the normal replay scope with no file-policy bypass: an independently
+		// loaded prior model accepts precisely the own dependency operation records.
+		new com.microproject.collaboration.MpoTaskOperationService().apply(stale, operations, previouslyApplied);
+		assertEquals(expectedAfterLocalLinks, ownRows(stale));
+		assertEquals("A separate edit after the local links changed", findByName(stale, "Task 5").getNotes());
+		var newLinks = findByName(stale, "Task 4").getPredecessorList();
+		assertEquals(1, newLinks.size());
+		var mergedLink = (Dependency) newLinks.iterator().next();
+		assertSame(findByName(stale, "Task 3"), mergedLink.getPredecessor());
+		assertEquals(DependencyType.Kind.FS, mergedLink.getDependencyKind());
+		assertEquals(0, findByName(stale, "Task 6").getPredecessorList().size());
+	}
+
+	/** Issue #3567: a link made anew to the opened other project carries newer dates than an old link to the same
+	 * task, which still has the dates saved with it. Both successors must follow the newer ones. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({ "standalone,Second,path", "standalone,Target,path",
+		"master,Second,path", "master,Target,path", "pool file,Second,path", "pool file,Target,path",
+		"standalone,Second,id", "master,Target,id" })
+	void aRenewedExternalLinkBringsTheOldOneToItsDates(String scope, String relinked, String reference,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		Path dir = temporary.toRealPath();
+		Path file = dir.resolve("host.mpo"), peerFile = dir.resolve("peer.mpo");
+		boolean byPath = "path".equals(reference);
+		Project peer = externalPeer(peerFile);
+		if (!byPath) firstTask(peer).setExternalProjectFile(null);
+		Project host = externalHost();
+		if (!"standalone".equals(scope)) addLinkedScope(scope, host, dir);
+		NormalTask second = (NormalTask) host.createScriptedTask();
+		second.setName("Second");
+		second.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		linkToPeer(peer, host);
+		DependencyService.getInstance().newDependency(firstTask(peer), second, DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		long oldStart = findByName(host, "Target").getStart();
+		saveExternalModel(host, file);
+
+		// One date per external task: nothing changes.
+		Project reopened = load(file.toFile());
+		// File/Open makes independently opened local projects masters. Preserve
+		// that desktop mode for the raw exchange test helper.
+		reopened.setMaster(true);
+		saveExternalModel(reopened, file);
+		reopened = load(file.toFile());
+		reopened.setMaster(true);
+		assertEquals(oldStart, findByName(reopened, "Target").getStart());
+		assertEquals(oldStart, findByName(reopened, "Second").getStart());
+
+		peer.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peer.recalculate();
+		NormalTask foreign = (NormalTask) firstTask(peer);
+		foreign.setId(1);
+		assertTrue(foreign.getStart() > oldStart);
+		Task successor = findByName(reopened, relinked);
+		var old = (Dependency) successor.getPredecessorList().iterator().next();
+		Task oldPlaceholder = (Task) old.getPredecessor();
+		Task unchangedSuccessor = findByName(reopened, "Target".equals(relinked) ? "Second" : "Target");
+		var unchangedLink = (Dependency) unchangedSuccessor.getPredecessorList().iterator().next();
+		assertSame(oldPlaceholder, unchangedLink.getPredecessor(), "the other existing link still names its old placeholder");
+		byte[] peerBytes = Files.readAllBytes(peerFile);
+		DependencyService.getInstance().remove(old, this, false);
+		DependencyService.getInstance().newDependency(foreign, successor, DependencyType.Kind.FS, 0L, this);
+		reopened.recalculate();
+		saveExternalModel(reopened, file);
+		long inMemory = findByName(reopened, relinked).getStart();
+		assertTrue(inMemory > foreign.getEnd() - 1);
+		assertEquals(inMemory, unchangedSuccessor.getStart(), "the saved older link also reschedules in memory");
+		assertSame(oldPlaceholder, unchangedLink.getPredecessor(), "refresh dates, not the original link object");
+		assertSame(foreign, ((Dependency) successor.getPredecessorList().iterator().next()).getPredecessor());
+		assertEquals(foreign.getStart(), oldPlaceholder.getStart());
+		assertEquals(foreign.getEnd(), oldPlaceholder.getEnd());
+		assertArrayEquals(peerBytes, Files.readAllBytes(peerFile), "saving a host must not write its external peer");
+		var savedEntries = readEntries(Files.readAllBytes(file));
+		var dates = MpoFileImporter.readTree(savedEntries.get(MpoExternalPredecessors.DATES_ENTRY)).path("links");
+		assertEquals(1, dates.size(), "one date entry for the shared external reference");
+		assertEquals(foreign.getStart(), dates.get(0).path("start").longValue());
+		assertEquals(foreign.getEnd(), dates.get(0).path("finish").longValue());
+		String expectedReference = (byPath ? peerFile.toString() : "321") + "\\1";
+		assertEquals(expectedReference, dates.get(0).path("reference").asText());
+		var snapshot = MspdiProjectBoundary.parseSecureDocument(savedEntries.get(MpoFileImporter.PROJECT_ENTRY));
+		var xmlLinks = snapshot.getElementsByTagName("CrossProjectName");
+		assertEquals(2, xmlLinks.getLength(), "both links remain cross-project in the saved archive");
+		for (int i = 0; i < xmlLinks.getLength(); i++)
+			assertEquals(expectedReference, xmlLinks.item(i).getTextContent());
+		if (!"standalone".equals(scope)) {
+			var embedded = savedEntries.entrySet().stream().filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+			assertEquals(1, embedded.size(), "the existing embedded linked document must not disappear");
+			assertArrayEquals(Files.readAllBytes(dir.resolve("other.mpo")), embedded.getFirst().getValue());
+		}
+		Project result = load(file.toFile());
+		for (int pass = 0; pass < 2; pass++) {
+			assertEquals(inMemory, findByName(result, "Target").getStart(), "pass " + pass);
+			assertEquals(inMemory, findByName(result, "Second").getStart(), "pass " + pass);
+			for (Task placeholder : result.getTaskList().stream().filter(Task::isExternal).toList())
+				assertEquals(foreign.getEnd(), placeholder.getEnd(), "pass " + pass);
+			result.recalculate();
+			if (pass == 0) {
+				result.setMaster(true);
+				Path copy = dir.resolve("copy.mpo");
+				saveExternalModel(result, copy);
+				result = load(copy.toFile());
+				assertArrayEquals(peerBytes, Files.readAllBytes(peerFile));
+			}
+		}
+	}
+
+	/** A reference has only one wire date entry: different live versions do not identify a unique newer date. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"standalone", "master"})
+	void conflictingLiveVersionsOfOneExternalReferenceRefuseBeforeChangingOldDates(String scope,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path peerFile = dir.resolve("peer.mpo"), hostFile = dir.resolve("host.mpo");
+		Project peerA = externalPeer(peerFile);
+		Project host = externalHost();
+		if ("master".equals(scope)) addLinkedScope(scope, host, dir);
+		for (String name : List.of("Second", "Third")) {
+			NormalTask task = (NormalTask) host.createScriptedTask();
+			task.setName(name);
+			task.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		}
+		var service = DependencyService.getInstance();
+		linkToPeer(peerA, host);
+		service.newDependency(firstTask(peerA), findByName(host, "Second"), DependencyType.Kind.FS, 0L, this);
+		service.newDependency(firstTask(peerA), findByName(host, "Third"), DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		saveExternalModel(host, hostFile);
+
+		Project peerB = load(peerFile.toFile());
+		Task foreignA = firstTask(peerA), foreignB = firstTask(peerB);
+		foreignB.setProjectId(321);
+		foreignB.setExternalProjectFile(peerFile.toString());
+		peerA.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peerB.setStartDate(java.time.Instant.parse("2030-06-24T08:00:00Z").toEpochMilli());
+		peerA.recalculate(); peerB.recalculate();
+		foreignA.setId(1); foreignB.setId(1);
+		assertNotEquals(foreignA.getStart(), foreignB.getStart());
+
+		Project reopened = load(hostFile.toFile());
+		reopened.setMaster(true);
+		for (var entry : Map.of("Second", foreignA, "Third", foreignB).entrySet()) {
+			Task target = findByName(reopened, entry.getKey());
+			service.remove((Dependency) target.getPredecessorList().iterator().next(), this, false);
+			service.newDependency(entry.getValue(), target, DependencyType.Kind.FS, 0L, this);
+		}
+		reopened.recalculate();
+		Task old = (Task) ((Dependency) findByName(reopened, "Target").getPredecessorList().iterator().next()).getPredecessor();
+		long oldStart = old.getStart(), oldFinish = old.getEnd();
+		var oldRows = ownRows(reopened);
+		byte[] hostBytes = Files.readAllBytes(hostFile), peerBytes = Files.readAllBytes(peerFile);
+		var failure = assertThrows(IOException.class, () -> saveExternalModel(reopened, hostFile));
+		assertTrue(failure.toString().contains("Message.saveExternalDatesConflict"), failure.toString());
+		assertTrue(failure instanceof MpoExternalPredecessors.Refusal);
+		String feedback = ((MpoExternalPredecessors.Refusal) failure).userFacingMessage();
+		assertEquals(com.microproject.i18n.Messages.getString("Message.saveExternalDatesConflict"), feedback);
+		assertNotEquals("Message.saveExternalDatesConflict", feedback);
+		assertArrayEquals(hostBytes, Files.readAllBytes(hostFile));
+		assertArrayEquals(peerBytes, Files.readAllBytes(peerFile));
+		assertEquals(oldRows, ownRows(reopened));
+		assertEquals(oldStart, old.getStart());
+		assertEquals(oldFinish, old.getEnd());
+	}
+
+
+	/** The initial archive capture cannot choose between two open versions of the same reference either. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void initialCaptureOfTwoLiveVersionsRequiresMatchingDates(boolean matching,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Path peerFile = dir.resolve("peer.mpo"), hostFile = dir.resolve("host.mpo");
+		Project peerA = externalPeer(peerFile), peerB = load(peerFile.toFile());
+		Task foreignA = firstTask(peerA), foreignB = firstTask(peerB);
+		foreignB.setProjectId(321);
+		foreignB.setExternalProjectFile(peerFile.toString());
+		peerA.setStartDate(java.time.Instant.parse("2030-06-17T08:00:00Z").toEpochMilli());
+		peerB.setStartDate(java.time.Instant.parse(matching ? "2030-06-17T08:00:00Z" : "2030-06-24T08:00:00Z").toEpochMilli());
+		peerA.recalculate(); peerB.recalculate();
+		foreignA.setId(1); foreignB.setId(1);
+		assertEquals(matching, foreignA.getStart() == foreignB.getStart());
+		Project host = externalHost();
+		NormalTask second = (NormalTask) host.createScriptedTask();
+		second.setName("Second");
+		second.setDuration(com.microproject.options.CalendarOption.getInstance().getMillisPerDay());
+		saveExternalModel(host, hostFile);
+		byte[] original = Files.readAllBytes(hostFile), peerBytes = Files.readAllBytes(peerFile);
+		linkToPeer(peerA, host);
+		DependencyService.getInstance().newDependency(foreignB, second, DependencyType.Kind.FS, 0L, this);
+		host.recalculate();
+		if (matching) {
+			saveExternalModel(host, hostFile);
+			var dates = MpoFileImporter.readTree(readEntries(Files.readAllBytes(hostFile))
+				.get(MpoExternalPredecessors.DATES_ENTRY)).path("links");
+			assertEquals(1, dates.size());
+			assertEquals(foreignA.getStart(), dates.get(0).path("start").longValue());
+			assertEquals(foreignB.getEnd(), dates.get(0).path("finish").longValue());
+			Project result = load(hostFile.toFile());
+			assertEquals(findByName(result, "Target").getStart(), findByName(result, "Second").getStart());
+		} else {
+			var failure = assertThrows(IOException.class, () -> saveExternalModel(host, hostFile));
+			assertTrue(failure.toString().contains("Message.saveExternalDatesConflict"), failure.toString());
+			assertArrayEquals(original, Files.readAllBytes(hostFile));
+		}
+		assertArrayEquals(peerBytes, Files.readAllBytes(peerFile));
+	}
+
+
 	/** Another project whose only task runs a week after the host starts, saved to {@code file}. */
 	private static Project externalPeer(Path file) throws Exception {
 		Project peer = projectForRoundTrip();
@@ -829,6 +1245,66 @@ class MpoFileImporterTest {
 	}
 
 	/** Issue #3345: a complete child opened from its master file keeps its dates although its links are rewritten. */
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void rawResavePortableMasterKeepsDatedExternalLink(boolean fileRoute, @org.junit.jupiter.api.io.TempDir Path temporary)
+			throws Exception {
+		Path dir = temporary.toRealPath();
+		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
+		Project peer = projectForRoundTrip(), child = projectForRoundTrip();
+		peer.setUniqueId(9202); child.setUniqueId(9201);
+		peer.setStartDate(java.time.Instant.parse("2030-06-10T08:00:00Z").toEpochMilli());
+		child.setStartDate(java.time.Instant.parse("2030-06-03T08:00:00Z").toEpochMilli());
+		peer.setMaster(true); child.setMaster(true);
+		Path peerFile = dir.resolve("peer.mpo"), childFile = dir.resolve("child.mpo");
+		NormalTask foreign = (NormalTask) firstTask(peer), target = (NormalTask) firstTask(child);
+		foreign.setUniqueId(918); foreign.setProjectId(9202); foreign.setId(1);
+		foreign.setDuration(day); target.setName("Target"); target.setDuration(day);
+		peer.recalculate();
+		saveExternalModel(peer, peerFile);
+		foreign.setExternalProjectFile(peerFile.toString());
+		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
+		child.recalculate();
+		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd(), targetStart = target.getStart();
+		saveExternalModel(child, childFile);
+		Project master = projectForRoundTrip();
+		master.setUniqueId(9200);
+		master.setMaster(true);
+		addEmbeddedReference(master, child, childFile.toFile());
+		addEmbeddedReference(master, peer, peerFile.toFile());
+		ByteArrayOutputStream archive = new ByteArrayOutputStream();
+		new MpoFileImporter().saveProject(master, archive);
+
+		Path masterFile = dir.resolve("initial.mpo");
+		Files.write(masterFile, archive.toByteArray());
+		Project raw = fileRoute ? load(masterFile.toFile()) : loadFromBytes(archive.toByteArray());
+		assertFalse(raw.isMaster());
+		var initialChild = findSubprojectForId(raw, 9201);
+		var initialPeer = findSubprojectForId(raw, 9202);
+		byte[] saved;
+		if (fileRoute) {
+			Path resaved = dir.resolve("resaved.mpo");
+			saveExternalModel(raw, resaved);
+			saved = Files.readAllBytes(resaved);
+		} else saved = saveProjectBytes(raw);
+		assertEquals(2, readEntries(saved).keySet().stream().filter(k -> k.startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).count());
+		Files.delete(peerFile); Files.delete(childFile);
+		assertTrue(MpoExtractionOwnershipRegistry.close(raw));
+		Project reopened = loadFromBytes(saved);
+		assertEquals(initialChild.getReferenceId(), findSubprojectForId(reopened, 9201).getReferenceId());
+		assertEquals(initialPeer.getReferenceId(), findSubprojectForId(reopened, 9202).getReferenceId());
+		Project extracted = load(new File(findSubprojectForId(reopened, 9201).getSubprojectFile()));
+		Task placeholder = extracted.getTaskList().stream().filter(Task::isExternal).findFirst().orElseThrow();
+		assertEquals(Path.of(findSubprojectForId(reopened, 9202).getSubprojectFile()).toRealPath(),
+			Path.of(placeholder.getExternalProjectFile()).toRealPath(), "the link follows the second extracted peer");
+		assertEquals(1, findByName(extracted, "Target").getPredecessorList().size());
+		assertEquals(List.of(), extracted.takeLoadWarnings());
+		extracted.recalculate();
+		assertEquals(foreignStart, placeholder.getStart());
+		assertEquals(foreignFinish, placeholder.getEnd());
+		assertEquals(targetStart, findByName(extracted, "Target").getStart());
+	}
+
 	@Test
 	void childOfAPortableMasterKeepsItsExternalPredecessorDates(@org.junit.jupiter.api.io.TempDir Path temporary)
 			throws Exception {
@@ -3721,17 +4197,24 @@ class MpoFileImporterTest {
 		emptySchedule.putArray("tasks");
 		noScheduleSidecar.put(MpoFileImporter.TASK_SCHEDULES_ENTRY, mapper.writeValueAsBytes(emptySchedule));
 		updateEntryChecksum(noScheduleSidecar, MpoFileImporter.TASK_SCHEDULES_ENTRY);
-		int calendarsBefore = com.microproject.model.calendar.CalendarService.getInstance().getDerivedCalendars().size();
-		loadFromBytes(zip(noScheduleSidecar).toByteArray());
-		int calendarsAfterWithoutSidecar = com.microproject.model.calendar.CalendarService.getInstance()
-			.getDerivedCalendars().size();
+		var calendarService = com.microproject.model.calendar.CalendarService.getInstance();
+		var calendarsBefore = calendarService.getDerivedCalendars();
+		long registrationsBefore = com.microproject.model.calendar.CalendarRegistryTestProbe.derivedRegistrations();
+		Project ordinary = loadFromBytes(zip(noScheduleSidecar).toByteArray());
+		var calendarsAfterWithoutSidecar = calendarService.getDerivedCalendars();
+		long registrationsAfterWithoutSidecar = com.microproject.model.calendar.CalendarRegistryTestProbe.derivedRegistrations();
+		assertTrue(calendarsAfterWithoutSidecar.containsAll(calendarsBefore),
+			"ordinary load must preserve the existing live calendar identities");
 		assertThrows(IOException.class, () -> readFromBytes(zip(lateMalformed).toByteArray()),
 			"a late malformed task must reject the complete schedule sidecar");
-		int calendarsAfterMalformed = com.microproject.model.calendar.CalendarService.getInstance()
-			.getDerivedCalendars().size();
-		assertEquals(calendarsAfterWithoutSidecar - calendarsBefore,
-			calendarsAfterMalformed - calendarsAfterWithoutSidecar,
+		var calendarsAfterMalformed = calendarService.getDerivedCalendars();
+		long registrationsAfterMalformed = com.microproject.model.calendar.CalendarRegistryTestProbe.derivedRegistrations();
+		assertTrue(calendarsAfterMalformed.containsAll(calendarsAfterWithoutSidecar),
+			"rejected load must preserve the prior live calendar identities");
+		assertEquals(registrationsAfterWithoutSidecar - registrationsBefore,
+			registrationsAfterMalformed - registrationsAfterWithoutSidecar,
 			"malformed schedule metadata must not register calendars beyond ordinary MPO loading");
+		java.lang.ref.Reference.reachabilityFence(ordinary);
 		Project reopened = loadFromBytes(zip(saved).toByteArray());
 		reopened.recalculate();
 		NormalTask restoredPredecessor = (NormalTask) findByName(reopened, "Calendar SS predecessor");
@@ -5694,6 +6177,139 @@ class MpoFileImporterTest {
 		Map<String, byte[]> firstEntries = readEntries(first.toByteArray());
 		Map<String, byte[]> secondEntries = readEntries(second.toByteArray());
 		assertEquals(firstEntries.keySet(), secondEntries.keySet());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false, false", "false, true", "true, false", "true, true"})
+	void resavingPortableMasterPreservesOwnedEmbeddedArchivesWithoutDesktopFlags(boolean desktop,
+			boolean fileRoute, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project master = projectForRoundTrip();
+		master.setUniqueId(9500L);
+		master.setMaster(true);
+		var expected = new java.util.LinkedHashMap<String, byte[]>();
+		for (long id : new long[] {9501L, 9502L}) {
+			Project child = projectForRoundTrip();
+			child.setUniqueId(id);
+			firstTask(child).setName("Portable child " + id);
+			Path file = dir.resolve("child-" + id + ".mpo");
+			saveExternalModel(child, file);
+			addEmbeddedReference(master, child, file.toFile());
+			expected.put(file.getFileName().toString(), Files.readAllBytes(file));
+		}
+		Path input = dir.resolve("master.mpo");
+		saveExternalModel(master, input);
+		Project loaded = fileRoute ? load(input.toFile()) : loadFromBytes(Files.readAllBytes(input));
+		assertFalse(loaded.isMaster(), "raw importer does not set a desktop view flag");
+		if (desktop) loaded.setMaster(true);
+		var ownedRefs = new java.util.LinkedHashMap<Long, String>();
+		var extracted = new java.util.LinkedHashMap<Long, byte[]>();
+		for (long id : new long[] {9501L, 9502L}) {
+			DefaultSubProj reference = findSubprojectForId(loaded, id);
+			ownedRefs.put(id, reference.getReferenceId());
+			extracted.put(id, Files.readAllBytes(Path.of(reference.getSubprojectFile())));
+			assertArrayEquals(expected.get("child-" + id + ".mpo"), extracted.get(id));
+		}
+		Path output = dir.resolve("resaved.mpo");
+		byte[] saved;
+		if (fileRoute) {
+			saveExternalModel(loaded, output);
+			saved = Files.readAllBytes(output);
+		} else {
+			saved = saveProjectBytes(loaded);
+		}
+		var entries = readEntries(saved);
+		var embedded = entries.entrySet().stream()
+			.filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+		assertEquals(2, embedded.size(), "the saved master must remain a self-contained two-child bundle");
+		for (long id : new long[] {9501L, 9502L}) {
+			assertTrue(embedded.stream().anyMatch(entry -> java.util.Arrays.equals(extracted.get(id), entry.getValue())),
+				"missing exact archive of owned child " + id);
+			Path original = dir.resolve("child-" + id + ".mpo");
+			assertArrayEquals(expected.get(original.getFileName().toString()), Files.readAllBytes(original));
+			Files.delete(original);
+		}
+		assertTrue(MpoExtractionOwnershipRegistry.close(loaded));
+		Project reopened = loadFromBytes(saved);
+		for (long id : new long[] {9501L, 9502L}) {
+			DefaultSubProj reference = findSubprojectForId(reopened, id);
+			assertEquals(ownedRefs.get(id), reference.getReferenceId());
+			Path restoredFile = Path.of(reference.getSubprojectFile());
+			assertArrayEquals(extracted.get(id), Files.readAllBytes(restoredFile));
+			Project child = load(restoredFile.toFile());
+			assertEquals("Portable child " + id, firstTask(child).getName());
+		}
+	}
+
+	@Test
+	void savingAnOpenedChildEmbedsItsOwnNestedReferenceButNotItsParentOrSibling(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		var singleton = ProjectFactory.class.getDeclaredField("projectFactory");
+		singleton.setAccessible(true);
+		Object previousFactory = singleton.get(null);
+		var factory = ProjectFactory.createInstance();
+		singleton.set(null, factory);
+		try {
+			Project grandchild = projectForRoundTrip();
+			grandchild.setUniqueId(9602L);
+			Path grandchildFile = dir.resolve("grandchild.mpo");
+			saveExternalModel(grandchild, grandchildFile);
+			Project child = projectForRoundTrip();
+			child.setUniqueId(9601L);
+			child.setMaster(true);
+			Path childFile = dir.resolve("child.mpo");
+			child.setFileName(childFile.toString());
+			addEmbeddedReference(child, grandchild, grandchildFile.toFile());
+			saveExternalModel(child, childFile);
+			child.setMaster(false); // Mode observed when a linked document is imported, not a top-level File/Open.
+			factory.addProject(child, false, false);
+			Project sibling = projectForRoundTrip();
+			sibling.setUniqueId(9603L);
+			Path siblingFile = dir.resolve("sibling.mpo");
+			saveExternalModel(sibling, siblingFile);
+
+			Project master = projectForRoundTrip();
+			master.setUniqueId(9600L);
+			master.setFileName(dir.resolve("master.mpo").toString());
+			master.setMaster(true);
+			factory.addProject(master, false, false);
+			DefaultSubProj reference = new DefaultSubProj(master, child.getUniqueId());
+			reference.setSubprojectFile(childFile.toString());
+			master.connectTask(reference);
+			var referenceNode = NodeFactory.getInstance().createNode(reference);
+			master.addToDefaultOutline(null, referenceNode);
+			addEmbeddedReference(master, sibling, siblingFile.toFile());
+			assertSame(child, factory.openSubproject(master, referenceNode, false));
+			assertTrue(child.isOpenedAsSubproject());
+			assertSame(child, findSubprojectForId(child, 9602L).getOwningProject());
+			assertFalse(child.isMaster(), "the opened child is not the top-level desktop master");
+			assertEquals(java.util.Set.of(childFile.toString(), grandchildFile.toString(), siblingFile.toString()),
+				MpoEmbeddedProjects.embeddedSourcesFor(master).keySet());
+			assertEquals(java.util.Set.of(grandchildFile.toString()), MpoEmbeddedProjects.embeddedSourcesFor(child).keySet());
+			var savedChild = readEntries(saveProjectBytes(child));
+			var embedded = savedChild.entrySet().stream()
+				.filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+			assertEquals(1, embedded.size());
+			assertArrayEquals(Files.readAllBytes(grandchildFile), embedded.getFirst().getValue());
+		} finally {
+			singleton.set(null, previousFactory);
+		}
+	}
+
+	@Test
+	void resourcePoolWithoutSubprojectOrDesktopFlagRemainsEmbedded(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project pool = projectForRoundTrip();
+		Path poolFile = dir.resolve("pool.mpo");
+		saveExternalModel(pool, poolFile);
+		Project owner = projectForRoundTrip();
+		assertFalse(owner.isMaster());
+		owner.setSharedResourcePoolFile(poolFile.toString());
+		Project loaded = loadFromBytes(saveProjectBytes(owner));
+		assertFalse(loaded.isMaster());
+		var embedded = readEntries(saveProjectBytes(loaded)).entrySet().stream()
+			.filter(entry -> entry.getKey().startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).toList();
+		assertEquals(1, embedded.size());
+		assertArrayEquals(Files.readAllBytes(poolFile), embedded.getFirst().getValue());
 	}
 
 	@Test

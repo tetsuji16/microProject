@@ -767,6 +767,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	*/
 	private void exportFileLocked(File target) throws Exception {
 		protectPublisherOriginal(target.toPath());
+		followNewerExternalDates(project);
 		MpoCapture captured = captureLiveModel(project);
 		MpoOperationState operationState = captured.operationState();
 		if (project.findTransientDocumentState(AggregateWitness.class) != null && Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS))
@@ -1018,6 +1019,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 			throw new IOException("MPO save preflight has no project or target");
 		File target = new File(fileName);
 		if (!target.isFile() || target.length() == 0L) return;
+		followNewerExternalDates(project);
 		MpoTaskValues taskValues = MpoTaskValues.capture(project);
 		long revision = ProjectMutationState.coordinated(() -> project.getMutationState().authoredProgressRevision());
 		MpoCapture base = captureModel(project, MpoSidecarJson.serializeProject(project));
@@ -1083,6 +1085,10 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 	@FunctionalInterface
 	private interface IoAction {
 		void run() throws IOException;
+	}
+
+	private static void followNewerExternalDates(Project project) throws IOException {
+		runOnModelThread(() -> MpoExternalPredecessors.followNewerDates(project));
 	}
 
 	private static void runOnModelThread(IoAction action) throws IOException {
@@ -1170,6 +1176,7 @@ if (entries.containsKey(DURATION_DEFAULTS_ENTRY))
 
 	@Override
 	public boolean saveProject(Project project, OutputStream out) throws Exception {
+		followNewerExternalDates(project);
 		MpoCapture captured = captureLiveModel(project);
 		MpoExternalMerge.writeCapture(captured, out, captured.operationState());
 		if (!captured.fingerprint().equals(fingerprintOf(project)))

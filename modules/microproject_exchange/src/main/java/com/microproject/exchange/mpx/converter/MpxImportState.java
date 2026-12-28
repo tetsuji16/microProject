@@ -45,6 +45,7 @@ import com.microproject.model.task.Task;
  *
  */
 public class MpxImportState {
+	private final ImportedCalendarService importedCalendars = new ImportedCalendarService();
 	protected ProjectCalendar mpxStandardBaseCalendar;
 	protected Map<String,ProjectCalendar> mpxBaseCalendarMap=new HashMap<String, ProjectCalendar>();
 	protected Map<String,WorkCalendar> baseCalendarMap=new HashMap<String, WorkCalendar>();
@@ -116,7 +117,8 @@ public class MpxImportState {
 	}
 	public record RawMspdiCostInterval(int type, long start, long finish, double cost) { }
 	public record RawMspdiAssignmentBaseline(Long start, Long finish, Long work) { }
-	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost) { }
+	public record RawMspdiTaskBaseline(Long durationMillis, Integer durationFormat, Double fixedCost,
+			Long workMillis) { }
 	/** Exact native XML rate amount with model-clock bounds; null means the open interval boundary. */
 	public record RawMpoMaterialRate(int table, Long effectiveStart, Long effectiveEnd, double standardRate,
 			double costPerUse) { }
@@ -263,8 +265,17 @@ public class MpxImportState {
 	 * Base calendars are registered into the global CalendarService through it.
 	 */
 	public ImportedCalendarService getImportedCalendarService() {
-		return ImportedCalendarService.getInstance();
+		return importedCalendars;
 	}
+	/** Discard only conversion lookups for the prior input, not import configuration. */
+	public void resetCalendarMappings() {
+		importedCalendars.clearImportedCalendars();
+		mpxBaseCalendarMap.clear();
+		baseCalendarMap.clear();
+		mpxStandardBaseCalendar = null;
+		projectBaseCalendar = null;
+	}
+
 	public WorkCalendar getProjectBaseCalendar() {
 		return projectBaseCalendar;
 	}
@@ -286,7 +297,7 @@ public class MpxImportState {
 		if (calendar == projectBaseCalendar) {
 			return;
 		}
-		ImportedCalendarService.getInstance().addImportedCalendar((WorkingCalendar) calendar, mpxCalendar);
+		importedCalendars.addImportedCalendar((WorkingCalendar) calendar, mpxCalendar);
 		mapBaseCalendar(calendar, mpxCalendar);
 	}
 	public ProjectCalendar getMappedMpxBaseCalendar(String calendarName){
@@ -299,7 +310,7 @@ public class MpxImportState {
 	 * Resolves a previously imported microproject calendar for the given MPXJ calendar.
 	 */
 	public WorkCalendar getImportedCalendar(ProjectCalendar mpxCalendar){
-		return ImportedCalendarService.getInstance().findImportedCalendar(mpxCalendar);
+		return importedCalendars.findImportedCalendar(mpxCalendar);
 	}
 	
 	public void mapTask(org.mpxj.Task mpxTask, Task task){
