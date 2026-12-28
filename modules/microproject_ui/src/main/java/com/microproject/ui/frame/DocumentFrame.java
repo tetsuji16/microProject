@@ -1009,6 +1009,7 @@ public class DocumentFrame extends NamedFrame implements
 			return;
 		}
 		if (undoController!=null){
+			Project historyOwner = project;
 			if (isUndo)
 				undoController.undo();
 			else
@@ -1018,13 +1019,19 @@ public class DocumentFrame extends NamedFrame implements
 			// Restoring the same row can leave Swing's selection model unchanged,
 			// therefore no SelectionNodeEvent is emitted.  Recompute command
 			// enablement explicitly so hierarchy actions reflect the post-undo model.
-			getGraphicManager().setButtonState(getSelectedImpl(), project);
+			refreshHistorySelectionButtons(historyOwner);
 			// Node-cache projection may finish on the next EDT turn. Refresh once
 			// more after that projection so ribbon state cannot lag the model.
-			SwingUtilities.invokeLater(() -> getGraphicManager().setButtonState(getSelectedImpl(), project));
+			SwingUtilities.invokeLater(() -> refreshHistorySelectionButtons(historyOwner));
 			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " complete canUndo=" + canUndoState() + " canRedo=" + canRedoState()
 					+ " selectedTasks=" + getSelectedTaskNodes(false, true).size());
 		}
+	}
+
+	private void refreshHistorySelectionButtons(Project owner) {
+		// The shared ribbon must follow the document currently owning it, not a queued prior Undo.
+		if (owner != null && project == owner && ownsSharedViewControls())
+			getGraphicManager().setButtonState(getSelectedImpl(), owner);
 	}
 
 	private boolean canUndoState() {
