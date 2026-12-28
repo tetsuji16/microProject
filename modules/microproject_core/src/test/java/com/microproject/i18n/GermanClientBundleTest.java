@@ -75,4 +75,9 @@ class GermanClientBundleTest {
 		assertEquals("Wöchentlich", german.getString("RecurringTaskDialog.PatternWeekly"));
 		assertEquals("Geben Sie eine gültige Dauer ein.", german.getString("RecurringTaskDialog.ErrorDuration"));
 	}
+
+	@Test
+	void contactFieldNamesAPersonNotAContract() throws IOException {
+		assertEquals("Kontakt", load("/com/microproject/i18n/client_de.properties").getString("Field.contact"));
+	}
 }
