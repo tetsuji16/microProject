@@ -111,16 +111,12 @@ configurations.named(guiTestSourceSet.runtimeOnlyConfigurationName) {
 // Shards 1..N-1 include their classes; shard N excludes theirs and runs the rest.
 val guiTestMethodAnnotation = Regex("""@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b""")
 
-// The unselected visual journey is selected only by the optional focused matrix.
-val focusedOnlyUnselectedVisualClass = "com.microproject.ui.ribbon.RibbonUnselectedVisualGuiAcceptanceTest"
-
 fun guiTestFullSuiteClassWeights(excludeResponsivenessSoak: Boolean): Map<String, Int> {
 	val root = file("src/guiTest/java")
 	val excluded = buildSet {
 		// Same exclusions as the full suite in configureGuiRun.
 		add("com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest")
 		add("com.microproject.ui.dialog.ScreenReviewGuiAcceptanceTest")
-		add(focusedOnlyUnselectedVisualClass)
 		if (providers.environmentVariable("MICROPROJECT_ISSUE967_WORKSPACE").orNull.isNullOrBlank())
 			add("com.microproject.ui.frame.FreshProcessMpoRestartGuiAcceptanceTest")
 		if (excludeResponsivenessSoak)
@@ -160,7 +156,6 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	classpath = files(tasks.jar).plus(guiTestSourceSet.runtimeClasspath)
 	useJUnitPlatform()
 	val guiTestSuite = providers.gradleProperty("guiTestSuite").orElse("full").get()
-	val guiTestFocusedRibbonMatrix = providers.gradleProperty("guiTestFocusedRibbonMatrix").orElse("false").get().toBooleanStrict()
 	inputs.property("guiTestSuite", guiTestSuite)
 	val excludeResponsivenessSoak = providers.gradleProperty("guiTestExcludeResponsivenessSoak").orElse("false").get().toBooleanStrict()
 	inputs.property("guiTestExcludeResponsivenessSoak", excludeResponsivenessSoak)
@@ -246,8 +241,6 @@ fun Test.configureGuiRun(onlyClass: String?) {
 	if (onlyClass == null) exclude("com/microproject/ui/testsupport/monkey/GuiMonkeyAcceptanceTest.class")
 	// The screen review has its own task (guiScreenReview) with one run for each language, theme and scale.
 	if (onlyClass == null) exclude("com/microproject/ui/dialog/ScreenReviewGuiAcceptanceTest.class")
-	// Ordinary full discovery and its shard weights must not gain an optional visual journey.
-	if (onlyClass == null && !guiTestFocusedRibbonMatrix) exclude(focusedOnlyUnselectedVisualClass.replace('.', '/') + ".class")
 	// This two-invocation acceptance case uses a shared temp workspace and a fresh
 	// Gradle test worker per phase. Keep it out of ordinary full-suite discovery;
 	// the dedicated driver supplies the workspace and requires phase markers.
@@ -289,6 +282,7 @@ fun Test.configureGuiRun(onlyClass: String?) {
     systemProperty("user.country", if (guiTestLocale == "ja") "JP" else "US")
     if (guiTestUiScale != null)
         systemProperty("sun.java2d.uiScale", guiTestUiScale)
+    val guiTestFocusedRibbonMatrix = providers.gradleProperty("guiTestFocusedRibbonMatrix").orElse("false").get().toBooleanStrict()
     inputs.property("guiTestFocusedRibbonMatrix", guiTestFocusedRibbonMatrix)
     if (guiTestFocusedRibbonMatrix)
         systemProperty("microproject.gui.focusedRibbonMatrix", "true")

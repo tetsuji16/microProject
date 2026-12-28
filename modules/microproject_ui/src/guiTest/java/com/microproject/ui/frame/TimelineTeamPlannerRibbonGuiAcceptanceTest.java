@@ -58,6 +58,7 @@ import com.microproject.ui.testsupport.GuiRobot;
 import com.microproject.ui.testsupport.RibbonGuiSupport;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.ui.view.spreadsheet.editor.DateEditor;
+import com.microproject.ui.view.views.GanttView;
 import com.microproject.ui.ribbon.RibbonController;
 import com.microproject.ui.ribbon.RibbonDisplayMode;
 import com.microproject.ui.ribbon.RibbonDisplayPreferences;
@@ -404,7 +405,19 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		GuiAcceptanceSupport.await(() -> onEdt(() -> window.isShowing() && manager.getCurrentFrame() != null),
 			"project window did not become visible");
 		ResourceBundle menu = ResourceBundle.getBundle("com.microproject.ui.menu.menu");
-		int ganttScale = onEdt(() -> manager.getCurrentFrame().getGanttView().getScale());
+		GanttView ganttView = onEdt(() -> manager.getCurrentFrame().getGanttView());
+		GuiAcceptanceSupport.await(() -> onEdt(() -> ganttView.getGantt() != null
+			&& ganttView.getGantt().getWidth() > 0), "the Gantt chart did not become visible with a usable width");
+		// A deliberate Gantt scale cancels the pending automatic startup fit before the isolation checks begin.
+		int ganttScale = onEdt(() -> {
+			int scaleCount = ganttView.getScaleCount();
+			assertTrue(scaleCount > 1, "the Gantt chart must expose more than one timescale");
+			int targetScale = (ganttView.getScale() + 1) % scaleCount;
+			ganttView.setScale(targetScale);
+			return targetScale;
+		});
+		GuiAcceptanceSupport.await(() -> onEdt(() -> ganttView.getScale() == ganttScale),
+			"the Gantt chart did not accept its explicit baseline scale");
 
 		onEdt(() -> { manager.getAction(com.microproject.ui.menu.MenuActionConstants.ACTION_TEAM_PLANNER).actionPerformed(
 			new java.awt.event.ActionEvent(this, java.awt.event.ActionEvent.ACTION_PERFORMED, "TeamPlanner")); return null; });

@@ -453,6 +453,11 @@ public class ResourceInformationDialog extends InformationDialog {
 			changeWorkingTimeButton.setEnabled(getObject() != null && !((ResourceImpl)getObject()).isReadOnly());
 
 	}
+	@Override public void dispose() {
+		try { super.dispose(); }
+		finally { AssignmentSpreadsheetSupport.release(assignmentSpreadSheet); }
+	}
+
 	public void documentSelected(DocumentSelectedEvent evt) {
 		// Observing another document does not authorize its window to accept the old input.
 		super.documentSelected(evt);

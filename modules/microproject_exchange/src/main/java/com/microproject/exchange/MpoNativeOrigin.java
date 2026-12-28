@@ -30,7 +30,7 @@ final class MpoNativeOrigin {
 	}
 	// Evidence of authorship and permission to override the legacy lower bound
 	// are different. A neutral document can acquire its first lead after reopen.
-	private record Evidence(long input, boolean hasEarlierSuccessor) { }
+	private record Evidence(long input, boolean hasEarlierSuccessor, boolean hasEarlierAuthoredTask) { }
 
 	private static Evidence evidence(Project project, byte[] xml) {
 		Long input = value(project);
@@ -40,39 +40,88 @@ final class MpoNativeOrigin {
 				|| project.getSharedResourcePoolFile() != null || project.getSharedResourcePoolProjectId() != 0L
 				|| !MpoEmbeddedProjects.embeddedSourcesFor(project).isEmpty() || input % 1000L != 0L
 				|| project.getEffectiveWorkCalendar().adjustInsideCalendar(input, false) != input) return null;
-			boolean explainedEarlierTask = false;
-			boolean otherLinks = false;
-			for (var task : project.getTaskList()) {
-				if (!(task instanceof com.microproject.model.task.NormalTask normal) || task.getOwningProject() != project
-					|| task.getUniqueId() <= 0 || task.isExternal() || task.isSubproject() || task.isSummary()
-					|| task.isInactiveTask() || task.isManuallyScheduled() || task.getActualStart() != 0
-					|| task.getConstraintType() != com.microproject.schedule.ConstraintType.ASAP || task.getConstraintDate() != 0
-					|| normal.isDurationPinnedByScheduleEdit() || !normal.getTaskSplitIntervals().isEmpty()
-					|| task.getEffectiveWorkCalendar() != project.getEffectiveWorkCalendar() || (!normal.getAssignments().isEmpty() && normal.hasRealAssignments())) return null;
-				for (Object o : task.getSuccessorList())
-					if (!(o instanceof com.microproject.model.dependency.Dependency d) || d.isCrossProject()
-						|| !(d.getSuccessor() instanceof com.microproject.model.task.Task next) || next.getOwningProject() != project) return null;
-				if (task.getStart() >= input) {
-					if (!task.getPredecessorList().isEmpty()) otherLinks = true;
-				} else {
-					if (!MpoFileImporter.isOrdinaryLead(project, task, input)) return null;
-					explainedEarlierTask = true;
-				}
-			}
-			// Keep the narrow active gate: no unrelated predecessor links
-			// when an earlier task would otherwise alter the project start.
-			if (explainedEarlierTask && otherLinks) return null;
 			if (!("1:" + input).equals(rawBoundary(xml))) return null;
-			return new Evidence(input, explainedEarlierTask);
+			Evidence ordinary = ordinaryEvidence(project, input);
+			return ordinary != null ? ordinary : authoredEarlierEvidence(project, input);
 		} catch (RuntimeException unsupported) {
 			return null; // optional evidence; ordinary save remains available
 		}
 	}
+	private static Evidence ordinaryEvidence(Project project, long input) {
+		boolean explainedEarlierTask = false;
+		boolean otherLinks = false;
+		for (var task : project.getTaskList()) {
+			if (!(task instanceof com.microproject.model.task.NormalTask normal) || task.getOwningProject() != project
+				|| task.getUniqueId() <= 0 || task.isExternal() || task.isSubproject() || task.isSummary()
+				|| task.isInactiveTask() || task.isManuallyScheduled() || task.getActualStart() != 0
+				|| task.getConstraintType() != com.microproject.schedule.ConstraintType.ASAP || task.getConstraintDate() != 0
+				|| normal.isDurationPinnedByScheduleEdit() || !normal.getTaskSplitIntervals().isEmpty()
+				|| task.getEffectiveWorkCalendar() != project.getEffectiveWorkCalendar() || (!normal.getAssignments().isEmpty() && normal.hasRealAssignments())) return null;
+			for (Object o : task.getSuccessorList())
+				if (!(o instanceof com.microproject.model.dependency.Dependency d) || d.isCrossProject()
+					|| !(d.getSuccessor() instanceof com.microproject.model.task.Task next) || next.getOwningProject() != project) return null;
+			if (task.getStart() >= input) {
+				if (!task.getPredecessorList().isEmpty()) otherLinks = true;
+			} else {
+				if (!MpoFileImporter.isOrdinaryLead(project, task, input)) return null;
+				explainedEarlierTask = true;
+			}
+		}
+		// Keep the narrow active gate: no unrelated predecessor links
+		// when an earlier task would otherwise alter the project start.
+		if (explainedEarlierTask && otherLinks) return null;
+		return new Evidence(input, explainedEarlierTask, false);
+	}
+
+	/**
+	 * A separate, narrow declaration for an explicitly moved ordinary leaf,
+	 * without links or other schedules that could explain an earlier date.
+	 * The negative-lead declaration above retains its original gate.
+	 */
+	private static Evidence authoredEarlierEvidence(Project project, long input) {
+		boolean earlier = false;
+		boolean authored = false;
+		for (var task : project.getTaskList()) {
+			if (!(task instanceof com.microproject.model.task.NormalTask normal) || task.getOwningProject() != project
+				|| task.getUniqueId() <= 0L || task.isExternal() || task.isSubproject() || task.isSummary()
+				|| task.isInactiveTask() || task.isManuallyScheduled() || normal.isDurationPinnedByScheduleEdit()
+				|| task.isMilestone() || normal.hasHistoricalFlatSchedule()
+				|| com.microproject.datatype.Duration.millis(task.getLevelingDelay()) != 0L
+				|| !normal.getTaskSplitIntervals().isEmpty() || task.getEffectiveWorkCalendar() != project.getEffectiveWorkCalendar()
+				|| !task.getPredecessorList().isEmpty() || !task.getSuccessorList().isEmpty()) return null;
+			if (task.getStart() >= input) {
+				if (task.getActualStart() != 0L || normal.hasRealAssignments()) return null;
+				if (task.getConstraintType() == com.microproject.schedule.ConstraintType.ASAP && task.getConstraintDate() == 0L) continue;
+				// Recalculation may legitimately normalize a planned SNET row back to the project start.
+				// Keep a passive declaration so a later explicit edit still has its authored anchor.
+				if (task.getStart() != input || task.getConstraintTypeKind() != com.microproject.schedule.ConstraintType.Kind.SNET
+					|| task.getConstraintDate() <= 0L || task.getConstraintDate() >= input) return null;
+				authored = true;
+				continue;
+			}
+			if (task.getStart() <= 0L || task.getStart() != task.getConstraintDate()) return null;
+			if (task.getActualStart() == 0L) {
+				if (task.getConstraintTypeKind() != com.microproject.schedule.ConstraintType.Kind.SNET
+					|| normal.hasRealAssignments()) return null;
+			} else {
+				if (task.getActualStart() != task.getStart() || task.getConstraintTypeKind() != com.microproject.schedule.ConstraintType.Kind.SNLT
+					|| !normal.hasRealAssignments() || normal.getAssignments().size() != 1
+					|| !(normal.getAssignments().iterator().next() instanceof com.microproject.model.assignment.Assignment assignment)
+					|| assignment.getTask() != task || assignment.getResource() == null || !assignment.getResource().isLabor()
+					|| assignment.hasHistoricalFlatWork() || assignment.getActualWork(null) <= 0L
+					|| assignment.getActualStart() != task.getActualStart()) return null;
+			}
+			earlier = true;
+			authored = true;
+		}
+		return authored ? new Evidence(input, false, earlier) : null;
+	}
+
 	static Long eligible(Project project, byte[] projection) {
 		return override(evidence(project, projection));
 	}
 	private static Long override(Evidence declaration) {
-		return declaration != null && declaration.hasEarlierSuccessor() ? declaration.input() : null;
+		return declaration != null && (declaration.hasEarlierSuccessor() || declaration.hasEarlierAuthoredTask()) ? declaration.input() : null;
 	}
 	static Long activeInput(byte[] bytes) throws IOException {
 		return override(readEvidence(bytes));
@@ -80,7 +129,7 @@ final class MpoNativeOrigin {
 	/** The normal XML path already chose the date. Do not move a task or an endpoint. */
 	static void restoreDeclaration(Project project, byte[] bytes) throws IOException {
 		Evidence declaration = readEvidence(bytes);
-		if (declaration != null && !declaration.hasEarlierSuccessor() && project.isForward()
+		if (declaration != null && override(declaration) == null && project.isForward()
 				&& project.getStart() == declaration.input())
 			project.recordNativeScheduleInput(declaration.input());
 	}
@@ -97,6 +146,7 @@ final class MpoNativeOrigin {
 		json.put("version", 1);
 		json.put("forwardStartMillis", value.input());
 		json.put("hasEarlierSuccessor", value.hasEarlierSuccessor());
+		if (value.hasEarlierAuthoredTask()) json.put("hasEarlierAuthoredTask", true);
 		// Older writers retain unknown extension bytes, even when rewriting the XML.
 		// Bind the meaning of this native input to this snapshot, not its file name.
 		if (projectionSha256 != null) json.put("projectionSha256", projectionSha256);
@@ -116,7 +166,11 @@ final class MpoNativeOrigin {
 			|| value.longValue() > 253402300799999L) throw new IOException("Invalid native forward start");
 		var earlier = root.path("hasEarlierSuccessor");
 		if (!earlier.isBoolean()) throw new IOException("Invalid native origin use");
-		return new Evidence(value.longValue(), earlier.booleanValue());
+		var authored = root.get("hasEarlierAuthoredTask");
+		if (authored != null && !authored.isBoolean()) throw new IOException("Invalid native authored task origin");
+		boolean hasAuthoredEarlier = authored != null && authored.booleanValue();
+		if (earlier.booleanValue() && hasAuthoredEarlier) throw new IOException("Conflicting native origin uses");
+		return new Evidence(value.longValue(), earlier.booleanValue(), hasAuthoredEarlier);
 	}
 
 	static void discardStale(java.util.Map<String, byte[]> entries, ManifestData manifest, byte[] projection) throws IOException {
@@ -243,3 +297,4 @@ final class MpoNativeOrigin {
 		return Objects.equals(l, r);
 	}
 }
+

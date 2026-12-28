@@ -145,16 +145,31 @@ public final class ProjectMutationState {
 		List<Publication> withdrawn = context.publications.subList(checkpoint.publications, context.publications.size());
 		List<Runnable> withdrawals = withdrawn.stream().map(Publication::withdrawal).filter(java.util.Objects::nonNull).toList();
 		withdrawn.clear();
-		withdrawals.reversed().forEach(Runnable::run);
-		while (context.completed.size() > checkpoint.completedScopes) context.completed.removeLast().run();
+		Throwable failure = null;
+		for (Runnable withdrawal : withdrawals.reversed()) {
+			try { withdrawal.run(); }
+			catch (Throwable current) {
+				if (failure != current) failure = combine(failure, current);
+			}
+		}
+		while (context.completed.size() > checkpoint.completedScopes) {
+			try { context.completed.removeLast().run(); }
+			catch (Throwable current) {
+				if (failure != current) failure = combine(failure, current);
+			}
+		}
 		for (var entry : context.revisions.entrySet()) {
 			Long before = checkpoint.revisions.get(entry.getKey());
 			long value = before == null ? entry.getValue().longValue() - 1L : before.longValue();
-			context.revisionRestorers.get(entry.getKey()).accept(value);
+			try { context.revisionRestorers.get(entry.getKey()).accept(value); }
+			catch (Throwable current) {
+				if (failure != current) failure = combine(failure, current);
+			}
 		}
 		context.revisions.clear();
 		context.revisions.putAll(checkpoint.revisions);
 		context.revisionRestorers.keySet().retainAll(checkpoint.revisions.keySet());
+		throwIfFailed(failure);
 	}
 
 	public record Checkpoint(int publications, int completedScopes, java.util.IdentityHashMap<Object, Long> revisions) { }
@@ -227,7 +242,7 @@ public final class ProjectMutationState {
 
 	private static Throwable combine(Throwable failure, Throwable current) {
 		if (failure == null) return current;
-		failure.addSuppressed(current);
+		if (failure != current) failure.addSuppressed(current);
 		return failure;
 	}
 
@@ -250,7 +265,7 @@ public final class ProjectMutationState {
 		for (Publication publication : publications) {
 			try { publication.action().run(); }
 			catch (Throwable current) {
-				if (failure == null) failure = current; else failure.addSuppressed(current);
+				failure = combine(failure, current);
 			}
 		}
 		if (failure instanceof Error error) throw error;

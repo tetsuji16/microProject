@@ -23,8 +23,6 @@
  *******************************************************************************/
 package com.microproject.ui.print;
 
-import java.util.List;
-
 import javax.print.PrintService;
 
 import com.microproject.ui.export.svg.GanttSVGRenderer;
@@ -83,11 +81,43 @@ public class PrintDocumentFactory {
 				renderer.setRowHeights(source.getGantt().getRowHeights());
 			}
 			renderer.prepareWrappedGeometry();
-			return new GraphPageable(renderer, printOnly, pdfAsDefault, services, defaultService) {
-				@Override protected void releaseResources() {
-					try { super.releaseResources(); } finally { releasePreviewCache(cache); }
-				}
-			};
+			return ownedSheetPageable(renderer, cache, printOnly, pdfAsDefault, services, defaultService);
+		} catch (RuntimeException | Error failure) {
+			releasePreviewCache(cache);
+			throw failure;
+		}
+	}
+
+	/** The sheet renderer borrows its cache; the pageable owns it until the last output finishes. */
+	private static GraphPageable ownedSheetPageable(GanttSVGRenderer renderer, NodeModelCache cache,
+			boolean printOnly, boolean pdfAsDefault, PrintService[] services, PrintService defaultService) {
+		return new GraphPageable(renderer, printOnly, pdfAsDefault, services, defaultService) {
+			@Override protected void releaseResources() {
+				try { super.releaseResources(); } finally { releasePreviewCache(cache); }
+			}
+		};
+	}
+
+	private GraphPageable sheetDocument(DocumentFrame frame, BaseView view, boolean printOnly,
+			boolean pdfAsDefault, PrintService[] services, PrintService defaultService) {
+		var renderer = new GanttSVGRenderer();
+		SpreadSheet sp = frame.getActiveSpreadSheet();
+		SpreadSheetFieldArray fields = sp.getFieldArrayWithWidths(null);
+		NodeModelCache cache;
+		if (view instanceof ResourceView) {
+			cache = NodeModelCacheFactory.getInstance().createFilteredCache(
+					frame.getReferenceCache(false), "OfflineResources", null);
+		} else {
+			Portfolio portfolio = frame.getGraphicManager().getProjectFactory().getPortfolio();
+			cache = NodeModelCacheFactory.getInstance().createDefaultCache(
+					portfolio.getNodeModel(), portfolio, NodeModelCache.PROJECT_TYPE, "OfflineProjects", null);
+		}
+		try {
+			renderer.init(frame.getProject(), cache, fields, null, frame.getScale(), false);
+			copyProjection(view.getCache(), cache);
+			cache.update();
+			renderer.prepareWrappedGeometry();
+			return ownedSheetPageable(renderer, cache, printOnly, pdfAsDefault, services, defaultService);
 		} catch (RuntimeException | Error failure) {
 			releasePreviewCache(cache);
 			throw failure;
@@ -115,22 +145,9 @@ public class PrintDocumentFactory {
 		NodeModelCache cache;
 		if (view instanceof GanttView ganttView)
 			return ganttDocument(frame, ganttView, printOnly, pdfAsDefault, resolvedServices, resolvedDefaultService);
-		if (view instanceof ResourceView){
-			renderer=new GanttSVGRenderer();
-			SpreadSheet sp=frame.getActiveSpreadSheet();
-			SpreadSheetFieldArray fieldArray=sp.getFieldArrayWithWidths(null);
-			List<Integer> colWidth=null;
-			cache=NodeModelCacheFactory.getInstance().createFilteredCache(frame.getReferenceCache(false),"OfflineResources",null);
-			((GanttSVGRenderer)renderer).init(frame.getProject(),cache,fieldArray,colWidth,frame.getScale(),false);
-		}else if (view instanceof ProjectView){
-			renderer=new GanttSVGRenderer();
-			SpreadSheet sp=frame.getActiveSpreadSheet();
-			SpreadSheetFieldArray fieldArray=sp.getFieldArrayWithWidths(null);
-			List<Integer> colWidth=null;
-			Portfolio portfolio = frame.getGraphicManager().getProjectFactory().getPortfolio();
-			cache=NodeModelCacheFactory.getInstance().createDefaultCache(portfolio.getNodeModel(), portfolio,NodeModelCache.PROJECT_TYPE,"OfflineProjects",null);
-			((GanttSVGRenderer)renderer).init(frame.getProject(),cache,fieldArray,colWidth,frame.getScale(),false);
-		}else if (view instanceof PertView){
+		if (view instanceof ResourceView || view instanceof ProjectView)
+			return sheetDocument(frame, view, printOnly, pdfAsDefault, resolvedServices, resolvedDefaultService);
+		if (view instanceof PertView){
 			renderer=new NetworkSVGRenderer();
 			cache=NodeModelCacheFactory.getInstance().createFilteredCache(frame.getReferenceCache(true),"Network",null);
 			((NetworkSVGRenderer)renderer).init(frame.getProject(),cache,NetworkSVGRenderer.PERT,frame.getScale());
@@ -146,7 +163,6 @@ public class PrintDocumentFactory {
 		}else return null;
 		copyProjection(view.getCache(), cache);
 		cache.update();
-		if (renderer instanceof GanttSVGRenderer sheetRenderer) sheetRenderer.prepareWrappedGeometry();
 		GraphPageable document=new GraphPageable(renderer, printOnly, pdfAsDefault,
 				resolvedServices,resolvedDefaultService);
 		return document;

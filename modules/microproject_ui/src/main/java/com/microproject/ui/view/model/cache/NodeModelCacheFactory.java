@@ -52,7 +52,17 @@ public class NodeModelCacheFactory {
 	}
 	
 	public NodeModelCache createDefaultCache(NodeModel model,Document document,int type,String viewName,Consumer<Object> transformerClosure){
-	    return new ViewNodeModelCache(createReferenceCache(model,document,type),viewName,transformerClosure,true);
+		ReferenceNodeModelCache reference = createReferenceCache(model, document, type);
+		try {
+			return new ViewNodeModelCache(reference, viewName, transformerClosure, true);
+		} catch (RuntimeException | Error failure) {
+			// The fresh reference already registered its listeners. Ownership has not yet reached a view.
+			try { reference.close(); }
+			catch (RuntimeException | Error cleanup) {
+				if (cleanup != failure) failure.addSuppressed(cleanup);
+			}
+			throw failure;
+		}
 	}
 
 	

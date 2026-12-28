@@ -48,6 +48,11 @@ public class DocumentSelectedEvent extends EventObject {
 		cachedPrevious = current;
 	}
 
+    /** Release only the retired frame; previously emitted events keep their historical payload. */
+    public static void forgetClosedFrame(DocumentFrame frame) {
+        if (cachedPrevious == frame) cachedPrevious = null;
+    }
+
     protected static javax.swing.event.EventListenerList listenerList =
         new javax.swing.event.EventListenerList();
 
@@ -86,7 +91,7 @@ public class DocumentSelectedEvent extends EventObject {
 	}
 	/**
 	 * @return the frame reported as current when the preceding event object was constructed, or
-	 * {@code null} when no event object has been constructed yet
+	 * {@code null} when no prior event exists or its frame has been retired
 	 */
 	public DocumentFrame getPrevious() {
 		return previous;

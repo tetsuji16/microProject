@@ -3,7 +3,7 @@
   [string]$Suite = 'smoke',
   [string]$TestFilter,
   # Fixed source classes, intentionally separate from the ordinary GUI gate.
-  [ValidateSet('keytips', 'task-form', 'ribbon-visual')]
+  [ValidateSet('keytips', 'task-form')]
   [string[]]$FocusedRibbonMatrix,
   [switch]$JapaneseImeOnly,
   [ValidateSet('ja', 'en')]
@@ -850,7 +850,7 @@ try {
   )
   if ($FocusedRibbonMatrix) {
     $selectorScript = Join-Path $PSScriptRoot '../../scripts/focused_ribbon_gui_tests.py'
-    $required = @(& python $selectorScript --scale $Scale @FocusedRibbonMatrix)
+    $required = @(& python $selectorScript @FocusedRibbonMatrix)
     if ($LASTEXITCODE -ne 0 -or $required.Count -eq 0) { throw 'No valid focused ribbon GUI test methods.' }
     $safeScale = $Scale.Replace('.', '-')
     Write-Host "Run focused ribbon GUI evidence: $($FocusedRibbonMatrix -join ', ') (locale=$Locale, scale=$Scale); not the ordinary GUI gate."
@@ -1011,6 +1011,8 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
+      'com.microproject.ui.dialog.assignment.ReplacementAssignmentLifecycleGuiAcceptanceTest.replaceAcceptCancelAndWindowCloseReleaseTheOneShotPane',
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.nativeSaveAsUsesTheSelectedCurrentAndRecentFolders',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
       'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars',

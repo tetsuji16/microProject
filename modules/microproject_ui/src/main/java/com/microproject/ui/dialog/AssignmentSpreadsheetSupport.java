@@ -40,6 +40,8 @@ import com.microproject.i18n.Messages;
 
 /** Canonical creation, refresh, and document-cache wiring for assignment lists. */
 final class AssignmentSpreadsheetSupport {
+	private static final String RELEASED = AssignmentSpreadsheetSupport.class.getName() + ".released";
+
 	enum Perspective {
 		TASK_ASSIGNMENTS(false, "View.TaskInformation.Assignments",
 				UsageDetailView.resourceAssignmentSpreadsheetCategory, true, false, false, true),
@@ -70,15 +72,22 @@ final class AssignmentSpreadsheetSupport {
 	}
 
 	static SpreadSheet create(Component owner, Perspective perspective) {
-		SpreadSheet sheet = SpreadSheetUtils.createFilteredSpreadsheet(
-				GraphicManager.getInstance(owner).getCurrentFrame(), perspective.taskRows, perspective.viewName,
-				perspective.category, UsageDetailView.getUsageAssignmentSpreadsheetId(perspective.taskRows),
-				perspective.leftAssociation, new String[] { MenuActionConstants.ACTION_DELETE });
-		if (perspective.modifyColumns) {
-			sheet.setCanModifyColumns(true);
-			sheet.setCanSelectFieldArray(true);
+		DocumentFrame document = GraphicManager.getInstance(owner).getCurrentFrame();
+		NodeModelCache cache = document.createCache(perspective.taskRows, Messages.getString(perspective.viewName));
+		try {
+			cache.update();
+			SpreadSheet sheet = SpreadSheetUtils.createFilteredSpreadsheet(cache,
+					perspective.category, UsageDetailView.getUsageAssignmentSpreadsheetId(perspective.taskRows),
+					perspective.leftAssociation, new String[] { MenuActionConstants.ACTION_DELETE });
+			if (perspective.modifyColumns) {
+				sheet.setCanModifyColumns(true);
+				sheet.setCanSelectFieldArray(true);
+			}
+			return sheet;
+		} catch (RuntimeException | Error failure) {
+			cache.close();
+			throw failure;
 		}
-		return sheet;
 	}
 
 	static JScrollPane scrollPane(SpreadSheet sheet) {
@@ -86,16 +95,45 @@ final class AssignmentSpreadsheetSupport {
 	}
 
 	static void update(SpreadSheet sheet, AssociationList assignments, Perspective perspective) {
+		if (released(sheet)) return;
 		SpreadSheetUtils.updateFilteredSpreadsheet(sheet, assignments == null ? new AssociationList() : assignments);
 		if (perspective.fireUpdateAll)
 			((SpreadSheetModel) sheet.getModel()).fireUpdateAll();
 	}
 
 	static void selectDocument(SpreadSheet sheet, DocumentFrame document, Perspective perspective) {
-		if (sheet == null || document == null)
+		if (released(sheet) || document == null)
 			return;
+		NodeModelCache previous = sheet.getCache();
 		NodeModelCache cache = document.createCache(perspective.documentCacheUsesTaskRows,
 				Messages.getString(perspective.viewName));
-		sheet.setCache(cache);
+		try {
+			sheet.setCache(cache);
+		} finally {
+			// The dialog owns both private views. Keep the installed view if a table
+			// notification throws after rebind; otherwise release the uninstalled one.
+			if (sheet.getCache() == cache) {
+				if (previous != null && previous != cache) previous.close();
+			} else {
+				cache.close();
+			}
+		}
+	}
+
+	/** A hidden information dialog is reusable; only its actual disposal releases this view. */
+	static void release(SpreadSheet sheet) {
+		if (sheet == null) return;
+		Runnable release = () -> {
+			if (released(sheet)) return;
+			sheet.putClientProperty(RELEASED, Boolean.TRUE);
+			if (sheet.getCache() != null) sheet.getCache().close();
+		};
+		// The reference cache's binding list belongs to the UI thread.
+		if (javax.swing.SwingUtilities.isEventDispatchThread()) release.run();
+		else javax.swing.SwingUtilities.invokeLater(release);
+	}
+
+	private static boolean released(SpreadSheet sheet) {
+		return sheet == null || Boolean.TRUE.equals(sheet.getClientProperty(RELEASED));
 	}
 }

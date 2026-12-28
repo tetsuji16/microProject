@@ -43,10 +43,9 @@ final class MpoExternalMerge {
 					metadata.sharedResourcePoolFile(), embeddedProjects, archiveEntries,
 					metadata.sharedResourcePoolProjectId(), metadata.statusDate()).getBytes(StandardCharsets.UTF_8);
 		checkWriteBudget(archiveEntries.values(), manifest, MpoArchiveBudgetValidator.DEFAULT_BUDGET, MpoFileImporter.MAX_ENTRY_BYTES);
-		MpoArchiveSnapshot snapshot = snapshotForWrite(metadata, projectXml, archiveEntries, embeddedProjects);
 		java.util.List<MpoMergePlan.Operation> writeOperations = archiveEntries.keySet().stream()
 				.map(name -> new MpoMergePlan.Operation(name, MpoMergePlan.Action.KEEP)).toList();
-		validateMergePlan(planFor(snapshot, writeOperations, java.util.List.of()));
+		validateMergePlan(planForWrite(metadata, projectXml, archiveEntries, embeddedProjects, writeOperations));
 		try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
 			MpoFileImporter.writeMimetypeEntry(zip);
 			MpoFileImporter.writeEntry(zip, MpoFileImporter.MANIFEST_ENTRY, manifest);
@@ -69,15 +68,18 @@ final class MpoExternalMerge {
 		if (total > budget.maxDecompressedBytes()) throw new IOException("MPOF output exceeds decompressed-size-limit");
 	}
 
-	static MpoArchiveSnapshot snapshotForWrite(MpoDocumentMetadata metadata, byte[] projectXml,
-			java.util.Map<String, byte[]> archiveEntries, java.util.List<EmbeddedProject> embeddedProjects) {
+	/** Validate an archive already owned by this writer; no detached entry-byte copy is needed. */
+	static MpoMergePlan planForWrite(MpoDocumentMetadata metadata, byte[] projectXml,
+			java.util.Map<String, byte[]> archiveEntries, java.util.List<EmbeddedProject> embeddedProjects,
+			java.util.List<MpoMergePlan.Operation> operations) {
 		String documentId = metadata.documentId() == null ? "" : metadata.documentId();
 		java.util.List<String> embedded = embeddedProjects.stream().map(EmbeddedProject::sourcePath).toList();
-		return new MpoArchiveSnapshot(archiveEntries,
-				new MpoArchiveSnapshot.MspProjection(documentId, metadata.name(),
-						new String(projectXml, StandardCharsets.UTF_8)),
-				new MpoArchiveSnapshot.MpofMetadata(MpoFormatVersion.forArchive(archiveEntries).toString(), documentId, embedded));
+		return new MpoMergePlan(
+				new MpoArchiveSnapshot.MspProjection(documentId, metadata.name(), new String(projectXml, StandardCharsets.UTF_8)),
+				new MpoArchiveSnapshot.MpofMetadata(MpoFormatVersion.forArchive(archiveEntries).toString(), documentId, embedded),
+				operations, java.util.List.of());
 	}
+
 	static MpoOperationState workingOperationStateFor(Project project) throws IOException {
 		MpoOperationState current = project.findTransientDocumentState(MpoOperationState.class);
 		if (current == null) {

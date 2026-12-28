@@ -350,6 +350,133 @@ class ProjectFactoryLinkedIdentityTest {
 		assertEquals(childBefore+3,child.getMutationState().revision());
 	}
 
+	@Test
+	void failedProjectedRowRestoreBlocksTheMasterAndExactPersistedOwner(@TempDir Path directory) throws Exception {
+		Project master = project("Master");
+		Project child = project("Child");
+		Project unrelated = project("Unrelated");
+		Path childFile = Files.writeString(directory.resolve("child.mpo"), "last good child bytes");
+		child.setFileName(childFile.toString());
+		var task = child.createScriptedTask();
+		task.setName("Before");
+		factory.addProject(master, false, false);
+		factory.addProject(unrelated, false, false);
+		attachNewlyLoaded(master, child);
+		var outline = master.getTaskOutline();
+		var node = outline.search(task);
+		assertSame(child, task.getOwningProject());
+		markSaved(master, child, unrelated);
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.name");
+		var initial = new IllegalStateException("operation fails after the real projected edit");
+		var restore = new IllegalStateException("incomplete restore");
+		var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+			() -> master.runRowCommand(List.of(task), mark -> {
+				mark.run();
+				outline.setFieldValue(field, node, this, "Changed", null, com.microproject.node.model.NodeModel.NORMAL);
+				assertEquals("Changed", task.getName());
+				master.beforeRestore(() -> { throw restore; });
+				throw initial;
+			}, Boolean.TRUE::equals, changed -> Boolean.TRUE));
+		assertSame(initial, failure);
+		assertTrue(List.of(failure.getSuppressed()).contains(restore));
+		assertTrue(master.isContentUncertain());
+		assertTrue(child.isContentUncertain(), "the actual persisted owner participated in the uncertain restore");
+		assertTrue(child.isReadOnly());
+		assertTrue(child.keepsLastGoodState(childFile.toString()));
+		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+			() -> child.requireLastGoodFileKept(childFile.toFile()));
+		assertEquals("last good child bytes", Files.readString(childFile));
+		assertFalse(unrelated.isContentUncertain());
+		assertFalse(unrelated.isReadOnly());
+	}
+
+	@Test
+	void multipleProjectedOwnersCommitOnceAndAnAlreadyParticipatingChildDoesNotAdvanceTwice() throws Exception {
+		Project master = project("Master");
+		Project first = project("First child");
+		Project second = project("Second child");
+		var a = first.createScriptedTask();
+		var b = second.createScriptedTask();
+		a.setName("Before A"); b.setName("Before B");
+		factory.addProject(master, false, false);
+		attachNewlyLoaded(master, first);
+		attachNewlyLoaded(master, second);
+		var outline = master.getTaskOutline();
+		var aNode = outline.search(a); var bNode = outline.search(b);
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.name");
+		assertSame(first, a.getOwningProject()); assertSame(second, b.getOwningProject());
+		markSaved(master, first, second);
+		long m = master.getMutationState().revision(), x = first.getMutationState().revision(), y = second.getMutationState().revision();
+		master.runRowCommand(List.of(a,b), mark -> {
+			mark.run();
+			outline.setFieldValue(field, aNode, this, "First edit", null, com.microproject.node.model.NodeModel.NORMAL);
+			outline.setFieldValue(field, aNode, this, "Second edit", null, com.microproject.node.model.NodeModel.NORMAL);
+			outline.setFieldValue(field, bNode, this, "Other edit", null, com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
+		assertEquals(m+1, master.getMutationState().revision());
+		assertEquals(x+1, first.getMutationState().revision());
+		assertEquals(y+1, second.getMutationState().revision());
+		assertTrue(first.needsSaving()); assertTrue(second.needsSaving());
+		assertEquals("Second edit", a.getName()); assertEquals("Other edit", b.getName());
+		markSaved(master, first, second);
+		long firstRevision = first.getMutationState().revision();
+		master.runRowCommand(List.of(a), mark -> {
+			mark.run();
+			first.runModelMutation(childMark -> {
+				childMark.run();
+				first.setName("Edited owner name");
+				return true;
+			});
+			outline.setFieldValue(field, aNode, this, "Third edit", null, com.microproject.node.model.NodeModel.NORMAL);
+			return true;
+		}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
+		assertEquals("Edited owner name", first.getName());
+		assertEquals("Third edit", a.getName());
+		assertTrue(first.needsSaving());
+		assertEquals(firstRevision+1, first.getMutationState().revision(), "the same outer command already advanced this owner");
+		assertEquals(y+1, second.getMutationState().revision());
+		assertFalse(second.needsSaving());
+	}
+
+	@Test
+	void caughtInnerRowFailureDoesNotPublishTheRestoredChild() throws Exception {
+		Project master = project("Master");
+		Project first = project("First child");
+		Project second = project("Second child");
+		var a = first.createScriptedTask(); var b = second.createScriptedTask();
+		a.setName("Before A"); b.setName("Before B");
+		factory.addProject(master, false, false);
+		attachNewlyLoaded(master, first); attachNewlyLoaded(master, second);
+		var outline = master.getTaskOutline();
+		var aNode = outline.search(a); var bNode = outline.search(b);
+		var field = com.microproject.configuration.Configuration.getFieldFromId("Field.name");
+		markSaved(master, first, second);
+		long m = master.getMutationState().revision(), x = first.getMutationState().revision(), y = second.getMutationState().revision();
+		var rejected = new IllegalStateException("inner row rejected");
+		master.runRowCommand(List.of(a), mark -> {
+			mark.run();
+			outline.setFieldValue(field, aNode, this, "Accepted A", null, com.microproject.node.model.NodeModel.NORMAL);
+			var caught = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+				() -> master.runRowCommand(List.of(b), innerMark -> {
+					innerMark.run();
+					outline.setFieldValue(field, bNode, this, "Rejected B", null, com.microproject.node.model.NodeModel.NORMAL);
+					throw rejected;
+				}, Boolean.TRUE::equals, changed -> Boolean.TRUE));
+			assertSame(rejected, caught);
+			assertEquals("Before B", b.getName());
+			return true;
+		}, Boolean.TRUE::equals, changed -> Boolean.TRUE);
+		assertEquals("Accepted A", a.getName());
+		assertEquals("Before B", b.getName());
+		assertEquals(m+1, master.getMutationState().revision());
+		assertEquals(x+1, first.getMutationState().revision());
+		assertEquals(y, second.getMutationState().revision());
+		assertTrue(first.needsSaving());
+		assertFalse(second.needsSaving());
+		assertFalse(second.isContentUncertain());
+	}
+
 	private void attachNewlyLoaded(Project master, Project child) throws Exception {
 		var reference = new DefaultSubProj(master, child.getUniqueId());
 		Node node = NodeFactory.getInstance().createNode(reference);

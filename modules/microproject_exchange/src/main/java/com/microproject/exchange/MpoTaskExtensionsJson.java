@@ -24,6 +24,7 @@ import com.microproject.field.CustomFields;
 import com.microproject.field.CustomFieldsImpl;
 import com.microproject.model.availability.Availability;
 import com.microproject.model.resource.ResourceImpl;
+import com.microproject.model.resource.ResourceType;
 import com.microproject.model.assignment.Assignment;
 import com.microproject.model.assignment.BaselineAssignmentProfile;
 import com.microproject.model.assignment.AssignmentLevelingSplitState;
@@ -358,6 +359,9 @@ final class MpoTaskExtensionsJson {
 			// MSPDI has no element for the RBS code, and writes the external ID only as the resource UID.
 			if (resource.getRbsCode() != null && !resource.getRbsCode().isEmpty()) node.put("rbsCode", resource.getRbsCode());
 			if (resource.getExternalId() > 0L) node.put("externalId", resource.getExternalId());
+			// MSPDI has no type for these kinds, which content.xml holds as work resources.
+			for (ResourceType.Kind kind : EXTENSION_KINDS)
+				if (resource.hasResourceType(kind)) node.put("kind", kind.name());
 			if (node.isEmpty()) continue;
 			Long serializedId = serializedResourceIds.get(Long.valueOf(resource.getUniqueId()));
 			if (serializedId == null) throw new IOException("Missing serialized resource identity for exact values");
@@ -365,6 +369,28 @@ final class MpoTaskExtensionsJson {
 			resources.add(node);
 		}
 		return resources.isEmpty() ? null : MpoFileImporter.jsonBytes(root);
+	}
+
+	/** The kinds that content.xml cannot name (#1820). */
+	private static final java.util.List<ResourceType.Kind> EXTENSION_KINDS = java.util.List.of(
+		ResourceType.Kind.MACHINE, ResourceType.Kind.LOCATION, ResourceType.Kind.OTHER);
+
+	/**
+	 * The saved kinds by resource UID. The import needs them before it reads rates and assignments, whose
+	 * units depend on the kind. A kind of a later version is left out, so its resource opens as work.
+	 */
+	static java.util.Map<Long, ResourceType.Kind> resourceKinds(byte[] bytes) throws IOException {
+		java.util.Map<Long, ResourceType.Kind> kinds = new java.util.HashMap<>();
+		if (bytes == null) return kinds;
+		for (JsonNode node : MpoFileImporter.readTree(bytes).path("resources")) {
+			JsonNode saved = node.get("kind");
+			if (saved == null) continue;
+			if (!saved.isTextual()) throw new IOException("Invalid MPO resource kind");
+			for (ResourceType.Kind kind : EXTENSION_KINDS)
+				if (kind.name().equals(saved.textValue()))
+					kinds.put(Long.valueOf(integralLong(node.path("resourceUid"), "resourceUid")), kind);
+		}
+		return kinds;
 	}
 
 	private static void writeExactMaximumUnits(ObjectNode node, ResourceImpl resource) throws IOException {
