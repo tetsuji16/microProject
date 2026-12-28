@@ -19,10 +19,10 @@ jobs:
       matrix:
         leg: [compact, wide]
     env:
-      CANDIDATE_HEAD: 4397c51d0304fcf9b5cf68ac31b182a69c8d5a0b
-      CANDIDATE_TREE: 8e38373e4998226ae27c21a9337e05fcf29df9b0
-      WRAPPER_BLOB: 5df1f7ce06096016b46d88c8c132d19a37e38322
-      WRAPPER_SHA256: 887709dd81ca51dca58ae439eb11bd8bc000fb89f1642623a346807300705f42
+      CANDIDATE_HEAD: 9cede0d8eef896b307691586d7d897443e86de9a
+      CANDIDATE_TREE: afc8decbe70cc6863f491816b926b164b25a7e23
+      WRAPPER_BLOB: 81c5c16f422f1ce9c414bcf9e150d9d9421fcdc1
+      WRAPPER_SHA256: b95e17a60887a6467811a888ad7933b8f62f89b99b098c5e2e0acad7ad36e7ae
       DIAGNOSTIC_LEG: ${{ matrix.leg }}
     steps:
       - name: Check out this exact diagnostic caller
@@ -35,7 +35,7 @@ jobs:
       - name: Check out the exact candidate source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 4397c51d0304fcf9b5cf68ac31b182a69c8d5a0b
+          ref: 9cede0d8eef896b307691586d7d897443e86de9a
           path: candidate
           persist-credentials: false
 

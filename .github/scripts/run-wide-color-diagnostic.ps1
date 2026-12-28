@@ -92,6 +92,7 @@ function Assert-TestReceipt([string]$method) {
     if ($record.xml.failures -ne 0 -or $record.xml.errors -ne 0 -or $record.xml.skipped -ne 0 -or $null -ne $tests[0].SelectSingleNode('skipped|failure|error')) { throw 'The selected physical route was not executed successfully.' }
 }
 $previousStrict = $env:MICROPROJECT_GUI_REQUIRE_WIDE_COLOR_GALLERY
+$previousCompact = $env:MICROPROJECT_GUI_REQUIRE_COMPACT_COLOR_GALLERY
 $original = $null
 $attemptedModeChange = $false
 try {
@@ -102,6 +103,7 @@ try {
     Write-Receipt
     if ($Leg -eq 'wide') {
         $env:MICROPROJECT_GUI_REQUIRE_WIDE_COLOR_GALLERY = 'true'
+        $env:MICROPROJECT_GUI_REQUIRE_COMPACT_COLOR_GALLERY = 'false'
         $method = 'taskColorGalleryEscapeFromDirectRibbonButton'
         if ($original.Width -lt 1600 -or $original.Height -lt 900) {
             if (-not $AllowTemporaryModeChange) { throw 'Current desktop is too small. No temporary display-mode change was authorized for this isolated runner.' }
@@ -129,6 +131,7 @@ try {
     } else {
         # Existing physical color test itself asserts JMenu keyboard submenu host. Do not manufacture a pass.
         $env:MICROPROJECT_GUI_REQUIRE_WIDE_COLOR_GALLERY = 'false'
+        $env:MICROPROJECT_GUI_REQUIRE_COMPACT_COLOR_GALLERY = 'true'
         $method = 'taskColorGalleriesApplySelectedTasksWithUndoRedoAndMpoReload'
     }
     $record.testDisplay = Display-Facts
@@ -183,6 +186,28 @@ try {
         foreach ($label in @('before','open','after')) {
             if (@(Get-ChildItem -Path $artifacts -Filter "issue3811-direct-$label-*.png" -File).Count -ne 1) { throw "Missing actual $label screenshot" }
         }
+    } else {
+        $summaries = @(Get-ChildItem -Path $artifacts -Filter events.jsonl -Recurse | Where-Object { $_.DirectoryName -match 'taskColorGalleriesApplySelectedTasksWithUndoRedoAndMpoReload' })
+        if ($summaries.Count -ne 1) { throw 'Missing exact compact-route recorder witness.' }
+        $events = @(Get-Content -LiteralPath $summaries[0].FullName | ForEach-Object { $_ | ConvertFrom-Json })
+        $initial = @($events | Where-Object { $_.type -eq 'step' -and $_.name -eq 'compact-color-gallery-initial' })
+        $direct = @($events | Where-Object { $_.type -eq 'step' -and $_.name -eq 'compact-color-gallery-direct-keyboard' })
+        $layout = @($events | Where-Object { $_.type -eq 'step' -and $_.name -eq 'compact-color-gallery-layout' })
+        $menu = @($events | Where-Object { $_.type -eq 'step' -and $_.name -eq 'compact-color-gallery-menu' })
+        $record.compactWitnesses = [ordered]@{initial=$initial;directKeyboard=$direct;layout=$layout;menu=$menu}
+        Write-Receipt
+        if ($initial.Count -ne 2 -or $direct.Count -ne 2 -or $layout.Count -ne 1 -or $menu.Count -ne 1) { throw 'Missing or duplicate compact-route witness.' }
+        foreach ($command in @('RibbonFillColor','RibbonFontColor')) {
+            $before = @($initial | Where-Object { $_.attributes.command -eq $command })
+            $keyboard = @($direct | Where-Object { $_.attributes.command -eq $command })
+            if ($before.Count -ne 1 -or $keyboard.Count -ne 1) { throw "Missing direct keyboard witness for $command" }
+            $b = $before[0].attributes
+            $k = $keyboard[0].attributes
+            if ($b.direct -ne $true -or $b.strictCompact -ne $true -or $b.windowWidth -ne $layout[0].attributes.initialWidth -or $k.width -le 0 -or $k.height -le 0 -or $k.popupShowing -ne $false -or $k.ownerRestored -ne $true) { throw "Invalid direct keyboard route witness for $command" }
+        }
+        $l = $layout[0].attributes
+        $m = $menu[0].attributes
+        if ($l.collapsedMenus -ne $true -or $l.windowWidth -lt $l.minimumWidth -or $l.windowWidth -ge $l.initialWidth -or $l.windowHeight -le 0 -or $m.command -ne 'RibbonFillColor' -or $m.parentShowing -ne $true -or $m.width -le 0 -or $m.height -le 0) { throw 'Invalid actual collapsed submenu geometry or host witness.' }
     }
     $record.result = 'passed'
 } catch {
@@ -191,6 +216,7 @@ try {
     throw
 } finally {
     $env:MICROPROJECT_GUI_REQUIRE_WIDE_COLOR_GALLERY = $previousStrict
+    $env:MICROPROJECT_GUI_REQUIRE_COMPACT_COLOR_GALLERY = $previousCompact
     if ($attemptedModeChange -and $null -ne $original) {
         $record.restoreResult = [Issue3811Display]::ApplyTemporary($original)
         $restoreDeadline = [DateTime]::UtcNow.AddSeconds(20)
