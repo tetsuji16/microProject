@@ -109,6 +109,8 @@ com/microproject/undo/DependencySetFieldsEdit.java	javax.swing.undo.CannotRedoEx
 com/microproject/undo/DependencySetFieldsEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/EditListener.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/EditSupport.java	javax.swing.undo.CompoundEdit
+com/microproject/undo/EditSupport.java	javax.swing.undo.CannotRedoException
+com/microproject/undo/EditSupport.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/EditSupport.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/FieldEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/FieldEdit.java	javax.swing.undo.CannotRedoException
@@ -153,7 +155,10 @@ com/microproject/undo/SplitEdit.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.AbstractUndoableEdit
 com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.CannotRedoException
 com/microproject/undo/TaskConstraintEdit.java	javax.swing.undo.CannotUndoException
+com/microproject/undo/ResourceFieldHistoryOwnership.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/UndoController.java	javax.swing.undo.UndoManager
+com/microproject/undo/UndoController.java	javax.swing.undo.CannotRedoException
+com/microproject/undo/UndoController.java	javax.swing.undo.CannotUndoException
 com/microproject/undo/UndoController.java	javax.swing.undo.UndoableEdit
 com/microproject/undo/UndoEditTargets.java	javax.swing.undo.UndoableEdit
 
