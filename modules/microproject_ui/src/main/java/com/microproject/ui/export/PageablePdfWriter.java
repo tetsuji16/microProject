@@ -46,6 +46,9 @@ final class PageablePdfWriter {
 		Graphics2D create(PdfContentByte content, float width, float height, DefaultFontMapper mapper);
 	}
 
+	// The page paint scope is intentionally close-only: closing drains buffered bytes and
+	// try-with-resources preserves a painting failure while suppressing any close failure.
+	@SuppressWarnings("try")
 	private void writePages(File file, DoubleConsumer progress, int pageCount, double pageWidth,
 			double pageHeight, PagePainter painter, PageGraphics pageGraphics, boolean swingBacked) throws Exception {
 		Document document = new Document();
