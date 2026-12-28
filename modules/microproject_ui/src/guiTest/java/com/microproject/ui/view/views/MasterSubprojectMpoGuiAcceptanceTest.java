@@ -706,7 +706,9 @@ class MasterSubprojectMpoGuiAcceptanceTest {
 					&& button.getVisibleRect().width > 0), "arranged document must retain visible controls");
 		});
 		if (Boolean.TRUE.equals(window.getRootPane().getClientProperty("JRootPane.useWindowDecorations"))) {
-			for (String title : java.util.List.of("Minimize", "Maximize", "Close")) {
+			// FlatLaf names its minimize control "Iconify" (TitlePane.iconifyIcon),
+			// not the operating-system menu label "Minimize".
+			for (String title : java.util.List.of("Iconify", "Maximize", "Close")) {
 				var button = WindowAcceptanceAssertions.findFlatLafTitleButton(window, title);
 				assertEquals(button.getSize(), button.getVisibleRect().getSize(), "caption button must remain wholly visible: " + title);
 			}
