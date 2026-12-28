@@ -23,6 +23,10 @@
  *******************************************************************************/
 package com.microproject.contrib.calendar;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Comparator;
@@ -90,10 +94,62 @@ public abstract class CalendarRanges<T> extends TreeSet<T> {
 		return false;
 	}
 
+	/**
+	 * A weekday header covers that weekday across the calendar. Subtract only
+	 * the covered dates from explicit ranges, not every range that happens to
+	 * begin on a covered weekday. Keep the remaining closed instant ranges.
+	 */
 	protected void removeSelectedWeekdays(boolean[] weekdays, Calendar calendar) {
-		removeIf(range -> {
-			calendar.setTimeInMillis(start.applyAsLong(range));
-			return weekdays[calendar.get(Calendar.DAY_OF_WEEK) - 1];
-		});
+		boolean any = false;
+		boolean all = true;
+		for (int day = 0; day < 7; day++) {
+			any |= weekdays[day];
+			all &= weekdays[day];
+		}
+		if (!any || isEmpty()) return;
+		if (all) {
+			clear();
+			return;
+		}
+		ZoneId zone = calendar.getTimeZone().toZoneId();
+		var retained = new ArrayList<T>();
+		boolean changed = false;
+		for (T range : this) {
+			long begin = start.applyAsLong(range);
+			long finish = end.applyAsLong(range);
+			LocalDate first = Instant.ofEpochMilli(begin).atZone(zone).toLocalDate();
+			LocalDate last = Instant.ofEpochMilli(finish).atZone(zone).toLocalDate();
+			long retainedStart = begin;
+			boolean removed = false;
+			boolean exhausted = false;
+			for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+				// DayOfWeek is Monday=1..Sunday=7; selectedWeekdays is Sunday=0.
+				if (!weekdays[day.getDayOfWeek().getValue() % 7]) continue;
+				long cutStart = day.equals(first) ? begin
+						: day.atStartOfDay(zone).toInstant().toEpochMilli();
+				long nextStart = day.equals(last) ? finish
+						: day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+				// A zone can skip a civil date; do not split at a zero-length day.
+				if (!day.equals(last) && nextStart <= cutStart) continue;
+				if (retainedStart < cutStart) retained.add(createInterval(retainedStart, cutStart - 1));
+				removed = true;
+				if (day.equals(last)) {
+					exhausted = true;
+					break;
+				}
+				retainedStart = nextStart;
+			}
+			if (!removed) retained.add(range);
+			else {
+				changed = true;
+				if (!exhausted && retainedStart <= finish)
+					retained.add(createInterval(retainedStart, finish));
+			}
+		}
+		if (changed) {
+			clear();
+			// Like any selection snapshot, do not implicitly merge separate ranges.
+			addAll(retained);
+		}
 	}
 }
