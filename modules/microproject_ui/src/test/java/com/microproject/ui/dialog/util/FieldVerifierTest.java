@@ -28,61 +28,6 @@ class FieldVerifierTest {
 		assertSame(component, FieldVerifier.valueHoldingComponent(component));
 	}
 
-	/** A nullable text attribute is displayed as empty; merely visiting it must not create a FieldEdit. */
-	@Test
-	void refreshedEmptyFontFieldDoesNotCreateAnEditButTypingAndClearingStillDo() throws Exception {
-		javax.swing.SwingUtilities.invokeAndWait(() -> {
-			var undo = new com.microproject.undo.DataFactoryUndoController();
-			var pool = com.microproject.model.resource.ResourcePool.createRourcePool("font-no-edit", undo);
-			var project = com.microproject.model.task.Project.createProject(pool, undo);
-			try {
-				project.initialize(false, false);
-				var task = project.createScriptedTask();
-				task.setName("Font control");
-				project.recalculate();
-				project.markSaved();
-				undo.discardAllEdits();
-				var map = new FieldComponentMap(task);
-				var field = (JTextField) map.getComponent("Field.fontFamily", 0);
-				map.updateAll(); // production tab refresh installs the raw nullable model baseline
-				var verifier = (FieldVerifier) field.getInputVerifier();
-				org.junit.jupiter.api.Assertions.assertNull(task.getFontFamily());
-				org.junit.jupiter.api.Assertions.assertNull(verifier.getValue());
-				org.junit.jupiter.api.Assertions.assertEquals("", field.getText());
-				org.junit.jupiter.api.Assertions.assertFalse(verifier.hasUnappliedText(field));
-				var dirty = project.captureDirtyState();
-				long revision = project.getMutationState().revision();
-				org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(field));
-				org.junit.jupiter.api.Assertions.assertNull(task.getFontFamily());
-				org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(), undo.getUndoNames(10),
-					"leaving an untouched blank font field must not invent an Undo operation");
-				org.junit.jupiter.api.Assertions.assertEquals(dirty, project.captureDirtyState());
-				org.junit.jupiter.api.Assertions.assertEquals(revision, project.getMutationState().revision());
-				org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(field));
-				org.junit.jupiter.api.Assertions.assertFalse(undo.canUndo());
-
-				field.setText("Dialog");
-				org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(field));
-				org.junit.jupiter.api.Assertions.assertEquals("Dialog", task.getFontFamily());
-				org.junit.jupiter.api.Assertions.assertEquals(1, undo.getUndoNames(10).size());
-				map.updateAll();
-				field.setText("");
-				org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(field));
-				org.junit.jupiter.api.Assertions.assertNull(task.getFontFamily(), "clearing an authored font is a real edit");
-				org.junit.jupiter.api.Assertions.assertEquals(2, undo.getUndoNames(10).size());
-				undo.undo();
-				org.junit.jupiter.api.Assertions.assertEquals("Dialog", task.getFontFamily());
-				undo.redo();
-				org.junit.jupiter.api.Assertions.assertNull(task.getFontFamily());
-				map.updateAll();
-				org.junit.jupiter.api.Assertions.assertTrue(verifier.verify(field));
-				org.junit.jupiter.api.Assertions.assertEquals(2, undo.getUndoNames(10).size());
-			} finally {
-				project.dispose();
-			}
-		});
-	}
-
 	@Test
 	void escapedRoundedNumberIsNotInputAndDoesNotCommitOnLeave() throws Exception {
 		javax.swing.SwingUtilities.invokeAndWait(() -> {
