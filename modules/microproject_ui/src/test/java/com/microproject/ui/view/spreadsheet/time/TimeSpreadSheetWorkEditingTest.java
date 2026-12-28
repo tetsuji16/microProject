@@ -209,10 +209,17 @@ class TimeSpreadSheetWorkEditingTest {
 	}
 
 	/** Save through the same LocalSession native writer used by File > Save, not a simulated dirty flag. */
-	@ParameterizedTest(name = "task usage={0}")
-	@CsvSource({ "true", "false" })
-	void actualWorkHistorySurvivesRealMpoSave(boolean taskUsage,
+	@ParameterizedTest(name = "task usage={0}, negative local IDs={1}")
+	@CsvSource({ "true,false", "false,false", "true,true", "false,true" })
+	void actualWorkHistorySurvivesRealMpoSave(boolean taskUsage, boolean negativeIds,
 			@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+		try (var identity = new NativeUsageSaveIdentity(negativeIds)) {
+			verifyActualWorkHistorySurvivesRealMpoSave(taskUsage, negativeIds, folder);
+		}
+	}
+
+	private void verifyActualWorkHistorySurvivesRealMpoSave(boolean taskUsage, boolean negativeIds,
+			java.nio.file.Path folder) throws Exception {
 		var f = actualFixture(taskUsage, false);
 		try {
 			SwingUtilities.invokeAndWait(() -> {
@@ -231,6 +238,13 @@ class TimeSpreadSheetWorkEditingTest {
 			assertEquals(List.of(com.microproject.i18n.Messages.getString("Field.actualWork")), history);
 			assertTrue(f.project().needsSaving());
 			var file = folder.resolve("accepted.mpo");
+			long sourceTaskId = f.assignment().getTask().getUniqueId();
+			long sourceResourceId = f.assignment().getResource().getUniqueId();
+			assertEquals(negativeIds, sourceTaskId < 0, "local task ID generator");
+			assertEquals(negativeIds, sourceResourceId < 0, "local resource ID generator");
+			var exportedResource = com.microproject.exchange.serialize.MPXConverter.exportedResourceIdentities(f.project()).get(sourceResourceId);
+			org.junit.jupiter.api.Assertions.assertNotNull(exportedResource, "resource must have an export UID");
+			assertTrue(exportedResource > 0, "serialized resource UID");
 			saveNativeProject(f.project(), file);
 			assertEquals(file.toString(), f.project().getFileName());
 			assertFalse(f.project().needsSaving());
@@ -243,8 +257,12 @@ class TimeSpreadSheetWorkEditingTest {
 			}
 			try {
 				org.junit.jupiter.api.Assertions.assertNotSame(f.project(), reopened);
-				long taskId = f.assignment().getTask().getUniqueId();
-				long resourceId = f.assignment().getResource().getUniqueId();
+				long taskId = NativeUsageSaveIdentity.savedTaskUid(file, sourceTaskId, exportedResource);
+				long resourceId = exportedResource;
+				if (negativeIds) {
+					assertTrue(taskId != sourceTaskId && resourceId != sourceResourceId,
+						"negative local IDs are remapped to positive file identities");
+				}
 				var reloadedTask = (NormalTask) reopened.getTaskList().stream().filter(t -> t.getUniqueId() == taskId).findFirst().orElseThrow();
 				assertEquals(f.assignment().getTask().getName(), reloadedTask.getName());
 				// MSPDI exports a per-file assignment UID; the persisted task/resource pair owns this single assignment.
