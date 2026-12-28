@@ -56,9 +56,9 @@ class MpoMspdiConsolidationGoldenTest {
 			"561e5ad76006cf3f89c25552b4ef1fe2a6d030bb491dbc22e227cbf628a03744"),
 		Map.entry("mpo:microproject/assignment-leveling-splits.json",
 			"d08651ac0d6ba728e312fd8a690ff3717bde335bf7876fe7f6677eecd5fd6171"),
-		// Version 2 with its calendar table came with #3348.
+		// Version 2 with its calendar table came with #3348; #3810 removes synthetic endpoint rows.
 		Map.entry("mpo:microproject/baseline-profiles.json",
-			"708b270cb6dddae3350084eec9fcf33cad0c71a639abd7bacd9e58143b084340"),
+			"fcfac0f592d0dd59358b20ee61851f9d9229882d84ed2f5f07042d33b681b6f0"),
 		Map.entry("mpo:microproject/duration-defaults.json",
 			"3961a41cc313788170008149b48cf631b460842703b4057971a86ee9e99f1566"),
 		// The calendar options entry and the WeekStartDay element of content.xml came with #3217.
@@ -103,6 +103,7 @@ class MpoMspdiConsolidationGoldenTest {
 			"MSPDI export carries baseline work and cost timephased rows");
 
 		assertDurationOwnershipMarker(mpo);
+		assertBaselineCalendarEndpointRemoval(mpo);
 		assertEquals(MpoArchives.withoutIndentation(new String(withoutClock(mspdi), StandardCharsets.UTF_8)),
 			new String(withoutClock(entries(mpo).get("content.xml")), StandardCharsets.UTF_8));
 		assertEquals(GOLDEN, actual);
@@ -129,6 +130,31 @@ class MpoMspdiConsolidationGoldenTest {
 		// Reversing only that digest restores the complete pre-#3247 masked manifest.
 		assertEquals("4ded5a29a239aada30a1c3b193557ba4fc5fa4cbbb60cce4d8ea2f0e75f84937",
 			sha256(withoutClock(priorManifest.getBytes(StandardCharsets.UTF_8))));
+	}
+
+	/** #3810: endpoint markers are iteration data, not authored baseline calendar exceptions. */
+	private static void assertBaselineCalendarEndpointRemoval(byte[] mpo) throws Exception {
+		byte[] actual = entries(mpo).get("microproject/baseline-profiles.json");
+		String sidecar = new String(actual, StandardCharsets.UTF_8);
+		String holiday = "{\"defined\":true,\"start\":1791936000000,\"end\":1791936000000,"
+			+ "\"description\":\"Default\",\"ranges\":[]}";
+		String minimum = "{\"defined\":true,\"start\":0,\"end\":0,\"description\":\"Default\",\"ranges\":[]}";
+		String maximum = "{\"defined\":true,\"start\":9223372036854775807,\"end\":0,"
+			+ "\"description\":\"Default\",\"ranges\":[]}";
+		String corrected = "\"exceptions\":[" + holiday + "]";
+		int offset = sidecar.indexOf(corrected);
+		assertTrue(offset >= 0, "the assignment baseline calendar retains its real 2026-10-14 holiday");
+		assertEquals(offset, sidecar.lastIndexOf(corrected), "only the assignment baseline calendar is changed");
+		for (var calendar : MpoFileImporter.readTree(sidecar).path("calendars"))
+			for (var exception : calendar.path("calendar").path("exceptions")) {
+				long start = exception.path("start").longValue();
+				assertTrue(start != 0L && start != Long.MAX_VALUE, "fixture has no authored endpoint exceptions");
+			}
+		String prior = sidecar.substring(0, offset) + "\"exceptions\":[" + minimum + "," + holiday + "," + maximum + "]"
+			+ sidecar.substring(offset + corrected.length());
+		// Reversing exactly the two removed rows reproduces every earlier masked byte.
+		assertEquals("708b270cb6dddae3350084eec9fcf33cad0c71a639abd7bacd9e58143b084340",
+			sha256(withoutClock(prior.getBytes(StandardCharsets.UTF_8))));
 	}
 
 	private static Map<String, byte[]> entries(byte[] mpo) throws Exception {
