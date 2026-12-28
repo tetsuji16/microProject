@@ -467,7 +467,11 @@ public class DocumentFrame extends NamedFrame implements
 
 		// wait until everything is initialized before activating the gantt view
 		if (activate) {
+			Project owner = project;
+			MainView installedView = mainView;
 			SwingUtilities.invokeLater(() -> {
+				// Close and workspace reconstruction may retire this initial view before delivery.
+				if (project == null || project != owner || mainView != installedView) return;
 				if (GraphicManager.getLastWorkspace() == null) {
 					if (isEditingResourcePool()) {
 						activateResourceView();
@@ -991,7 +995,7 @@ public class DocumentFrame extends NamedFrame implements
 	}
 
 	public void doUndoRedo(boolean isUndo) {
-		if (!isActive())
+		if (!isActive() || rejectRetiredHistory())
 			return;
 		GraphicManager.traceUi((isUndo ? "undo" : "redo") + " start canUndo=" + canUndoState() + " canRedo=" + canRedoState());
 		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(getActiveSpreadSheet(), undoRedoSelection);
@@ -999,11 +1003,13 @@ public class DocumentFrame extends NamedFrame implements
 			undoRedoSelection = new ArrayList<>(selectionSnapshot.selectedNodes);
 		finishAnyOperations();
 		UndoController undoController=getUndoController();
+		if (rejectRetiredHistory()) return;
 		if (undoController!=null && !CollaborationHelper.tryLockHistoryStep(project, undoController, isUndo, this)) {
 			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " refused: task held by another editor");
 			return;
 		}
 		if (undoController!=null){
+			Project historyOwner = project;
 			if (isUndo)
 				undoController.undo();
 			else
@@ -1013,13 +1019,19 @@ public class DocumentFrame extends NamedFrame implements
 			// Restoring the same row can leave Swing's selection model unchanged,
 			// therefore no SelectionNodeEvent is emitted.  Recompute command
 			// enablement explicitly so hierarchy actions reflect the post-undo model.
-			getGraphicManager().setButtonState(getSelectedImpl(), project);
+			refreshHistorySelectionButtons(historyOwner);
 			// Node-cache projection may finish on the next EDT turn. Refresh once
 			// more after that projection so ribbon state cannot lag the model.
-			SwingUtilities.invokeLater(() -> getGraphicManager().setButtonState(getSelectedImpl(), project));
+			SwingUtilities.invokeLater(() -> refreshHistorySelectionButtons(historyOwner));
 			GraphicManager.traceUi((isUndo ? "undo" : "redo") + " complete canUndo=" + canUndoState() + " canRedo=" + canRedoState()
 					+ " selectedTasks=" + getSelectedTaskNodes(false, true).size());
 		}
+	}
+
+	private void refreshHistorySelectionButtons(Project owner) {
+		// The shared ribbon must follow the document currently owning it, not a queued prior Undo.
+		if (owner != null && project == owner && ownsSharedViewControls())
+			getGraphicManager().setButtonState(getSelectedImpl(), owner);
 	}
 
 	private boolean canUndoState() {
@@ -2179,6 +2191,16 @@ public class DocumentFrame extends NamedFrame implements
 		return activeTopView == null ? null : activeTopView.getUndoController();
 	}
 
+	static boolean hasRetiredHistory(UndoController controller) {
+		return controller instanceof com.microproject.undo.DataFactoryUndoController data && data.isOwnerRetired();
+	}
+
+	boolean rejectRetiredHistory() {
+		if (!hasRetiredHistory(getUndoController())) return false;
+		refreshUndoButtons();
+		return true;
+	}
+
 	public void refreshUndoButtons() {
 		UndoController undoController = workspaceUndoController();
 
@@ -2202,6 +2224,10 @@ public class DocumentFrame extends NamedFrame implements
 		}
 		menuManager.setActionEnabled(ACTION_UNDO,canUndo);
 		menuManager.setActionEnabled(ACTION_REDO,canRedo);
+		String retiredNotice = Messages.getString("Message.sharedHistoryOwnerClosed");
+		if (hasRetiredHistory(undoController))
+			statusBar.setMessage(retiredNotice);
+		else statusBar.clearMessageIfEquals(retiredNotice);
 		getGraphicManager().refreshStatusDateControl();
 		syncTaskStateToggles();
 
@@ -2417,6 +2443,8 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		// Retire this frame before teardown can trigger another selection notification.
+		if (project != null) project.getObjectSelectionEventManager().removeListener(this);
 		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;

@@ -1570,46 +1570,17 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	public boolean fieldHideBaselineWork(int numBaseline,FieldContext fieldContext) {
 		return isBaselineFieldHidden(numBaseline,fieldContext);
 	}
-	public boolean fieldHideAcwp(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
+	@Override
+	public boolean hideEarnedValueFields(FieldContext context) {
+		return isFieldHidden(context);
 	}
-	public boolean fieldHideBac(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
+
 	public boolean fieldHideBcwp(FieldContext fieldContext) {
 		return isEarnedValueFieldHidden(fieldContext);
 	}
 	public boolean fieldHideBcws(FieldContext fieldContext) {
 		return isEarnedValueFieldHidden(fieldContext);
 	}
-	public boolean fieldHideCv(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideSv(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideEac(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideVac(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideCpi(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideSpi(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideCvPercent(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideSvPercent(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-	public boolean fieldHideTcpi(FieldContext fieldContext) {
-		return isFieldHidden(fieldContext);
-	}
-
 	public double getCost(FieldContext fieldContext) {
 		return getFixedCost(fieldContext)
 				+ cost(FieldContext.start(fieldContext), FieldContext
@@ -1688,86 +1659,6 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		return ((TaskSnapshot) getSnapshot(Integer.valueOf(numBaseline))).work(
 				FieldContext.start(fieldContext), FieldContext
 						.end(fieldContext));
-	}
-
-	/***************************************************************************
-	 * Earned Value Fields
-	 **************************************************************************/
-	public double getAcwp(FieldContext fieldContext) {
-		return acwp(FieldContext.start(fieldContext), FieldContext
-				.end(fieldContext));
-	}
-
-	public double getBac(FieldContext fieldContext) {
-		return bac(FieldContext.start(fieldContext), FieldContext
-				.end(fieldContext));
-	}
-
-	public double getBcwp(FieldContext fieldContext) {
-		return bcwp(FieldContext.start(fieldContext), FieldContext
-				.end(fieldContext));
-	}
-
-	public double getBcws(FieldContext fieldContext) {
-		return bcws(FieldContext.start(fieldContext), FieldContext
-				.end(fieldContext));
-	}
-
-	public double getCv(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().cv(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getSv(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().sv(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getEac(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().eac(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getVac(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().vac(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getCpi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().cpi(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getSpi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().spi(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-	public double getCsi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().csi(this,FieldContext.start(fieldContext),FieldContext.end(fieldContext));
-	}
-
-	public double getCvPercent(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().cvPercent(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getSvPercent(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().svPercent(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
-	}
-
-	public double getTcpi(FieldContext fieldContext) {
-		return EarnedValueCalculator.getInstance().tcpi(this,
-				FieldContext.start(fieldContext),
-				FieldContext.end(fieldContext));
 	}
 
 	public void calcDataBetween(Object type, TimeIteratorGenerator generator,
@@ -2958,7 +2849,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 		List<Assignment> workAssignments = new ArrayList<>();
 		for (Association association : getAssignments()) {
 			Assignment assignment = (Assignment) association;
-			if (assignment.getResource().getResourceTypeKind() == ResourceType.Kind.WORK)
+			if (assignment.isLabor())
 				workAssignments.add(assignment);
 		}
 		return workAssignments;
@@ -2983,8 +2874,7 @@ public class NormalTask extends Task implements Allocation, TaskSpecificFields,
 	}
 
 	public boolean isReadOnlyActualWork(FieldContext fieldContext) {
-		// A manually scheduled task accepts totals, but not authored time-phased actual work.
-		return FieldContext.hasInterval(fieldContext) && isManuallyScheduled();
+		return false;
 	}
 
 	/**

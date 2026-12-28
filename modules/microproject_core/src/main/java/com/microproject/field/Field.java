@@ -646,7 +646,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		walkingVisitor.setField(field);
 		Object result = walkingVisitor.getSummary();
 		if (result instanceof Double value) { // convert to proper display type
-			result = ClassUtils.doubleToObject(value, field.getDisplayType());
+			result = SummaryFieldValue.materialize(value, field.getDisplayType());
 		}
 		if (groupNode && field.hasOptions()) {
 			result = field.convertValueToStringUsingOptions(result);
@@ -951,14 +951,14 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 		if (finishInput != null) {
 			((com.microproject.model.task.Project) object).setFinishDate(finishInput.getTime(), finishInput.civilDay());
 			if (object instanceof DataObject dataObject && (context == null || !context.isNoDirty()))
-				markAuthoredFieldDirty(dataObject);
+				dataObject.setDirty(true);
 			return true;
 		}
 
 		if (TaskSheetScheduleWorkflow.applyTaskPercentComplete(object, id, context, value)) {
 			if (object instanceof DataObject dataObject) {
 				if (context == null || !context.isNoDirty())
-					markAuthoredFieldDirty(dataObject);
+					dataObject.setDirty(true);
 			}
 			return true;
 		}
@@ -968,7 +968,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			if (TaskSheetScheduleWorkflow.apply(object, id, taskSheetScheduleValue.longValue())) {
 				if (object instanceof DataObject dataObject) {
 					if (context == null || !context.isNoDirty())
-						markAuthoredFieldDirty(dataObject);
+						dataObject.setDirty(true);
 				}
 				return true;
 			}
@@ -978,12 +978,6 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			return false;
 		writeInternal(object, value, context);
 		return true;
-	}
-
-	/** The normal field setter is the shared authored-value boundary, including scalar Undo/Redo. */
-	private static void markAuthoredFieldDirty(DataObject object) {
-		if (object instanceof Task task) task.markAuthoredFieldDirty();
-		else object.setDirty(true);
 	}
 
 	/** Writes an already converted internal value through the field's setter. */
@@ -1001,7 +995,7 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			//LC
 			if (object instanceof DataObject dataObject){
 				if (context == null || !context.isNoDirty())
-					markAuthoredFieldDirty(dataObject);
+					dataObject.setDirty(true);
 			}
 
 		} catch (IllegalArgumentException e) {
