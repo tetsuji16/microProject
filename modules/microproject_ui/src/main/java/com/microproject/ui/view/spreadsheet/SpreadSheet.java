@@ -807,6 +807,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	public void selectAll() {
 		if (isEditing() && !getCellEditor().stopCellEditing())
 			return;
+		selectionIntentChanged();
 		int rowCount = getRowSorter() == null ? getRowCount() : getRowSorter().getViewRowCount();
 		int columnCount = getColumnCount();
 		var rows = getSelectionModel();
@@ -1528,6 +1529,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 		int nameColumn = findNameColumn();
 		if (row < 0 || row >= getRowCount() || nameColumn < 0)
 			return;
+		selectionIntentChanged();
 		getSelectionModel().setSelectionInterval(row, row);
 		getColumnModel().getSelectionModel().setSelectionInterval(nameColumn, nameColumn);
 	}
@@ -2563,6 +2565,38 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 	}
 
 	/**
+	 * A history replay rebuilds columns but does not represent new selection intent.
+	 * Keep a still-visible active task/field at the same position, so another Undo/Redo
+	 * queued before the deferred document selection restore sees the same cell.
+	 */
+	private void replayColumnLayout(SpreadSheetFieldArray fields, int preferredColumn) {
+		var selection = getSelection();
+		boolean rowHeader = isRowHeaderSelectionActive(), columnHeader = isHeaderColumnSelectionActive();
+		boolean wholeRowHighlight = isWholeRowAroundActiveCell();
+		boolean empty = getSelectedRowCount() == 0 && getSelectedColumnCount() == 0;
+		int row = rowHeader ? getSelectedRow() : selection == null ? -1 : selection.getActiveRow();
+		int column = columnHeader ? getSelectedColumn() : selection == null ? -1 : selection.getActiveColumn();
+		Node activeNode = row >= 0 && getSelectedRowCount() == 1 && getSelectedRow() == row
+			? getNodeAtViewRow(row) : null;
+		String fieldId = visibleFieldId(column);
+		setFieldArrayWithWidths(fields);
+		refreshCellWrap();
+		int restoredColumn = wrappedFieldIndex(fieldId) - 1;
+		if (empty) {
+			clearSelection();
+		} else if (rowHeader && activeNode != null && getNodeAtViewRow(row) == activeNode) {
+			restoreRowAndAllColumns(row);
+		} else if (columnHeader && restoredColumn >= 0 && restoredColumn == column) {
+			restoreColumnAndAllRows(restoredColumn);
+		} else if (activeNode != null && getNodeAtViewRow(row) == activeNode && restoredColumn >= 0 && restoredColumn == column) {
+			restoreActiveCellSelection(row, restoredColumn, wholeRowHighlight);
+		} else {
+			int targetColumn = Math.min(preferredColumn, getColumnCount() - 1);
+			if (targetColumn >= 0) restoreColumnAndAllRows(targetColumn);
+		}
+	}
+
+	/**
 	 * A finished width gesture (a header drag, or the double-click fit) changes the
 	 * document-owned task-table layout once, so a save that is already waiting for its
 	 * confirmation sees it (issue #2411).  Widths applied by the program, such as
@@ -2643,9 +2677,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			SpreadSheet target = findLayoutTarget(model.get(), category, source.get());
 			if (target == null)
 				return;
-			target.setFieldArrayWithWidths(restoredFields);
-			target.refreshCellWrap();
-			target.selectColumnAfterColumnChange(Math.min(preferredColumn, target.getColumnCount() - 1));
+			target.replayColumnLayout(restoredFields, preferredColumn);
 		}
 
 		@Override
@@ -2727,6 +2759,7 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 			boolean rowHeaderSelection, boolean keepExisting, int explicitAnchor, int activeColumn) {
 		if (row < 0 || row >= getRowCount() || getColumnCount() == 0 || getSelection() == null)
 			return;
+		selectionIntentChanged();
 		setHeaderColumnSelectionActive(false);
 		if (extend) {
 			int anchor = explicitAnchor >= 0 ? explicitAnchor : getSelectionModel().getAnchorSelectionIndex();
