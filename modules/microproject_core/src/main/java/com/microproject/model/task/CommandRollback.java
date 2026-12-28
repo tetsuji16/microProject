@@ -32,6 +32,7 @@ final class CommandRollback {
 	private final Set<Project> covered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final Set<Project> scheduleCovered = Collections.newSetFromMap(new IdentityHashMap<>());
 	private final List<Runnable> restores = new ArrayList<>();
+	private final Map<Project, List<Runnable>> settledCallbacks = new IdentityHashMap<>();
 	private final ProjectMutationState.Checkpoint coordination = ProjectMutationState.checkpoint();
 	private int depth;
 	private Throwable unrepairedFailure;
@@ -104,6 +105,26 @@ final class CommandRollback {
 	static void beforeRestore(Runnable action) {
 		CommandRollback rollback = CURRENT.get();
 		if (rollback != null && rollback.hasCaptures()) rollback.restores.add(action);
+	}
+
+	/** Captures a history receipt after the owning scheduler has consumed this command's facts. */
+	static boolean afterSettlement(Project project, Runnable callback) {
+		CommandRollback rollback = CURRENT.get();
+		if (rollback == null || !rollback.hasCaptures()) return false;
+		List<Runnable> callbacks = rollback.settledCallbacks.computeIfAbsent(project, ignored -> new ArrayList<>());
+		callbacks.add(callback);
+		rollback.restores.add(() -> {
+			callbacks.remove(callback);
+			if (callbacks.isEmpty() && rollback.settledCallbacks.get(project) == callbacks)
+				rollback.settledCallbacks.remove(project);
+		});
+		return true;
+	}
+
+	void finishSettlement(Project project) {
+		List<Runnable> callbacks = settledCallbacks.remove(project);
+		if (callbacks != null)
+			for (Runnable callback : List.copyOf(callbacks)) callback.run();
 	}
 
 	/** An inner command failed after a write that only the outermost command can take back. */

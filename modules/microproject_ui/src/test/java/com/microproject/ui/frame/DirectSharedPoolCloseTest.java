@@ -219,6 +219,57 @@ class DirectSharedPoolCloseTest {
         }
     }
 
+    @Test
+    void closedOriginRetainsPersistedAllocationButCannotAcceptActualWork() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            // The active project is explicitly linked to the first project's saved pool.
+            SharedResourcePoolService.getInstance().share(fixture.second, fixture.first,
+                SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+            fixture.save(fixture.second, fixture.secondFile);
+            fixture.first.setGroupDirty(false);
+            fixture.second.setGroupDirty(false);
+            assertNotNull(fixture.second.getSharedResourcePoolFile());
+            var old = fixture.first.getUndoController();
+            byte[] saved = Files.readAllBytes(fixture.firstFile);
+            fixture.close(fixture.first);
+            assertTrue(old.isOwnerRetired());
+            long liveRevision = fixture.second.getMutationState().revision();
+            boolean liveDirty = fixture.second.needsSaving();
+            assertTrue(fixture.rows().stream().anyMatch(row -> row == fixture.firstAssignment),
+                "persisted allocation remains visible in surviving Resource Usage");
+            HeadlessDocumentFixture.onEdt(() -> {
+                var model = fixture.second.getResourceModel();
+                assertSame(old, model.getUndoController(), "retired pool history at exact direct entry");
+                var row = model.search(fixture.firstAssignment);
+                assertNotNull(row);
+                var assignment = fixture.firstAssignment;
+                var context = new com.microproject.field.FieldContext();
+                context.setInterval(new com.microproject.model.time.ImmutableInterval(assignment.getStart(), assignment.getEnd()));
+                var field = com.microproject.configuration.Configuration.getFieldFromId("Field.actualWork");
+                long before = assignment.getActualWork(context);
+                long revision = fixture.first.getMutationState().revision();
+                boolean dirty = fixture.first.needsSaving();
+                Throwable refusal = null;
+                try { model.setFieldValue(field, row, this, "1h", context, com.microproject.node.model.NodeModel.NORMAL); }
+                catch (Throwable failure) { refusal = failure; }
+                Throwable observed = refusal;
+                assertAll(() -> {
+                        var failure = assertInstanceOf(com.microproject.field.FieldParseException.class, observed);
+                        assertEquals(com.microproject.i18n.Messages.getString("Message.actualWorkOwnerClosed"), failure.getMessage());
+                    },
+                    () -> assertEquals(before, assignment.getActualWork(context)),
+                    () -> assertEquals(revision, fixture.first.getMutationState().revision()),
+                    () -> assertEquals(dirty, fixture.first.needsSaving()),
+                    () -> assertEquals(liveRevision, fixture.second.getMutationState().revision()),
+                    () -> assertEquals(liveDirty, fixture.second.needsSaving()),
+                    () -> assertFalse(old.canUndo()));
+            });
+            fixture.settle();
+            assertArrayEquals(saved, Files.readAllBytes(fixture.firstFile));
+        }
+    }
+
     private static final class Fixture implements AutoCloseable {
         final boolean newLook = Environment.isNewLook(), batch = Environment.isBatchMode(), client = Environment.isClientSide();
         final com.microproject.job.JobQueue previousQueue = SessionFactory.getInstance().getJobQueue();

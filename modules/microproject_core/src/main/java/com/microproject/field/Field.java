@@ -822,6 +822,17 @@ public class Field implements SummaryNames, Cloneable, Comparable<Field>, Finder
 			range.validate(value, this);
 	}
 
+	/** Compares a labor duration by its exact parsed milliseconds, independent of display unit flags. */
+	public boolean matchesDurationMillis(Object object, Object input, FieldContext context, long currentMillis)
+			throws FieldParseException {
+		if (!isDuration()) return false;
+		if (context == null) context = specialFieldContext;
+		Object value = parseInput(object, input, context);
+		if (hasExternalType()) value = FieldConverter.convert(value, internalType, context);
+		if (range != null) range.validate(value, this);
+		return value instanceof Number number && Duration.millis(number.longValue()) == currentMillis;
+	}
+
 	/** The first parsing pass of {@link #setValue}: displayed text to the field's external value. */
 	private Object parseInput(Object object, Object value, FieldContext context) throws FieldParseException {
 		if (hasOptions()) {
