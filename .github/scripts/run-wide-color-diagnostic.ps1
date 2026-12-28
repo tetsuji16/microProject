@@ -137,13 +137,27 @@ try {
     $artifacts = Join-Path $evidence 'gui-artifacts'
     $expectedXml = Join-Path $root "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml"
     if (Test-Path -LiteralPath $expectedXml) { throw 'Selected GUI XML already exists before the test invocation.' }
-    $arguments = @(':microproject_ui:guiTest','--max-workers=1','--console=plain','--rerun-tasks','--no-build-cache','-PguiTestLocale=ja','-PguiTestUiScale=1.0','-PguiTestFocusedRibbonMatrix=true',"-PguiTestArtifactsDir=$artifacts",'--tests',"$class.$method")
+    $arguments = @(':microproject_ui:guiTest','--max-workers=1','--console=plain','--rerun-tasks','--no-build-cache','--no-configuration-cache','-PguiTestLocale=ja','-PguiTestUiScale=1.0','-PguiTestFocusedRibbonMatrix=true',"-PguiTestArtifactsDir=$artifacts",'--tests',"$class.$method")
     $record.gradleArguments = $arguments
     Write-Receipt
-    & .\gradlew.bat @arguments 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'gradle.log')
-    $record.gradleExit = $LASTEXITCODE
+    # Native Gradle failure is itself a diagnostic result, not a missing-XML failure.
+    # Do not let PowerShell's optional native-command preference throw before recording the exit.
+    $previousNativePreference = $PSNativeCommandUseErrorActionPreference
+    try {
+        $PSNativeCommandUseErrorActionPreference = $false
+        & .\gradlew.bat @arguments 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'gradle.log')
+        $record.gradleExit = $LASTEXITCODE
+    } finally {
+        $PSNativeCommandUseErrorActionPreference = $previousNativePreference
+    }
+    Write-Receipt
+    if ($record.gradleExit -ne 0) {
+        if (Test-Path -LiteralPath $expectedXml -PathType Leaf) {
+            Copy-Item -LiteralPath $expectedXml -Destination (Join-Path $evidence 'actual.xml')
+        }
+        throw "Native GUI Gradle invocation failed with exit code $($record.gradleExit); see gradle.log."
+    }
     Assert-TestReceipt $method
-    if ($record.gradleExit -ne 0) { throw 'Native GUI Gradle invocation failed.' }
     if ($Leg -eq 'wide') {
         $summaries = @(Get-ChildItem -Path $artifacts -Filter events.jsonl -Recurse | Where-Object { $_.DirectoryName -match 'taskColorGalleryEscapeFromDirectRibbonButton' })
         if ($summaries.Count -ne 1) { throw 'Missing exact direct-route recorder witness.' }
