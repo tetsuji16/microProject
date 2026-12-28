@@ -721,11 +721,11 @@ public class EnterpriseResource implements Resource {
 		this.materialLabel = materialLabel;
 	}
 	public boolean isLabor() {
-		return hasResourceType(ResourceType.Kind.WORK); // work resources are time based
+		return hasResourceType(ResourceType.Kind.WORK) || hasResourceType(ResourceType.Kind.MACHINE); // time based
 
 	}
 	public boolean isReadOnlyMaterialLabel(FieldContext fieldContext) {
-		return isLabor();
+		return !isMaterial();
 	}
 
 	public String getUserAccount() {
@@ -899,7 +899,7 @@ public class EnterpriseResource implements Resource {
 	}
 
 	public String getTimeUnitLabel() {
-		if (hasResourceType(ResourceType.Kind.WORK))
+		if (isLabor())
 			return null;
 		return getMaterialLabel();
 	}
