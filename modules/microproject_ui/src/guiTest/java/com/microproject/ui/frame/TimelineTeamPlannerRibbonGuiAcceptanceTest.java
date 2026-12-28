@@ -408,12 +408,14 @@ class TimelineTeamPlannerRibbonGuiAcceptanceTest {
 		GanttView ganttView = onEdt(() -> manager.getCurrentFrame().getGanttView());
 		GuiAcceptanceSupport.await(() -> onEdt(() -> ganttView.getGantt() != null
 			&& ganttView.getGantt().getWidth() > 0), "the Gantt chart did not become visible with a usable width");
-		int scaleCount = onEdt(ganttView::getScaleCount);
-		int currentGanttScale = onEdt(ganttView::getScale);
-		assertTrue(scaleCount > 1, "the Gantt chart must expose more than one timescale");
-		int ganttScale = (currentGanttScale + 1) % scaleCount;
 		// A deliberate Gantt scale cancels the pending automatic startup fit before the isolation checks begin.
-		onEdt(() -> { ganttView.setScale(ganttScale); return null; });
+		int ganttScale = onEdt(() -> {
+			int scaleCount = ganttView.getScaleCount();
+			assertTrue(scaleCount > 1, "the Gantt chart must expose more than one timescale");
+			int targetScale = (ganttView.getScale() + 1) % scaleCount;
+			ganttView.setScale(targetScale);
+			return targetScale;
+		});
 		GuiAcceptanceSupport.await(() -> onEdt(() -> ganttView.getScale() == ganttScale),
 			"the Gantt chart did not accept its explicit baseline scale");
 
