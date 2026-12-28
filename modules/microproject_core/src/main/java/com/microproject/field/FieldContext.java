@@ -26,6 +26,7 @@ package com.microproject.field;
 import java.util.function.Supplier;
 
 import com.microproject.datatype.DurationDefaults;
+import com.microproject.model.assignment.Assignment.EarlierActualWorkConsent;
 import com.microproject.model.time.HasStartAndEnd;
 import com.microproject.util.DateTime;
 /**
@@ -45,6 +46,7 @@ public class FieldContext implements HasStartAndEnd {
 	private boolean compact = false;
 	private boolean forceValue = false;
 	private boolean taskSheetUpdate = false;
+	private EarlierActualWorkConsent earlierActualWorkConsent;
 	private DurationDefaults durationDefaults;
 	private Supplier<DurationDefaults> durationDefaultsResolver;
 	
@@ -136,9 +138,19 @@ public class FieldContext implements HasStartAndEnd {
 		copy.compact = compact;
 		copy.forceValue = forceValue;
 		copy.taskSheetUpdate = taskSheetUpdate;
+		copy.earlierActualWorkConsent = earlierActualWorkConsent;
 		copy.durationDefaults = durationDefaults;
 		copy.durationDefaultsResolver = durationDefaultsResolver;
 		return copy;
+	}
+
+	/** A one-edit consent, bound to an exact assignment, interval and owner revision. */
+	public EarlierActualWorkConsent getEarlierActualWorkConsent() {
+		return earlierActualWorkConsent;
+	}
+
+	public void setEarlierActualWorkConsent(EarlierActualWorkConsent consent) {
+		earlierActualWorkConsent = consent;
 	}
 
 	public static boolean isParseOnly(FieldContext context) {

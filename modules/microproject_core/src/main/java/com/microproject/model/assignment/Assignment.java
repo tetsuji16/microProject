@@ -1278,6 +1278,92 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			return true;
 
 	}
+	/** Earlier, positive actual-work entry may ask consent, but never while a model command is open. */
+	public boolean needsEarlierActualWorkConsent(FieldContext context) {
+		if (Environment.isImporting() || !FieldContext.hasInterval(context) || getTask() == null || getProject() == null) return false;
+		long start = getEffectiveWorkCalendar().adjustInsideCalendar(context.getStart(), false);
+		return start < getProject().getStart() || start < getTask().getStart();
+	}
+
+	/** Exact live assignment and history owner, independent of the view which presents it. */
+	public boolean hasLiveEarlierActualWorkOwner(Project owner) {
+		return owner != null && getTask() instanceof NormalTask task && task.getOwningProject() == owner
+			&& getProject() == owner && owner.getTasks().stream().anyMatch(item -> item == task)
+			&& task.getAssignments().stream().anyMatch(item -> item == this)
+			&& !owner.isReadOnly() && !task.isReadOnly() && !isReadOnly()
+			&& owner.getUndoController() != null && !owner.getUndoController().isOwnerRetired();
+	}
+
+	/** Supported earlier working-period entry: one unstarted, ordinary, unsplit labor assignment. */
+	public boolean supportsEarlierActualWork(FieldContext context, long workMillis) {
+		if (!(getTask() instanceof NormalTask task) || !FieldContext.hasInterval(context)) return false;
+		Project owner = getProject();
+		if (!hasLiveEarlierActualWorkOwner(owner)
+				|| !com.microproject.model.task.TaskProgressHistory.ownsOrdinaryActualWork(owner, task)
+				|| !owner.isForward() || task.isSummary() || task.getAssignments().size() != 1
+				|| task.getActualStart() != 0L || getActualWork(null) != 0L || getDelay() != 0L
+				|| !task.getTaskSplitIntervals().isEmpty() || !hasOrdinaryLaborProfile()
+				|| getStart() != task.getStart() || workMillis <= 0L || workMillis > getWork(null)) return false;
+		WorkCalendar calendar = getEffectiveWorkCalendar();
+		long start = calendar.adjustInsideCalendar(context.getStart(), false);
+		long end = calendar.adjustInsideCalendar(context.getEnd(), true);
+		return end > start && start < task.getStart() && end <= task.getStart();
+	}
+
+	public static final class EarlierActualWorkRejection extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+		public EarlierActualWorkRejection() { super(Messages.getString("Message.earlierActualWorkUnsupported")); }
+	}
+
+	/** Prompts before capturing a model command. Cancellation yields no admission and makes no writes. */
+	public EarlierActualWorkConsent confirmEarlierActualWork(FieldContext context, long workMillis) {
+		if (com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread())
+			throw new IllegalStateException("Earlier Actual Work consent requires an independent command");
+		if (!needsEarlierActualWorkConsent(context) || !supportsEarlierActualWork(context, workMillis)) throw new EarlierActualWorkRejection();
+		var consent = new EarlierActualWorkConsent(this, context, workMillis);
+		return verifyBounds(consent.start, consent.end) ? consent : null;
+	}
+
+	/** The approval is not a global flag: another assignment, owner, date or edit invalidates it. */
+	public static final class EarlierActualWorkConsent {
+		private final Assignment assignment;
+		private final NormalTask task;
+		private final Project owner;
+		private final com.microproject.undo.DataFactoryUndoController history;
+		private final WorkCalendar calendar;
+		private final long periodStart, periodEnd, start, end, projectStart, taskStart, revision, workMillis;
+
+		private EarlierActualWorkConsent(Assignment assignment, FieldContext context, long workMillis) {
+			this.assignment = assignment;
+			this.workMillis = workMillis;
+			task = (NormalTask) assignment.getTask();
+			owner = assignment.getProject();
+			history = owner.getUndoController();
+			periodStart = context.getStart();
+			periodEnd = context.getEnd();
+			calendar = assignment.getEffectiveWorkCalendar();
+			start = calendar.adjustInsideCalendar(periodStart, false);
+			end = calendar.adjustInsideCalendar(periodEnd, true);
+			projectStart = owner.getStart();
+			taskStart = task.getStart();
+			revision = owner.getMutationState().revision();
+		}
+
+		public Project owner() { return owner; }
+		public long workMillis() { return workMillis; }
+		public long start() { return start; }
+
+		public boolean stillMatches(Assignment candidate, FieldContext context) {
+			if (candidate != assignment || candidate.getTask() != task || !candidate.hasLiveEarlierActualWorkOwner(owner)
+					|| owner.getUndoController() != history || owner.getMutationState().revision() != revision
+					|| owner.getStart() != projectStart || task.getStart() != taskStart
+					|| periodStart != context.getStart() || periodEnd != context.getEnd()
+					|| calendar != candidate.getEffectiveWorkCalendar()) return false;
+			return start == calendar.adjustInsideCalendar(periodStart, false)
+				&& end == calendar.adjustInsideCalendar(periodEnd, true);
+		}
+	}
+
 	/**
 	 * This treats just a single interval to merge in
 	 * @param type - WORK or COST
@@ -2989,8 +3075,20 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 			WorkCalendar cal = getEffectiveWorkCalendar();
 			long start = cal.adjustInsideCalendar(context.getStart(), false);
 			long end = cal.adjustInsideCalendar(context.getEnd(), true);
-			if (work != 0 && !verifyBounds(start, end))
-				return false;
+			if (work != 0) {
+				EarlierActualWorkConsent consent = actual ? context.getEarlierActualWorkConsent() : null;
+				if (consent != null) {
+					if (!consent.stillMatches(Assignment.this, context) || Duration.millis(work) != consent.workMillis()
+							|| !supportsEarlierActualWork(context, consent.workMillis()))
+						throw new EarlierActualWorkRejection();
+				} else {
+					// Legacy or nested field callers must not let a modal dialog join an open command.
+					if (actual && needsEarlierActualWorkConsent(context) && Alert.allowPopups()
+							&& com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread())
+						throw new IllegalStateException(Messages.getString("Message.earlierActualWorkSingleEdit"));
+					if (!verifyBounds(start, end)) return false;
+				}
+			}
 
 			if (end <= start && work != 0) {
 				start = context.getStart();
@@ -3024,7 +3122,19 @@ public final class Assignment implements Schedule, Association, Allocation, Dela
 
 				if (!addWorkingTimeIfRequired(actualWork, fieldContext, true))
 					return;
-
+				EarlierActualWorkConsent earlier = fieldContext.getEarlierActualWorkConsent();
+				if (earlier != null) {
+					// Schedule notifications settle after the enclosing command. Rebase the original
+					// profile and current start now, so Friday's actual work has a nonnegative offset.
+					long shift = getEffectiveWorkCalendar().compare(getStart(), earlier.start(), false);
+					if (shift <= 0L) throw new EarlierActualWorkRejection();
+					if (!getWorkContour().isPersonal()) makeContourPersonal();
+					AbstractContour shifted = PersonalContour.addEmptyBucket(getWorkContour(), shift, false);
+					setDurationMillis(Math.addExact(getDurationMillis(), shift));
+					newDetail().setWorkContour(shifted);
+					getTask().getCurrentSchedule().setStart(earlier.start());
+					getTask().setScheduleConstraintAndUpdate(ConstraintType.Kind.SNLT, earlier.start());
+				}
 				if (getTask().getActualStart() == 0 && actualWork != 0) {
 					long s = getEffectiveWorkCalendar().adjustInsideCalendar(fieldContext.getStart(), false);
 					getTask().setActualStart(s);
