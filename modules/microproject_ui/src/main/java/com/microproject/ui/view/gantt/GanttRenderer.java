@@ -941,30 +941,16 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
 
 
 				enablePaintHints(g2);
-				Color oldColor=g2.getColor();
-				Stroke oldStroke = g2.getStroke();
 				Dependency dep = dependency.getDependency();
-				if (dep.isDisabled()) g2.setStroke(DISABLED_LINK_STROKE);
-				Color linkColor = dep.isCrossProject() ? palette.getExternalLinkColor() : palette.getDependencyLinkColor();
-				g2.setColor(linkColor);
-				g2.draw(path);
-				paintCrossProjectLinkLabel(dep, path, linkColor);
-
-			try {
-				if (format.getStart()!=null){
-					double theta=routing.getFirstAngle();
-					AffineTransform transform=(theta==0)?null:AffineTransform.getRotateInstance(theta,routing.getFirstX(),routing.getFirstY());
-					drawLinkArrows(dep,transform,format.getStart(),routing.getFirstX(),routing.getFirstY());
-				}
-				if (format.getEnd()!=null){
-					double theta=routing.getLastAngle();
-					AffineTransform transform=(theta==Math.PI||theta==-Math.PI)?null:AffineTransform.getRotateInstance(Math.PI-theta,routing.getLastX(),routing.getLastY());
-					drawLinkArrows(dep,transform,format.getEnd(),routing.getLastX(),routing.getLastY());
-				}
-			} finally {
-				if (oldColor!=null) g2.setColor(oldColor);
-				if (oldStroke!= null) g2.setStroke(oldStroke);
-			}
+				GeneralPath paintedPath = path;
+				withLinkPaintState(g2, () -> {
+					if (dep.isDisabled()) g2.setStroke(DISABLED_LINK_STROKE);
+					Color linkColor = dep.isCrossProject() ? palette.getExternalLinkColor() : palette.getDependencyLinkColor();
+					g2.setColor(linkColor);
+					g2.draw(paintedPath);
+					paintCrossProjectLinkLabel(dep, paintedPath, linkColor);
+					paintLinkEndpoints(format, routing, (transform, shape, x, y) -> drawLinkArrows(dep, transform, shape, x, y));
+				});
 		}
 
 		private void drawLinkArrows(Dependency dep, AffineTransform transform, TexturedShape shape, double x, double y) {

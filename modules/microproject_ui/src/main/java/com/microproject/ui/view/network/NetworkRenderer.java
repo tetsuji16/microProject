@@ -142,34 +142,21 @@ public abstract class NetworkRenderer extends GraphRenderer{
 				
 				
 				
-				Color oldColor=g2.getColor();
-				Stroke oldStroke = g2.getStroke();
 				Dependency dep = dependency.getDependency();
-				if (dep != null && dep.isDisabled())
-					g2.setStroke(GraphRenderer.DISABLED_LINK_STROKE);
-				if (dep != null && dep.isCrossProject())
-					g2.setColor(GraphRenderer.EXTERNAL_LINK_COLOR);
-				else if (isDefaultDarkLink(format))
-					g2.setColor(defaultDarkLinkColor());
-				else
-					g2.setColor(format.getMiddle().getColor());
-				g2.draw(path);
-				if (((NetworkParams)graphInfo).getDisplayOptions().isLinkLabels())
-					drawLinkLabel(g2, linkLabelText(dependency), routing);
-				
-			if (format.getStart()==null&&format.getEnd()==null) return;
-			if (format.getStart()!=null){
-				double theta=routing.getFirstAngle();
-				AffineTransform transform=(theta==0)?null:AffineTransform.getRotateInstance(theta,routing.getFirstX(),routing.getFirstY());
-				drawLinkArrows(dep,transform,format.getStart(),routing.getFirstX(),routing.getFirstY());
-			}
-			if (format.getEnd()!=null){
-				double theta=routing.getLastAngle();
-				AffineTransform transform=(theta==Math.PI||theta==-Math.PI)?null:AffineTransform.getRotateInstance(Math.PI-theta,routing.getLastX(),routing.getLastY());
-				drawLinkArrows(dep,transform,format.getEnd(),routing.getLastX(),routing.getLastY());
-			}
-			if (oldColor!=null) g2.setColor(oldColor);
-			if (oldStroke!= null) g2.setStroke(oldStroke);
+				withLinkPaintState(g2, () -> {
+					if (dep != null && dep.isDisabled())
+						g2.setStroke(GraphRenderer.DISABLED_LINK_STROKE);
+					if (dep != null && dep.isCrossProject())
+						g2.setColor(GraphRenderer.EXTERNAL_LINK_COLOR);
+					else if (isDefaultDarkLink(format))
+						g2.setColor(defaultDarkLinkColor());
+					else
+						g2.setColor(format.getMiddle().getColor());
+					g2.draw(path);
+					if (((NetworkParams) graphInfo).getDisplayOptions().isLinkLabels())
+						drawLinkLabel(g2, linkLabelText(dependency), routing);
+					paintLinkEndpoints(format, routing, (transform, shape, x, y) -> drawLinkArrows(dep, transform, shape, x, y));
+				});
 
 		}
 		private String linkLabelText(GraphicDependency dependency){
@@ -192,7 +179,6 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			boolean external = dep != null && dep.isCrossProject();
 			Color color = shape.getColor();
 			g2.setColor(color);
-			LinkRouting routing=getRouting();
 			TexturedShape drawShape = shape;
 			if (isDefaultDarkLink(format) && (dep == null || !dep.isCrossProject())) {
 				drawShape = darkLinkArrowShapeCache.resolve(shape, defaultDarkLinkColor());
@@ -202,8 +188,6 @@ public abstract class NetworkRenderer extends GraphRenderer{
 			TexturedShapeRenderer.draw(drawShape, g2, drawShape.getShapeScaleX(), drawShape.getShapeScaleY(),
 					x, y, transform, external ? GraphRenderer.EXTERNAL_LINK_COLOR : drawShape.getPaint(), color,
 					useTextures());
-			if (external)
-				shape.setPaint(format.getEnd().getColor());
 		}
 
 		private boolean isDefaultDarkLink(BarFormat format) {
