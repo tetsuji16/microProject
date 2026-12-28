@@ -26,7 +26,7 @@ import java.util.EventListener;
 
 
 /**
- * Listener for project name and group-dirty changes.
+ * Listener for project name, group-dirty and committed resource-pool binding changes.
  *
  * <p>{@code Project} keeps its listeners in registration order. Each notification builds
  * one {@code ProjectEvent} and passes that same instance to every listener of the fire,
@@ -48,4 +48,6 @@ import java.util.EventListener;
 public interface ProjectListener extends EventListener{
     public void nameChanged(ProjectEvent e);
     public void groupDirtyChanged(ProjectEvent e);
+    /** A committed resource-pool binding changed; the old value is the prior ResourcePool. */
+    default void resourcePoolChanged(ProjectEvent e) { }
 }

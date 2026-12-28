@@ -6,6 +6,7 @@
 package com.microproject.model.resource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -309,6 +310,111 @@ class SharedResourcePoolServiceTest {
 		assertTrue(sharer.isSharedResourcePoolUnresolved());
 		assertTrue(!SharedResourcePoolService.getInstance().resolve(sharer, java.util.List.of(sharer)));
 		assertTrue(sharer.isSharedResourcePoolUnresolved());
+	}
+
+	@Test
+	void cachedResourceModelFollowsCurrentPoolAndRestoration() {
+		Project sharer = newProject("sharer", "C:/plans/model-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/model-pool.pod");
+		var old = sharer.getResourceModel();
+		var service = SharedResourcePoolService.getInstance();
+		try (var resolution = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			assertSame(owner.getResourcePool().getResourceOutline(), sharer.getResourceModel());
+			resolution.rollback();
+		}
+		assertSame(old, sharer.getResourceModel());
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertSame(owner.getResourcePool().getResourceOutline(), sharer.getResourceModel());
+	}
+
+	@Test
+	void bindingNotificationIsCommittedOutsideCoordinatorAndNeverOnRollback() {
+		Project sharer = newProject("sharer", "C:/plans/binding-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/binding-pool.pod");
+		ResourcePool old = sharer.getResourcePool();
+		var service = SharedResourcePoolService.getInstance();
+		var seen = new java.util.ArrayList<com.microproject.model.task.ProjectEvent>();
+		sharer.addProjectListener(new com.microproject.model.task.ProjectListener() {
+			@Override public void nameChanged(com.microproject.model.task.ProjectEvent event) { }
+			@Override public void groupDirtyChanged(com.microproject.model.task.ProjectEvent event) { }
+			@Override public void resourcePoolChanged(com.microproject.model.task.ProjectEvent event) {
+				assertFalse(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+				assertSame(sharer, event.getProject());
+				assertSame(old, event.getOld());
+				assertEquals(com.microproject.model.task.ProjectEvent.Kind.RESOURCE_POOL_CHANGED, event.getKind());
+				assertSame(owner.getResourcePool(), sharer.getResourcePool());
+				seen.add(event);
+			}
+		});
+		try (var resolution = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			assertTrue(seen.isEmpty());
+			resolution.rollback();
+		}
+		assertTrue(seen.isEmpty());
+		assertSame(old, sharer.getResourcePool());
+		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			try (var resolution = service.beginResolutionTransaction()) {
+				service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+				assertTrue(seen.isEmpty());
+				resolution.commit();
+			}
+			assertTrue(seen.isEmpty());
+		});
+		assertEquals(1, seen.size());
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertEquals(1, seen.size(), "refresh of same pool must not announce a change of owner");
+	}
+
+
+	@Test
+	void ordinarySharePublishesOnlyOneBindingNotification() {
+		Project sharer = newProject("sharer", "C:/plans/direct-binding-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/direct-binding-pool.pod");
+		ResourcePool old = sharer.getResourcePool();
+		var observed = new java.util.ArrayList<ResourcePool>();
+		sharer.addProjectListener(new com.microproject.model.task.ProjectListener() {
+			@Override public void nameChanged(com.microproject.model.task.ProjectEvent event) { }
+			@Override public void groupDirtyChanged(com.microproject.model.task.ProjectEvent event) { }
+			@Override public void resourcePoolChanged(com.microproject.model.task.ProjectEvent event) {
+				assertFalse(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+				assertSame(old, event.getOld());
+				observed.add(event.getProject().getResourcePool());
+			}
+		});
+		var service = SharedResourcePoolService.getInstance();
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
+	}
+
+	@Test
+	void standaloneResolutionScopePublishesOnlyAfterCommitAndClose() {
+		Project sharer = newProject("sharer", "C:/plans/standalone-binding-sharer.pod");
+		Project owner = newProject("pool", "C:/plans/standalone-binding-pool.pod");
+		ResourcePool old = sharer.getResourcePool();
+		var observed = new java.util.ArrayList<ResourcePool>();
+		sharer.addProjectListener(new com.microproject.model.task.ProjectListener() {
+			@Override public void nameChanged(com.microproject.model.task.ProjectEvent event) { }
+			@Override public void groupDirtyChanged(com.microproject.model.task.ProjectEvent event) { }
+			@Override public void resourcePoolChanged(com.microproject.model.task.ProjectEvent event) {
+				assertFalse(com.microproject.transaction.ProjectMutationState.isCoordinatorHeldByCurrentThread());
+				assertSame(old, event.getOld());
+				observed.add(event.getProject().getResourcePool());
+			}
+		});
+		var service = SharedResourcePoolService.getInstance();
+		try (var resolution = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			assertTrue(observed.isEmpty());
+			resolution.commit();
+			assertTrue(observed.isEmpty());
+		}
+		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
 	}
 
 	private static Project newProject(String name, String fileName) {

@@ -749,9 +749,11 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
 	}
 
 	public NodeModel getResourceModel() {
-		if (resourceModel == null)
-			resourceModel=NodeModelFactory.createResourceModel(this);
-		return resourceModel;
+		return com.microproject.transaction.ProjectMutationState.coordinated(() -> {
+			if (resourceModel != resourcePool.getResourceOutline())
+				resourceModel = NodeModelFactory.createResourceModel(this);
+			return resourceModel;
+		});
 	}
 
 
@@ -1166,6 +1168,17 @@ public class Project implements Document, BelongsToDocument, HasKey, HasPriority
     public void setResourcePool(ResourcePool resourcePool) {
         com.microproject.transaction.ProjectMutationState.coordinated(() -> this.resourcePool = resourcePool);
     }
+
+	/** Publishes a committed resource-pool binding change, never an intermediate assignment. */
+	public void publishResourcePoolBindingChange(ResourcePool previous, ResourcePool expected) {
+		if (previous == expected) return;
+		com.microproject.transaction.ProjectMutationState.coordinated(() ->
+			com.microproject.transaction.ProjectMutationState.publishAfterAllScopes(() -> {
+				if (getResourcePool() != expected) return;
+				ProjectEvent event = new ProjectEvent(this, ProjectEvent.Kind.RESOURCE_POOL_CHANGED, this, previous);
+				for (ProjectListener listener : projectListenerList) listener.resourcePoolChanged(event);
+			}));
+	}
 
 	/** Shared-pool metadata snapshot used only while atomically resolving a stored pool reference. */
 	public SharedPoolState captureSharedPoolState() {
