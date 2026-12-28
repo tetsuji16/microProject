@@ -63,7 +63,7 @@ public class AxisPanel extends JPanel {
 		RectangleEdge edge = RectangleEdge.LEFT; // plot is on the right
 		
 		axis.setVisible(true); // this enables this axis to draw.  Later on the axis is made invisible so the chart axis won't draw
-		FlatUiSupport.enableAntialiasing((Graphics2D)graphics);
+		FlatUiSupport.enableAntialiasing((Graphics2D)graphics, this);
 
 		Dimension d = getSize();
 		int cursor = d.width; // set cursor to full width

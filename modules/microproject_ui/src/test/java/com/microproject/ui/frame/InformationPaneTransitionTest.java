@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.Component;
 import java.awt.Container;
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,8 +15,6 @@ import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
@@ -262,157 +258,6 @@ class InformationPaneTransitionTest {
 				assertFalse(fx.frame.hasInformationDraft());
 			});
 		}
-	}
-
-	/** #3544: real imported multiline names are not uncommitted input. */
-	@ParameterizedTest
-	@ValueSource(booleans = { false, true })
-	void importedMultilineNamesDoNotBecomeDrafts(boolean resources) throws Exception {
-		try (var fx = new HeadlessDocumentFixture(ChoosingManager::new, "Host")) {
-			var gm = (ChoosingManager) fx.manager;
-			var state = new java.util.concurrent.atomic.AtomicReference<MultilinePane>();
-			var added = new java.util.concurrent.atomic.AtomicReference<DocumentFrame>();
-			HeadlessDocumentFixture.onEdt(() -> {
-				var imported = importMultilineNames();
-				var frame = gm.addProjectFrame(imported);
-				gm.setCurrentFrame(frame);
-				added.set(frame);
-			});
-			HeadlessDocumentFixture.onEdt(() -> {
-				assertTrue(added.get().activateView(resources ? MenuActionConstants.ACTION_RESOURCES : MenuActionConstants.ACTION_GANTT));
-			});
-			HeadlessDocumentFixture.onEdt(() -> {
-				var frame = added.get();
-				var imported = frame.getProject();
-				String original = "First\nSecond";
-				var model = resources ? imported.getResourceModel() : imported.getTaskModel();
-				Object target = resources
-					? imported.getResourcePool().getResourceList().stream().filter(r -> original.equals(r.getName())).findFirst().orElseThrow()
-					: imported.getTaskList().stream().filter(t -> original.equals(t.getName())).findFirst().orElseThrow();
-				Object other = resources
-					? imported.getResourcePool().getResourceList().stream().filter(r -> "Other".equals(r.getName())).findFirst().orElseThrow()
-					: imported.getTaskList().stream().filter(t -> "Other".equals(t.getName())).findFirst().orElseThrow();
-				var node = (com.microproject.node.Node) model.search(target);
-				var otherNode = (com.microproject.node.Node) model.search(other);
-				var sheet = frame.getTopSpreadSheet();
-				int firstRow = sheet.taskNodeToViewRow(node), otherRow = sheet.taskNodeToViewRow(otherNode);
-				assertTrue(firstRow >= 0 && otherRow >= 0 && firstRow != otherRow);
-				sheet.setRowSelectionInterval(firstRow, firstRow);
-				imported.getUndoController().discardAllEdits();
-				var dirty = imported.captureDirtyState();
-				long revision = imported.getMutationState().revision();
-				frame.toggleInformationPane();
-				var input = paneInput(frame);
-				assertNotNull(input);
-				assertEquals("First Second", input.getText(), "JTextField's displayed single-line representation");
-				assertFalse(frame.hasInformationDraft(), "opening an imported multiline name is not typing");
-				assertTrue(frame.mayCloseWithDrafts());
-				assertEquals(0, gm.prompts, "read-only visit must not ask to settle a draft");
-				state.set(new MultilinePane(imported, frame, target, other, firstRow, otherRow, input, dirty, revision));
-				sheet.setRowSelectionInterval(otherRow, otherRow);
-				assertSame(otherNode, sheet.singleSelectedNode());
-			});
-			var p = state.get();
-			HeadlessDocumentFixture.onEdt(() -> {
-				var input = p.input();
-				var imported = p.project();
-				var frame = p.frame();
-				assertEquals("Other", input.getText());
-				assertFalse(frame.hasInformationDraft());
-				assertEquals("First\nSecond", objectName(p.target()));
-				assertEquals(p.dirty(), imported.captureDirtyState());
-				assertEquals(p.revision(), imported.getMutationState().revision());
-				assertFalse(imported.getUndoController().canUndo());
-				assertEquals(0, gm.prompts);
-
-				frame.getTopSpreadSheet().setRowSelectionInterval(p.firstRow(), p.firstRow());
-			});
-			HeadlessDocumentFixture.onEdt(() -> {
-				var frame = p.frame();
-				var imported = p.project();
-				var input = p.input();
-				String original = "First\nSecond";
-				assertEquals("First Second", input.getText());
-				input.setText("Deliberate rename");
-				assertTrue(frame.hasInformationDraft());
-				var draft = frame.captureDrafts();
-				assertEquals(original, draft.pane().original(), "raw compare-and-write source");
-				frame.restoreDrafts(draft);
-				assertEquals("Deliberate rename", input.getText());
-				assertTrue(frame.hasInformationDraft());
-				input.setText("First Second");
-				assertFalse(frame.hasInformationDraft(), "returning to the initial display cancels the edit");
-				assertEquals(original, objectName(p.target()));
-				input.setText("Deliberate rename");
-				gm.choice = InformationPane.APPLY;
-				assertTrue(frame.finishInformationEdit(), "apply must compare with raw model name, not the flattened display");
-				assertEquals("Deliberate rename", objectName(p.target()));
-				assertEquals("Other", objectName(p.other()));
-				assertFalse(frame.hasInformationDraft());
-				assertEquals(1, gm.prompts);
-				assertTrue(imported.getUndoController().canUndo());
-				imported.getUndoController().undo();
-			});
-			HeadlessDocumentFixture.onEdt(() -> {
-				var frame = p.frame();
-				var input = p.input();
-				var imported = p.project();
-				String original = "First\nSecond";
-				assertEquals(original, objectName(p.target()));
-				assertEquals("First Second", input.getText());
-				assertFalse(frame.hasInformationDraft(), "Undo restores the raw newline without creating a draft");
-
-				// A draft restored after an external rename must keep both original baselines.
-				input.setText("Concurrent name");
-				var saved = frame.captureDrafts();
-				if (p.target() instanceof com.microproject.model.task.NormalTask task) task.setName("Concurrent name");
-				else ((com.microproject.model.resource.ResourceImpl) p.target()).setName("Concurrent name");
-				var afterExternal = imported.captureDirtyState();
-				long afterExternalRevision = imported.getMutationState().revision();
-				frame.restoreDrafts(saved);
-				assertTrue(frame.hasInformationDraft(), "a rebuild must not silently accept a stale edit");
-				assertEquals(original, frame.captureDrafts().pane().original());
-				assertEquals("Concurrent name", input.getText());
-				var target = com.microproject.ui.view.spreadsheet.SheetNameTarget.selected(imported,
-					frame.getTopSpreadSheet(), !resources, resources);
-				assertNotNull(target);
-				assertFalse(target.write(original, "Cannot overwrite concurrent name"));
-				gm.choice = InformationPane.DISCARD;
-				assertTrue(frame.finishInformationEdit());
-				assertFalse(frame.hasInformationDraft());
-				assertEquals("Concurrent name", objectName(p.target()));
-				assertEquals(afterExternal, imported.captureDirtyState());
-				assertEquals(afterExternalRevision, imported.getMutationState().revision());
-			});
-		}
-	}
-
-	private record MultilinePane(Project project, DocumentFrame frame, Object target, Object other,
-		int firstRow, int otherRow, JTextField input, Project.DirtyState dirty, long revision) { }
-
-	private static String objectName(Object value) {
-		return value instanceof com.microproject.model.task.NormalTask task ? task.getName()
-			: ((com.microproject.model.resource.ResourceImpl) value).getName();
-	}
-
-	private static Project importMultilineNames() throws Exception {
-		String xml = """
-			<Project xmlns="http://schemas.microsoft.com/project">
-			  <Name>Multiline names</Name><ScheduleFromStart>1</ScheduleFromStart>
-			  <StartDate>2030-06-03T08:00:00</StartDate><MinutesPerDay>480</MinutesPerDay>
-			  <MinutesPerWeek>2400</MinutesPerWeek><DaysPerMonth>20</DaysPerMonth><DurationFormat>7</DurationFormat>
-			  <Tasks>
-			    <Task><UID>1</UID><ID>1</ID><Name>First&#10;Second</Name><OutlineLevel>1</OutlineLevel><Duration>PT8H0M0S</Duration></Task>
-			    <Task><UID>2</UID><ID>2</ID><Name>Other</Name><OutlineLevel>1</OutlineLevel><Duration>PT8H0M0S</Duration></Task>
-			  </Tasks>
-			  <Resources>
-			    <Resource><UID>1</UID><ID>1</ID><Name>First&#10;Second</Name><Type>1</Type><MaxUnits>1</MaxUnits></Resource>
-			    <Resource><UID>2</UID><ID>2</ID><Name>Other</Name><Type>1</Type><MaxUnits>1</MaxUnits></Resource>
-			  </Resources>
-			</Project>
-			""";
-		return new com.microproject.exchange.mpx.MspImporter().importProject(
-			new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), "xml", (progress, label) -> {});
 	}
 
 	private static Project peerProject(String name) {

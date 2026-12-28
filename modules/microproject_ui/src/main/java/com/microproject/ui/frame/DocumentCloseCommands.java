@@ -14,8 +14,6 @@ import javax.swing.SwingUtilities;
 import com.microproject.model.task.Portfolio;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.ProjectFactory;
-import com.microproject.model.task.SubProj;
-import com.microproject.model.task.Task;
 import com.microproject.ui.view.spreadsheet.SpreadSheet;
 import com.microproject.workspace.SavableToWorkspace;
 import com.microproject.workspace.WorkspaceSetting;
@@ -36,9 +34,8 @@ final class DocumentCloseCommands {
 			// The old manager may not approve a close for the replacement's UI.
 			if (manager.cleanedUp || manager.frameManager == null || !manager.frameManager.isActive()) return true;
 			DocumentFrame frame = manager.getFrameForProject(project);
-			if (frame != null && (frame.hasDraft() || sheets(frame).anyMatch(SpreadSheet::isEditing))) return true;
-			return linkedEditorFrames(project).anyMatch(owner ->
-				sheets(owner).anyMatch(sheet -> editingLinkedTask(sheet, project)));
+			if (frame == null) return false;
+			return frame.hasDraft() || sheets(frame).anyMatch(SpreadSheet::isEditing);
 		}
 		@Override public WorkspaceSetting captureWorkspace(Project project) {
 			DocumentFrame frame = manager.getFrameForProject(project);
@@ -47,8 +44,6 @@ final class DocumentCloseCommands {
 		/** A warning can follow the answer, so only the end of all of them gives the focus back for good. */
 		@Override public <T> T whileAsking(Project project, Supplier<T> questions) {
 			DocumentFrame frame = manager.getFrameForProject(project);
-			if (frame == null && displaysLinkedProject(manager.getCurrentFrame(), project))
-				frame = manager.getCurrentFrame();
 			answered = false;
 			manager.focusedWhileAsking = null;
 			try {
@@ -72,20 +67,10 @@ final class DocumentCloseCommands {
 			// warns and drops it (a date).
 			if (frame != null && !sheets(frame).allMatch(
 					sheet -> !sheet.isEditing() || sheet.getCellEditor().stopCellEditing())) return false;
-			// A linked child has no frame of its own. Confirm only its active task cell,
-			// leaving the master's and other linked children's input untouched.
-			if (!GraphicManager.askingBeforeClose(() -> manager.getOpenDocumentFrames().stream()
-					.filter(owner -> owner != frame && displaysLinkedProject(owner, open))
-					.flatMap(DocumentCloseCommands::sheets)
-					.filter(sheet -> editingLinkedTask(sheet, open))
-					.allMatch(sheet -> sheet.getNodeAtViewRow(sheet.getEditingRow()) != null
-						&& sheet.getCellEditor() != null && sheet.getCellEditor().stopCellEditing())))
-				return false;
 			return settleInput(frame);
 		}
 		@Override public ProjectFactory.CloseView closeView(Project open) {
-			return manager.getFrameForProject(open) != null || manager.getOpenDocumentFrames().stream()
-				.anyMatch(frame -> displaysLinkedProject(frame, open)) ? closeView : null;
+			return manager.getFrameForProject(open) == null ? null : closeView;
 		}
 	};
 
@@ -97,33 +82,6 @@ final class DocumentCloseCommands {
 		var lowerView = frame.getActiveBottomView();
 		return Stream.of(frame.getTopSpreadSheet(), lowerView == null ? null : lowerView.getSpreadSheet())
 			.filter(Objects::nonNull);
-	}
-
-	/** A loaded reference in the actual outline can expose the child's own tasks in this frame. */
-	private static boolean displaysLinkedProject(DocumentFrame frame, Project child) {
-		if (frame == null || frame.getProject() == null || frame.getProject() == child)
-			return false;
-		for (var tasks = frame.getProject().getTaskOutlineIterator(); tasks.hasNext();) {
-			if (tasks.next() instanceof SubProj reference && reference.getSubproject() == child)
-				return true;
-		}
-		return false;
-	}
-
-	/** A delayed close must consult every live frame that can still accept input for this child. */
-	private static Stream<DocumentFrame> linkedEditorFrames(Project project) {
-		return GraphicManager.getGraphicManagers().stream()
-			.filter(owner -> !owner.cleanedUp && owner.frameManager != null && owner.frameManager.isActive())
-			.flatMap(owner -> owner.getOpenDocumentFrames().stream())
-			.filter(frame -> displaysLinkedProject(frame, project));
-	}
-
-	private static boolean editingLinkedTask(SpreadSheet sheet, Project project) {
-		if (!sheet.isEditing()) return false;
-		var node = sheet.getNodeAtViewRow(sheet.getEditingRow());
-		// If the view's editing row has lost its identity, the close cannot safely assume
-		// that the unconfirmed input belongs to some other task.
-		return node == null || node.getImpl() instanceof Task task && task.getOwningProject() == project;
 	}
 
 	void close(Project project){
@@ -204,6 +162,9 @@ final class DocumentCloseCommands {
 			}
 			frame.onClose();
 			manager.forgetFocusAfterQuestion(frame);
+			DocumentFrame survivor = manager.getCurrentFrame();
+			if (survivor != null && survivor != frame && survivor.getProject().getResourcePool() == project.getResourcePool())
+				survivor.refreshUndoButtonsSafely();
 
 
 		}

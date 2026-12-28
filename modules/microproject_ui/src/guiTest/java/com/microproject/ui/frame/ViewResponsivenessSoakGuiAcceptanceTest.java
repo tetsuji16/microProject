@@ -74,7 +74,9 @@ class ViewResponsivenessSoakGuiAcceptanceTest {
 	private void exerciseOpenedMpo(boolean longSoak) throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		Path pod = locateSample();
-		Path mpo = temp.resolve("soak.mpo");
+		// The process-wide portfolio keeps projects after this test tears down only its UI manager.
+		// Distinct basenames keep these two test methods out of Portfolio's same-document replacement route.
+		Path mpo = temp.resolve(longSoak ? "view-soak.mpo" : "ccpm-preview.mpo");
 		LocalFileImporter in = new LocalFileImporter();
 		in.setFileName(pod.toString());
 		in.setProjectFactory(ProjectFactory.getInstance());

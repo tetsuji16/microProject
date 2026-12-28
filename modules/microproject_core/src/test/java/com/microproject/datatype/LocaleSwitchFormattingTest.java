@@ -92,6 +92,20 @@ class LocaleSwitchFormattingTest {
 	}
 
 	@Test
+	void germanDurationInputsAcceptBothSpellings() {
+		switchTo(Locale.GERMANY);
+		DurationFormat format = (DurationFormat) DurationFormat.getInstance();
+		for (String input : new String[] {"1 tag", "1 Tag", "1t", "1d"}) {
+			assertEquals(Duration.getInstance(1.0D, TimeUnit.DAYS),
+				((Duration) format.parseObject(input, new ParsePosition(0))).getEncodedMillis(), input);
+		}
+		for (String input : new String[] {"2 tage", "2 Tage"}) {
+			assertEquals(Duration.getInstance(2.0D, TimeUnit.DAYS),
+				((Duration) format.parseObject(input, new ParsePosition(0))).getEncodedMillis(), input);
+		}
+	}
+
+	@Test
 	void durationUnitsFollowASwitchFromJapaneseToEnglish() {
 		switchTo(Locale.JAPAN);
 		DurationFormat format = (DurationFormat) DurationFormat.getInstance();
