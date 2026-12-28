@@ -88,7 +88,7 @@ public class MpxProjectConverter {
 			return;
 		}
 		try {
-			project.restoreStatusDate(toLong(statusDate));
+			project.restoreStatusDate(MpxDates.toModelWallTime(statusDate));
 		} catch (IllegalArgumentException e) {
 			project.clearStatusDate();
 		}
