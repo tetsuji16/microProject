@@ -1952,6 +1952,8 @@ public class ProjectFactory {
 			p.getResourcePool().removeProject(p);
 			DirectSharedPoolClose.retireAssignments(p);
 			p.disconnect();
+			if (p.getUndoController() != null) p.getUndoController().retireOwner(p);
+			if (p.getResourcePool().getUndoController() != null) p.getResourcePool().getUndoController().retireOwner(p);
 			closing.add(p);
 		}
 		removePortfolioNodesAndPublish(portfolio.getNodeModel(), toRemove);
