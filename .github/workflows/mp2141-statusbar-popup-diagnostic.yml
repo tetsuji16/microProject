@@ -1,0 +1,114 @@
+name: Status bar new-task mode popup native diagnostic
+on:
+  push:
+    branches: [diagnostic/mp2141-statusbar-popup]
+permissions:
+  contents: read
+jobs:
+  repeat-click:
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [en, ja]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      LOCALE: ${{ matrix.locale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact product and diagnostic scope
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '0cc9a518935032f4b0c6807764121e4822cccfb7'
+          $tree = '08398304b14658f95d9f17144a91eb30cf800010'
+          $product = 'modules/microproject_ui/src/main/java/com/microproject/ui/frame/DocumentStatusBar.java'
+          $test = 'modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/StatusBarNewTaskPopupGuiAcceptanceTest.java'
+          $workflow = '.github/workflows/mp2141-statusbar-popup-diagnostic.yml'
+          if ((git rev-parse HEAD^) -ne $base -or (git rev-parse "$($base)^{tree}") -ne $tree) { throw 'Unexpected exact product parent' }
+          if ((git rev-parse "HEAD:$product") -ne '4758a63ebbc91a8879ecaba8cd7d15b209120e52' -or
+              (git rev-parse "HEAD:$test") -ne '95c441b61ec917e423c378316c2a53e03ccbc335') { throw 'Unexpected product or diagnostic source' }
+          $expected = @($test,$workflow) | Sort-Object
+          $actual = @(git diff --name-only $base HEAD) | Sort-Object
+          if (@(Compare-Object $expected $actual).Count -ne 0) { throw 'Not an isolated test/workflow-only diagnostic' }
+          git diff --check $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic difference failed check' }
+          Write-Host "Product parent=$base tree=$tree test commit=$(git rev-parse HEAD)"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Resolve existing dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Observe real repeated click and retain independent receipts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $PWD 'diagnostic-evidence/statusbar-popup'
+          $artifacts = Join-Path $evidence 'gui-artifacts'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $class = 'com.microproject.ui.frame.StatusBarNewTaskPopupGuiAcceptanceTest'
+          $method = 'actualStatusBarModePopupTogglesAndKeepsItsOwner'
+          $xmlPath = Join-Path $PWD "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml"
+          if (Test-Path -LiteralPath $xmlPath) { throw 'Unexpected stale XML' }
+          $record = [ordered]@{head=(git rev-parse HEAD); productHead=(git rev-parse HEAD^); locale=$env:LOCALE; result='incomplete'}
+          function Write-Receipt { $record | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence 'receipt.json') -Encoding utf8 }
+          Write-Receipt
+          try {
+            $PSNativeCommandUseErrorActionPreference = $false
+            & .\gradlew.bat :microproject_ui:guiTest --tests "$class.$method" --max-workers=1 --console=plain --rerun-tasks --no-build-cache --no-configuration-cache "-PguiTestLocale=$env:LOCALE" '-PguiTestUiScale=1.0' "-PguiTestArtifactsDir=$artifacts" 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'gradle.log')
+            $record.gradleExit = $LASTEXITCODE
+            if (-not (Test-Path -LiteralPath $xmlPath)) { throw 'No exact selected JUnit XML; native route unmeasured' }
+            Copy-Item -LiteralPath $xmlPath -Destination $evidence
+            [xml]$xml = Get-Content -LiteralPath $xmlPath -Raw
+            $cases = @($xml.SelectNodes('/testsuite/testcase'))
+            $suite = $xml.testsuite
+            if ($cases.Count -ne 1 -or [int]$suite.tests -ne 1 -or [int]$suite.skipped -ne 0 -or
+                $cases[0].classname -ne $class -or $cases[0].name -ne "$method()") { throw 'Selected physical method was not executed exactly once' }
+            $record.junit = [ordered]@{tests=[int]$suite.tests; failures=[int]$suite.failures; errors=[int]$suite.errors; skipped=[int]$suite.skipped}
+            $files = @(Get-ChildItem -LiteralPath $artifacts -Filter events.jsonl -Recurse | Where-Object { $_.DirectoryName -match $method })
+            if ($files.Count -ne 1) { throw 'No exact GUI event recorder receipt' }
+            $events = @(Get-Content -LiteralPath $files[0].FullName | ForEach-Object { $_ | ConvertFrom-Json })
+            $clicks = @($events | Where-Object { $_.type -eq 'step' -and $_.name -eq 'statusbar-mode-click' })
+            $record.clicks = $clicks
+            Write-Receipt
+            $first = @($clicks | Where-Object { $_.attributes.click -eq 1 })
+            $second = @($clicks | Where-Object { $_.attributes.click -eq 2 })
+            if ($first.Count -ne 1 -or $second.Count -ne 1 -or $first[0].attributes.popupVisible -ne $true -or
+                $first[0].attributes.popupIdentity -eq 0 -or $first[0].attributes.sameDocument -ne $true -or
+                $second[0].attributes.sameDocument -ne $true) { throw 'Repeated opener not conclusively observed on the same document' }
+            foreach ($name in @('first','second')) {
+              $screens = @(Get-ChildItem -LiteralPath $artifacts -Filter "statusbar-mode-$name-*.png" -File)
+              if ($screens.Count -ne 1 -or $screens[0].Length -le 0) { throw "Missing native screenshot $name" }
+            }
+            $failure = $cases[0].SelectSingleNode('failure')
+            # A targeted RED is distinct from an unrelated GUI/fixture/build failure.
+            if ($record.gradleExit -ne 0 -and [int]$suite.failures -eq 1 -and $null -ne $failure -and
+                $failure.message -match "same physical opener's second click should close" -and
+                $second[0].attributes.popupVisible -eq $true -and $second[0].attributes.popupIdentity -ne 0) {
+              $record.result = 'repeat-click-reproduced'
+              $record.replacementPopup = $second[0].attributes.popupIdentity -ne $first[0].attributes.popupIdentity
+              Write-Receipt
+              throw 'Observed native repeat-click menu remain or reopen (targeted RED).'
+            }
+            if ($record.gradleExit -ne 0 -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0) {
+              throw 'Selected native route failed for some other reason; targeted result incomplete'
+            }
+            if ($second[0].attributes.popupVisible -ne $false -or $second[0].attributes.originalVisible -ne $false) {
+              throw 'Successful JUnit XML does not match the native second-click receipt'
+            }
+            $record.result = 'no-repeat-click-reproduction'
+          } finally { Write-Receipt }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: statusbar-popup-native-${{ matrix.locale }}-${{ github.run_id }}
+          path: diagnostic-evidence/statusbar-popup
+          if-no-files-found: error
+          retention-days: 14
