@@ -1249,6 +1249,21 @@ class MpoFileImporterTest {
 	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
 	void rawResavePortableMasterKeepsDatedExternalLink(boolean fileRoute, @org.junit.jupiter.api.io.TempDir Path temporary)
 			throws Exception {
+		verifyDatedExternalLinkResave(fileRoute, temporary, null);
+	}
+
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+	void redirectedExtractionResaveKeepsDatedExternalAndNestedSharedPoolLinks(boolean fileRoute,
+			@org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+		try (var redirect = new DisappearingExtractionAlias(temporary)) {
+			verifyDatedExternalLinkResave(fileRoute, temporary, redirect);
+		}
+	}
+
+	private void verifyDatedExternalLinkResave(boolean fileRoute, Path temporary, DisappearingExtractionAlias redirect)
+			throws Exception {
 		Path dir = temporary.toRealPath();
 		long day = com.microproject.options.CalendarOption.getInstance().getMillisPerDay();
 		Project peer = projectForRoundTrip(), child = projectForRoundTrip();
@@ -1266,6 +1281,12 @@ class MpoFileImporterTest {
 		DependencyService.getInstance().newDependency(foreign, target, DependencyType.Kind.FS, 0L, this);
 		child.recalculate();
 		long foreignStart = foreign.getStart(), foreignFinish = foreign.getEnd(), targetStart = target.getStart();
+		if (redirect != null) {
+			// The child carries a nested copy of its shared pool, also present in the
+			// outer master. The second load must still use the outer peer archive.
+			child.setSharedResourcePoolFile(peerFile.toString());
+			child.setSharedResourcePoolProjectId(peer.getUniqueId());
+		}
 		saveExternalModel(child, childFile);
 		Project master = projectForRoundTrip();
 		master.setUniqueId(9200);
@@ -1288,8 +1309,11 @@ class MpoFileImporterTest {
 			saved = Files.readAllBytes(resaved);
 		} else saved = saveProjectBytes(raw);
 		assertEquals(2, readEntries(saved).keySet().stream().filter(k -> k.startsWith(MpoFileImporter.EMBEDDED_PROJECT_PREFIX)).count());
+		if (redirect != null) redirect.assertArchiveKeys(saved,
+			List.of(initialChild.getSubprojectFile(), initialPeer.getSubprojectFile()));
 		Files.delete(peerFile); Files.delete(childFile);
 		assertTrue(MpoExtractionOwnershipRegistry.close(raw));
+		if (redirect != null) redirect.disappear();
 		Project reopened = loadFromBytes(saved);
 		assertEquals(initialChild.getReferenceId(), findSubprojectForId(reopened, 9201).getReferenceId());
 		assertEquals(initialPeer.getReferenceId(), findSubprojectForId(reopened, 9202).getReferenceId());
@@ -1303,6 +1327,12 @@ class MpoFileImporterTest {
 		assertEquals(foreignStart, placeholder.getStart());
 		assertEquals(foreignFinish, placeholder.getEnd());
 		assertEquals(targetStart, findByName(extracted, "Target").getStart());
+		if (redirect != null) {
+			Path restoredPeer = Path.of(findSubprojectForId(reopened, 9202).getSubprojectFile());
+			assertEquals(restoredPeer.toRealPath(), Path.of(extracted.getSharedResourcePoolFile()).toRealPath(),
+				"the child's shared pool resolves to the same second extracted archive");
+			assertEquals(9202L, extracted.getSharedResourcePoolProjectId());
+		}
 	}
 
 	@Test
@@ -6183,6 +6213,21 @@ class MpoFileImporterTest {
 	@org.junit.jupiter.params.provider.CsvSource({"false, false", "false, true", "true, false", "true, true"})
 	void resavingPortableMasterPreservesOwnedEmbeddedArchivesWithoutDesktopFlags(boolean desktop,
 			boolean fileRoute, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		verifyPortableMasterResave(desktop, fileRoute, dir, null);
+	}
+
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.CsvSource({"false, false", "false, true", "true, false", "true, true"})
+	void redirectedExtractionResavePreservesOwnedEmbeddedArchives(boolean desktop, boolean fileRoute,
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		try (var redirect = new DisappearingExtractionAlias(dir)) {
+			verifyPortableMasterResave(desktop, fileRoute, dir, redirect);
+		}
+	}
+
+	private void verifyPortableMasterResave(boolean desktop, boolean fileRoute, Path dir,
+			DisappearingExtractionAlias redirect) throws Exception {
 		Project master = projectForRoundTrip();
 		master.setUniqueId(9500L);
 		master.setMaster(true);
@@ -6228,7 +6273,10 @@ class MpoFileImporterTest {
 			assertArrayEquals(expected.get(original.getFileName().toString()), Files.readAllBytes(original));
 			Files.delete(original);
 		}
+		if (redirect != null) redirect.assertArchiveKeys(saved,
+			List.of(findSubprojectForId(loaded, 9501).getSubprojectFile(), findSubprojectForId(loaded, 9502).getSubprojectFile()));
 		assertTrue(MpoExtractionOwnershipRegistry.close(loaded));
+		if (redirect != null) redirect.disappear();
 		Project reopened = loadFromBytes(saved);
 		for (long id : new long[] {9501L, 9502L}) {
 			DefaultSubProj reference = findSubprojectForId(reopened, id);
@@ -6237,6 +6285,148 @@ class MpoFileImporterTest {
 			assertArrayEquals(extracted.get(id), Files.readAllBytes(restoredFile));
 			Project child = load(restoredFile.toFile());
 			assertEquals("Portable child " + id, firstTask(child).getName());
+		}
+	}
+
+	/** A local, deterministic model of a filesystem alias whose canonical result is lost after close.
+	 * This is not a native Windows/MSIX redirection test. The actual extracted files and MPO archives
+	 * are used, and the original owner closes its own session before the alias disappears. */
+	private static final class DisappearingExtractionAlias implements AutoCloseable {
+		private final Path previousRoot = MpoFileImporter.extractionWorkspaceRoot;
+		private final Path alias, nextRoot;
+		private final java.util.List<String> observedReferences = new java.util.ArrayList<>();
+
+		DisappearingExtractionAlias(Path directory) throws IOException {
+			Path real = Files.createDirectory(directory.resolve("physical-workspace"));
+			alias = Files.createSymbolicLink(directory.resolve("redirected-localappdata"), real);
+			nextRoot = directory.resolve("next-workspace");
+			MpoFileImporter.setExtractionWorkspaceRoot(alias);
+		}
+
+		void assertArchiveKeys(byte[] saved, List<String> references) throws Exception {
+			var entries = readEntries(saved);
+			var manifest = MpoManifest.readManifest(entries.get(MpoFileImporter.MANIFEST_ENTRY),
+				entries.get(MpoFileImporter.PROJECT_ENTRY));
+			var archived = manifest.embeddedProjects().stream().map(EmbeddedProjectReference::sourcePath).toList();
+			for (String reference : references) {
+				assertTrue(Path.of(reference).startsWith(alias), "the extracted reference uses the actual alias");
+				assertNotEquals(reference, new File(reference).getCanonicalPath(), "the live canonical path differs");
+				assertTrue(Files.isRegularFile(Path.of(reference)));
+				assertTrue(archived.contains(reference), "the archive must retain the captured reference, not its transient alias target");
+				assertTrue(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(reference));
+				observedReferences.add(reference);
+			}
+		}
+
+		void disappear() throws IOException {
+			for (String reference : observedReferences) {
+				assertFalse(Files.exists(Path.of(reference)), "closing the owner deletes its extracted file");
+				assertFalse(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(reference), "and retires trust");
+			}
+			Files.delete(alias);
+			for (String reference : observedReferences)
+				assertEquals(reference, new File(reference).getCanonicalPath(), "the canonical result changed when the alias vanished");
+			MpoFileImporter.setExtractionWorkspaceRoot(nextRoot);
+		}
+
+		@Override public void close() { MpoFileImporter.setExtractionWorkspaceRoot(previousRoot); }
+	}
+
+	@Test
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	void redirectedExtractionResaveKeepsRootSharedPoolWithoutSubproject(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project pool = projectForRoundTrip(), owner = projectForRoundTrip();
+		pool.setUniqueId(9521L); owner.setUniqueId(9520L);
+		Path originalPool = dir.resolve("original-pool.mpo");
+		saveExternalModel(pool, originalPool);
+		byte[] originalBytes = Files.readAllBytes(originalPool);
+		owner.setSharedResourcePoolFile(originalPool.toString());
+		owner.setSharedResourcePoolProjectId(pool.getUniqueId());
+		byte[] input = saveProjectBytes(owner);
+		try (var redirect = new DisappearingExtractionAlias(dir)) {
+			Project loaded = loadFromBytes(input);
+			String originalReference = loaded.getSharedResourcePoolFile();
+			byte[] saved = saveProjectBytes(loaded);
+			redirect.assertArchiveKeys(saved, List.of(originalReference));
+			assertArrayEquals(originalBytes, Files.readAllBytes(originalPool));
+			Files.delete(originalPool);
+			assertTrue(MpoExtractionOwnershipRegistry.close(loaded));
+			redirect.disappear();
+			Project reopened = loadFromBytes(saved);
+			assertEquals(9521L, reopened.getSharedResourcePoolProjectId());
+			assertArrayEquals(originalBytes, Files.readAllBytes(Path.of(reopened.getSharedResourcePoolFile())));
+			assertTrue(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(reopened.getSharedResourcePoolFile()));
+		}
+	}
+
+
+	@Test
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	void ordinaryLinkedFileAliasesRetainCanonicalIdentityAndDeduplication(
+			@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project child = projectForRoundTrip();
+		Path real = dir.resolve("normal-linked-child.mpo");
+		saveExternalModel(child, real);
+		Path alias = Files.createSymbolicLink(dir.resolve("normal-linked-alias.mpo"), real);
+		assertFalse(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(alias.toString()));
+		assertTrue(MpoEmbeddedProjects.sameCanonicalPath(alias.toString(), real.toString()));
+		var captured = new java.util.LinkedHashMap<String, String>();
+		captured.put(alias.toString(), null);
+		captured.put(real.toString(), null);
+		var archives = MpoEmbeddedProjects.readEmbeddedProjects(captured);
+		assertEquals(1, archives.size());
+		assertEquals(real.toFile().getCanonicalPath(), archives.getFirst().sourcePath());
+		assertArrayEquals(Files.readAllBytes(real), archives.getFirst().contents());
+	}
+
+
+	@Test
+	@org.junit.jupiter.api.condition.EnabledOnOs({org.junit.jupiter.api.condition.OS.LINUX, org.junit.jupiter.api.condition.OS.MAC})
+	void distinctAuthoredExtractionAliasesMustNotSilentlyDropSecondReference(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+		Project originalChild = projectForRoundTrip(), master = projectForRoundTrip();
+		originalChild.setUniqueId(9561L); master.setUniqueId(9560L); master.setMaster(true);
+		Path original = dir.resolve("child.mpo"); saveExternalModel(originalChild, original);
+		addEmbeddedReference(master, originalChild, original.toFile()); byte[] input = saveProjectBytes(master);
+		try (var redirect = new DisappearingExtractionAlias(dir)) {
+			Project loaded = loadFromBytes(input);
+			DefaultSubProj first = findSubprojectForId(loaded, 9561L);
+			Path realReference = Path.of(first.getSubprojectFile());
+			Path alternate = Files.createSymbolicLink(realReference.resolveSibling("alternate-child.mpo"), realReference.getFileName());
+			assertTrue(Files.isSameFile(realReference, alternate));
+			assertTrue(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(alternate.toString()));
+			DefaultSubProj second = new DefaultSubProj(loaded, 9561L);
+			second.setSubprojectFile(alternate.toString()); loaded.connectTask(second);
+			loaded.addToDefaultOutline(null, NodeFactory.getInstance().createNode(second));
+			assertNotEquals(first.getReferenceId(), second.getReferenceId());
+			assertTrue(MpoEmbeddedProjects.embeddedSourcesFor(loaded).containsKey(alternate.toString()));
+			byte[] originalBytes = Files.readAllBytes(original);
+			byte[] extractedBytes = Files.readAllBytes(realReference);
+			Path destination = dir.resolve("existing-master.mpo");
+			Files.write(destination, input);
+			long revision = loaded.getMutationState().revision();
+			boolean dirty = loaded.needsSaving();
+			var undo = loaded.getUndoController().getUndoNames(100);
+			var redo = loaded.getUndoController().getRedoNames(100);
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			IOException ex = assertThrows(IOException.class, () -> new MpoFileImporter().saveProject(loaded, output));
+			assertTrue(ex.getMessage().contains("multiple reference paths"));
+			assertEquals(0, output.size(), "no partial archive is exposed");
+			MpoFileImporter writer = new MpoFileImporter();
+			writer.setFileName(destination.toString()); writer.setProject(loaded);
+			assertThrows(IOException.class, writer::exportFile);
+			assertArrayEquals(input, Files.readAllBytes(destination));
+			assertEquals(revision, loaded.getMutationState().revision());
+			assertEquals(dirty, loaded.needsSaving());
+			assertEquals(undo, loaded.getUndoController().getUndoNames(100));
+			assertEquals(redo, loaded.getUndoController().getRedoNames(100));
+			assertArrayEquals(originalBytes, Files.readAllBytes(original));
+			assertArrayEquals(extractedBytes, Files.readAllBytes(realReference));
+			assertTrue(Files.isSameFile(realReference, alternate));
+			assertTrue(com.microproject.model.task.LinkedSubprojectPathPolicy.isExtractionPath(realReference.toString()));
+			assertEquals(realReference.toString(), first.getSubprojectFile());
+			assertEquals(alternate.toString(), second.getSubprojectFile());
+			assertTrue(MpoExtractionOwnershipRegistry.close(loaded));
+			redirect.disappear();
 		}
 	}
 
