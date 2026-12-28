@@ -687,7 +687,7 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 	}
 
 	/** The selection is only the highlight of the active cell's row, not a chosen row or range. */
-	private boolean isWholeRowAroundActiveCell() {
+	public final boolean isWholeRowAroundActiveCell() {
 		return hasSelectionModel() && !headerColumnSelectionActive && !rowHeaderSelectionActive
 				&& !getSelection().hasExplicitCellRange() && getSelectedRowCount() == 1
 				&& getSelectedColumnCount() == getColumnCount()
@@ -2204,7 +2204,19 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	/** Reapply an admitted history snapshot without creating new user-selection intent. */
 	public final void restoreActiveCellSelection(int row, int column) {
-		applyCellSelection(row, column, false, false);
+		restoreActiveCellSelection(row, column, false);
+	}
+
+	/** Preserve the task-cell row highlight, distinct from an explicit row-header selection. */
+	public final void restoreActiveCellSelection(int row, int column, boolean wholeRowHighlight) {
+		if (wholeRowHighlight) {
+			if (!hasSelectionModel() || row < 0 || row >= getRowCount() || column < 0 || column >= getColumnCount()) return;
+			restoreRowAndAllColumns(row);
+			setRowHeaderSelectionActive(false);
+			getSelection().setActiveCell(row, column);
+		} else {
+			applyCellSelection(row, column, false, false);
+		}
 	}
 
 	private void applyCellSelection(int rowIndex, int columnIndex, boolean toggle, boolean extend) {
@@ -2266,6 +2278,8 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			}
 		}
 		int[] columns = getSelectedColumns();
+		int columnAnchor = getColumnModel().getSelectionModel().getAnchorSelectionIndex();
+		int columnLead = getColumnModel().getSelectionModel().getLeadSelectionIndex();
 		int activeRow = getSelection().getActiveRow(), activeColumn = getSelection().getActiveColumn();
 		Object activeIdentity = null;
 		for (int i = 0; i < rows.length; i++)
@@ -2292,6 +2306,14 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return;
 		for (int column : columns)
 			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
+		// Re-adding columns moves the anchor and lead to the last column. Restore
+		// the original endpoints without selecting additional cells.
+		if (columnModel instanceof javax.swing.DefaultListSelectionModel defaultColumns) {
+			if (columnAnchor >= 0 && columnAnchor < getColumnCount() && columnModel.isSelectedIndex(columnAnchor))
+				defaultColumns.setAnchorSelectionIndex(columnAnchor);
+			if (columnLead >= 0 && columnLead < getColumnCount() && columnModel.isSelectedIndex(columnLead))
+				defaultColumns.moveLeadSelectionIndex(columnLead);
+		}
 		headerColumnSelectionActive = headerColumns;
 		rowHeaderSelectionActive = rowHeader;
 		if (restoredActive >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
@@ -2316,6 +2338,11 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	public void selectRowAndAllColumns(int row) {
 		selectionIntentChanged();
+		restoreRowAndAllColumns(row);
+	}
+
+	/** Reapply a presentation row selection without recording another user gesture. */
+	public final void restoreRowAndAllColumns(int row) {
 		headerColumnSelectionActive = false;
 		rowHeaderSelectionActive = false;
 		if (row < 0 || row >= getRowCount())
@@ -2331,6 +2358,11 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 
 	public void selectColumnAndAllRows(int column) {
 		selectionIntentChanged();
+		restoreColumnAndAllRows(column);
+	}
+
+	/** Reapply a presentation column selection without recording another user gesture. */
+	public final void restoreColumnAndAllRows(int column) {
 		rowHeaderSelectionActive = false;
 		if (column < 0 || column >= getColumnCount())
 			return;
