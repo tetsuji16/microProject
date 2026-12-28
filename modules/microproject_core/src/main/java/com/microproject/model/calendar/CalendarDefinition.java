@@ -85,10 +85,14 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 		for (RecurringCalendarException exception : differences.getRecurringExceptions())
 			addOrReplaceRecurringException(exception);
 
-		TreeSet<WorkDay> clonedExceptions = new TreeSet<>(differences.dayExceptions);
-		dayExceptions = clonedExceptions; // copy from differences
+		dayExceptions = new TreeSet<>();
+		// Only authored exception days participate in inheritance. A synthetic
+		// endpoint must not conceal an inherited exception with the same date.
+		for (WorkDay difference : differences.dayExceptions)
+			if (!isSentinel(difference)) dayExceptions.add(difference);
 		if (base != null)
-			dayExceptions.addAll( base.dayExceptions); // add in base days. If day is already present it will not be added
+			for (WorkDay inherited : base.dayExceptions)
+				if (!isSentinel(inherited)) dayExceptions.add(inherited);
 		addSentinelsAndMakeArray();
 
 		if (!testValid())
@@ -105,9 +109,7 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 
 	}
 	void addSentinelsAndMakeArray() {
-		// Add endpoint sentinels.  This facilitates algorithms which will no longer need to check for boundary conditions
-		dayExceptions.add(WorkDay.MINIMUM);
-		dayExceptions.add(WorkDay.MAXIMUM);
+		// Endpoint markers are derived iteration data, never authoritative dates.
 		exceptions = buildExceptionArray();
 	}
 
@@ -118,9 +120,14 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 				for (WorkDay occurrence : recurring.getOccurrences()) allExceptions.add(occurrence);
 		// An explicitly dated exception overrides a recurring exception on the same day.
 		for (WorkDay exception : dayExceptions) {
+			if (isSentinel(exception)) continue;
 			allExceptions.remove(exception);
 			allExceptions.add(exception);
 		}
+		// Preserve the historical derived endpoint entries when unoccupied.
+		// Explicit or recurring real days have precedence at equal dates.
+		allExceptions.add(WorkDay.MINIMUM);
+		allExceptions.add(WorkDay.MAXIMUM);
 		return allExceptions.toArray(WorkDay[]::new);
 
 	}
@@ -160,9 +167,14 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 		return exceptions;
 	}
 
+	/** Marker identity, not the date itself: a user exception can begin at the epoch. */
+	private static boolean isSentinel(WorkDay day) {
+		return day == WorkDay.MINIMUM || day == WorkDay.MAXIMUM;
+	}
+
 	WorkDay[] getLocalExceptionDays() {
 		return dayExceptions.stream()
-			.filter(day -> day != WorkDay.MINIMUM && day != WorkDay.MAXIMUM)
+			.filter(day -> !isSentinel(day))
 			.map(WorkDay::clone)
 			.toArray(WorkDay[]::new);
 	}
@@ -176,6 +188,10 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 	private void readObject(ObjectInputStream input) throws IOException, ClassNotFoundException {
 		input.defaultReadObject();
 		if (workWeekPeriods != null && workWeekPeriods.isEmpty()) workWeekPeriods = null;
+		// Derived endpoint identity does not survive ordinary Java deserialization.
+		// Rebuild from the authoritative dated exceptions, not serialized markers.
+		// A legacy dated exception at zero is ambiguous: do not delete it.
+		if (exceptions != null) exceptions = buildExceptionArray();
 	}
 
 	public List<WorkWeekPeriod> getWorkWeekPeriods() {
@@ -230,7 +246,7 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 		newOne.dayExceptions = new TreeSet<>();
 
 		for (WorkDay dayException : dayExceptions)
-			newOne.dayExceptions.add(dayException.clone());
+			if (!isSentinel(dayException)) newOne.dayExceptions.add(dayException.clone());
 		newOne.workWeekPeriods = null;
 		if (workWeekPeriods != null) {
 			newOne.workWeekPeriods = new ArrayList<>(workWeekPeriods.size());
@@ -652,10 +668,8 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 				i += 1;
 			}
 			step = -step;
-			if (isValidExceptionIndex(i)) {
-				exceptionDay = exceptions[i].getStart();
-			}
 			forward = !forward;
+			seekException();
 		}
 
 		public long dayOf(long date) {
@@ -691,10 +705,7 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 				if (!forward)
 					i -= 1;
 			}
-			if (isValidExceptionIndex(i)) {
-				exceptionDay = exceptions[i].getStart();
-			}
-
+			seekException();
 		}
 
 		public String dump() {
@@ -715,7 +726,7 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 			WorkDay workDay;
 			if (rangeExceptions) {
 				workDay = calendar.getWorkDay(day);
-			} else if (day == exceptionDay) {
+			} else if (isValidExceptionIndex(i) && day == exceptionDay) {
 				workDay = exceptions[i]; // move index, save off new value for exception day
 				advanceExceptionIndex();
 			} else {
@@ -730,25 +741,16 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 
 		private long exceptionDurationDifference(long endDay) {
 			long difference = 0;
-			if (hasOnlySentinelExceptions()) {
-				return 0;
-			}
 			while (shouldTraverseException(endDay)) {
 				difference = accumulateExceptionDurationDifference(difference);
-				if (!advanceExceptionIndex()) {
-					break;
-				}
+				advanceExceptionIndex();
 			}
 			return difference;
 
 		}
 
-		private boolean hasOnlySentinelExceptions() {
-			return exceptions.length == 2;
-		}
-
 		private boolean shouldTraverseException(long endDay) {
-			return (forward && exceptionDay < endDay) || (!forward && exceptionDay > endDay);
+			return isValidExceptionIndex(i) && ((forward && exceptionDay < endDay) || (!forward && exceptionDay > endDay));
 		}
 
 		private long accumulateExceptionDurationDifference(long difference) {
@@ -757,23 +759,19 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 			return difference;
 		}
 
-		private boolean advanceExceptionIndex() {
+		private void advanceExceptionIndex() {
 			i += step;
-			if (!isValidExceptionIndex(i)) {
-				logInvalidExceptionIndex();
-				return false;
-			}
-			exceptionDay = exceptions[i].getStart();
-			return true;
+			seekException();
+		}
+
+		/** The cursor may naturally exhaust either end; reversion can move it back inside. */
+		private void seekException() {
+			while (isValidExceptionIndex(i) && isSentinel(exceptions[i])) i += step;
+			if (isValidExceptionIndex(i)) exceptionDay = exceptions[i].getStart();
 		}
 
 		private boolean isValidExceptionIndex(int index) {
 			return index >= 0 && index < exceptions.length;
-		}
-
-		private void logInvalidExceptionIndex() {
-			logger.warning("invalid calendar iterator - index is negative or past bounds. avoiding");
-			ErrorLogger.logOnce("CalendarIterator", "invalid calendar iterator i=" + i + "\n" + CriticalPath.getTrace(), null);
 		}
 
 		private int dayOfWeek(long day) {
@@ -856,16 +854,16 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 		long day = DateTime.dayFloor(date);
 		WorkDay[] concreteExceptions = getConcreteInstance().exceptions;
 		int index = Arrays.binarySearch(concreteExceptions, new Date(day));
-		if (index >= 0)
+		if (index >= 0 && !isSentinel(concreteExceptions[index]))
 			return index;
 
 		// MSP exceptions can cover date intervals. Find the most recently
 		// starting interval that still contains this day, not only an exception
 		// whose start exactly equals the requested date.
-		for (int candidate = -index - 2; candidate >= 0; candidate--) {
+		for (int candidate = index >= 0 ? index - 1 : -index - 2; candidate >= 0; candidate--) {
 			WorkDay exception = concreteExceptions[candidate];
 			if (exception.getStart() <= day && exception.getEnd() >= day
-					&& exception != WorkDay.MINIMUM && exception != WorkDay.MAXIMUM)
+					&& !isSentinel(exception))
 				return candidate;
 		}
 		return -1;
@@ -874,9 +872,9 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 	private boolean hasMultiDayException() {
 		if (!getConcreteInstance().getWorkWeekPeriods().isEmpty()) return true;
 		WorkDay[] concreteExceptions = getConcreteInstance().exceptions;
-		for (int i = 1; i < concreteExceptions.length - 1; i++) {
-			if (DateTime.dayFloor(concreteExceptions[i].getEnd())
-					> DateTime.dayFloor(concreteExceptions[i].getStart()))
+		for (WorkDay exception : concreteExceptions) {
+			if (!isSentinel(exception) && DateTime.dayFloor(exception.getEnd())
+					> DateTime.dayFloor(exception.getStart()))
 				return true;
 		}
 		return false;
@@ -941,8 +939,9 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 	}
 
 	/**
-	 * Adds {@code exception} intersected with the other calendar.  A single day
-	 * (and the sentinels) intersect with the other calendar's day as before.  A
+	 * Adds a real {@code exception} intersected with the other calendar. Endpoint
+	 * markers are not dates to intersect; the result adds its own markers. A single
+	 * day intersects with the other calendar's day. A
 	 * date range is intersected day by day, because the other calendar's day can
 	 * be an undated week day whose bounds would otherwise cut the range back to
 	 * its first day (issue #2387).  Consecutive days with identical hours are
@@ -951,7 +950,8 @@ public class CalendarDefinition implements WorkCalendar, Cloneable {
 	static void addIntersectedException(java.util.Collection<WorkDay> target, WorkDay exception, CalendarDefinition other) {
 		long start = exception.getStart();
 		long end = exception.getEnd();
-		if (exception == WorkDay.MINIMUM || exception == WorkDay.MAXIMUM || end <= start) {
+		if (isSentinel(exception)) return;
+		if (end <= start) {
 			target.add(exception.intersectWith(other.getWorkDay(start)));
 			return;
 		}

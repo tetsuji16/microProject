@@ -26,6 +26,41 @@ import com.microproject.node.Node;
 class TaskProgressServiceTest {
 
 	@Test
+	void statusDateBoundaryDoesNotAlterValidLinkedSchedule() throws Exception {
+		long hour = 3_600_000L;
+		long monday = java.time.Instant.parse("2030-03-04T08:00:00Z").toEpochMilli();
+		var undo = new DataFactoryUndoController();
+		var project = Project.createProject(ResourcePool.createRourcePool("status boundary", undo), undo);
+		project.initialize(false, false);
+		try {
+			project.setStart(monday);
+			project.setStartConstraint(monday);
+			NormalTask one = project.createScriptedTask(), two = project.createScriptedTask();
+			one.setDuration(8 * hour); two.setDuration(8 * hour);
+			com.microproject.model.dependency.DependencyService.getInstance().newDependency(one, two,
+				com.microproject.model.dependency.DependencyType.FS, 0L, this);
+			project.recalculate();
+			var expected = List.of(monday, monday + 9 * hour, monday + 24 * hour, monday + 33 * hour);
+			java.util.function.Supplier<List<Long>> schedule = () -> List.of(one.getStart(), one.getEnd(), two.getStart(), two.getEnd());
+			assertEquals(expected, schedule.get());
+			// This is the direct setup call that preceded the real status-date ribbon dialog.
+			project.setStatusDate(1L);
+			assertEquals(17 * hour, project.getStatusDate(), "first civil working day finishes on Thursday at 17:00");
+			var service = new TaskProgressService();
+			var cleared = service.clearStatusDate(project);
+			assertFalse(project.isStatusDateSet());
+			project.recalculate(); assertEquals(expected, schedule.get());
+			cleared.change().undo(); project.recalculate();
+			assertEquals(17 * hour, project.getStatusDate()); assertEquals(expected, schedule.get());
+			cleared.change().redo(); project.recalculate();
+			assertFalse(project.isStatusDateSet()); assertEquals(expected, schedule.get());
+			var changed = service.setStatusDate(project, monday);
+			assertEquals(monday + 9 * hour, changed.statusDate());
+			project.recalculate(); assertEquals(expected, schedule.get());
+		} finally { project.dispose(); }
+	}
+
+	@Test
 	void ordinaryLeafEntriesRestoreActualsFromEqualLegacyDisplayAndUndoExactly() throws Exception {
 		for (boolean named : new boolean[] {false, true}) {
 			var cell = progressFixture(named);
