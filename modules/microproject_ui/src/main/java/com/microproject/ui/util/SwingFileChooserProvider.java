@@ -109,10 +109,8 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 
 	@Override
 	public synchronized String chooseFileName(boolean save, String selectedFileName, Object parent) {
-		Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
 		SystemFileChooser chooser = prepareOrdinaryFileChooser(save, selectedFileName);
-		int result = save ? chooser.showSaveDialog(fileChooserParent) : chooser.showOpenDialog(fileChooserParent);
-		if (result != SystemFileChooser.APPROVE_OPTION) {
+		if (!showChooser(chooser, save, parent)) {
 			return null;
 		}
 		File file = chooser.getSelectedFile();
@@ -122,12 +120,12 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		if (save) {
 			fileName = normalizeSelectedSaveFileName(fileName, currentFilter);
 			if ("mpp".equals(FileHelper.getFileExtension(fileName))) {
-				if (!confirmMppExport(fileChooserParent, fileName)) return null;
+				if (!confirmMppExport(componentParent(parent), fileName)) return null;
 			}
 			boolean normalizedToDifferentTarget = !new File(file.toString()).getAbsoluteFile()
 				.equals(new File(fileName).getAbsoluteFile());
 			if (normalizedToDifferentTarget && new File(fileName).exists()
-					&& !confirmOverwrite.test(fileChooserParent, fileName)) {
+					&& !confirmOverwrite.test(componentParent(parent), fileName)) {
 				return null;
 			}
 		}
@@ -252,9 +250,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		if (options.dialogTitle() != null)
 			chooser.setDialogTitle(options.dialogTitle());
 		try {
-			Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
-			int result = options.save() ? chooser.showSaveDialog(fileChooserParent) : chooser.showOpenDialog(fileChooserParent);
-			if (result != SystemFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null)
+			if (!showChooser(chooser, options.save(), parent) || chooser.getSelectedFile() == null)
 				return null;
 			File selected = chooser.getSelectedFile();
 			String fileName = options.save()
@@ -268,6 +264,16 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			chooser.setDialogTitle(previousDialogTitle);
 			chooserConfigurationSignature = null;
 		}
+	}
+
+	private static boolean showChooser(SystemFileChooser chooser, boolean save, Object parent) {
+		Component owner = componentParent(parent);
+		int result = save ? chooser.showSaveDialog(owner) : chooser.showOpenDialog(owner);
+		return result == SystemFileChooser.APPROVE_OPTION;
+	}
+
+	private static Component componentParent(Object parent) {
+		return parent instanceof Component ? (Component) parent : null;
 	}
 
 	void configureSpecializedChooser(SystemFileChooser chooser, UiServices.FileChooserOptions options) {
@@ -294,9 +300,7 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 			return selected == null ? List.of() : List.of(selected);
 		}
 		SystemFileChooser chooser = prepareOrdinaryFileChooser(false, selectedFileName);
-		Component fileChooserParent = parent instanceof Component ? (Component) parent : null;
-		int result = chooser.showOpenDialog(fileChooserParent);
-		if (result != SystemFileChooser.APPROVE_OPTION) {
+		if (!showChooser(chooser, false, parent)) {
 			return List.of();
 		}
 		List<String> selected = selectedFileNames(chooser.getSelectedFiles());
@@ -450,19 +454,8 @@ public final class SwingFileChooserProvider implements UiServices.FileChooserPro
 		if (baseFileName == null) {
 			return null;
 		}
-		if (filter == microsoftMppFilter) {
-			return FileHelper.changeFileExtension(baseFileName, "mpp");
-		}
-		if (filter == microsoftXlsxFilter) {
-			return FileHelper.changeFileExtension(baseFileName, "xlsx");
-		}
-		if (filter == microsoftXMLFilter) {
-			return FileHelper.changeFileExtension(baseFileName, "xml");
-		}
-		if (filter == nativeProjectFilter) {
-			return FileHelper.changeFileExtension(baseFileName, DEFAULT_FILE_EXTENSION);
-		}
-		return baseFileName;
+		String extension = getSaveExtension(filter);
+		return extension == null ? baseFileName : FileHelper.changeFileExtension(baseFileName, extension);
 	}
 
 	private String normalizeSelectedSaveFileName(String fileName, FileFilter filter) {

@@ -114,20 +114,20 @@ public class DefaultTimeIntervals implements TimeIntervals {
 	
 	@Override
 	public void union(TimeInterval interval) {
-		//intersection start
-		TimeInterval before=intervals.lower(interval);
-		if (before!=null && interval.getStart()<=before.getEnd()) 
-			interval=new DefaultTimeInterval(before.getStart(),interval.getEnd());
-		
-		//intersection end
-		NavigableSet<TimeInterval> inter=intervals.subSet(interval, true, new DefaultTimeInterval(interval.getEnd(),interval.getEnd()), true);
-		if (!inter.isEmpty()){
-			TimeInterval after=inter.last();
-			if (after!=null && interval.getEnd()<=after.getEnd())
-				interval=new DefaultTimeInterval(interval.getStart(),after.getEnd());
+		TimeInterval preceding = intervals.lower(interval);
+		if (preceding != null && preceding.getEnd() >= interval.getStart())
+			interval = new DefaultTimeInterval(preceding.getStart(), interval.getEnd());
+
+		// Ordering uses start times only. Include a range starting at the right boundary.
+		long end = interval.getEnd();
+		NavigableSet<TimeInterval> covered = intervals.subSet(
+				interval, true, new DefaultTimeInterval(end, end), true);
+		if (!covered.isEmpty()) {
+			long lastEnd = covered.last().getEnd();
+			if (lastEnd >= end)
+				interval = new DefaultTimeInterval(interval.getStart(), lastEnd);
+			covered.clear();
 		}
-		
-		intervals.removeAll(inter);	
 		intervals.add(interval);
 	}
 
