@@ -2494,6 +2494,20 @@ public class DocumentFrame extends NamedFrame implements
 		setTabNameAndTitle(e.getProject());
 		getGraphicManager().refreshSaveStatus(false);
 	}
+	@Override public void resourcePoolChanged(ProjectEvent event) {
+		Project owner = event.getProject();
+		Runnable refresh = () -> {
+			if (project == null || project != owner) return;
+			if (resourceNodeModelCache != null)
+				resourceNodeModelCache.rebindResourcePool(owner.getResourcePool(), owner.getResourceModel());
+			if (project != owner) return;
+			if (taskFormListenersRegistered) bindTaskFormResourcePool(owner.getResourcePool());
+			refreshUndoButtons();
+		};
+		if (SwingUtilities.isEventDispatchThread()) refresh.run();
+		else SwingUtilities.invokeLater(refresh);
+	}
+
     void setTabNameAndTitle(Project project) {
     	boolean show = isShowTitleBar();
 

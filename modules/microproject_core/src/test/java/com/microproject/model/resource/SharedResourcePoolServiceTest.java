@@ -417,6 +417,226 @@ class SharedResourcePoolServiceTest {
 		assertEquals(java.util.List.of(owner.getResourcePool()), observed);
 	}
 
+	@Test
+	void uniqueResourcesKeepProjectionHierarchyAndAssignmentAcrossSharedPool() {
+		Project sharer = newProject("sharer", "C:/plans/nested-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/nested-owner.pod");
+		ResourcePool source = sharer.getResourcePool(), destination = owner.getResourcePool();
+		Resource parent = source.createScriptedResource(), child = source.createScriptedResource(), peer = destination.createScriptedResource();
+		source.setResourceUniqueId(parent, 2001); source.setResourceUniqueId(child, 2002); destination.setResourceUniqueId(peer, 3001);
+		var sourceModel = sharer.getResourceModel(); var destinationModel = owner.getResourceModel();
+		var sourceParent = sourceModel.search(parent); var sourceChild = sourceModel.search(child);
+		var destinationPeer = destinationModel.search(peer);
+		sourceModel.getHierarchy().move(sourceChild, sourceParent, com.microproject.node.model.NodeModel.SILENT);
+		var task = new NormalTask(sharer); sharer.connectTask(task);
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, child, 1.0D, 0L, this, false);
+		var service = SharedResourcePoolService.getInstance();
+		try (var scope = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+			assertSame(destinationModel.search(parent), destinationModel.search(child).getParent());
+			assertSame(destinationModel.search(child), destinationModel.search(assignment).getParent());
+			assertSame(destinationPeer, destinationModel.search(peer));
+			assertEquals(3, destination.getResourceList().size());
+			assertTrue(source.getResourceList().isEmpty());
+			scope.rollback();
+		}
+		assertSame(sourceParent, sourceModel.search(parent));
+		assertSame(sourceChild, sourceModel.search(child));
+		assertSame(sourceParent, sourceChild.getParent());
+		assertSame(destinationPeer, destinationModel.search(peer));
+		assertEquals(1, destination.getResourceList().size());
+		assertEquals(2, source.getResourceList().size());
+		assertSame(child, assignment.getResource());
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertSame(destinationModel.search(parent), destinationModel.search(child).getParent());
+		assertSame(destinationModel.search(child), destinationModel.search(assignment).getParent());
+		assertSame(destinationPeer, destinationModel.search(peer));
+		assertSame(child, assignment.getResource());
+	}
+
+	@Test
+	void sharerPrecedenceDoesNotRemoveDestinationResourceChildrenOrReuseRetiredNode() {
+		Project sharer = newProject("sharer", "C:/plans/collision-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/collision-owner.pod");
+		ResourcePool source = sharer.getResourcePool(), destination = owner.getResourcePool();
+		Resource winner = source.createScriptedResource(), loser = destination.createScriptedResource(), child = destination.createScriptedResource();
+		source.setResourceUniqueId(winner, 4201); destination.setResourceUniqueId(loser, 4201); destination.setResourceUniqueId(child, 4202);
+		var model = owner.getResourceModel(); var oldNode = model.search(loser); var childNode = model.search(child);
+		model.getHierarchy().move(childNode, oldNode, com.microproject.node.model.NodeModel.SILENT);
+		var task = new NormalTask(owner); owner.connectTask(task);
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, loser, 1.0D, 0L, this, false);
+		var service = SharedResourcePoolService.getInstance();
+		var oldAssignment = model.search(assignment);
+		assertTrue(oldAssignment != null, "the original assignment row must exist");
+		try (var scope = service.beginResolutionTransaction()) {
+			service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE);
+			assertSame(model.search(winner), childNode.getParent());
+			assertSame(winner, assignment.getResource());
+			scope.rollback();
+		}
+		assertSame(oldNode, model.search(loser));
+		assertSame(oldNode, childNode.getParent());
+		assertSame(oldAssignment, model.search(assignment));
+		assertSame(loser, assignment.getResource());
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE);
+		assertTrue(oldNode != model.search(winner));
+		assertSame(childNode, model.search(child));
+		assertSame(model.search(winner), childNode.getParent());
+		assertSame(winner, assignment.getResource());
+		assertSame(model.search(winner), model.search(assignment).getParent());
+		assertTrue(model.search(loser) == null);
+		assertEquals(2, destination.getResourceList().size());
+	}
+
+	@Test
+	void retargetingExistingSharedPoolRefusesBeforeAnyOtherOwnerLosesRowsOrAssignments() {
+		Project owner = newProject("owner", "C:/plans/original-pool.pod");
+		Project sharer = newProject("sharer", "C:/plans/existing-sharer.pod");
+		Project target = newProject("target", "C:/plans/different-pool.pod");
+		ResourcePool original = owner.getResourcePool(), priorSharerPool = sharer.getResourcePool(), destination = target.getResourcePool();
+		Resource resource = original.createScriptedResource(), peer = destination.createScriptedResource();
+		original.setResourceUniqueId(resource, 701L); destination.setResourceUniqueId(peer, 702L);
+		var task = new NormalTask(owner); owner.connectTask(task);
+		Assignment assignment = AssignmentService.getInstance().newAssignment(task, resource, 1.0D, 0L, this, false);
+		var service = SharedResourcePoolService.getInstance();
+		service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		var node = owner.getResourceModel().search(resource); var assignmentNode = owner.getResourceModel().search(assignment);
+		assertTrue(node != null && assignmentNode != null);
+		var destinationNode = target.getResourceModel().search(peer);
+		assertEquals(2, original.getProjects().size());
+		for (Project p : java.util.List.of(owner, sharer, target)) { p.setDirty(false); p.setGroupDirty(false); }
+		long oldRevision = original.getCoordinationRevision(), targetRevision = destination.getCoordinationRevision();
+		long ownerRevision = owner.getMutationState().revision(), sharerRevision = sharer.getMutationState().revision(), destinationRevision = target.getMutationState().revision();
+		var oldMembers = original.getProjects(); var targetMembers = destination.getProjects();
+		assertEquals(SharedResourcePoolService.ShareAdmission.STALE_OWNER,
+			service.shareIfCurrent(sharer, target, priorSharerPool, destination, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE));
+		assertEquals(SharedResourcePoolService.ShareAdmission.SOURCE_POOL_IN_USE,
+			service.shareIfCurrent(sharer, target, original, destination, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE));
+		var error = assertThrows(IllegalStateException.class, () -> service.share(sharer, target, SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE));
+		assertEquals(com.microproject.i18n.Messages.getString("SharedResourcePool.sourcePoolInUse"), error.getMessage());
+		assertSame(original, owner.getResourcePool()); assertSame(original, sharer.getResourcePool()); assertSame(destination, target.getResourcePool());
+		assertEquals(oldMembers, original.getProjects()); assertEquals(targetMembers, destination.getProjects());
+		assertEquals(java.util.List.of(resource), original.getResourceList()); assertEquals(java.util.List.of(peer), destination.getResourceList());
+		assertSame(node, owner.getResourceModel().search(resource)); assertSame(assignmentNode, owner.getResourceModel().search(assignment));
+		assertSame(destinationNode, target.getResourceModel().search(peer)); assertSame(resource, assignment.getResource());
+		assertSame(original, ((ResourceImpl)resource).getGlobalResource().getResourcePool());
+		assertEquals(oldRevision, original.getCoordinationRevision()); assertEquals(targetRevision, destination.getCoordinationRevision());
+		assertEquals(ownerRevision, owner.getMutationState().revision()); assertEquals(sharerRevision, sharer.getMutationState().revision());
+		assertEquals(destinationRevision, target.getMutationState().revision());
+		assertFalse(owner.needsSaving()); assertFalse(sharer.needsSaving()); assertFalse(target.needsSaving());
+		assertEquals(SharedResourcePoolService.ShareAdmission.READY,
+			service.shareIfCurrent(sharer, owner, original, original, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE));
+		assertSame(resource, assignment.getResource()); assertSame(node, owner.getResourceModel().search(resource));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(strings = {"source-positive", "target-positive"})
+	void rejectsOnlyAmbiguousPoolIdentityBeforeTransfer(String scenario) {
+		Project sharer = newProject("sharer", "C:/plans/ambiguous-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/ambiguous-owner.pod");
+		ResourcePool source = sharer.getResourcePool(), target = owner.getResourcePool();
+		Resource s1 = source.createScriptedResource(), t1 = target.createScriptedResource();
+		s1.setName("Alex"); t1.setName("Alex");
+		source.setResourceUniqueId(s1, 901L); target.setResourceUniqueId(t1, 901L);
+		if ("target-positive".equals(scenario)) {
+			Resource duplicate = target.createScriptedResource(); duplicate.setName("Different"); target.setResourceUniqueId(duplicate, 901L);
+		} else {
+			Resource duplicate = source.createScriptedResource(); duplicate.setName("Alex");
+			source.setResourceUniqueId(duplicate, 901L);
+		}
+		var sourceRows = source.getResourceList(); var targetRows = target.getResourceList();
+		var sourceNodes = sourceRows.stream().map(sharer.getResourceModel()::search).toList();
+		var targetNodes = targetRows.stream().map(owner.getResourceModel()::search).toList();
+		var service = SharedResourcePoolService.getInstance();
+		long sourceRevision = source.getCoordinationRevision(), targetRevision = target.getCoordinationRevision();
+		assertEquals(SharedResourcePoolService.ShareAdmission.AMBIGUOUS_IDENTITIES,
+			service.shareIfCurrent(sharer, owner, source, target, SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE));
+		var error = assertThrows(IllegalStateException.class, () -> service.share(sharer, owner, SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE));
+		assertEquals(com.microproject.i18n.Messages.getString("SharedResourcePool.ambiguousIdentities"), error.getMessage());
+		assertEquals(sourceRows, source.getResourceList()); assertEquals(targetRows, target.getResourceList());
+		assertEquals(sourceNodes, sourceRows.stream().map(sharer.getResourceModel()::search).toList());
+		assertEquals(targetNodes, targetRows.stream().map(owner.getResourceModel()::search).toList());
+		assertSame(source, sharer.getResourcePool()); assertSame(target, owner.getResourcePool());
+		assertEquals(sourceRevision, source.getCoordinationRevision()); assertEquals(targetRevision, target.getCoordinationRevision());
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.EnumSource(SharedResourcePoolService.ConflictPolicy.class)
+	void preservesRepeatedLegacySourceNamesWithoutMergingOrLeavingStaleRows(SharedResourcePoolService.ConflictPolicy policy) {
+		Project sharer = newProject("sharer", "C:/plans/legacy-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/legacy-owner.pod");
+		ResourcePool source = sharer.getResourcePool(), target = owner.getResourcePool();
+		Resource first = source.createScriptedResource(), second = source.createScriptedResource(), remote = target.createScriptedResource();
+		first.setName("Alex"); second.setName("Alex"); remote.setName("Alex");
+		first.setUniqueId(0L); second.setUniqueId(0L); target.setResourceUniqueId(remote, 801L);
+		var remoteNode = owner.getResourceModel().search(remote);
+		var service = SharedResourcePoolService.getInstance();
+		service.share(sharer, owner, policy);
+		assertEquals(3, target.getResourceList().size());
+		assertSame(remoteNode, owner.getResourceModel().search(remote));
+		assertTrue(owner.getResourceModel().search(first) != null);
+		assertTrue(owner.getResourceModel().search(second) != null);
+		assertTrue(owner.getResourceModel().search(first) != owner.getResourceModel().search(second));
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.EnumSource(SharedResourcePoolService.ConflictPolicy.class)
+	void exactIdClaimIsNotConsumedByDifferentLegacySourceName(SharedResourcePoolService.ConflictPolicy policy) {
+		Project sharer = newProject("sharer", "C:/plans/claim-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/claim-owner.pod");
+		ResourcePool source = sharer.getResourcePool(), target = owner.getResourcePool();
+		Resource legacy = source.createScriptedResource(), exact = source.createScriptedResource(), remote = target.createScriptedResource();
+		legacy.setName("Alex"); legacy.setUniqueId(0L); exact.setName("Robert"); source.setResourceUniqueId(exact, 811L);
+		remote.setName("Alex"); target.setResourceUniqueId(remote, 811L);
+		var service = SharedResourcePoolService.getInstance();
+		service.share(sharer, owner, policy);
+		Resource winner = policy == SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE ? remote : exact;
+		assertEquals(2, target.getResourceList().size());
+		assertTrue(target.getResourceList().stream().anyMatch(resource -> resource == legacy));
+		assertTrue(target.getResourceList().stream().anyMatch(resource -> resource == winner));
+		assertTrue(owner.getResourceModel().search(legacy) != null);
+		assertTrue(owner.getResourceModel().search(winner) != null);
+	}
+
+	@Test
+	void uniqueLegacyNameFallbackRemainsSupported() {
+		Project sharer = newProject("sharer", "C:/plans/unique-legacy-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/unique-legacy-owner.pod");
+		Resource legacy = sharer.getResourcePool().createScriptedResource(), remote = owner.getResourcePool().createScriptedResource();
+		legacy.setName("Unique Alex"); legacy.setUniqueId(0L); remote.setName("Unique Alex"); remote.setUniqueId(912L);
+		SharedResourcePoolService.getInstance().share(sharer, owner, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE);
+		assertEquals(java.util.List.of(remote), owner.getResourcePool().getResourceList());
+		assertTrue(owner.getResourceModel().search(remote) != null);
+		assertTrue(owner.getResourceModel().search(legacy) == null);
+	}
+
+
+	@Test
+	void manualReadOnlyAdmissionRefusesButPersistedResolutionCanLoadReadOnlyBinding() {
+		Project sharer = newProject("sharer", "C:/plans/read-only-sharer.pod");
+		Project owner = newProject("owner", "C:/plans/read-only-owner.pod");
+		ResourcePool source = sharer.getResourcePool(), target = owner.getResourcePool();
+		Resource local = source.createScriptedResource(), remote = target.createScriptedResource();
+		source.setResourceUniqueId(local, 311L); target.setResourceUniqueId(remote, 312L);
+		var localNode = sharer.getResourceModel().search(local); var remoteNode = owner.getResourceModel().search(remote);
+		long sourceRevision = source.getCoordinationRevision(), targetRevision = target.getCoordinationRevision();
+		var service = SharedResourcePoolService.getInstance();
+		owner.setReadOnly(true);
+		assertEquals(SharedResourcePoolService.ShareAdmission.READ_ONLY_OWNER,
+			service.checkShare(sharer, owner, source, target));
+		assertEquals(SharedResourcePoolService.ShareAdmission.READ_ONLY_OWNER,
+			service.shareIfCurrent(sharer, owner, source, target, SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE));
+		assertSame(source, sharer.getResourcePool()); assertSame(target, owner.getResourcePool());
+		assertEquals(java.util.List.of(local), source.getResourceList()); assertEquals(java.util.List.of(remote), target.getResourceList());
+		assertSame(localNode, sharer.getResourceModel().search(local)); assertSame(remoteNode, owner.getResourceModel().search(remote));
+		assertEquals(sourceRevision, source.getCoordinationRevision()); assertEquals(targetRevision, target.getCoordinationRevision());
+		sharer.setSharedResourcePoolFile(owner.getFileName()); sharer.setSharedResourcePoolProjectId(owner.getUniqueId());
+		assertTrue(service.resolve(sharer, java.util.List.of(sharer, owner)), "Opening a persisted binding is not a manual edit");
+		assertSame(target, sharer.getResourcePool());
+		assertEquals(2, target.getResourceList().size()); assertTrue(owner.isReadOnly());
+	}
+
+
 	private static Project newProject(String name, String fileName) {
 		DataFactoryUndoController undo = new DataFactoryUndoController();
 		Project project = Project.createProject(ResourcePool.createRourcePool(name, undo), undo);

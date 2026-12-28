@@ -318,6 +318,25 @@ public class ReferenceNodeModelCache implements ObjectEvent.Listener, HierarchyL
 		buildCache();
 	}
 	
+	/** Rebind an existing resource projection to the committed pool without losing its view subscriptions. */
+	public void rebindResourcePool(com.microproject.model.resource.ResourcePool pool, NodeModel resourceModel) {
+		if (closed || document == pool && model == resourceModel) return;
+		if (!(document instanceof com.microproject.model.resource.ResourcePool) || pool == null || resourceModel == null)
+			throw new IllegalArgumentException("Expected a live resource pool and its model");
+		removeListeners();
+		bindingGeneration++;
+		lastExamined = null;
+		lastInstalledRevision = -1L;
+		document = pool;
+		model = resourceModel;
+		model.getHierarchy().addHierarchyListener(this);
+		pool.addObjectListener(this);
+		// Do not clear the old visible rows: the cache diff must notify their removal
+		// as well as the new rows' insertion, even when the new pool is empty.
+		model.getHierarchy().checkEndVoidNodes(NodeModel.SILENT);
+		update();
+	}
+
 	private void buildCache(){
 		nodeCache.clear();
 		edgeCache.clear();

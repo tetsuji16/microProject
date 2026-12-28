@@ -25,6 +25,10 @@ package com.microproject.model.resource;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.Collections;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -36,6 +40,10 @@ import com.microproject.document.ObjectEventManager;
 import com.microproject.document.ObjectSelectionEventManager;
 import com.microproject.node.Node;
 import com.microproject.node.NodeList;
+import com.microproject.node.NodeFactory;
+import com.microproject.node.hierarchy.NodeHierarchy;
+import com.microproject.model.assignment.Assignment;
+import com.microproject.transaction.ModelMemento;
 import com.microproject.node.OutlineCollection;
 import com.microproject.node.OutlineCollectionImpl;
 import com.microproject.node.model.AssignmentNodeModel;
@@ -271,10 +279,87 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 			value -> coordinationRevision = value);
 	}
 
+	/**
+	 * Transfers the projection of the resources already moved in the authoritative list.
+	 * The caller owns both pools and the rollback snapshot. Existing destination nodes keep
+	 * their position; a replaced resource gets a new node, not an old history identity.
+	 */
+	void transferSharedResourceOutlines(ResourcePool source, Map<Resource, Resource> replacements) {
+		Set<Resource> members = Collections.newSetFromMap(new IdentityHashMap<>());
+		members.addAll(resourceList);
+		for (int i = 0; i < Settings.numHierarchies(); i++) {
+			NodeModel from = source.getResourceOutline(i), to = getResourceOutline(i);
+			List<Node> oldSource = resourceNodes(from), oldDest = resourceNodes(to);
+			for (Node node : oldDest) {
+				Resource resource = (Resource) node.getImpl();
+				Resource winner = replacements.get(resource);
+				if (winner == null || winner == resource || members.contains(resource)) continue;
+				Node parent = (Node) node.getParent();
+				if (parent == null) continue;
+				Node replacement = NodeFactory.getInstance().createNode(winner);
+				to.add(parent, replacement, parent.getIndex(node), NodeModel.SILENT);
+				for (Node child : childSnapshot(to, node))
+					to.getHierarchy().move(child, replacement, NodeModel.SILENT);
+				to.remove(node, NodeModel.SILENT, false);
+			}
+			for (Node node : oldSource) {
+				Resource sourceResource = (Resource) node.getImpl();
+				Resource winner = replacements.getOrDefault(sourceResource, sourceResource);
+				if (!members.contains(winner) || to.search(winner) != null) continue;
+				Node parent = null;
+				if (node.getParent() instanceof Node oldParent && oldParent.getImpl() instanceof Resource parentResource)
+					parent = to.search(replacements.getOrDefault(parentResource, parentResource));
+				to.add(parent, NodeFactory.getInstance().createNode(winner), NodeModel.SILENT);
+			}
+			// Some importers register list entries before adding an outline row.
+			for (Resource resource : resourceList)
+				if (to.search(resource) == null) to.add(NodeFactory.getInstance().createNode(resource), NodeModel.SILENT);
+			// Source is emptied by the completed list transfer. Descendant resources are
+			// carried by their original relative parent above before removing source branches.
+			for (Node node : oldSource)
+				if (from.search(node.getImpl()) == node && node.getParent() != null
+						&& !source.containsResourceIdentity((Resource) node.getImpl()))
+					from.remove(node, NodeModel.SILENT, false);
+			for (Node node : resourceNodes(to)) {
+				Resource resource = (Resource) node.getImpl();
+				Set<Assignment> expected = Collections.newSetFromMap(new IdentityHashMap<>());
+				for (Object value : resource.getAssignments())
+					if (value instanceof Assignment assignment && !assignment.isDefault()) expected.add(assignment);
+				for (Node child : childSnapshot(to, node))
+					if (child.getImpl() instanceof Assignment assignment && !expected.remove(assignment))
+						to.remove(child, NodeModel.SILENT, false);
+				int position = 0;
+				for (Object value : resource.getAssignments())
+					if (value instanceof Assignment assignment && expected.remove(assignment))
+						to.add(node, NodeFactory.getInstance().createNode(assignment), position++, NodeModel.SILENT);
+			}
+		}
+	}
+
+	private static List<Node> childSnapshot(NodeModel model, Node node) {
+		var children = model.getHierarchy().getChildren(node);
+		return children == null ? List.of() : List.copyOf(children);
+	}
+
+	private static List<Node> resourceNodes(NodeModel model) {
+		List<Node> result = new ArrayList<>();
+		model.iterator().forEachRemaining(node -> { if (node.getImpl() instanceof Resource) result.add(node); });
+		return result;
+	}
+
+	/** Publish only after both owners and their projections have committed. */
+	void publishResourceOutlineChange() {
+		for (NodeModel model : ((OutlineCollectionImpl) resourceOutlines).getOutlines())
+			if (model != null) model.getHierarchy().fireUpdate();
+	}
+
 	/** Captures the identity-preserving mutable state needed by a shared-pool transaction. */
 	public PoolState captureSharedPoolState() {
 		return ProjectMutationState.coordinated(() -> new PoolState(List.copyOf(resourceList), List.copyOf(projects),
-			resourceIdCounter, coordinationRevision));
+			resourceIdCounter, coordinationRevision,
+			ModelMemento.capture(java.util.Arrays.asList(((OutlineCollectionImpl) resourceOutlines).getOutlines()), value ->
+				value instanceof NodeModel || value instanceof NodeHierarchy || value instanceof Node
+				|| value instanceof java.util.Collection<?> || value instanceof java.util.Map<?, ?> || value.getClass().isArray())));
 	}
 
 	/** Restores a previously captured shared-pool state without publishing intermediate revisions. */
@@ -282,6 +367,7 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 		ProjectMutationState.coordinated(() -> {
 			resourceList.clear(); resourceList.addAll(state.resources());
 			projects.clear(); projects.addAll(state.projects());
+			state.outlineState().restore();
 			resourceIdCounter = state.resourceIdCounter();
 			coordinationRevision = state.coordinationRevision();
 			idMap = null;
@@ -291,7 +377,7 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 	}
 
 	public record PoolState(List<Resource> resources, List<Project> projects, long resourceIdCounter,
-		long coordinationRevision) { }
+		long coordinationRevision, ModelMemento outlineState) { }
 	private boolean containsResourceIdentity(Resource expected) {
 		for (Resource resource : resourceList)
 			if (resource == expected) return true;

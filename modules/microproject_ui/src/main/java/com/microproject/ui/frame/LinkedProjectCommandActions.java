@@ -14,6 +14,7 @@ import javax.swing.JOptionPane;
 
 import com.microproject.i18n.Messages;
 import com.microproject.model.resource.SharedResourcePoolService;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.Project;
 import com.microproject.model.task.SubProj;
 import com.microproject.ui.menu.MenuActionsMap;
@@ -89,6 +90,7 @@ final class LinkedProjectCommandActions {
 				JOptionPane.PLAIN_MESSAGE, null, choices.toArray(), choices.get(0));
 			if (selected == null) return;
 			Project poolProject = selected.project();
+			ResourcePool sourcePool = sharer.getResourcePool(), targetPool = poolProject.getResourcePool();
 			if (sharer.isDirty() || poolProject.isDirty()) {
 				Alert.warn(Messages.getString("SharedResourcePool.saveBeforeUse"));
 				return;
@@ -98,11 +100,24 @@ final class LinkedProjectCommandActions {
 				new String[] { Messages.getString("SharedResourcePool.poolPrecedence"), Messages.getString("SharedResourcePool.sharerPrecedence") },
 				Messages.getString("SharedResourcePool.poolPrecedence"));
 			if (policy == null || GraphicManager.refuseExternalAttachment(sharer)) return;
+			PoolChangeAdmission admission = preparePoolChange(manager, sharer, poolProject, sourcePool, targetPool);
+			if (admission == PoolChangeAdmission.SAVE_REQUIRED) Alert.warn(Messages.getString("SharedResourcePool.saveBeforeUse"));
+			if (admission == PoolChangeAdmission.SOURCE_POOL_IN_USE) Alert.warn(Messages.getString("SharedResourcePool.sourcePoolInUse"));
+			if (admission == PoolChangeAdmission.AMBIGUOUS_IDENTITIES) Alert.warn(Messages.getString("SharedResourcePool.ambiguousIdentities"));
+			if (admission == PoolChangeAdmission.READ_ONLY_OWNER) Alert.warn(Messages.getString("SharedResourcePool.readOnlyOwner"));
+			if (admission != PoolChangeAdmission.READY) return;
 			SharedResourcePoolService.ConflictPolicy conflictPolicy = Messages.getString("SharedResourcePool.sharerPrecedence").equals(policy)
 				? SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE : SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE;
-			SharedResourcePoolService.getInstance().share(sharer, poolProject, conflictPolicy);
-			sharer.setDirty(true);
-			manager.getCurrentFrame().repaint();
+			var result = SharedResourcePoolService.getInstance().shareIfCurrent(sharer, poolProject, sourcePool, targetPool, conflictPolicy);
+			if (result == SharedResourcePoolService.ShareAdmission.SOURCE_POOL_IN_USE)
+				Alert.warn(Messages.getString("SharedResourcePool.sourcePoolInUse"));
+			if (result == SharedResourcePoolService.ShareAdmission.AMBIGUOUS_IDENTITIES)
+				Alert.warn(Messages.getString("SharedResourcePool.ambiguousIdentities"));
+			if (result == SharedResourcePoolService.ShareAdmission.READ_ONLY_OWNER)
+				Alert.warn(Messages.getString("SharedResourcePool.readOnlyOwner"));
+			if (result == SharedResourcePoolService.ShareAdmission.SAVE_REQUIRED)
+				Alert.warn(Messages.getString("SharedResourcePool.saveBeforeUse"));
+			if (result == SharedResourcePoolService.ShareAdmission.READY) sharer.setDirty(true);
 		}
 	}
 
@@ -141,14 +156,86 @@ final class LinkedProjectCommandActions {
 				Alert.warn(Messages.getString("SharedResourcePool.poolNotOpen"));
 				return;
 			}
-			if (sharer.isDirty() || poolProject.isDirty()) {
-				Alert.warn(Messages.getString("SharedResourcePool.saveBeforeRefresh"));
-				return;
-			}
-			SharedResourcePoolService.getInstance().share(sharer, poolProject, sharer.isResourcePoolTakesPrecedence()
+			ResourcePool sourcePool = sharer.getResourcePool(), targetPool = poolProject.getResourcePool();
+			PoolChangeAdmission admission = preparePoolChange(manager, sharer, poolProject, sourcePool, targetPool);
+			if (admission == PoolChangeAdmission.SAVE_REQUIRED) Alert.warn(Messages.getString("SharedResourcePool.saveBeforeRefresh"));
+			if (admission == PoolChangeAdmission.SOURCE_POOL_IN_USE) Alert.warn(Messages.getString("SharedResourcePool.sourcePoolInUse"));
+			if (admission == PoolChangeAdmission.AMBIGUOUS_IDENTITIES) Alert.warn(Messages.getString("SharedResourcePool.ambiguousIdentities"));
+			if (admission == PoolChangeAdmission.READ_ONLY_OWNER) Alert.warn(Messages.getString("SharedResourcePool.readOnlyOwner"));
+			if (admission != PoolChangeAdmission.READY) return;
+			var result = SharedResourcePoolService.getInstance().shareIfCurrent(sharer, poolProject, sourcePool, targetPool,
+				sharer.isResourcePoolTakesPrecedence()
 				? SharedResourcePoolService.ConflictPolicy.POOL_TAKES_PRECEDENCE : SharedResourcePoolService.ConflictPolicy.SHARER_TAKES_PRECEDENCE);
-			manager.getCurrentFrame().repaint();
+			if (result == SharedResourcePoolService.ShareAdmission.SOURCE_POOL_IN_USE)
+				Alert.warn(Messages.getString("SharedResourcePool.sourcePoolInUse"));
+			if (result == SharedResourcePoolService.ShareAdmission.AMBIGUOUS_IDENTITIES)
+				Alert.warn(Messages.getString("SharedResourcePool.ambiguousIdentities"));
+			if (result == SharedResourcePoolService.ShareAdmission.READ_ONLY_OWNER)
+				Alert.warn(Messages.getString("SharedResourcePool.readOnlyOwner"));
+			if (result == SharedResourcePoolService.ShareAdmission.SAVE_REQUIRED)
+				Alert.warn(Messages.getString("SharedResourcePool.saveBeforeRefresh"));
 		}
+	}
+
+	enum PoolChangeAdmission { READY, REFUSED, SAVE_REQUIRED, SOURCE_POOL_IN_USE, AMBIGUOUS_IDENTITIES, READ_ONLY_OWNER }
+
+	/**
+	 * A pool binding moves resources under live editors. Settle the exact affected owners
+	 * before the model replaces their rows, and repeat the saved-document check afterwards.
+	 */
+	static PoolChangeAdmission preparePoolChange(GraphicManager manager, Project sharer, Project poolProject,
+			ResourcePool sourcePool, ResourcePool targetPool) {
+		DocumentFrame origin = manager.getFrameForProject(sharer);
+		DocumentFrame target = manager.getFrameForProject(poolProject);
+		if (origin == null || target == null || manager.getCurrentFrame() != origin
+				|| sharer.getResourcePool() != sourcePool || poolProject.getResourcePool() != targetPool)
+			return PoolChangeAdmission.REFUSED;
+		var poolAdmission = SharedResourcePoolService.getInstance().checkShare(sharer, poolProject, sourcePool, targetPool);
+		if (poolAdmission == SharedResourcePoolService.ShareAdmission.SOURCE_POOL_IN_USE)
+			return PoolChangeAdmission.SOURCE_POOL_IN_USE;
+		if (poolAdmission == SharedResourcePoolService.ShareAdmission.AMBIGUOUS_IDENTITIES)
+			return PoolChangeAdmission.AMBIGUOUS_IDENTITIES;
+		if (poolAdmission == SharedResourcePoolService.ShareAdmission.READ_ONLY_OWNER)
+			return PoolChangeAdmission.READ_ONLY_OWNER;
+		if (poolAdmission != SharedResourcePoolService.ShareAdmission.READY) return PoolChangeAdmission.REFUSED;
+		var affected = affectedPoolFrames(manager, sourcePool, targetPool);
+		for (var entry : affected.entrySet()) {
+			DocumentFrame frame = entry.getKey();
+			if (frame.getProject() != entry.getValue() || !frame.finishInformationEdit()
+					|| frame.getProject() != entry.getValue() || !frame.commitOpenCellEntries())
+				return PoolChangeAdmission.REFUSED;
+		}
+		if (manager.getCurrentFrame() != origin || origin.getProject() != sharer || target.getProject() != poolProject
+				|| manager.getFrameForProject(sharer) != origin || manager.getFrameForProject(poolProject) != target
+				|| sharer.getResourcePool() != sourcePool || poolProject.getResourcePool() != targetPool
+				|| !manager.isDocumentWritable() || GraphicManager.refuseExternalAttachment(sharer))
+			return PoolChangeAdmission.REFUSED;
+		var currentFrames = affectedPoolFrames(manager, sourcePool, targetPool);
+		if (currentFrames.size() != affected.size()) return PoolChangeAdmission.REFUSED;
+		for (var entry : affected.entrySet()) {
+			Project owner = entry.getValue();
+			if (currentFrames.get(entry.getKey()) != owner) return PoolChangeAdmission.REFUSED;
+			if (entry.getKey().getProject() != owner
+					|| owner.getResourcePool() != sourcePool && owner.getResourcePool() != targetPool)
+				return PoolChangeAdmission.REFUSED;
+			if (owner.isDirty() || owner.needsSaving()) return PoolChangeAdmission.SAVE_REQUIRED;
+		}
+		return PoolChangeAdmission.READY;
+	}
+
+	private static java.util.IdentityHashMap<DocumentFrame, Project> affectedPoolFrames(GraphicManager manager,
+			ResourcePool sourcePool, ResourcePool targetPool) {
+		var candidates = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<GraphicManager, Boolean>());
+		candidates.add(manager);
+		candidates.addAll(GraphicManager.getGraphicManagers());
+		var affected = new java.util.IdentityHashMap<DocumentFrame, Project>();
+		for (GraphicManager candidate : candidates)
+			for (DocumentFrame frame : candidate.getOpenDocumentFrames()) {
+				Project owner = frame.getProject();
+				if (owner != null && (owner.getResourcePool() == sourcePool || owner.getResourcePool() == targetPool))
+					affected.put(frame, owner);
+			}
+		return affected;
 	}
 
 	/** Refreshes all links in the active master without changing the active document. */

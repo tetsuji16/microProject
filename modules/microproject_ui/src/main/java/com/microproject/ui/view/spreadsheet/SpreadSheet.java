@@ -2194,6 +2194,15 @@ public class SpreadSheet extends CommonSpreadSheet implements Cloneable {
 
 	@Override
 	public void graphicNodesCompositeEvent(CompositeCacheEvent event) {
+		if (registeredLayoutModel != null && getCache() != null
+				&& registeredLayoutModel != getCache().getModel()) {
+			// A replaced owner may have an unrelated row at the same coordinates.
+			// Never reopen an old editor on that row; direct user sharing settles
+			// entries before the model command, and a remote replacement retires them.
+			if (isEditing()) getCellEditor().cancelCellEditing();
+			unregisterLayoutTarget();
+			registerLayoutTarget();
+		}
 		var capture = activeDependencyCellEdit;
 		int row = getEditingRow(), column = getEditingColumn();
 		super.graphicNodesCompositeEvent(event);

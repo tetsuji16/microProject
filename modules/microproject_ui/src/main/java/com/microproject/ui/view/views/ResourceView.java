@@ -85,9 +85,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 	}
 	public static final String spreadsheetCategory=resourceSpreadsheetCategory;
 	protected SpreadSheet spreadSheet;
-	protected NodeModel model;
 	protected NodeModelCache cache;
-	Document document;
 	FieldContext fieldContext;
 	CellStyle cellStyle;
 	boolean readOnly;
@@ -108,8 +106,6 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public ResourceView(ReferenceNodeModelCache cache,NodeModel model, Document document, boolean readOnly, boolean master) {
 		super();
 		HelpUtil.addDocHelp(this,"Resource_View");
-		this.model = model;
-		this.document =document;
 		this.cache=NodeModelCacheFactory.getInstance().createFilteredCache(cache,getViewName(),null);
 		fieldContext = new FieldContext();
 		fieldContext.setLeftAssociation(false);
@@ -125,9 +121,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 	public void cleanUp() {
 		SpreadsheetViewSupport.cleanup(spreadSheet);
 		spreadSheet = null;
-		model = null;
 		cache = null;
-		document = null;
 		fieldContext = null;
 		cellStyle = null;
 	}
@@ -178,7 +172,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 		spreadSheet.setSpreadSheetCategory(spreadsheetCategory); // for columns - must do first
 		
 		com.microproject.view.configuration.SpreadSheetFieldArray fields = SpreadsheetViewSupport.getResourceFields();
-		if (((ResourcePool)document).isMaster()){
+		if (((ResourcePool)cache.getModel().getDataFactory()).isMaster()){
 			fields=fields.clone();
 			fields.removeField("Field.userRole"); //$NON-NLS-1$
 		}
@@ -307,7 +301,7 @@ public class ResourceView extends JScrollPane implements BaseView {
 	}
 
 	public UndoController getUndoController() {
-		return ((ResourcePool)document).getUndoController();
+		return cache == null ? null : ((ResourcePool) cache.getModel().getDataFactory()).getUndoController();
 	}
 
 	public void zoomIn() {
