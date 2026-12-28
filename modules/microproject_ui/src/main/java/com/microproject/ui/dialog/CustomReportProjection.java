@@ -15,7 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.microproject.configuration.Configuration;
-import com.microproject.configuration.Dictionary;
 import com.microproject.field.Field;
 import com.microproject.i18n.Messages;
 import com.microproject.model.assignment.Assignment;
@@ -101,8 +100,8 @@ public final class CustomReportProjection {
 	}
 
 	static List<Field> earnedValueCostFields() {
-		var preset = Dictionary.get("taskSpreadsheet", Messages.getString(EARNED_VALUE_COST_PRESET));
-		return preset instanceof SpreadSheetFieldArray fields ? List.copyOf(fields) : List.of();
+		var preset = SpreadSheetFieldArray.getConfiguredFromId("taskSpreadsheet", EARNED_VALUE_COST_PRESET);
+		return preset == null ? List.of() : List.copyOf(preset);
 	}
 
 	static List<Task> matchingTasks(Project project, Filter selected, boolean includeSummary, String text,

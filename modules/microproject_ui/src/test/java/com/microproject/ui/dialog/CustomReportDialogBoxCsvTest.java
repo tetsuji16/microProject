@@ -62,6 +62,27 @@ class CustomReportDialogBoxCsvTest {
 	}
 
 	@Test
+	void earnedValueStarterKeepsConfiguredFieldIdsAcrossBothLanguageDirections() {
+		var prior = java.util.Locale.getDefault();
+		try {
+			java.util.List<String> expected = null;
+			for (var language : java.util.List.of(java.util.Locale.ENGLISH, java.util.Locale.JAPANESE, java.util.Locale.ENGLISH)) {
+				java.util.Locale.setDefault(language);
+				com.microproject.i18n.Messages.reset();
+				var fields = CustomReportDialogBox.earnedValueCostFields();
+				var ids = fields.stream().map(Field::getId).toList();
+				assertTrue(ids.containsAll(List.of("Field.name", "Field.bcws", "Field.bcwp", "Field.cv", "Field.bac", "Field.eac")));
+				assertTrue(CustomReportDialogBox.reportFields().containsAll(fields));
+				if (expected == null) expected = ids;
+				else assertEquals(expected, ids, "switching display language must not replace the configured columns");
+			}
+		} finally {
+			java.util.Locale.setDefault(prior);
+			com.microproject.i18n.Messages.reset();
+		}
+	}
+
+	@Test
 	void earnedValueFieldsAreAvailableAsOptionalReportColumns() {
 		List<String> availableIds = CustomReportDialogBox.reportFields().stream().map(Field::getId).toList();
 		assertTrue(availableIds.containsAll(List.of("Field.bcws", "Field.bcwp", "Field.acwp", "Field.cv",

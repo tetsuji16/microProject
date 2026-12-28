@@ -99,6 +99,7 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 	private final UiServices.FileChooserProvider previousChooser = UiServices.getFileChooserProvider();
 	private final ProjectFactory previousFactory = ProjectFactory.getInstance();
 	private Field factoryField;
+	private ProjectFactory fixtureFactory;
 	private final AtomicReference<Path> saveTarget = new AtomicReference<>();
 	private final Alerts alerts = new Alerts();
 	private MainRibbonFrame window;
@@ -110,16 +111,34 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 		// factory; do not include any models installed by a separate GUI test.
 		factoryField = ProjectFactory.class.getDeclaredField("projectFactory");
 		factoryField.setAccessible(true);
-		factoryField.set(null, ProjectFactory.createInstance());
+		fixtureFactory = ProjectFactory.createInstance();
+		factoryField.set(null, fixtureFactory);
 	}
 
 	@AfterEach
 	void cleanUp() throws Exception {
-		if (window != null) SwingUtilities.invokeAndWait(() -> {
-			for (Window open : Window.getWindows()) if (open instanceof PreferencesDialogBox) open.dispose();
-			if (window.getGraphicManager() != null) window.getGraphicManager().cleanUp();
-			window.dispose();
-		});
+		LocaleFixtureCollaborationCleanup collaboration = new LocaleFixtureCollaborationCleanup();
+		assertAll("locale fixture cleanup",
+			() -> SwingUtilities.invokeAndWait(() -> {
+				// Workspace rebuild carries the same model/session to the new window.
+				// Capture exact fixture-owned sessions before destroying its frames.
+				if (fixtureFactory != null) fixtureFactory.getPortfolio().forProjects(collaboration::capture);
+				if (window != null) {
+					GraphicManager manager = window.getGraphicManager();
+					if (manager != null && manager.getProjectFactory() == fixtureFactory)
+						manager.getOpenDocumentFrames().forEach(frame -> collaboration.capture(frame.getProject()));
+					for (Window open : Window.getWindows()) if (open instanceof PreferencesDialogBox) open.dispose();
+					if (manager != null) manager.cleanUp();
+					window.dispose();
+				}
+			}),
+			// A frame disposal is not a document close. Stop and join only those
+			// sessions before JUnit removes the temporary files, off the EDT.
+			collaboration::stopAndAwait,
+			this::restoreFixtureState);
+	}
+
+	private void restoreFixtureState() throws Exception {
 		SessionFactory.getInstance().setJobQueue(previousQueue);
 		UiServices.setFileChooserProvider(previousChooser);
 		Alert.setPresenter(new SwingAlertPresenter());
@@ -1021,6 +1040,95 @@ class MpoLocaleRebuildGuiAcceptanceTest {
 			Locale.getDefault(Locale.Category.DISPLAY), Messages.getString("Text.Language"),
 			EditOption.getInstance().getShortDateFormat().format(example), dateTime, NumberFormat.getInstance().format(1234.5),
 			Money.getPreferredCurrencyCode(), TimeZone.getDefault().getID());
+	}
+
+	/** Issue #3550: the tables keep their exact columns over a language change in both directions. */
+	@Test
+	void tablesKeepTheirColumnsFromEnglishWithGanttVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("en_US", false, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromEnglishWithResourceSheetVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("en_US", true, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromJapaneseWithGanttVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("ja_JP", false, folder);
+	}
+
+	@Test
+	void tablesKeepTheirColumnsFromJapaneseWithResourceSheetVisible(@TempDir Path folder) throws Exception {
+		assertTablesKeepTheirColumnsOverALanguageChange("ja_JP", true, folder);
+	}
+
+	private void assertTablesKeepTheirColumnsOverALanguageChange(String firstLocale, boolean resourceSheetShown, Path folder) throws Exception {
+		Path first = folder.resolve("first.mpo");
+		Path second = folder.resolve("second.mpo");
+		write(newProject("First", 893500L), first);
+		write(newProject("Second", 893600L), second);
+		startDesktop(firstLocale);
+		openFiles(first);
+		var cold = columnIds(first);
+		assertTrue(cold.stream().allMatch(columns -> columns.size() > 1), cold::toString);
+		if (resourceSheetShown)
+			SwingUtilities.invokeAndWait(() -> window.getGraphicManager().findFrameForProjectFile(first.toString())
+				.activateView(MenuActionConstants.ACTION_RESOURCES));
+
+		Robot robot = new GuiRobot();
+		robot.setAutoDelay(50);
+		if ("ja".equals(desktopStartLocale.getLanguage()))
+			changeLanguage(robot, "en", "United States", "en_US", first);
+		else
+			changeLanguage(robot, "ja", "Japan", "ja_JP", first);
+		if (resourceSheetShown) onEdt(() -> {
+			var frame = window.getGraphicManager().findFrameForProjectFile(first.toString());
+			assertTrue(frame.getActiveTopView() instanceof com.microproject.ui.view.views.ResourceView);
+			assertEquals(cold.get(1), displayedColumnIds(frame), "resource sheet restored before any view switch");
+			return null;
+		});
+		assertEquals(cold, columnIds(first), "the file that was open during the change");
+		openFiles(second);
+		assertEquals(cold, columnIds(second), "a file opened after the change");
+		Project secondProject = loaded(second);
+		TaskInformationDialog information = openInformation(TaskInformationDialog.class,
+			() -> window.getGraphicManager().doInformationDialog(firstTask(secondProject), false));
+		String localizedName = com.microproject.ui.util.FlatUiSupport.fieldLabel(Messages.getString("Field.name"));
+		assertTrue(onEdt(() -> descendants(information).stream().filter(javax.swing.JLabel.class::isInstance)
+			.map(javax.swing.JLabel.class::cast).anyMatch(label -> label.isShowing() && localizedName.equals(label.getText()))),
+			"task information must render its current-language name label");
+		robot.keyPress(KeyEvent.VK_ESCAPE);
+		robot.keyRelease(KeyEvent.VK_ESCAPE);
+		TestAwait.awaitTrue(() -> onEdt(() -> !information.isShowing()), Duration.ofSeconds(10), "close task information");
+		Project prior = onEdt(GraphicManager::getProject);
+		assertTrue(onEdt(() -> window.getGraphicManager().doNewProjectNoDialog(null)));
+		TestAwait.awaitTrue(() -> onEdt(() -> GraphicManager.getProject() != null && GraphicManager.getProject() != prior
+			&& !window.getGraphicManager().getJobQueue().hasExecutingJobs()), Duration.ofSeconds(25), "new document after language change");
+		assertEquals(cold, onEdt(() -> columnIds(window.getGraphicManager().getCurrentFrame())), "new document after the change");
+		assertEquals(List.of(), alerts.errors);
+	}
+
+	private List<List<String>> columnIds(Path file) throws Exception {
+		return onEdt(() -> columnIds(window.getGraphicManager().findFrameForProjectFile(file.toString())));
+	}
+
+	private static List<List<String>> columnIds(DocumentFrame frame) {
+		frame.activateGanttView();
+		var tasks = displayedColumnIds(frame);
+		frame.activateView(MenuActionConstants.ACTION_RESOURCES);
+		var resources = displayedColumnIds(frame);
+		frame.activateGanttView();
+		return List.of(tasks, resources);
+	}
+
+	private static List<String> displayedColumnIds(DocumentFrame frame) {
+		var sheet = frame.getTopSpreadSheet();
+		var columns = (com.microproject.ui.view.spreadsheet.SpreadSheetColumnModel) sheet.getColumnModel();
+		List<String> ids = new ArrayList<>();
+		for (int column = 0; column < sheet.getColumnCount(); column++)
+			ids.add(columns.getFieldInViewColumn(column).getId());
+		return List.copyOf(ids);
 	}
 
 	private void startDesktop() throws Exception {

@@ -49,15 +49,21 @@ import com.microproject.model.task.Project;
 import com.microproject.undo.DataFactoryUndoController;
 
 class SpreadSheetUtilsTest {
+	private static void assertSameFields(java.util.List<Field> expected, java.util.List<Field> actual) {
+		assertEquals(expected.size(), actual.size());
+		for (int i = 0; i < expected.size(); i++)
+			assertSame(expected.get(i), actual.get(i), "field at " + i);
+	}
+
 	@Test
 	void usageSpreadsheetCategoriesExposeCombinedFieldLists() {
 		FieldDictionary dictionary = FieldDictionary.getInstance();
 
-		assertSame(dictionary.getTaskAndAssignmentFields(),
+		assertSameFields(dictionary.getTaskAndAssignmentFields(),
 			SpreadSheetUtils.getFieldsForCategory(SpreadSheetCategories.taskAssignmentSpreadsheetCategory));
-		assertSame(dictionary.getResourceAndAssignmentFields(),
+		assertSameFields(dictionary.getResourceAndAssignmentFields(),
 			SpreadSheetUtils.getFieldsForCategory(SpreadSheetCategories.resourceAssignmentSpreadsheetCategory));
-		assertSame(dictionary.getAssignmentFields(),
+		assertSameFields(dictionary.getAssignmentFields(),
 			SpreadSheetUtils.getFieldsForCategory(SpreadSheetCategories.timesheetSpreadsheetCategory));
 	}
 
@@ -76,7 +82,7 @@ class SpreadSheetUtilsTest {
 				"Spreadsheet.Assignment.taskUsage", false, new String[] { "Delete" });
 
 			assertEquals(SpreadSheetCategories.taskAssignmentSpreadsheetCategory, sheet.getSpreadSheetCategory());
-			assertSame(FieldDictionary.getInstance().getTaskAndAssignmentFields(), sheet.getAvailableFields());
+			assertSameFields(FieldDictionary.getInstance().getTaskAndAssignmentFields(), sheet.getAvailableFields());
 			assertEquals("Delete", sheet.getActionList()[0]);
 			sheet.cleanUp();
 		});

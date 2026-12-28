@@ -29,7 +29,6 @@ import java.awt.Frame;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.TreeSet;
@@ -43,6 +42,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 
+import com.microproject.configuration.FieldDictionary;
 import com.microproject.field.Field;
 import com.microproject.node.Node;
 import com.microproject.node.model.NodeModel;
@@ -161,7 +161,7 @@ public final class AutoFilterDialog extends AbstractDialog {
 		List<Field> fields = new ArrayList<>(available == null ? 0 : available.size());
 		if (available != null)
 			fields.addAll(available);
-		Collections.sort(fields);
+		fields.sort(FieldDictionary.displayOrder());
 		return fields;
 	}
 
