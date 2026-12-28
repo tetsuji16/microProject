@@ -263,9 +263,9 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Physical menu gestures need a desktop.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		show(host, 1200, false);
-		javax.swing.JTextField outside = new javax.swing.JTextField();
+		javax.swing.JTextField outside = onEdt(javax.swing.JTextField::new);
 		SwingUtilities.invokeAndWait(() -> {
 			frame.add(outside, BorderLayout.SOUTH);
 			frame.validate();
@@ -382,7 +382,7 @@ class RibbonTabGuiAcceptanceTest {
 	void rightClickTabCollapsesAndRestoresRibbonCommands() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		show(host, 1200, false);
 		AbstractButton taskTab = findButton(host,
@@ -421,9 +421,9 @@ class RibbonTabGuiAcceptanceTest {
 	void mouseClickSelectsEveryRibbonTabExactlyOnceAndKeepsTheCommandSurfaceVisible() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask"));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask", "NetworkFormatRibbonTask", "CalendarFormatRibbonTask", "TimelineFormatRibbonTask", "TeamPlannerFormatRibbonTask")));
 		show(host);
 		List<AbstractButton> tabs = new ArrayList<>();
 		for (String tabId : MenuDefinitionSupport.ribbonTaskIds()) {
@@ -488,16 +488,14 @@ class RibbonTabGuiAcceptanceTest {
 			"the command sweep must register its own recent project");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		MainRibbonFrame applicationFrame = new MainRibbonFrame("Ribbon command GUI acceptance", "");
-		MicroProjectShell.installRibbonShell(applicationFrame, manager, null);
-		frame = applicationFrame;
+		MainRibbonFrame applicationFrame = installShellOnEdt("Ribbon command GUI acceptance", "", manager);
 		JPanel host = applicationFrame.getRibbonPanel();
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		previousShellDisplayMode = ribbon.getRibbonDisplayMode();
-		ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW);
+		SwingUtilities.invokeAndWait(() -> ribbon.setRibbonDisplayMode(RibbonDisplayMode.ALWAYS_SHOW));
 		assertTrue(ribbon.isCommandSurfaceVisible(),
 			"the production shell fixture must expose command bands for direct physical routing");
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		// Use the production Office shell so File commands are exercised in their
 		// Backstage host, while document commands remain attached to the ribbon.
 		// Use the current desktop work area without changing its resolution. Commands
@@ -721,7 +719,7 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeTrue(uiScale() > 1.0d,
 			"This visual-matrix case is the high-DPI counterpart of the 100% command sweep.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		// Keep the window within a normal desktop at 125/150%; commands that do
 		// not fit are intentionally represented by the responsive popup route.
@@ -752,7 +750,7 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(),
 			"A desktop session is required for contextual route coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host
 			.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
 		show(host, 1200, false);
@@ -813,9 +811,9 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(OVERFLOWING_TABS));
 		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -973,7 +971,7 @@ class RibbonTabGuiAcceptanceTest {
 	@Test
 	void collapsedGroupOpensWhenALateResizeRebuildsItsButton() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
-		JPanel host = MenuManager.getInstance(new RecordingActionMap()).createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> MenuManager.getInstance(new RecordingActionMap()).createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		show(host, MINIMUM_WIDTH + 20, true);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(35);
@@ -1005,9 +1003,9 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		show(host, 1920, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1111,9 +1109,7 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for GUI coverage.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		MainRibbonFrame mainFrame = new MainRibbonFrame("Ribbon startup", null);
-		frame = mainFrame;
-		MicroProjectShell.installRibbonShell(mainFrame, manager, null);
+		MainRibbonFrame mainFrame = installShellOnEdt("Ribbon startup", null, manager);
 		JPanel host = mainFrame.getRibbonPanel();
 		SwingUtilities.invokeAndWait(() -> {
 			frame.setSize(1100, 700);
@@ -1262,9 +1258,7 @@ class RibbonTabGuiAcceptanceTest {
 		ModalCommandActionMap actions = new ModalCommandActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
 		actions.modalActionId = manager.getToolBarFactory().getActionStringFromId("RibbonBackstageOptions");
-		MainRibbonFrame mainFrame = new MainRibbonFrame("Backstage modal ordering", null);
-		frame = mainFrame;
-		MicroProjectShell.installRibbonShell(mainFrame, manager, null);
+		MainRibbonFrame mainFrame = installShellOnEdt("Backstage modal ordering", null, manager);
 		JPanel host = mainFrame.getRibbonPanel();
 		SwingUtilities.invokeAndWait(() -> {
 			frame.setSize(1100, 700);
@@ -1368,9 +1362,7 @@ class RibbonTabGuiAcceptanceTest {
 				"A desktop session is required for Backstage page coverage.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		MainRibbonFrame applicationFrame = new MainRibbonFrame("Backstage export page", "");
-		MicroProjectShell.installRibbonShell(applicationFrame, manager, null);
-		frame = applicationFrame;
+		MainRibbonFrame applicationFrame = installShellOnEdt("Backstage export page", "", manager);
 		JPanel host = applicationFrame.getRibbonPanel();
 		SwingUtilities.invokeAndWait(() -> {
 			frame.setSize(1100, 700);
@@ -1452,7 +1444,7 @@ class RibbonTabGuiAcceptanceTest {
 		// Retain the production tab and band while allowing the large presentation to fit the desktop.
 		var fixture = new com.microproject.ribbon.SwingRibbonModel(full.getId(), java.util.List.of(
 			new com.microproject.ribbon.SwingRibbonModel.RibbonTab(tab.getId(), tab.getTitle(), java.util.List.of(band))), java.util.List.of());
-		JPanel host = factory.createPanel(fixture, null);
+		JPanel host = onEdt(() -> factory.createPanel(fixture, null));
 		show(host, 1200, true);
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
 		robot.setAutoDelay(50);
@@ -1512,9 +1504,9 @@ class RibbonTabGuiAcceptanceTest {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		RecordingActionMap actions = new RecordingActionMap();
 		MenuManager manager = MenuManager.getInstance(actions);
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		show(host, 1200, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1655,9 +1647,9 @@ class RibbonTabGuiAcceptanceTest {
 	void narrowRibbonUsesReachableGroupProxiesInsteadOfATabLauncher() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask"));
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(Set.of("FormatRibbonTask")));
 		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -1754,9 +1746,9 @@ class RibbonTabGuiAcceptanceTest {
 	void narrowTabStripKeepsFileAndSelectedTabVisibleAndExposesHiddenTabs() throws Exception {
 		Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "A desktop session is required for Robot acceptance coverage.");
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
 		ModernRibbonPanel ribbon = (ModernRibbonPanel) host.getClientProperty(ModernRibbonPanel.CONTEXTUAL_TABS_PROPERTY);
-		ribbon.setVisibleContextualTabs(OVERFLOWING_TABS);
+		SwingUtilities.invokeAndWait(() -> ribbon.setVisibleContextualTabs(OVERFLOWING_TABS));
 		show(host, MINIMUM_WIDTH, true);
 
 		Robot robot = new com.microproject.ui.testsupport.GuiRobot();
@@ -2096,7 +2088,10 @@ class RibbonTabGuiAcceptanceTest {
 	@Test
 	void fileCommandsAreNotDuplicatedInTheDocumentRibbon() throws Exception {
 		MenuManager manager = MenuManager.getInstance(MenuActionMapSupport.noopActionMap());
-		JPanel host = manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null);
+		var recorder = com.microproject.ui.testsupport.GuiRunRecorder.current();
+		int before = recorder.count("edt-violation");
+		JPanel host = onEdt(() -> manager.createRibbonPanel(MenuManager.STANDARD_RIBBON, null));
+		assertEquals(before, recorder.count("edt-violation"), "test fixture ribbon construction must not add EDT violations");
 		Set<String> fileCommands = Set.of("RibbonNewProject", "RibbonOpenProject", "RibbonSaveProject",
 			"RibbonPrint", "RibbonExportProject", "RibbonLocale");
 		assertTrue(UiComponentWalker.flatten(host).stream()
@@ -2175,6 +2170,15 @@ class RibbonTabGuiAcceptanceTest {
 			return current.isSelected() && current.isShowing();
 		}, "physical ribbon tab route did not reveal and select " + tabId);
 		return findTab(host, tabId);
+	}
+
+	private MainRibbonFrame installShellOnEdt(String title, String projectName, MenuManager manager) throws Exception {
+		return onEdt(() -> {
+			MainRibbonFrame shell = new MainRibbonFrame(title, projectName);
+			frame = shell;
+			MicroProjectShell.installRibbonShell(shell, manager, null);
+			return shell;
+		});
 	}
 
 	private static <T> T onEdt(Callable<T> action) throws Exception {
