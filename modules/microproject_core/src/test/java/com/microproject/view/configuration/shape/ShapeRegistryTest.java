@@ -65,6 +65,18 @@ class ShapeRegistryTest {
 		assertNull(PredefinedPaint.find(null));
 	}
 
+	@Test
+	void recoloringUsesTheMaskCapturedWhenThePatternWasConstructed() {
+		int[] pixels = {1, 0};
+		var original = new PredefinedPaint(2, 1, pixels);
+		pixels[0] = 0;
+		pixels[1] = 1;
+		var colored = new PredefinedPaint(original, Color.RED, Color.BLUE);
+		assertEquals(Color.BLACK.getRGB(), original.getImage().getRGB(0, 0));
+		assertEquals(Color.RED.getRGB(), colored.getImage().getRGB(0, 0));
+		assertEquals(Color.BLUE.getRGB(), colored.getImage().getRGB(1, 0));
+	}
+
 	private static void assertMask(String name, int width, String mask) {
 		var image = new PredefinedPaint(PredefinedPaint.find(name), Color.RED, Color.BLUE).getImage();
 		assertEquals(width, image.getWidth());
