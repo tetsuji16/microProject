@@ -1,0 +1,106 @@
+name: Issue 3874 Windows chooser diagnostics
+on:
+  push:
+    branches: [diagnostic/issue3874-windows-chooser]
+permissions:
+  contents: read
+jobs:
+  chooser:
+    name: Chooser (${{ matrix.locale }}, ${{ matrix.route }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [ja, en]
+        route: [swing-open, native-open, native-save-as, swing-second-save, native-second-save]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7263ec1d9d86cbcdac19b6245fb656b2ecf11dbc
+          persist-credentials: false
+      - name: Verify exact candidate and record hosted desktop
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: 7263ec1d9d86cbcdac19b6245fb656b2ecf11dbc
+          EXPECTED_TREE: 86e7b33bcc3dff5db5da3d614b4a8bde7863f5b7
+          EXPECTED_RUNNER: 2c595c3e6d36501e1f481d635a557368e0b8576f
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          $tree = (git rev-parse 'HEAD^{tree}').Trim()
+          $runner = (git rev-parse 'HEAD:.github/scripts/run-gui-acceptance.ps1').Trim()
+          if ($head -cne $env:EXPECTED_HEAD -or $tree -cne $env:EXPECTED_TREE -or $runner -cne $env:EXPECTED_RUNNER) { throw 'Wrong diagnostic candidate.' }
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted Windows diagnostic only.' }
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $report = Join-Path $PWD 'chooser-diagnostic-receipts'
+          New-Item -ItemType Directory -Path $report -ErrorAction Stop | Out-Null
+          @{ source=$head; tree=$tree; runner=$runner; width=$screen.Width; height=$screen.Height; createdUtc=[DateTime]::UtcNow.ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $report 'provenance.json')
+          if ($screen.Width -ne 1024 -or $screen.Height -ne 768) { throw "Expected original compact hosted desktop 1024 x 768; actual $($screen.Width) x $($screen.Height). Display was not changed." }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Download dependencies
+        run: python scripts/resolve_dependencies.py
+      - name: Build desktop install
+        shell: pwsh
+        run: |
+          .\gradlew.bat installDist --no-configuration-cache --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "installDist failed: $LASTEXITCODE" }
+      - name: Run exact existing physical route
+        shell: pwsh
+        env:
+          GUI_LOCALE: ${{ matrix.locale }}
+          GUI_ROUTE: ${{ matrix.route }}
+          GRADLE_OPTS: -Dorg.gradle.configuration-cache=false
+          ORG_GRADLE_PROJECT_guiTestJfr: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $routes = @{
+            'swing-open' = 'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotEscapeAndCancelCloseTheFileOpenChooserWithoutOpeningAProject'
+            'native-open' = 'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.robotEscapeCancelsDefaultWindowsFileOpenChooserWithoutOpeningAProject'
+            'native-save-as' = 'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.nativeSaveAsUsesTheSelectedCurrentAndRecentFolders'
+            'swing-second-save' = 'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsFirstSaveThroughItsWindowShortcut'
+            'native-second-save' = 'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut'
+          }
+          $selector = $routes[$env:GUI_ROUTE]
+          if (-not $selector -or $env:GUI_LOCALE -notin @('ja','en')) { throw 'Unknown diagnostic route.' }
+          $zone = if ($env:GUI_LOCALE -ceq 'ja') { 'Asia/Tokyo' } else { 'UTC' }
+          $env:JAVA_TOOL_OPTIONS = "-Duser.timezone=$zone"
+          $report = Join-Path $PWD 'chooser-diagnostic-receipts'
+          $results = Join-Path $PWD 'modules/microproject_ui/build/test-results/guiTest'
+          if (Test-Path -LiteralPath $results) { Remove-Item -LiteralPath $results -Recurse -Force }
+          $start = [DateTime]::UtcNow
+          $status = 'returned'
+          try { .\.github\scripts\run-gui-acceptance.ps1 -TestFilter $selector -Locale $env:GUI_LOCALE -Scale '1.0' }
+          catch { $status = 'failed'; throw }
+          finally {
+            @{ selector=$selector; locale=$env:GUI_LOCALE; timezone=$zone; scale='1.0'; startedUtc=$start.ToString('o'); finishedUtc=[DateTime]::UtcNow.ToString('o'); status=$status } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $report 'invocation.json')
+          }
+          $xmlFiles = @(Get-ChildItem -LiteralPath $results -Filter '*.xml' -File)
+          if ($xmlFiles.Count -ne 1 -or $xmlFiles[0].LastWriteTimeUtc -lt $start) { throw 'Missing, duplicate, or stale JUnit evidence' }
+          [xml]$document = Get-Content -LiteralPath $xmlFiles[0].FullName -Raw
+          $suite = $document.DocumentElement
+          if ($suite.Name -cne 'testsuite' -or $suite.GetAttribute('tests') -cne '1' -or $suite.GetAttribute('failures') -cne '0' -or $suite.GetAttribute('errors') -cne '0' -or $suite.GetAttribute('skipped') -cne '0') { throw 'Exactly one successful, non-skipped test required.' }
+          $cases = @($suite.SelectNodes('testcase'))
+          $split = $selector.LastIndexOf('.')
+          $class = $selector.Substring(0,$split)
+          $method = $selector.Substring($split+1)
+          if ($cases.Count -ne 1 -or $cases[0].GetAttribute('classname') -cne $class -or ($cases[0].GetAttribute('name') -replace '\([^()]*\)$','') -cne $method -or $cases[0].SelectNodes('failure|error|skipped').Count -ne 0) { throw 'Selected exact passing method receipt absent.' }
+          @{ test=$selector; tests=1; failed=0; skipped=0; xmlSHA256=(Get-FileHash -LiteralPath $xmlFiles[0].FullName -Algorithm SHA256).Hash } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $report 'accepted.json')
+      - name: Capture existing failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+      - name: Upload chooser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: issue3874-${{ matrix.locale }}-${{ matrix.route }}-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            chooser-diagnostic-receipts
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
