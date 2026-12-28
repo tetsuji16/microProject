@@ -29,6 +29,8 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 	private boolean closed;
 	private NodeModelCache listenedCache;
 	private long selectionTopologyRevision = -1L;
+	private long capturedSelectionIntent = -1L;
+	private long capturedHistoryRestore = -1L;
 
 	/** {@code follow} is told about table selections only; a click in the chart cancels it. */
 	TaskSelectionController(Gantt gantt, SpreadSheet sheet, SelectionFollowTrigger follow) {
@@ -84,27 +86,45 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 			return;
 		}
 		boolean topologyChanged = projection.topologyRevision() != selectionTopologyRevision;
+		if (isColumnPresentationSelection()) {
+			// A header selects all table rows for presentation only. Keep the
+			// previous chart keys, pruning identities that no longer exist.
+			selectionTopologyRevision = projection.topologyRevision();
+			capturedSelectionIntent = sheet.selectionIntentRevision();
+			capturedHistoryRestore = sheet.deferredSelectionRestoreRevision();
+			publish();
+			return;
+		}
+		// A history repair or real gesture can select the new projection before
+		// this queued reconciliation executes. Never replace it with stale chart
+		// row keys or change its rectangular cell selection into row headers.
+		if (capturedSelectionIntent != sheet.selectionIntentRevision()
+				|| capturedHistoryRestore != sheet.deferredSelectionRestoreRevision()) {
+			captureTableSelection();
+			return;
+		}
 		selectedKeys.removeIf(key -> projection.rowForKey(key) < 0);
 		if (!topologyChanged) {
 			publish();
 			return;
 		}
 		selectionTopologyRevision = projection.topologyRevision();
-		if (isColumnPresentationSelection()) {
-			publish();
-			return;
-		}
 		applyingChartSelection = true;
 		try {
 			sheet.clearSelection();
-			boolean extend = false;
+			var rows = new java.util.ArrayList<Integer>();
 			for (ProjectionRowKey key : selectedKeys) {
 				int modelRow = projection.rowForKey(key);
 				int viewRow = modelRow < 0 ? -1 : sheet.convertRowIndexToView(modelRow);
 				if (viewRow >= 0) {
-					sheet.selectTaskRowFromGantt(viewRow, extend, false);
-					extend = true;
+					rows.add(viewRow);
 				}
+			}
+			if (!rows.isEmpty()) {
+				sheet.setRowHeaderSelectionActive(true);
+				sheet.restoreSelectedRows(rows.stream().mapToInt(Integer::intValue).toArray());
+				if (sheet.getColumnCount() > 0)
+					sheet.getColumnModel().getSelectionModel().setSelectionInterval(0, sheet.getColumnCount() - 1);
 			}
 		} finally {
 			applyingChartSelection = false;
@@ -121,6 +141,8 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 			return;
 		}
 		selectionTopologyRevision = projection.topologyRevision();
+		capturedSelectionIntent = sheet.selectionIntentRevision();
+		capturedHistoryRestore = sheet.deferredSelectionRestoreRevision();
 		for (int viewRow : sheet.getSelectedRows()) {
 			int modelRow = sheet.convertRowIndexToModel(viewRow);
 			if (modelRow >= 0 && modelRow < projection.size()) {
@@ -139,7 +161,7 @@ final class TaskSelectionController implements ListSelectionListener, CacheListe
 			selectedKeys.clear();
 			applyingChartSelection = true;
 			try {
-				sheet.clearSelection();
+				sheet.clearSelectionFromGesture();
 			} finally {
 				applyingChartSelection = false;
 			}

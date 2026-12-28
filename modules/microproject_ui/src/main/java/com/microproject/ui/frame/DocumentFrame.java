@@ -85,6 +85,7 @@ import com.microproject.ui.view.spreadsheet.command.TaskCommandResult;
 import com.microproject.ui.view.spreadsheet.command.TaskDependencyIntent;
 import com.microproject.ui.view.spreadsheet.command.TaskHierarchyEditIntent;
 import com.microproject.ui.view.spreadsheet.common.CommonSpreadSheet;
+import com.microproject.ui.view.spreadsheet.common.SheetSelectionShape;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeEvent;
 import com.microproject.ui.view.spreadsheet.selection.event.SelectionNodeListener;
 import com.microproject.ui.view.timescale.CoordinatesConverter;
@@ -999,7 +1000,8 @@ public class DocumentFrame extends NamedFrame implements
 			return;
 		GraphicManager.traceUi((isUndo ? "undo" : "redo") + " start canUndo=" + canUndoState() + " canRedo=" + canRedoState());
 		SelectionSnapshot selectionSnapshot = SelectionSnapshot.capture(this, undoRedoSelectionForCurrentSheet());
-		if (selectionSnapshot.selectedNodes.size() > 1)
+		if (selectionSnapshot.selectedNodes.size() > 1
+				&& (selectionSnapshot.selectionShape == null || selectionSnapshot.selectionShape.isRowHeader()))
 			rememberUndoRedoSelection(selectionSnapshot.selectedNodes);
 		finishAnyOperations();
 		UndoController undoController=getUndoController();
@@ -1050,6 +1052,7 @@ public class DocumentFrame extends NamedFrame implements
 		private final String topViewId;
 		private final long intentRevision;
 		private final boolean wholeRowHighlight, rowHeaderSelection, columnHeaderSelection;
+		private final SheetSelectionShape selectionShape;
 		private long restoreRevision = -1;
 		private final CommonSpreadSheet spreadSheet;
 		final List<Node> selectedNodes;
@@ -1062,7 +1065,7 @@ public class DocumentFrame extends NamedFrame implements
 			.getPermanentFocusOwner() instanceof com.microproject.ui.view.gantt.Gantt;
 
 		private SelectionSnapshot(DocumentFrame frame, CommonSpreadSheet spreadSheet, Node node, Object impl,
-				int row, int column, List<Node> selectedNodes) {
+				int row, int column, List<Node> selectedNodes, SheetSelectionShape selectionShape) {
 			this.frame = frame;
 			this.project = frame.getProject();
 			this.topViewId = frame.getTopViewId();
@@ -1076,30 +1079,34 @@ public class DocumentFrame extends NamedFrame implements
 			this.row = row;
 			this.column = column;
 			this.selectedNodes = selectedNodes;
+			this.selectionShape = selectionShape;
 		}
 
 		static SelectionSnapshot capture(DocumentFrame frame, List<Node> fallbackSelection) {
 			CommonSpreadSheet spreadSheet = frame.getActiveSpreadSheet();
 			if (spreadSheet == null)
-				return new SelectionSnapshot(frame, null, null, null, -1, -1, Collections.emptyList());
+				return new SelectionSnapshot(frame, null, null, null, -1, -1, Collections.emptyList(), null);
+			SheetSelectionShape shape = SheetSelectionShape.capture(spreadSheet);
 			// A column header selects all rows for presentation, not a list of task rows.
 			if (spreadSheet.isHeaderColumnSelectionActive())
-				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, spreadSheet.getActiveHeaderColumn(), List.of());
+				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, spreadSheet.getActiveHeaderColumn(), List.of(), shape);
+			List<Node> selected = selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection);
+			// Pending history projection may transiently be empty; keep the existing
+			// owner/intent-validated multi-row fallback only in that case.
+			if (shape != null && shape.isEmpty() && !selected.isEmpty()) shape = null;
 			int row = spreadSheet.getCurrentRow();
 			if (row < 0)
-				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, -1,
-						selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
+				return new SelectionSnapshot(frame, spreadSheet, null, null, -1, -1, selected, shape);
 			int column = spreadSheet.getCurrentViewColumn();
 			CommonSpreadSheet.PendingUndoSelection pendingUndoSelection = spreadSheet.consumePendingUndoSelection(row, column);
 			if (pendingUndoSelection != null) {
+				// The editor's original target is authoritative for this legacy path.
 				return new SelectionSnapshot(frame, spreadSheet, pendingUndoSelection.node(), pendingUndoSelection.impl(),
-						pendingUndoSelection.row(), pendingUndoSelection.column(),
-						selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
+						pendingUndoSelection.row(), pendingUndoSelection.column(), selected, null);
 			}
 			Node node = spreadSheet.getCurrentRowNode();
 			Object impl = (node == null) ? null : node.getImpl();
-			return new SelectionSnapshot(frame, spreadSheet, node, impl, row, column,
-					selectedOrFallback(spreadSheet.getSelectedNodes(), fallbackSelection));
+			return new SelectionSnapshot(frame, spreadSheet, node, impl, row, column, selected, shape);
 		}
 
 		private static List<Node> selectedOrFallback(List<Node> selected, List<Node> fallback) {
@@ -1120,6 +1127,13 @@ public class DocumentFrame extends NamedFrame implements
 			// Only an admitted restore supersedes an older one. Capturing a
 			// snapshot for a command that is subsequently refused does not.
 			restoreRevision = spreadSheet.beginDeferredSelectionRestore();
+			if (selectionShape != null) {
+				// Restore already-visible identities now (rapid history), then settle
+				// again after the pending projection; a newer gesture supersedes both.
+				selectionShape.restore(spreadSheet, true);
+				SwingUtilities.invokeLater(() -> restoreShapeWhenRowsAreReady(0));
+				return;
+			}
 			if (spreadSheet instanceof SpreadSheet taskSheet && selectedNodes != null && selectedNodes.size() > 1) {
 				restoreMultiSelectionWhenRowsAreReady(taskSheet, 0);
 				return;
@@ -1141,6 +1155,23 @@ public class DocumentFrame extends NamedFrame implements
 				else spreadSheet.restoreActiveCellSelection(targetRow, column, wholeRowHighlight);
 				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(targetRow, column, true));
 			});
+		}
+
+		private void restoreShapeWhenRowsAreReady(int attempt) {
+			if (!stillOwnsSelection()) return;
+			if (!selectionShape.restore(spreadSheet, attempt >= 40)) {
+				if (attempt >= 40) return;
+				javax.swing.Timer retry = new javax.swing.Timer(25, event -> restoreShapeWhenRowsAreReady(attempt + 1));
+				retry.setRepeats(false);
+				retry.start();
+				return;
+			}
+			if (selectionShape.isColumnHeader() || spreadSheet.getSelectedRowCount() == 0) return;
+			if (!focusInChart) spreadSheet.requestFocusInWindow();
+			int activeRow = spreadSheet.getSelection().getActiveRow();
+			int activeColumn = spreadSheet.getSelection().getActiveColumn();
+			if (activeRow >= 0 && activeColumn >= 0)
+				spreadSheet.scrollRectToVisible(spreadSheet.getCellRect(activeRow, activeColumn, true));
 		}
 
 		private void restoreMultiSelectionWhenRowsAreReady(SpreadSheet taskSheet, int attempt) {

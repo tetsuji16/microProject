@@ -2184,6 +2184,11 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		return ++deferredSelectionRestoreRevision;
 	}
 
+	/** Identifies the most recently admitted history-projection repair. */
+	public final long deferredSelectionRestoreRevision() {
+		return deferredSelectionRestoreRevision;
+	}
+
 	public final boolean ownsDeferredSelectionRestore(long revision) {
 		return deferredSelectionRestoreRevision == revision;
 	}
@@ -2281,9 +2286,14 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		int columnAnchor = getColumnModel().getSelectionModel().getAnchorSelectionIndex();
 		int columnLead = getColumnModel().getSelectionModel().getLeadSelectionIndex();
 		int activeRow = getSelection().getActiveRow(), activeColumn = getSelection().getActiveColumn();
-		Object activeIdentity = null;
-		for (int i = 0; i < rows.length; i++)
+		boolean explicitRange = getSelection().hasExplicitCellRange();
+		int rowAnchor = getSelectionModel().getAnchorSelectionIndex(), rowLead = getSelectionModel().getLeadSelectionIndex();
+		Object activeIdentity = null, anchorIdentity = null, leadIdentity = null;
+		for (int i = 0; i < rows.length; i++) {
 			if (rows[i] == activeRow) activeIdentity = identities[i];
+			if (rows[i] == rowAnchor) anchorIdentity = identities[i];
+			if (rows[i] == rowLead) leadIdentity = identities[i];
+		}
 		boolean headerColumns = headerColumnSelectionActive, rowHeader = rowHeaderSelectionActive;
 		super.tableChanged(event);
 		if (getSelectedRowCount() != 0 || getRowCount() != rowCount || !hasSelectionModel())
@@ -2306,18 +2316,17 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 			return;
 		for (int column : columns)
 			if (column >= 0 && column < getColumnCount()) columnModel.addSelectionInterval(column, column);
-		// Re-adding columns moves the anchor and lead to the last column. Restore
-		// the original endpoints without selecting additional cells.
-		if (columnModel instanceof javax.swing.DefaultListSelectionModel defaultColumns) {
-			if (columnAnchor >= 0 && columnAnchor < getColumnCount() && columnModel.isSelectedIndex(columnAnchor))
-				defaultColumns.setAnchorSelectionIndex(columnAnchor);
-			if (columnLead >= 0 && columnLead < getColumnCount() && columnModel.isSelectedIndex(columnLead))
-				defaultColumns.moveLeadSelectionIndex(columnLead);
-		}
+		// Re-adding intervals moves the endpoints. Restore only still-selected
+		// identities, without selecting additional cells or changing the range mode.
+		SheetSelectionShape.restoreEndpoints(getSelectionModel(),
+			viewRows.getOrDefault(anchorIdentity, -1), viewRows.getOrDefault(leadIdentity, -1));
+		SheetSelectionShape.restoreEndpoints(columnModel, columnAnchor, columnLead);
 		headerColumnSelectionActive = headerColumns;
 		rowHeaderSelectionActive = rowHeader;
-		if (restoredActive >= 0 && activeColumn >= 0 && activeColumn < getColumnCount())
-			getSelection().setActiveCell(restoredActive, activeColumn);
+		if (restoredActive >= 0 && activeColumn >= 0 && activeColumn < getColumnCount()) {
+			if (explicitRange) getSelection().setActiveCellInRange(restoredActive, activeColumn);
+			else getSelection().setActiveCell(restoredActive, activeColumn);
+		}
 	}
 
 	/** The object a view row stands for (its node's task, resource, ...), or null when it cannot be told. */
@@ -2334,6 +2343,12 @@ public class CommonSpreadSheet extends CommonTable implements CacheListener, Sav
 		super.clearSelection();
 		if (hasSelectionModel())
 			getSelection().clearActiveCell();
+	}
+
+	/** An explicit chart/table deselection, not a presentation repair. */
+	public final void clearSelectionFromGesture() {
+		selectionIntentChanged();
+		clearSelection();
 	}
 
 	public void selectRowAndAllColumns(int row) {
