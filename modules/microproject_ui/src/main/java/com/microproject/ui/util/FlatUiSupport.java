@@ -904,10 +904,36 @@ public final class FlatUiSupport {
 	}
 
 	public static void enableAntialiasing(Graphics2D g2) {
+		enableAntialiasing(g2, false);
+	}
+
+	/**
+	 * Applies antialiasing hints. Screen rendering follows the operating system's text hint when it is
+	 * available; output rendering keeps grayscale antialiasing so that LCD colour fringing cannot enter
+	 * images, PDF, SVG or print.
+	 */
+	public static void enableAntialiasing(Graphics2D g2, boolean output) {
 		if (g2 == null)
 			return;
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		Object textHint = RenderingHints.VALUE_TEXT_ANTIALIAS_ON;
+		if (!output) {
+			Object desktopHints = java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+			if (desktopHints instanceof java.util.Map<?, ?> hints) {
+				Object desktopTextHint = hints.get(RenderingHints.KEY_TEXT_ANTIALIASING);
+				if (desktopTextHint != null)
+					textHint = desktopTextHint;
+			}
+		}
+		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, textHint);
+	}
+
+	public static void enableScreenAntialiasing(Graphics2D g2) {
+		enableAntialiasing(g2, false);
+	}
+
+	public static void enableOutputAntialiasing(Graphics2D g2) {
+		enableAntialiasing(g2, true);
 	}
 
 	public static void styleToolBar(JToolBar toolBar) {
