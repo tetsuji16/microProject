@@ -227,7 +227,7 @@ public final class ProjectMutationState {
 
 	private static Throwable combine(Throwable failure, Throwable current) {
 		if (failure == null) return current;
-		failure.addSuppressed(current);
+		if (failure != current) failure.addSuppressed(current);
 		return failure;
 	}
 
@@ -250,7 +250,7 @@ public final class ProjectMutationState {
 		for (Publication publication : publications) {
 			try { publication.action().run(); }
 			catch (Throwable current) {
-				if (failure == null) failure = current; else failure.addSuppressed(current);
+				failure = combine(failure, current);
 			}
 		}
 		if (failure instanceof Error error) throw error;
