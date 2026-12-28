@@ -1,0 +1,104 @@
+name: Issue 3691 isolated Windows Japanese IME diagnostic
+
+# Dedicated diagnostic branch only. The release workflow is never invoked.
+on:
+  push:
+    branches: [diagnostic/issue3691-native-ime]
+
+permissions:
+  contents: read
+
+jobs:
+  native-ime:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/diagnostic/issue3691-native-ime'
+    name: Windows JA100 native IME (three journeys, six dialog routes)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      CANDIDATE_HEAD: 1aca2205daf1c2c2c57248f3468fe55a0ed2cc95
+      CANDIDATE_TREE: 2aa4c0e76de8d6a6d4ef6eae7cfa6c0e5416c0f6
+      RUNNER_BLOB: 2c595c3e6d36501e1f481d635a557368e0b8576f
+    steps:
+      - name: Check out exact candidate source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 1aca2205daf1c2c2c57248f3468fe55a0ed2cc95
+          persist-credentials: false
+
+      - name: Record actual source and runner provenance
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'The physical IME diagnostic requires a dedicated GitHub-hosted Windows job.'
+          }
+          $head = (& git rev-parse HEAD | Out-String).Trim()
+          $headExit = $LASTEXITCODE
+          $tree = (& git rev-parse 'HEAD^{tree}' | Out-String).Trim()
+          $treeExit = $LASTEXITCODE
+          $blob = (& git rev-parse 'HEAD:.github/scripts/run-gui-acceptance.ps1' | Out-String).Trim()
+          $blobExit = $LASTEXITCODE
+          [ordered]@{
+            caller=$env:GITHUB_SHA; source=$head; expectedSource=$env:CANDIDATE_HEAD; headExit=$headExit
+            tree=$tree; expectedTree=$env:CANDIDATE_TREE; treeExit=$treeExit
+            runnerBlob=$blob; expectedRunnerBlob=$env:RUNNER_BLOB; blobExit=$blobExit
+            run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; locale='ja'; scale='1.0'
+          } | ConvertTo-Json | Set-Content -Encoding utf8 diagnostic-ime-provenance.json
+          if ($headExit -ne 0 -or $head -cne $env:CANDIDATE_HEAD -or
+              $treeExit -ne 0 -or $tree -cne $env:CANDIDATE_TREE -or
+              $blobExit -ne 0 -or $blob -cne $env:RUNNER_BLOB) {
+            throw 'Exact native IME candidate or runner identity mismatch.'
+          }
+          if (Test-Path -LiteralPath 'modules/microproject_ui/build/test-results/guiTest') {
+            throw 'A fresh native IME test-results directory is required.'
+          }
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Download dependencies with existing resolver
+        run: python scripts/resolve_dependencies.py
+
+      - name: Build fresh desktop install
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\gradlew.bat installDist --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $logs = 'modules/microproject_ui/build/reports/guiTest-artifacts'
+          if (Test-Path -LiteralPath $logs) { throw 'A fresh native IME artifact directory is required.' }
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          "run=$env:GITHUB_RUN_ID attempt=$env:GITHUB_RUN_ATTEMPT source=$env:CANDIDATE_HEAD tree=$env:CANDIDATE_TREE caller=$env:GITHUB_SHA" |
+            Out-File -FilePath (Join-Path $logs 'japanese-ime-candidate.txt') -Encoding utf8
+
+      - name: Execute all three physical Japanese IME journeys
+        shell: pwsh
+        timeout-minutes: 55
+        # Exact existing runner verifies setup, three selected XML methods, live
+        # six-route dialog receipts, and all native preedit/commit/focus invariants.
+        run: .\.github\scripts\run-gui-acceptance.ps1 -JapaneseImeOnly
+
+      - name: Capture GUI failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: .\.github\scripts\capture-gui-failure-diagnostics.ps1
+
+      - name: Upload Japanese IME evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue3691-native-ime-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            diagnostic-ime-provenance.json
+            modules/microproject_ui/build/reports/tests/guiTest
+            modules/microproject_ui/build/test-results/guiTest
+            modules/microproject_ui/build/reports/guiTest-artifacts
