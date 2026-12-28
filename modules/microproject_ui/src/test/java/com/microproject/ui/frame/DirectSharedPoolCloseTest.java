@@ -141,8 +141,11 @@ class DirectSharedPoolCloseTest {
             fixture.open();
             var retiredUndo = fixture.first.getUndoController();
             var liveUndo = fixture.second.getUndoController();
+            var stalePopup = new java.util.concurrent.atomic.AtomicReference<com.microproject.ui.ribbon.RibbonDropDownSource.PopupSnapshot>();
             HeadlessDocumentFixture.onEdt(() -> {
                 assertSame(retiredUndo, fixture.manager.getCurrentFrame().getUndoController());
+                stalePopup.set(new RibbonDropDownLists(fixture.manager).popupSnapshot("RibbonTopBarUndo"));
+                assertFalse(stalePopup.get().labels().isEmpty());
                 assertTrue(retiredUndo.canUndo());
                 assertTrue(liveUndo.canUndo());
             });
@@ -175,6 +178,7 @@ class DirectSharedPoolCloseTest {
                 fixture.settle();
                 assertSame(fixture.first, fixture.factory.findFromId(fixture.first.getUniqueId()));
                 assertTrue(retiredUndo.canUndo());
+                HeadlessDocumentFixture.onEdt(() -> assertSame(retiredUndo,fixture.manager.getCurrentFrame().getUndoController()));
             } finally {
                 com.microproject.util.Alert.setPresenter(previous);
                 Environment.setBatchMode(previousBatch);
@@ -188,45 +192,44 @@ class DirectSharedPoolCloseTest {
             HeadlessDocumentFixture.onEdt(() -> {
                 DocumentFrame active = fixture.manager.getCurrentFrame();
                 assertSame(fixture.second, active.getProject());
-                assertSame(retiredUndo, active.getUndoController());
+                assertEquals(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, active.getTopViewId());
+                assertSame(liveUndo, active.getUndoController(), "same resource view follows the live document's history");
+                assertSame(retiredUndo, fixture.pool.getUndoController(), "old pool history is not moved or rebound");
                 assertFalse(retiredUndo.canUndo());
                 assertFalse(retiredUndo.canRedo());
                 var undo = fixture.manager.getAction(MenuActionConstants.ACTION_UNDO);
                 var redo = fixture.manager.getAction(MenuActionConstants.ACTION_REDO);
-                assertFalse(undo.isEnabled());
+                assertTrue(undo.isEnabled());
                 assertFalse(redo.isEnabled());
                 var dropDown = new RibbonDropDownLists(fixture.manager);
-                assertTrue(dropDown.popupSnapshot("RibbonTopBarUndo").labels().isEmpty());
+                assertFalse(dropDown.popupSnapshot("RibbonTopBarUndo").labels().isEmpty());
                 assertTrue(dropDown.popupSnapshot("RibbonTopBarRedo").labels().isEmpty());
-                undo.actionPerformed(new java.awt.event.ActionEvent(active, 0, "Undo"));
-                redo.actionPerformed(new java.awt.event.ActionEvent(active, 0, "Redo"));
-                assertFalse(fixture.manager.replayHistoryStep(active, true));
-                assertFalse(fixture.manager.replayHistoryStep(active, false));
-                active.doUndoRedo(true);
+                var next = liveUndo.nextEdit(true);
+                stalePopup.get().choose().accept(0); // captured with the old pool controller before accepted close
                 retiredUndo.undo(); retiredUndo.redo();
-                String expected = java.util.Locale.getDefault().getLanguage().equals("ja")
-                    ? "共有リソースの履歴を所有していた文書は閉じています。現在の文書の履歴はタスクビューで使用できます。"
-                    : "The shared resource history belongs to a closed project. Switch to a task view to use this project's own history.";
-                assertEquals(expected, active.statusBar.historyFeedbackLabel().getText());
-                assertSame(liveUndo, fixture.second.getUndoController());
+                assertSame(next, liveUndo.nextEdit(true));
                 assertEquals(liveDirty, fixture.second.isGroupDirty());
                 assertEquals(liveRevision, fixture.second.getMutationState().revision());
-                assertTrue(active.activateView(MenuActionConstants.ACTION_GANTT));
-            });
-            fixture.settle();
-            HeadlessDocumentFixture.onEdt(() -> {
-                assertSame(liveUndo, fixture.manager.getCurrentFrame().getUndoController());
-                assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).isEnabled());
                 assertNotEquals(com.microproject.i18n.Messages.getString("Message.sharedHistoryOwnerClosed"),
-                    fixture.manager.getCurrentFrame().statusBar.historyFeedbackLabel().getText());
-                fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
-                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(), 0, "Undo"));
+                    active.statusBar.historyFeedbackLabel().getText());
+                undo.actionPerformed(new java.awt.event.ActionEvent(active, 0, "Undo"));
                 assertFalse(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
-                fixture.manager.getAction(MenuActionConstants.ACTION_REDO).actionPerformed(
-                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(), 0, "Redo"));
-                assertTrue(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(redo.isEnabled());
+                assertEquals(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, active.getTopViewId());
             });
             fixture.settle();
+            assertTrue(fixture.rows().isEmpty(), "visible direct pool booking was undone, not the closed one");
+            HeadlessDocumentFixture.onEdt(() -> {
+                var active = fixture.manager.getCurrentFrame();
+                var dropDown = new RibbonDropDownLists(fixture.manager);
+                assertFalse(dropDown.popupSnapshot("RibbonTopBarRedo").labels().isEmpty());
+                dropDown.popupSnapshot("RibbonTopBarRedo").choose().accept(0);
+                assertTrue(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
+                assertEquals(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, active.getTopViewId());
+                assertSame(liveUndo, active.getUndoController());
+            });
+            fixture.settle();
+            assertEquals(List.of(fixture.secondAssignment), fixture.rows());
             assertEquals(closedDirty, fixture.first.isGroupDirty());
             assertEquals(closedRevision, fixture.first.getMutationState().revision());
             assertTrue(fixture.firstTask.getAssignments().contains(fixture.firstAssignment));
@@ -281,6 +284,34 @@ class DirectSharedPoolCloseTest {
             });
             fixture.settle();
             assertArrayEquals(saved, Files.readAllBytes(fixture.firstFile));
+            long closedRevision = fixture.first.getMutationState().revision();
+            boolean closedDirty = fixture.first.isGroupDirty();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var active = fixture.manager.getCurrentFrame();
+                assertEquals(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, active.getTopViewId());
+                assertSame(fixture.second.getUndoController(), active.getUndoController());
+                assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).isEnabled());
+                fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
+                    new java.awt.event.ActionEvent(active, 0, "Undo"));
+                assertFalse(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
+                assertTrue(fixture.firstTask.getAssignments().contains(fixture.firstAssignment));
+                assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
+            });
+            fixture.settle();
+            assertEquals(List.of(fixture.firstAssignment), fixture.rows(), "saved external booking remains visible");
+            HeadlessDocumentFixture.onEdt(() -> {
+                var active = fixture.manager.getCurrentFrame();
+                assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_REDO).isEnabled());
+                fixture.manager.getAction(MenuActionConstants.ACTION_REDO).actionPerformed(
+                    new java.awt.event.ActionEvent(active, 0, "Redo"));
+                assertTrue(fixture.secondTask.getAssignments().contains(fixture.secondAssignment));
+                assertEquals(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL, active.getTopViewId());
+            });
+            fixture.settle();
+            assertEquals(2, fixture.rows().size());
+            assertEquals(closedRevision, fixture.first.getMutationState().revision());
+            assertEquals(closedDirty, fixture.first.isGroupDirty());
+            assertArrayEquals(saved, Files.readAllBytes(fixture.firstFile));
         }
     }
 
@@ -303,7 +334,7 @@ class DirectSharedPoolCloseTest {
             fixture.settle();
             HeadlessDocumentFixture.onEdt(() -> {
                 var frame = fixture.manager.getCurrentFrame();
-                assertSame(old, frame.getUndoController());
+                assertSame(live, frame.getUndoController());
                 var sheet = frame.getActiveSpreadSheet();
                 int row = -1, col = -1;
                 for (int r = 0; r < sheet.getRowCount(); r++) {
@@ -350,10 +381,7 @@ class DirectSharedPoolCloseTest {
                 assertNotNull(ResourcePool.findResourceByName("Renamed live engineer", reopened.getResourcePool()));
             } finally { reopened.dispose(); }
             HeadlessDocumentFixture.onEdt(() -> {
-                assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
-            });
-            fixture.settle();
-            HeadlessDocumentFixture.onEdt(() -> {
+                assertEquals(MenuActionConstants.ACTION_RESOURCES, fixture.manager.getCurrentFrame().getTopViewId());
                 assertSame(live, fixture.manager.getCurrentFrame().getUndoController());
                 assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).isEnabled());
                 fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
@@ -367,6 +395,7 @@ class DirectSharedPoolCloseTest {
                 assertEquals("Renamed live engineer", fixture.resource.getName());
                 assertEquals(renamedInitials, fixture.resource.getInitials());
                 assertEquals("Renamed live engineer", fixture.resource.getWorkCalendar().getName());
+                assertEquals(MenuActionConstants.ACTION_RESOURCES, fixture.manager.getCurrentFrame().getTopViewId());
             });
             fixture.settle();
             assertArrayEquals(bytes, Files.readAllBytes(fixture.secondFile));
@@ -387,7 +416,25 @@ class DirectSharedPoolCloseTest {
             HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.factory.addProject(third, false, false)));
             fixture.settle();
             try {
+                HeadlessDocumentFixture.onEdt(() -> {
+                    var thirdFrame = fixture.manager.getFrameForProject(third);
+                    fixture.manager.setCurrentFrame(thirdFrame);
+                    assertTrue(thirdFrame.activateView(MenuActionConstants.ACTION_RESOURCES));
+                });
+                fixture.settle();
+                HeadlessDocumentFixture.onEdt(() -> {
+                    var secondFrame = fixture.manager.getFrameForProject(fixture.second);
+                    fixture.manager.setCurrentFrame(secondFrame);
+                    assertTrue(secondFrame.activateView(MenuActionConstants.ACTION_RESOURCE_USAGE_DETAIL));
+                    assertSame(fixture.first.getUndoController(), fixture.manager.getFrameForProject(third).getUndoController());
+                });
+                fixture.settle();
                 fixture.close(fixture.first);
+                HeadlessDocumentFixture.onEdt(() -> {
+                    assertSame(fixture.second.getUndoController(), fixture.manager.getCurrentFrame().getUndoController());
+                    assertSame(third.getUndoController(), fixture.manager.getFrameForProject(third).getUndoController(),
+                        "inactive same-pool frame detaches the old history too");
+                });
                 var firstHistory = fixture.first.getUndoController();
                 var secondHistory = fixture.second.getUndoController();
                 var thirdHistory = third.getUndoController();
@@ -406,7 +453,7 @@ class DirectSharedPoolCloseTest {
                 long thirdRevision = third.getMutationState().revision();
                 HeadlessDocumentFixture.onEdt(() -> {
                     fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(fixture.second));
-                    assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+                    assertEquals(MenuActionConstants.ACTION_RESOURCES, fixture.manager.getCurrentFrame().getTopViewId());
                 });
                 fixture.settle();
                 HeadlessDocumentFixture.onEdt(() -> fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
@@ -423,7 +470,7 @@ class DirectSharedPoolCloseTest {
                 assertEquals(thirdRevision, third.getMutationState().revision());
                 HeadlessDocumentFixture.onEdt(() -> {
                     fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(third));
-                    assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+                    assertEquals(MenuActionConstants.ACTION_RESOURCES, fixture.manager.getCurrentFrame().getTopViewId());
                 });
                 fixture.settle();
                 HeadlessDocumentFixture.onEdt(() -> fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(

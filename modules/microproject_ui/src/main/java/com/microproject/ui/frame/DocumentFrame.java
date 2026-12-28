@@ -2229,7 +2229,19 @@ public class DocumentFrame extends NamedFrame implements
 		if (supportsReportDetailGantt() && activeBottomView == ganttView
 				&& isActiveBottomView(ACTION_REPORT_DETAIL_GANTT))
 			return activeBottomView.getUndoController();
-		return activeTopView == null ? null : activeTopView.getUndoController();
+		UndoController selected = activeTopView == null ? null : activeTopView.getUndoController();
+		// A retired shared pool cannot own new user history. Resource views still display
+		// that pool, but Undo is the current document's history, not the selected row's.
+		// Do not transplant old edits or rebind the shared model/controller.
+		if (project != null && hasRetiredHistory(selected) && project.getResourcePool() != null
+				&& project.getResourcePool().getUndoController() == selected) {
+			var local = project.getUndoController();
+			// The accepted-close path retires the exact project controller. Checking
+			// its identity/retirement here avoids acquiring the model lock during UI history listeners.
+			if (local != null && local != selected && local.getDataFactory() == project && !local.isOwnerRetired())
+				return local;
+		}
+		return selected;
 	}
 
 	static boolean hasRetiredHistory(UndoController controller) {
