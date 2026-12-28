@@ -32,7 +32,6 @@ import com.microproject.view.configuration.SpreadSheetFieldArray;
 public final class CustomReportProjection {
 	private static final String EARNED_VALUE_COST_PRESET = "Spreadsheet.Task.earnedValueCostIndicators";
 	private static final String NAME_CONTAINS = "nameContains";
-	private static final String BANDED_ROWS = "bandedRows";
 	private CustomReportProjection() { }
 
 	/** Distinguishes a saved project report from a built-in report with the same display name. */
@@ -41,8 +40,7 @@ public final class CustomReportProjection {
 	}
 
 	record Projection(List<Task> tasks, CustomReportGenerator.Result result) { }
-	private record Settings(List<Field> columns, ReportPresetChoices choices, Field sort, boolean includeSummary, String nameCondition, boolean bandedRows) { }
-	public record NamedProjection(ReportModel model, boolean bandedRows) { }
+	private record Settings(List<Field> columns, ReportPresetChoices choices, Field sort, boolean includeSummary, String nameCondition) { }
 
 	static Projection generate(Project project, String title, String displayProjectName, List<Field> columns, Filter filter, Group group, Field sort,
 			boolean includeSummary, String text, boolean dateRange, long from, long to, long statusDate) {
@@ -62,19 +60,13 @@ public final class CustomReportProjection {
 
 	/** Null means unavailable. Never silently substitute an unrelated report or rewrite an old preset. */
 	public static ReportModel namedTable(Project project, NamedTable table, String displayProjectName) {
-		NamedProjection result = namedProjection(project, table, displayProjectName);
-		return result == null ? null : result.model();
-	}
-
-	public static NamedProjection namedProjection(Project project, NamedTable table, String displayProjectName) {
 		Settings settings = settings(project.snapshotCustomReportPresets().get(table.name()), reportFields());
 		if (settings == null) return null;
 		long status = project.getStatusDate();
 		// The saved preset contract does not store the builder's transient date range.
 		// A named workspace must not borrow the open dialog's unrelated draft values.
-		return new NamedProjection(generate(project, table.name(), displayProjectName, settings.columns, settings.choices.filter(), settings.choices.group(), settings.sort,
-			settings.includeSummary, settings.nameCondition, false, 0, 0, status > 0L ? status : DateTime.localNow()).result().model(),
-			settings.bandedRows);
+		return generate(project, table.name(), displayProjectName, settings.columns, settings.choices.filter(), settings.choices.group(), settings.sort,
+			settings.includeSummary, settings.nameCondition, false, 0, 0, status > 0L ? status : DateTime.localNow()).result().model();
 	}
 
 	private static Settings settings(String encoded, List<Field> fields) {
@@ -89,41 +81,7 @@ public final class CustomReportProjection {
 		Field sort = sortId.isEmpty() ? fields.stream().findFirst().orElse(null)
 			: fields.stream().filter(field -> sortId.equals(field.getId())).findFirst().orElse(null);
 		if (!sortId.isEmpty() && sort == null) return null;
-		String banding = values.getOrDefault(BANDED_ROWS, "false");
-		if (!"true".equals(banding) && !"false".equals(banding)) return null;
-		return new Settings(columns, choices, sort, Boolean.parseBoolean(values.getOrDefault("summary", "false")), presetNameCondition(values), Boolean.parseBoolean(banding));
-	}
-
-	/** Replaces only the known style key of a supported named table, preserving the other encoded settings. */
-	public static String withBandedRows(String encoded, boolean enabled) {
-		if (settings(encoded, reportFields()) == null) return null;
-		Map<String, String> values = decodePreset(encoded);
-		if (Boolean.parseBoolean(values.getOrDefault(BANDED_ROWS, "false")) == enabled) return encoded;
-		values.put(BANDED_ROWS, Boolean.toString(enabled));
-		return encodePreset(values);
-	}
-
-	/** An explicit same-name Table save preserves the object's style, not the style of another selected preset. */
-	static Map<String, String> preserveNamedTableStyle(String existing, Map<String, String> fresh) {
-		Map<String, String> old = decodePreset(existing);
-		if (old != null && "table".equals(old.getOrDefault("template", "table"))
-			&& "table".equals(fresh.getOrDefault("template", "table")) && old.containsKey(BANDED_ROWS))
-			fresh.put(BANDED_ROWS, old.get(BANDED_ROWS));
-		return fresh;
-	}
-
-	/** Same-name valid Table builder edits retain the report identity. A conversion or new report does not. */
-	static void saveNamedPreset(Project project, String name, Map<String, String> fresh) {
-		com.microproject.transaction.ProjectMutationState.coordinated(() -> {
-			var previous = project.customReportPresetVersion(name);
-			String old = previous == null ? null : previous.encoded();
-			String encoded = encodePreset(preserveNamedTableStyle(old, fresh));
-			List<Field> fields = reportFields();
-			if (settings(old, fields) != null && settings(encoded, fields) != null) {
-				if (!project.replaceCustomReportPreset(name, previous, encoded))
-					throw new IllegalStateException("Report preset changed during save");
-			} else project.putCustomReportPreset(name, encoded);
-		});
+		return new Settings(columns, choices, sort, Boolean.parseBoolean(values.getOrDefault("summary", "false")), presetNameCondition(values));
 	}
 
 	static List<Field> reportFields() {

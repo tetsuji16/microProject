@@ -28,6 +28,7 @@ import java.awt.Color;
 import java.util.Map;
 
 import javax.swing.BorderFactory;
+import javax.swing.UIDefaults;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
 import javax.swing.plaf.BorderUIResource;
@@ -196,6 +197,9 @@ public final class MicroProjectTheme {
 		put("Actions.Blue", tokens.accentColor());
 		put("Actions.Red", tokens.errorColor());
 		put("Component.errorFocusColor", tokens.errorColor());
+		// The border copies its colors when it is made, so make it after the look and feel has its own.
+		for (String key : new String[] { "ScrollPane.border", "Table.scrollPaneBorder" })
+			put(key, (UIDefaults.LazyValue) defaults -> new ContentScrollPaneBorder());
 		put("MicroProject.ribbonTopLineColor", color(dark, 0xD1D1D1, 0x3B3F45));
 		put("MicroProject.ribbonSurfaceBorderColor", color(dark, 0xD1D1D1, 0x42464D));
 		put("MicroProject.ribbonTabHoverColor", color(dark, 0xE6F4F2, 0x263D3D));

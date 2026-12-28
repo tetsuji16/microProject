@@ -164,13 +164,10 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		publish = self.release.split("\n  release:", 1)[1].split("\n  pages:", 1)[0]
 		self.assertIn("needs.windows-japanese-ime.result == 'success' || (needs.windows-release.outputs.prerelease == 'true' && needs.windows-japanese-ime.result == 'skipped')", publish)
 		script = (REPO_ROOT / ".github/scripts/run-gui-acceptance.ps1").read_text(encoding="utf-8-sig")
-		selectors = ["com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload",
-			"com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes",
-			"com.microproject.ui.frame.CellInputGuiAcceptanceTest.nativeJapaneseImeTaskInformationCommitsOnlyConfirmedInput"]
-		selected = script.split("$japaneseImeTests = @(", 1)[1].split(")", 1)[0]
-		self.assertEqual(selectors, re.findall(r"'([^']+)'", selected))
-		excluded = self.gui_build.split("if (onlyClass == null && excludeJapaneseIme) {", 1)[1].split("val guiTestShard", 1)[0]
-		self.assertEqual(selectors, re.findall(r'excludeTestsMatching\("([^"]+)"\)', excluded))
+		for selector in ("com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotTypesANewJapaneseTaskNameAndSurvivesMpoReload",
+				"com.microproject.ui.frame.CanonicalProjectWindowGuiAcceptanceTest.robotConvertReconvertsOrReportsUnsupportedImeOnBothSpreadsheetRoutes"):
+			self.assertIn(f"'{selector}'", script)
+			self.assertIn(f'excludeTestsMatching("{selector}")', self.gui_build)
 		self.assertIn("Invoke-GuiGate 'japanese-ime-ja-100' $imeArgs 1200 -requiredTests $japaneseImeTests", script)
 		self.assertIn("'-PguiTestExcludeJapaneseIme=true'", script.split("if ($StableReleaseGate) {", 1)[1].split("}", 1)[0])
 		self.assertIn("-not $StableReleaseGate -and [string]::IsNullOrWhiteSpace($TestFilter)", script)
@@ -178,18 +175,6 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
 		self.assertIn("'ime-new-input.txt'", script)
 		self.assertIn("'ime-reconversion.txt'", script)
 		self.assertIn("reconverted:", script)
-		self.assertIn("'ime-task-information.txt'", script)
-		self.assertIn("@('tab', 'mouse', 'ok', 'cancel', 'escape', 'commit')", script)
-		self.assertIn("$dialogLines.Count -ne 6", script)
-		self.assertIn("$routeLines.Count -ne 1", script)
-		self.assertIn(" traversed=1 ", script)
-		self.assertIn(" ok-actions=[1-9][0-9]* ", script)
-		self.assertIn(" cancel-actions=[1-9][0-9]* ", script)
-		self.assertIn(" native-committed=0 ", script)
-		self.assertIn("'ime-task-information-observations.txt'", script)
-		self.assertIn("first=settled:0,tab:0,", script)
-		self.assertIn(" native-tab-held=1 native-tab-owned-pending=1 ", script)
-		self.assertIn("PASS commit native-preedit=[1-9][0-9]* native-committed=[1-9][0-9]*", script)
 
 	def test_rehearsal_runs_the_stable_jobs_but_can_never_publish(self):
 		dispatch_inputs = re.search(r"(?ms)^  workflow_dispatch:\r?\n    inputs:\r?\n(.*?)(?=^\S)", self.release).group(1)

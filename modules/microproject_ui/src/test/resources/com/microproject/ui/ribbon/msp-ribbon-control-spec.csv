@@ -249,5 +249,3 @@ RibbonResourceGraphData,GraphViewGallery,MENU,POPUP,DOCUMENTED,ResourceGraphForm
 RibbonResourceGraphValues,,TOGGLE_BUTTON,TOGGLE_STATE,BASELINE,ResourceGraphFormatRibbonTask/ResourceGraphShowHideRibbonBand,product-only,,
 RibbonTaskForm,TaskForm,TOGGLE_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand,,,
 RibbonTaskDetailsForm,TaskDetailsForm,TOGGLE_BUTTON,EXCLUSIVE_VIEW,DOCUMENTED,TaskFormFormatRibbonTask/TaskFormViewTypeRibbonBand,,,
-
-RibbonReportTableBandedRows,TableStyleBandedRowsPowerPoint,CHECK_BOX,TOGGLE_STATE,DOCUMENTED,ReportTableDesignRibbonTask/ReportTableStyleOptionsRibbonBand,Named table banded data rows only,BR,Rule-based unique KeyTip for this partial context

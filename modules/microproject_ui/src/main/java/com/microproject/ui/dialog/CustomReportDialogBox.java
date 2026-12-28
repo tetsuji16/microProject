@@ -396,7 +396,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		String name = JOptionPane.showInputDialog(this, t("report.presetName"), t("report.savePreset"), JOptionPane.PLAIN_MESSAGE);
 		if (name == null || name.isBlank()) return;
 		String displayName = name.trim();
-		CustomReportProjection.saveNamedPreset(project, displayName, currentPresetValues());
+		project.putCustomReportPreset(displayName, encodePreset(currentPresetValues()));
 		presetChanged.run();
 		refreshPresetNames(); presets.setSelectedItem(displayName);
 	}
@@ -409,7 +409,7 @@ public final class CustomReportDialogBox extends FlatLafDialog implements Schedu
 		if (name == null || name.isBlank()) return;
 		applyTemplate(template);
 		String displayName = name.trim();
-		CustomReportProjection.saveNamedPreset(project, displayName, currentPresetValues());
+		project.putCustomReportPreset(displayName, encodePreset(currentPresetValues()));
 		presetChanged.run();
 		refreshPresetNames(); presets.setSelectedItem(displayName); generate();
 	}

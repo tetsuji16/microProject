@@ -1733,29 +1733,7 @@ public class DocumentFrame extends NamedFrame implements
 			if (histogramView != null && activeBottomView == histogramView) return ACTION_HISTOGRAM;
 			if (activeBottomView instanceof TaskFormView form) return form.getViewName();
 		}
-		if (reportView != null && activeTopView == reportView && reportView.hasSelectedNamedTable())
-			return ACTION_REPORT_TABLE_DESIGN;
 		return getTopViewId();
-	}
-
-	private final ResourceGraphPaneFocus reportTableFocus = new ResourceGraphPaneFocus(() -> this,
-		() -> reportView, () -> {
-			if (!reportTableFocusActive() && reportView != null) reportView.setTableSelected(false);
-		}, null);
-
-	private boolean reportTableFocusActive() { return reportTableFocus.isActive(); }
-
-	public void reportTableSelectionChanged(boolean selected) {
-		reportTableFocus.track(selected, selected);
-		if (getGraphicManager() != null && getGraphicManager().getCurrentFrame() == this)
-			getGraphicManager().updateRibbonContext(getRibbonContextViewId());
-	}
-
-	public void reportTableStyleChanged() {
-		if (getGraphicManager() != null && getGraphicManager().getCurrentFrame() == this) {
-			refreshUndoButtons();
-			getGraphicManager().syncGanttViewRibbonState();
-		}
 	}
 
 	/** The document-local logical filter pane, retained while the ribbon owns focus. */
@@ -2171,7 +2149,7 @@ public class DocumentFrame extends NamedFrame implements
 				com.microproject.ui.privacy.PrivacyDisplayMode.isMasked(project));
 	}
 	private UndoController workspaceUndoController() {
-		// Built-in reports have no history of their own. Named tables use document history. A real editable Gantt detail
+		// Report has no history of its own. Only its real editable Gantt detail
 		// may supply the same document history the primary Gantt normally uses.
 		if (supportsReportDetailGantt() && activeBottomView == ganttView
 				&& isActiveBottomView(ACTION_REPORT_DETAIL_GANTT))
@@ -2417,12 +2395,13 @@ public class DocumentFrame extends NamedFrame implements
 
 	public void cleanUp() {
 		logger.fine("Document Frame Cleanup");
+		// Retire this frame before teardown can trigger another selection notification.
+		if (project != null) project.getObjectSelectionEventManager().removeListener(this);
 		detachReportDetailGanttSelection();
 		bindTaskGuide(null);
 		taskFormListenersRegistered = false;
 		lowerPaneFocus.detach();
 		timelineFocus.detach();
-		reportTableFocus.detach();
 		if (informationPane != null) informationPane.detach(taskInspectorSplit);
 		statusBar.disposeViewButtons();
 		if (viewBar != null) {
