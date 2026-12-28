@@ -3,11 +3,14 @@ package com.microproject.print;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.print.PageFormat;
 import java.lang.reflect.Proxy;
 
 import javax.print.PrintService;
+import javax.print.attribute.HashPrintRequestAttributeSet;
+import javax.print.attribute.standard.OrientationRequested;
 import javax.print.attribute.standard.MediaSize;
 import javax.print.attribute.standard.MediaSizeName;
 import javax.print.attribute.standard.MediaPrintableArea;
@@ -85,5 +88,33 @@ class ExtendedPageFormatTest {
 		return (PrintService) Proxy.newProxyInstance(PrintService.class.getClassLoader(),
 				new Class<?>[] { PrintService.class }, (proxy, method, arguments) ->
 						"getDefaultAttributeValue".equals(method.getName()) ? defaultMedia : null);
+	}
+
+	@Test
+	void pdfAndCustomPaperDoNotRequireAPrinter() {
+		MediaPrintableArea area = new MediaPrintableArea(0, 0, 180, 240, MediaSize.MM);
+		assertSame(area, ExtendedPageFormat.adaptMediaPrintableArea(area, null, null));
+		assertSame(area, ExtendedPageFormat.adaptMediaPrintableArea(area, null, MediaSizeName.ISO_A4, true));
+	}
+
+	@Test
+	void rotatedMarginsAndPrintAttributesAgreeOnClonedPages() {
+		ExtendedPageFormat page = new ExtendedPageFormat(MediaSizeName.ISO_A4,
+				new MediaPrintableArea(10, 20, 170, 237, MediaSize.MM));
+		assertOrientation(page, PageFormat.PORTRAIT, OrientationRequested.PORTRAIT, 10, 30, 20, 40);
+		assertOrientation(page, PageFormat.LANDSCAPE, OrientationRequested.LANDSCAPE, 40, 20, 10, 30);
+		assertOrientation(page, PageFormat.REVERSE_LANDSCAPE, OrientationRequested.REVERSE_LANDSCAPE, 20, 40, 30, 10);
+	}
+
+	private static void assertOrientation(ExtendedPageFormat page, int orientation,
+			OrientationRequested expected, double... margins) {
+		page.setOrientation(orientation);
+		ExtendedPageFormat copy = (ExtendedPageFormat) page.clone();
+		assertArrayEquals(new double[] { 10, 30, 20, 40 }, copy.getMargins(false));
+		assertArrayEquals(margins, copy.getMargins(true));
+		var attributes = new HashPrintRequestAttributeSet();
+		copy.addAttributes(attributes);
+		assertEquals(expected, attributes.get(OrientationRequested.class));
+		assertEquals(page.getPrintableArea(), attributes.get(MediaPrintableArea.class));
 	}
 }
