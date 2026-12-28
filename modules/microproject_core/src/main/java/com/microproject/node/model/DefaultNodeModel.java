@@ -112,8 +112,28 @@ public class DefaultNodeModel implements NodeModel {
 		return runProjectMutation(actionType, operation, Boolean.TRUE::equals);
 	}
 
+	private boolean hasRetiredResourceHistory(int actionType) {
+		return isUndo(actionType) && dataFactory instanceof com.microproject.model.resource.ResourcePool pool
+			&& pool.hasRetiredHistoryOwner();
+	}
+
+	private void requireResourceHistory(int actionType) {
+		if (hasRetiredResourceHistory(actionType))
+			throw new IllegalStateException(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"));
+	}
+
+	private void requireResourceFieldHistory(int actionType, FieldContext context) throws FieldParseException {
+		if (hasRetiredResourceHistory(actionType) && !FieldContext.isParseOnly(context))
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"));
+	}
+
 	private <T> T runProjectMutation(int actionType, Function<Runnable, T> operation,
 			java.util.function.Predicate<? super T> changedResult) {
+		if (isUndo(actionType) && dataFactory instanceof com.microproject.model.resource.ResourcePool)
+			return ProjectMutationState.coordinated(() -> {
+				requireResourceHistory(actionType);
+				return operation.apply(() -> { });
+			});
 		Project project = dataFactory instanceof Project currentProject ? currentProject : null;
 		if (project != null && isEvent(actionType)) {
 			return project.runModelCommand(operation::apply,
@@ -254,7 +274,7 @@ public class DefaultNodeModel implements NodeModel {
 				throw failure;
 			}
 		} else
-			paste.apply(() -> { });
+			runProjectMutation(actionType, paste);
 	}
 
 	@Override
@@ -332,7 +352,7 @@ public class DefaultNodeModel implements NodeModel {
 		Project project = dataFactory instanceof Project currentProject ? currentProject : null;
 		if (project != null && isEvent(actionType))
 			return project.runModelMutation(markApplied -> relocateWithinBoundary(nodes, parent, position, actionType, markApplied));
-		return relocateWithinBoundary(nodes, parent, position, actionType, () -> { });
+		return runProjectMutation(actionType, applied -> relocateWithinBoundary(nodes, parent, position, actionType, applied));
 	}
 
 	private boolean relocateWithinBoundary(List<Node> nodes, Node parent, int position, int actionType,
@@ -375,7 +395,7 @@ public class DefaultNodeModel implements NodeModel {
 		Project project = dataFactory instanceof Project currentProject ? currentProject : null;
 		if (project != null && isEvent(actionType))
 			return project.runModelMutation(markApplied -> sortOutlineByWithinBoundary(sorter, actionType, markApplied));
-		return sortOutlineByWithinBoundary(sorter, actionType, () -> { });
+		return runProjectMutation(actionType, applied -> sortOutlineByWithinBoundary(sorter, actionType, applied));
 	}
 
 	private boolean sortOutlineByWithinBoundary(Comparator<Object> sorter, int actionType, Runnable markApplied) {
@@ -577,6 +597,7 @@ public class DefaultNodeModel implements NodeModel {
 		});
 	}
 	public boolean removeApartFromHierarchy(Node node,boolean cleanAssignment,int actionType,boolean removeDependencies){
+		requireResourceHistory(actionType);
 		if (!isEvent(actionType))
 			return true;
 		if (node.getImpl() instanceof Assignment assignment) {
@@ -884,6 +905,7 @@ public class DefaultNodeModel implements NodeModel {
 		final FieldContext editContext = resourceOwner == null ? context : fixedActualWorkContext(context);
 		if (project == null || !isEvent(actionType) || FieldContext.isParseOnly(editContext)) {
 			rejectRetiredActualWorkOwner(field, node, context, actionType);
+			requireResourceFieldHistory(actionType, context);
 			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType, topLevelEntry);
 			return;
 		}
@@ -951,6 +973,10 @@ public class DefaultNodeModel implements NodeModel {
 			UndoController controller = getUndoController();
 			if (controller == null && node.getImpl() instanceof CostRate && resource.getResourcePool() != null)
 				controller = resource.getResourcePool().getUndoController();
+			if (isUndo(actionType) && !FieldContext.isParseOnly(context)
+					&& controller instanceof com.microproject.undo.DataFactoryUndoController retired
+					&& retired.isOwnerRetired())
+				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"));
 			EditSupport support = controller == null ? null : controller.getEditSupport();
 			// Guarded replay is intentionally one rate correction per history step.
 			// Refuse a grouped/paste correction before it could create un-replayable history.
@@ -1129,6 +1155,8 @@ public class DefaultNodeModel implements NodeModel {
 	@Override
 	public RowMaterialization materializeAndSetFieldValue(Node node, LinkedList<Node> previous, Field field,
 			Object eventSource, Object value, FieldContext context, int actionType) throws FieldParseException {
+		if (hasRetiredResourceHistory(actionType))
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"));
 		//the line following a subproject is connected to the main project
 		if (previous!=null&&previous.size()>0){
 			Node p=previous.getFirst();
@@ -1405,6 +1433,8 @@ public class DefaultNodeModel implements NodeModel {
 	}
 
 	public Node replaceImplAndSetFieldValue(Node node, LinkedList<Node> previous, Object newImpl, Field field, Object eventSource, Object value,FieldContext context,int actionType) throws FieldParseException {
+		if (hasRetiredResourceHistory(actionType))
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"));
 		List<NodeImplChangeAndValueSetEdit.Position> previousPosition = repositionPreviousNodes(node, previous, actionType);
 
 		Node parent=(Node)node.getParent();
@@ -1438,6 +1468,7 @@ public class DefaultNodeModel implements NodeModel {
 		return node;
 	}
 	public Node replaceImpl(Node node,Object newImpl, Object eventSource,int actionType){
+		requireResourceHistory(actionType);
 		Node parent = getParent(node);
 		Object parentImpl = (parent==getHierarchy().getRoot())?null:parent.getImpl();
 		NodeModelDataFactory factory = getFactory(parentImpl);

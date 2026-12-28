@@ -454,6 +454,12 @@ public class ResourcePool implements Document, NodeModelDataFactory {
 	public DataFactoryUndoController getUndoController() {
 		return undoController;
 	}
+
+	/** No new pool-owned user edit can be recorded after its exact history owner has closed. */
+	public boolean hasRetiredHistoryOwner() {
+		return undoController != null && undoController.isOwnerRetired();
+	}
+
 	public void setUndoController(DataFactoryUndoController undoController) {
 		this.undoController = undoController;
 	}

@@ -118,6 +118,20 @@ class DirectSharedPoolCloseTest {
             assertTrue(fixture.resource.getAssignments().contains(fixture.firstAssignment));
             assertTrue(fixture.resource.getAssignments().contains(fixture.secondAssignment));
             assertEquals(2 * DAY, fixture.resource.getWork(null));
+            int retiredCount = fixture.first.getUndoController().getEditNames().size();
+            int liveCount = fixture.second.getUndoController().getEditNames().size();
+            String before = fixture.resource.getName();
+            var refused = editResourceNameInSheet(fixture, fixture.second, "Unsupported persisted rename");
+            assertNotNull(refused);
+            assertEquals(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"), refused.getMessage());
+            assertEquals(before, fixture.resource.getName());
+            assertFalse(fixture.first.isGroupDirty());
+            assertFalse(fixture.second.isGroupDirty());
+            assertEquals(retiredCount, fixture.first.getUndoController().getEditNames().size());
+            assertEquals(liveCount, fixture.second.getUndoController().getEditNames().size());
+            // The actual sheet reports the requested refusal through Alert.error; no other severe log is allowed.
+            assertEquals(List.of("error message {0}"), fixture.severe);
+            fixture.severe.clear();
         }
     }
 
@@ -267,6 +281,322 @@ class DirectSharedPoolCloseTest {
             });
             fixture.settle();
             assertArrayEquals(saved, Files.readAllBytes(fixture.firstFile));
+        }
+    }
+
+    @Test
+    void liveResourceRenameAfterOriginCloseBelongsToSurvivingDocument() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            fixture.resource.setInitials("");
+            fixture.resource.getWorkCalendar().setName("Independent calendar name");
+            fixture.close(fixture.first);
+            var old = fixture.first.getUndoController();
+            var live = fixture.second.getUndoController();
+            var before = old.getEditNames().size();
+            var liveBefore = live.getEditNames().size();
+            byte[] oldFile = Files.readAllBytes(fixture.firstFile);
+            boolean firstDirty = fixture.first.isGroupDirty();
+            long firstRevision = fixture.first.getMutationState().revision();
+            HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.manager.getCurrentFrame()
+                .activateView(MenuActionConstants.ACTION_RESOURCES)));
+            fixture.settle();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var frame = fixture.manager.getCurrentFrame();
+                assertSame(old, frame.getUndoController());
+                var sheet = frame.getActiveSpreadSheet();
+                int row = -1, col = -1;
+                for (int r = 0; r < sheet.getRowCount(); r++) {
+                    var node = sheet.getNodeAtViewRow(r);
+                    if (node != null && node.getImpl() == fixture.resource) row = r;
+                }
+                var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+                for (int c = 0; c < sheet.getColumnCount(); c++) {
+                    var field = model.getFieldInColumn(sheet.convertColumnIndexToModel(c));
+                    if (field != null && "Field.name".equals(field.getId())) col = c;
+                }
+                assertTrue(row >= 0 && col >= 0, "actual resource name cell");
+                assertTrue(sheet.editCellAt(row, col), "resource name editor");
+                var editor = sheet.getEditorComponent();
+                assertInstanceOf(com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class, editor);
+                ((com.microproject.ui.view.spreadsheet.renderer.NameCellComponent)editor).setText("Renamed live engineer");
+                assertTrue(sheet.getCellEditor().stopCellEditing());
+            });
+            fixture.settle();
+            assertEquals("Renamed live engineer", fixture.resource.getName());
+            String renamedInitials = fixture.resource.getInitials();
+            assertFalse(renamedInitials.isEmpty());
+            assertEquals("Renamed live engineer", fixture.resource.getWorkCalendar().getName());
+            assertEquals(firstDirty, fixture.first.isGroupDirty());
+            assertEquals(firstRevision, fixture.first.getMutationState().revision());
+            assertEquals(before, old.getEditNames().size(), "retired history must not receive a new edit");
+            assertEquals(liveBefore + 1, live.getEditNames().size());
+            assertTrue(fixture.second.isGroupDirty());
+            assertTrue(fixture.second.needsSaving());
+            HeadlessDocumentFixture.onEdt(() -> {
+                var outline = fixture.pool.getResourceOutline();
+                var refused = assertThrows(com.microproject.field.FieldParseException.class,
+                    () -> outline.setFieldValue(com.microproject.configuration.Configuration.getFieldFromId("Field.name"),
+                        outline.search(fixture.resource), this, "Unsupported grouped rename",
+                        new com.microproject.field.FieldContext(), com.microproject.node.model.NodeModel.NORMAL));
+                assertEquals(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"), refused.getMessage());
+                assertEquals("Renamed live engineer", fixture.resource.getName());
+            });
+            assertEquals(liveBefore + 1, live.getEditNames().size());
+            assertArrayEquals(oldFile, Files.readAllBytes(fixture.firstFile));
+            byte[] bytes = fixture.save(fixture.second, fixture.secondFile);
+            var reopened = new MpoFileImporter().loadProject(new ByteArrayInputStream(bytes));
+            try {
+                assertNotNull(ResourcePool.findResourceByName("Renamed live engineer", reopened.getResourcePool()));
+            } finally { reopened.dispose(); }
+            HeadlessDocumentFixture.onEdt(() -> {
+                assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+            });
+            fixture.settle();
+            HeadlessDocumentFixture.onEdt(() -> {
+                assertSame(live, fixture.manager.getCurrentFrame().getUndoController());
+                assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).isEnabled());
+                fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
+                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo"));
+                assertEquals("Shared Engineer", fixture.resource.getName());
+                assertEquals("", fixture.resource.getInitials());
+                assertEquals("Independent calendar name", fixture.resource.getWorkCalendar().getName());
+                assertTrue(fixture.manager.getAction(MenuActionConstants.ACTION_REDO).isEnabled());
+                fixture.manager.getAction(MenuActionConstants.ACTION_REDO).actionPerformed(
+                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Redo"));
+                assertEquals("Renamed live engineer", fixture.resource.getName());
+                assertEquals(renamedInitials, fixture.resource.getInitials());
+                assertEquals("Renamed live engineer", fixture.resource.getWorkCalendar().getName());
+            });
+            fixture.settle();
+            assertArrayEquals(bytes, Files.readAllBytes(fixture.secondFile));
+            assertArrayEquals(oldFile, Files.readAllBytes(fixture.firstFile));
+            assertEquals(firstDirty, fixture.first.isGroupDirty());
+            assertEquals(before, old.getEditNames().size());
+        }
+    }
+
+    @Test
+    void laterLiveSharerRenameCannotBeOverwrittenByEarlierDocumentUndo() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            var third = fixture.project(new DataFactoryUndoController(), "Third sharer");
+            third.setFileName(folder.resolve("third.mpo").toString());
+            fixture.save(third, folder.resolve("third.mpo"));
+            third.setGroupDirty(false);
+            HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.factory.addProject(third, false, false)));
+            fixture.settle();
+            try {
+                fixture.close(fixture.first);
+                var firstHistory = fixture.first.getUndoController();
+                var secondHistory = fixture.second.getUndoController();
+                var thirdHistory = third.getUndoController();
+                int firstCount = firstHistory.getEditNames().size(), secondCount = secondHistory.getEditNames().size(),
+                    thirdCount = thirdHistory.getEditNames().size();
+                renameInResourceSheet(fixture, fixture.second, "First live rename");
+                assertEquals(secondCount + 1, secondHistory.getEditNames().size());
+                assertEquals(thirdCount, thirdHistory.getEditNames().size());
+                assertTrue(third.isGroupDirty(), "all direct sharers must save shared data");
+                renameInResourceSheet(fixture, third, "Newer live rename");
+                assertEquals(thirdCount + 1, thirdHistory.getEditNames().size());
+                assertEquals(secondCount + 1, secondHistory.getEditNames().size());
+                assertEquals(firstCount, firstHistory.getEditNames().size());
+                var earlier = secondHistory.nextEdit(true);
+                long secondRevision = fixture.second.getMutationState().revision();
+                long thirdRevision = third.getMutationState().revision();
+                HeadlessDocumentFixture.onEdt(() -> {
+                    fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(fixture.second));
+                    assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+                });
+                fixture.settle();
+                HeadlessDocumentFixture.onEdt(() -> fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
+                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo")));
+                fixture.settle();
+                assertEquals("Newer live rename", fixture.resource.getName());
+                assertSame(earlier, secondHistory.nextEdit(true), "refusal leaves the original history cursor");
+                HeadlessDocumentFixture.onEdt(() -> assertEquals(
+                    java.util.Locale.getDefault().getLanguage().equals("ja")
+                        ? "共有リソースは別の文書で変更されています。先に新しい編集を元に戻してください。"
+                        : "This shared resource has changed in another document. Undo the newer edit first.",
+                    fixture.manager.getCurrentFrame().statusBar.historyFeedbackLabel().getText()));
+                assertEquals(secondRevision, fixture.second.getMutationState().revision());
+                assertEquals(thirdRevision, third.getMutationState().revision());
+                HeadlessDocumentFixture.onEdt(() -> {
+                    fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(third));
+                    assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_GANTT));
+                });
+                fixture.settle();
+                HeadlessDocumentFixture.onEdt(() -> fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
+                    new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo")));
+                fixture.settle();
+                assertEquals("First live rename", fixture.resource.getName());
+                HeadlessDocumentFixture.onEdt(() -> {
+                    fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(fixture.second));
+                    fixture.manager.getAction(MenuActionConstants.ACTION_UNDO).actionPerformed(
+                        new java.awt.event.ActionEvent(fixture.manager.getCurrentFrame(),0,"Undo"));
+                });
+                fixture.settle();
+                assertEquals("Shared Engineer", fixture.resource.getName());
+                assertTrue(secondHistory.canRedo());
+                assertFalse(fixture.first.isGroupDirty());
+            } finally { third.setGroupDirty(false); fixture.close(third); }
+        }
+    }
+
+    private static void renameInResourceSheet(Fixture fixture, Project project, String name) throws Exception {
+        assertNull(editResourceNameInSheet(fixture, project, name));
+        assertEquals(name, fixture.resource.getName());
+    }
+
+    private static Exception editResourceNameInSheet(Fixture fixture, Project project, String name) throws Exception {
+        var refusal = new java.util.concurrent.atomic.AtomicReference<Exception>();
+        HeadlessDocumentFixture.onEdt(() -> {
+            fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(project));
+            assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_RESOURCES));
+        });
+        fixture.settle();
+        HeadlessDocumentFixture.onEdt(() -> {
+            var sheet = fixture.manager.getCurrentFrame().getActiveSpreadSheet();
+            var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel();
+            int row = -1, col = -1;
+            for (int r = 0; r < sheet.getRowCount(); r++) {
+                var node = sheet.getNodeAtViewRow(r);
+                if (node != null && node.getImpl() == fixture.resource) row = r;
+            }
+            for (int c = 0; c < sheet.getColumnCount(); c++) {
+                var field = model.getFieldInColumn(sheet.convertColumnIndexToModel(c));
+                if (field != null && "Field.name".equals(field.getId())) col = c;
+            }
+            assertTrue(row >= 0 && col >= 0);
+            assertTrue(sheet.editCellAt(row, col));
+            var editor = assertInstanceOf(com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class,
+                sheet.getEditorComponent());
+            editor.setText(name);
+            boolean accepted = sheet.getCellEditor().stopCellEditing();
+            refusal.set(sheet.getLastException());
+            assertEquals(refusal.get() == null, accepted);
+            if (refusal.get() != null && sheet.isEditing()) sheet.getCellEditor().cancelCellEditing();
+        });
+        fixture.settle();
+        return refusal.get();
+    }
+
+    @Test
+    void retiredPoolRejectsBlankCreationAndStructuralCommandsBeforeMutation() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            fixture.close(fixture.first);
+            var old = fixture.first.getUndoController();
+            int oldCount = old.getEditNames().size();
+            int resources = fixture.pool.getResourceList().size();
+            int liveCount = fixture.second.getUndoController().getEditNames().size();
+            long firstRevision = fixture.first.getMutationState().revision(), liveRevision = fixture.second.getMutationState().revision();
+            HeadlessDocumentFixture.onEdt(() -> assertTrue(fixture.manager.getCurrentFrame()
+                .activateView(MenuActionConstants.ACTION_RESOURCES)));
+            fixture.settle();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var sheet = fixture.manager.getCurrentFrame().getActiveSpreadSheet();
+                var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel)sheet.getModel();
+                int row = -1, col = -1;
+                for (int r=0; r<sheet.getRowCount(); r++) {
+                    var n=sheet.getNodeAtViewRow(r);
+                    if (n!=null && n.isVoid()) { row=r; break; }
+                }
+                for (int c=0; c<sheet.getColumnCount(); c++) {
+                    var field=model.getFieldInColumn(sheet.convertColumnIndexToModel(c));
+                    if (field!=null && "Field.name".equals(field.getId())) { col=c; break; }
+                }
+                assertTrue(row>=0 && col>=0);
+                assertTrue(sheet.editCellAt(row,col));
+                var editor=assertInstanceOf(com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class,sheet.getEditorComponent());
+                editor.setText("New resource after owner close");
+                assertFalse(sheet.getCellEditor().stopCellEditing());
+                assertNotNull(sheet.getLastException());
+                assertEquals(com.microproject.i18n.Messages.getString("Message.sharedResourceEditUnavailable"),
+                    sheet.getLastException().getMessage());
+                if (sheet.isEditing()) sheet.getCellEditor().cancelCellEditing();
+                assertEquals(List.of("error message {0}"), fixture.severe);
+                fixture.severe.clear();
+
+                var outline = fixture.pool.getResourceOutline();
+                var resourceNode = outline.search(fixture.resource);
+                assertNotNull(resourceNode);
+                int resourceRow = -1;
+                for (int r=0; r<sheet.getRowCount(); r++)
+                    if (sheet.getNodeAtViewRow(r) == resourceNode) resourceRow = r;
+                assertTrue(resourceRow >= 0);
+                sheet.setRowSelectionInterval(resourceRow, resourceRow);
+                fixture.manager.getAction(MenuActionConstants.ACTION_INSERT_RESOURCE).actionPerformed(
+                    new java.awt.event.ActionEvent(sheet, 0, "Insert resource"));
+                fixture.manager.getAction(MenuActionConstants.ACTION_DELETE).actionPerformed(
+                    new java.awt.event.ActionEvent(sheet, 0, "Delete resource"));
+                sheet.executeAction(MenuActionConstants.ACTION_DELETE); // same contextual popup command
+
+
+                var clipboard = new java.awt.datatransfer.Clipboard("retired pool test");
+                clipboard.setContents(new java.awt.datatransfer.StringSelection("unchanged"), null);
+                sheet.getTransferHandler().exportToClipboard(sheet, clipboard, javax.swing.TransferHandler.MOVE);
+                assertEquals("unchanged", clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor));
+                assertFalse(sheet.getTransferHandler().importData(sheet, new java.awt.datatransfer.StringSelection("Pasted resource")));
+                assertFalse(sheet.clearSelectedCellValues(new int[]{resourceRow},new int[]{col}));
+
+                var normal = com.microproject.node.model.NodeModel.NORMAL;
+                var root = (com.microproject.node.Node) outline.getHierarchy().getRoot();
+                var blank = com.microproject.node.NodeFactory.getInstance().createVoidNode();
+                assertThrows(IllegalStateException.class, () -> outline.add(root, blank, normal));
+                assertThrows(IllegalStateException.class, () -> outline.paste(root, List.of(blank), 0, normal));
+                assertThrows(IllegalStateException.class, () -> outline.remove(resourceNode, normal));
+                assertThrows(IllegalStateException.class, () -> outline.relocate(List.of(resourceNode),root,0,normal));
+                assertSame(resourceNode, outline.search(fixture.resource));
+                assertNull(blank.getParent());
+            });
+            fixture.settle();
+            assertNull(ResourcePool.findResourceByName("New resource after owner close",fixture.pool));
+            assertEquals(resources, fixture.pool.getResourceList().size());
+            assertEquals(oldCount, old.getEditNames().size());
+            assertEquals(liveCount, fixture.second.getUndoController().getEditNames().size());
+            assertEquals(firstRevision,fixture.first.getMutationState().revision());
+            assertEquals(liveRevision,fixture.second.getMutationState().revision());
+            assertFalse(fixture.first.isGroupDirty());
+            assertFalse(fixture.second.isGroupDirty());
+        }
+    }
+
+    @Test
+    void liveOriginStillMaterializesResourceRowsNormally() throws Exception {
+        try (var fixture = new Fixture(folder)) {
+            fixture.open();
+            int resources = fixture.pool.getResourceList().size();
+            int before = fixture.first.getUndoController().getEditNames().size();
+            HeadlessDocumentFixture.onEdt(() -> {
+                fixture.manager.setCurrentFrame(fixture.manager.getFrameForProject(fixture.first));
+                assertTrue(fixture.manager.getCurrentFrame().activateView(MenuActionConstants.ACTION_RESOURCES));
+            });
+            fixture.settle();
+            HeadlessDocumentFixture.onEdt(() -> {
+                var sheet = fixture.manager.getCurrentFrame().getActiveSpreadSheet();
+                var model = (com.microproject.ui.view.spreadsheet.SpreadSheetModel)sheet.getModel();
+                int row = -1, col = -1;
+                for (int r=0; r<sheet.getRowCount(); r++) {
+                    var n=sheet.getNodeAtViewRow(r);
+                    if (n!=null && n.isVoid()) { row=r; break; }
+                }
+                for (int c=0; c<sheet.getColumnCount(); c++) {
+                    var field=model.getFieldInColumn(sheet.convertColumnIndexToModel(c));
+                    if (field!=null && "Field.name".equals(field.getId())) { col=c; break; }
+                }
+                assertTrue(row>=0 && col>=0);
+                assertTrue(sheet.editCellAt(row,col));
+                var editor=assertInstanceOf(com.microproject.ui.view.spreadsheet.renderer.NameCellComponent.class,sheet.getEditorComponent());
+                editor.setText("New resource while history owner is live");
+                assertTrue(sheet.getCellEditor().stopCellEditing());
+                assertNull(sheet.getLastException());
+            });
+            fixture.settle();
+            assertEquals(resources+1,fixture.pool.getResourceList().size());
+            assertNotNull(ResourcePool.findResourceByName("New resource while history owner is live",fixture.pool));
+            assertTrue(fixture.first.getUndoController().getEditNames().size()>before);
+            assertTrue(fixture.first.isGroupDirty());
         }
     }
 

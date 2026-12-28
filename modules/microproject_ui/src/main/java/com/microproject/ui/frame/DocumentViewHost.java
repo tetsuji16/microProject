@@ -177,6 +177,7 @@ final class DocumentViewHost implements MenuActionConstants {
 			view.getSpreadSheet().bindCellWrap(frame.project,
 				com.microproject.model.format.SheetColumnWraps.View.RESOURCE_SHEET);
 			SpreadSheet sheet = view.getSpreadSheet();
+			((com.microproject.ui.view.spreadsheet.SpreadSheetModel) sheet.getModel()).bindResourceHistoryOwner(frame.project);
 			sheet.setWrapCommandUpdate(() -> frame.graphicManager.refreshColumnWrapRibbonState(sheet));
 		}
 		return frame.resourceView;

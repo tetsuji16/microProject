@@ -20,6 +20,14 @@ import static com.microproject.util.IdentityCollections.containsIdentity;
  * are calculated across every connected sharer.
  */
 public final class SharedResourcePoolService {
+	/** Direct in-memory sharing has no persisted pool or linked-document ownership contract. */
+	public static boolean isDirectShareOwner(Project project) {
+		return !project.isResourcePoolProject() && project.getSharedResourcePoolFile() == null
+			&& project.getSharedResourcePoolProjectId() == 0L && !project.isSharedResourcePoolUnresolved()
+			&& !project.isOpenedAsSubproject() && project.getContainingSubprojectTask() == null
+			&& project.getReferringSubprojectTasks().isEmpty();
+	}
+
 	public enum ConflictPolicy {
 		POOL_TAKES_PRECEDENCE,
 		SHARER_TAKES_PRECEDENCE
