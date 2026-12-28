@@ -1011,6 +1011,7 @@ try {
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.secondDocumentOwnsNativeFirstSaveThroughItsWindowShortcut',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.saveAsOntoAnotherOpenDocumentsFileStopsBeforeWritingAndLaterSavesStillWork',
       'com.microproject.ui.frame.SaveAsOpenDocumentTargetGuiAcceptanceTest.realNativeChooserSaveAsOntoAnotherOpenDocumentsFileStopsBeforeWriting',
+      'com.microproject.ui.frame.RibbonExternalCommandGuiAcceptanceTest.nativeSaveAsUsesTheSelectedCurrentAndRecentFolders',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.timelinePaneKeepsDocumentSelectionAndEditingOwnership',
       'com.microproject.ui.frame.TimelineTeamPlannerRibbonGuiAcceptanceTest.backgroundWorkspaceRestoreKeepsForegroundRibbonAndSelection',
       'com.microproject.ui.dialog.TeamPlannerDialogGuiAcceptanceTest.embeddedPlannerRefreshMasksSidePanesAndSharedProjectBars',
