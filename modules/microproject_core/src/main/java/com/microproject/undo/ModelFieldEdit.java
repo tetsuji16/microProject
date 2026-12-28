@@ -135,8 +135,7 @@ public class ModelFieldEdit extends AbstractUndoableEdit implements UndoEditTarg
 			ResourceImpl resource = resourceTarget != null ? resourceTarget
 				: node.getImpl() instanceof ResourceImpl row ? row : null;
 			return resource != null && node.getImpl() == resource && model.getDataFactory() == pool
-				&& ResourceFieldHistoryOwnership.permitsPoolMembership(pool, resource)
-				&& model.search(resource) == node;
+				&& ResourceFieldHistoryOwnership.permitsPoolMembership(pool, resource);
 		});
 	}
 
