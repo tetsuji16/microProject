@@ -58,6 +58,7 @@ final class InformationPane extends JPanel implements Scrollable {
 	private int keptWidth;
 	private SheetNameTarget target;
 	private String original = "";
+	private String displayed = "";
 	private boolean resolving;
 	private boolean pending;
 
@@ -228,6 +229,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		title.setText(text(next == null ? "empty" : next.object() instanceof NormalTask ? "task" : "resource"));
 		title.setToolTipText(title.getText());
 		name.setText(original);
+		displayed = name.getText();
 		name.setCaretPosition(0);
 		caption.setVisible(next != null);
 		name.setVisible(next != null);
@@ -236,7 +238,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		updateButtons();
 	}
 
-	boolean dirty() { return target != null && !original.equals(name.getText()); }
+	boolean dirty() { return target != null && !displayed.equals(name.getText()); }
 
 	private void updateButtons() {
 		boolean editable = target != null && target.editable();
@@ -296,6 +298,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		load(row);
 		original = draft.original();
 		name.setText(draft.text());
+		displayed = original;
 	}
 
 	private boolean resolve(int choice) {

@@ -223,6 +223,7 @@ public final class WindowBoundsSupport {
 		private Rectangle bounds;
 		private boolean maximized;
 		private boolean restorePending;
+		private boolean restoreObserved;
 
 		NormalBoundsSnapshot(Rectangle initialBounds, boolean initiallyMaximized) {
 			bounds = new Rectangle(initialBounds);
@@ -233,13 +234,16 @@ public final class WindowBoundsSupport {
 			bounds = new Rectangle(target);
 			maximized = false;
 			restorePending = restoring || restorePending;
+			restoreObserved = false;
 		}
 
 		void stateChanged(boolean nowMaximized) {
 			if (nowMaximized && !maximized) {
 				restorePending = false;
+				restoreObserved = false;
 			} else if (!nowMaximized && maximized) {
 				restorePending = true;
+				restoreObserved = false;
 			}
 			maximized = nowMaximized;
 		}
@@ -247,24 +251,40 @@ public final class WindowBoundsSupport {
 		void geometryChanged(boolean nowMaximized, Rectangle currentBounds) {
 			if (nowMaximized) {
 				maximized = true;
+				restorePending = false;
+				restoreObserved = false;
 				return;
 			}
 			if (maximized) {
 				restorePending = true;
+				restoreObserved = false;
 				maximized = false;
 			}
-			if (!restorePending) {
-				bounds = new Rectangle(currentBounds);
+			if (restorePending) {
+				if (!restoreObserved && currentBounds.equals(bounds)) {
+					restoreObserved = true;
+				} else if (restoreObserved && !currentBounds.equals(bounds)) {
+					// A resize that happens after the restored normal bounds have been
+					// observed is a legitimate user change, not a pending restore.
+					bounds = new Rectangle(currentBounds);
+					restorePending = false;
+					restoreObserved = false;
+				}
+				return;
 			}
+			bounds = new Rectangle(currentBounds);
 		}
 
 		Rectangle settled(boolean nowMaximized, Rectangle currentBounds) {
 			if (nowMaximized) {
 				maximized = true;
+				restorePending = false;
+				restoreObserved = false;
 				return null;
 			}
 			if (restorePending) {
 				restorePending = false;
+				restoreObserved = false;
 				maximized = false;
 				return new Rectangle(bounds);
 			}
