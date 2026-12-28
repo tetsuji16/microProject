@@ -30,8 +30,11 @@ import javax.swing.event.DocumentListener;
 
 import com.microproject.configuration.Configuration;
 import com.microproject.document.ObjectEvent;
+import com.microproject.model.resource.ResourcePool;
 import com.microproject.model.task.NormalTask;
 import com.microproject.model.task.Project;
+import com.microproject.model.task.ProjectEvent;
+import com.microproject.model.task.ProjectListener;
 import com.microproject.node.Node;
 import com.microproject.ui.util.PopupDialogSupport;
 import com.microproject.ui.view.spreadsheet.SheetNameTarget;
@@ -54,6 +57,13 @@ final class InformationPane extends JPanel implements Scrollable {
 	private final JButton discard = button("discard");
 	private final JButton close = button("close");
 	private final ObjectEvent.Listener changes = event -> queueRefresh();
+	private final ProjectListener ownershipChanges = new ProjectListener() {
+		@Override public void nameChanged(ProjectEvent event) { }
+		@Override public void groupDirtyChanged(ProjectEvent event) { }
+		@Override public void resourcePoolChanged(ProjectEvent event) { queueRefresh(); }
+	};
+	private Project subscribedProject;
+	private ResourcePool subscribedPool;
 	private JSplitPane split;
 	private int keptWidth;
 	private SheetNameTarget target;
@@ -130,9 +140,6 @@ final class InformationPane extends JPanel implements Scrollable {
 		setDocument(host, split);
 		if (host.getWidth() > 0) placeDivider(host, scroll);
 		else placeDividerAfterLayout(host, scroll);
-		Project project = frame.getProject();
-		project.addObjectListener(changes);
-		project.getResourcePool().addObjectListener(changes);
 		refresh();
 	}
 
@@ -173,8 +180,7 @@ final class InformationPane extends JPanel implements Scrollable {
 		// Before its first layout the pane has no width to remember.
 		if (split.getRightComponent().getWidth() > 0 && split.getLeftComponent().getWidth() > 0)
 			keptWidth = split.getRightComponent().getWidth();
-		frame.getProject().removeObjectListener(changes);
-		frame.getProject().getResourcePool().removeObjectListener(changes);
+		releaseSubscriptions();
 		setDocument(host, frame.getMainView());
 		split = null;
 		load(null);
@@ -204,8 +210,39 @@ final class InformationPane extends JPanel implements Scrollable {
 		return SheetNameTarget.selected(frame.getProject(), sheet, frame.supportsTaskForm(), frame.supportsResourceForm());
 	}
 
+	/** Bind to the exact current owners; a shared-pool change does not replace the frame. */
+	private void refreshSubscriptions() {
+		Project current = frame.getProject();
+		if (subscribedProject != current) {
+			releaseSubscriptions();
+			subscribedProject = current;
+			if (current != null) {
+				current.addObjectListener(changes);
+				current.addProjectListener(ownershipChanges);
+			}
+		}
+		ResourcePool pool = current == null ? null : current.getResourcePool();
+		if (subscribedPool != pool) {
+			if (subscribedPool != null) subscribedPool.removeObjectListener(changes);
+			subscribedPool = pool;
+			if (pool != null) pool.addObjectListener(changes);
+		}
+	}
+
+	private void releaseSubscriptions() {
+		if (subscribedPool != null) subscribedPool.removeObjectListener(changes);
+		if (subscribedProject != null) {
+			subscribedProject.removeObjectListener(changes);
+			subscribedProject.removeProjectListener(ownershipChanges);
+		}
+		subscribedPool = null;
+		subscribedProject = null;
+	}
+
 	void refresh() {
-		if (!open() || resolving) return;
+		if (!open()) return;
+		refreshSubscriptions();
+		if (resolving || subscribedProject == null) return;
 		SheetNameTarget next = selected();
 		if (target != null && target.same(next)) {
 			if (dirty() || original.equals(next.value())) {
