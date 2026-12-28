@@ -23,9 +23,14 @@
  *******************************************************************************/
 package com.microproject.undo;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.ArrayList;
+import javax.swing.undo.CannotUndoException;
+import javax.swing.undo.CannotRedoException;
+import javax.swing.undo.UndoableEdit;
 
 import org.junit.jupiter.api.Test;
 
@@ -76,6 +81,57 @@ class FieldEditTest {
 		assertSame(target, field.target);
 		assertSame(newValue, field.value);
 		assertSame(source, field.source);
+	}
+
+	@Test
+	void guardedFieldHistoryKeepsDomainReceiptAndOnlyMovesAfterSuccessfulReplay() {
+		Object target = new Object();
+		var failure = new FieldParseException("refused");
+		class Receipt implements FieldEdit.GuardedReplay {
+			boolean permit = true;
+			boolean fail;
+			boolean renamed = true;
+			int calls;
+			@Override public Collection<?> editTargets() { return List.of(target); }
+			@Override public String presentationName() { return "domain rename"; }
+			@Override public String refusalMessageKey() { return "domain.refused"; }
+			@Override public boolean permitsReplay(boolean undo) { return permit && renamed == undo; }
+			@Override public void replay(boolean undo) throws FieldParseException {
+				calls++;
+				if (fail || !permitsReplay(undo)) throw failure;
+				renamed = !undo;
+			}
+		}
+		var receipt = new Receipt();
+		var support = new EditSupport();
+		var posted = new ArrayList<UndoableEdit>();
+		support.addEditListener(posted::add);
+		FieldEdit.postGuardedReplay(support, receipt);
+		assertEquals(1, posted.size());
+		var edit = posted.getFirst();
+		assertEquals("domain rename", edit.getPresentationName());
+		assertEquals(List.of(target), ((UndoEditTargets.Targeted) edit).editTargets());
+		var guard = EditSupport.userReplayGuard(edit);
+		assertNotNull(guard);
+		assertEquals("domain.refused", guard.refusalMessageKey());
+		assertTrue(guard.permitsReplay(true));
+		receipt.permit = false;
+		assertFalse(guard.permitsReplay(true));
+		assertSame(failure, assertThrows(CannotUndoException.class, edit::undo).getCause());
+		assertTrue(edit.canUndo()); assertFalse(edit.canRedo()); assertTrue(receipt.renamed);
+		receipt.permit = true;
+		edit.undo();
+		assertFalse(receipt.renamed); assertFalse(edit.canUndo()); assertTrue(edit.canRedo());
+		assertTrue(guard.permitsReplay(false));
+		receipt.fail = true;
+		assertSame(failure, assertThrows(CannotRedoException.class, edit::redo).getCause());
+		assertTrue(edit.canRedo()); assertFalse(edit.canUndo()); assertFalse(receipt.renamed);
+		receipt.fail = false;
+		edit.redo();
+		assertTrue(receipt.renamed); assertTrue(edit.canUndo()); assertFalse(edit.canRedo());
+		int calls = receipt.calls;
+		assertThrows(CannotRedoException.class, edit::redo);
+		assertEquals(calls, receipt.calls, "invalid history state must not reach domain replay");
 	}
 
 	private static final class RecordingField extends Field {
