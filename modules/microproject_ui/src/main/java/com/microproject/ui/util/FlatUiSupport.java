@@ -36,6 +36,7 @@ import java.awt.RenderingHints;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -601,7 +602,7 @@ public final class FlatUiSupport {
 	 * highlight, the separator against the body and the chevron.
 	 */
 	public static void paintRibbonSplitArrowArea(Graphics2D g2, AbstractButton button, java.awt.Rectangle area, Color fill) {
-		enableAntialiasing(g2);
+		enableAntialiasing(g2, button);
 		if (fill != null) {
 			g2.setColor(fill);
 			g2.fillRect(area.x, area.y, area.width, area.height);
@@ -903,11 +904,32 @@ public final class FlatUiSupport {
 		return ColorLuminance.mix(second, first, firstWeight);
 	}
 
+	/** Smooths shapes, and text in grayscale, which suits images, PDF, SVG and paper. */
 	public static void enableAntialiasing(Graphics2D g2) {
 		if (g2 == null)
 			return;
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+	}
+
+	/**
+	 * As {@link #enableAntialiasing(Graphics2D)}, but text that {@code component} shows on the screen follows the
+	 * system setting, as the text of the Swing controls does. In grayscale the letters of Segoe UI at 12 px look
+	 * bold beside its digits (#3732). A component that is null or being printed keeps grayscale.
+	 */
+	public static void enableAntialiasing(Graphics2D g2, Component component) {
+		enableAntialiasing(g2, component,
+			java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints"));
+	}
+
+	static void enableAntialiasing(Graphics2D g2, Component component, Object desktopHints) {
+		if (g2 == null)
+			return;
+		enableAntialiasing(g2);
+		if (component == null || component instanceof JComponent swing && swing.isPaintingForPrint())
+			return;
+		if (desktopHints instanceof Map<?, ?> hints && hints.get(RenderingHints.KEY_TEXT_ANTIALIASING) != null)
+			g2.addRenderingHints(hints);
 	}
 
 	public static void styleToolBar(JToolBar toolBar) {

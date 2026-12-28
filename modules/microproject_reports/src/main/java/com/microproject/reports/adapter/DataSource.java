@@ -77,7 +77,6 @@ public class DataSource implements ObjectRef {
 	Object currentObject = null;
 	
 	Project project = null;
-	DecoratedField cleanField = null;
 	
 	public DataSource() {
 	}
@@ -116,22 +115,19 @@ public class DataSource implements ObjectRef {
 		currentObject = iterator.next();
 		return true;
 	}
-public Object getFieldValue(String fieldName) {
-		cleanField = new DecoratedField(fieldName);
-		
-		// get the equivalent project field
-		Field field = cleanField.fieldForReportField();
-		if(cleanField.isTimeBased()) {
-			setInterval(cleanField.getStart(), cleanField.getEnd());
+	/** Compatibility entry for encoded report metadata. */
+	public Object getFieldValue(String fieldName) {
+		DecoratedField metadata = new DecoratedField(fieldName);
+		Field field = metadata.fieldForReportField();
+		if (metadata.isTimeBased()) {
+			setInterval(metadata.getStart(), metadata.getEnd());
 		}
-		Object result;
-		if(cleanField.isTextField()) {
-			result = field.getText(this, context);
-		} else {
-			// Convert field domain values to stable primitive values for output and aggregation.
-			result = DataSourceProvider.fieldValueConverterToPrimitiveType(field,field.getValue(this,context));
-		}
-		return result;
+		return getFieldValue(field, metadata.isTextField());
+	}
+
+	/** Ordinary reports already have the selected field, including its presentation policy. */
+	Object getFieldValue(Field field, boolean formatted) {
+		return formatted ? field.getText(this, context) : getRawFieldValue(field);
 	}
 
 	public Object getRawFieldValue(Field field) {

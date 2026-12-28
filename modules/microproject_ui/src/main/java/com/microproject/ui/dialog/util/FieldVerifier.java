@@ -217,6 +217,10 @@ public class FieldVerifier extends InputVerifier {
 		if (!"Field.taskCalendar".equals(field.getId()) && newValue != null && value != null
 			&& newValue.toString().equals(value.toString()))
 			return true;
+		// A null string value displayed as an empty field is not an edit.
+		if (value == null && newValue != null && newValue.toString().isBlank()
+				&& !field.hasOptions() && !field.isDate() && !field.isMoney())
+			return true;
 		
 		if (parentFieldDialog instanceof com.microproject.ui.dialog.ResourceInformationDialog resource
 				&& newValue instanceof String text) {

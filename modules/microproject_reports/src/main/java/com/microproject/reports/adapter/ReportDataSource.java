@@ -46,8 +46,7 @@ public final class ReportDataSource {
 	public Object groupKey() { return fields.getGroupKey(); }
 
 	public Object value(Field field, boolean formatted) {
-		return fields.getFieldValue((formatted ? "MODTextFIELD" : "FIELD")
-			+ field.getId().substring("Field.".length()));
+		return fields.getFieldValue(field, formatted);
 	}
 
 	public Object rawValue(Field field) { return fields.getRawFieldValue(field); }

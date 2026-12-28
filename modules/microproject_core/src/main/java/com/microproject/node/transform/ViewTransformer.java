@@ -273,8 +273,11 @@ public class ViewTransformer{
     private CommonTransform getTransform(String listName,String id){
     	TransformList list=TransformList.getInstance(listName);
     	if (list==null) return null;
-		CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> list.newTransform(id));
-    	if (transform!=null) transform.askForParameters();
+		CommonTransform transform=ownTransforms.computeIfAbsent(listName + '/' + id, ignored -> {
+			CommonTransform created = list.newTransform(id);
+			if (created != null) created.askForParameters();
+			return created;
+		});
     	return transform;
     }
 
@@ -330,6 +333,34 @@ public class ViewTransformer{
     private String committedUserFilterId = FILTER_NONE_ID;
     private Object userFilterRequestOwner = new Object();
 
+    /** Resolves a user filter without changing the committed instance or cache during a modal callback. */
+    private NodeFilter resolveUserFilter(String id) {
+        TransformList list = TransformList.getInstance("user_filters");
+        if (list == null) return null;
+        NodeFilter previous = java.util.Objects.equals(committedUserFilterId, id)
+            ? userFilter : (NodeFilter) ownTransforms.get("user_filters/" + id);
+        if (previous != null && previous.getParameters() == null) return previous;
+        NodeFilter draft = (NodeFilter) list.newTransform(id);
+        if (draft == null || draft.getParameters() == null) return draft;
+        if (previous != null) {
+            for (TransformParameter parameter : draft.getParameters()) {
+                Object value = previous.getParameter(parameter.getId());
+                if (value != null) {
+                    parameter.setValue(value);
+                    draft.setParameter(parameter);
+                }
+            }
+        }
+        // The provider binds into this private draft; it may run a nested EDT loop.
+        // A print projection can adopt the old instance during that loop, so neither
+        // the committed filter nor the per-view cache may be mutated here.
+        draft.askForParameters();
+        // Cancel does not bind any new values. Keep the old instance in that case
+        // (or if the answer made no change).
+        return previous != null && java.util.Objects.equals(previous.getParametersMap(), draft.getParametersMap())
+            ? previous : draft;
+    }
+
     public NodeFilter getUserFilter() {
         // Asking for parameters opens a modal dialog and runs a nested EDT loop. A
         // repaint/projection in that loop must read the last committed filter, not
@@ -342,12 +373,13 @@ public class ViewTransformer{
                 Object requestOwner = userFilterRequestOwner;
                 userFilterIdDirty = false;
                 try {
-                    NodeFilter selected = (NodeFilter) getTransform("user_filters", requestedId);
+                    NodeFilter selected = resolveUserFilter(requestedId);
                     // A new choice, including a committed projection adopted by showLike,
                     // must not be replaced by the old dialog when it finally returns.
                     if (userFilterRequestOwner == requestOwner) {
                         committedUserFilterId = requestedId;
                         userFilter = selected;
+                        if (selected != null) ownTransforms.put("user_filters/" + requestedId, selected);
                     }
                 } catch (RuntimeException | Error failure) {
                     if (userFilterRequestOwner == requestOwner) userFilterIdDirty = true;
@@ -405,6 +437,7 @@ public class ViewTransformer{
         // Copy only the last committed ID and its matching resolved filter.
         userFilterId = committedUserFilterId = other.committedUserFilterId;
         userFilter = otherFilter;
+        if (otherFilter != null) ownTransforms.put("user_filters/" + userFilterId, otherFilter);
         userFilterRequestOwner = new Object();
         userFilterIdDirty = false;
         setCanonicalTaskSortSpec(other.taskSortSpec);
