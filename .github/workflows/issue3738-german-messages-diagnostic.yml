@@ -1,0 +1,128 @@
+name: Issue 3738 physical German validation diagnostic
+
+# Dedicated diagnostic branch only; never a pull-request, default-branch or release gate.
+on:
+  push:
+    branches: [diagnostic/issue3738-german-messages]
+
+permissions:
+  contents: read
+
+jobs:
+  german-validation:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/diagnostic/issue3738-german-messages'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CANDIDATE_HEAD: 9ebc9c839a42c2b09d9b17605c46d971447e8bd6
+      CANDIDATE_TREE: e3a9851e09b0d31ccd82d22ce365785d90d1a792
+      GUI_TEST_BLOB: c7a04672f13b1aca8c0cf96e3677e90b38e09061
+    steps:
+      - name: Check out exact candidate source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9ebc9c839a42c2b09d9b17605c46d971447e8bd6
+          path: candidate
+          persist-credentials: false
+
+      - name: Record and verify source
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $PWD 'diagnostic-evidence/issue3738'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          $head = (& git rev-parse HEAD | Out-String).Trim()
+          $headExit = $LASTEXITCODE
+          $tree = (& git rev-parse 'HEAD^{tree}' | Out-String).Trim()
+          $treeExit = $LASTEXITCODE
+          $blob = (& git rev-parse 'HEAD:modules/microproject_ui/src/guiTest/java/com/microproject/ui/frame/GermanInvalidInputGuiAcceptanceTest.java' | Out-String).Trim()
+          $blobExit = $LASTEXITCODE
+          [ordered]@{caller=$env:GITHUB_SHA;head=$head;expectedHead=$env:CANDIDATE_HEAD;headExit=$headExit;tree=$tree;expectedTree=$env:CANDIDATE_TREE;treeExit=$treeExit;testBlob=$blob;expectedTestBlob=$env:GUI_TEST_BLOB;blobExit=$blobExit} |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $evidence 'provenance.json')
+          if ($headExit -ne 0 -or $head -ne $env:CANDIDATE_HEAD -or $treeExit -ne 0 -or $tree -ne $env:CANDIDATE_TREE -or $blobExit -ne 0 -or $blob -ne $env:GUI_TEST_BLOB) { throw 'Exact source provenance mismatch.' }
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Download dependencies with existing resolver
+        working-directory: candidate
+        run: python scripts/resolve_dependencies.py
+
+      - name: Execute and verify exact German physical validation route
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $PWD 'diagnostic-evidence/issue3738'
+          $artifacts = Join-Path $evidence 'gui-artifacts'
+          $class = 'com.microproject.ui.frame.GermanInvalidInputGuiAcceptanceTest'
+          $method = 'germanDateAndDurationValidationDialogsShowAcceptedExamples'
+          $xml = Join-Path $PWD "modules/microproject_ui/build/test-results/guiTest/TEST-$class.xml"
+          if (Test-Path -LiteralPath $xml) { throw 'Selected XML already exists before test.' }
+          $record = [ordered]@{head=$env:CANDIDATE_HEAD;tree=$env:CANDIDATE_TREE;method="$class.$method";result='started'}
+          function Write-Receipt { $record | ConvertTo-Json -Depth 12 | Set-Content -Encoding utf8 (Join-Path $evidence 'receipt.json') }
+          Write-Receipt
+          try {
+            # The selected test explicitly sets and asserts Locale.GERMANY (de_DE)
+            # inside the real application before typing. No normal locale gate is changed.
+            $arguments = @(':microproject_ui:guiTest','--max-workers=1','--console=plain','--rerun-tasks','--no-build-cache','--no-configuration-cache','-PguiTestLocale=de','-PguiTestUiScale=1.0',"-PguiTestArtifactsDir=$artifacts",'--tests',"$class.$method")
+            $record.gradleArguments = $arguments
+            Write-Receipt
+            $previousNative = $PSNativeCommandUseErrorActionPreference
+            try {
+              $PSNativeCommandUseErrorActionPreference = $false
+              & .\gradlew.bat @arguments 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'gradle.log')
+              $record.gradleExit = $LASTEXITCODE
+            } finally { $PSNativeCommandUseErrorActionPreference = $previousNative }
+            if (Test-Path -LiteralPath $xml -PathType Leaf) { Copy-Item -LiteralPath $xml -Destination (Join-Path $evidence 'actual.xml') }
+            Write-Receipt
+            if ($record.gradleExit -ne 0) { throw "Native GUI Gradle failed with exit $($record.gradleExit)." }
+            if (-not (Test-Path -LiteralPath $xml -PathType Leaf)) { throw 'No new selected JUnit XML.' }
+            [xml]$x = Get-Content -Raw -LiteralPath $xml
+            $suite = $x.DocumentElement
+            $tests = @($suite.SelectNodes('testcase'))
+            $record.xml = [ordered]@{tests=[int]$suite.tests;failures=[int]$suite.failures;errors=[int]$suite.errors;skipped=[int]$suite.skipped;name=$tests[0].name;class=$tests[0].classname}
+            Write-Receipt
+            if ($record.xml.tests -ne 1 -or $record.xml.failures -ne 0 -or $record.xml.errors -ne 0 -or $record.xml.skipped -ne 0 -or $tests.Count -ne 1 -or $tests[0].name -ne "$method()" -or $tests[0].classname -ne $class -or $null -ne $tests[0].SelectSingleNode('skipped|failure|error')) { throw 'Exact German physical method did not pass without skipping.' }
+            $logs = @(Get-ChildItem -Path $artifacts -Filter events.jsonl -Recurse | Where-Object { $_.DirectoryName -match $method })
+            if ($logs.Count -ne 1) { throw 'Missing exact route recorder events.' }
+            $events = @(Get-Content -LiteralPath $logs[0].FullName | ForEach-Object { $_ | ConvertFrom-Json })
+            $dialogs = @($events | Where-Object { $_.type -eq 'step' -and $_.name -eq 'german-invalid-input-dialog' })
+            $record.dialogWitnesses = $dialogs
+            Write-Receipt
+            if ($dialogs.Count -ne 2) { throw 'Missing or duplicated physical warning receipt.' }
+            foreach ($spec in @(@{field='Field.start';input='32.12.26';parts=@('TT.MM.JJ','01.01.27','1. Januar 1970','31. Dezember 2049');image='issue3738-date'},@{field='Field.duration';input='2,5 unbekannt';parts=@('4h','12d','2 ed','verstrichene Tage');image='issue3738-duration'})) {
+              $matches = @($dialogs | Where-Object { $_.attributes.field -eq $spec.field })
+              if ($matches.Count -ne 1) { throw "Missing visible German dialog for $($spec.field)." }
+              $a = $matches[0].attributes
+              if ($a.input -ne $spec.input -or $a.width -le 0 -or $a.height -le 0) { throw "Invalid physical warning geometry for $($spec.field)." }
+              foreach ($part in $spec.parts) {
+                if (-not ([string]$a.message).Contains($part) -or -not ([string]$a.rendered).Contains($part)) { throw "Visible warning lacks $part" }
+              }
+              $screens = @(Get-ChildItem -Path $artifacts -Filter "$($spec.image)-*.png" -File)
+              if ($screens.Count -ne 1 -or $screens[0].Length -le 0) { throw "Missing physical screenshot for $($spec.field)." }
+            }
+            $record.result = 'passed'
+          } catch {
+            $record.result = 'failed'
+            $record.failure = $_.Exception.Message
+            throw
+          } finally { Write-Receipt }
+
+      - name: Save German validation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: issue3738-german-messages-attempt-${{ github.run_attempt }}
+          path: candidate/diagnostic-evidence/issue3738
+          if-no-files-found: error
+          retention-days: 90
