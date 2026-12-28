@@ -150,9 +150,13 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 			parseDraft(text);
 			return true;
 		} catch (ParseException | IllegalArgumentException e) {
-			Alert.warn(Messages.getString("Message.invalidDate"), dateField);
+			warnInvalidDate(table);
 			return false;
 		}
+	}
+
+	private static void warnInvalidDate(JTable owner) {
+		Alert.warn(Messages.getString("Message.invalidDate"), owner);
 	}
 
 	private Date parseDraft(String text) throws ParseException {
@@ -175,8 +179,11 @@ public class DateEditor extends AbstractCellEditor implements TableCellEditor {
 			try {
 				date = parseDraft(text);
 			} catch (ParseException | IllegalArgumentException e) {
+				// Cancellation synchronously removes the editor component. Keep the
+				// originating table, not the detached date field (or a new active editor).
+				JTable owner = table;
 				cancelCellEditing();
-				Alert.warn(Messages.getString("Message.invalidDate"),dateField);
+				warnInvalidDate(owner);
 				return true;
 			}
 		}
