@@ -68,7 +68,7 @@ jobs:
         timeout-minutes: 35
         run: |
           $ErrorActionPreference = 'Stop'
-          & .\gradlew.bat :microproject_ui:guiMonkey --max-workers=1 --console=plain --no-configuration-cache -PguiTestLocale=ja -PguiTestUiScale=1.0 -PguiMonkeySeed=1 -PguiMonkeySteps=23 2>&1 | Tee-Object -FilePath 'diagnostic-evidence/guiMonkey.log'
+          & .\gradlew.bat :microproject_ui:guiMonkey --max-workers=1 --console=plain --no-configuration-cache '-PguiTestLocale=ja' '-PguiTestUiScale=1.0' '-PguiMonkeySeed=1' '-PguiMonkeySteps=23' 2>&1 | Tee-Object -FilePath 'diagnostic-evidence/guiMonkey.log'
           if ($LASTEXITCODE -ne 0) { throw "guiMonkey failed: $LASTEXITCODE" }
           $module = 'modules/microproject_ui/build'
           [xml]$report = Get-Content -LiteralPath "$module/test-results/guiMonkey/TEST-com.microproject.ui.testsupport.monkey.GuiMonkeyAcceptanceTest.xml" -Raw
