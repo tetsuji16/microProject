@@ -2185,18 +2185,6 @@ public abstract class Task implements HasKey, HasNotes, HasCalendar, HasDependen
 		private AssignmentDirtyMarks(AssignmentBatchDirtyOwner owner) { this.owner = owner; }
 	}
 
-	/** A successful authored field write also belongs to the linked task's persisted document. */
-	public void markAuthoredFieldDirty() {
-		setDirty(true);
-		Project owner = getOwningProject();
-		if (owner == null || owner == project || project == null || !project.isInitialized()
-				|| !owner.isInitialized() || !isInSubproject() || isExternal()
-				|| com.microproject.util.Environment.isImporting() || owner.isReadOnly())
-			return;
-		if (!CommandRollback.noteProjectedOwner(owner))
-			com.microproject.transaction.ProjectMutationState.coordinated(() -> owner.commitProjectedTaskFields(false));
-	}
-
 	public void setDirty(boolean dirty) {
 		AssignmentDirtyMarks staged = stagedAssignmentDirty;
 		if (dirty && staged != null && staged.thread == Thread.currentThread()) {

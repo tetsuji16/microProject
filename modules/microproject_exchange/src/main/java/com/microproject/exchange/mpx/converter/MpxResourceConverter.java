@@ -62,6 +62,10 @@ public class MpxResourceConverter {
 		}
 		if (mpxResource.getType() == org.mpxj.ResourceType.COST)
 			resource.setResourceTypeKind(com.microproject.model.resource.ResourceType.Kind.COST);
+		// An earlier version keeps the saved kind when it makes the resource a material or a cost.
+		var savedKind = state.getNativeResourceKind(mpxResource.getUniqueID());
+		if (savedKind != null && mpxResource.getType() == org.mpxj.ResourceType.WORK)
+			resource.setResourceTypeKind(savedKind);
 		if (mpxResource.getName() != null)
 			resource.setName(mpxResource.getName());
 		if (mpxResource.getNotes() != null)
@@ -206,7 +210,7 @@ public class MpxResourceConverter {
 	}
 
 	private static Rate importedRate(Resource resource, Rate rate, DurationDefaults defaults) {
-		return resource.getResourceTypeKind() == com.microproject.model.resource.ResourceType.Kind.COST
+		return !resource.isLabor() && !resource.isMaterial()
 			? rate.toUnitless(defaults) : rate;
 	}
 

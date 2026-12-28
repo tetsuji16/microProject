@@ -253,8 +253,7 @@ public class PageSetup{
 		paperWidth.addPropertyChangeListener("value",new PropertyChangeListener(){
 			public void propertyChange(PropertyChangeEvent e) {
 				if (isUpdaping()) return;
-				updateImageableArea(((Number)e.getNewValue()).doubleValue(),-1.0,ExtendedPageFormat.CUSTOM);
-				refresh();
+				applyCustomPaperDimension(paperWidth, e.getNewValue(), true);
 			}
 		});
 		initFont(paperWidth);
@@ -267,8 +266,7 @@ public class PageSetup{
 		paperHeight.addPropertyChangeListener("value",new PropertyChangeListener(){
 			public void propertyChange(PropertyChangeEvent e) {
 				if (isUpdaping()) return;
-				updateImageableArea(-1.0,((Number)e.getNewValue()).doubleValue(),ExtendedPageFormat.CUSTOM);
-				refresh();
+				applyCustomPaperDimension(paperHeight, e.getNewValue(), false);
 			}
 		});
 		initFont(paperHeight);
@@ -705,9 +703,17 @@ public class PageSetup{
 				if (!customPaper&&!bigPage){
 					mediaSizeName=((PageSizes.Format)item).getValue();
 				}
-				updateImageableArea(mediaSizeName,true);
-				paperWidth.setValue(d.getWidth());
-				paperHeight.setValue(d.getHeight());
+				if (!updateImageableArea(mediaSizeName, true)) {
+					Object previous = PageSizes.getInstance().getPageSize(pageFormat);
+					paperSize.setSelectedItem(previous);
+					boolean previousCustom = PageSizes.getInstance().isCustomPageSize(previous);
+					paperWidthLabel.setEnabled(previousCustom);
+					paperWidth.setEnabled(previousCustom);
+					paperHeightLabel.setEnabled(previousCustom);
+					paperHeight.setEnabled(previousCustom);
+					orientation.setEnabled(!PageSizes.getInstance().isBigPageSize(previous));
+				}
+				updatePageSize(false);
 			}
 		}
 	}
@@ -725,105 +731,124 @@ public class PageSetup{
 	}
 
 
-	private void updateImageableArea(MediaSizeName mediaSizeName,boolean verify){ //margin fixed
-		boolean mchanged=false;
-		double[] margins=pageFormat.getMargins(false);
-		double left=margins[0];
-		double right=margins[1];
-		double top=margins[2];
-		double bottom=margins[3];
-		pageFormat.setSizeName(mediaSizeName);
-		PageSize size=pageFormat.getSize();
-		double w=size.getX(MediaSize.MM);
-		double h=size.getY(MediaSize.MM);
-		if (left<0.0){
-			left=0.0;
-			mchanged=true;
-		}
-		if (right<0.0){
-			right=0.0;
-			mchanged=true;
-		}
-		if (left+right>=w){
-			left=Math.floor(w/4);
-			right=Math.floor(w/4);
-			mchanged=true;
-		}
-		if (top<0.0){
-			top=0.0;
-			mchanged=true;
-		}
-		if (bottom<0.0){
-			bottom=0.0;
-			mchanged=true;
-		}
-		if (top+bottom>=h){
-			top=Math.floor(h/4);
-			bottom=Math.floor(h/4);
-			mchanged=true;
-		}
-		MediaPrintableArea area=new MediaPrintableArea((float)left, (float)top, (float)(w-left-right), (float)(h-top-bottom),MediaSize.MM);
-		if (verify){
-			boolean pdfService = document.getPrintService() instanceof PDFPrintService;
-			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), mediaSizeName, pdfService);
-			pageFormat.setPrintableArea(adaptedArea);
-			if (area!=adaptedArea){
-				//update margins
-				mchanged=true;
-			}
-		}else{
-			pageFormat.setPrintableArea(area);
-		}
-		if (mchanged) updateOrientation();
+	/** PageSize uses integer micrometers internally. Reject invalid input before mutating it. */
+	private static boolean isRepresentablePaperDimension(double mm) {
+		double micrometers = (double) (float) mm * MediaSize.MM;
+		if (!Double.isFinite(mm) || micrometers < 1.0 || micrometers > Integer.MAX_VALUE) return false;
+		// ExtendedPageFormat rounds paper dimensions to whole printer points.
+		float roundedMillimeters = Math.round((float) micrometers) / (float) MediaSize.MM;
+		return Math.round(roundedMillimeters / 25.4f * PageSize.POINTS_PER_INCH) > 1;
 	}
-	private void updateImageableArea(double w,double h,int type){ //margin fixed
-		boolean mchanged=false;
-		double[] margins=pageFormat.getMargins(false);
-		double left=margins[0];
-		double right=margins[1];
-		double top=margins[2];
-		double bottom=margins[3];
-		PageSize size=pageFormat.getSize();
-		if (w<0) w=size.getX(MediaSize.MM);
-		if (h<0) h=size.getY(MediaSize.MM);
-		pageFormat.setSize(new PageSize((float)w, (float)h,MediaSize.MM),type);
-		if (left<0.0){
-			left=0.0;
-			mchanged=true;
+
+	private void applyCustomPaperDimension(JFormattedTextField control, Object value, boolean width) {
+		PageSize current = pageFormat.getSize();
+		beginUpdate();
+		try {
+			if (!(value instanceof Number number) || !isRepresentablePaperDimension(number.doubleValue())) {
+				control.setValue(width ? current.getX(MediaSize.MM) : current.getY(MediaSize.MM));
+				return;
+			}
+			double mm = number.doubleValue();
+			updateImageableArea(width ? mm : current.getX(MediaSize.MM),
+					width ? current.getY(MediaSize.MM) : mm, ExtendedPageFormat.CUSTOM);
+			// Keep the editor consistent with the actual representable paper size.
+			control.setValue(width ? pageFormat.getSize().getX(MediaSize.MM)
+					: pageFormat.getSize().getY(MediaSize.MM));
+		} finally {
+			endUpdate();
 		}
-		if (right<0.0){
-			right=0.0;
-			mchanged=true;
+		refresh();
+	}
+
+	private record FixedMarginArea(MediaPrintableArea area, boolean marginsChanged) { }
+
+	// ExtendedPageFormat stores printable areas in micrometers and rounds their
+	// width and height UP to whole printer points. PrintDocument then subtracts
+	// one point when laying out pages, so a one-point extent cannot render.
+	private static boolean isRenderableLength(double mm) {
+		if (!Double.isFinite(mm) || mm <= 0) return false;
+		float storedMicrometers = Math.round((float) mm * MediaSize.MM);
+		return Math.ceil(storedMicrometers / PageSize.INCH * PageSize.POINTS_PER_INCH) > 1;
+	}
+
+	private static boolean isRenderable(MediaPrintableArea area) {
+		return isRenderableLength(area.getWidth(MediaSize.MM))
+				&& isRenderableLength(area.getHeight(MediaSize.MM));
+	}
+
+	/** Fixed-margin resize policy shared by preset, custom and single-page paper choices. */
+	private static FixedMarginArea fixedMarginArea(double[] margins, double w, double h) {
+		double left = Math.max(0, margins[0]);
+		double right = Math.max(0, margins[1]);
+		double top = Math.max(0, margins[2]);
+		double bottom = Math.max(0, margins[3]);
+		if (!isRenderableLength(w - left - right)) {
+			left = Math.floor(w / 4);
+			right = left;
 		}
-		if (left+right>=w){
-			left=Math.floor(w/4);
-			right=Math.floor(w/4);
-			mchanged=true;
+		if (!isRenderableLength(h - top - bottom)) {
+			top = Math.floor(h / 4);
+			bottom = top;
 		}
-		if (top<0.0){
-			top=0.0;
-			mchanged=true;
+		MediaPrintableArea area = new MediaPrintableArea((float) left, (float) top,
+				(float) (w - left - right), (float) (h - top - bottom), MediaSize.MM);
+		return new FixedMarginArea(area, left != margins[0] || right != margins[1]
+				|| top != margins[2] || bottom != margins[3]);
+	}
+
+	private boolean updateImageableArea(MediaSizeName mediaSizeName,boolean verify){ //margin fixed
+		var size = MediaSize.getMediaSizeForName(mediaSizeName);
+		if (size == null) return false;
+		double w = size.getX(MediaSize.MM), h = size.getY(MediaSize.MM);
+		double[] margins = pageFormat.getMargins(false);
+		FixedMarginArea normalized = fixedMarginArea(margins, w, h);
+		MediaPrintableArea area = normalized.area();
+		boolean mchanged = normalized.marginsChanged();
+		if (verify) {
+			boolean pdfService = document.getPrintService() instanceof PDFPrintService;
+			MediaPrintableArea adaptedArea = ExtendedPageFormat.adaptMediaPrintableArea(
+					area, document.getPrintService(), mediaSizeName, pdfService);
+			if (!isRenderable(adaptedArea)) {
+				// Retry only the unusable axis, inside the printer's own limits.
+				boolean horizontal = isRenderableLength(adaptedArea.getWidth(MediaSize.MM));
+				boolean vertical = isRenderableLength(adaptedArea.getHeight(MediaSize.MM));
+				var retry = new MediaPrintableArea(horizontal ? adaptedArea.getX(MediaSize.MM) : 0,
+						vertical ? adaptedArea.getY(MediaSize.MM) : 0,
+						horizontal ? adaptedArea.getWidth(MediaSize.MM) : (float) w,
+						vertical ? adaptedArea.getHeight(MediaSize.MM) : (float) h, MediaSize.MM);
+				adaptedArea = ExtendedPageFormat.adaptMediaPrintableArea(
+						retry, document.getPrintService(), mediaSizeName, pdfService);
+			}
+			if (!isRenderable(adaptedArea)) return false;
+			mchanged |= area != adaptedArea;
+			area = adaptedArea;
 		}
-		if (bottom<0.0){
-			bottom=0.0;
-			mchanged=true;
-		}
-		while (top+bottom>=h){
-			top=Math.floor(h/4);
-			bottom=Math.floor(h/4);
-			mchanged=true;
-		}
-		MediaPrintableArea area=new MediaPrintableArea((float)left, (float)top, (float)(w-left-right), (float)(h-top-bottom),MediaSize.MM);
+		if (!isRenderable(area)) return false;
+		pageFormat.setSizeName(mediaSizeName);
 		pageFormat.setPrintableArea(area);
-		if (mchanged){
-			double[] m=pageFormat.getMargins(true);
+		if (mchanged) updateOrientation();
+		return true;
+	}
+
+	private void updateImageableArea(double w,double h,int type){ //margin fixed
+		// The single-page sizing path also uses this policy. Never construct or
+		// install a page whose dimensions cannot represent a printable area.
+		if (!isRepresentablePaperDimension(w) || !isRepresentablePaperDimension(h)) return;
+		double[] margins = pageFormat.getMargins(false);
+		PageSize size = new PageSize((float) w, (float) h, MediaSize.MM);
+		FixedMarginArea normalized = fixedMarginArea(margins, size.getX(MediaSize.MM), size.getY(MediaSize.MM));
+		if (!isRenderable(normalized.area())) return;
+		pageFormat.setSize(size, type);
+		pageFormat.setPrintableArea(normalized.area());
+		if (normalized.marginsChanged()) {
+			double[] m = pageFormat.getMargins(true);
 			marginLeft.setValue(m[0]);
 			marginRight.setValue(m[1]);
 			marginTop.setValue(m[2]);
 			marginBottom.setValue(m[3]);
-
 		}
 	}
+
 	private double[] updateImageableArea(double oleft,double oright,double otop, double obottom,int index){ //size fixed
 		boolean changed=false;
 		int ori=pageFormat.getOrientation();
@@ -873,24 +898,25 @@ public class PageSetup{
 		if (isBigPage()){
 			w+=left-oldLeft+right-oldRight;
 			h+=top-oldTop+bottom-oldBottom;
-			pageFormat.setSize(new PageSize((float)w,(float)h,MediaSize.MM),ExtendedPageFormat.BIG_PAGE);
+			if (!isRepresentablePaperDimension(w) || !isRepresentablePaperDimension(h))
+				return pageFormat.getMargins(true);
 		}else{
-			if (left+right>=w){
+			if (!isRenderableLength(w - left - right)){
 				left=oldLeft;
 				right=oldRight;
 				changed=true;
 			}
-			if (left+right>=w){
+			if (!isRenderableLength(w - left - right)){
 				left=Math.floor(w/4);
 				right=Math.floor(w/4);
 				changed=true;
 			}
-			if (top+bottom>=h){
+			if (!isRenderableLength(h - top - bottom)){
 				top=oldTop;
 				bottom=oldBottom;
 				changed=true;
 			}
-			if (top+bottom>=h){
+			if (!isRenderableLength(h - top - bottom)){
 				top=Math.floor(h/4);
 				bottom=Math.floor(h/4);
 				changed=true;
@@ -899,6 +925,8 @@ public class PageSetup{
 		MediaPrintableArea area=new MediaPrintableArea((float)left, (float)top, (float)(w-left-right), (float)(h-top-bottom),MediaSize.MM);
 			boolean pdfService = document.getPrintService() instanceof PDFPrintService;
 			MediaPrintableArea adaptedArea=ExtendedPageFormat.adaptMediaPrintableArea(area, document.getPrintService(), pageFormat.getSizeName(), pdfService);
+			if (!isRenderable(adaptedArea)) return pageFormat.getMargins(true);
+			if (isBigPage()) pageFormat.setSize(new PageSize((float)w,(float)h,MediaSize.MM),ExtendedPageFormat.BIG_PAGE);
 			pageFormat.setPrintableArea(adaptedArea);
 			if (area!=adaptedArea){
 				//update margins

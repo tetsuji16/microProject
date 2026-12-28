@@ -97,6 +97,9 @@ public class MicrosoftImporter extends FileImporter {
 	private Long nativeForwardInput;
 	void setNativeForwardInput(Long value) { nativeForwardInput = value; }
 
+	private java.util.Map<Long, com.microproject.model.resource.ResourceType.Kind> nativeResourceKinds = java.util.Map.of();
+	void setNativeResourceKinds(java.util.Map<Long, com.microproject.model.resource.ResourceType.Kind> kinds) { nativeResourceKinds = kinds; }
+
 	private boolean standaloneMpo;
 
 	void setEmbeddedMpoSnapshot(boolean standaloneMpo) {
@@ -131,6 +134,7 @@ public class MicrosoftImporter extends FileImporter {
 		importer.setStandaloneMpo(standaloneMpo);
 		importer.setLegacyAggregate(legacyAggregate, aggregateOriginalIds);
 		if (embeddedMpoSnapshot) importer.setNativeForwardInput(nativeForwardInput);
+		importer.setNativeResourceKinds(nativeResourceKinds);
 		return importer;
 	}
 

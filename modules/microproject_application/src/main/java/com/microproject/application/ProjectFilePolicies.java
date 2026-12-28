@@ -55,13 +55,7 @@ public final class ProjectFilePolicies {
 	}
 
 	public static String resolveLoadImporter(String fileName) {
-		if (FileHelper.isMpoFile(fileName)) {
-			return LocalSession.MPO_PROJECT_IMPORTER;
-		}
-		if (isPodFile(fileName)) {
-			return LocalSession.LOCAL_PROJECT_IMPORTER;
-		}
-		return LocalSession.MICROSOFT_PROJECT_IMPORTER;
+		return LocalSession.resolveLoadImporter(fileName);
 	}
 
 	public static String resolveSaveImporter(String fileName) {
