@@ -411,7 +411,7 @@ public final class GuiScenarioRunner {
 		} catch (AssertionError notOnThisTab) {
 			// try the other tabs below
 		}
-		for (AbstractButton tab : onEdt(this::ribbonTabs)) {
+		for (AbstractButton tab : onEdt(() -> discoveryTabs(ribbonTabs(), lenient))) {
 			WindowAcceptanceAssertions.clickComponent(robot, tab);
 			GuiAcceptanceSupport.awaitInputAndEventQueueIdle(robot, "ribbon tab switch");
 			try {
@@ -421,6 +421,14 @@ public final class GuiScenarioRunner {
 			}
 		}
 		throw new AssertionError("ribbon command " + commandId + " was not found on any ribbon tab");
+	}
+
+	/** Monkey commands stay within ordinary command bands; never probe the File overlay.
+	 * Explicit tab steps and strict scenarios retain their existing File routes. */
+	static List<AbstractButton> discoveryTabs(List<AbstractButton> tabs, boolean lenient) {
+		return lenient ? tabs.stream()
+			.filter(tab -> !(RIBBON_TAB_PREFIX + "FileRibbonTask").equals(tab.getName()))
+			.toList() : tabs;
 	}
 
 	/** Clicks the ribbon tab with the given id (for example {@code FileRibbonTask}, which opens Backstage). */
