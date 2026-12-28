@@ -1117,6 +1117,16 @@ public class GraphicManager implements  FrameHolder, NamedFrameListener, WindowS
 	boolean replayHistoryStep(DocumentFrame frame, boolean isUndo) {
 		if (frame == null || frame != getCurrentFrame() || frame.rejectRetiredHistory()) return false;
 		UndoController undoController = frame.getUndoController();
+		var guard = undoController == null ? null
+			: com.microproject.undo.EditSupport.userReplayGuard(undoController.nextEdit(isUndo));
+		if (guard != null) {
+			String notice = Messages.getString(guard.refusalMessageKey());
+			if (!guard.permitsReplay(isUndo)) {
+				frame.statusBar.setMessage(notice);
+				return false;
+			}
+			frame.statusBar.clearMessageIfEquals(notice);
+		}
 		Object[] args=null;
 		if (undoController!=null){
 			if (isUndo){

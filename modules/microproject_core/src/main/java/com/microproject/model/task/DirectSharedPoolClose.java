@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import com.microproject.model.resource.ResourcePool;
+import com.microproject.model.resource.SharedResourcePoolService;
 import com.microproject.transaction.ProjectMutationState;
 
 /** Removes live resource-side projections belonging to a retired direct-share document. */
@@ -22,11 +23,11 @@ final class DirectSharedPoolClose {
 
     static void retireAssignments(Project retired) {
         var pool = retired.getResourcePool();
-        if (pool == null || !isDirectOwner(retired)) return;
+        if (pool == null || !SharedResourcePoolService.isDirectShareOwner(retired)) return;
         // An explicitly saved resource pool can show allocations from closed sharer files.
         // Do not decide that file-backed contract here or retire a still-owned pool.
         List<Project> survivors = pool.getProjects();
-        if (survivors.isEmpty() || survivors.stream().anyMatch(project -> project == retired || !isDirectOwner(project))) return;
+        if (survivors.isEmpty() || survivors.stream().anyMatch(project -> project == retired || !SharedResourcePoolService.isDirectShareOwner(project))) return;
 
         for (var resource : pool.getResourceList()) {
             var assignments = resource.getAssignments();
@@ -61,10 +62,4 @@ final class DirectSharedPoolClose {
         }
     }
 
-    private static boolean isDirectOwner(Project project) {
-        return !project.isResourcePoolProject() && project.getSharedResourcePoolFile() == null
-            && project.getSharedResourcePoolProjectId() == 0L && !project.isSharedResourcePoolUnresolved()
-            && !project.isOpenedAsSubproject() && project.getContainingSubprojectTask() == null
-            && project.getReferringSubprojectTasks().isEmpty();
-    }
 }
