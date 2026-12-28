@@ -130,6 +130,28 @@ class DurationUnitNamesTest {
 		}
 	}
 
+	@Test
+	void germanDisplaysItsUnitNouns() {
+		DurationFormat.UnitNames de = names(Locale.GERMAN);
+		assertEquals("Tag", de.display(LONG_STYLE, true, TimeUnit.DAYS));
+		assertEquals("Tage", de.display(LONG_STYLE, false, TimeUnit.DAYS));
+		assertEquals("eMinute", de.display(LONG_STYLE, true, TimeUnit.ELAPSED_MINUTES));
+		assertEquals("eMinuten", de.display(LONG_STYLE, false, TimeUnit.ELAPSED_MINUTES));
+	}
+
+	@Test
+	void germanAcceptsUnitNamesInBothSpellings() {
+		DurationFormat.UnitNames de = names(Locale.GERMAN);
+		for (String day : new String[] {"tag", "Tag", "tage", "Tage", "t", "d"}) {
+			assertUnit(de, day, TimeUnit.DAYS, false);
+			assertUnit(de, day + "?", TimeUnit.DAYS, true);
+		}
+		assertUnit(de, "eMinuten", TimeUnit.ELAPSED_MINUTES, false);
+		assertUnit(de, "eminuten", TimeUnit.ELAPSED_MINUTES, false);
+		assertUnit(de, "m", TimeUnit.MINUTES, false);
+		assertUnit(de, "M", TimeUnit.MONTHS, false);
+	}
+
 	private static void assertUnit(DurationFormat.UnitNames names, String suffix, int unit, boolean estimated) {
 		DurationFormat.UnitMatch match = names.match(suffix);
 		assertNotNull(match, () -> "'" + suffix + "' must be a duration unit");

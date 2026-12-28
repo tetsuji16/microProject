@@ -142,8 +142,6 @@ public class TimeSpreadSheetModel extends CommonSpreadSheetModel implements Time
 		 return getFieldInRow(row).getValue(node, getCache().getWalkersModel(), fieldContext);
 	}
 	public void setValueAt(Object value, int row, int col) {
-		// Programmatic/compound table writes must obey the same permission as editor admission.
-		if (!isCellEditable(row, col)) return;
 		Object oldValue=getValueAt(row,col);
 		if (oldValue==null&&(value==null||"".equals(value))) return;
 

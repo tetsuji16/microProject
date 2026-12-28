@@ -622,7 +622,7 @@ public class ChangeWorkingTimeDialogBox extends AbstractDialog{
                 }
             }
             clearLastSelection();
-            lastSelection.addAll(sdCalendar.getSelectedFixedIntervals());
+            lastSelection.addAll(Intervals.snapshot(sdCalendar.getSelectedIntervals()));
             for (int i =0; i <7; i++)
             	lastWeekSelection[i] = sdCalendar.getSelectedWeekDays()[i];
 	    }

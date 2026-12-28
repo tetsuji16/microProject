@@ -98,6 +98,71 @@ class PodReadPathsTest {
 	}
 
 	@Test
+	void implicitLoadRecoversFromCorruptMpoAndPreservesDescriptorAndExplicitImporter(@TempDir Path temp)
+			throws Exception {
+		Path sample = Path.of("samples", "June_1_sample.pod");
+		if (!Files.isRegularFile(sample)) sample = Path.of("..", "..", sample.toString());
+		byte[] nativePod = Files.readAllBytes(sample);
+		int boundary = findSeparator(nativePod);
+		assertTrue(boundary >= 0);
+		Path xml = Files.write(temp.resolve("valid.XML"),
+				Arrays.copyOfRange(nativePod, boundary + SEPARATOR.length, nativePod.length));
+		Path corrupt = Files.writeString(temp.resolve("bad.MPO"), "not a project archive");
+		LocalSession session = new LocalSession();
+		session.setJobQueue(new JobQueue("default-load-routes", false));
+
+		LoadOptions bad = new LoadOptions();
+		bad.setFileName(corrupt.toString());
+		assertThrows(Exception.class, () -> runLocalLoad(session, bad));
+		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, bad.getImporter());
+
+		LoadOptions ordinary = new LoadOptions();
+		ordinary.setFileName(xml.toString());
+		Project imported = runLocalLoad(session, ordinary);
+		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, ordinary.getImporter());
+		assertEquals("June 1 Sample Project", imported.getName());
+		assertFalse(imported.needsSaving());
+		long id = session.registerProjectFile(xml.toString());
+		assertTrue(id > 0);
+		LoadOptions descriptor = new LoadOptions();
+		descriptor.setId(id);
+		assertEquals(witness(imported), witness(runLocalLoad(session, descriptor)));
+		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, descriptor.getImporter());
+
+		Path mpo = temp.resolve("valid.MPO");
+		try (var output = Files.newOutputStream(mpo)) {
+			assertTrue(new MpoFileImporter().saveProject(imported, output));
+		}
+		LoadOptions nativeOptions = new LoadOptions();
+		nativeOptions.setFileName(mpo.toString());
+		Project reopened = runLocalLoad(session, nativeOptions);
+		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, nativeOptions.getImporter());
+		assertFalse(reopened.needsSaving());
+		assertEquals(witness(imported), witness(reopened));
+
+		Path alias = Files.copy(mpo, temp.resolve("valid.unknown"));
+		LoadOptions explicit = new LoadOptions();
+		explicit.setFileName(alias.toString());
+		explicit.setImporter(LocalSession.MPO_PROJECT_IMPORTER);
+		assertEquals(witness(reopened), witness(runLocalLoad(session, explicit)));
+		assertEquals(LocalSession.MPO_PROJECT_IMPORTER, explicit.getImporter());
+
+		LoadOptions fallback = new LoadOptions();
+		fallback.setFileName(alias.toString());
+		assertNotNull(session.getLoadProjectJob(fallback));
+		assertEquals(LocalSession.MICROSOFT_PROJECT_IMPORTER, fallback.getImporter());
+	}
+
+	private static Project runLocalLoad(LocalSession session, LoadOptions options) throws Exception {
+		options.setLocal(true);
+		options.setSync(true);
+		Job load = session.getLoadProjectJob(options);
+		load.addSync();
+		session.schedule(load);
+		return assertInstanceOf(Project.class, load.waitResult());
+	}
+
+	@Test
 	void embeddedXmlIsStreamedAcrossTheReadBuffer() throws Exception {
 		byte[] envelope = new byte[64 * 1024 - SEPARATOR.length + 3];
 		Arrays.fill(envelope, (byte) 'x');

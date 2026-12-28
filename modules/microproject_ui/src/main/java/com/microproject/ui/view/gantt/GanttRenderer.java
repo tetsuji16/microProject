@@ -163,7 +163,8 @@ public class GanttRenderer extends GraphRenderer implements Serializable {
     }
 
 	private void enablePaintHints(Graphics2D g2) {
-		FlatUiSupport.enableAntialiasing(g2);
+		// On the screen the chart itself is the parameter object; an export or a print has its own.
+		FlatUiSupport.enableAntialiasing(g2, graphInfo instanceof java.awt.Component chart ? chart : null);
 	}
 
 	private boolean isTextureEnabled() {

@@ -111,6 +111,7 @@ public final class TaskProgressHistory {
 	/** Shared direct-edit and replay admission; stale permissions/ownership cannot replay a prior snapshot. */
 	public static boolean ownsOrdinaryActualWork(Project project, NormalTask task) {
 		return project != null && task.getProject() == project && owns(project, task)
+			&& (project.getUndoController() == null || !project.getUndoController().isOwnerRetired())
 			&& !task.isInSubproject() && !task.isReadOnly() && !task.isManuallyScheduled()
 			&& task.getAssignments().stream().allMatch(item -> item instanceof Assignment a
 				&& a.getTask() == task && a.isLabor() && !a.isBaselineAssignment() && !a.hasImportedTimephasedWork()

@@ -249,12 +249,12 @@ public class GraphicNode implements HierarchicObject<GraphicNode>{
 		if (scheduleCaching || GraphicConfiguration.getInstance().getGanttBarMinWidth()>0){
 			Object impl=node.getImpl();
 			if (!isSchedule()) return;
+			CacheIntervalConsumer intervalConsumer = new CacheIntervalConsumer();
 			intervalConsumer.initCache(this,intervals);
 			ScheduleService.getInstance().consumeIntervals((Schedule)impl,intervalConsumer);
 			intervalCount=intervalConsumer.size>0?intervalConsumer.size:1;
 		}
 	}
-	protected static CacheIntervalConsumer intervalConsumer=new CacheIntervalConsumer();
 	protected static class CacheIntervalConsumer implements IntervalConsumer{
 		protected List<ScheduleInterval> cache=null;
 		protected GraphicNode gnode=null;

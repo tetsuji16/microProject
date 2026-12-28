@@ -873,6 +873,7 @@ public class DefaultNodeModel implements NodeModel {
 
 	/** One field edit, with the dates and Undo step it causes, is one command of the project. */
 	public void setFieldValue(Field field, Node node, Object eventSource, Object value, FieldContext context,int actionType) throws FieldParseException {
+		rejectRetiredActualWorkOwner(field, node, context, actionType);
 		boolean topLevelEntry = !ProjectMutationState.isCoordinatorHeldByCurrentThread();
 		Project project = dataFactory instanceof Project document ? document : null;
 		// Resource Usage is backed by a ResourcePool. Ordinary actual work still belongs to the
@@ -882,10 +883,12 @@ public class DefaultNodeModel implements NodeModel {
 		if (resourceOwner != null) project = resourceOwner.getOwningProject();
 		final FieldContext editContext = resourceOwner == null ? context : fixedActualWorkContext(context);
 		if (project == null || !isEvent(actionType) || FieldContext.isParseOnly(editContext)) {
+			rejectRetiredActualWorkOwner(field, node, context, actionType);
 			setFieldValueWithinBoundary(field, node, eventSource, value, context, actionType, topLevelEntry);
 			return;
 		}
 		Project.ModelCommand<Boolean, FieldParseException> edit = markApplied -> {
+			rejectRetiredActualWorkOwner(field, node, editContext, actionType);
 			if (resourceOwner != null && ordinaryActualWorkOwner(field, node, editContext, actionType) != resourceOwner)
 				throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.progressHistoryKeptNewerEdits"));
 			markApplied.run();
@@ -901,6 +904,17 @@ public class DefaultNodeModel implements NodeModel {
 	/** Frequent task fields whose edit writes the task and the dates that follow from it, but no other row. */
 	private static final java.util.Set<String> ROW_FIELDS = java.util.Set.of("Field.name", "Field.notes", "Field.start",
 		"Field.finish", "Field.duration", "Field.percentComplete", "Field.priority", "Field.deadline");
+
+	/** A remaining persisted resource allocation is not a live task editor after its owner closes. */
+	private void rejectRetiredActualWorkOwner(Field field, Node node, FieldContext context, int actionType)
+			throws FieldParseException {
+		if (!isEvent(actionType) || FieldContext.isParseOnly(context) || !FieldContext.hasInterval(context)
+				|| !"Field.actualWork".equals(field.getId()) || node == null
+				|| !(node.getImpl() instanceof Assignment assignment) || assignment.getTask() == null) return;
+		Project owner = assignment.getTask().getOwningProject();
+		if (owner != null && owner.getUndoController() != null && owner.getUndoController().isOwnerRetired())
+			throw new FieldParseException(com.microproject.i18n.Messages.getString("Message.actualWorkOwnerClosed"));
+	}
 
 	private static FieldContext fixedActualWorkContext(FieldContext context) {
 		FieldContext fixed = context.copy();

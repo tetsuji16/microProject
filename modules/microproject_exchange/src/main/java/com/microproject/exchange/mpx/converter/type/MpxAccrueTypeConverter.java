@@ -23,24 +23,15 @@
  *******************************************************************************/
 package com.microproject.exchange.mpx.converter.type;
 
-import com.microproject.core.fields.FieldTypeConverter;
-
-
-/**
- * Maps an MPXJ AccrueType to the microproject integer accrual representation.
- * @author Laurent Chretienneau
- */
-public class MpxAccrueTypeConverter extends FieldTypeConverter {
+/** Converts between MPXJ accrual types and their integer ids. */
+public class MpxAccrueTypeConverter extends MpxIntegerValueConverter {
 	@Override
-	public Object from(Object o) {
-		org.mpxj.AccrueType a=(org.mpxj.AccrueType)o;
-		return Integer.valueOf(a.getValue());
+	protected int externalId(Object value) {
+		return ((org.mpxj.AccrueType) value).getValue();
 	}
 
 	@Override
-	public Object to(Object o) {
-		Integer a=(Integer)o;
-		return org.mpxj.AccrueType.getInstance(a.intValue());
+	protected Object externalValue(int id) {
+		return org.mpxj.AccrueType.getInstance(id);
 	}
-
 }

@@ -83,7 +83,7 @@ public class TimeScaleComponent extends JPanel {
 	protected void paintComponent(Graphics g) {
 		super.paintComponent(g);
 		Graphics2D g2=(Graphics2D)g;
-		FlatUiSupport.enableAntialiasing(g2);
+		FlatUiSupport.enableAntialiasing(g2, this);
         paintTimeScale(g2,coord,getFont(),new Dimension(0,getHeight()),true);
 	}
 
