@@ -147,34 +147,6 @@ public class ClassUtils {
 		return boxed;
 	}
 
-	/** Convert a numeric field to its configured object type. */
-	public static Object doubleToObject(Double value, Class<?> clazz) {
-		if (clazz == Boolean.class)
-			return Boolean.valueOf(value.doubleValue() != 0.0);
-		else if (clazz == Byte.class)
-			return Byte.valueOf(value.byteValue());
-		else if (clazz == Short.class)
-			return Short.valueOf(value.shortValue());
-		else if (clazz == Integer.class)
-			return Integer.valueOf(value.intValue());
-		else if (clazz == Long.class)
-			return Long.valueOf(value.longValue());
-		else if (clazz == Float.class)
-			return Float.valueOf(value.floatValue());			
-		else if (clazz == Double.class)
-			return value;
-		else if (clazz == Money.class)
-			return Money.getInstance(value.doubleValue());
-		else if (clazz == Duration.class)
-			return Duration.getInstanceFromDouble(value);
-		else if (clazz == Work.class)
-			return Work.getWorkInstanceFromDouble(value);
-		
-
-		
-		throw new IllegalArgumentException("Class " + clazz + " cannot be converted from a Double");
-	}
- 
 	private record MemberName(String owner, String name) {
 		static MemberName parse(String qualifiedName) {
 			int dot = qualifiedName.lastIndexOf('.');
